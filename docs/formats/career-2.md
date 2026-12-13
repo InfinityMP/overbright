@@ -1664,3 +1664,145 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   "stay": with the clock read live it went after 5 s of game time. **Inferred**: that the network opens offline (no
   server answers). **Open**: the hosting screen's class and handler
   (UI_PC_LAN.fng), and joining.
+
+## Career progression: what opens events, ends stages and unlocks, and the limits a career pack must keep
+
+Traced in SPEED2.EXE (REA and the disassembly) unless marked; **observed** = seen in the original under Wine with
+edited copies of the career chunk (the decompressed GlobalB, clones of existing events appended to `0x34A11`) and
+the save fixtures in `tests/fixtures/native_saves/`; the reads are in
+[evidence/career-limits/observed.txt](../evidence/career-limits/observed.txt). The career object is 0x85AD40
+(`g_Career`); offsets below are from it unless a record is named. This section is the reference for the career
+pack's reachability check: the rules a check has to model, then the fixed capacities as a list.
+
+### Where the state lives (verified)
+
+| What | Where | Saved |
+|---|---|---|
+| Visit table: hash, +4 discovered/offered byte, +6 state | count +0x7AFC, entries +0x7B00, 8 bytes each | count raw, 0x180 entries (0x300 dwords: saver 0x5145E6, loader 0x5292F7) |
+| Stage records, 8 × 0x104 (+0x00 35 normal wins, +0x8C 4 sponsor wins, +0x9C 10 URL wins, +0xC4 6 covers, +0xE8 signed sponsor, +0xFC done, +0x100 definition) | +0x72D8 (0x862018) | yes |
+| Current stage | +0x7AF8 (0x862838) | yes |
+| Open events, 64 pointers | +0x71C8 | no, rebuilt |
+| World challenges on offer, 32 | +0x7148 | no, rebuilt |
+| Open-event kind counts (0 circuit, 1 drag, 2 street X, 3 drift, 4 sprint, 5 URL, 7 SUV / SUV URL), bytes | +0x72C8 | no |
+| World marker table, 64 × 0x18 | +0x0000 | no, rebuilt |
+| Inbox, 256 × 0x14 | +0x5D20, count +0x7120 | yes (saves-options.md) |
+
+Visit states (+6): 1 won (0x541430), 2 race entered (0x541170, unless won), 3 declined (0x5138F0), 4 lost unless won
+(0x528510), 5 shop entered (0x54CB00); milestones use 2 offered and 1 done. Only **1** is read by the progression
+(0x500B80 Career_EventWon, by hash, first match); +4 = 1 marks a hidden shop discovered (0x5003B0). Everything is
+keyed by hash: appending events does not shift a save; changing an event's hash orphans its won state.
+
+### What opens an event (verified)
+
+0x527D40 Career_RebuildOpenEvents runs from 0x533320 (marker table, on entering the world and after each win, signing
+and milestone), 0x5291F0 and the debug 0x541800:
+
+1. It copies the old lists, clears the open list, the on-offer list and the kind counts.
+2. It returns with nothing open when: stage 0 and +0x873F clear; a world challenge runs (+0xC08); stage 0 and the
+   current D-Day event is DDAY_EVENT_B (0xDD60E403) or +0x873E is set; **the final event of stage record 5** is won
+   (definition +0x28 read through +0x78EC: the career's end, for every stage).
+3. Stage 5, hard-coded: the event 0x04CCE3E1 (S5_CIRCUIT_36, looked up once by 0x4FFC90 and cached in 0x8641FC). If
+   the event its +0x10 names (S5_URL_9) is won and it is not, it is the **only** open event and the rebuild stops.
+   The slot pick never takes 0x04CCE3E1, so the last race opens only this way.
+4. World challenges of the stage (0x34A1B records, +4 stage) go through 0x527980 into the on-offer list (32, bounded).
+5. Old open events that are still of the current stage, not won, and not SUV-only (+0x0D = 1) unless an SUV is
+   driven (car type +0x88A) are kept (0x5007A0 Career_OpenEventsAdd).
+6. **Slots** 0..10 (0x513600 Event_InSlot): 0..4 category 3 (+0x34), not SUV (0x4AE8B0), type +0x0F circuit 0,
+   drag 4, drift 5, sprint 1, street X 2; 5 SUV (+0x0D = 1); 6..10 category 1 (sponsor) of the same five types.
+   For each slot, while (cap = −1 or count < cap) and the pick 0x527BC0 returns an event: count its kind, add it
+   (64 places, dropped silently when full), recount (0x513770: open events passing the slot test). Caps (0x527AB0,
+   signed bytes of the stage definition): +0x30 circuit, +0x31 drag, +0x33 drift, +0x34 sprint, +0x32 street X;
+   SUV +0x37 only while an SUV is driven (0x5037F0), else 0; sponsor slots 0x5137C0 = how many of the signed
+   sponsor's four race codes (+4..+7: 1 circuit, 3 drag, 2 drift, 4 sprint, 5 street X) name the type, less the
+   sponsor wins of that slot already filed in the stage record (+0x8C); no signed sponsor = 0. A cap of −1 means no
+   limit: **observed**, 16 + 16 + 15 clones opened at once with three caps set to −1.
+   The pick 0x527BC0: every event of the current stage (+0x37) that is not URL (+0x34 ≠ 2), not always-open
+   (+0x7F = 0), not won, not 0x04CCE3E1, in the slot, not open, SUV ones only in an SUV, collected **in table order**
+   into a 32-entry stack array with no bound, shuffled with the game's random (0x43C1C0); the first is returned.
+7. Always-open events (+0x7F, the H_ races) of the stage, not won, not open, in table order until the open always-open
+   count (0x500880) reaches stage definition +0x41 (−1 no limit; native 4, 8, 10, 10 in stages 2..5).
+8. URL events (+0x34 = 2) of the stage, not won, not open, whose requirement holds (0x513510 Event_UrlRequirementMet,
+   counted on the **current** stage's record): +0x0C = 3 → normal wins (0x5004D0) ≥ +0x10 >> 16; +0x0C = 4 → the
+   stage's needed milestones are done (0x513490: milestones with +0x25 = the stage and +0x35 set, state 1) and normal
+   ≥ byte +0x11, URL (0x500520) ≥ byte +0x13, sponsor (0x5005A0) ≥ byte +0x12. No other value opens a URL event.
+
+The other +0x0C values (0 on the D-Day pair, 1 on 143 normal and 35 sponsor events with +0x10 = stage − 1, 2 on the
+nine stage-2 sponsor events) do not gate opening: 0x513510 has one caller (0x52828C, in the URL step), and a scan
+of every function that reads a byte at +0x0C and an event field (+0x34, +0x37, +0x7F) found no other reader;
+**open** whether one reaches the field through another pointer.
+
+Consequences for a pack (verified from the rules above): an event opens only if it is of a stage that is reached and
+it is in a slot with a cap that can be non-zero, or always-open with limit ≠ 0, or URL with +0x0C 3 / 4, or is
+0x04CCE3E1. Category 0 or a type outside {0, 1, 2, 4, 5} with neither +0x7F nor URL never opens; nor does a
+category-1 type no offered sponsor lists, or an SUV event in a stage whose +0x37 cap is 0. Order in the table
+decides which event the shuffle returns for a given random state (moving an event changes the sequence the player
+sees, not what can be reached; every candidate is drawn eventually because a won event leaves the pool, **inferred**
+from the loop).
+
+### What ends a stage (verified)
+
+The win handler 0x541430 (calls at 0x5416FA, 0x54C9B9 in the post-race exit 0x54C950, and 0x54CB9B): sets the visit entry's +6 = 1, pays,
+then 0x5337E0 (milestones offered for the win), 0x529930 (messages), **0x513390 StageRecord_FileWin** and
+**0x532C70 Career_StageEnd**, both on the record of the **won event's** stage (+0x37), then 0x5242D0 and 0x533B50.
+
+* 0x513390 files the hash once: category 3 and not SUV in the 35-entry normal list (+0x00), category 1 in the 4-entry
+  sponsor list (+0x8C), category 2 in the 10-entry URL list (+0x9C). A full list drops it. SUV and category-0 wins
+  are filed nowhere, so they never count toward a URL requirement.
+* 0x532C70, unless the record is done (+0xFC): a definition with a final event (+0x28) ends when that event is won
+  and 0x513490 holds; one without (native stage 1) when **every** event whose +0x37 is the stage is won
+  (0x5130A0: SUV, sponsor, URL and always-open events included). Then +0xFC = 1 and 0x528330 Career_StageUp:
+  only if the record's number (definition +0x00) is the current stage, the stage becomes number + 1, and the first
+  time (0x863661) Rachel queues the 60 s hint.
+
+The open list is rebuilt afterwards by 0x533320, not by the stage end.
+
+### How unlocks are given (verified)
+
+Nothing is written at win time except the visit state, the stage record lists and milestone states; every unlock is
+a test of those when it is asked:
+
+* Shops: 0x513110 Shop_IsOpen = 0x838441 (a debug byte: no writer in the code and no pointer to it in the image, 0
+  in the shipped image) or (stage ≥ shop +0x9D, for a hidden shop (+0x51) its visit +4 = 1, and 0x512870
+  Shop_ConditionMet: +0x9C 0 always, 1 the event +0x74 won, 2 / 3 / 4 URL / normal / sponsor wins of the shop's
+  stage record ≥ +0x74).
+* Parts, vinyls, paint: the cost table 0x34A1C by level (0x501750) with kind 1 a shop open, 2 / 3 / 4 win counts
+  (0x515360). The category bound is the constant 0x56 (86), not the table count: a category past 86 is always unlocked.
+* Cars: the car unlock records 0x34A1F (car hash, trigger +4, trigger +8, the trigger by region 0x570A40). 0x513C50
+  CarLot_BuildUnlocked starts every car index unlocked and locks one whose trigger event exists and is not won; a
+  trigger hash with no event leaves the car unlocked. Its flag array is 0x2E bytes on the stack, indexed by the
+  car type's +0x840: an index past 47 would write over the frame (**inferred** consequence; a cars question).
+* Sponsors: offered from stage 2 by normal wins and average reputation (see **Career**, sponsors); races of a
+  sponsor open only through the sponsor slots above.
+* Milestones: DVDs by visual rating (0x5331D0), magazines by their world challenge (0x533BF0); offered ones get a
+  marker (0x533320); covers are filed in record +0xC4 (6, 0x5410A0).
+* Messages: 0x529930 Inbox_OnRaceWin → 0x529600 Inbox_Add (256, dropped when full, each message once).
+
+### Limits a career pack has to keep
+
+What happens past each limit in the original. **Observed** rows were reproduced under Wine; the others are traced.
+
+| # | Limit | Where | Past it | Native |
+|---|---|---|---|---|
+| 1 | Open events per rebuild ≤ 64 (kept + every slot filled to its cap + always-open + URL) | +0x71C8, 0x527D40 | slot loop: the add is dropped, the count does not grow, the same events are picked again: **endless loop** (observed: 26 + 26 circuits / sprints and 25 street X with caps −1; open list full, main thread spinning, the street X count byte changing, the game frozen on the loading screen). Always-open and URL adds past 64 are dropped silently | about 40 |
+| 2 | Pick candidates per (stage, slot) ≤ 32 (unwon, unopened events of that slot in the stage) | stack array, 0x527BC0 | the 33rd overwrites the saved `this`, the 34th the loop index: crash (observed earlier at 0x527C66 with 34 street X clones) | 11 |
+| 3 | Visit table ≤ 384 entries in all (events entered, milestones, world challenges, shops) | +0x7B00, 0x512F10 has no bound | entry 384 lands on +0x8700 (current marker, race event +0x8730, D-Day +0x8738, flags, cash pickups) and is erased by the marker code (observed earlier); only 384 are saved but the count is saved raw | ≤ 306 distinct, 305 in a finished career |
+| 4 | Win requirements ≤ 35 normal / 4 sponsor / 10 URL in one stage | record +0x00 / +0x8C / +0x9C, 0x513390 | wins past a full list are not filed; a requirement above it can never be met | S5_URL_9 asks for 35 |
+| 5 | The event 0x04CCE3E1 exists | 0x527D40 stage 5 | stage 5: 0x4FFC90 returns 0 and 0x527E02 reads address 0x10: crash (**observed**: page fault at 0x527E02 entering the world with a stage-5 save) | present |
+| 6 | Stage definitions 0..5 present, numbered without gaps | 0x527D40 reads record 5's definition +0x28 on every rebuild; 0x528330 adds 1 | no stage-5 definition: a null read at +0x28 in every rebuild past stage 0's early exits (crash **inferred**, same pattern as row 5); stages 6 and 7 never open an event (the career ends when stage 5's final is won); a gap leaves the next stage with no definition (caps 0, nothing opens) | 6 |
+| 7 | Stage numbers ≤ 7 (+0x37 of events, definition +0x00) | 8 records; 0x541430 indexes by +0x37 | a won event of stage 8 files into +0x7AF8 (the current stage) and so on: corruption (not reachable unless the stage reaches 8) | 0..5 |
+| 8 | World marker table ≤ 64 (open shops + offered milestones + open events with a world marker + challenges on offer) | +0x0000, 0x533320 | shops, milestones and events are dropped (no marker, so not startable in the world); a challenge on offer with the table full writes through a null pointer (+0x14): crash (traced, not observed) | close to 64 in stage 5 (**inferred**) |
+| 9 | Every event that should be startable names a world marker (+0x28, a kind 13–15 trigger, 0x4FFC50) | 0x533320 | open but no marker in the world | all present |
+| 10 | World Map list ≤ 71 events per stage (stage 1 also lists stage 0; events whose track has no record are skipped) | 0x4B1360 | the rest are not listed | 69 in stage 5 |
+| 11 | Cost categories 1..86 | constant 0x56 in 0x515360 | others always unlocked | 86 |
+| 12 | Inbox ≤ 256 messages | 0x529600 | dropped | 167 |
+| 13 | On-offer world challenges ≤ 32 per stage | +0x7148, 0x527980 | dropped | few |
+| 14 | Covers per stage ≤ 6 | record +0xC4, 0x5410A0 | not filed | ≤ 6 |
+| 15 | Hashes stable | everything is keyed by hash | a renamed event loses its won state in old saves; an event with a duplicate hash shares one visit entry (0x500B80 takes the first) | unique |
+
+Rules a reachability check needs besides the limits: the stage chain (stage n is reached when stage n − 1's end
+condition can be met; a stage without a final needs **every** one of its events, so one unreachable SUV or sponsor
+event there blocks the career); the slot rules (cap ≠ 0, SUV events need an SUV, sponsor events need an offered
+sponsor listing their type and are bounded by the 4-entry sponsor list); always-open limit ≠ 0; URL thresholds
+counted only from the stage's own normal (not SUV) / sponsor / URL wins and needed milestones reachable; S5_CIRCUIT_36
+after S5_URL_9. **Open**: what +0x0C values 0, 1 and 2 mean (no gating reader found); stage 0 and the D-Day flags
++0x873E / +0x873F are the intro's (see **Career**).
