@@ -382,6 +382,8 @@ pub const USED_BY_MODELS: &str = "Used by models";
 pub const TEXTURES: &str = "Textures";
 pub const EXPORT_GLTF: &str = "Export glTF";
 pub const BRING_BACK: &str = "Bring back";
+pub const WATCH_MODEL: &str = "Watch edits";
+pub const CHOOSE_A_MODEL_TO_WATCH: &str = "Choose a model to watch: textures have no glTF";
 pub const THIS_MOD: &str = "This mod";
 /// Looks: the before / after switches under the texture's picture.
 pub const SLIDER: &str = "Slider";
@@ -1743,6 +1745,8 @@ pub const ALL: &[&str] = &[
     TEXTURES,
     EXPORT_GLTF,
     BRING_BACK,
+    WATCH_MODEL,
+    CHOOSE_A_MODEL_TO_WATCH,
     THIS_MOD,
     SLIDER,
     SIDE_BY_SIDE,

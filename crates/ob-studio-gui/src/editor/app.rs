@@ -1006,6 +1006,7 @@ pub struct App {
     pub save_note: String,
     /// The open mod's texture list (`looks.toml`) as its pack data (`textures/`) was last written from.
     looks_written: Option<String>,
+    models_written: Option<String>,
     /// The open mod's texture files, watched for another program's writes.
     pack_watch: ob_studio::looks::work::PackWatch,
     /// The window should close.
@@ -1119,6 +1120,7 @@ impl App {
             last_tick: Instant::now(),
             save_note: String::new(),
             looks_written: None,
+            models_written: None,
             pack_watch: Default::default(),
             quit: false,
             frame_ms: 0.0,
@@ -1203,6 +1205,7 @@ impl App {
         let mut h = History::open(&dir, &edir, &ob_studio::mod_docs(&dir), PROGRAM, Arc::new(history::disk::Real))
             .with_context(|| format!("opening the history of {folder}"))?;
         self.looks_written = std::fs::read_to_string(dir.join(ob_studio::looks::FILE)).ok();
+        self.models_written = std::fs::read_to_string(dir.join(ob_studio::browser::model_loop::FILE)).ok();
         self.pack_watch = ob_studio::looks::work::PackWatch::new(&dir);
         let pending = h.pending().map(|p| p.at);
         let read_only = !h.writable();
@@ -1446,6 +1449,15 @@ impl App {
         let Some(h) = s.session.history.as_ref() else { return };
         let dir = s.maps.join(&s.session.folder);
         let now = h.doc(ob_studio::looks::FILE).map(str::to_string);
+        let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
+        match ob_studio::browser::model_loop::follow(&dir, h.editor_dir(), self.models_written.as_deref(), models.as_deref()) {
+            Ok(_) => self.models_written = models,
+            Err(e) => {
+                let note = format!("Models not written: {e}");
+                log::warn!("editor: {note}");
+                self.save_note = note;
+            }
+        }
         match ob_studio::looks::work::follow(&dir, h.editor_dir(), self.looks_written.as_deref(), now.as_deref()) {
             Ok(_) => self.looks_written = now,
             Err(e) => {

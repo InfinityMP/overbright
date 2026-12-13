@@ -333,6 +333,12 @@ The mod model is kept in `.editor/models/` with a record (`<name>.model.toml`): 
 local-only and a shared copy leaves it out. The file is read by a worker process of its own with a time and
 memory limit, so a file that crashes the reader cannot take Studio down. `browser export` and `browser import`
 do the same from the command line (`--own` there says a model is entirely your own work).
+Watch edits (Ctrl+Shift+W, `browser watch` on the command line) closes the loop: the exported file is watched while
+you edit it in your own 3D program, and each save that settled is mapped the same way and kept as one undo step of
+the mod's history (undo takes back one save, and its files with it). A material in the file that is not one of the
+model's parts is a new object of your own: it is marked as your own and kept apart in `models/`, which a shared copy
+holds, while the model made from your game files stays local-only. A save that cannot be mapped is shown with the
+reason and changes nothing.
 The model viewer also gives the mesh in numbers: vertices, triangles, whether it is lit, its size in metres (Z up)
 and its parts with their triangles (`browser mesh` prints the same lines). Export area (the button at the top right,
 Ctrl+Shift+E, X on the pad while a chip line has the focus) writes the area of 60 metres around the World camera as

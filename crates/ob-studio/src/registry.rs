@@ -1313,6 +1313,16 @@ pub const COMMANDS: &[Command] = &[
             f("own", Ty::Bool, Req::No, "The model is entirely your own work: shared with the mod, without the game's pictures"),
         ],
     },
+    Command {
+        name: "browser.watch",
+        kind: CommandKind::Run,
+        summary: "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+        args: &[
+            f("file", TEXT, Req::No, "The glTF to watch (default the model's export in the mod's .editor/reference)"),
+            f("model", TEXT, Req::No, "The model it is for (default the one the file says it was exported from)"),
+            f("seconds", F32, Req::No, "For how long (default: until Ctrl+C)"),
+        ],
+    },
     Command { name: "checks.run", kind: CommandKind::Read, summary: "Run the map checks on the pack", args: &[] },
     Command {
         name: "history.show",

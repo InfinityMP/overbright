@@ -611,6 +611,21 @@ materials, skinned models with a glTF skin built from their skeleton ([animation
 duplicated per draw range so each range's palette becomes the joint list). Exports carry
 `extras.ob_view = true`; the import path refuses them as base data (`MSH.15`).
 
+Studio's Browser export (a model as `.gltf` + `.bin` for the author's own 3D program) is such a view and writes:
+
+- `asset.extras.ob_view = true`;
+- `COLOR_0` as RGBA normalized bytes, swizzled from the stored BGRA;
+- one primitive per draw range that draws anything, in range order; each primitive's `extras.ob_range` is the
+  range's number in the solid. A range cut by the end of the index array is clamped to whole triangles inside it
+  and marked `extras.ob_clamped`; a range with nothing inside the array is not a primitive and its number is in the
+  mesh's `extras.ob_ranges_outside_indices`, so the numbering is never silently shifted.
+
+**Own objects.** When an edited view is watched (the model loop, `browser watch`, docs/modding/studio-cli.md), a
+primitive of the file whose material is not one of the original model's parts is a *new object of the author's own*.
+It is set aside from the mapped model, listed in the mod's `models.toml` with `origin = "own"`, and kept in its own
+file `<model>.objects.gltf` (shareable, no game pictures); the model itself stays `from-game-files` and local-only.
+Each saved edit is one undo step of the mod's history.
+
 ## 5. Import
 
 | Source | Decoder | Output |

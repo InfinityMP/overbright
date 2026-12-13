@@ -546,6 +546,7 @@ impl Index {
 pub mod gltf;
 pub mod import;
 pub mod media;
+pub mod model_loop;
 pub mod mesh;
 pub mod views;
 pub mod worker;

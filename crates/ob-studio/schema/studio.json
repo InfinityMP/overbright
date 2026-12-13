@@ -4038,6 +4038,34 @@
       ]
     },
     {
+      "name": "browser.watch",
+      "kind": "run",
+      "summary": "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The glTF to watch (default the model's export in the mod's .editor/reference)"
+        },
+        {
+          "key": "model",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The model it is for (default the one the file says it was exported from)"
+        },
+        {
+          "key": "seconds",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "For how long (default: until Ctrl+C)"
+        }
+      ]
+    },
+    {
       "name": "checks.run",
       "kind": "read",
       "summary": "Run the map checks on the pack",

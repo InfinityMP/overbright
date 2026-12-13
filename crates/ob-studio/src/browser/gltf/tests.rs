@@ -239,3 +239,11 @@ fn a_model_without_geometry_is_left_out_and_counted() {
     assert_eq!((r.placements, r.models, r.skipped), (2, 1, 1));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_mods_references_are_under_the_mods_folder_not_the_working_directory() {
+    let maps = std::env::temp_dir().join("ob-maps-ref");
+    let d = reference_dir_in(&maps, "harbour-edits");
+    assert!(d.is_absolute() && d.starts_with(maps.join("harbour-edits")), "{}", d.display());
+    assert_ne!(d, reference_dir(Path::new("harbour-edits")), "a relative folder name is the old, wrong place");
+}

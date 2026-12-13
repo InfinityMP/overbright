@@ -293,12 +293,14 @@ fn commit_docs(
     docs: BTreeMap<String, Option<String>>,
 ) -> Result<String> {
     let looks = h.doc(ob_studio::looks::FILE).map(str::to_string);
+    let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
     match h.commit(history::STUDIO, label, docs)? {
         Outcome::Made(_) => {}
         other => bail!("not reset: {other:?}"),
     }
     h.save()?;
     let (dir, edir) = (maps.join(folder), store::editor_dir(maps, folder));
+    ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)).map_err(anyhow::Error::msg)?;
     ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
         .map_err(anyhow::Error::msg)?;
     Ok(label.to_string())
@@ -341,10 +343,12 @@ fn reset_in(
 pub fn undo(maps: &Path, folder: &str, redo: bool) -> Result<Option<String>> {
     let mut h = open_write(maps, folder)?;
     let looks = h.doc(ob_studio::looks::FILE).map(str::to_string);
+    let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
     let r = if redo { h.redo(history::STUDIO)? } else { h.undo(history::STUDIO)? };
     h.save()?;
     // A paint taken back or made again: the pack data follows the texture list.
     let (dir, edir) = (maps.join(folder), store::editor_dir(maps, folder));
+    ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)).map_err(anyhow::Error::msg)?;
     ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
         .map_err(anyhow::Error::msg)?;
     Ok(r)
@@ -1233,9 +1237,13 @@ impl Page {
         let done = match writer(session, &folder) {
             Some(s) => {
                 let looks = s.history.as_ref().and_then(|h| h.doc(ob_studio::looks::FILE).map(str::to_string));
+                let models = s.history.as_ref().and_then(|h| h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string));
                 let r = if redo { s.redo() } else { s.undo() };
                 if let Some(h) = s.history.as_ref() {
                     let (dir, edir) = (self.maps.join(&folder), store::editor_dir(&self.maps, &folder));
+                    if let Err(e) = ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)) {
+                        log::warn!("changes: models not written: {e}");
+                    }
                     if let Err(e) =
                         ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
                     {
