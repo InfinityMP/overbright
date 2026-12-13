@@ -399,8 +399,9 @@ fn tab_view(tab: &[u8]) -> Option<TabView<'_>> {
     let solids = u32::from_le_bytes(rest.get(8..12)?.try_into().ok()?) as usize;
     let bin_len = le64(rest, 12)?;
     let rest = rest.get(20..)?;
-    let hashes = rest.get(..solids * 4)?;
-    let ends = rest.get(solids * 4..solids * 8)?;
+    // The count is the file's: every range is checked against what the index holds before it is used.
+    let hashes = rest.get(..solids.checked_mul(4)?)?;
+    let ends = rest.get(solids * 4..solids.checked_mul(8)?)?;
     let rest = rest.get(solids * 8..)?;
     let rows_len = if solids == 0 { 0 } else { le32(ends, solids - 1) as usize };
     Some(TabView { digest, solids, bin_len, hashes, ends, rows: rest.get(..rows_len)?, rebuild: rest.get(rows_len..)? })
@@ -428,8 +429,12 @@ fn solids_by_tab(
         let from = if i == 0 { 0 } else { le32(t.ends, i - 1) as usize };
         let mut r = ob_core::cache::Reader::new(t.rows.get(from..le32(t.ends, i) as usize)?);
         let Row { mut solid, stride, vertices, indices } = Row::get(&mut r).ok()?;
-        let v = bin.get(vertices.0 as usize..(vertices.0 + vertices.1) as usize)?;
-        let ix = bin.get(indices.0 as usize..(indices.0 + indices.1) as usize)?;
+        // A row ends where its end offset says.
+        if !r.done() {
+            return None;
+        }
+        let v = span(bin, vertices)?;
+        let ix = span(bin, indices)?;
         fill_vertices(&mut solid, stride as usize, v, ix);
         Some(solid)
     };
@@ -453,7 +458,7 @@ fn encode_by_tab(json: &[u8], bin: &[u8], tab: &[u8], start: usize, trusted: boo
         return None;
     }
     let n = u32::from_le_bytes(r.get(8..12)?.try_into().ok()?) as usize;
-    let table = r.get(12..12 + n * 24)?;
+    let table = r.get(12..n.checked_mul(24)?.checked_add(12)?)?;
     let skel_len = le64(r, 12 + n * 24)? as usize;
     let skeleton = r.get(20 + n * 24..)?;
     if skeleton.len() != skel_len || n == 0 {
@@ -463,12 +468,18 @@ fn encode_by_tab(json: &[u8], bin: &[u8], tab: &[u8], start: usize, trusted: boo
     for h in table.chunks_exact(24) {
         let (pos, off, len) = (le64(h, 0)? as usize, le64(h, 8)? as usize, le64(h, 16)? as usize);
         let lit = pos.checked_sub(out.len() - base)?;
-        out.extend_from_slice(skeleton.get(at..at + lit)?);
+        out.extend_from_slice(skeleton.get(at..at.checked_add(lit)?)?);
         at += lit;
-        out.extend_from_slice(bin.get(off..off + len)?);
+        out.extend_from_slice(bin.get(off..off.checked_add(len)?)?);
     }
     out.extend_from_slice(skeleton.get(at..)?);
     Some(())
+}
+
+/// The `(offset, length)` range of `bin` an index row names; None when it does not fit (or overflows).
+fn span(bin: &[u8], (at, len): (u64, u64)) -> Option<&[u8]> {
+    let at = usize::try_from(at).ok()?;
+    bin.get(at..at.checked_add(usize::try_from(len).ok()?)?)
 }
 
 fn fill_vertices(s: &mut engine::Solid, stride: usize, v: &[u8], i: &[u8]) {
