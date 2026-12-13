@@ -162,20 +162,17 @@ fn a_failing_check_and_a_value_out_of_range_name_the_one_mod() {
 #[cfg(unix)]
 #[test]
 fn a_crash_in_the_test_game_and_a_run_that_differs_name_the_one_mod() {
-    use std::os::unix::fs::PermissionsExt;
     let d = ob_testkit::Scratch::new("bisect-game");
     let root = d.path();
     let mods = eight(root, "m4", |p| std::fs::write(p.join("crash"), "").unwrap());
     // A game that stops without a replay when a pack with a `crash` file is mounted, and replays another run when one
     // with a `drift` file is.
     let exe = root.join("game");
-    std::fs::write(
+    ob_testkit::write_script(
         &exe,
         "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in --replay) run=$2;; --stream) out=$2;; esac; shift; done\n\
          for p in \"$NFSU2_DATA_DIR\"/mods/*; do\n[ -e \"$p/crash\" ] && exit 3\n[ -e \"$p/drift\" ] && cp \"$run.other\" \"$out\" && exit 0\ndone\ncp \"$run\" \"$out\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let run_file = root.join("a.obrun");
     std::fs::write(&run_file, crate::bench_runs::tests::text(&crate::runs::fixtures::sprint(20.0, 0.0, 4))).unwrap();
     std::fs::write(root.join("a.obrun.other"), crate::bench_runs::tests::text(&crate::runs::fixtures::sprint(21.0, 0.0, 4))).unwrap();

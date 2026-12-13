@@ -396,10 +396,8 @@ fn the_runs_are_chosen_with_the_arrows_and_the_comparison_is_the_same_at_any_fra
 
 #[cfg(unix)]
 fn stand_in(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("game");
-    std::fs::write(&p, body).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ob_testkit::write_script(&p, body);
     p
 }
 
