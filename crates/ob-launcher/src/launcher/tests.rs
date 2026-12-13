@@ -531,6 +531,37 @@ fn game_language_row_lists_only_supported_languages() {
     assert_eq!(super::window::language_args("German"), ["--language", "German"]);
 }
 
+/// The VR switch (Settings › Advanced): off by default, kept in launcher.txt, and the game gets `--vr` only
+/// when the build has VR and the switch is on; a build without VR shows no row.
+#[test]
+fn vr_switch_row_and_game_arguments() {
+    use super::model::Prefs;
+    use super::window::{vr_args_for, VR_BUILD};
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = app(&env, &fonts, Screen::Advanced, 1280, 720, 1.0);
+    assert!(!a.model.prefs.vr, "off by default");
+    assert_eq!(a.ui.get("vr").is_some(), VR_BUILD, "the row is there only in a build with VR");
+    let t = all_text(&a);
+    assert_eq!(t.contains("VR headset (OpenXR)") && t.contains("docs/playing/vr.md"), VR_BUILD, "{t}");
+    if VR_BUILD {
+        a.st.focus = Some("vr");
+        key(&mut a, &fonts, Key::Right);
+        assert!(a.model.prefs.vr);
+        assert_eq!(super::window::vr_args(&a.model.prefs), ["--vr"]);
+        key(&mut a, &fonts, Key::Right);
+        assert!(!a.model.prefs.vr && super::window::vr_args(&a.model.prefs).is_empty());
+    }
+    // The setting as the file keeps it, and what each kind of build passes on.
+    let on = Prefs { vr: true, ..Prefs::default() };
+    assert!(on.text().contains("vr on") && Prefs::parse(&on.text()).vr);
+    assert!(!Prefs::default().text().contains("vr"), "off stays unwritten");
+    assert!(!Prefs::parse("vr off\n").vr);
+    assert_eq!(vr_args_for(true, &Prefs::parse("vr on\n")), ["--vr"]);
+    assert!(vr_args_for(true, &Prefs::default()).is_empty());
+    assert!(vr_args_for(false, &on).is_empty(), "a build without VR never passes --vr");
+}
+
 /// The start boxes Skip Intro Movies and Skip Title Screen are the game's
 /// own rows: toggled on the main screen, saved to options.txt as the
 /// game writes them, read back by the game's parser and by the launcher;
@@ -1329,7 +1360,7 @@ fn mods_order_only_on_a_collision() {
 #[test]
 fn launcher_prefs_and_paused_round_trip() {
     use super::model::{Paused, Prefs};
-    let p = Prefs { text: 150, reduced_motion: true, sounds: true, updates: Some(true) };
+    let p = Prefs { text: 150, reduced_motion: true, sounds: true, updates: Some(true), vr: true };
     assert_eq!(Prefs::parse(&p.text()), p);
     assert_eq!(Prefs::parse(&Prefs { updates: Some(false), ..p }.text()).updates, Some(false));
     assert_eq!(Prefs::default().updates, None, "unanswered: no check");

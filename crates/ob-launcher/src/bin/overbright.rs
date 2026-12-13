@@ -352,7 +352,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         if ob_launcher::launcher::platform_deck::held_at_start() {
             log::info!("Shift / Ctrl / View held: the launcher window");
         } else {
-            match game.start() {
+            // The Advanced page's VR switch counts for this start too (the window adds it itself at Play).
+            let mut direct = game.clone();
+            direct.args.extend(window::vr_args(&model::Env::prefs(&model::RealEnv)));
+            match direct.start() {
                 Ok(r) => {
                     let e = r.wait();
                     if !e.failed() {

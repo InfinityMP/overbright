@@ -1527,6 +1527,17 @@ fn build_advanced(b: &mut Builder, m: &Model) {
         use super::update_check::words as w;
         b.value_row("updates", w::ROW, if m.prefs.updates == Some(true) { w::ROW_ON } else { w::ROW_OFF }, &[w::ROW_OFF.into(), w::ROW_ON.into()], false, true);
     }
+    if super::window::VR_BUILD {
+        b.value_row(
+            "vr",
+            "VR headset (OpenXR)",
+            if m.prefs.vr { "On" } else { "Off" },
+            &["Off".into(), "On".into()],
+            false,
+            true,
+        );
+        b.row_note("Needs an OpenXR runtime (SteamVR, Monado, WMR) and a headset. See docs/playing/vr.md.");
+    }
     if m.root.is_some() {
         b.sum_row("prepare", "Get shaders ready again", "");
         b.sum_row("game_data", "Game data", &m.game_data.row_words());
@@ -4001,11 +4012,12 @@ impl<'e> App<'e> {
                 self.go(Screen::Settings);
                 self.st.focus = Some("advanced");
             }
-            (Screen::Advanced, Event::Step(id @ ("motion" | "sounds" | "text_size"), d)) => {
+            (Screen::Advanced, Event::Step(id @ ("motion" | "sounds" | "vr" | "text_size"), d)) => {
                 let p = &mut self.model.prefs;
                 match *id {
                     "motion" => p.reduced_motion = !p.reduced_motion,
                     "sounds" => p.sounds = !p.sounds,
+                    "vr" => p.vr = !p.vr,
                     _ => {
                         let sizes = super::model::Prefs::TEXT_SIZES;
                         let i = sizes.iter().position(|v| *v == p.text).unwrap_or(0) as i32;

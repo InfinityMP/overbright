@@ -914,11 +914,13 @@ pub struct Prefs {
     pub sounds: bool,
     /// Check for new versions at start (`update_check`): None until the player was asked, which sends nothing.
     pub updates: Option<bool>,
+    /// Start the game with `--vr` (OpenXR headset, docs/playing/vr.md): off by default; only offered by a build with the `vr` feature.
+    pub vr: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { text: 100, reduced_motion: false, sounds: false, updates: None }
+        Prefs { text: 100, reduced_motion: false, sounds: false, updates: None, vr: false }
     }
 }
 
@@ -931,8 +933,10 @@ impl Prefs {
             Some(on) => format!("updates {}\n", if on { "on" } else { "off" }),
             None => String::new(),
         };
+        // Written only when on, so a file that never had VR is unchanged.
+        let vr = if self.vr { "vr on\n" } else { "" };
         format!(
-            "# The launcher's own preferences.\ntext_size {}\nmotion {}\nsounds {}\n{updates}",
+            "# The launcher's own preferences.\ntext_size {}\nmotion {}\nsounds {}\n{updates}{vr}",
             self.text,
             if self.reduced_motion { "reduced" } else { "full" },
             if self.sounds { "on" } else { "off" }
@@ -949,6 +953,7 @@ impl Prefs {
                 Some(("motion", v)) => p.reduced_motion = v.trim() == "reduced",
                 Some(("sounds", v)) => p.sounds = v.trim() == "on",
                 Some(("updates", v)) => p.updates = Some(v.trim() == "on"),
+                Some(("vr", v)) => p.vr = v.trim() == "on",
                 _ => {}
             }
         }
