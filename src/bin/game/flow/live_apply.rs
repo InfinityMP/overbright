@@ -558,6 +558,10 @@ mod tests {
     )]
     fn a_car_value_edit_reaches_the_running_car() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        // The test mod's record overlays are process-wide: every car type read while it is set (any test's
+        // `Game::new`, any car load) takes the edited mass. So this test runs alone: after the turn (the other
+        // tests here take it before their game), before the packs' lock.
+        crate::tests::test_isolation::exclusive();
         let _packs = ob_assets::mod_packs::test_lock();
         ob_assets::tools::map::set_live(true);
         let mut game = Game::new().unwrap();

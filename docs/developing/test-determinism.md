@@ -82,10 +82,13 @@ menu timings under heavy load can differ; no failure seen from it.
   test (`tests/*.rs` integration binaries may: one process per file).
 * Before changing a process-wide value (an Enhancements row and
   `apply_enhancements`, `qol::set_*`, `display::set_*`, photo mode,
-  `UNLOCK_ALL`, a new global flag such as the drag/drift/outrun parity's Outrun Variety), call
+  `UNLOCK_ALL`, a new global flag such as the drag/drift/outrun parity's Outrun Variety, a test run's mod
+  (`mod_packs::set_test_mod`: its record overlays reach every car type read in the process), call
   `test_isolation::exclusive()` (game tests) or hold
   `qol::test_globals()` (library tests). Add a new global's default to
   `test_isolation::reset_globals` / `TestGlobals::drop`.
+* A lock of the test's own (a `TURN` mutex) is taken before `exclusive()`, the packs' `mod_packs::test_lock()`
+  after it: a test waiting for `exclusive()` then holds nothing another test waits for.
 * `NFSU2_TEST_SHARED_STATE=1` turns the game tests' sandbox off, to
   reproduce the old behaviour.
 * Read a drawn frame back only after `WindowState::settle`: the frame's

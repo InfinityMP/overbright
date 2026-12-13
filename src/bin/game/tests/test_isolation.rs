@@ -71,6 +71,13 @@ fn reset_globals() {
     // A test's rain scene (`--shot explore_rain`'s clock): also put back
     // when the test failed before it did so itself.
     crate::dev::hooks::SHOT_RAIN_CLOCK.store(0, std::sync::atomic::Ordering::Relaxed);
+    // A test run's mod (its record overlays and engine tables), also when the test failed before it took it
+    // away itself.
+    if ob_assets::mod_packs::test_mod().is_some() {
+        ob_assets::mod_packs::set_test_mod(None);
+        ob_assets::car::reload_overlays();
+        ob_assets::mod_packs::remount_tables();
+    }
 }
 
 /// The calling test's sandbox (its own data folder and current profile)
