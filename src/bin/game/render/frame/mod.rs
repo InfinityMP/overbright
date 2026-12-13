@@ -95,6 +95,54 @@ struct PostDone {
     scene_submitted: Option<ob_render::render::Submitted>,
 }
 
+/// VR: the race's HUD quads of the window's last frame and its size, for the headset's HUD panel.
+#[cfg(feature = "vr")]
+static VR_HUD_QUADS: std::sync::Mutex<Option<(Vec<Quad>, (u32, u32))>> = std::sync::Mutex::new(None);
+
+/// VR: the race's HUD drawn over black and over white (each pass submitted before the next is recorded: the UI
+/// renderer writes its vertices with `write_buffer`), then made see-through for the headset (`xr::publish_hud`).
+#[cfg(feature = "vr")]
+fn draw_vr_hud(w: &mut WindowState, assets: &ob_assets::frontend::assets::Assets, quads: &[Quad], size: (u32, u32)) {
+    static TARGETS: std::sync::Mutex<Option<[wgpu::Texture; 2]>> = std::sync::Mutex::new(None);
+    let Ok(mut targets) = TARGETS.lock() else { return };
+    let format = w.config.format;
+    let extent = wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 };
+    if targets.as_ref().is_none_or(|t| t[0].size() != extent || t[0].format() != format) {
+        let make = |label| {
+            w.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        *targets = Some([make("vr hud over black"), make("vr hud over white")]);
+    }
+    let Some(t) = targets.as_ref() else { return };
+    for (texture, background) in t.iter().zip([wgpu::Color::BLACK, wgpu::Color::WHITE]) {
+        let view = texture.create_view(&Default::default());
+        let mut clear = w.gpu.device.create_command_encoder(&Default::default());
+        drop(clear.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("vr hud background"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(background), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        }));
+        let alpha = ob_render::render::ui::Alpha { zeroed: false, opaque: true };
+        let ui = w.ui.record_encoder(&w.gpu, assets, &view, size, quads, false, alpha);
+        w.gpu.queue.submit([clear.finish(), ui.finish()]);
+    }
+    ob_render::render::xr::publish_hud(&w.gpu, &t[0], &t[1]);
+}
+
 impl Game {
     /// `poses`, the frame's values between the tick snapshots
     /// ([`render::snapshot::FramePoses`]); `photo_camera`: photo mode's
@@ -263,10 +311,150 @@ impl FrameDraw<'_, '_, '_, '_> {
             return Ok(());
         }
         let Some(acquired) = self.acquire_targets(targets.out_size, &mut world.scene_submitted) else { return Ok(()) };
+        #[cfg(feature = "vr")]
+        let vr_inputs = (world.in_game, prep.aid_target, prep.rollers, prep.temporal_mover);
         let post = self.draw_post(prep, &targets, world, Some(&acquired.view));
         self.draw_ui_submit(targets.out_size, &targets.settings, acquired, post);
         self.out.presented = true;
+        // VR stereo (`--vr`): the world again for each eye, after the window's frame.
+        #[cfg(feature = "vr")]
+        if vr_inputs.0 && ob_render::render::xr::active() {
+            self.draw_eyes(&targets, vr_inputs.1, vr_inputs.2, vr_inputs.3);
+        }
         Ok(())
+    }
+
+    /// VR stereo (VR phase 3): the world's scene drawn once per eye from the frame's camera with the head's
+    /// pose laid on it (`xr::eye_camera`), into the headset's eye images (`xr::begin_eyes`), when the headset
+    /// has new views. After the window's frame has gone to the GPU, and each eye's scene submitted before the
+    /// next is recorded: the renderers write their per-frame values with `queue.write_buffer`, which a later
+    /// recording would overwrite before an earlier one's submission. The Original preset's path only (no
+    /// multisampling, temporal pass, upscaling or staging): otherwise the headset keeps the screen.
+    #[cfg(feature = "vr")]
+    fn draw_eyes(&mut self, t: &FrameTargets, aid_target: Option<Vec3>, rollers: Option<[glam::Mat4; 4]>, mover: u32) {
+        use ob_render::render::xr;
+        static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        // Each eye's own post chain (the streak buffer holds that eye's past frames).
+        static VR_POST: std::sync::Mutex<[Option<PostFx>; 2]> = std::sync::Mutex::new([None, None]);
+        if t.samples > 1 || t.temporal_on || t.upscaling || t.staged || t.blur_after_upscale {
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::warn!("VR: stereo needs Full Screen Anti-Aliasing, the temporal pass and upscaling off; the screen instead");
+            }
+            return;
+        }
+        let (Some(w), Some(d), Some(base)) = (self.r.window.as_mut(), self.r.writes.drive.as_deref_mut(), self.camera) else {
+            return;
+        };
+        let Some(slot) = xr::begin_eyes(&w.gpu.device, w.config.format) else { return };
+        let _span = ob_core::prof::acc::span("vr eyes");
+        let started = std::time::Instant::now();
+        // The window's frame on the GPU first (its uniforms written before the eyes').
+        w.settle();
+        let Ok(mut vr_post) = VR_POST.lock() else { return };
+        let format = w.config.format;
+        // The game's post passes per eye: glow, streaks, overbright, bleach bypass and the tint as on the
+        // screen. Not motion blur (a smear across the view as the head turns) nor the lens's raindrops (a
+        // camera's lens, which the player's eyes have not).
+        let switches = ob_render::render::postfx::Switches { motion_blur: false, rain_splatter: false, ..t.settings.switches };
+        let opts = &t.settings.opts;
+        let steady = std::env::var("NFSU2_VR_HORIZON").map_or(true, |v| v != "car");
+        let aspect = slot.size.0 as f32 / slot.size.1.max(1) as f32;
+        // The cornering vignette (opt-in): how hard the camera turns, once for both eyes.
+        let vignette = xr::vignette_strength() * if xr::vignette_strength() > 0.0 { xr::turn_amount(base.forward()) } else { 0.0 };
+        for eye in 0..2 {
+            let post = vr_post[eye].get_or_insert_with(|| PostFx::new(&w.gpu, format));
+            post.set_output_size(slot.size);
+            let scene = post.scene_view(&w.gpu, slot.size, opts);
+            let mut camera = xr::eye_camera(&base, &slot.poses[eye], steady);
+            let inputs = FrameInputs {
+                aspect,
+                size: slot.size,
+                samples: 1,
+                ssao_texel_scale: 1.0,
+                out_size: slot.size,
+                clocks: self.v.poses.clocks,
+                settings: t.settings,
+                gate_glow: true,
+                paused_fallback: true,
+                pool_traffic: TrafficSet::ExploreOnly,
+                glow_traffic: TrafficSet::Live,
+                rear_view: false,
+                photo_open: false,
+                aid_target,
+                rollers,
+                mover,
+                still: None,
+                blur_after_upscale: false,
+                format,
+                stepped: self.v.poses.stepped.as_ref().map(Stepped::of_tick),
+            };
+            let ctx = SceneCtx {
+                gpu: &w.gpu,
+                post: &mut *post,
+                color: &scene,
+                depth: &slot.depth,
+                d: &mut *d,
+                camera: &mut camera,
+                render: &mut *self.r.state,
+                game: SceneGame {
+                    poses: self.v.poses,
+                    mode: self.v.mode,
+                    paused_race: self.v.paused_race,
+                    traffic: self.v.traffic,
+                    encounters: self.v.encounters,
+                    shop_scene: self.v.shop_scene,
+                    scene_crowd: self.v.scene_crowd,
+                    ghost: self.v.ghost,
+                    settings: &self.v.settings,
+                },
+                encoder: new_frame_encoder(&w.gpu),
+                path: ScenePath::Window {
+                    cars: &mut w.cars,
+                    belt: &mut w.belt,
+                    encoded: Vec::new(),
+                    temporal_on: false,
+                    late_on: false,
+                    jitter: glam::Vec2::ZERO,
+                    smoke_format: t.smoke_format,
+                    late_format: t.late_format,
+                },
+            };
+            let game_frame = match draw_world_scene(ctx, &inputs) {
+                Ok(out) => {
+                    if let Some(s) = out.submitted {
+                        s.wait();
+                    }
+                    out.game_frame
+                }
+                Err(e) => {
+                    log::warn!("VR: eye {eye} not drawn: {e:#}");
+                    return;
+                }
+            };
+            // The post passes from the eye's scene into its image (submitted before the next eye's scene
+            // writes the glows' uniforms).
+            post.set_tick_level(self.v.poses.vis.overbright);
+            let renderer = if switches.light_glow { self.r.state.world.as_ref() } else { None };
+            let depth = &slot.depth;
+            let mut encoder = w.gpu.device.create_command_encoder(&Default::default());
+            post.apply(&w.gpu, opts, &mut encoder, &slot.color[eye], switches, game_frame, 1, false, &mut |e, streak, resolve| {
+                if let Some(r) = renderer {
+                    r.draw_glows_resolved(e, streak, resolve, depth, true);
+                }
+            });
+            xr::draw_vignette(&w.gpu, &mut encoder, &slot.color[eye], format, &slot.poses[eye], vignette);
+            w.gpu.queue.submit([encoder.finish()]);
+        }
+        xr::publish_eyes(&w.gpu, slot);
+        if let Some((quads, size)) = VR_HUD_QUADS.lock().ok().and_then(|mut q| q.take()) {
+            draw_vr_hud(w, &self.v.game_data.assets, &quads, size);
+        }
+        // The eyes' cost on this thread (both scenes, waited for): a slow one shows as a hitch.
+        static SLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let took = started.elapsed();
+        if took > std::time::Duration::from_millis(14) && SLOW.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 40 {
+            log::info!("VR pacing: the eyes took {:.1} ms", took.as_secs_f64() * 1e3);
+        }
     }
 
     /// The window's frame settings (the swap chain, HDR, packs, filters),
@@ -891,6 +1079,13 @@ impl FrameDraw<'_, '_, '_, '_> {
         ob_render::render::display::set_scene_capped(fe_scene_capped(self.v.mode, garage_drawn));
         // Encoded (wgpu's `finish`) on a render thread, as the post passes.
         let ui = w.ui.record_encoder(&w.gpu, &self.v.game_data.assets, &view, out_size, &quads, !cleared, alpha);
+        // VR (`--vr`): the race's HUD kept for the headset's panel (`draw_vr_hud`, after the eyes).
+        #[cfg(feature = "vr")]
+        if in_game && ob_render::render::xr::hud_wanted()
+            && let Ok(mut kept) = VR_HUD_QUADS.lock()
+        {
+            *kept = Some((quads.clone(), out_size));
+        }
         ob_render::render::display::set_scene_capped(false);
         drop(span);
         let _span = ob_core::prof::acc::span("post and ui: submit");
@@ -946,7 +1141,17 @@ impl FrameDraw<'_, '_, '_, '_> {
             captured
         } else {
             let ui = ob_render::render::Finishing::start(ui);
-            let last = hdr_pass(w);
+            #[allow(unused_mut)]
+            let mut last = hdr_pass(w);
+            // VR cinema (`--vr`): the finished frame copied for the headset's screen, after the UI and in
+            // the same submission (`ob_render::render::xr::copy_frame`); nothing without a headset session.
+            #[cfg(feature = "vr")]
+            if hdr_target.is_none()
+                && let Some(f) = frame.as_ref()
+                && let Some(copy) = ob_render::render::xr::copy_frame(&w.gpu.device, &w.gpu.queue, &f.texture)
+            {
+                last.push(copy);
+            }
             w.frame_end = Some(ob_render::render::FrameEnd::start_ui(
                 w.gpu.queue.clone(),
                 scene_submitted,

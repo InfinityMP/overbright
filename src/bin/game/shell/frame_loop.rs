@@ -56,6 +56,9 @@ impl Game {
         if let Some(due) = due {
             ob_core::frame_clock::wait_until(due);
         }
+        // VR: the rest of the wait on the headset's own clock (its next head pose, `xr::wait_new_head`).
+        #[cfg(feature = "vr")]
+        ob_render::render::xr::wait_new_head();
         let epoch = self.pacing.started;
         let secs = |t: Instant| (t - epoch).as_secs_f64();
         let now_t = Instant::now();
@@ -281,6 +284,13 @@ impl Game {
         // background / menu / battery cap, the longer of it and the above.
         if let Some(cap) = self.power_cap() {
             period = Some(period.map_or(cap, |p| p.max(cap)));
+        }
+        // VR: no faster than the headset (a little under its period, so a game frame is ready for each
+        // of its frames; the eyes are drawn once per headset frame, `xr::begin_eyes`).
+        #[cfg(feature = "vr")]
+        if let Some(p) = ob_render::render::xr::frame_period() {
+            let p = p.mul_f32(0.95);
+            period = Some(period.map_or(p, |q| q.max(p)));
         }
         let mut due = period.map(|p| self.pacing.last + p);
         if low_latency {

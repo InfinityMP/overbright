@@ -71,6 +71,17 @@ Mozilla Public License 2.0 is compatible with the GPL-3.0 (its section 3.3); the
 https://crates.io/crates/symphonia. They bring `encoding_rs` ((Apache-2.0 OR MIT) AND BSD-3-Clause) and
 `multiversion_no_op` (Apache-2.0 OR MIT). Their licence texts are in THIRD-PARTY-LICENSES.txt of a release.
 
+## openxr, openxr-sys and the OpenXR loader (VR, opt-in)
+
+In every release build (the `vr` feature is compiled in; VR stays off until the game is started with `--vr`; `crates/ob-render/src/render/xr/`): the `openxr` crate 0.22 and
+`openxr-sys` 0.14 (https://github.com/Ralith/openxrs), used as Rust crates, unmodified: MIT OR Apache-2.0, by
+Benjamin Saunders and the openxrs contributors. With their `static` feature they compile the Khronos OpenXR
+loader from the OpenXR-SDK sources bundled in `openxr-sys` (https://github.com/KhronosGroup/OpenXR-SDK):
+Apache-2.0, Copyright The Khronos Group Inc.; the loader compiles in JsonCpp (bundled in the same sources,
+`src/external/jsoncpp`): MIT or public domain, by Baptiste Lepilleur and the JsonCpp authors. `ash` 0.38
+(MIT OR Apache-2.0), already in the tree through wgpu, is named directly for the Vulkan handles. The released
+builds include the feature and carry these licence texts in THIRD-PARTY-LICENSES.txt.
+
 ## FFmpeg (VP6 and MPEG audio tables)
 
 Used in `src/exe_tables/third_party/ffmpeg_vp6.rs` and

@@ -41,6 +41,12 @@ impl Game {
                 .cycle(self.platform.keys.contains(&KeyCode::ShiftLeft) || self.platform.keys.contains(&KeyCode::ShiftRight));
             return Ok(());
         }
+        // VR (`--vr`): F5 recentres the headset (the head's place and heading now become the driver's seat).
+        #[cfg(feature = "vr")]
+        if code == KeyCode::F5 && ob_render::render::xr::active() {
+            ob_render::render::xr::recenter();
+            return Ok(());
+        }
         // A test run that is recorded: the problem mark key drops a mark into the run (`enh::replay::MARK_KEY`;
         // the run file's `mark` event: where the car is now). Nothing outside a recorded test run.
         if code == crate::enh::replay::MARK_KEY && self.drop_mark() {

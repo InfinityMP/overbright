@@ -184,6 +184,9 @@ impl Layout {
     }
 }
 
+/// The scripted source number the game-fed pad takes (no script uses it); see [`Host::set_virtual_pad`].
+const VIRTUAL_PAD: u32 = 0x4F42_5652;
+
 /// Where a device's inputs come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -739,6 +742,43 @@ impl Host {
         self.publish();
         self.ff_sync();
         any
+    }
+
+    /// A pad the game feeds itself (the headset's controllers in VR): with `Some` inputs it is attached (as a
+    /// standard Xbox-class pad, so the Modern layout's bindings drive it) and takes them; `None` detaches it.
+    /// True when it was attached or detached (the caller applies the profile's maps then). Nothing else calls
+    /// it: without it the pads are as before.
+    pub fn set_virtual_pad(&mut self, name: &str, inputs: Option<PadInputs>) -> bool {
+        let source = Source::Script(VIRTUAL_PAD);
+        match inputs {
+            Some(i) => {
+                if let Some(d) = self.devices.iter_mut().find(|d| d.source == source) {
+                    d.inputs = i;
+                    return false;
+                }
+                let mut guid = [0u8; 16];
+                guid[..4].copy_from_slice(b"OBVR");
+                guid[4..6].copy_from_slice(&0x045Eu16.to_le_bytes());
+                guid[6..8].copy_from_slice(&0x028Eu16.to_le_bytes());
+                let mut d = self.present(source, guid, name.to_string(), 0x045E, 0x028E, true);
+                d.inputs = i;
+                let attached = self.attach(d);
+                if attached {
+                    log::info!("pads: {name} attached");
+                    self.publish();
+                }
+                attached
+            }
+            None => {
+                let mut ch = Changes::default();
+                let gone = self.detach(source, &mut ch);
+                if gone {
+                    log::info!("pads: {name} detached");
+                    self.publish();
+                }
+                gone
+            }
+        }
     }
 
     /// 0x5CD200 / 0x5CA6A0: a new device takes the first free channel

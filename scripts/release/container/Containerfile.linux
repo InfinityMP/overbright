@@ -12,9 +12,9 @@ ARG SHA_RUSTC=0e37cb339f447fc44d6d781073bacacebfdc5612f2600e4c7e84c266f5f3aced
 ARG SHA_CARGO=2f512d170d3dd23e16ababcda32ee2e6d5172d861a7af1f504e0b1e270cafab9
 ARG SHA_STD_LINUX=f5022e6c95a5ad23cca2513dc8281200f585fa188de6370aa37b128a43f876a3
 
-# A C compiler (mimalloc), ALSA and udev headers (cpal, gilrs), binutils for the checks (readelf, strings).
-RUN dnf -y -q install --setopt=install_weak_deps=False \
-      gcc gcc-c++ make pkgconf-pkg-config alsa-lib-devel systemd-devel ca-certificates curl xz tar gzip \
+# A C compiler (mimalloc), cmake and the X11 headers (the OpenXR loader of the `vr` feature; its C++ runtime is linked statically), ALSA and udev headers (cpal, gilrs), binutils for the checks (readelf, strings).
+RUN dnf -y -q install --enablerepo=powertools --setopt=install_weak_deps=False \
+      gcc gcc-c++ libstdc++-static make cmake libX11-devel pkgconf-pkg-config alsa-lib-devel systemd-devel ca-certificates curl xz tar gzip \
       binutils findutils diffutils \
  && dnf clean all
 
