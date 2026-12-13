@@ -293,7 +293,7 @@ fn setup<'s>(game: &mut Game, screen: &'s str, env: &ShotEnv) -> Result<Setup<'s
     // `crib_parts` is the garage's own parts storage on CRIB01.
     let shop_kind = match screen {
         "carlot" | "carlot_next" | "carlot_exit" | "carlot_stock" => Some(4),
-        "bodyshop" | "parts" | "parts_bumper" | "parts_hood" | "rims" | "rimstyles" | "rimsizes" | "mouse_parts" => {
+        "bodyshop" | "parts" | "parts_bumper" | "parts_hood" | "parts_hood_last" | "parts_hood_pick" | "rims" | "rimstyles" | "rimsizes" | "mouse_parts" => {
             Some(2)
         }
         "graphics" | "paint" | "paint_base" | "paint_engine" | "vinyls" | "vinyls_sponsor" | "decals"

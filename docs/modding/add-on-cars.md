@@ -153,8 +153,8 @@ declaration; `NFSU2_TRY_PACK=<pack id>` turns it on for one run.
 
 The record, the registry and loading an added car in a race come with #599; the rest is tracked in #94.
 
-- **Parts of its own.** An added car's parts are a copy of its source car's; parts made for it (and for any car)
-  come with add-on parts.
+- **Parts of its own.** An added car's parts are a copy of its source car's; parts added for it (and for any car)
+  are in [add-on-parts.md](add-on-parts.md).
 - **Unlock rules of its own.** An added car is in the lot from the start; a pack cannot yet give it an unlock
   event.
 - **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's.

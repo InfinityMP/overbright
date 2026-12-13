@@ -9,7 +9,9 @@
 //!
 //! It also holds the career car slots that hold an added car ([`Car`], docs/modding/add-on-cars.md): the profile file
 //! keeps a car the original has in that slot, and the sidecar says which added car stands in for it while its pack
-//! is on.
+//! is on. And the add-on parts a profile's cars have fitted or bought (`[[added_part]]` tables,
+//! [`crate::car::addon_parts`], docs/modding/add-on-parts.md). Each kind reads only its own tables, so a file written
+//! with one kind or none of them still reads.
 
 use std::path::{Path, PathBuf};
 
@@ -233,20 +235,27 @@ pub fn root() -> PathBuf {
 /// Records `packs` for the profile `name` in `root`: a file when any pack is on, none when none is (and a file left
 /// from an earlier save is removed).
 pub fn write_in(root: &Path, name: &str, packs: &[Pack]) -> std::io::Result<()> {
-    write_with_in(root, name, packs, &[])
+    write_with_in(root, name, packs, &[], "")
 }
 
-/// [`write_in`] with the added cars' slots: a file when a pack is on or a slot holds an added car.
-pub fn write_with_in(root: &Path, name: &str, packs: &[Pack], cars: &[Car]) -> std::io::Result<()> {
+/// [`write_in`] with what the profile keeps of pack content: the added cars' slots (`cars`) and `extra`, the text of
+/// its add-on parts ([`crate::car::addon_parts::entries_text`]), appended as it is. A file when a pack is on, a slot
+/// holds an added car or `extra` holds anything.
+pub fn write_with_in(root: &Path, name: &str, packs: &[Pack], cars: &[Car], extra: &str) -> std::io::Result<()> {
     let path = path_in(root, name);
-    if packs.is_empty() && cars.is_empty() {
+    if packs.is_empty() && cars.is_empty() && extra.is_empty() {
         return match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
     std::fs::create_dir_all(root)?;
-    ob_core::platform::fs::write_atomic(&path, to_text_with(packs, cars).as_bytes(), false)
+    ob_core::platform::fs::write_atomic(&path, (to_text_with(packs, cars) + extra).as_bytes(), false)
+}
+
+/// The sidecar's text for `name` in `root` (None when there is no sidecar).
+pub fn read_text_in(root: &Path, name: &str) -> Option<String> {
+    std::fs::read_to_string(path_in(root, name)).ok()
 }
 
 /// The packs recorded for `name` in `root` (none when there is no sidecar).
@@ -261,12 +270,13 @@ pub fn check_in(root: &Path, name: &str, now: &[Pack]) -> Vec<Notice> {
 
 /// After a profile save: records the packs that are on for `name`.
 pub fn record(name: &str) {
-    record_with(name, &[]);
+    record_with(name, &[], "");
 }
 
-/// After a profile save: records the packs that are on and the slots that hold an added car for `name`.
-pub fn record_with(name: &str, cars: &[Car]) {
-    if let Err(e) = write_with_in(&root(), name, &super::active(), cars) {
+/// After a profile save: records the packs that are on, the slots that hold an added car and the profile's add-on
+/// parts (`extra`, see [`write_with_in`]) for `name`.
+pub fn record_with(name: &str, cars: &[Car], extra: &str) {
+    if let Err(e) = write_with_in(&root(), name, &super::active(), cars, extra) {
         log::warn!("mod pack record for {name}: {e}");
     }
 }

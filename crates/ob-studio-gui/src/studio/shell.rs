@@ -1677,6 +1677,12 @@ impl Studio {
         let text = self.doc_text(ob_studio::cars::FILE);
         let has_mod = self.open_mod().is_some();
         self.cars.cars.feed(bases, text.as_deref(), has_mod);
+        // The add-on parts file is read as it is: the history keeps no copy of it.
+        let parts = self.doc_text(ob_assets::car::addon_parts::FILE).or_else(|| {
+            let folder = self.open_mod()?.folder.clone();
+            std::fs::read_to_string(self.maps.join(folder).join(ob_assets::car::addon_parts::FILE)).ok()
+        });
+        self.cars.cars.feed_parts(parts.as_deref());
         let game = self.game.clone().flatten();
         let dir = self.open_mod().map(|m| m.dir.clone());
         let key: CarsKey = (game.clone(), text.clone(), dir.clone());

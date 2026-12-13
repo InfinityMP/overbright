@@ -38,6 +38,11 @@ pub fn load(name: &str) -> Result<NativeSave> {
     set_current(&name, s.clone());
     // The career slots that hold an added car (Overbright's own record; the profile file holds a native car there).
     set_current_added(&name, ob_assets::mod_packs::sidecar::read_cars(&name));
+    // What the profile kept of add-on parts stays with it, also while their pack is off (the parts come back with it).
+    let side = ob_assets::mod_packs::sidecar::read_text_in(&ob_assets::mod_packs::sidecar::root(), &name)
+        .map(|t| ob_assets::car::addon_parts::entries_text(&ob_assets::car::addon_parts::parse_entries(&t)))
+        .unwrap_or_default();
+    set_side_text(&name, side);
     Ok(s)
 }
 

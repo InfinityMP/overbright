@@ -7,13 +7,19 @@ impl Profile {
     /// the fresh one): the fields the clone models change, every other
     /// byte stays as the original wrote it. A car the original does not
     /// have (an added car of a mod pack) is never written: its slot holds
-    /// its stand-in ([`Profile::native_view`]).
+    /// its stand-in ([`Profile::native_view`]), and neither is an added part
+    /// (it goes in the sidecar).
     pub fn to_native(
         &self,
         base: &ob_formats::formats::native_save::NativeSave,
         ctx: &NativeContext,
     ) -> ob_formats::formats::native_save::NativeSave {
-        self.native_view(ctx).to_native_view(base, ctx)
+        // The original's save never names a mod pack's part (docs/modding/add-on-parts.md): those go in the sidecar.
+        let view = self.native_view(ctx);
+        if view.has_added_parts() {
+            return view.without_added_parts().to_native_view(base, ctx);
+        }
+        view.to_native_view(base, ctx)
     }
 
     fn to_native_view(
