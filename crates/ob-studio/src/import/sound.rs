@@ -511,6 +511,10 @@ impl Importer for Sound {
             if rec.exists() {
                 return Err(Failed::Exists(rec));
             }
+            let gin = rec.with_extension("gin");
+            if gin.exists() {
+                return Err(Failed::Exists(gin));
+            }
         }
         let assign_path = mod_dir.join(es::ASSIGNMENT_FILE);
         let before = std::fs::read(&assign_path).ok();

@@ -368,7 +368,7 @@ impl Merged {
             return false;
         }
         let Some(open) = self.hid_open.as_mut() else { return false };
-        let n = self.hid.iter().filter(|e| self.wgi_pads.iter().any(|p| p.id == e.0 && (p.vid, p.pid) == (pad.vid, pad.pid))).count();
+        let Some(n) = same_model_index(&self.wgi_pads, id) else { return false };
         let (name, vid, pid) = (pad.name.clone(), pad.vid, pad.pid);
         match open(vid, pid, n).and_then(|s| HidRumble::new(s, fam)) {
             Some(mut h) => {
@@ -591,10 +591,42 @@ pub mod dll {
     }
 }
 
+/// The place of pad `id` among the connected pads of its own vendor and product id (in connection order): the
+/// index of its HID device in the system's list of devices with those ids. Pads of the same model that are not
+/// rumbled still hold their place, so the second of two identical pads is device 1 whichever one shakes first.
+fn same_model_index(pads: &[PadInfo], id: usize) -> Option<usize> {
+    let me = pads.iter().find(|p| p.id == id)?;
+    Some(pads.iter().take_while(|p| p.id != id).filter(|p| (p.vid, p.pid) == (me.vid, me.pid)).count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    fn info(id: usize, vid: u16, pid: u16) -> PadInfo {
+        PadInfo {
+            id,
+            uuid: [0; 16],
+            name: String::new(),
+            vid,
+            pid,
+            standard: true,
+            ff: FfKey::None,
+            legacy_uuid: None,
+            path: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_hid_device_is_the_pads_place_among_pads_of_its_model() {
+        // Two identical PlayStation pads and a pad of another model between them.
+        let pads = [info(5, 0x054c, 0x0ce6), info(6, 0x045e, 0x0b12), info(9, 0x054c, 0x0ce6)];
+        assert_eq!(same_model_index(&pads, 5), Some(0));
+        assert_eq!(same_model_index(&pads, 9), Some(1), "the second pad is device 1 even when it shakes first");
+        assert_eq!(same_model_index(&pads, 6), Some(0));
+        assert_eq!(same_model_index(&pads, 77), None);
+    }
 
     /// Fake slots: what each slot holds, and the rumble asked.
     #[derive(Default)]

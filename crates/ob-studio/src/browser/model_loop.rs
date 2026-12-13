@@ -100,6 +100,9 @@ impl Models {
         }
         let mut entries = BTreeMap::new();
         for e in f.model {
+            for k in e.files.iter().chain(&e.object_files) {
+                check_kept(k).map_err(|m| format!("{FILE}: {}: {m}", e.model))?;
+            }
             if entries.insert(e.hash.clone(), e.clone()).is_some() {
                 return Err(format!("{FILE}: {} is listed twice", e.model));
             }
@@ -242,14 +245,43 @@ pub fn object_files(stem: &str, region: &str, objects: &Foreign) -> Result<Vec<(
     ])
 }
 
-/// The files of a model's entry and its objects as the folders hold them.
-fn wanted(dir: &Path, m: &Models) -> Vec<(PathBuf, String)> {
+/// A kept file's name is a plain file name (no folder, no `..`, no drive) and its blob is 16 hex digits: a list
+/// from a mod is not trusted to point outside the models folder or the store.
+fn check_kept(k: &Kept) -> Result<(), String> {
+    let n = k.name.as_str();
+    let plain = !n.is_empty()
+        && n != "."
+        && n != ".."
+        && !n.contains(['/', '\\', ':', '\0'])
+        && Path::new(n).components().count() == 1
+        && Path::new(n).is_relative();
+    if !plain {
+        return Err(format!("the file name {n:?} is not a plain file name"));
+    }
+    if k.blob.len() != 16 || !k.blob.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(format!("the kept file id {:?} is not 16 hex digits", k.blob));
+    }
+    Ok(())
+}
+
+/// The files of a model's entry and its objects as the folders hold them; each path is checked to stay under its
+/// folder.
+fn wanted(dir: &Path, m: &Models) -> Result<Vec<(PathBuf, String)>, String> {
     let mut v = vec![];
     for e in m.entries.values() {
-        v.extend(e.files.iter().map(|k| (import::models_dir(dir, false).join(&k.name), k.blob.clone())));
-        v.extend(e.object_files.iter().map(|k| (import::models_dir(dir, true).join(&k.name), k.blob.clone())));
+        for (files, own) in [(&e.files, false), (&e.object_files, true)] {
+            let base = import::models_dir(dir, own);
+            for k in files {
+                check_kept(k)?;
+                let path = base.join(&k.name);
+                if !path.starts_with(&base) || path.parent() != Some(base.as_path()) {
+                    return Err(format!("{}: outside the models folder", k.name));
+                }
+                v.push((path, k.blob.clone()));
+            }
+        }
     }
-    v
+    Ok(v)
 }
 
 /// Write the files of `after` into the mod (only those that differ) and remove those `before` had and `after`
@@ -257,7 +289,7 @@ fn wanted(dir: &Path, m: &Models) -> Vec<(PathBuf, String)> {
 /// files changed.
 pub fn materialize(dir: &Path, edir: &Path, before: &Models, after: &Models) -> Result<usize, String> {
     let mut changed = 0;
-    let want = wanted(dir, after);
+    let want = wanted(dir, after)?;
     for (path, blob) in &want {
         if std::fs::read(path).is_ok_and(|b| blob_of(&b) == *blob) {
             continue;
@@ -271,7 +303,7 @@ pub fn materialize(dir: &Path, edir: &Path, before: &Models, after: &Models) -> 
         changed += 1;
     }
     let keep: HashSet<&PathBuf> = want.iter().map(|w| &w.0).collect();
-    for (path, _) in wanted(dir, before) {
+    for (path, _) in wanted(dir, before).unwrap_or_default() {
         if !keep.contains(&path) && std::fs::remove_file(&path).is_ok() {
             changed += 1;
         }

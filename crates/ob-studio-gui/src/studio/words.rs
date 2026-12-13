@@ -1316,7 +1316,7 @@ pub fn saves_backups(n: usize) -> String {
 /// The Cars workspace (docs/modding/studio.md, "Cars").
 pub const SHOW_IN_CARS: &str = "Show in Cars";
 pub const CARS_WHAT: &str = "Make a new car from a copy of one the game has: name it, see its checks, preview it";
-pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are.";
+pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are. Removing a car takes it off the list and keeps its files in cars/NAME/; importing a car of that name again takes the folder over.";
 pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
 pub const CARS_MAKE: &str = "Make a car";
 pub const CARS_COPY_OF: &str = "Copy of";

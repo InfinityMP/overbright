@@ -235,8 +235,14 @@ impl Importer for Car {
         }
         // The mod, and the other packs.
         let target = mod_dir.join("cars").join(&name);
-        if target.exists() {
+        let named = names_car(mod_dir, &name);
+        if target.exists() && (named || !target.is_dir()) {
             v.push(Verdict::new(err, format!("The mod has cars/{name} already; nothing is written over it")));
+        } else if target.exists() {
+            v.push(Verdict::new(
+                warn,
+                format!("cars/{name}/ is left from a car that was removed; the files the import writes replace the ones with the same names"),
+            ));
         }
         match declared(mod_dir) {
             Err(e) => v.push(Verdict::new(err, format!("The mod's {} does not read: {e}", cars::FILE))),
@@ -254,7 +260,7 @@ impl Importer for Car {
                 ),
             ));
         }
-        if !target.exists() {
+        if !target.exists() || !named {
             v.push(Verdict::new(info, format!("Goes in cars/{name}/ of the mod and is listed in {}", cars::FILE)));
         }
         v.push(Verdict::new(info, "Saves are not touched; the car is offered in Quick Race"));
@@ -269,9 +275,11 @@ impl Importer for Car {
         }
         let u = unit(file).ok_or(Failed::Unknown)?;
         let target = mod_dir.join("cars").join(&u.name);
-        if target.exists() {
+        if target.exists() && (names_car(mod_dir, &u.name) || !target.is_dir()) {
             return Err(Failed::Exists(target));
         }
+        // A folder no entry names is what a removed car left (Studio deletes nothing): taken over, and kept on a failure.
+        let fresh = !target.exists();
         let disk = |e: std::io::Error| Failed::Disk(e.to_string());
         let copy = note_copy(&u).map_err(Failed::Disk)?.unwrap_or_else(|| DEFAULT_COPY.to_string());
         let before = declared(mod_dir).map_err(Failed::Disk)?;
@@ -299,11 +307,18 @@ impl Importer for Car {
             Ok(())
         })();
         if let Err(e) = result {
-            let _ = std::fs::remove_dir_all(&target);
+            if fresh {
+                let _ = std::fs::remove_dir_all(&target);
+            }
             return Err(disk(e));
         }
         Ok(written)
     }
+}
+
+/// Whether an entry of the mod's `cars/added.toml` names the car.
+fn names_car(mod_dir: &Path, name: &str) -> bool {
+    declared(mod_dir).ok().flatten().and_then(|t| cars::read(Some(&t)).ok()).is_some_and(|a| a.get(name).is_some())
 }
 
 #[cfg(test)]

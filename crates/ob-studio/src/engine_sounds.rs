@@ -263,9 +263,19 @@ pub fn add(mod_dir: &Path, name: &str, gin: &[u8], op: es::Op) -> Result<Vec<Str
     let r = es::recording_from_gin(name, op, &file, gin).map_err(|e| e.to_string())?;
     let dir = mod_dir.join(es::RECORDINGS_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    std::fs::write(dir.join(&file), gin).map_err(|e| format!("{file}: {e}"))?;
-    std::fs::write(dir.join(format!("{name}.toml")), es::render_recording(&r))
-        .map_err(|e| format!("{name}.toml: {e}"))?;
+    let gin_path = dir.join(&file);
+    if gin_path.exists() {
+        return Err(format!("{file}: the mod has a file of this name already; nothing is written over it"));
+    }
+    std::fs::write(&gin_path, gin).map_err(|e| {
+        let _ = std::fs::remove_file(&gin_path);
+        format!("{file}: {e}")
+    })?;
+    if let Err(e) = std::fs::write(dir.join(format!("{name}.toml")), es::render_recording(&r)) {
+        // The take in progress goes too: no GIN without its TOML.
+        let _ = std::fs::remove_file(&gin_path);
+        return Err(format!("{name}.toml: {e}"));
+    }
     Ok(vec![format!("{}/{file}", es::RECORDINGS_DIR), format!("{}/{name}.toml", es::RECORDINGS_DIR)])
 }
 
