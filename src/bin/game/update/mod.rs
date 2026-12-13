@@ -49,7 +49,9 @@ impl Game {
         self.pacing.clocks.begin();
         // The audio's tick clock: the lines' "over" reads it.
         self.audio_tick_begin(dt);
-        let r = self.update_world(dt);
+        // Online sprint: the race waits on its grid for the server's go time (never without Online).
+        let r = if self.online_play.holds_race() && matches!(self.mode, Mode::Race(_)) { Ok(()) } else { self.update_world(dt) };
+        self.online_net_tick();
         // The EA Trax caption's tick (0x4DB9C0): its GO and end on
         // the real-time clock.
         let (real, now) = (self.real_now(), self.now());

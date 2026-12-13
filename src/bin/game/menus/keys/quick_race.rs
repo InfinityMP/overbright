@@ -5,12 +5,20 @@ impl Game {
         let real = self.real_now();
         let Mode::Menu(Menu::QuickRace(qr)) = &mut self.mode else { unreachable!() };
         if key == Key::Back {
+            if std::mem::take(&mut self.online_play.picking) {
+                self.mode = self.icon_menu(MenuKind::ExplorePause);
+                return Ok(());
+            }
             self.mode = self.icon_menu(MenuKind::QrMode);
             return Ok(());
         }
         // The track, then UI_QRModeOptions (0x498240, every type).
         let ty = ob_menus::frontend::quick_race::race_type(qr.mode);
         if qr.key(key, &mut self.settings.qr[ty], now, real).is_some() {
+            if self.online_play.picking {
+                self.online_pick_done();
+                return Ok(());
+            }
             self.quick.tracks = Some(qr.clone());
             let mode = qr.mode;
             let _ = self.settings.save();

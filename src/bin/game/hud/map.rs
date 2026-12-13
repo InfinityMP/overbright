@@ -329,6 +329,18 @@ impl Game {
         self.career_world.gps.as_ref().filter(|g| matches!(g.follower.state, 1 | 2)).and_then(|g| g.aid)
     }
 
+    /// The other players' dots on the minimap (online play; none without a session): the AI racer dot of the
+    /// original's minimap, in the slots the eight AI racer objects leave free, the nearest players first.
+    fn remote_map_icons(&self, icons: &mut Vec<(&'static str, glam::Vec2, Option<f32>, bool)>, from: Vec3) {
+        if !self.online.active() {
+            return;
+        }
+        let used = icons.iter().filter(|i| i.0 == "AIRACERINDICATOR_").count();
+        for (at, heading, _) in self.online.map_dots(from).into_iter().take(crate::online_presence::MAP_DOTS_MAX.saturating_sub(used)) {
+            icons.push(("AIRACERINDICATOR_", at, Some(heading), false));
+        }
+    }
+
     /// The in-game HUD: HUD_SingleRace as the game drives it.
     /// The minimap's frame and markers: the race's track and its start
     /// line, or free roam's map (track 4000) with the stage's events.
@@ -377,6 +389,8 @@ impl Game {
         let texture = self.game_data.assets.track_map(&self.game_data.root, number);
         let t = self.game_data.career.tracks.get(&number)?;
         let d = self.sim.drive.as_ref()?;
+        let mut icons = icons;
+        self.remote_map_icons(&mut icons, d.state.position);
         let gps = self
             .career_world.gps
             .as_ref()

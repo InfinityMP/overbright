@@ -46,6 +46,10 @@ pub(crate) struct Game {
     pub(crate) recorder: Option<crate::enh::sim_stream::Recorder>,
     /// The recorded run shown as a see-through car (`--ghost`, `enh::ghost`); read-only: not part of the run.
     pub(crate) ghost: Option<crate::enh::ghost::GhostCar>,
+    /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
+    pub(crate) online: crate::online_presence::RemoteCars,
+    /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
+    pub(crate) online_play: crate::online_sprint::OnlinePlay,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
@@ -253,6 +257,8 @@ impl Game {
             test_clock: None,
             recorder: None,
             ghost: None,
+            online: Default::default(),
+            online_play: Default::default(),
             feed: None,
             fe: menus::FeState::new(boot_profiles),
             save_flow: Default::default(),

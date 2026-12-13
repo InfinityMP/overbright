@@ -4,6 +4,8 @@ use crate::*;
 #[path = "../../../../tests/common/mod.rs"]
 pub(crate) mod testkit;
 mod basics;
+#[cfg(test)]
+mod online_e2e;
 mod dyno_audio;
 mod engine_assign;
 mod encounters;

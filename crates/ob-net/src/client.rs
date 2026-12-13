@@ -1,0 +1,361 @@
+//! The client side: what the game calls. A [`Client`] runs its connection on a thread of its own and talks to the
+//! game through plain calls and a polled event queue, so the game loop never waits for the network.
+
+use crate::clock::ClockSync;
+use crate::stats::NetStats;
+use crate::tls;
+use crate::{JoinCode, LinkProfile, NetError};
+use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
+use ob_net_proto::*;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc as tmpsc;
+
+/// What to say when joining.
+#[derive(Clone, Debug)]
+pub struct JoinRequest {
+    pub room: String,
+    pub profile: Profile,
+    /// From an earlier [`ServerMsg::Joined`], to take the old slot back.
+    pub resume: Option<Resume>,
+}
+
+/// Connection options.
+#[derive(Clone, Debug)]
+pub struct ClientOptions {
+    /// Free text for the server's log (the game's version).
+    pub build: String,
+    /// Tests: the seeded lossy link this client sends through.
+    pub link: Option<LinkProfile>,
+    /// How long the handshake may take.
+    pub connect_timeout: Duration,
+}
+
+impl Default for ClientOptions {
+    fn default() -> Self {
+        Self { build: String::new(), link: None, connect_timeout: Duration::from_secs(5) }
+    }
+}
+
+/// What the connection reports, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClientEvent {
+    /// The QUIC connection is up and the certificate matched the pin.
+    Connected,
+    /// A control message from the server (hello, joined, room state, race events, errors, refusal, kick).
+    Msg(ServerMsg),
+    /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Poses of one player
+    /// arrive in `seq` order (older ones that overtook are dropped here).
+    Pose { player: u32, pose: Pose, local_us: u64 },
+    /// The connection ended (the text is for the player; no secrets). The last event.
+    Closed(String),
+}
+
+enum Cmd {
+    Control(ClientMsg),
+    Pose(Pose),
+    Close,
+    Abandon,
+}
+
+pub(crate) struct Shared {
+    origin: Instant,
+    clock: Mutex<ClockSync>,
+    stats: Mutex<NetStats>,
+    pose_hz: AtomicU8,
+    next_seq: AtomicU64,
+    /// The latest server time handed out: the estimate never goes back (see [`Client::server_time_us`]).
+    last_server_us: AtomicU64,
+}
+
+/// A connection to a server.
+pub struct Client {
+    cmd: tmpsc::UnboundedSender<Cmd>,
+    events: Mutex<mpsc::Receiver<ClientEvent>>,
+    shared: Arc<Shared>,
+    last_pose: Mutex<Option<Instant>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Client {
+    /// Starts connecting to the server in `code` and, once it says hello, joins as `join` says. Returns at once;
+    /// progress arrives as [`ClientEvent`]s.
+    pub fn connect(code: &JoinCode, join: JoinRequest, opts: ClientOptions) -> Result<Client, NetError> {
+        crate::note_attempt();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let shared = Arc::new(Shared {
+            origin: Instant::now(),
+            clock: Mutex::new(ClockSync::new()),
+            stats: Mutex::new(NetStats::default()),
+            pose_hz: AtomicU8::new(30),
+            next_seq: AtomicU64::new(0),
+            last_server_us: AtomicU64::new(0),
+        });
+        let (cmd, cmd_rx) = tmpsc::unbounded_channel();
+        let (ev_tx, ev_rx) = mpsc::channel();
+        let (addr, pin) = (code.addr, code.fingerprint);
+        let sh = shared.clone();
+        let thread = std::thread::Builder::new().name("ob-net-client".into()).spawn(move || {
+            let tx = ev_tx.clone();
+            let r = rt.block_on(run(addr, pin, join, opts, sh, cmd_rx, ev_tx));
+            if let Err(e) = r {
+                let _ = tx.send(ClientEvent::Closed(e));
+            }
+        })?;
+        Ok(Client { cmd, events: Mutex::new(ev_rx), shared, last_pose: Mutex::new(None), thread: Some(thread) })
+    }
+
+    /// Everything that happened since the last call, oldest first.
+    pub fn poll_events(&self) -> Vec<ClientEvent> {
+        let rx = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        rx.try_iter().collect()
+    }
+
+    /// Sends this player's pose, unless the server's rate cap says it is too soon (then `false`; the game just tries
+    /// again with its next state). `seq` and `sent_us` are set here.
+    pub fn send_pose(&self, mut pose: Pose) -> bool {
+        let hz = self.shared.pose_hz.load(Ordering::Relaxed).max(1) as f64;
+        let gap = Duration::from_secs_f64(0.95 / hz);
+        {
+            let mut last = self.last_pose.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            if last.is_some_and(|t| now.duration_since(t) < gap) {
+                self.shared.stats.lock().unwrap_or_else(|e| e.into_inner()).poses_held_back += 1;
+                return false;
+            }
+            *last = Some(now);
+        }
+        pose.seq = self.shared.next_seq.fetch_add(1, Ordering::Relaxed) as u16;
+        pose.sent_us = self.server_time_us() as u32;
+        self.cmd.send(Cmd::Pose(pose)).is_ok()
+    }
+
+    /// Sends a control message (`Say`, `PickSprint`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
+    pub fn send(&self, msg: ClientMsg) {
+        let _ = self.cmd.send(Cmd::Control(msg));
+    }
+
+    pub fn say(&self, phrase: u16) {
+        self.send(ClientMsg::Say { phrase });
+    }
+
+    /// Host: pick the sprint everybody loads.
+    pub fn pick_sprint(&self, sprint: u32) {
+        self.send(ClientMsg::PickSprint { sprint });
+    }
+
+    /// This client has loaded the picked sprint.
+    pub fn race_ready(&self) {
+        self.send(ClientMsg::RaceReady);
+    }
+
+    /// This client crossed the line `time_ms` after the countdown's go.
+    pub fn finish(&self, time_ms: u32) {
+        self.send(ClientMsg::FinishReport { time_ms });
+    }
+
+    /// Closes the connection politely (the last event is `Closed`).
+    pub fn close(&self) {
+        let _ = self.cmd.send(Cmd::Close);
+    }
+
+    /// Tests: drops the connection without telling the server (a crash or a pulled cable).
+    #[doc(hidden)]
+    pub fn abandon(&self) {
+        let _ = self.cmd.send(Cmd::Abandon);
+    }
+
+    /// Microseconds since this client was made: the local clock events and [`Self::server_time_us`] refer to.
+    pub fn local_us(&self) -> u64 {
+        self.shared.origin.elapsed().as_micros() as u64
+    }
+
+    /// The server's clock now, microseconds (the clock `go_at_us` of a countdown is on). A guess from the hello
+    /// first, then the best clock-sync sample. It never goes back: when a better sample moves the estimate back, it
+    /// holds until the clock has caught up (poses are stamped with it, and their receivers order by it).
+    pub fn server_time_us(&self) -> u64 {
+        let l = self.local_us();
+        let t = self.shared.clock.lock().unwrap_or_else(|e| e.into_inner()).server_time_us(l);
+        self.shared.last_server_us.fetch_max(t, Ordering::Relaxed).max(t)
+    }
+
+    /// Local time (on [`Self::local_us`]'s clock) at which the server clock reads `server_us`.
+    pub fn local_time_of(&self, server_us: u64) -> i64 {
+        self.shared.clock.lock().unwrap_or_else(|e| e.into_inner()).local_time_us(server_us)
+    }
+
+    /// Clock-sync answers so far (the offset is a first guess while this is 0).
+    pub fn clock_samples(&self) -> usize {
+        self.shared.clock.lock().unwrap_or_else(|e| e.into_inner()).samples()
+    }
+
+    pub fn stats(&self) -> NetStats {
+        *self.shared.stats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.cmd.send(Cmd::Close);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+async fn write_frame(send: &mut quinn::SendStream, msg: &ClientMsg) -> Result<(), String> {
+    let f = encode_control(msg).map_err(|e| e.to_string())?;
+    send.write_all(&f).await.map_err(|e| e.to_string())
+}
+
+async fn run(
+    addr: SocketAddr,
+    pin: [u8; tls::FINGERPRINT_LEN],
+    join: JoinRequest,
+    opts: ClientOptions,
+    sh: Arc<Shared>,
+    mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
+    ev: mpsc::Sender<ClientEvent>,
+) -> Result<(), String> {
+    let (endpoint, conn) = crate::connect_raw(&JoinCode::new(addr, pin), opts.link, opts.connect_timeout)
+        .await
+        .map_err(|e| e.to_string())?;
+    let connected_at = Instant::now();
+    let _ = ev.send(ClientEvent::Connected);
+    let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
+    write_frame(&mut send, &ClientMsg::Hello { version: PROTOCOL_VERSION, build: opts.build.clone() }).await?;
+
+    let mut frames = FrameReader::new();
+    let mut buf = vec![0u8; 8192];
+    let mut ping = tokio::time::interval(Duration::from_millis(250));
+    let mut ping_id: u16 = 0;
+    let mut slow_pings_from = Instant::now();
+    let mut pose_dgrams = 0u64;
+    let mut result: Result<(), String> = Ok(());
+
+    'main: loop {
+        tokio::select! {
+            cmd = cmd_rx.recv() => match cmd {
+                None | Some(Cmd::Close) => {
+                    let _ = write_frame(&mut send, &ClientMsg::Leave).await;
+                    conn.close(0u32.into(), b"bye");
+                    let _ = ev.send(ClientEvent::Closed("disconnected".into()));
+                    break 'main;
+                }
+                Some(Cmd::Abandon) => {
+                    std::mem::forget(conn);
+                    std::mem::forget(endpoint);
+                    let _ = ev.send(ClientEvent::Closed("abandoned".into()));
+                    return Ok(());
+                }
+                Some(Cmd::Control(m)) => {
+                    if let Err(e) = write_frame(&mut send, &m).await {
+                        result = Err(e);
+                        break 'main;
+                    }
+                }
+                Some(Cmd::Pose(p)) => {
+                    if let Ok(b) = encode_datagram(&DatagramUp::Pose(p)) {
+                        if conn.send_datagram(b.into()).is_ok() {
+                            lock(&sh.stats).poses_sent += 1;
+                        }
+                    }
+                }
+            },
+            r = recv.read(&mut buf) => match r {
+                Ok(Some(n)) => {
+                    frames.push(&buf[..n]);
+                    loop {
+                        match frames.next_frame() {
+                            Ok(Some(p)) => match decode_control::<ServerMsg>(&p) {
+                                Ok(m) => {
+                                    match &m {
+                                        ServerMsg::Hello { server_time_us, pose_hz, .. } => {
+                                            let l = sh.origin.elapsed().as_micros() as u64;
+                                            lock(&sh.clock).note_hello(*server_time_us, l);
+                                            sh.pose_hz.store((*pose_hz).clamp(1, 120), Ordering::Relaxed);
+                                            let j = ClientMsg::Join { room: join.room.clone(), profile: join.profile.clone(), resume: join.resume };
+                                            if let Err(e) = write_frame(&mut send, &j).await {
+                                                result = Err(e);
+                                                break 'main;
+                                            }
+                                        }
+                                        ServerMsg::Refused(_) | ServerMsg::Kicked(_) => {}
+                                        _ => {}
+                                    }
+                                    let _ = ev.send(ClientEvent::Msg(m));
+                                }
+                                Err(e) => {
+                                    result = Err(format!("the server sent a bad message ({e})"));
+                                    break 'main;
+                                }
+                            },
+                            Ok(None) => break,
+                            Err(_) => {
+                                result = Err("the server sent a bad frame".into());
+                                break 'main;
+                            }
+                        }
+                    }
+                }
+                Ok(None) => { result = Err("the server closed the connection".into()); break 'main; }
+                Err(e) => { result = Err(format!("connection lost: {e}")); break 'main; }
+            },
+            d = conn.read_datagram() => match d {
+                Ok(bytes) => {
+                    lock(&sh.stats).bytes_received += bytes.len() as u64;
+                    match decode_datagram::<DatagramDown>(&bytes) {
+                        Ok(DatagramDown::Pose { player, pose }) => {
+                            // Every pose is passed on, also one that overtook a newer one: the game orders by time.
+                            {
+                                pose_dgrams += 1;
+                                lock(&sh.stats).poses_received = pose_dgrams;
+                                let local_us = sh.origin.elapsed().as_micros() as u64;
+                                let _ = ev.send(ClientEvent::Pose { player, pose, local_us });
+                            }
+                        }
+                        Ok(DatagramDown::ClockPong { client_us, server_us, .. }) => {
+                            let t3 = sh.origin.elapsed().as_micros() as u64;
+                            lock(&sh.clock).add_sample(client_us, server_us, t3);
+                        }
+                        Err(_) => {}
+                    }
+                }
+                Err(e) => { result = Err(format!("connection lost: {e}")); break 'main; }
+            },
+            _ = ping.tick() => {
+                let t0 = sh.origin.elapsed().as_micros() as u64;
+                ping_id = ping_id.wrapping_add(1);
+                if let Ok(b) = encode_datagram(&DatagramUp::ClockPing { id: ping_id, client_us: t0 }) {
+                    let _ = conn.send_datagram(b.into());
+                }
+                // Four pings a second for the first two seconds, then one every two.
+                if slow_pings_from.elapsed() > Duration::from_secs(2) {
+                    ping = tokio::time::interval(Duration::from_secs(2));
+                    ping.reset();
+                    slow_pings_from = Instant::now() + Duration::from_secs(100_000);
+                }
+                let s = conn.stats();
+                let mut st = lock(&sh.stats);
+                let q = s.path.rtt.as_secs_f32() * 1000.0;
+                st.rtt_ms = lock(&sh.clock).rtt_us().map(|r| r as f32 / 1000.0).unwrap_or(q);
+                st.loss = if s.path.sent_packets > 0 { s.path.lost_packets as f32 / s.path.sent_packets as f32 } else { 0.0 };
+                st.bytes_sent = s.udp_tx.bytes;
+                st.bytes_received = s.udp_rx.bytes;
+                st.connected_s = connected_at.elapsed().as_secs_f32();
+            }
+        }
+    }
+    if let Err(e) = &result {
+        let _ = ev.send(ClientEvent::Closed(e.clone()));
+    }
+    conn.close(0u32.into(), b"bye");
+    let _ = tokio::time::timeout(Duration::from_millis(500), endpoint.wait_idle()).await;
+    Ok(())
+}

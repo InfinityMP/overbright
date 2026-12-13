@@ -314,7 +314,9 @@ impl Run<'_> {
             }
             None => None,
         };
-        let env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
+        let mut env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
+        // Online play (experimental): the game is told only with Online on and the choices usable.
+        env.extend(super::online::game_env(&self.app.model.online, &super::online::identity_file(&super::dirs::data_dir())));
         match game.start_with(&env) {
             Ok(r) => {
                 self.trial = trial;

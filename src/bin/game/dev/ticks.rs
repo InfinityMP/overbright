@@ -73,10 +73,20 @@ impl Game {
         self.span(secs, true, &mut |_, _| Ok(())).map(|_| ())
     }
 
+    /// [`Game::step_for`] with `each(game, dt)` after every tick.
+    pub(crate) fn step_for_each(
+        &mut self,
+        secs: f32,
+        mut each: impl FnMut(&mut Game, f32) -> Result<()>,
+    ) -> Result<u32> {
+        self.span(secs, true, &mut each)
+    }
+
     /// The ticks of `secs`: the world update (`full`: `Game::step`), then
     /// `each`.
     fn span(&mut self, secs: f32, full: bool, each: &mut dyn FnMut(&mut Game, f32) -> Result<()>) -> Result<u32> {
         let units = self.pacing.cadence.units_of_secs(secs);
+        self.pacing.frame_began = std::time::Instant::now();
         let mut f = self.pacing.cadence.begin(units);
         let mut n = 0;
         loop {
@@ -254,6 +264,7 @@ impl Frames {
         let interval = rate::interval(game, self.hz, self.frame);
         self.frame += 1;
         let units = game.pacing.cadence.units_of_secs(interval);
+        game.pacing.frame_began = std::time::Instant::now();
         let f = game.pacing.cadence.begin(units);
         self.open = Some(Open { f, interval, updates: 0, world: 0.0 });
     }

@@ -1,0 +1,539 @@
+//! The Hub: the server's rules as a state machine.
+
+use crate::race::ActiveRace;
+use ob_net_proto::*;
+use std::collections::{BTreeMap, HashMap};
+
+/// One connection, as the transport numbers it.
+pub type ConnId = u64;
+
+/// What the Hub wants done.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    Control(ConnId, ServerMsg),
+    Datagram(ConnId, DatagramDown),
+    /// Close this connection (after the control messages before it were written).
+    Close(ConnId),
+}
+
+/// The limits and timings. [`ServerConfig::default`] is what `ob-server` runs with.
+#[derive(Clone, Debug)]
+pub struct ServerConfig {
+    pub max_players: usize,
+    pub max_rooms: usize,
+    pub room_capacity: usize,
+    /// Most poses per second the server takes from one client (the hello tells the clients).
+    pub pose_hz: u8,
+    /// Control messages per second a client may send (with a burst of twice that).
+    pub control_per_sec: f64,
+    /// Malformed messages tolerated before the client is removed.
+    pub max_strikes: u32,
+    /// Messages dropped for the rate limit tolerated before the client is removed.
+    pub max_overflow: u32,
+    /// Time from connecting to a good join.
+    pub hello_timeout_us: u64,
+    /// The countdown from "everyone is ready" to go. A game holds its loaded race and plays the start scene and the
+    /// countdown (about 11 s for a sprint) so that the green falls on the go time; a shorter countdown leaves no room
+    /// for that and the race starts late. Default 14 s.
+    pub countdown_us: u64,
+    /// How long the racers get to load the sprint.
+    pub load_timeout_us: u64,
+    /// After the first finish, how long the others get.
+    pub straggler_timeout_us: u64,
+    /// The longest race.
+    pub race_max_us: u64,
+    /// The shortest finish time believed.
+    pub min_race_ms: u32,
+    /// How far past the time since go a finish time may reach: the start offset between a client's race clock and the
+    /// server's go time (clock sync error, the tick the race was released on) and the network delay.
+    pub finish_tolerance_ms: u32,
+    /// Extra allowance in parts per thousand of the time since go, for a client clock that runs fast.
+    pub finish_drift_permille: u32,
+    /// How long a dropped player may take its slot back.
+    pub resume_grace_us: u64,
+    /// Quick-chat phrases per `say_window_us`.
+    pub say_burst: u32,
+    pub say_window_us: u64,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            max_players: 64,
+            max_rooms: 16,
+            room_capacity: 8,
+            pose_hz: 30,
+            control_per_sec: 15.0,
+            max_strikes: 8,
+            max_overflow: 60,
+            hello_timeout_us: 5_000_000,
+            countdown_us: 14_000_000,
+            load_timeout_us: 30_000_000,
+            straggler_timeout_us: 30_000_000,
+            race_max_us: 15 * 60 * 1_000_000,
+            min_race_ms: 1000,
+            finish_tolerance_ms: 2500,
+            finish_drift_permille: 20,
+            resume_grace_us: 30_000_000,
+            say_burst: 4,
+            say_window_us: 5_000_000,
+        }
+    }
+}
+
+/// A token bucket in microseconds.
+#[derive(Clone, Debug)]
+pub(crate) struct Bucket {
+    tokens: f64,
+    cap: f64,
+    per_us: f64,
+    last: u64,
+}
+
+impl Bucket {
+    pub fn new(cap: f64, per_sec: f64, now: u64) -> Self {
+        Self { tokens: cap, cap, per_us: per_sec / 1e6, last: now }
+    }
+    pub fn take(&mut self, now: u64) -> bool {
+        let dt = now.saturating_sub(self.last) as f64;
+        self.last = self.last.max(now);
+        self.tokens = (self.tokens + dt * self.per_us).min(self.cap);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    /// Connected, no hello yet.
+    New,
+    Greeted,
+    Joined(u32),
+}
+
+pub(crate) struct Conn {
+    stage: Stage,
+    connected_us: u64,
+    strikes: u32,
+    overflow: u32,
+    control: Bucket,
+    pose: Bucket,
+    ping: Bucket,
+    /// Poses dropped in the current second, and when the second began.
+    pose_drops: (u32, u64),
+}
+
+pub(crate) struct Player {
+    pub id: u32,
+    pub conn: ConnId,
+    pub token: [u8; 16],
+    pub profile: Profile,
+    pub room: String,
+    say: Bucket,
+}
+
+pub(crate) struct Room {
+    pub name: String,
+    /// In join order.
+    pub players: Vec<u32>,
+    pub host: u32,
+    pub race: Option<ActiveRace>,
+}
+
+struct Reservation {
+    token: [u8; 16],
+    room: String,
+    until_us: u64,
+}
+
+/// The server's state. See the crate docs.
+pub struct Hub {
+    pub(crate) cfg: ServerConfig,
+    conns: HashMap<ConnId, Conn>,
+    pub(crate) players: HashMap<u32, Player>,
+    pub(crate) rooms: BTreeMap<String, Room>,
+    reservations: HashMap<u32, Reservation>,
+    pub(crate) pending_advance: Vec<String>,
+    next_player: u32,
+    out: Vec<Out>,
+}
+
+fn fresh_token() -> [u8; 16] {
+    let mut t = [0u8; 16];
+    if getrandom::fill(&mut t).is_err() {
+        // No randomness: a token nobody can guess is not possible, so refuse resuming by making it unusable.
+        t = [0; 16];
+    }
+    t
+}
+
+impl Hub {
+    pub fn new(cfg: ServerConfig) -> Self {
+        Self {
+            cfg,
+            conns: HashMap::new(),
+            players: HashMap::new(),
+            rooms: BTreeMap::new(),
+            reservations: HashMap::new(),
+            pending_advance: Vec::new(),
+            next_player: 1,
+            out: Vec::new(),
+        }
+    }
+
+    pub fn config(&self) -> &ServerConfig {
+        &self.cfg
+    }
+
+    /// What to send now; empties the queue.
+    pub fn drain(&mut self) -> Vec<Out> {
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.players.len()
+    }
+
+    pub fn room_count(&self) -> usize {
+        self.rooms.len()
+    }
+
+    pub fn conn_count(&self) -> usize {
+        self.conns.len()
+    }
+
+    pub(crate) fn send(&mut self, to: ConnId, m: ServerMsg) {
+        self.out.push(Out::Control(to, m));
+    }
+
+    /// A new connection.
+    pub fn connect(&mut self, cid: ConnId, now: u64) {
+        let c = &self.cfg;
+        let conn = Conn {
+            stage: Stage::New,
+            connected_us: now,
+            strikes: 0,
+            overflow: 0,
+            control: Bucket::new(c.control_per_sec * 2.0, c.control_per_sec, now),
+            pose: Bucket::new(4.0, c.pose_hz as f64 * 1.25, now),
+            ping: Bucket::new(20.0, 10.0, now),
+            pose_drops: (0, now),
+        };
+        self.conns.insert(cid, conn);
+    }
+
+    /// The connection is gone (closed, lost, or removed by [`Out::Close`]).
+    pub fn disconnect(&mut self, cid: ConnId, now: u64) {
+        self.remove_conn(cid, now, true);
+    }
+
+    fn remove_conn(&mut self, cid: ConnId, now: u64, reserve: bool) {
+        let Some(conn) = self.conns.remove(&cid) else { return };
+        if let Stage::Joined(pid) = conn.stage {
+            self.remove_player(pid, now, reserve);
+        }
+    }
+
+    /// Tells the client why and closes it.
+    pub(crate) fn kick(&mut self, cid: ConnId, reason: KickReason, now: u64) {
+        if !self.conns.contains_key(&cid) {
+            return;
+        }
+        log::info!("kick conn {cid}: {reason:?}");
+        self.send(cid, ServerMsg::Kicked(reason));
+        self.out.push(Out::Close(cid));
+        self.remove_conn(cid, now, true);
+    }
+
+    fn refuse(&mut self, cid: ConnId, why: RefuseReason, now: u64) {
+        self.send(cid, ServerMsg::Refused(why));
+        self.out.push(Out::Close(cid));
+        self.remove_conn(cid, now, false);
+    }
+
+    /// A message that did not decode (or a stream that cannot be cut into frames: `fatal`).
+    pub fn malformed(&mut self, cid: ConnId, fatal: bool, now: u64) {
+        let Some(c) = self.conns.get_mut(&cid) else { return };
+        c.strikes += if fatal { self.cfg.max_strikes } else { 1 };
+        if c.strikes >= self.cfg.max_strikes {
+            self.kick(cid, KickReason::Malformed, now);
+        }
+    }
+
+    fn strike(&mut self, cid: ConnId, now: u64) {
+        self.malformed(cid, false, now);
+    }
+
+    /// Timeouts: clients that never joined, expired reservations, races that run out of time.
+    pub fn tick(&mut self, now: u64) {
+        let late: Vec<ConnId> = self
+            .conns
+            .iter()
+            .filter(|(_, c)| {
+                !matches!(c.stage, Stage::Joined(_)) && now.saturating_sub(c.connected_us) > self.cfg.hello_timeout_us
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for cid in late {
+            self.kick(cid, KickReason::Timeout, now);
+        }
+        self.reservations.retain(|_, r| r.until_us > now);
+        self.advance_races(now);
+    }
+
+    /// Closes everything politely.
+    pub fn shutdown(&mut self, now: u64) {
+        let all: Vec<ConnId> = self.conns.keys().copied().collect();
+        for cid in all {
+            self.kick(cid, KickReason::ServerClosing, now);
+        }
+    }
+
+    /// A datagram from a client.
+    pub fn datagram(&mut self, cid: ConnId, msg: DatagramUp, now: u64) {
+        let Some(conn) = self.conns.get_mut(&cid) else { return };
+        match msg {
+            DatagramUp::ClockPing { id, client_us } => {
+                if conn.ping.take(now) {
+                    self.out.push(Out::Datagram(cid, DatagramDown::ClockPong { id, client_us, server_us: now }));
+                }
+            }
+            DatagramUp::Pose(pose) => {
+                let Stage::Joined(pid) = conn.stage else { return };
+                if !conn.pose.take(now) {
+                    let (n, since) = &mut conn.pose_drops;
+                    if now.saturating_sub(*since) > 1_000_000 {
+                        *n = 0;
+                        *since = now;
+                    }
+                    *n += 1;
+                    // A client that sends several times the allowed rate for a second is flooding, not lagging.
+                    if *n > self.cfg.pose_hz as u32 * 8 {
+                        self.kick(cid, KickReason::RateLimit, now);
+                    }
+                    return;
+                }
+                let Some(p) = self.players.get(&pid) else { return };
+                // Every pose is relayed, also one that overtook a newer one on a jittery link: the receiver orders
+                // by time and uses what is still useful (the rate cap above is what bounds the traffic).
+                let room = p.room.clone();
+                let Some(r) = self.rooms.get(&room) else { return };
+                for &other in &r.players {
+                    if other == pid {
+                        continue;
+                    }
+                    if let Some(o) = self.players.get(&other) {
+                        self.out.push(Out::Datagram(o.conn, DatagramDown::Pose { player: pid, pose }));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A control message from a client.
+    pub fn control(&mut self, cid: ConnId, msg: ClientMsg, now: u64) {
+        let Some(conn) = self.conns.get_mut(&cid) else { return };
+        if !conn.control.take(now) {
+            conn.overflow += 1;
+            if conn.overflow >= self.cfg.max_overflow {
+                self.kick(cid, KickReason::RateLimit, now);
+            }
+            return;
+        }
+        let stage = conn.stage;
+        match (stage, msg) {
+            (Stage::New, ClientMsg::Hello { version, .. }) => {
+                if version != PROTOCOL_VERSION {
+                    self.refuse(cid, RefuseReason::VersionMismatch { server: PROTOCOL_VERSION }, now);
+                    return;
+                }
+                if let Some(c) = self.conns.get_mut(&cid) {
+                    c.stage = Stage::Greeted;
+                }
+                let pose_hz = self.cfg.pose_hz;
+                self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz });
+            }
+            (Stage::New, _) | (Stage::Greeted | Stage::Joined(_), ClientMsg::Hello { .. }) => {
+                self.refuse(cid, RefuseReason::Protocol, now);
+            }
+            (Stage::Greeted, ClientMsg::Join { room, profile, resume }) => self.join(cid, room, profile, resume, now),
+            (Stage::Joined(_), ClientMsg::Join { .. }) => self.refuse(cid, RefuseReason::Protocol, now),
+            (Stage::Greeted, ClientMsg::Leave) => {}
+            (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
+            (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
+        }
+    }
+
+    fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, now: u64) {
+        if profile.name.trim() != profile.name || profile.name.is_empty() {
+            return self.refuse(cid, RefuseReason::BadName, now);
+        }
+        // Taking a slot back: the token must match a reservation, or a player still held by a dead connection.
+        let mut reuse_id = None;
+        if let Some(r) = resume {
+            let held = self.players.get(&r.player).map(|p| (p.token, p.conn, p.room.clone()));
+            if let Some((tok, old_conn, _)) = held {
+                if tok == r.token && tok != [0; 16] {
+                    self.kick(old_conn, KickReason::Replaced, now);
+                    reuse_id = Some(r.player);
+                }
+            } else if let Some(res) = self.reservations.get(&r.player) {
+                if res.token == r.token && res.token != [0; 16] && res.until_us > now {
+                    reuse_id = Some(r.player);
+                }
+            }
+            if reuse_id.is_some() {
+                self.reservations.remove(&r.player);
+            }
+        }
+        if self.players.len() >= self.cfg.max_players {
+            return self.refuse(cid, RefuseReason::ServerFull, now);
+        }
+        let exists = self.rooms.contains_key(&room);
+        if !exists && self.rooms.len() >= self.cfg.max_rooms {
+            return self.refuse(cid, RefuseReason::ServerFull, now);
+        }
+        if let Some(r) = self.rooms.get(&room) {
+            if r.players.len() >= self.cfg.room_capacity {
+                return self.refuse(cid, RefuseReason::RoomFull, now);
+            }
+            let lower = profile.name.to_lowercase();
+            if r.players.iter().any(|p| self.players.get(p).is_some_and(|p| p.profile.name.to_lowercase() == lower)) {
+                return self.refuse(cid, RefuseReason::NameTaken, now);
+            }
+        }
+        let id = reuse_id.unwrap_or_else(|| {
+            let id = self.next_player;
+            self.next_player += 1;
+            id
+        });
+        let token = fresh_token();
+        let c = &self.cfg;
+        let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
+        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say });
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.stage = Stage::Joined(id);
+        }
+        let r = self.rooms.entry(room.clone()).or_insert_with(|| Room {
+            name: room.clone(),
+            players: Vec::new(),
+            host: id,
+            race: None,
+        });
+        r.players.push(id);
+        self.send(cid, ServerMsg::Joined { player: id, token });
+        self.send_room(&room);
+    }
+
+    pub(crate) fn room_state(&self, room: &str) -> Option<RoomState> {
+        let r = self.rooms.get(room)?;
+        Some(RoomState {
+            room: r.name.clone(),
+            host: r.host,
+            players: r
+                .players
+                .iter()
+                .filter_map(|id| self.players.get(id))
+                .map(|p| PlayerInfo {
+                    id: p.id,
+                    profile: p.profile.clone(),
+                    in_race: r.race.as_ref().is_some_and(|x| x.is_racing(p.id)),
+                })
+                .collect(),
+            race: r.race.as_ref().map(|x| x.phase()).unwrap_or_default(),
+        })
+    }
+
+    pub(crate) fn send_room(&mut self, room: &str) {
+        let Some(st) = self.room_state(room) else { return };
+        let conns: Vec<ConnId> =
+            self.rooms[room].players.iter().filter_map(|id| self.players.get(id)).map(|p| p.conn).collect();
+        for c in conns {
+            self.send(c, ServerMsg::Room(st.clone()));
+        }
+    }
+
+    pub(crate) fn send_to_room(&mut self, room: &str, m: ServerMsg) {
+        let Some(r) = self.rooms.get(room) else { return };
+        let conns: Vec<ConnId> = r.players.iter().filter_map(|id| self.players.get(id)).map(|p| p.conn).collect();
+        for c in conns {
+            self.send(c, m.clone());
+        }
+    }
+
+    fn joined_msg(&mut self, cid: ConnId, pid: u32, msg: ClientMsg, now: u64) {
+        let Some(room) = self.players.get(&pid).map(|p| p.room.clone()) else { return };
+        match msg {
+            ClientMsg::Hello { .. } | ClientMsg::Join { .. } => unreachable!("handled by the stage match"),
+            ClientMsg::Leave => {
+                self.remove_player(pid, now, false);
+                if let Some(c) = self.conns.get_mut(&cid) {
+                    c.stage = Stage::Greeted;
+                }
+            }
+            ClientMsg::SetProfile(profile) => {
+                let lower = profile.name.to_lowercase();
+                let taken = self.rooms.get(&room).is_some_and(|r| {
+                    r.players.iter().any(|&o| {
+                        o != pid && self.players.get(&o).is_some_and(|p| p.profile.name.to_lowercase() == lower)
+                    })
+                });
+                if profile.name.trim() != profile.name || taken {
+                    return self.send(cid, ServerMsg::Error(ErrorCode::NameTaken));
+                }
+                if let Some(p) = self.players.get_mut(&pid) {
+                    p.profile = profile;
+                }
+                self.send_room(&room);
+            }
+            ClientMsg::Say { phrase } => {
+                let ok = self.players.get_mut(&pid).is_some_and(|p| p.say.take(now));
+                if ok {
+                    self.send_to_room(&room, ServerMsg::Said { player: pid, phrase });
+                } else {
+                    self.send(cid, ServerMsg::Error(ErrorCode::SayTooFast));
+                }
+            }
+            ClientMsg::PickSprint { sprint } => self.pick_sprint(cid, pid, &room, sprint, now),
+            ClientMsg::RaceReady => self.race_ready(cid, pid, &room, now),
+            ClientMsg::FinishReport { time_ms } => self.finish_report(cid, pid, &room, time_ms, now),
+            ClientMsg::AbortRace => self.abort_race(cid, pid, &room, now),
+        }
+    }
+
+    pub(crate) fn strike_conn(&mut self, cid: ConnId, now: u64) {
+        self.strike(cid, now);
+    }
+
+    /// Takes a player out of its room (a leave, a drop or a kick). With `reserve` its slot can be taken back.
+    fn remove_player(&mut self, pid: u32, now: u64, reserve: bool) {
+        let Some(p) = self.players.remove(&pid) else { return };
+        if reserve && p.token != [0; 16] {
+            self.reservations.insert(
+                pid,
+                Reservation { token: p.token, room: p.room.clone(), until_us: now + self.cfg.resume_grace_us },
+            );
+        }
+        let room = p.room;
+        self.player_left_race(&room, pid, now);
+        let Some(r) = self.rooms.get_mut(&room) else { return };
+        r.players.retain(|&x| x != pid);
+        if r.players.is_empty() {
+            self.rooms.remove(&room);
+            return;
+        }
+        if r.host == pid {
+            r.host = r.players[0];
+        }
+        self.send_room(&room);
+    }
+
+    /// The room a reservation was for (for tests and logs).
+    pub fn reserved_room(&self, player: u32) -> Option<&str> {
+        self.reservations.get(&player).map(|r| r.room.as_str())
+    }
+}

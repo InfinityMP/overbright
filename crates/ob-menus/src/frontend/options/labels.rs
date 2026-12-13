@@ -74,6 +74,8 @@ pub(crate) const FIX_MODELS: u32 = 0xC1_04E0_7A;
 /// menu's item.
 pub(crate) const PHOTO_MODE_ROW: u32 = 0xC1_04E0_90;
 pub const PHOTO_MODE: u32 = 0xC1_04E0_91;
+/// The explore pause menu's item for the host of an online game.
+pub const ONLINE_SPRINT: u32 = 0xC1_04E1_00;
 // Modern extras (docs/playing/modern-extras.md); 0xC0.., clear of the ids above.
 pub(crate) const LOW_LATENCY: u32 = 0xC1_04E0_C0;
 pub(crate) const REPLAY_CAMERAS: u32 = 0xC1_04E0_C1;
@@ -255,6 +257,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         FIX_MODELS => "Fix Original Model Errors",
         PHOTO_MODE_ROW => "Photo Mode in Pause Menu",
         PHOTO_MODE => "Photo Mode",
+        ONLINE_SPRINT => "Online Sprint",
         LOW_LATENCY => "Low Latency",
         REPLAY_CAMERAS => "Replay Cameras",
         HUD_PALETTE => "HUD Colours",

@@ -1,0 +1,99 @@
+//! TLS: the server's certificate, and the client that accepts exactly one fingerprint.
+
+use crate::{NetError, identity::ServerIdentity};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, ring as ring_provider};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, Error, SignatureScheme};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+/// The name the certificate carries and the client asks for (the name itself proves nothing; the pin does).
+pub(crate) const SERVER_NAME: &str = "overbright";
+
+/// Bytes of the SHA-256 the join code carries (128 bits: out of reach of a forged certificate).
+pub const FINGERPRINT_LEN: usize = 16;
+
+/// The fingerprint of a DER certificate.
+pub fn fingerprint_of(cert_der: &[u8]) -> [u8; FINGERPRINT_LEN] {
+    let h = Sha256::digest(cert_der);
+    let mut out = [0u8; FINGERPRINT_LEN];
+    out.copy_from_slice(&h[..FINGERPRINT_LEN]);
+    out
+}
+
+fn provider() -> Arc<CryptoProvider> {
+    Arc::new(ring_provider::default_provider())
+}
+
+pub(crate) fn server_crypto(id: &ServerIdentity) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key_der.clone()));
+    let mut cfg = rustls::ServerConfig::builder_with_provider(provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from(id.cert_der.clone())], key)
+        .map_err(|e| NetError::Tls(e.to_string()))?;
+    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
+    quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
+}
+
+#[derive(Debug)]
+struct PinVerifier {
+    pin: [u8; FINGERPRINT_LEN],
+    provider: Arc<CryptoProvider>,
+}
+
+impl ServerCertVerifier for PinVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, Error> {
+        if fingerprint_of(end_entity.as_ref()) == self.pin {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls12_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, Error> {
+        rustls::crypto::verify_tls13_signature(m, c, d, &self.provider.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+pub(crate) fn client_config(pin: [u8; FINGERPRINT_LEN]) -> Result<quinn::ClientConfig, NetError> {
+    let p = provider();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
+    let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
+    let mut c = quinn::ClientConfig::new(Arc::new(q));
+    c.transport_config(Arc::new(crate::transport_config()));
+    Ok(c)
+}

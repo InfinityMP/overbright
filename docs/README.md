@@ -14,6 +14,8 @@ Getting the game running, the settings, and what differs from the original. See 
 - [Optional graphics settings](playing/settings/README.md): one page per feature on the Enhancements page.
 - [Controllers](playing/controller-support.md), [screen resolutions](playing/resolutions.md),
   [Windows](playing/platform-windows.md), [where your files go](playing/platform-dirs.md).
+- [Online play (experimental)](playing/online.md): race friends on a local network or over the internet; one
+  player hosts, the others join with a code.
 
 ## Modding
 

@@ -64,6 +64,8 @@ pub enum Action {
     /// The pause menu's "Photo Mode" (clone deviation, listed only
     /// with the Enhancements row "Photo Mode in Pause Menu" on).
     PhotoMode,
+    /// The host picks the online sprint (the explore pause menu, only while hosting online).
+    OnlineSprint,
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

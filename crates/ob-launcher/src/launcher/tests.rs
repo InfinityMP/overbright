@@ -99,7 +99,7 @@ fn every_screen_fits_every_size() {
         for (w, h) in SIZES {
             let a = app(&env, &fonts, s, w, h, 1.0);
             let mut ui = a.ui.clone();
-            if matches!(s, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced) {
+            if matches!(s, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online) {
                 // A long list of mods scrolls (the Dev page's tools too, on
                 // the smallest windows).
                 ui.view.h = ui.content_h.max(ui.view.h);
@@ -1019,7 +1019,7 @@ fn every_state_fits_every_size_and_scale() {
                 let mut ui = a.ui.clone();
                 // The main screen with the shaders' block may scroll (Play stays in view).
                 let shaders = a.screen == Screen::Main && super::screens::shaders(&a.model) != super::screens::Shaders::Quiet;
-                let may_scroll = a.screen.document() || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced) || shaders || (h as f32 / dpi) < 480.0;
+                let may_scroll = a.screen.document() || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online) || shaders || (h as f32 / dpi) < 480.0;
                 if may_scroll {
                     ui.view.h = ui.content_h.max(ui.view.h);
                 }
@@ -1063,7 +1063,7 @@ fn every_screen_fits_the_standard_matrix() {
         let mut view = a.ui.view;
         let shaders = a.screen == Screen::Main && super::screens::shaders(&a.model) != super::screens::Shaders::Quiet;
         let may_scroll = a.screen.document()
-            || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced)
+            || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online)
             || shaders
             || size.logical().1 < 480.0;
         if may_scroll {

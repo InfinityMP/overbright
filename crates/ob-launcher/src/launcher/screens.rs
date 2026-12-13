@@ -41,6 +41,8 @@ pub enum Screen {
     Recover,
     /// Settings › Advanced › Storage: portable mode and every folder.
     Storage,
+    /// Settings › Advanced › Online (experimental): your name, host a game, join with a code.
+    Online,
     /// The developer tools: the game with the editor
     /// tools, the support file and the logs.
     Dev,
@@ -49,7 +51,7 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 18] = [
+    pub const ALL: [Screen; 19] = [
         Screen::FirstRun,
         Screen::Check,
         Screen::Main,
@@ -66,6 +68,7 @@ impl Screen {
         Screen::Advanced,
         Screen::Recover,
         Screen::Storage,
+        Screen::Online,
         Screen::Dev,
         Screen::GameData,
     ];
@@ -88,6 +91,7 @@ impl Screen {
             Screen::Advanced => "settings-adv",
             Screen::Recover => "recover",
             Screen::Storage => "storage",
+            Screen::Online => "online",
             Screen::Dev => "dev",
             Screen::GameData => "game-data",
         }
@@ -108,6 +112,7 @@ impl Screen {
             Screen::Settings
             | Screen::Advanced
             | Screen::Storage
+            | Screen::Online
             | Screen::About
             | Screen::Licence
             | Screen::Notices
@@ -345,6 +350,7 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
         Screen::Settings => build_settings(b, m),
         Screen::Advanced => build_advanced(b, m),
         Screen::Storage => build_storage(b, m),
+        Screen::Online => build_online(b, m),
         Screen::Dev => build_dev(b, m),
         Screen::Recover => build_recover(b, m),
         Screen::Failure => build_crash(b, m),
@@ -503,7 +509,7 @@ pub fn legends_for(m: &Model, screen: Screen) -> Vec<super::legends::Action> {
             v.push(action(Btn::Y, "Back to defaults"));
             v.push(action(Btn::Back, words::BACK));
         }
-        Screen::Advanced => {
+        Screen::Advanced | Screen::Online => {
             v.push(action(Btn::Change, "Change"));
             v.push(action(Btn::Back, words::BACK));
         }
@@ -709,6 +715,7 @@ fn build_page(b: &mut Builder, m: &Model, screen: Screen) {
         | Screen::Advanced
         | Screen::Recover
         | Screen::Storage
+        | Screen::Online
         | Screen::Saves
         | Screen::Dev => {}
         Screen::Widgets => {
@@ -1429,6 +1436,12 @@ pub fn describe_setting(m: &Model, id: &str, input: super::platform_deck::InputK
                 come_back(input)
             ),
         ),
+        "online" => (
+            "Online (experimental)".into(),
+            "Play with friends over the internet or a local network: host a game or join one with a code. Off by \
+             default; while it is off nothing is sent or received."
+                .into(),
+        ),
         "advanced" => (
             "Advanced settings".into(),
             "Text size, motion, launcher sounds, shaders, the support file, Storage (where files are kept), saves \
@@ -1519,6 +1532,7 @@ fn build_advanced(b: &mut Builder, m: &Model) {
         b.sum_row("game_data", "Game data", &m.game_data.row_words());
     }
     b.sum_row("import", "Import saves", "from the original game");
+    b.sum_row("online", "Online (experimental)", if m.online.on { "On" } else { "Off" });
     b.sum_row("storage", "Storage", if m.portable.on { "Portable: beside the program" } else { "Where Overbright keeps its files" });
     b.sum_row("about", "About Overbright", "");
     message(b, m);
@@ -2667,7 +2681,7 @@ impl<'e> App<'e> {
             self.size.1,
             self.dpi,
             // A long page scrolls instead of shrinking.
-            !s.document() && !matches!(s, Screen::Storage | Screen::Advanced),
+            !s.document() && !matches!(s, Screen::Storage | Screen::Advanced | Screen::Online),
             scale,
             // The Mods list grows with the mods: it scrolls before its text gets small.
             if s == Screen::Mods { super::ui::MIN_UNIT_LIST } else { super::ui::MIN_UNIT },
@@ -3974,6 +3988,12 @@ impl<'e> App<'e> {
                     }
                 }
             }
+            (Screen::Advanced, Event::Activate("online")) => self.open_online(),
+            (Screen::Online, Event::Back) => {
+                self.go(Screen::Advanced);
+                self.st.focus = Some("online");
+            }
+            (Screen::Online, e) => self.online_event(e),
             (Screen::Settings, Event::Activate("advanced")) => self.go(Screen::Advanced),
             (Screen::Settings, Event::Activate("reset")) => self.model.ask = Some(Dialog::Reset),
             (Screen::Settings, Event::Back) => self.go(Screen::Main),
@@ -5140,5 +5160,128 @@ impl<'e> App<'e> {
 
     fn quit(&mut self) -> Outcome {
         if self.save() { Outcome::Quit } else { Outcome::Stay }
+    }
+}
+
+
+/// Settings › Advanced › Online (experimental): switch it on, your name, host a game (its join code with Copy) or join one.
+fn build_online(b: &mut Builder, m: &Model) {
+    use super::online::Mode;
+    let o = &m.online;
+    b.page_title("Online", Some("Advanced"));
+    b.toggle("online_on", "Online play", o.on);
+    b.message(
+        Mark::Warn,
+        "Experimental",
+        "Online play is new and unfinished: free roam with other players and a sprint race between you. Off by default; \
+         with it off the game never touches the network.",
+    );
+    if !o.on {
+        return;
+    }
+    b.section_a("Your name");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field { id: "online_name", text: o.name.clone(), placeholder: "Your name".into() }],
+    );
+    b.value_row(
+        "online_mode",
+        "Mode",
+        if o.mode == Mode::Host { "Host a game" } else { "Join a game" },
+        &["Host a game".into(), "Join a game".into()],
+        false,
+        true,
+    );
+    match o.mode {
+        Mode::Host => {
+            b.section_a("Address others use (empty: your local network address)");
+            b.buttons(
+                Align::Left,
+                vec![Ctrl::Field { id: "online_addr", text: o.address.clone(), placeholder: "For example 203.0.113.7".into() }],
+            );
+            b.section_a("Join code");
+            match &m.online_code {
+                Some(Ok(code)) => {
+                    b.buttons(
+                        Align::Left,
+                        vec![
+                            Ctrl::Path { text: code.clone(), color: super::draw::theme().lime },
+                            Ctrl::button("online_copy", "Copy"),
+                        ],
+                    );
+                }
+                Some(Err(e)) => b.status(Mark::Error, e),
+                None => {}
+            }
+            b.row_note(
+                "Press Play to start the game; it hosts. Others need UDP port 27020 reachable: on a home network forward \
+                 it on your router (for the internet) and give the address above.",
+            );
+        }
+        Mode::Join => {
+            b.section_a("Join code");
+            b.buttons(
+                Align::Left,
+                vec![
+                    Ctrl::Field { id: "online_code", text: o.code.clone(), placeholder: "Paste the host's join code".into() },
+                    Ctrl::button("online_paste", "Paste"),
+                ],
+            );
+            b.row_note("Press Play to start the game; it connects to the host.");
+        }
+    }
+    if let Some(p) = o.problem() {
+        b.status(Mark::Info, &p);
+    }
+}
+
+impl App<'_> {
+    fn open_online(&mut self) {
+        self.go(Screen::Online);
+        self.refresh_online_code();
+    }
+
+    fn refresh_online_code(&mut self) {
+        let m = &mut self.model;
+        m.online_code = (m.online.on && m.online.mode == super::online::Mode::Host).then(|| self.env.online_host_code(&m.online));
+    }
+
+    fn online_event(&mut self, e: &Event) {
+        use super::online::{Mode, OnlinePrefs};
+        let before = self.model.online.clone();
+        match e {
+            Event::Toggle("online_on") => self.model.online.on = !self.model.online.on,
+            Event::Step("online_mode", _) => {
+                let o = &mut self.model.online;
+                o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };
+            }
+            Event::Edit("online_name", ed) => {
+                apply_edit(&mut self.model.online.name, &mut self.st.cursor, ed);
+                let n: String = self.model.online.name.chars().take(OnlinePrefs::NAME_MAX).collect();
+                self.model.online.name = n;
+            }
+            Event::Edit("online_addr", ed) => apply_edit(&mut self.model.online.address, &mut self.st.cursor, ed),
+            Event::Edit("online_code", ed) => apply_edit(&mut self.model.online.code, &mut self.st.cursor, ed),
+            Event::Activate("online_copy") => {
+                if let Some(Ok(code)) = self.model.online_code.clone() {
+                    self.model.message = Some(match self.env.copy_text(&code) {
+                        Ok(()) => (Mark::Ok, "Join code copied.".into()),
+                        Err(e) => (Mark::Error, format!("Could not copy: {e}")),
+                    });
+                }
+            }
+            Event::Activate("online_paste") => {
+                if let Some(t) = self.env.paste_text() {
+                    self.model.online.code = t.trim().chars().take(80).collect();
+                }
+            }
+            _ => {}
+        }
+        if self.model.online != before {
+            if let Err(e) = self.env.save_online(&self.model.online) {
+                self.model.message = Some((Mark::Error, format!("Online settings not saved: {e}")));
+            }
+            self.refresh_online_code();
+        }
     }
 }

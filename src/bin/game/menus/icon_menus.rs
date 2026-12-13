@@ -159,7 +159,11 @@ impl Game {
             // when the clone's writer sets the byte (**inferred** setter).
             MenuKind::ExplorePause => {
                 let garage = self.profile.as_ref().is_some_and(|p| p.won(&self.game_data.career, career::DDAY_EVENT_B));
-                (None, screens::explore_pause_menu(self.profile.is_some() && !self.race_flow.quick_free_run, garage))
+                (None, screens::explore_pause_menu_online(
+                        self.profile.is_some() && !self.race_flow.quick_free_run,
+                        garage,
+                        self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
+                    ))
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY
             // (the first is taken on the green light's frame).

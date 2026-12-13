@@ -51,7 +51,7 @@ pub fn named_app<'e>(env: &'e FakeEnv, fonts: &Fonts, name: &str, w: u32, h: u32
 
 /// The named states: (name, the screen it is shown on). The fake data of
 /// each comes from [`state_model`].
-pub const STATES: [(&str, Screen); 101] = [
+pub const STATES: [(&str, Screen); 104] = [
     ("update-no-roots", Screen::Main),
     ("update-rollback", Screen::Recover),
     ("update-ask", Screen::Main),
@@ -139,6 +139,9 @@ pub const STATES: [(&str, Screen); 101] = [
     ("settings-reset", Screen::Settings),
     ("mods-off", Screen::Mods),
     ("main-first", Screen::Main),
+    ("online-off", Screen::Online),
+    ("online-host", Screen::Online),
+    ("online-join", Screen::Online),
     ("storage-portable", Screen::Storage),
     ("storage-custom", Screen::Storage),
     ("storage-missing", Screen::Storage),
@@ -481,6 +484,19 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
         }
         "main-starting" => m.starting = true,
         "main-first" => m.just_found = true,
+        "online-off" => {}
+        "online-host" => {
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Night Rider".into(),
+                mode: super::online::Mode::Host,
+                ..Default::default()
+            };
+            m.online_code = Some(FakeEnv.online_host_code(&m.online));
+        }
+        "online-join" => {
+            m.online = super::online::OnlinePrefs { on: true, name: "Apex".into(), ..Default::default() };
+        }
         "storage-portable" => {
             m.portable.on = true;
             let data = PathBuf::from("/data/player/Games/overbright-0.3.0/data");

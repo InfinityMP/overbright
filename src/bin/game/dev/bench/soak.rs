@@ -329,10 +329,17 @@ impl Sample {
         let r = game.platform.window.as_ref().unwrap().gpu.device.generate_allocator_report();
         let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        // SAFETY: glibc's statistics, no state changed.
+        // SAFETY: glibc's statistics, no state changed. Looked up at run time: mallinfo2 is glibc 2.33+, and the
+        // release builds link against glibc 2.28 (no such symbol there: the C heap reads 0).
         let c_heap = unsafe {
-            let i = libc::mallinfo2();
-            (i.uordblks + i.hblkhd) as u64
+            let f = libc::dlsym(libc::RTLD_DEFAULT, c"mallinfo2".as_ptr());
+            if f.is_null() {
+                0
+            } else {
+                let f: unsafe extern "C" fn() -> libc::mallinfo2 = std::mem::transmute(f);
+                let i = f();
+                (i.uordblks + i.hblkhd) as u64
+            }
         };
         #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
         let c_heap = 0u64;
