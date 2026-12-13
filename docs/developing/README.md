@@ -36,6 +36,7 @@ and the [developer guide](developer-guide.md).
 | [The settings page](settings-page.md) | The Enhancements page, its group pages and how they are tested. |
 | [The asset cache](asset-cache.md) | Cache file names, versions, writes and temporary files. |
 | [First use](first-use-builds.md) | Shader programs made before the frame that needs them. |
+| [Mesa meta guard](mesa-meta-guard.md) | The lock around a Mesa Vulkan driver's internal-work commands (a driver race). |
 | [Prepare](prepare.md) | `game --prepare`: the first drive's work done ahead. |
 | [Read-ahead](read-ahead.md) | Reading the next minutes' files ahead of time. |
 | [Waits and frame times in the log](waits-log.md) | What the game's log records about waits and slow frames. |

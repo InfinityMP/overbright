@@ -287,7 +287,7 @@ impl Gpu {
         // in wgpu); without them if refused.
         let rt = rt::wanted(&adapter);
         let request = |features: wgpu::Features| {
-            adapter.request_device(&wgpu::DeviceDescriptor {
+            let desc = wgpu::DeviceDescriptor {
                 label: Some("nfsu2"),
                 required_features: features,
                 required_limits: adapter.limits(),
@@ -300,7 +300,19 @@ impl Gpu {
                 },
                 memory_hints: memory_hints(),
                 ..Default::default()
-            })
+            };
+            let adapter = &adapter;
+            async move {
+                // On a Mesa Vulkan driver: the internal-work commands behind
+                // one lock (`meta_guard`, docs/developing/mesa-meta-guard.md).
+                #[cfg(target_os = "linux")]
+                if crate::render::core::meta_guard::wanted(&adapter.get_info())
+                    && let Some(opened) = crate::render::core::meta_guard::request_device(adapter, &desc)
+                {
+                    return opened;
+                }
+                adapter.request_device(&desc).await
+            }
         };
         let (device, queue) = match request(required_features | rt).await {
             Ok(d) => d,

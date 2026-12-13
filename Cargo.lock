@@ -2489,6 +2489,7 @@ name = "ob-render"
 version = "0.9.0"
 dependencies = [
  "anyhow",
+ "ash",
  "bytemuck",
  "glam",
  "image",
