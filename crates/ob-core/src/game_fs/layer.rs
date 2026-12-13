@@ -62,6 +62,11 @@ pub trait Layer: Send + Sync {
     fn list(&self, _dir: &str) -> Option<Vec<(String, bool)>> {
         None
     }
+    /// Whether the set holds the open-format item `item` (a logical path such as `global/career/events.toml` of a
+    /// graduated unit): the game then reads the data the item stands for from the file the layer rebuilds.
+    fn has_item(&self, _item: &str) -> bool {
+        false
+    }
     /// A short name for log lines (the base set's id).
     fn name(&self) -> &str;
 }
@@ -110,6 +115,11 @@ pub fn unmount() {
 /// The mounted layer's name, if one is mounted.
 pub fn mounted() -> Option<String> {
     MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.layer.name().to_string())
+}
+
+/// Whether the mounted layer holds the open-format item `item` (false with no layer mounted).
+pub fn has_item(item: &str) -> bool {
+    MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|m| m.layer.has_item(item))
 }
 
 /// Files and bytes served by the layer, and game files read from the folder

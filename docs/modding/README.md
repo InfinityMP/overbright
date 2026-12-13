@@ -32,6 +32,12 @@ art; every pack is one you add yourself.
 |---|---|
 | [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files and declares it (`cars/added.toml`), the one registry that gives it a record, a type slot, parts and presets, the clash list, and why original cars and native saves are never touched. |
 
+## Career mods
+
+| Page | What it covers |
+|---|---|
+| [Career values](career.md) | Changing the career's numbers (event purses, traffic and AI throttle, stage banks and skill, sponsor pay, cash pickups, the style tricks, track records and map calibration) from Studio's Data page or a `records/<kind>.toml` file, and what stays fixed so saves keep working. |
+
 ## Tools
 
 | Page | What it covers |

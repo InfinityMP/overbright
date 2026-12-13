@@ -33,6 +33,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod bundle;
+pub mod career;
 pub mod cars;
 pub mod cooked;
 pub mod digest;

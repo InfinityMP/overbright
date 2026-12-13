@@ -28,7 +28,31 @@ pub const PART: &str = "part";
 /// cars races and the front end start from.
 pub const PRESET: &str = "preset";
 /// Every kind an overlay may name.
-pub const KINDS: &[&str] = &[CAR, PART, PRESET];
+pub const KINDS: &[&str] = &[CAR, PART, PRESET, EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
+/// The career's record kinds (career.md): a name for each is its own record's (`event:S2_CIRCUIT_3`,
+/// `stage:2`, `sponsor:<NAME>`, `milestone:<NAME>`, `pickup:<flag>`, `challenge:<NAME>`, `trick:<index>`,
+/// `track:<number>`). Only the values a mod may change are fields.
+pub const EVENT: &str = "event";
+pub const STAGE: &str = "stage";
+pub const SPONSOR: &str = "sponsor";
+pub const MILESTONE: &str = "milestone";
+pub const PICKUP: &str = "cash-pickup";
+pub const CHALLENGE: &str = "challenge";
+pub const TRICK: &str = "trick";
+pub const TRACK: &str = "track";
+/// The career records' sizes.
+pub const EVENT_SIZE: usize = 0x88;
+pub const STAGE_SIZE: usize = 0x50;
+pub const SPONSOR_SIZE: usize = 0x10;
+pub const MILESTONE_SIZE: usize = 0x40;
+pub const PICKUP_SIZE: usize = 0x0C;
+pub const CHALLENGE_SIZE: usize = 0x18;
+pub const TRICK_SIZE: usize = 0x30;
+pub const TRACK_SIZE: usize = 0x128;
+/// Whether `kind` is one of the career's.
+pub fn is_career(kind: &str) -> bool {
+    crate::career::Table::of_kind(kind).is_some()
+}
 /// The size of a car type record.
 pub const CAR_SIZE: usize = 0x890;
 /// The size of a performance package.
@@ -50,6 +74,8 @@ pub enum Ty {
     F32,
     U8,
     I8,
+    U16,
+    I16,
     U32,
     I32,
     /// One byte, 0 or 1.
@@ -65,6 +91,8 @@ impl Ty {
             Ty::F32 => (f64::from(f32::MIN), f64::from(f32::MAX)),
             Ty::U8 => (0.0, 255.0),
             Ty::I8 => (-128.0, 127.0),
+            Ty::U16 => (0.0, 65535.0),
+            Ty::I16 => (-32768.0, 32767.0),
             Ty::U32 => (0.0, f64::from(u32::MAX)),
             Ty::I32 => (f64::from(i32::MIN), f64::from(i32::MAX)),
             Ty::Bool8 | Ty::Bool32 => (0.0, 1.0),
@@ -74,6 +102,7 @@ impl Ty {
     pub fn size(self) -> usize {
         match self {
             Ty::U8 | Ty::I8 | Ty::Bool8 => 1,
+            Ty::U16 | Ty::I16 => 2,
             _ => 4,
         }
     }
@@ -239,8 +268,17 @@ pub fn catalog(kind: &str) -> &'static [Field] {
         CAR => CAR_FIELDS.get_or_init(car_fields),
         PART => PART_FIELDS.get_or_init(part_fields),
         PRESET => PRESET_FIELDS.get_or_init(preset_fields),
+        k if is_career(k) => career_fields(k),
         _ => &[],
     }
+}
+
+fn career_fields(kind: &str) -> &'static [Field] {
+    static ALL: OnceLock<Vec<(String, Vec<Field>)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        KINDS.iter().filter(|k| is_career(k)).map(|k| (k.to_string(), crate::career::catalog(k))).collect()
+    });
+    all.iter().find(|(k, _)| k == kind).map_or(&[][..], |(_, f)| &f[..])
 }
 
 /// The field of `kind` called `key`.
@@ -254,7 +292,7 @@ pub fn record_size(kind: &str) -> usize {
         CAR => CAR_SIZE,
         PART => PART_SIZE,
         PRESET => PRESET_SIZE,
-        _ => 0,
+        k => crate::career::Table::of_kind(k).map_or(0, |t| t.size()),
     }
 }
 
@@ -268,6 +306,7 @@ pub fn record_name(kind: &str, record: &[u8]) -> String {
             format!("{cat}-{}", n(4))
         }
         PRESET if record.len() >= 0x48 => name_of(&record[0x28..]),
+        k if is_career(k) => crate::career::record_name(k, record),
         _ => name_of(record),
     }
 }
@@ -314,6 +353,8 @@ pub fn read(f: &Field, record: &[u8]) -> f64 {
         Ty::F32 => f64::from(f32::from_bits(u())),
         Ty::U8 | Ty::Bool8 => f64::from(b[0]),
         Ty::I8 => f64::from(b[0] as i8),
+        Ty::U16 => f64::from(u16::from_le_bytes([b[0], b[1]])),
+        Ty::I16 => f64::from(i16::from_le_bytes([b[0], b[1]])),
         Ty::U32 => f64::from(u()),
         Ty::I32 => f64::from(u() as i32),
         Ty::Bool32 => f64::from(u32::from(u() != 0)),
@@ -327,6 +368,8 @@ pub fn write(f: &Field, record: &mut [u8], value: f64) {
         Ty::F32 => record[at..at + 4].copy_from_slice(&(value as f32).to_le_bytes()),
         Ty::U8 | Ty::Bool8 => record[at] = value as u8,
         Ty::I8 => record[at] = (value as i8) as u8,
+        Ty::U16 => record[at..at + 2].copy_from_slice(&(value as u16).to_le_bytes()),
+        Ty::I16 => record[at..at + 2].copy_from_slice(&(value as i16).to_le_bytes()),
         Ty::U32 | Ty::Bool32 => record[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes()),
         Ty::I32 => record[at..at + 4].copy_from_slice(&(value as i32).to_le_bytes()),
     }
