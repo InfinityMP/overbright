@@ -41,7 +41,7 @@ crates/ob-assets/src/game_assets.rs	1	SPEED2.EXE, which the set does not keep, r
 crates/ob-assets/src/hud_mod.rs	5	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/hud_layout.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/words_table.rs	2	the player's packs, mods and importers (user-chosen paths)
-crates/ob-sim/src/latency.rs	5	system files (/proc, /sys, /dev, /etc) and the program's own files
+crates/ob-sim/src/latency.rs	6	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-launcher/src/launcher/crash_report.rs	3	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/game_data.rs	5	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/model.rs	10	the program's own data: settings, saves, logs, launcher state, the player's folders
