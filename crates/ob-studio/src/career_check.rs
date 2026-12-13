@@ -8,10 +8,11 @@
 //! for one event what opens it or what keeps it locked, and both come from one [`Analysis`] so the list and the
 //! answer cannot disagree.
 //!
-//! Not checked, and said so in [`Report::not_checked`] instead of guessed: what the requirement kinds 0 to 2 of a plain
-//! or sponsor event mean (no reader was traced), the average reputation a sponsor asks for, whether the world has the
-//! markers the events name (limits 8 and 9 beyond a marker being named), what counts toward the 6 covers of a stage
-//! (limit 14: the original's own stages hold more photo-shoot milestones than that, so the filing is not understood), and stage 0 and the intro's flags.
+//! Not checked, and said so in [`Report::not_checked`] instead of guessed: the average reputation a sponsor asks for,
+//! whether the world has the markers the events name (limits 8 and 9 beyond a marker being named), and stage 0 and the
+//! intro's flags. Two things need no check: requirement kinds 0 to 2 of a plain or sponsor event open nothing and block
+//! nothing (only the URL step reads the kind, and only the last race reads its requirement, as an event hash), and the
+//! six photo shoots a stage record lists (limit 14) are a list nothing reads, so a seventh shoot changes nothing.
 
 use std::collections::HashMap;
 
@@ -561,21 +562,12 @@ pub fn check(d: &CareerData) -> Report {
     let mut problems = a.problems();
     capacity_problems(d, &a, &mut problems);
     problems.sort_by_key(|p| (p.stage.unwrap_or(255), p.event.unwrap_or(usize::MAX), std::cmp::Reverse(p.severity)));
-    let mut not_checked = vec![
-        "Requirement kinds 0 to 2 of plain and sponsor events: no reader of them was traced, so they are not checked".to_string(),
+    let not_checked = vec![
         "The average reputation a sponsor asks for before it is offered".to_string(),
         "World markers (limits 8 and 9): that the world has the marker an event names, and the 64 places of the marker table"
             .to_string(),
-        "Covers per stage (limit 14): which milestones are filed as covers is not traced".to_string(),
         "Stage 0 and the intro's flags".to_string(),
     ];
-    let odd =
-        d.events.iter().filter(|e| e.stage > 0 && e.category != Category::Url && e.tier <= 2 && e.tier != 0).count();
-    if odd > 0 {
-        not_checked[0] = format!(
-            "Requirement kinds 0 to 2 of plain and sponsor events ({odd} events carry kind 1 or 2): no reader of them was traced, so they are not checked"
-        );
-    }
     Report { problems, not_checked }
 }
 

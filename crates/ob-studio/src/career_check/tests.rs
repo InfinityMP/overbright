@@ -327,3 +327,57 @@ fn the_games_own_career_passes() {
     assert!(errors.is_empty(), "{errors:#?}");
     assert!(r.problems.is_empty(), "{:#?}", r.problems);
 }
+
+#[test]
+fn requirement_kinds_0_to_2_of_plain_and_sponsor_events_gate_nothing() {
+    // The original's data puts "after event X" (kind 0, +0x10 an event hash), "after stage N" (kind 1) and the stage-2
+    // sponsor races' groups (kind 2) here; only a URL event's kind and the last race's requirement are read
+    // (docs/formats/career-2.md). Whatever they hold, the same events open, and the board names no event to win first.
+    let mut d = small();
+    let stage5_url = d.events.iter().find(|e| e.stage == 5 && e.category == Category::Url).unwrap().unlock;
+    for (i, e) in d.events.iter_mut().enumerate() {
+        if e.category == Category::Url || e.unlock == LAST_RACE {
+            continue;
+        }
+        e.tier = (i % 3) as u8;
+        e.requirement = if e.tier == 0 { stage5_url } else { 0x7F7F_7F7F };
+    }
+    let r = check(&d);
+    assert_eq!(r.problems, vec![], "{:#?}", r.problems);
+    assert!(r.not_checked.iter().all(|t| !t.contains("kinds 0 to 2")), "{:?}", r.not_checked);
+
+    use crate::career_board::{CareerSource, GameCareer, LinkKind};
+    let last_race = d.events.iter().find(|e| e.unlock == LAST_RACE).unwrap().index;
+    let board = GameCareer::from_data(d).board();
+    for c in board.stages.iter().flat_map(|s| &s.cards) {
+        let wins: Vec<_> = c.links.iter().filter(|l| l.kind == LinkKind::Needs && l.text.starts_with("win ")).collect();
+        let last = c.id == last_race;
+        assert_eq!(wins.len(), usize::from(last), "{}: {:?}", c.name, c.links);
+    }
+}
+
+#[test]
+fn more_photo_shoots_in_a_stage_than_its_record_lists_change_nothing() {
+    // Limit 14: a stage record lists six photo shoots and nothing reads the list; the original's stages 4 and 5 have
+    // 9 and 12 milestones. Twelve in one stage are no finding and nothing the check leaves out.
+    let mut d = small();
+    for i in 0..12u32 {
+        d.milestones.push(Milestone {
+            name: format!("STAGE_5_SHOW_{i}_PICTURE"),
+            hash: 0x5000 + i,
+            stage: 5,
+            required: false,
+            kind: if i % 2 == 0 { 1 } else { 3 },
+            cover: 0,
+            spot: 0,
+            rating: 0.0,
+            offer: 0,
+            offer_at: 0,
+            cash: 500,
+        });
+    }
+    let r = check(&d);
+    assert_eq!(r.problems, vec![], "{:#?}", r.problems);
+    assert!(limits(&r, 14).is_empty());
+    assert!(r.not_checked.iter().all(|t| !t.contains("limit 14")), "{:?}", r.not_checked);
+}

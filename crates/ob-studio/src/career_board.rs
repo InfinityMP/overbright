@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use ob_formats::formats::hash::bin_hash;
 use ob_menus::frontend::career::{CareerData, Category, Event};
 
-use crate::career_check::{self, Analysis, Report};
+use crate::career_check::{self, Analysis, LAST_RACE, Report};
 
 /// The kind the Data grid shows a career event's rows under (the career kind of the open files; the grid takes the
 /// jump when it has the kind, and says so when it does not yet).
@@ -186,7 +186,9 @@ impl CareerSource for GameCareer {
                 }
                 _ => {}
             }
-            if e.stage == 5
+            // Only the last race's requirement is read by the game (0x527D40, as the hash of the event it waits for);
+            // requirement kinds 0 to 2 of other events open nothing (docs/formats/career-2.md).
+            if e.unlock == LAST_RACE
                 && e.requirement != 0
                 && let Some(&from) = by_unlock.get(&e.requirement)
                 && from != e.index

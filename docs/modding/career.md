@@ -85,10 +85,19 @@ The original's own career has no finding.
 
 ### What it does not check
 
-The check says so on the Check column's last card and on the command line instead of guessing: what the requirement kinds
-0 to 2 of plain and sponsor events mean (**open**: no reader was traced), the average reputation a sponsor asks for before it
-is offered, whether the world has the marker an event names and the 64 places of the marker table (limits 8 and 9 beyond a
-marker being named), which milestones the stage record files as covers (limit 14), and stage 0 with the intro's flags.
+The check says so on the Check column's last card and on the command line instead of guessing: the average reputation a
+sponsor asks for before it is offered, whether the world has the marker an event names and the 64 places of the marker table
+(limits 8 and 9 beyond a marker being named), and stage 0 with the intro's flags.
+
+Two things need no check because the game does not act on them (**traced** and **observed** under Wine,
+docs/formats/career-2.md):
+
+- Requirement kinds 0 to 2 of plain, sponsor and always-open events (the original's data notes "after event X", "after
+  stage N" and the stage-2 sponsor races' groups there): only a URL event's kind is read, and only the last race's
+  requirement, as the event it waits for. Changing them on every event of stages 1 to 5 opened the same events.
+- Limit 14, the six photo shoots a stage record lists: a seventh shoot is not listed, and nothing reads the list. The
+  original's own stages 4 and 5 have 9 and 12 milestones; a finished career lists the first 6 of each and ended both stages.
+  A milestone counts as done by its own state, which has no such limit.
 
 ### How it is checked
 
