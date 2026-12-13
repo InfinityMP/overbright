@@ -1762,6 +1762,62 @@
       ]
     },
     {
+      "name": "cars.part.add",
+      "kind": "edit",
+      "summary": "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+      "args": [
+        {
+          "key": "car",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The car it is for (a game car or one the mod added), or * for every car"
+        },
+        {
+          "key": "slot",
+          "type": "u8",
+          "required": "yes",
+          "merge": false,
+          "label": "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)"
+        },
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "What the shop shows: 1 to 40 plain characters"
+        },
+        {
+          "key": "copy_of",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The part it starts from: its hash (0x1A2B3C4D) or its name"
+        },
+        {
+          "key": "level",
+          "type": "u8",
+          "required": "no",
+          "merge": false,
+          "label": "The upgrade level, 1 to 3 (default: the source part's)"
+        }
+      ]
+    },
+    {
+      "name": "cars.part.remove",
+      "kind": "edit",
+      "summary": "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added part's name"
+        }
+      ]
+    },
+    {
       "name": "career.show",
       "kind": "read",
       "summary": "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",

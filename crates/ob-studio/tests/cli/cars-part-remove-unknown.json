@@ -1,0 +1,10 @@
+{
+  "command": "cars.part.remove",
+  "error": {
+    "kind": "usage",
+    "message": "--name: the mod adds no part NOPE"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

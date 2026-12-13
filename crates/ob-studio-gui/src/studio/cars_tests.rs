@@ -208,3 +208,101 @@ fn the_mods_added_parts_are_listed_with_their_checks() {
     frames(&mut s, (1280, 800), 1.0, 2);
     let _ = std::fs::remove_dir_all(d);
 }
+
+fn parts_doc(maps: &std::path::Path) -> Option<String> {
+    let h = History::open_read(&maps.join(FOLDER), &store::editor_dir(maps, FOLDER), &ob_studio::mod_docs(&maps.join(FOLDER)), Arc::new(history::disk::Real)).unwrap();
+    h.doc(ob_studio::cars::parts::FILE).map(str::to_string)
+}
+
+/// Fill the part form through its own rows.
+fn fill_part(s: &mut Studio, car: &str, slot: &str, name: &str, copy: &str) {
+    while s.cars.cars.part_targets().get(s.cars.cars.part_car_index()).map(String::as_str) != Some(car) {
+        s.cars.cars.activate(Id::PartCar, 1);
+    }
+    s.cars.cars.commit_text(Id::PartSlot, slot);
+    s.cars.cars.commit_text(Id::PartName, name);
+    s.cars.cars.commit_text(Id::PartCopy, copy);
+}
+
+#[test]
+fn a_part_is_added_from_the_form_as_one_step_and_undo_takes_it_back() {
+    let d = maps("addpart");
+    // A hand-made file with a comment is there before the history knows it.
+    std::fs::create_dir_all(d.join(FOLDER).join("cars")).unwrap();
+    let hand = "# by hand\n[[part]]\ncar = \"TAXI\"\nslot = 12\nname = \"HAND WING\"\ncopy_of = \"0x5\"\n";
+    std::fs::write(d.join(FOLDER).join("cars").join("parts.toml"), hand).unwrap();
+    let mut s = Studio::new(d.clone(), Some(FOLDER));
+    s.nav.workspace = Workspace::Cars;
+    s.cars_feed();
+    s.cars.cars.feed(bases(), None, true);
+    s.cars.cars.feed_parts(Some(hand));
+    fill_part(&mut s, "PEUGOT", "0x09", "OB HOOD", "0x1A2B3C4D");
+    s.cars.cars.activate(Id::PartLevel, 1);
+    s.cars.cars.activate(Id::PartLevel, 1);
+    let act = s.cars.cars.activate(Id::PartAdd, 0);
+    assert!(matches!(act, super::cars::Act::Note(Some((ob_look::lamp::Mark::Ok, _)))));
+    let Some(Ask::CommitParts { label, .. }) = s.cars.cars.ask.clone() else { panic!("asked {:?}", s.cars.cars.ask) };
+    assert_eq!(label, "Add part OB HOOD");
+    s.cars_asks();
+    let text = parts_doc(&d).expect("the mod keeps the file");
+    assert!(text.starts_with(hand.trim_end()), "the hand-made entry and comment stay: {text}");
+    assert!(text.contains("name = \"OB HOOD\"") && text.contains("slot = 9") && text.contains("level = 2"));
+    assert_eq!(ob_assets::car::addon_parts::read_declarations(&text, "x").unwrap().len(), 2);
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Add part OB HOOD"));
+    // Undo is one step back to the hand-made file.
+    super::changes::undo(&d, FOLDER, false).unwrap();
+    assert_eq!(parts_doc(&d).as_deref(), Some(hand));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_form_refuses_what_the_loader_would_leave_out_and_writes_nothing() {
+    let d = maps("badpart");
+    let mut s = page(&d);
+    s.cars.cars.feed_parts(None);
+    let bad = |s: &mut Studio| match s.cars.cars.activate(Id::PartAdd, 0) {
+        super::cars::Act::Note(Some((m, t))) => (m, t),
+        _ => panic!("no note"),
+    };
+    assert_eq!(bad(&mut s).1, "Type the part's slot first");
+    fill_part(&mut s, "PEUGOT", "9", "", "0x1");
+    assert!(bad(&mut s).1.contains("plain characters"));
+    fill_part(&mut s, "PEUGOT", "9", "A", "");
+    assert!(bad(&mut s).1.contains("starts from"));
+    assert!(s.cars.cars.commit_text(Id::PartSlot, "999").is_some());
+    s.cars.cars.activate(Id::PartLevel, 0);
+    fill_part(&mut s, "PEUGOT", "9", "A", "0x1");
+    assert!(bad(&mut s).1.contains("level is 1 to 3") == false, "level 3 is fine");
+    assert!(s.cars.cars.ask.is_some());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_added_part_is_removed_as_a_step_and_its_row_has_a_chip() {
+    let d = maps("rmpart");
+    let mut s = page(&d);
+    s.cars.cars.feed_parts(None);
+    fill_part(&mut s, "*", "9", "OB HOOD", "0x1");
+    s.cars.cars.activate(Id::PartAdd, 0);
+    s.cars_asks();
+    assert!(s.cars.cars.lines().contains(&Id::Part(0)));
+    assert_eq!(s.cars.cars.chips(Id::Part(0)), vec!["Remove"]);
+    s.cars.cars.activate(Id::Part(0), 0);
+    s.cars_asks();
+    assert_eq!(parts_doc(&d), None);
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Remove part OB HOOD"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_part_form_draws_at_the_review_sizes() {
+    let d = maps("drawpart");
+    for size in [(1280, 800), (960, 600), (1920, 1080)] {
+        let mut s = page(&d);
+        fill_part(&mut s, "PEUGOT", "9", "OB HOOD", "0x1");
+        s.frame(raw_input(size, 1.0, 0, vec![]));
+        frames(&mut s, size, 1.0, 2);
+        assert!(s.cars.last.body.width() > 100.0, "{size:?}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}

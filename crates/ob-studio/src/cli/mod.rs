@@ -247,7 +247,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "modpack.export" => with_mod(line, |m| export_pack(line, m)),
         "modpack.convert" => convert_pack(line, env),
         "modpack.report" => report_pack(line),
-        "cars.show" | "cars.add" | "cars.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
+        "cars.show" | "cars.add" | "cars.remove" | "cars.part.add" | "cars.part.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
         "career.show" => career::show(line, env),
         "career.check" => career::check(line, env),
         "hud.export" => hud_export(line, env),

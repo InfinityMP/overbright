@@ -67,11 +67,28 @@ With no pack declaring a part, nothing here runs and every walk, list and save i
 
 ## In Studio
 
-The Cars workspace lists the open mod's parts under "This mod's parts" (name, car, slot, level), marked by their
-checks (an unknown car, a bad level, a name that is too long or declared twice).
+The Cars workspace (Ctrl+9) has a **This mod's parts** section for the open mod. Its form is the Make a car form's
+shape: **Part for** (the car, stepped with Previous and Next through the game's cars, the mod's own and `*` for every
+car), **Slot** (a number, or hex such as `0x0C`; 9 the hood, 12 the spoiler), **Name** (what the shop shows),
+**Starts from** (the source part's hash or name) and **Level** (the source's own, or 1 to 3), then **Add the part**.
+The declaration is checked with the loader's own reader and check, so it is refused with the loader's words (an
+unknown car, a slot out of range, a level that is not 1 to 3, a name over 40 characters or declared twice), and
+otherwise written to the end of `cars/parts.toml` as one step of the mod's history: Undo takes it back and Changes
+lists it. Declarations and comments already in the file stay as they are. Each added part is listed with its checks
+and a **Remove** chip, also one step. Editing a part is Remove and Add again. Whether the source part exists for that
+slot is judged when the game loads the pack (the log names it), because the form does not read the game's part
+tables.
+
+The command line has the same: `cars part add` and `cars part remove` (`--car`, `--slot`, `--name`, `--copy_of`,
+`--level`), and `cars show` lists the parts ([Studio command line](studio-cli.md)). A test keeps the window and the
+commands in step.
 
 ## Tests
 
+- `crates/ob-studio/src/cars/parts/tests.rs`: Studio's write path (an added part reads back through the loader's
+  reader, other entries and comments stay, a part is removed with its own comment, the loader's refusals).
+- `crates/ob-studio-gui/src/studio/cars_tests.rs`: the form writes one step and Undo takes it back; the same step by
+  the command.
 - `crates/ob-assets/src/car/addon_parts/tests.rs`: the file reads, an added part sits last in its car's walk and no
   other walk moves, a part for every car, refusals, solids by name, the sidecar text.
 - `crates/ob-assets/src/mod_packs/tests.rs` `added_parts_sit_last_in_every_walk`: with the game's data, every car's

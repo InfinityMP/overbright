@@ -466,6 +466,24 @@ pub const COMMANDS: &[Command] = &[
         args: &[f("name", TEXT, Req::Yes, "The added car's name")],
     },
     Command {
+        name: "cars.part.add",
+        kind: CommandKind::Edit,
+        summary: "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+        args: &[
+            f("car", TEXT, Req::Yes, "The car it is for (a game car or one the mod added), or * for every car"),
+            f("slot", U8, Req::Yes, "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)"),
+            f("name", TEXT, Req::Yes, "What the shop shows: 1 to 40 plain characters"),
+            f("copy_of", TEXT, Req::Yes, "The part it starts from: its hash (0x1A2B3C4D) or its name"),
+            f("level", U8, Req::No, "The upgrade level, 1 to 3 (default: the source part's)"),
+        ],
+    },
+    Command {
+        name: "cars.part.remove",
+        kind: CommandKind::Edit,
+        summary: "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+        args: &[f("name", TEXT, Req::Yes, "The added part's name")],
+    },
+    Command {
         name: "career.show",
         kind: CommandKind::Read,
         summary: "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",

@@ -34,6 +34,20 @@ pub enum Id {
     Car(usize),
     /// One of the mod's car builds (chip: Remove).
     Build(usize),
+    /// The car a new part is for (chips: Previous, Next; the last stop is every car, `*`).
+    PartCar,
+    /// The slot the part fills (a text field: 9 the hood, 12 the spoiler).
+    PartSlot,
+    /// The part's name in the shop (a text field).
+    PartName,
+    /// The part it starts from (a text field: its hash or its name).
+    PartCopy,
+    /// The part's level (chips: Previous, Next; the first stop is the source's own).
+    PartLevel,
+    /// Add the part.
+    PartAdd,
+    /// One of this mod's added parts (chip: Remove).
+    Part(usize),
 }
 
 /// What the page asks the window to do.
@@ -45,6 +59,8 @@ pub enum Ask {
     Bench(String),
     /// Open the Data page on the Cars table.
     Data,
+    /// Write the mod's add-on parts file (None: no part left) as one step named `label`.
+    CommitParts { label: String, text: Option<String> },
     /// Keep the stock build of this added car in the mod (`builds/`).
     StockBuild(String),
     /// Take the car build with this id out of the mod.
@@ -70,6 +86,14 @@ pub struct State {
     /// The mod's add-on parts (`cars/parts.toml`), and the reason the file does not read.
     parts: Vec<ob_assets::car::addon_parts::NewPart>,
     parts_broken: Option<String>,
+    /// The parts file's text as it is now.
+    parts_text: Option<String>,
+    /// The part form: the car (index into [`State::part_targets`]), slot, name, source part and level.
+    part_car: usize,
+    part_slot: Option<u8>,
+    part_name: String,
+    part_copy: String,
+    part_level: Option<u8>,
     /// The cars the other packs of the game add (for the clash checks).
     others: Vec<AddedCar>,
     /// The car to copy (index into [`State::sources`]) and the typed name.
@@ -85,7 +109,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, parts_text: None, part_car: 0, part_slot: None, part_name: String::new(), part_copy: String::new(), part_level: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -101,6 +125,7 @@ impl State {
 
     /// The mod's `cars/parts.toml` as it is now (None: the mod has none).
     pub fn feed_parts(&mut self, text: Option<&str>) {
+        self.parts_text = text.map(str::to_string);
         match text.map(|t| ob_assets::car::addon_parts::read_declarations(t, "this mod")) {
             None => (self.parts, self.parts_broken) = (vec![], None),
             Some(Ok(p)) => (self.parts, self.parts_broken) = (p, None),
@@ -146,6 +171,16 @@ impl State {
         self.bases.iter().cloned().chain(self.added.cars.iter().map(|c| c.name.clone())).collect()
     }
 
+    /// The cars a part can be for: the game's, the mod's, then every car (`*`).
+    pub fn part_targets(&self) -> Vec<String> {
+        self.sources().into_iter().chain(["*".to_string()]).collect()
+    }
+
+    /// The car the part form is on (index into [`State::part_targets`]).
+    pub fn part_car_index(&self) -> usize {
+        self.part_car
+    }
+
     pub fn source_name(&self) -> Option<String> {
         self.sources().get(self.source).cloned()
     }
@@ -166,6 +201,8 @@ impl State {
         v.extend((0..self.added.cars.len()).map(Id::Car));
         if self.has_mod {
             v.extend((0..self.builds.len()).map(Id::Build));
+            v.extend([Id::PartCar, Id::PartSlot, Id::PartName, Id::PartCopy, Id::PartLevel, Id::PartAdd]);
+            v.extend((0..self.parts.len()).map(Id::Part));
         }
         v
     }
@@ -174,7 +211,9 @@ impl State {
         let t = words::t;
         match id {
             Id::Source => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
-            Id::Name | Id::Make => vec![],
+            Id::Name | Id::Make | Id::PartSlot | Id::PartName | Id::PartCopy | Id::PartAdd => vec![],
+            Id::PartCar | Id::PartLevel => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
+            Id::Part(_) => vec![t(words::REMOVE)],
             Id::Car(_) => vec![t(words::CARS_ON_BENCH), t(words::CARS_IN_DATA), t(words::BUILD_SAVE), t(words::REMOVE)],
             Id::Build(_) => vec![t(words::REMOVE)],
         }
@@ -194,6 +233,26 @@ impl State {
             }
             Id::Name => Act::Text(self.name.clone()),
             Id::Make => self.make(),
+            Id::PartCar => {
+                let n = self.part_targets().len().max(1);
+                self.part_car = if chip == 0 { (self.part_car + n - 1) % n } else { (self.part_car + 1) % n };
+                Act::Note(None)
+            }
+            Id::PartLevel => {
+                // None (the source's), 1, 2, 3.
+                let at = self.part_level.map_or(0, usize::from);
+                let at = if chip == 0 { (at + 3) % 4 } else { (at + 1) % 4 };
+                self.part_level = (at > 0).then_some(at as u8);
+                Act::Note(None)
+            }
+            Id::PartSlot => Act::Text(self.part_slot.map(|s| s.to_string()).unwrap_or_default()),
+            Id::PartName => Act::Text(self.part_name.clone()),
+            Id::PartCopy => Act::Text(self.part_copy.clone()),
+            Id::PartAdd => self.add_part(),
+            Id::Part(i) => match self.parts.get(i).map(|p| p.name.clone()) {
+                Some(name) => self.remove_part(&name),
+                None => Act::Note(None),
+            },
             Id::Build(i) => {
                 if let Some((id, _)) = self.builds.get(i) {
                     self.ask = Some(Ask::RemoveBuild(id.clone()));
@@ -218,6 +277,25 @@ impl State {
 
     /// A typed text taken (Enter in the field).
     pub fn commit_text(&mut self, id: Id, text: &str) -> Option<(Mark, String)> {
+        match id {
+            Id::PartName => self.part_name = text.trim().to_string(),
+            Id::PartCopy => self.part_copy = text.trim().to_string(),
+            Id::PartSlot => {
+                let t = text.trim();
+                let n = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+                    Some(h) => u8::from_str_radix(h, 16).ok(),
+                    None => t.parse().ok(),
+                };
+                if t.is_empty() {
+                    self.part_slot = None;
+                } else if let Some(n) = n {
+                    self.part_slot = Some(n);
+                } else {
+                    return Some((Mark::Warn, words::cars_part_bad_slot(t)));
+                }
+            }
+            _ => {}
+        }
         if id == Id::Name {
             self.name = cars::tidy(text);
             if let Some(p) = cars::name_problem(&self.name).filter(|_| !self.name.is_empty()) {
@@ -243,6 +321,31 @@ impl State {
             }
             Err(why) => Act::Note(Some((Mark::Error, why.join(" · ")))),
         }
+    }
+
+    /// The part form's declaration, checked as the loader checks it, written as one step.
+    fn add_part(&mut self) -> Act {
+        let Some(car) = self.part_targets().get(self.part_car).cloned() else { return Act::Note(None) };
+        let Some(slot) = self.part_slot else {
+            return Act::Note(Some((Mark::Warn, words::t(words::CARS_PART_NEEDS_SLOT).into())));
+        };
+        let spec = cars::parts::Spec { car, slot, name: self.part_name.clone(), copy_of: self.part_copy.clone(), level: self.part_level };
+        match cars::parts::add(self.parts_text.as_deref(), &spec, &self.sources()) {
+            Ok(text) => {
+                self.ask = Some(Ask::CommitParts { label: words::cars_step_add_part(&spec.name), text: Some(text.clone()) });
+                self.feed_parts(Some(&text));
+                self.part_name.clear();
+                Act::Note(Some((Mark::Ok, words::cars_part_added(&spec.name, &spec.car))))
+            }
+            Err(why) => Act::Note(Some((Mark::Error, why.join(" · ")))),
+        }
+    }
+
+    fn remove_part(&mut self, name: &str) -> Act {
+        let Some((text, _)) = self.parts_text.as_deref().and_then(|t| cars::parts::remove(t, name)) else { return Act::Note(None) };
+        self.ask = Some(Ask::CommitParts { label: words::cars_step_remove_part(name), text: text.clone() });
+        self.feed_parts(text.as_deref());
+        Act::Note(Some((Mark::Ok, words::cars_part_removed(name))))
     }
 
     fn remove(&mut self, name: &str) -> Act {
@@ -343,6 +446,21 @@ impl State {
     fn part_items(&self) -> Vec<Item> {
         let t = words::t;
         let mut v = vec![Item::Head(t(words::CARS_PARTS_HEAD).into())];
+        if self.has_mod {
+            v.push(Self::text(t(words::CARS_PARTS_NOTE), true, None));
+            let target = self.part_targets().get(self.part_car).cloned().unwrap_or_default();
+            v.push(Self::row(Id::PartCar, Mark::Info, t(words::CARS_PART_FOR).into(), target));
+            v.push(Item::Chips(Line::Car(Id::PartCar)));
+            let hint = |s: &str, h: &'static str| if s.is_empty() { t(h).to_string() } else { s.to_string() };
+            let slot = self.part_slot.map_or_else(|| t(words::CARS_PART_SLOT_HINT).to_string(), |s| words::cars_part_slot(s));
+            v.push(Self::row(Id::PartSlot, Mark::Info, t(words::CARS_PART_SLOT).into(), slot));
+            v.push(Self::row(Id::PartName, Mark::Info, t(words::NAME).into(), hint(&self.part_name, words::CARS_PART_NAME_HINT)));
+            v.push(Self::row(Id::PartCopy, Mark::Info, t(words::CARS_PART_COPY).into(), hint(&self.part_copy, words::CARS_PART_COPY_HINT)));
+            let level = self.part_level.map_or_else(|| t(words::CARS_PART_LEVEL_SOURCE).to_string(), |l| l.to_string());
+            v.push(Self::row(Id::PartLevel, Mark::Info, t(words::CARS_PART_LEVEL).into(), level));
+            v.push(Item::Chips(Line::Car(Id::PartLevel)));
+            v.push(Self::row(Id::PartAdd, Mark::Ok, t(words::CARS_PART_ADD).into(), String::new()));
+        }
         if let Some(e) = &self.parts_broken {
             v.push(Self::text(words::cars_parts_unreadable(e), false, Some(Mark::Error)));
         }
@@ -352,9 +470,13 @@ impl State {
         }
         let cars = self.sources();
         let problems = ob_assets::car::addon_parts::check(&self.parts, &cars);
-        for (p, bad) in self.parts.iter().zip(problems) {
+        for (i, (p, bad)) in self.parts.iter().zip(problems).enumerate() {
             let mark = if bad.is_some() { Mark::Error } else { Mark::Ok };
-            v.push(Item::Row { line: None, mark, name: p.name.clone(), value: words::cars_part_line(&p.car, p.slot, p.level), tag: None });
+            let line = self.has_mod.then_some(Line::Car(Id::Part(i)));
+            v.push(Item::Row { line, mark, name: p.name.clone(), value: words::cars_part_line(&p.car, p.slot, p.level), tag: None });
+            if self.has_mod {
+                v.push(Item::Chips(Line::Car(Id::Part(i))));
+            }
             if let Some(b) = bad {
                 v.push(Self::text(format!("{}: {b}", p.name), false, Some(Mark::Error)));
             }

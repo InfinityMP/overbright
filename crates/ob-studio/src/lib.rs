@@ -53,10 +53,10 @@ pub mod world_checks;
 pub mod writer_bugs;
 
 /// The documents of a mod's history: the map (`map.obmap`), the texture list (`looks.toml`, [`looks`]), the HUD
-/// layout (`frontend/ui/hud-layout.toml`, [`hud`]), the cars the mod adds (`cars/added.toml`, [`cars`]) and the record overlays of the cars, the performance packages and
+/// layout (`frontend/ui/hud-layout.toml`, [`hud`]), the cars the mod adds (`cars/added.toml`, [`cars`]), its add-on parts (`cars/parts.toml`, [`cars::parts`]) and the record overlays of the cars, the performance packages and
 /// the preset rides, and the career's events, stages, sponsors, milestones, cash pickups, challenges, tricks and tracks (`records/<kind>.toml`, [`records`]).
 pub const MOD_DOCS: &[&str] =
-    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2], records::FILES[3], records::FILES[4], records::FILES[5], records::FILES[6], records::FILES[7], records::FILES[8], records::FILES[9], records::FILES[10], cars::FILE];
+    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2], records::FILES[3], records::FILES[4], records::FILES[5], records::FILES[6], records::FILES[7], records::FILES[8], records::FILES[9], records::FILES[10], cars::FILE, cars::parts::FILE];
 
 /// The documents of the mod in `dir`: [`MOD_DOCS`], plus the strings and language files of every language the game
 /// has or the mod folder holds (`text/<language>/strings.toml`, [`strings`]).
