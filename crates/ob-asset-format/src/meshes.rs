@@ -1,0 +1,449 @@
+//! The meshes kind (docs/modding/asset-format/meshes.md): the solid lists of the car files (`CARS/<CAR>/GEOMETRY.BIN`,
+//! the shared part groups and the rims) become one glTF file and one buffer per list; the original chunks are
+//! written back from them exactly (Eq2), and the loader of the open files gives the model the engine's parser gives
+//! (Eq1).
+//!
+//! Scope of this version: car units only; the list headers stay in the residual (kept), every solid chunk and the
+//! padding between solids is decoded. A solid the writer cannot reproduce byte for byte is kept as it is.
+
+pub mod doc;
+pub mod gltf;
+mod read;
+
+use crate::digest::{Alg, Digest};
+use crate::graduate::{Decoded, DecodedFile, Item, ItemSet, Kind, Model, UnitInput};
+use crate::residual::{ChunkScaffold, Claim, Container, Node, Proof};
+use doc::Solid as Doc;
+use ob_core::cache::{Persist, Writer};
+use ob_formats::formats::bundle;
+use ob_formats::formats::hash::complete_truncated_name;
+use ob_formats::formats::solid as engine;
+use rayon::prelude::*;
+use std::collections::BTreeMap;
+
+const LIST: u32 = 0x8013_4000;
+
+pub struct Meshes;
+
+pub static MESHES: Meshes = Meshes;
+
+fn is_geometry(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_uppercase();
+    name.starts_with("GEOMETRY") && name.ends_with(".BIN")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The alignment of solid chunks in a file (meshes.md §6.2 rule 5): 128 in car files, none elsewhere.
+fn solid_align(original: &str) -> usize {
+    if original.to_ascii_uppercase().starts_with("CARS/") { 128 } else { 1 }
+}
+
+fn complete(name: &str, hash: u32) -> Option<String> {
+    complete_truncated_name(name, hash, 4)
+}
+
+fn item_names(file: &str, list: usize, run: usize) -> (String, String) {
+    let stem = if run == 0 {
+        format!("meshes/{}.{list}", file_name(file))
+    } else {
+        format!("meshes/{}.{list}_r{run}", file_name(file))
+    };
+    (format!("{stem}.gltf"), format!("{stem}.bin"))
+}
+
+/// Encodes a run of solids (with the padding between them) as the original file holds it, starting at `start`.
+fn encode_run(solids: &[Doc], start: usize, align: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, s) in solids.iter().enumerate() {
+        if i > 0 && align > 1 {
+            let mut pad = Vec::new();
+            doc::pad_chunk(start + out.len(), align, &mut pad);
+            out.extend_from_slice(&pad);
+        }
+        doc::encode_solid(s, start, &mut out);
+    }
+    out
+}
+
+struct Run {
+    first_offset: u64,
+    count: u32,
+    items: Vec<Item>,
+}
+
+/// The runs of one list chunk: consecutive solids that the writer reproduces, with only padding chunks between.
+fn list_runs(file: &str, list: usize, info_offset: u64, body: &[u8]) -> Vec<Run> {
+    let base = info_offset as usize + 8;
+    let mut kids = Vec::new();
+    let mut at = 0usize;
+    while at + 8 <= body.len() {
+        let id = u32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+        let n = u32::from_le_bytes(body[at + 4..at + 8].try_into().unwrap()) as usize;
+        if at + 8 + n > body.len() {
+            break;
+        }
+        kids.push((at, id, 8 + n));
+        at += 8 + n;
+    }
+    let align = solid_align(file);
+    // Which solids the writer reproduces.
+    let ok: Vec<bool> = kids
+        .iter()
+        .map(|&(off, id, len)| {
+            id == doc::SOLID && {
+                let chunk = &body[off..off + len];
+                doc::parse_solid(chunk, base + off, &complete).is_some_and(|s| {
+                    let mut out = Vec::new();
+                    doc::encode_solid(&s, base + off, &mut out);
+                    out == chunk
+                })
+            }
+        })
+        .collect();
+    let mut runs = Vec::new();
+    let mut k = 0;
+    while k < kids.len() {
+        if !ok[k] {
+            k += 1;
+            continue;
+        }
+        // Extend over padding chunks to the next good solid.
+        let mut last = k;
+        let mut j = k + 1;
+        while j < kids.len() {
+            if kids[j].1 == 0 {
+                j += 1;
+            } else if ok[j] {
+                last = j;
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        let (start, end) = (kids[k].0, kids[last].0 + kids[last].2);
+        let docs: Vec<Doc> = (k..=last)
+            .filter(|&i| kids[i].1 == doc::SOLID)
+            .filter_map(|i| doc::parse_solid(&body[kids[i].0..kids[i].0 + kids[i].2], base + kids[i].0, &complete))
+            .collect();
+        let want = &body[start..end];
+        let (a, b) = item_names(file, list, runs.len());
+        let built = (|| {
+            let (json, bin) = gltf::write_list(&docs, &b[b.rfind('/')? + 1..]).ok()?;
+            // The stored form must give the original bytes back.
+            let back = gltf::read_list(json.as_bytes(), &bin).ok()?;
+            if encode_run(&back, base + start, align) != want {
+                return None;
+            }
+            let tab = make_tab(json.as_bytes(), &bin, &gltf::read_list(json.as_bytes(), &bin).ok()?);
+            Some((json, bin, tab))
+        })();
+        if let Some((json, bin, tab)) = built {
+            runs.push(Run {
+                first_offset: (base + start) as u64,
+                count: (k..=last).count() as u32,
+                items: vec![
+                    Item { path: tab_path(a.trim_end_matches(".gltf")), bytes: tab, stored: true },
+                    Item { path: a, bytes: json.into_bytes(), stored: true },
+                    Item { path: b, bytes: bin, stored: true },
+                ],
+            });
+        }
+        k = last + 1;
+    }
+    runs
+}
+
+// ---- the model -------------------------------------------------------------------------------------------------
+
+/// The engine's solids of every list of the unit, keyed `<file>.<list>`.
+pub struct Lists(pub BTreeMap<String, Vec<engine::Solid>>);
+
+impl Model for Lists {
+    fn hash(&self) -> Digest {
+        let mut w = Writer::default();
+        for (k, v) in &self.0 {
+            k.put(&mut w);
+            v.put(&mut w);
+        }
+        Alg::Xxh3_128.of(&w.buf)
+    }
+}
+
+fn f32s(b: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// The engine's `Solid` from a decoded one (what `parse_solid` gives for the same chunk).
+pub fn engine_solid(d: &Doc) -> engine::Solid {
+    let m = &d.mesh;
+    let stride = m.layout.stride();
+    let lit = stride >= 36;
+    let (color, uv) = if lit { (24, 28) } else { (12, 16) };
+    let n = m.vertex_count();
+    let mut vertices = Vec::with_capacity(n);
+    let mut normals = Vec::new();
+    for v in m.vertices.chunks_exact(stride) {
+        vertices.push(engine::Vertex {
+            position: [f32s(v, 0), f32s(v, 4), f32s(v, 8)],
+            color: [v[color], v[color + 1], v[color + 2], v[color + 3]],
+            uv: [f32s(v, uv), f32s(v, uv + 4)],
+        });
+        if lit {
+            normals.push([f32s(v, 12), f32s(v, 16), f32s(v, 20)]);
+        }
+    }
+    let indices: Vec<u16> = m.indices.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let word = |r: &[u8; doc::RANGE_LEN], at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap());
+    let materials = m
+        .ranges
+        .iter()
+        .map(|r| engine::Material {
+            texture_slot: r[0x1C],
+            light_material: r[0x20],
+            first_index: word(r, 0x34),
+            index_count: word(r, 0x0C),
+            flags: word(r, 0x38),
+        })
+        .collect();
+    let h = &d.header;
+    let fl = |i: usize| f32::from_bits(h[i]);
+    let origin = glam::Vec3::new(fl(28), fl(29), fl(30));
+    let mut markers = Vec::new();
+    let mut light_markers = Vec::new();
+    for mk in d.markers.iter().flatten() {
+        markers.push((mk.hash, std::array::from_fn(|i| f32::from_bits(mk.matrix[i]))));
+        let t = glam::Vec3::new(
+            f32::from_bits(mk.matrix[12]),
+            f32::from_bits(mk.matrix[13]),
+            f32::from_bits(mk.matrix[14]),
+        );
+        light_markers.push((mk.kind, t - origin));
+    }
+    engine::Solid {
+        name: d.name.clone(),
+        hash: d.hash(),
+        bbox_min: [fl(8), fl(9), fl(10)],
+        bbox_max: [fl(12), fl(13), fl(14)],
+        textures: d.textures.clone(),
+        vertices,
+        normals,
+        light_materials: d.light_materials.clone().unwrap_or_default(),
+        indices,
+        materials,
+        mesh_flags: m.flags(),
+        markers,
+        light_markers,
+    }
+}
+
+// ---- the loader index ------------------------------------------------------------------------------------------
+
+/// What the loader needs of a solid besides its vertex and index arrays, in a flat encoding: derived from the glTF
+/// file, never read for anything else, and used only while it names the glTF file's own digest. A glTF file edited
+/// by hand (or any file without an index) is read the slow way, with the same result.
+struct Row {
+    solid: engine::Solid,
+    stride: u32,
+    vertices: (u64, u64),
+    indices: (u64, u64),
+}
+
+ob_core::persist!(Row { solid, stride, vertices, indices });
+
+const TAB_MAGIC: &[u8; 8] = b"OBMTAB01";
+
+fn tab_path(stem: &str) -> String {
+    format!("{stem}.tab")
+}
+
+fn gltf_digest(json: &[u8]) -> u64 {
+    xxhash_rust::xxh3::xxh3_64(json)
+}
+
+fn offset_in(whole: &[u8], part: &[u8]) -> u64 {
+    (part.as_ptr() as usize - whole.as_ptr() as usize) as u64
+}
+
+fn make_tab(json: &[u8], bin: &[u8], docs: &[Doc]) -> Vec<u8> {
+    let rows: Vec<Row> = docs
+        .iter()
+        .map(|d| {
+            let mut solid = engine_solid(d);
+            solid.vertices = Vec::new();
+            solid.normals = Vec::new();
+            solid.indices = Vec::new();
+            Row {
+                solid,
+                stride: d.mesh.layout.stride() as u32,
+                vertices: (offset_in(bin, &d.mesh.vertices), d.mesh.vertices.len() as u64),
+                indices: (offset_in(bin, &d.mesh.indices), d.mesh.indices.len() as u64),
+            }
+        })
+        .collect();
+    let mut w = Writer::default();
+    w.buf.extend_from_slice(TAB_MAGIC);
+    gltf_digest(json).put(&mut w);
+    ((rows.len() as u32), bin.len() as u64).put(&mut w);
+    for r in &rows {
+        r.put(&mut w);
+    }
+    w.buf
+}
+
+/// The solids of a list through its index; None when the index is absent, stale or damaged.
+fn solids_by_tab(json: &[u8], bin: &[u8], tab: &[u8]) -> Option<Vec<engine::Solid>> {
+    let head = tab.get(..8)?;
+    if head != TAB_MAGIC {
+        return None;
+    }
+    let mut r = ob_core::cache::Reader::new(tab);
+    r.take(8).ok()?;
+    let digest = u64::get(&mut r).ok()?;
+    let (n, bin_len) = <(u32, u64)>::get(&mut r).ok()?;
+    if digest != gltf_digest(json) || bin_len != bin.len() as u64 {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        rows.push(Row::get(&mut r).ok()?);
+    }
+    rows.into_par_iter()
+        .map(|Row { mut solid, stride, vertices, indices }| {
+            let v = bin.get(vertices.0 as usize..(vertices.0 + vertices.1) as usize)?;
+            let i = bin.get(indices.0 as usize..(indices.0 + indices.1) as usize)?;
+            fill_vertices(&mut solid, stride as usize, v, i);
+            Some(solid)
+        })
+        .collect()
+}
+
+fn fill_vertices(s: &mut engine::Solid, stride: usize, v: &[u8], i: &[u8]) {
+    if stride == 0 {
+        return;
+    }
+    let (color, uv) = if stride == 36 { (24, 28) } else { (12, 16) };
+    s.vertices.reserve_exact(v.len() / stride);
+    for c in v.chunks_exact(stride) {
+        s.vertices.push(engine::Vertex {
+            position: [f32s(c, 0), f32s(c, 4), f32s(c, 8)],
+            color: [c[color], c[color + 1], c[color + 2], c[color + 3]],
+            uv: [f32s(c, uv), f32s(c, uv + 4)],
+        });
+    }
+    if stride == 36 {
+        s.normals.extend(v.chunks_exact(36).map(|c| [f32s(c, 12), f32s(c, 16), f32s(c, 20)]));
+    }
+    s.indices.extend(i.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])));
+}
+
+impl Kind for Meshes {
+    fn name(&self) -> &'static str {
+        "meshes"
+    }
+    fn since_epoch(&self) -> u32 {
+        3
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn claims(&self, unit: &str) -> bool {
+        unit.starts_with("cars-") && unit != "cars-common"
+    }
+
+    fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
+        let mut d = Decoded::default();
+        for f in &input.files {
+            let mut list = 0usize;
+            let mut runs: BTreeMap<u64, Run> = BTreeMap::new();
+            let geometry = is_geometry(f.path);
+            let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| {
+                if geometry && c.id == LIST && c.is_container {
+                    for r in list_runs(f.path, list, c.offset, c.body) {
+                        runs.insert(r.first_offset, r);
+                    }
+                    list += 1;
+                    return Claim::Default;
+                }
+                if let Some(r) = runs.remove(&c.offset) {
+                    let items = vec![r.items[1].path.clone(), r.items[2].path.clone()];
+                    d.items.extend(r.items);
+                    return Claim::Decode { count: r.count, items, proof: Proof::Bytes, patches: vec![] };
+                }
+                Claim::Default
+            })
+            .map_err(|r| r.to_string())?;
+            d.files.push(DecodedFile {
+                original: f.path.to_string(),
+                container: Container::Chunks,
+                content_size: f.bytes.len() as u64,
+                content_digest: Alg::Xxh3_128.of(&f.bytes),
+                nodes: sc.nodes,
+                kept: sc.kept,
+            });
+        }
+        Ok(d)
+    }
+
+    fn encode(
+        &self,
+        _unit: &str,
+        items: &dyn ItemSet,
+        original: &str,
+        node: &Node,
+        out: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let [g, b] = &node.items[..] else { return Err("a mesh run names a glTF file and its buffer".into()) };
+        let json = items.get(g).ok_or_else(|| format!("no item {g}"))?;
+        let bin = items.get(b).ok_or_else(|| format!("no item {b}"))?;
+        let solids = gltf::read_list(&json, &bin)?;
+        out.extend_from_slice(&encode_run(&solids, node.offset as usize, solid_align(original)));
+        Ok(())
+    }
+
+    fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String> {
+        let mut m = BTreeMap::new();
+        for f in input.files.iter().filter(|f| is_geometry(f.path)) {
+            let mut n = 0;
+            for c in bundle::chunks(&f.bytes, 0).filter(|c| c.id == LIST) {
+                let solids = engine::parse_solid_list(c).map_err(|e| format!("{}: {e:#}", f.path))?;
+                m.insert(format!("meshes/{}.{n}", file_name(f.path)), solids);
+                n += 1;
+            }
+        }
+        Ok(Box::new(Lists(m)))
+    }
+
+    fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
+        let stems: Vec<String> = items
+            .paths()
+            .into_iter()
+            .filter(|p| p.ends_with(".gltf"))
+            .map(|p| p.trim_end_matches(".gltf").to_string())
+            .collect();
+        let lists: Vec<Result<(String, Vec<engine::Solid>), String>> = stems
+            .into_par_iter()
+            .map(|stem| {
+                let json = items.get(&format!("{stem}.gltf")).ok_or("item vanished")?;
+                let bin = items.get(&format!("{stem}.bin")).ok_or_else(|| format!("no buffer of {stem}"))?;
+                let tab = items.get(&tab_path(&stem));
+                let solids = match tab.and_then(|t| solids_by_tab(&json, &bin, &t)) {
+                    Some(s) => s,
+                    None => gltf::read_list(&json, &bin)?.par_iter().map(engine_solid).collect(),
+                };
+                Ok((stem, solids))
+            })
+            .collect();
+        let mut m = BTreeMap::new();
+        for l in lists {
+            let (k, v) = l?;
+            m.entry(k).or_insert_with(Vec::new).extend(v);
+        }
+        Ok(Box::new(Lists(m)))
+    }
+}
+
+#[cfg(test)]
+mod tests;
