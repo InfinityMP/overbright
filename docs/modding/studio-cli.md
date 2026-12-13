@@ -68,6 +68,8 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `cars show` | read | The cars the mod adds (each a copy of another car) and the checks of each; needs the game ([Studio Cars](studio.md#cars)) |
 | `cars add` | edit | Make a new car from a copy: `--name` (capital letters, digits, `_`, up to 31) and `--from` (a game car or one the mod added), as one undo step; needs the game |
 | `cars remove` | edit | Take an added car out (`--name`), with the cars copied from it, as one undo step |
+| `career show` | read | The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the [Career board](studio.md#career-board) shows them; `--stage` and `--event` narrow it; read-only; needs the game |
+| `career check` | read | The reachability check over the career: events that can never open, stages that can never end and the limits of the original's tables, each with the number of its limit; `--event` says why one event is locked or what opens it; read-only; needs the game ([Career values](career.md#reachability-check)) |
 | `hud art` | read | The UI textures and fonts the mod replaces (`frontend/textures/images`, `global/textures/images/ui`, `frontend/ui/fonts`), each with what the game does with it: replaces the original, not a texture of the game, or does not read ([HUD layout](hud-layout.md), "UI art"); needs the game |
 | `hud fonts` | read | The game's own fonts as font files to start a mod's from (`--to` a folder, never written over a file; without it the names are listed); needs the game |
 | `hud show` | read | The mod's HUD layout: each object it moves, resizes, hides or anchors ([Studio HUD](studio-hud.md)) |

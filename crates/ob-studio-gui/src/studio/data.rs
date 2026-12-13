@@ -229,6 +229,17 @@ impl Page {
         self.editing.is_some() || self.searching
     }
 
+    /// Focus the row whose key is `key` (or ends with `:key`) among the rows shown.
+    pub fn focus_key(&mut self, key: &str) -> bool {
+        let Some(g) = &self.grid else { return false };
+        let at = (0..g.counts().1).find(|i| g.key(*i).is_some_and(|k| k == key || k.ends_with(&format!(":{key}"))));
+        if let Some(i) = at {
+            self.row = Some(i);
+            self.anchor = None;
+        }
+        at.is_some()
+    }
+
     pub fn set_kind(&mut self, kind: &'static str, rows: &[Row]) {
         // The Career tab's own name opens its first kind.
         let kind = ob_studio::records::kind(kind).unwrap_or(kind);

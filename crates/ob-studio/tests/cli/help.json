@@ -774,6 +774,52 @@
       "words": "cars remove"
     },
     {
+      "command": "career.show",
+      "flags": [
+        {
+          "flag": "--stage",
+          "label": "Only this stage (0 to 5)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--event",
+          "label": "Only events whose name has these letters",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+      "words": "career show"
+    },
+    {
+      "command": "career.check",
+      "flags": [
+        {
+          "flag": "--event",
+          "label": "Say why this event (its name) is locked or what opens it, instead of the list",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+      "words": "career check"
+    },
+    {
       "command": "hud.export",
       "flags": [
         {
