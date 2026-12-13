@@ -584,6 +584,15 @@ pub mod vrr {
                 .collect()
         }
 
+        /// Whether a card may be asked without waking it: its PCI device is
+        /// runtime-active (or the kernel publishes no state). Opening a card
+        /// node and reading a connector's `status` both resume a suspended
+        /// GPU, and wait for it.
+        fn awake(card: &str) -> bool {
+            std::fs::read_to_string(format!("/sys/class/drm/{card}/device/power/runtime_status"))
+                .map_or(true, |s| s.trim() == "active")
+        }
+
         pub fn probe() -> Vrr {
             let mut out = Vrr::default();
             let Ok(dir) = std::fs::read_dir("/sys/class/drm") else { return out };
@@ -593,8 +602,15 @@ pub mod vrr {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let Some(rest) = name.strip_prefix("card") else { continue };
                 match rest.split_once('-') {
-                    None if rest.chars().all(|c| c.is_ascii_digit()) => cards.push(name.clone()),
+                    None if rest.chars().all(|c| c.is_ascii_digit()) => {
+                        if awake(&name) {
+                            cards.push(name.clone());
+                        }
+                    }
                     Some((card, conn)) => {
+                        if !awake(&format!("card{card}")) {
+                            continue;
+                        }
                         let status = std::fs::read_to_string(e.path().join("status")).unwrap_or_default();
                         let id = std::fs::read_to_string(e.path().join("connector_id")).ok().and_then(|s| s.trim().parse::<u32>().ok());
                         if status.trim() == "connected"
