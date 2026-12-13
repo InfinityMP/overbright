@@ -182,6 +182,90 @@ fn the_kind_decodes_encodes_and_loads_the_same_model() {
 }
 
 #[test]
+fn the_loader_index_gives_the_model_of_the_texts_and_never_a_stale_payload() {
+    let bytes = globalb();
+    let (d, files) = items_of(&bytes);
+    let ui = UnitInput { unit: "global", form: crate::graduate::Form::Original, files };
+    let want = CARS.load_original(&ui).unwrap().hash();
+    let items = MemItems(d.items.iter().map(|i| (i.path.clone(), i.bytes.clone())).collect());
+    let tab = read_tab(&items.0[LOAD_TAB]).expect("the decoder writes a readable index");
+    let texts: Vec<&String> = items.0.keys().filter(|p| is_text_item(p)).collect();
+    assert_eq!(tab.len(), texts.len(), "one entry per text item");
+    for p in &texts {
+        assert_eq!(tab[p.as_str()].1, &payload_of(&items, p).unwrap()[..], "{p}: the index holds the parsed payload");
+    }
+    let hash = |m: &BTreeMap<String, Vec<u8>>| CARS.load_open("global", &MemItems(m.clone())).unwrap().hash();
+    assert_eq!(hash(&items.0), want, "with the index");
+    // Without the index, with a damaged one, or one whose payloads lie: the texts decide.
+    let mut m = items.0.clone();
+    m.remove(LOAD_TAB);
+    assert_eq!(hash(&m), want, "without the index");
+    let mut m = items.0.clone();
+    m.get_mut(LOAD_TAB).unwrap().truncate(20);
+    assert_eq!(hash(&m), want, "a damaged index");
+    let mut m = items.0.clone();
+    let mut tampered = items.0[LOAD_TAB].clone();
+    *tampered.last_mut().unwrap() ^= 0xFF;
+    m.insert(LOAD_TAB.into(), tampered);
+    assert_ne!(hash(&m), want, "the index is trusted while its digests match (derived data, like the meshes' index)");
+    // The encoder reads the same payloads with and without the index.
+    let mut no_tab = items.0.clone();
+    no_tab.remove(LOAD_TAB);
+    let no_tab = MemItems(no_tab);
+    for node in d.files[0].nodes.iter().filter(|n| n.fate == Fate::Decoded) {
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        CARS.encode("global", &items, GLOBALB, node, &mut a).unwrap();
+        CARS.encode("global", &no_tab, GLOBALB, node, &mut b).unwrap();
+        assert_eq!(a, b, "{}", node.path);
+        assert_eq!(&a[..], &bytes[node.offset as usize..(node.offset + node.size) as usize], "{}", node.path);
+    }
+    // An edited text is read from the text, with the index in place.
+    for p in ["global/cars/types/FOCUS.toml", PRESETS, INDEX] {
+        let mut m = items.0.clone();
+        let mut t = String::from_utf8(m[p].clone()).unwrap();
+        t.push_str("\n# edited\n");
+        m.insert(p.into(), t.into_bytes());
+        assert_eq!(hash(&m), want, "{p}: a comment changes no value");
+    }
+    let mut m = items.0.clone();
+    let t = String::from_utf8(m["global/cars/types/FOCUS.toml"].clone()).unwrap();
+    let i = t.find("tyre.front.grip = ").unwrap();
+    let j = i + t[i..].find('\n').unwrap();
+    let mut t2 = t.clone();
+    t2.replace_range(i..j, "tyre.front.grip = 2.5");
+    m.insert("global/cars/types/FOCUS.toml".into(), t2.into_bytes());
+    let mut no_tab = m.clone();
+    no_tab.remove(LOAD_TAB);
+    assert_ne!(hash(&m), want);
+    assert_eq!(hash(&m), hash(&no_tab), "an edited value: the same model as without the index");
+    // A type file moved to another name is read from its text (and refused: its name field differs).
+    let mut m = items.0.clone();
+    let t = m.remove("global/cars/types/FOCUS.toml").unwrap();
+    m.insert("global/cars/types/FOCUX.toml".into(), t);
+    assert!(CARS.load_open("global", &MemItems(m)).is_err());
+}
+
+#[test]
+fn career_files_load_beside_the_loader_index_and_are_not_in_it() {
+    let bytes = globalb();
+    let (d, _files) = items_of(&bytes);
+    let mut m: BTreeMap<String, Vec<u8>> = d.items.iter().map(|i| (i.path.clone(), i.bytes.clone())).collect();
+    let pool = crate::career::POOL_ITEM;
+    m.insert(pool.into(), b"schema = \"ob.career/1.0\"\nstrings = [\n  \"\",\n  \"ONE\",\n  \"TWO\",\n]\n".to_vec());
+    let items = MemItems(m);
+    let tab = read_tab(&items.0[LOAD_TAB]).expect("a readable index");
+    assert!(tab.get(pool).is_none(), "the index holds the car items only");
+    let model = CARS.load_open("global", &items).unwrap();
+    let mut without = items.0.clone();
+    without.remove(LOAD_TAB);
+    let want = CARS.load_open("global", &MemItems(without)).unwrap();
+    assert_eq!(model.hash(), want.hash(), "the career file is read from its text, with or without the index");
+    let mut other = items.0.clone();
+    other.insert(pool.into(), b"schema = \"ob.career/1.0\"\nstrings = [\n  \"\",\n  \"ONE\",\n]\n".to_vec());
+    assert_ne!(CARS.load_open("global", &MemItems(other)).unwrap().hash(), model.hash(), "the career text counts");
+}
+
+#[test]
 fn a_file_the_kind_does_not_understand_stays_whole() {
     let junk = chunk(0x34600, &[0u8; 30]);
     let (d, _) = items_of(&junk);

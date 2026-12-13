@@ -44,6 +44,19 @@ rebuild invariant (`bytes` proof: every claimed chunk is written back byte for b
 - A chunk the kind cannot take (names that are no file names, sizes that are no multiple of the record) stays a residual
   node and its items are absent; the model leaves it out on both sides.
 - Reading: a line-by-line reader for the writer's own shape; any other spelling goes through the TOML parser.
+- **Loader index** (choice, kind version 3): the bundle holds `global/cars.tab`, a flat list of every text item's
+  (the car files and the career tables, `global/career/`) path, the digest (`xxh3-64`) of the text it was made from, and the record bytes that text stands for. The loader
+  and the encoder (the rebuild of `GLOBALB.BUN`) take an item's records from it while the item's text still has that
+  digest, and parse the text otherwise (an edited, added or renamed file), with the same result; a missing or damaged
+  index means every text is parsed. The importer writes an entry only for a text that parses back to its records. The
+  index is derived data, never an authoring input: the text files stay the only source of values (the same rule as
+  the meshes' index, [meshes.md](meshes.md)). It is outside `global/cars/` and `global/parts/`, so it is no part of
+  the model. Without it, parsing the 46 car types, the presets and the packages (about 0.35 MB of text) cost about
+  twice the original's parser on the kept `GLOBALB.BUN`; with it the unit's load is a digest and a copy per item and
+  takes less time than the original's parser. A career table that reads names from the string pool (`pool.toml`)
+  is checked against its own text and the pool's together, so an edited pool makes those tables parse again. Sets
+  graduated by an earlier version (1: before the career files; 2: with the career files but no index) are
+  re-derived.
 
 Rule prefix: `CRS`. Field meanings and their tags (**verified**, **inferred**, **open**) come from
 docs/formats/cars-1.md ("Cars (in progress)", "Handling", "Data and parts"), docs/formats/cars-2.md and the
