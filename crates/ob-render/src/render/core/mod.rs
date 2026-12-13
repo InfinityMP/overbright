@@ -2,6 +2,8 @@ pub mod shader;
 pub mod backend;
 pub mod device_cache;
 pub mod gpu;
+#[cfg(target_os = "linux")]
+pub mod meta_guard;
 pub mod jobs;
 pub mod pipeline_cache;
 pub mod target_pool;

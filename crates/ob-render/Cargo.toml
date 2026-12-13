@@ -30,6 +30,10 @@ wgpu.workspace = true
 winit.workspace = true
 xxhash-rust.workspace = true
 
+# The Mesa meta guard (render/core/meta_guard.rs): the device's entry points, as wgpu-hal's Vulkan backend loads them.
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = "0.38"
+
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
