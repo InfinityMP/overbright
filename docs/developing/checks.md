@@ -18,6 +18,7 @@ scripts/checks/perfgate.sh run <outdir> <outdir of gate.sh>/b/game   # perf regr
 scripts/checks/baselines.sh record|check|rebless <outdir> <game> …   # the stored output baselines: frames, sounds, simulation hashes ("Output baselines")
 scripts/checks/loadgate.sh run <outdir> base=<game>[@original|@base] new=<game>[@original|@base]   # the load-speed gate: warm, cold, 4 cores ("Load-speed gate")
 scripts/checks/selfcheck.sh <outdir>             # the gates' self-test: broken inputs must fail, good ones pass (~20 s)
+scripts/checks/release_features.sh              # the release feature sets (vr, dev-harness) still compile: cargo check, in fast and full
 scripts/checks/devprobes.sh                      # the developer probes (devprobes/) still compile: cargo check -p devprobes
 scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upward reference, package edges only down, no dev-harness in the shipped tree, Studio's crates without the library `nfsu2` (ARCHITECTURE.md "Layers"; in fast and full)
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
