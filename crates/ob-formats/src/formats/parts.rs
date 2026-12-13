@@ -81,7 +81,7 @@ pub struct Model {
     pub names: [[u32; 4]; 2],
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PartDb {
     pub parts: Vec<Part>,
     pub models: Vec<Model>,
@@ -167,6 +167,31 @@ impl PartDb {
         db.slot_groups = Reader::new(defaults).map_records(8, |r| Ok([r.u32_at(0)?, r.u32_at(4)?]))?;
         db.group_overrides = Reader::new(overrides).map_records(16, |r| Ok((r.u32_at(0)?, r.u32_at(4)?, [r.u32_at(8)?, r.u32_at(12)?])))?;
         Ok(db)
+    }
+
+    /// Appends a part group: its hash after the last group, `parts` (each with `group` set to the new group's
+    /// index) after the last part, and per-car slot overrides after the last override. Every original group,
+    /// part and override keeps its index, so no slot walk of a car outside the new group changes (the owned-part
+    /// bits count positions in a walk, docs/formats/saves-options.md). None, and nothing changed, when the group
+    /// hash is taken or no group index is free (part +7 is a byte).
+    pub fn append_group(&mut self, hash: u32, parts: &[Part], overrides: &[(u32, u32, [u32; 2])]) -> Option<u8> {
+        if self.groups.contains(&hash) || self.groups.len() > u8::MAX as usize {
+            return None;
+        }
+        let index = self.groups.len() as u8;
+        self.groups.push(hash);
+        self.parts.extend(parts.iter().map(|p| Part { group: index, ..*p }));
+        self.group_overrides.extend_from_slice(overrides);
+        // The search index is built from the parts; build it again on next use.
+        self.index = std::sync::OnceLock::new();
+        Some(index)
+    }
+
+    /// The parts of the group `group` (a hash) a car of that group may take, every slot, in database order (the
+    /// group's exclusions applied): what a copy of a car's own parts takes.
+    pub fn own_parts(&self, group: u32) -> Vec<Part> {
+        let Some(index) = self.groups.iter().position(|&h| h == group) else { return Vec::new() };
+        self.parts.iter().filter(|p| p.group as usize == index && !self.excluded(p, group)).copied().collect()
     }
 
     /// The two groups a car's parts for `slot` come from (0x6101F0).

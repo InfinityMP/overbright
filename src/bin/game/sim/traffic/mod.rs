@@ -224,8 +224,10 @@ impl Traffic {
         let tuning = tuning.context("no AI tuning")?;
         let spacing: Vec<(f32, f32)> = (0..9).filter_map(|r| tuning.traffic_spacing(r)).collect();
         let track = track.context("no track record")?;
+        // The traffic list walks the original's 46 types (0x41AAF0); an added car is never traffic.
         let models: Vec<usize> = car_types
             .iter()
+            .take(ob_assets::car::NATIVE_CAR_TYPES)
             .enumerate()
             .filter(|(_, t)| t.traffic && ob_core::game_fs::is_dir(&root, &format!("CARS/{}", t.name)))
             .map(|(i, _)| i)

@@ -98,7 +98,7 @@ impl Game {
             a.car_sfx.engine_silence(&mut a.mixer);
             return;
         };
-        let car_type = self.game_data.car_types.iter().position(|t| t.name == d.car.car_type.name).unwrap_or(0);
+        let car_type = self.game_data.table_index(&d.car.car_type.name);
         let entry = engine::entry(car_type, &perf);
         // A mod pack's engine sound for this car type at its engine level (none without such a pack: native).
         let assigned = ob_assets::engine_sounds::assigned(&d.car.car_type.name, engine::level(&perf));

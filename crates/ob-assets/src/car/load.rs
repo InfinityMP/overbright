@@ -265,7 +265,8 @@ impl Sources {
         // The stock parts from the part database (0x637050), at LOD A:
         // each model group whose solid the car has.
         let t_db = ob_core::prof::span("Car::load_tuned: part database");
-        let db = PartDb::load(&globalb)?;
+        // With added cars, their groups after the last (super::added::part_db); otherwise the base set's.
+        let db = super::added::part_db(globalb)?;
         drop(t_db);
         Ok(db)
     }
