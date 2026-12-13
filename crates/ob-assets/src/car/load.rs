@@ -145,6 +145,42 @@ impl Car {
     }
 }
 
+/// A car unit's own files (`CARS/<NAME>/`): its geometry, solids and texture pack, read through
+/// [`ob_core::game_fs`], so an added car's unit (docs/modding/add-on-cars.md) is read by the same parsers.
+pub struct UnitFiles {
+    pub car_dir: std::path::PathBuf,
+    pub geometry: ob_core::cache::SourceBytes,
+    pub solids: Vec<Solid>,
+    /// The unit's own textures by hash (the first of a hash kept).
+    pub textures: HashMap<u32, Texture>,
+}
+
+impl UnitFiles {
+    /// The unit of the car type `name` under the game folder `game_root`.
+    pub fn load(game_root: &Path, name: &str) -> Result<UnitFiles> {
+        let car_dir = ob_core::game_fs::path(game_root, &format!("CARS/{name}"));
+        let geometry =
+            ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN")).context("reading car geometry")?;
+        let solids: Vec<Solid> = ob_core::cache::file_cached(crate::BUILD_ID, &ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN"), "solids", || {
+            let mut solids = Vec::new();
+            for list in bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST) {
+                solids.extend(parse_solid_list(list)?);
+            }
+            Ok(solids)
+        })?;
+        let mut textures = HashMap::new();
+        let file = ob_core::game_fs::path(&car_dir, "TEXTURES.BIN");
+        let own = ob_core::cache::file_cached(crate::BUILD_ID, &file, "textures", || {
+            let data = ob_core::cache::SourceBytes::open(&file).with_context(|| format!("reading {}", file.display()))?;
+            texture_packs(&data)
+        })?;
+        for t in own {
+            textures.entry(t.hash).or_insert(t);
+        }
+        Ok(UnitFiles { car_dir, geometry, solids, textures })
+    }
+}
+
 /// [`Sources::load`]'s files: the car type, GLOBALB's light materials, the
 /// car's solids and texture packs.
 struct Sources {
@@ -176,29 +212,10 @@ impl Sources {
         let light_materials = parse_light_materials(&globalb);
         let t_solids = ob_core::prof::span("Car::load_tuned: solids, textures");
 
-        let car_dir = ob_core::game_fs::path(game_root, &format!("CARS/{name}"));
-        let geometry =
-            ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN")).context("reading car geometry")?;
-        let solids: Vec<Solid> = ob_core::cache::file_cached(crate::BUILD_ID, &ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN"), "solids", || {
-            let mut solids = Vec::new();
-            for list in bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST) {
-                solids.extend(parse_solid_list(list)?);
-            }
-            Ok(solids)
-        })?;
-
-        let mut textures = HashMap::new();
-        // The car's pack, then the shared ones the game keeps loaded with
-        // the cars (table 0x7FA978): CARS\TEXTURES.BIN and the rims'
-        // CARS\WHEELS\TEXTURES.BIN (BRAKES and PLATES are empty).
-        let file = ob_core::game_fs::path(&car_dir, "TEXTURES.BIN");
-        let own = ob_core::cache::file_cached(crate::BUILD_ID, &file, "textures", || {
-            let data = ob_core::cache::SourceBytes::open(&file).with_context(|| format!("reading {}", file.display()))?;
-            texture_packs(&data)
-        })?;
-        for t in own {
-            textures.entry(t.hash).or_insert(t);
-        }
+        let UnitFiles { car_dir, geometry, solids, mut textures } = UnitFiles::load(game_root, name)?;
+        // Then the shared packs the game keeps loaded with the cars (table
+        // 0x7FA978): CARS\TEXTURES.BIN and the rims' CARS\WHEELS\TEXTURES.BIN
+        // (BRAKES and PLATES are empty).
         for file in [ob_core::game_fs::path(game_root, "CARS/TEXTURES.BIN"), ob_core::game_fs::path(game_root, "CARS/WHEELS/TEXTURES.BIN")] {
             for t in shared_textures(&file)?.iter() {
                 textures.entry(t.hash).or_insert_with(|| t.clone());

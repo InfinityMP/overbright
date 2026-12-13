@@ -836,7 +836,10 @@ original index stays where it was (the owned-bit walk and the slot search see th
 
 Adding, removing, hiding or reordering car types; adding parts, models, groups or attribute lists; changing a
 part's slot, level, group, name or model; adding packages, performance parts or cost categories; changing which
-performance parts replace or require which; car units in packs. The extension points are in §9.
+performance parts replace or require which; car units in packs, except one case: a pack's unit for an *added* car
+in the original's encoding (`cars/<NAME>/GEOMETRY.BIN` and the rest, a name that is no base car type and no
+folder of the game) is read under `CARS/<NAME>/` by the game's car load ([add-on-cars.md](../add-on-cars.md)).
+The extension points are in §9.
 
 ## 5. Import
 

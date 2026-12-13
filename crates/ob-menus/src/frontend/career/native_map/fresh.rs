@@ -160,11 +160,14 @@ pub fn new_car(name: &str, record: &[u8], ctx: &NativeContext) -> NewCar {
 /// The payload of a new profile named "NAME", from the player's game data
 /// (`types`: GLOBALB's car type records in order, `ctx` for the stock
 /// parts) and the engine's tables ([`ob_formats::exe_tables`]).
+///
+/// Only the original's car types are read ([`ob_assets::car::NATIVE_CAR_TYPES`]): the stock list is saved with
+/// each car's type index, so an added type listed after them would make the original index past its table.
 pub fn fresh_payload(types: &[(String, Vec<u8>)], ctx: &NativeContext) -> Vec<u8> {
     let mut p = vec![0u8; PAYLOAD_LEN];
     // The stock list (0x516500).
     let mut stock = Vec::new();
-    for (i, (name, r)) in types.iter().enumerate() {
+    for (i, (name, r)) in types.iter().take(ob_assets::car::NATIVE_CAR_TYPES).enumerate() {
         let flag = |o: usize| r.get(o).copied().unwrap_or(0);
         let kind = u32::from_le_bytes(r[0x844..0x848].try_into().unwrap());
         if flag(0x40) != 0 && flag(0xDA) & 2 != 0 && kind == 0 && stock.len() < LIST_MAX {
@@ -379,6 +382,16 @@ mod tests {
         let types = ob_assets::car::car_type_records(&g).unwrap();
         let ours = fresh_payload(&types, &ctx);
         assert_eq!(ob_core::fingerprint::sha256_hex(&ours), PAYLOAD);
+        // An added car type after the original's (a copy of a stock car under a new name, so the list would take
+        // it): the native save is the same bytes, no stock entry names it.
+        assert_eq!(types.len(), ob_assets::car::NATIVE_CAR_TYPES);
+        let mut with_added = types.clone();
+        let (_, stock_car) = types.iter().find(|(n, _)| n == "PEUGOT").unwrap().clone();
+        let mut added = stock_car;
+        added[..0x20].fill(0);
+        added[..6].copy_from_slice(b"OBTEST");
+        with_added.push(("OBTEST".into(), added));
+        assert_eq!(fresh_payload(&with_added, &ctx), ours, "an added car type reached the native save");
         let file = fresh_profile().to_bytes();
         assert_eq!(file.len(), FILE_LEN);
         assert_eq!(ob_core::fingerprint::sha256_hex(&file), FILE);

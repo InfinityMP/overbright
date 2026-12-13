@@ -5,6 +5,11 @@ use super::*;
 /// GLOBALB 0x00034600: one 0x890-byte record per car model.
 pub const CAR_TYPES: u32 = 0x0003_4600;
 pub const CAR_TYPE_SIZE: usize = 0x890;
+/// The number of car types the original knows (docs/original/tracing/cars.md): its loader 0x636BF0 fixes up exactly
+/// 0x189E0 bytes = 46 records, and every walk of the table (the stock list 0x516500, the traffic list, the name
+/// lookups 0x610140) stops there. A type past it (an added car) must never reach anything the original reads: a
+/// native save naming one loads, then crashes on first use (Career_LoadRide 0x503880 reads a NULL record).
+pub const NATIVE_CAR_TYPES: usize = 0x189E0 / CAR_TYPE_SIZE;
 /// GLOBALB 0x00135200: one 0xA0-byte light material.
 pub const LIGHT_MATERIAL: u32 = 0x0013_5200;
 

@@ -26,6 +26,12 @@ art; every pack is one you add yourself.
 |---|---|
 | [Sound packs](sound-packs.md) | Engine and car sound packs in the game folder, the Car Sound Tuner setting, and what to check when a pack is not heard. |
 
+## Car mods
+
+| Page | What it covers |
+|---|---|
+| [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files, how the game reads them, and why original cars and native saves are never touched. |
+
 ## Tools
 
 | Page | What it covers |
