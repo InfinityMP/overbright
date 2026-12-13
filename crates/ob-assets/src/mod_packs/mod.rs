@@ -233,7 +233,8 @@ fn load_in(
         let pack = |map: Option<&MapMod>| sidecar::Pack {
             id: p.id.clone(),
             version: p.manifest.version.to_string(),
-            affects_play: sidecar::affects_play(&p.manifest, map),
+            // A pack with add-on parts changes what a profile can own and fit, so its save names it.
+            affects_play: sidecar::affects_play(&p.manifest, map) || root.join(crate::car::addon_parts::FILE).is_file(),
             digest: sidecar::digest_of(p),
         };
         match content::read(&root) {

@@ -175,3 +175,36 @@ fn an_added_car_is_a_row_of_changes_and_resetting_it_takes_the_car_out() {
     assert!(super::changes::load(&d, FOLDER).unwrap().rows.iter().all(|r| r.kind != ob_studio::cars::KIND));
     let _ = std::fs::remove_dir_all(d);
 }
+
+#[test]
+fn the_mods_added_parts_are_listed_with_their_checks() {
+    let d = maps("parts");
+    let mut s = page(&d);
+    let text = |s: &Studio| {
+        s.cars
+            .cars
+            .items()
+            .iter()
+            .map(|i| match i {
+                super::lists::Item::Head(h) => h.to_string(),
+                super::lists::Item::Row { name, value, .. } => format!("{name} | {value}"),
+                super::lists::Item::Text { text, .. } => text.clone(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(text(&s).contains("No parts added"));
+    s.cars.cars.feed_parts(Some(
+        "[[part]]\ncar = \"PEUGOT\"\nslot = 9\nname = \"OB WING\"\ncopy_of = \"0x1\"\nlevel = 2\n\n\
+         [[part]]\ncar = \"NOCAR\"\nslot = 9\nname = \"LOST\"\ncopy_of = \"0x1\"\n",
+    ));
+    let t = text(&s);
+    assert!(t.contains("OB WING") && t.contains("PEUGOT · slot 9 · level 2"), "{t}");
+    assert!(t.contains("LOST: there is no car NOCAR"), "{t}");
+    s.cars.cars.feed_parts(Some("[[part"));
+    assert!(text(&s).contains("list of added parts does not read"));
+    s.frame(raw_input((1280, 800), 1.0, 0, vec![]));
+    frames(&mut s, (1280, 800), 1.0, 2);
+    let _ = std::fs::remove_dir_all(d);
+}

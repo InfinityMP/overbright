@@ -30,6 +30,7 @@ use ob_assets::frontend::career::events;
 mod intro;
 mod lists;
 mod native_map;
+mod added_parts;
 mod persist;
 mod profile;
 mod records;

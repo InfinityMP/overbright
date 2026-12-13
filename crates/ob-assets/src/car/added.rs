@@ -167,7 +167,7 @@ pub fn added_car_types() -> Vec<CarType> {
 }
 
 /// The part database for drawing and dressing cars: the base set's, with the added cars' groups after the last
-/// (base groups and parts keep their indices). The native save's owned bits are computed on the base set's alone
+/// (base groups and parts keep their indices) and the packs' add-on parts after those. The native save's owned bits are computed on the base set's alone
 /// ([`PartDb::load`]).
 pub fn part_db(globalb: &[u8]) -> Result<PartDb> {
     let mut db = PartDb::load(globalb)?;
@@ -175,6 +175,8 @@ pub fn part_db(globalb: &[u8]) -> Result<PartDb> {
     if !reg.added().is_empty() {
         reg.extend_part_db(&mut db);
     }
+    // The packs' add-on parts, last in their walks (docs/modding/add-on-parts.md); none with no pack declaring one.
+    super::addon_parts::extend_part_db(&mut db);
     Ok(db)
 }
 

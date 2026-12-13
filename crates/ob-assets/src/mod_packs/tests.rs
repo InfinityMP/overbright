@@ -684,6 +684,62 @@ fn the_sidecar_compares_versions_and_digests() {
     assert!(compare(&saved, &saved).is_empty());
 }
 
+/// One sidecar holds both kinds a profile keeps of pack content, an added car's slot and an added part, and each
+/// reads back as written; a file with only one kind (or only packs) still reads, and with nothing to keep no file
+/// is written.
+#[test]
+fn a_sidecar_with_an_added_car_and_an_added_part_reads_back() {
+    use super::sidecar::{self, Car, Pack};
+    use crate::car::addon_parts::{Entry, entries_text, parse_entries};
+    let root = scratch("sc-both");
+    let pack = Pack { id: "cars".into(), version: "1.0.0".into(), affects_play: true, digest: None };
+    let car = Car {
+        slot: 1,
+        name: "OBTEST".into(),
+        native: "PEUGOT".into(),
+        check: 0x0123_4567_89AB_CDEF,
+        installed: vec![(3, 7)],
+        owned: vec![(3, 7), (7, 1)],
+        perf: vec![1],
+        spent: 500,
+        levels: Some([0.25f32.to_bits(); 10]),
+        tuning: vec![vec![50; 4]],
+        ..Car::default()
+    };
+    let part = Entry {
+        at: "career:1".into(),
+        car: "OBTEST".into(),
+        installed: [(0x1D, 0xC0FF_EE01)].into_iter().collect(),
+        owned: [(0x1D, 0xC0FF_EE01), (0x1D, 0xC0FF_EE02)].into_iter().collect(),
+    };
+    let mycar = Entry { at: "mycar:0000002a".into(), car: "PEUGOT".into(), installed: [(4, 9)].into_iter().collect(), ..Entry::default() };
+    let extra = entries_text(&[part.clone(), mycar.clone()]);
+
+    sidecar::write_with_in(&root, "ANN", &[pack.clone()], &[car.clone()], &extra).unwrap();
+    let text = sidecar::read_text_in(&root, "ANN").expect("a sidecar");
+    assert_eq!(sidecar::parse(&text), [pack.clone()], "{text}");
+    assert_eq!(sidecar::parse_cars(&text), [car.clone()], "{text}");
+    assert_eq!(parse_entries(&text), [part.clone(), mycar.clone()], "{text}");
+
+    // No pack on, but an added car's slot and add-on parts kept: still a file, both kinds in it.
+    sidecar::write_with_in(&root, "BOB", &[], &[car.clone()], &extra).unwrap();
+    let text = sidecar::read_text_in(&root, "BOB").expect("a sidecar");
+    assert!(sidecar::parse(&text).is_empty());
+    assert_eq!((sidecar::parse_cars(&text), parse_entries(&text)), (vec![car.clone()], vec![part.clone(), mycar]));
+
+    // Files with one kind only (as written before both were kept in one file) still read.
+    let cars_only = sidecar::to_text_with(&[pack.clone()], &[car.clone()]);
+    assert_eq!((sidecar::parse_cars(&cars_only), parse_entries(&cars_only)), (vec![car], vec![]));
+    let parts_only = sidecar::to_text(&[pack.clone()]) + &entries_text(&[part.clone()]);
+    assert_eq!((sidecar::parse_cars(&parts_only), parse_entries(&parts_only)), (vec![], vec![part]));
+    assert_eq!(sidecar::parse(&parts_only), [pack]);
+
+    // Nothing to keep: no file, and a file left from before is removed.
+    sidecar::write_with_in(&root, "ANN", &[], &[], "").unwrap();
+    assert!(sidecar::read_text_in(&root, "ANN").is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn a_mount_with_no_order_file_leaves_no_pack_in_force() {
     let _serial = serial();
@@ -797,6 +853,94 @@ fn car_pack(id: &str, unit: Option<&str>, added: &str) -> PathBuf {
     }
     std::fs::write(dir.join(crate::car::added::FILE), added).unwrap();
     dir
+}
+
+/// A pack folder `id` in the mods folder that declares add-on parts (`cars/parts.toml`).
+fn parts_pack(id: &str, parts: &str) -> PathBuf {
+    let dir = mods_dir().join(id);
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        format!(
+            "format = 2\nkind = \"mod\"\nid = \"{id}\"\nname = \"Test parts\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join(crate::car::addon_parts::FILE), parts).unwrap();
+    dir
+}
+
+/// Add-on parts over the game's data: a part for one car and one for every car, from a pack. Every original car's walk
+/// of every slot is the original's with the added parts after it (so no owned-part bit of a native save moves); the
+/// added part is listed, found by its hash, named and drawn with its source's solids; switched off, nothing is left.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn added_parts_sit_last_in_every_walk() {
+    use crate::car::{addon_parts, added, parse_car_types};
+    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    let _serial = serial();
+    let home = scratch("parts-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("parts-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&game, "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base_db = PartDb::load(&globalb).unwrap();
+    let types = parse_car_types(&globalb).unwrap();
+    let src = *base_db.slot_parts("PEUGOT", 9).iter().find(|p| p.level >= 1).expect("PEUGOT has an upgraded spoiler");
+    let src_solids = base_db.solids(&src, "PEUGOT");
+    assert!(!src_solids.is_empty());
+    parts_pack(
+        "obparts",
+        &format!(
+            "[[part]]\ncar = \"PEUGOT\"\nslot = 9\nname = \"OB TEST SPOILER\"\ncopy_of = \"0x{:08X}\"\n\n\
+             [[part]]\ncar = \"*\"\nslot = 9\nname = \"OB LIP\"\ncopy_of = \"0x{:08X}\"\nlevel = 2\n",
+            src.hash, src.hash
+        ),
+    );
+    mount(&[]);
+    assert!(addon_parts::declared().parts.is_empty(), "off: nothing declared");
+    assert_eq!(added::part_db(&globalb).unwrap().groups.len(), base_db.groups.len());
+    modpack::set_enabled(&mods_dir(), "obparts", true).unwrap();
+    mount(&[]);
+    assert!(crate::mod_packs::active().iter().any(|p| p.id == "obparts" && p.affects_play), "a pack with parts affects play");
+    let db = added::part_db(&globalb).unwrap();
+    assert_eq!(db.groups.len(), base_db.groups.len() + 2, "one group per pack and car, after the last");
+    assert_eq!(db.parts.len(), base_db.parts.len() + 2);
+    let (mine, all) = (addon_parts::part_hash("obparts", "OB TEST SPOILER"), addon_parts::part_hash("obparts", "OB LIP"));
+    assert!(addon_parts::is_added(mine) && addon_parts::is_added(all) && !addon_parts::is_added(src.hash));
+    let hashes = |db: &PartDb, car: &str, slot: usize| db.slot_parts(car, slot).iter().map(|p| p.hash).collect::<Vec<_>>();
+    for t in &types {
+        for slot in 0..SLOT_TYPES.len() {
+            let was = hashes(&base_db, &t.name, slot);
+            let now = hashes(&db, &t.name, slot);
+            let extra: Vec<u32> = match (t.name.as_str(), slot) {
+                ("PEUGOT", 9) => vec![mine, all],
+                (_, 9) => vec![all],
+                _ => vec![],
+            };
+            assert_eq!(now, [was, extra].concat(), "{} slot {slot}: the original's parts first, the added last", t.name);
+        }
+    }
+    let p = db.find("PEUGOT", 9, Some(mine), None).expect("found by its hash");
+    assert_eq!((p.level, db.string(p.name as u32).as_deref()), (src.level, Some("OB TEST SPOILER")));
+    assert_eq!(db.solids(p, "PEUGOT"), src_solids, "it draws its source's solids");
+    assert_eq!(db.find("FOCUS", 9, Some(all), None).map(|p| p.level), Some(2), "the level it was given");
+    assert!(db.find("FOCUS", 9, Some(mine), None).is_none(), "not for another car");
+    assert_eq!(db.stock("PEUGOT", 9).map(|p| p.hash), base_db.stock("PEUGOT", 9).map(|p| p.hash));
+    // Off: nothing is left.
+    modpack::set_enabled(&mods_dir(), "obparts", false).unwrap();
+    mount(&[]);
+    assert!(addon_parts::declared().parts.is_empty());
+    assert!(!addon_parts::is_added(mine));
+    assert_eq!(added::part_db(&globalb).unwrap().parts.len(), base_db.parts.len());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).ok();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
 
 /// The registry over the game's data, through two packs: each declares OBTEST (a copy of PEUGOT in one, FOCUS in the

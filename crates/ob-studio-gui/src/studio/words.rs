@@ -1325,6 +1325,18 @@ pub const CARS_NONE: &str = "No cars added yet";
 pub const CARS_CHECKS: &str = "Checks";
 pub const CARS_ON_BENCH: &str = "Preview on the Bench";
 pub const CARS_IN_DATA: &str = "Values in Data";
+pub const CARS_PARTS_HEAD: &str = "This mod's parts";
+pub const CARS_PARTS_NONE: &str = "No parts added: a mod adds parts in its Cars page";
+/// "PEUGOT · slot 9 · level 2".
+pub fn cars_part_line(car: &str, slot: u8, level: Option<u8>) -> String {
+    match level {
+        Some(l) => format!("{car} · slot {slot} · level {l}"),
+        None => format!("{car} · slot {slot}"),
+    }
+}
+pub fn cars_parts_unreadable(why: &str) -> String {
+    format!("The mod's list of added parts does not read: {why}")
+}
 pub const BUILD_ROW: &str = "Car build";
 pub const BUILD_PUT: &str = "Put in the draft";
 pub const BUILD_SAVE: &str = "Save as a build";
@@ -1448,6 +1460,8 @@ pub const ALL: &[&str] = &[
     CARS_CHECKS,
     CARS_ON_BENCH,
     CARS_IN_DATA,
+    CARS_PARTS_HEAD,
+    CARS_PARTS_NONE,
     BUILD_ROW,
     BUILD_PUT,
     BUILD_SAVE,

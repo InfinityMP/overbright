@@ -69,6 +69,29 @@ fn with_added<R>(f: impl FnOnce(&mut Option<(String, AddedCars)>) -> R) -> R {
     (f.take().expect("taken once"))(&mut ADDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
+/// What the current profile keeps in Overbright's sidecar beside the native save (add-on parts, docs/modding/
+/// add-on-parts.md): the profile's name and the sidecar's entries text. It is in memory with the current payload,
+/// so a commit and a save point see the same things, and empty with no mod pack.
+pub(super) static SIDE: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+fn with_side<R>(f: impl FnOnce(&mut Option<(String, String)>) -> R) -> R {
+    let mut f = Some(f);
+    if let Some(r) = sandbox::with_side(|c| (f.take().expect("taken once"))(c)) {
+        return r;
+    }
+    (f.take().expect("taken once"))(&mut SIDE.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
+/// The sidecar entries text kept for profile `name` (empty when none, or when it is another profile's).
+pub fn side_text(name: &str) -> String {
+    with_side(|c| c.as_ref().filter(|c| c.0.eq_ignore_ascii_case(name)).map(|c| c.1.clone()).unwrap_or_default())
+}
+
+/// Keeps `text` as profile `name`'s sidecar entries.
+pub fn set_side_text(name: &str, text: String) {
+    with_side(|c| *c = (!text.is_empty()).then(|| (name.to_string(), text)));
+}
+
 /// Change the current payload in place (the options live in the profile).
 pub fn update_current(f: impl FnOnce(&mut NativeSave)) {
     with_current(|c| {
@@ -97,6 +120,7 @@ pub mod sandbox {
     struct Sandbox {
         dir: PathBuf,
         current: Option<(String, NativeSave)>,
+        side: Option<(String, String)>,
         added: Option<(String, AddedCars)>,
     }
 
@@ -123,7 +147,7 @@ pub mod sandbox {
                 let _ = std::fs::remove_dir_all(&dir);
                 let _ = std::fs::create_dir_all(&dir);
                 ob_core::platform::dirs::set_thread_data_home(dir.clone());
-                *s = Some(Sandbox { dir, current: None, added: None });
+                *s = Some(Sandbox { dir, current: None, side: None, added: None });
             }
             s.as_ref().unwrap().dir.clone()
         })
@@ -138,6 +162,10 @@ pub mod sandbox {
         SANDBOX.with_borrow_mut(|s| s.as_mut().map(|s| f(&mut s.current)))
     }
 
+    pub(super) fn with_side<R>(f: impl FnOnce(&mut Option<(String, String)>) -> R) -> Option<R> {
+        SANDBOX.with_borrow_mut(|s| s.as_mut().map(|s| f(&mut s.side)))
+    }
+
     pub(super) fn with_added<R>(f: impl FnOnce(&mut Option<(String, AddedCars)>) -> R) -> Option<R> {
         SANDBOX.with_borrow_mut(|s| s.as_mut().map(|s| f(&mut s.added)))
     }
@@ -149,6 +177,10 @@ pub(super) mod sandbox {
     use super::{AddedCars, NativeSave};
 
     pub(super) fn with_current<R>(_f: impl FnOnce(&mut Option<(String, NativeSave)>) -> R) -> Option<R> {
+        None
+    }
+
+    pub(super) fn with_side<R>(_f: impl FnOnce(&mut Option<(String, String)>) -> R) -> Option<R> {
         None
     }
 

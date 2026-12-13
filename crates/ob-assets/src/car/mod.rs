@@ -28,6 +28,7 @@ mod paint;
 mod parts;
 mod record;
 pub mod added;
+pub mod addon_parts;
 pub mod registry;
 pub mod registry_view;
 #[doc(hidden)]

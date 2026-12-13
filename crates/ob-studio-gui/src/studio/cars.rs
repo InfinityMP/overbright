@@ -67,6 +67,9 @@ pub struct State {
     /// The reason the mod's file does not read.
     broken: Option<String>,
     has_mod: bool,
+    /// The mod's add-on parts (`cars/parts.toml`), and the reason the file does not read.
+    parts: Vec<ob_assets::car::addon_parts::NewPart>,
+    parts_broken: Option<String>,
     /// The cars the other packs of the game add (for the clash checks).
     others: Vec<AddedCar>,
     /// The car to copy (index into [`State::sources`]) and the typed name.
@@ -82,7 +85,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -94,6 +97,20 @@ impl State {
             Err(e) => (self.added, self.broken) = (Added::default(), Some(e)),
         }
         self.source = self.source.min(self.sources().len().saturating_sub(1));
+    }
+
+    /// The mod's `cars/parts.toml` as it is now (None: the mod has none).
+    pub fn feed_parts(&mut self, text: Option<&str>) {
+        match text.map(|t| ob_assets::car::addon_parts::read_declarations(t, "this mod")) {
+            None => (self.parts, self.parts_broken) = (vec![], None),
+            Some(Ok(p)) => (self.parts, self.parts_broken) = (p, None),
+            Some(Err(e)) => (self.parts, self.parts_broken) = (vec![], Some(e)),
+        }
+    }
+
+    /// The mod's add-on parts as declared.
+    pub fn parts(&self) -> &[ob_assets::car::addon_parts::NewPart] {
+        &self.parts
     }
 
     /// The registry over the game's data this list was checked with; None when it is not read.
@@ -316,6 +333,30 @@ impl State {
                     Level::Info => Mark::Info,
                 };
                 v.push(Self::text(format!("{}: {}", k.car, k.text), false, Some(mark)));
+            }
+        }
+        v.extend(self.part_items());
+        v
+    }
+
+    /// The mod's add-on parts, each with its check (docs/modding/add-on-parts.md).
+    fn part_items(&self) -> Vec<Item> {
+        let t = words::t;
+        let mut v = vec![Item::Head(t(words::CARS_PARTS_HEAD).into())];
+        if let Some(e) = &self.parts_broken {
+            v.push(Self::text(words::cars_parts_unreadable(e), false, Some(Mark::Error)));
+        }
+        if self.parts.is_empty() {
+            v.push(Self::text(t(words::CARS_PARTS_NONE), true, None));
+            return v;
+        }
+        let cars = self.sources();
+        let problems = ob_assets::car::addon_parts::check(&self.parts, &cars);
+        for (p, bad) in self.parts.iter().zip(problems) {
+            let mark = if bad.is_some() { Mark::Error } else { Mark::Ok };
+            v.push(Item::Row { line: None, mark, name: p.name.clone(), value: words::cars_part_line(&p.car, p.slot, p.level), tag: None });
+            if let Some(b) = bad {
+                v.push(Self::text(format!("{}: {b}", p.name), false, Some(Mark::Error)));
             }
         }
         v
