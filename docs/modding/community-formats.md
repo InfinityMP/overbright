@@ -172,7 +172,7 @@ Steps 1 and 2 are done in Studio's import dialog: the sound importer takes recor
 script importer takes value changes of existing car types ([studio.md](studio.md), "Sound importer", "Script importer").
 
 How the script importer names fields: Binarius' property names are those of the Darius library's car type classes
-(MIT; `CarTypeInfo`, `EngineInfo`, `RigidBodyInfo`, `TireInfo`, read in the public source). A name is taken only when
+(MIT, credited in THIRD-PARTY-NOTICES.md; `CarTypeInfo`, `EngineInfo`, `RigidBodyInfo`, `TireInfo`, read in the public source). A name is taken only when
 its offset and size in that class equal a field of Overbright's car record (**observed** in the sources, not
 traced in the game); `Cost`, `ManufacturerName`, `HeadlightFOV` and the rest are refused until their place in the
 record is known here. The Endscript documentation's examples use both `GLOBAL\GLOBALB.LZC` and `.BUN` for
