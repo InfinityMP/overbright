@@ -134,6 +134,12 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+## SDL (PlayStation pad output reports)
+
+`src/pad/hid_rumble.rs` writes the DualShock 4 and DualSense rumble output reports. The report layouts (ids,
+lengths, flag bits, motor offsets, the Bluetooth CRC) follow the public descriptions in SDL 3's HIDAPI drivers
+(`SDL_hidapi_ps4.c`, `SDL_hidapi_ps5.c`, https://github.com/libsdl-org/SDL, zlib license). No SDL code is copied.
+
 ## SDL (racing wheel product list)
 
 Used in `src/pad/host.rs` (`WHEELS`): the vendor and product ids of the racing wheels SDL 2 lists in

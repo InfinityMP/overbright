@@ -34,12 +34,16 @@ wgpu.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# The force-feedback output's DirectInput 8 path (`pad::ff_out`), Microsoft's `windows` bindings, MIT OR Apache-2.0.
+# The force-feedback output's DirectInput 8 path (`pad::ff_out`) and the PlayStation pads' HID rumble (`pad::hid_rumble`), Microsoft's `windows` bindings, MIT OR Apache-2.0.
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_XboxController",
     "Win32_UI_WindowsAndMessaging",
