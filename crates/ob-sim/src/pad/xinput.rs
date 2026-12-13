@@ -318,6 +318,15 @@ pub struct Merged {
     listed: String,
     buf: Vec<Note>,
     read_buf: Vec<(usize, PadInputs)>,
+    /// Opens the HID device of a PlayStation pad, which Windows.Gaming.Input
+    /// gives no motors ([`super::hid_rumble`]); None: no such path.
+    hid_open: Option<super::hid_rumble::Opener>,
+    /// The pads rumbled through their HID output report.
+    hid: Vec<(usize, super::hid_rumble::HidRumble)>,
+    /// The pads whose HID device did not open (asked again only after they
+    /// are plugged in anew).
+    hid_failed: Vec<usize>,
+    hid_sent: Instant,
 }
 
 impl Merged {
@@ -330,7 +339,60 @@ impl Merged {
             listed: String::new(),
             buf: Vec::new(),
             read_buf: Vec::new(),
+            hid_open: None,
+            hid: Vec::new(),
+            hid_failed: Vec::new(),
+            hid_sent: Instant::now(),
         }
+    }
+
+    /// Rumbles PlayStation pads read through Windows.Gaming.Input through
+    /// their HID output report (`open` finds the device).
+    pub fn with_hid(mut self, open: Option<super::hid_rumble::Opener>) -> Merged {
+        self.hid_open = open;
+        self
+    }
+
+    /// Rumbles Windows.Gaming.Input pad `id` through its HID output report;
+    /// false when it is not a PlayStation pad or its device did not open.
+    fn hid_rumble(&mut self, id: usize, strong: f32, weak: f32) -> bool {
+        use super::hid_rumble::{HidRumble, family};
+        if let Some((_, h)) = self.hid.iter_mut().find(|e| e.0 == id) {
+            h.set(strong, weak);
+            return true;
+        }
+        let Some(pad) = self.wgi_pads.iter().find(|p| p.id == id) else { return false };
+        let Some(fam) = family(pad.vid, pad.pid) else { return false };
+        // Nothing is opened for a pad that is not asked to shake.
+        if (strong <= 0.0 && weak <= 0.0) || self.hid_failed.contains(&id) {
+            return false;
+        }
+        let Some(open) = self.hid_open.as_mut() else { return false };
+        let n = self.hid.iter().filter(|e| self.wgi_pads.iter().any(|p| p.id == e.0 && (p.vid, p.pid) == (pad.vid, pad.pid))).count();
+        let (name, vid, pid) = (pad.name.clone(), pad.vid, pad.pid);
+        match open(vid, pid, n).and_then(|s| HidRumble::new(s, fam)) {
+            Some(mut h) => {
+                log::warn!(
+                    "pads: rumble for {name:?} ({vid:04x}:{pid:04x}) goes through its HID output report ({}, {} bytes): Windows.Gaming.Input has no motors for it",
+                    if h.bluetooth() { "Bluetooth" } else { "USB" },
+                    h.len()
+                );
+                h.set(strong, weak);
+                self.hid.push((id, h));
+                true
+            }
+            None => {
+                log::warn!("pads: no rumble for {name:?} ({vid:04x}:{pid:04x}): its HID device did not open or reports an output report of an unknown size");
+                self.hid_failed.push(id);
+                false
+            }
+        }
+    }
+
+    /// A pad that is gone: its HID writer is closed (the motors stopped).
+    fn hid_forget(&mut self, id: usize) {
+        self.hid.retain(|e| e.0 != id);
+        self.hid_failed.retain(|e| *e != id);
     }
 
     fn same(&self) -> Vec<(usize, usize)> {
@@ -372,13 +434,22 @@ impl Backend for Merged {
             std::thread::sleep(wait);
         }
         let mut changed = !self.buf.is_empty();
-        for n in self.buf.drain(..) {
+        for n in std::mem::take(&mut self.buf) {
             match n {
                 Note::Connected(p) => {
                     self.wgi_pads.retain(|e| e.id != p.id);
                     self.wgi_pads.push(p);
                 }
-                Note::Disconnected(id) => self.wgi_pads.retain(|e| e.id != id),
+                Note::Disconnected(id) => {
+                    self.wgi_pads.retain(|e| e.id != id);
+                    self.hid_forget(id);
+                }
+            }
+        }
+        if self.hid_sent.elapsed() >= super::hid_rumble::KEEPALIVE {
+            self.hid_sent = Instant::now();
+            for (_, h) in self.hid.iter_mut().filter(|e| e.1.running()) {
+                h.resend();
             }
         }
         changed |= !self.reader.poll(Instant::now()).is_empty();
@@ -398,6 +469,7 @@ impl Backend for Merged {
                 if let Some(w) = self.wgi.as_mut() {
                     w.rumble(id, 0.0, 0.0);
                 }
+                self.hid_forget(id);
                 notes.push(Note::Disconnected(id));
                 self.reported.retain(|e| *e != id);
             }
@@ -423,6 +495,7 @@ impl Backend for Merged {
 
     fn rumble(&mut self, id: usize, strong: f32, weak: f32) {
         if !self.reader.rumble(id, strong, weak)
+            && !self.hid_rumble(id, strong, weak)
             && let Some(w) = self.wgi.as_mut()
         {
             w.rumble(id, strong, weak);
@@ -672,6 +745,84 @@ mod tests {
         let w = wrumble.lock().unwrap().clone();
         assert!(w.iter().all(|g| g.0 == 1), "only the PlayStation pad besides the slot: {w:?}");
         assert!(w.contains(&(1, 0.25, 1.0)));
+    }
+
+    struct HidRec(usize, Arc<Mutex<Vec<Vec<u8>>>>);
+
+    impl super::super::hid_rumble::Sink for HidRec {
+        fn output_len(&self) -> usize {
+            self.0
+        }
+        fn write(&mut self, r: &[u8]) -> bool {
+            self.1.lock().unwrap().push(r.to_vec());
+            true
+        }
+    }
+
+    /// A PlayStation pad read through Windows.Gaming.Input is rumbled
+    /// through its HID output report (the motors only, the lightbar
+    /// untouched), an Xbox-class one is not, nothing is written before a
+    /// motor is asked for, and the motors are stopped when the pad goes.
+    #[test]
+    fn playstation_pads_rumble_through_their_output_report() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let list = Arc::new(Mutex::new(vec![wgi_pad(1, 0x054C, 0x09CC), wgi_pad(2, 0x20D6, 0x2035)]));
+        let wrumble = Arc::new(Mutex::new(Vec::new()));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let (l2, o2, w2) = (log.clone(), opened.clone(), wrumble.clone());
+        let wgi = RecWgi { inner: Wgi { pads: list.clone(), shown: Vec::new() }, rumble: w2 };
+        let open: super::super::hid_rumble::Opener = Box::new(move |v, p, n| {
+            o2.lock().unwrap().push((v, p, n));
+            Some(Box::new(HidRec(32, l2.clone())))
+        });
+        let mut m = Merged::new(Some(Box::new(wgi)), Box::new(Fake::default())).with_hid(Some(open));
+        let mut notes = Vec::new();
+        m.step(Duration::ZERO, &mut notes);
+        assert_eq!(connected(&notes), [1, 2]);
+        // Zero motors: nothing opened, nothing written.
+        m.rumble(1, 0.0, 0.0);
+        assert!(opened.lock().unwrap().is_empty() && log.lock().unwrap().is_empty());
+        wrumble.lock().unwrap().clear();
+        m.rumble(2, 1.0, 1.0);
+        assert!(opened.lock().unwrap().is_empty(), "an Xbox-class pad has no HID path");
+        assert_eq!(*wrumble.lock().unwrap(), [(2, 1.0, 1.0)]);
+        m.rumble(1, 1.0, 0.5);
+        assert_eq!(*opened.lock().unwrap(), [(0x054C, 0x09CC, 0)]);
+        assert_eq!(wrumble.lock().unwrap().len(), 1, "the PlayStation pad is not also asked through Windows.Gaming.Input");
+        {
+            let l = log.lock().unwrap();
+            assert_eq!(l.len(), 1);
+            assert_eq!(&l[0][..6], &[0x05, 0x01, 0, 0, 128, 255]);
+        }
+        m.rumble(1, 0.0, 0.0);
+        assert_eq!(&log.lock().unwrap()[1][4..6], &[0, 0]);
+        // Unplugged while shaking: the motors are stopped.
+        m.rumble(1, 1.0, 1.0);
+        list.lock().unwrap().retain(|p| p.id != 1);
+        m.step(Duration::ZERO, &mut notes);
+        let l = log.lock().unwrap();
+        assert_eq!(l.last().unwrap()[4..6], [0, 0]);
+    }
+
+    /// A device that does not open is not asked again for every frame.
+    #[test]
+    fn a_hid_device_that_does_not_open_is_asked_once() {
+        let list = Arc::new(Mutex::new(vec![wgi_pad(1, 0x054C, 0x0CE6)]));
+        let wrumble = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::new(Mutex::new(0));
+        let a2 = asked.clone();
+        let open: super::super::hid_rumble::Opener = Box::new(move |_, _, _| {
+            *a2.lock().unwrap() += 1;
+            None
+        });
+        let wgi = RecWgi { inner: Wgi { pads: list, shown: Vec::new() }, rumble: wrumble.clone() };
+        let mut m = Merged::new(Some(Box::new(wgi)), Box::new(Fake::default())).with_hid(Some(open));
+        m.step(Duration::ZERO, &mut Vec::new());
+        for _ in 0..3 {
+            m.rumble(1, 1.0, 1.0);
+        }
+        assert_eq!(*asked.lock().unwrap(), 1);
+        assert_eq!(wrumble.lock().unwrap().len(), 3, "it falls back to Windows.Gaming.Input");
     }
 
     fn connected(notes: &[Note]) -> Vec<usize> {

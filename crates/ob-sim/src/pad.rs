@@ -852,6 +852,7 @@ pub fn fe_actions(r: &Report) -> u64 {
 use ob_settings::pad::extras;
 pub mod ff;
 pub mod ff_out;
+pub mod hid_rumble;
 pub mod host;
 pub mod ramp;
 pub mod worker;

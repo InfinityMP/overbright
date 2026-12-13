@@ -147,7 +147,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
   ([#155](https://github.com/j0braun/overbright/issues/155)): with Enhanced graphics, LOD Fade on and more than
   1 sample per pixel, the game can close while it prepares the graphics. At 1 sample per pixel this is fixed.
   If it happens, turn LOD Fade or multisampling off.
-- **Controllers** were tested with a virtual Xbox 360 pad only. Rumble, PlayStation and Switch pads and the
+- **Controllers** were tested with a virtual Xbox 360 pad only. Rumble (on Windows the PlayStation pads' HID rumble too), PlayStation and Switch pads and the
   Steam Deck's controls were not tried on real hardware.
 
 **Not in the game**
@@ -190,7 +190,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 - Integrated GPUs run the original look well; the heavier upgrades want a dedicated GPU (each option shows
   its cost on the settings page).
 
-**Studio (preview, open work in #98 and #419)**
+**Studio (preview, open work in #98, #414 and #419)**
 
 - **Not there yet:** sharing a mod through a shared mod index (#98). Export is on the Mod page
   ([Studio](docs/modding/studio.md#the-mod-page)).
