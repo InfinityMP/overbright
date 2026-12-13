@@ -226,6 +226,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
             Done { code: OK, text: vec![registry::export().pretty()], doc: json!({ "schema": doc }) }
         }
         "pack.create" => create(line),
+        "import.check" | "import.run" => with_mod(line, |m| import_cmd(cmd.name, line, m)),
         "vcs.init" => with_mod(line, vcs_init),
         "vcs.status" => with_mod(line, vcs_status),
         "vcs.merge" => vcs::merge_driver(line),
@@ -281,6 +282,31 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         }
         _ if cmd.kind == CommandKind::Edit => with_mod(line, |m| edit(line, cmd, env, m)),
         other => fail(USAGE, format!("`{other}` is not on the command line yet")),
+    }
+}
+
+/// `import check` and `import run`: a file from another tool, read and brought into the mod ([`crate::import`]).
+fn import_cmd(name: &str, line: &args::Line, m: &Mod) -> Done {
+    let file = PathBuf::from(line.args.get("file").and_then(Value::as_str).unwrap_or_default());
+    let (reader, verdicts) = crate::import::inspect(&file, &m.dir);
+    let level = |l: &crate::session::Level| format!("{l:?}").to_lowercase();
+    let list: Vec<Value> = verdicts.iter().map(|v| json!({ "level": level(&v.level), "text": v.text })).collect();
+    let mut text: Vec<String> = verdicts.iter().map(|v| format!("{}: {}", level(&v.level), v.text)).collect();
+    let ok = reader.is_some() && crate::import::importable(&verdicts);
+    let doc = json!({ "reader": reader, "verdicts": list, "importable": ok });
+    if name == "import.check" {
+        return Done { code: if ok { OK } else { FAILED }, doc, text };
+    }
+    if !ok {
+        return Done { code: FAILED, doc, text };
+    }
+    match crate::import::import(&file, &m.dir) {
+        Ok(written) => {
+            let files: Vec<String> = written.iter().map(|p| p.display().to_string()).collect();
+            text.extend(files.iter().map(|f| format!("wrote {f}")));
+            Done { code: OK, doc: json!({ "reader": reader, "verdicts": list, "written": files }), text }
+        }
+        Err(e) => fail(FAILED, e.to_string()),
     }
 }
 

@@ -1054,6 +1054,34 @@
       "words": "vcs resolve"
     },
     {
+      "command": "import.check",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file from the other tool",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "What the importer that reads a file from another tool finds in it, before anything is written: the verdict list of Studio's Import dialog (an error stops the import)",
+      "words": "import check"
+    },
+    {
+      "command": "import.run",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file from the other tool",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Bring a file from another tool into the mod, when its verdicts have no error; nothing is written over a file the mod has",
+      "words": "import run"
+    },
+    {
       "command": "ext.show",
       "flags": [
         {

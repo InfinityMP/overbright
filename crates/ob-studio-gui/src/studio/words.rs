@@ -302,6 +302,17 @@ pub const NOT_SET: &str = "Not set";
 
 /// Making a mod: Home's "Start something new", File ▸ New mod… and its dialog.
 pub const NEW_MOD: &str = "New mod…";
+pub const IMPORT: &str = "Import…";
+pub const IMPORT_TITLE: &str = "Import";
+pub const IMPORT_LINE: &str = "Bring in a file from another tool. Nothing is written until you take Import.";
+pub const IMPORT_FILE_HINT: &str = "The path of the file";
+pub const IMPORT_READ_AS: &str = "Read as";
+pub const IMPORT_MORE: &str = "More";
+pub const IMPORT_OPEN_A_MOD_FIRST: &str = "Open a mod first: a file is imported into the open mod";
+pub const IMPORT_ROW_VALUE: &str = "Bring in a file from another tool";
+pub const IMPORT_DONE: &str = "Imported";
+pub const CTRL_SHIFT_I: &str = "Ctrl+Shift+I";
+pub const IMPORT_WHAT: &str = "Import a file from another tool into the open mod";
 pub const ADD_LANGUAGE: &str = "Add language";
 pub const ADD_STRING: &str = "Add string";
 pub const ADD: &str = "Add";
@@ -1659,6 +1670,17 @@ pub const ALL: &[&str] = &[
     HIDE,
     NOT_SET,
     NEW_MOD,
+    IMPORT,
+    IMPORT_TITLE,
+    IMPORT_LINE,
+    IMPORT_FILE_HINT,
+    IMPORT_READ_AS,
+    IMPORT_MORE,
+    IMPORT_OPEN_A_MOD_FIRST,
+    IMPORT_ROW_VALUE,
+    IMPORT_DONE,
+    CTRL_SHIFT_I,
+    IMPORT_WHAT,
     ADD_LANGUAGE,
     ADD_STRING,
     ADD,
