@@ -6,6 +6,11 @@
 //! the game check's and the Saves page's states at the seven sizes too. A changed look
 //! is re-blessed with `OB_LAUNCHER_BLESS=1 cargo test --release --test
 //! launcher_render` and the PNGs looked at before they are committed.
+//!
+//! A build with the `vr` feature (the release builds) shows the Advanced page's VR row, so the pages that differ
+//! have a second render, `<name>-vr.png`: that build compares with it where it exists and with the plain one
+//! elsewhere; blessing in a vr build writes `-vr` only for a picture that differs from the plain one (a stale `-vr` file is left for you to remove)
+//! (`OB_LAUNCHER_BLESS=1 cargo test --release --test launcher_render --features vr`, after blessing without).
 
 use ob_launcher::launcher::{headless, screens::Screen};
 
@@ -78,11 +83,22 @@ fn screens_match_their_renders() {
         SIZES.map(|(w, h)| (format!("state-{n}-{w}x{h}@150"), headless::render_state(n, w, h, 1.5).expect("a state")))
     });
     for (name, img) in screens.chain(states).chain(checks).chain(saves).chain(crashes) {
-        let path = dir().join(format!("{name}.png"));
+        let mut path = dir().join(format!("{name}.png"));
+        let vr_path = dir().join(format!("{name}-vr.png"));
         if bless {
             std::fs::create_dir_all(dir()).unwrap();
-            img.save(&path).unwrap();
+            if cfg!(feature = "vr") {
+                let plain = image::open(&path).ok().map(|i| i.to_rgba8());
+                if !plain.as_ref().is_some_and(|p| same(&img, p)) {
+                    img.save(&vr_path).unwrap();
+                }
+            } else {
+                img.save(&path).unwrap();
+            }
             continue;
+        }
+        if cfg!(feature = "vr") && vr_path.exists() {
+            path = vr_path;
         }
         let base = image::open(&path)
             .unwrap_or_else(|e| panic!("{}: {e} (bless with OB_LAUNCHER_BLESS=1)", path.display()))

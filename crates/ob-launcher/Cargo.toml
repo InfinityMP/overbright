@@ -88,6 +88,8 @@ ob-render = { path = "../ob-render", features = ["dev-harness"] }
 ob-menus = { path = "../ob-menus", features = ["dev-harness"] }
 
 [features]
+# The build can run the game with `--vr` (the root package's `vr`): the Advanced page offers the VR switch (docs/playing/vr.md). No code of its own.
+vr = []
 # The developer harness's hooks (the root package's `dev-harness` turns it on).
 dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-map/dev-harness", "ob-look/dev-harness"]
 

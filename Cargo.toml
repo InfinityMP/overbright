@@ -162,7 +162,7 @@ profile-tracy = ["profiling/profile-with-tracy"]
 default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
 # VR through OpenXR (off by default; at run time also `--vr`): `cargo build --release --features vr`.
-vr = ["ob-render/vr"]
+vr = ["ob-render/vr", "ob-launcher/vr"]
 # The developer harness (`--shot`, `--selftest`, flows, benches, parity,
 # playthrough, audio capture …, src/bin/game/dev/): not part of the shipped
 # game, off by default. Without it the dev hooks in the game's paths are

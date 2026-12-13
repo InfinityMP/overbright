@@ -40,7 +40,7 @@ sits on one smoked slab; the footer has the version and the button legends of th
   `settings-reset`); a description of the focused row at the right. Settings are saved when they change.
 - `settings-adv`: Text size (100 / 125 / 150 %: above 100 % the page keeps the larger text and
   scrolls), Motion (Full / Reduced), Launcher sounds (off by default: a soft tick on a focus move and a press,
-  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), Get shaders ready again,
+  synthesised, through cpal; never in tests or with `NFSU2_AUDIO_HOST=none`), VR headset (OpenXR) (off by default; only in a build with the `vr` feature, the released ones; kept in `launcher.txt` as `vr on`; Play and the direct start then pass `--vr` to the game; docs/playing/vr.md), Get shaders ready again,
   Game data › (your own copy: ready, not made yet, needs repair; "Game data" below), Storage › (below), Import saves (opens the Saves page), About Overbright (licence, notices, Make portable); This computer at the right.
 - `dev` (the fifth page; LB / RB, Q / E go round all five): Studio (the "Open Studio (preview)" button,
   `screens::studio_button`: starts `overbright-studio` on its Home with the shown game folder as `NFSU2_ROOT`; the

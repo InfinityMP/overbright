@@ -2,8 +2,8 @@
 
 Overbright can run in a VR headset through OpenXR. Races are drawn in stereo for each eye, with the HUD on a
 panel in front of you. The menus show on a large screen floating ahead. It is Overbright's own feature,
-not part of the original game, and it is off unless you start the game with `--vr`.
-Without `--vr` the game is the same as a build without VR.
+not part of the original game, and it is off unless you turn it on in the launcher (or start the game with `--vr`).
+With it off the game is the same as a build without VR.
 
 It has been tested with a Meta Quest 3 over Air Link (the Meta Quest Link runtime) on an NVIDIA graphics
 card, at the headset's 72 Hz, on Windows. Other OpenXR headsets, SteamVR and Linux runtimes (Monado, SteamVR
@@ -19,7 +19,12 @@ for Linux) should work but are untested.
 ## Starting
 
 1. Connect the headset to the PC (Link or SteamVR running, the headset showing its PC home).
-2. Start the game with `--vr`:
+2. Turn it on in the launcher: **Settings › Advanced › VR headset (OpenXR)**, set to On. The launcher keeps the
+   choice and starts the game with `--vr` from then on, from **Play** and also when it starts the game
+   directly. Set it back to Off to play on the monitor only. The row is only there in a build that has VR (the
+   released builds do).
+
+   Without the launcher, start the game with `--vr`:
 
    ```
    game.exe --vr
@@ -121,8 +126,8 @@ $env:NFSU2_VR_VIGNETTE = "0.6"; .\game.exe --vr
   own frames stay even when this happens.
 - **The session ending.** If the runtime ends the VR session (the Link app closed, the headset disconnected),
   the game carries on on the monitor. Restart the game to get VR back.
-- **Settings.** The VR options are environment variables for now; there are no rows for them on the
-  settings pages.
+- **Settings.** The only VR row is the launcher's on/off switch. The other VR options are environment variables
+  for now; there are no rows for them on the settings pages.
 
 ## For developers
 
