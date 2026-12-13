@@ -1497,6 +1497,8 @@ impl Studio {
         let text = self.doc_text(ob_studio::cars::FILE);
         let has_mod = self.open_mod().is_some();
         self.cars.cars.feed(bases, text.as_deref(), has_mod);
+        let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
+        self.cars.cars.set_others(others);
     }
 
     /// What the Cars workspace asked for: a step of the mod's history, the Bench on a car, or the Data page.

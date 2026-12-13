@@ -592,3 +592,42 @@ fn the_import_dialog_draws_at_every_size() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A community car folder made from our own placeholder geometry (no art of anyone).
+fn car_folder(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ob-studio-import-cars-{}", std::process::id())).join(name);
+    ob_assets::car::sample_unit::write(&d, name).unwrap();
+    d
+}
+
+#[test]
+fn a_car_folder_is_imported_through_the_dialog_and_a_second_pack_with_the_car_shows_in_the_cars_checks() {
+    let dir = maps("import-car");
+    let size = (1536, 864);
+    let car = car_folder("OBFIX");
+    // Another enabled pack adds the same car.
+    std::fs::create_dir_all(dir.join("harbour-edits/cars")).unwrap();
+    std::fs::write(dir.join("harbour-edits/cars/added.toml"), "[[added]]\nname = \"OBFIX\"\ncopy_of = \"TAXI\"\n").unwrap();
+    std::fs::write(dir.join("enabled.txt"), "harbour-edits\ndrift-park\n").unwrap();
+    let mut s = Studio::new(dir.clone(), Some("drift-park"));
+    frames(&mut s, size, 1.0, 2);
+    s.open_import();
+    s.import.as_mut().unwrap().path = car.display().to_string();
+    let (out, _) = frames(&mut s, size, 1.0, 2);
+    let t = shapes_text(&out);
+    assert!(s.import.is_some(), "the dialog is open");
+    assert!(t.iter().any(|t| t == "Read as Car folder"), "{:?}", &t[t.len().saturating_sub(40)..]);
+    assert!(t.iter().any(|t| t.contains("harbour-edits adds a car named OBFIX too")), "{t:?}");
+    // Enter on the File field imports; the dialog closes and the mod holds the unit and its declaration.
+    press(&mut s, size, vec![key(egui::Key::Enter, false, false)]);
+    assert!(s.import.is_none(), "imported and closed");
+    assert!(dir.join("drift-park/cars/OBFIX/GEOMETRY.BIN").is_file() && dir.join("drift-park/cars/OBFIX/TEXTURES.BIN").is_file());
+    assert!(std::fs::read_to_string(dir.join("drift-park/cars/added.toml")).unwrap().contains("OBFIX"));
+    // The Cars workspace lists it, and its checks name the other pack.
+    s.nav.workspace = Workspace::Cars;
+    s.cars_feed();
+    let (out, _) = frames(&mut s, size, 1.0, 2);
+    let t = shapes_text(&out);
+    assert!(t.iter().any(|t| t.contains("OBFIX: harbour-edits adds a car with the same name")), "{t:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

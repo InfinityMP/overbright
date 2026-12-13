@@ -14,7 +14,7 @@
 //! where every other Studio edit is made.
 
 use ob_look::lamp::Mark;
-use ob_studio::cars::{self, Added, CarRegistry, StubRegistry};
+use ob_studio::cars::{self, Added, AddedCar, CarRegistry, StubRegistry};
 use ob_studio::session::Level;
 
 use super::lists::{Item, Line};
@@ -60,6 +60,8 @@ pub struct State {
     /// The reason the mod's file does not read.
     broken: Option<String>,
     has_mod: bool,
+    /// The cars the other packs of the game add (for the clash checks).
+    others: Vec<AddedCar>,
     /// The car to copy (index into [`State::sources`]) and the typed name.
     source: usize,
     name: String,
@@ -69,7 +71,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, source: 0, name: String::new(), ask: None }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), ask: None }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -83,8 +85,15 @@ impl State {
         self.source = self.source.min(self.sources().len().saturating_sub(1));
     }
 
+    /// The cars the game's other packs add, so a name two packs add shows in the checks.
+    pub fn set_others(&mut self, others: Vec<AddedCar>) {
+        self.others = others;
+    }
+
     fn registry(&self) -> StubRegistry {
-        StubRegistry::new(self.bases.clone(), self.added.clone())
+        let mut r = StubRegistry::new(self.bases.clone(), self.added.clone());
+        r.others = self.others.clone();
+        r
     }
 
     /// The cars that can be copied: the game's, then this mod's.

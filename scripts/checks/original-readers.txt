@@ -29,5 +29,6 @@ uses ob-map bundle collision roads tpf
 uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
 uses ob-render ai_routes bundle lights solid texture
 uses ob-sim ai_routes bundle camera_tracks eagl jdlz parts roads texture
-uses ob-studio bundle jdlz magazines parts roads solid texture visibility viv
+# ob-studio collision: the car importer checks an imported car folder for its collision volume (an importer reads the original encoding by design).
+uses ob-studio bundle collision jdlz magazines parts roads solid texture visibility viv
 uses ob-studio-gui roads visibility

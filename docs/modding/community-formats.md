@@ -144,6 +144,7 @@ Sound Tuner.
 | The HUD mod package | unpacked, parts found |
 | glTF 2.0 | written by Studio's mesh export; read for the asset format's meshes (asset-format/meshes.md) |
 | Binary endscripts | not read |
+| A car folder (`GEOMETRY.BIN`, `TEXTURES.BIN`) | imported as an added car (Studio's car importer) |
 | Unlimiter INI files | not read |
 | `PARTS_ANIMATIONS.BIN` | not read |
 
@@ -164,5 +165,7 @@ Decided from the table above:
    record overlays (car, part, preset fields; strings). The rest are reported as not importable.
 3. **Car folder import**: read an add-on car's `CARS/<NAME>/` folder and its record into the car unit and the car
    registry.
+   Done for the folder: Studio's car importer ([studio.md](studio.md), "Car importer"); the record comes from a copy of a game car,
+   not from the folder's database edits (step 2).
 
 Sizes are in the issue.

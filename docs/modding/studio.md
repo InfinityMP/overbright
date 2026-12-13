@@ -874,8 +874,22 @@ Ctrl+0 (SHARE ▸ Mod, `ob://<mod id>/@mod`) shows the open mod as you share it:
   sentence each as in the Problems tab (info, warning, error). Import is on while no verdict is an error; nothing is
   written before it, and nothing is ever written over a file the mod has. Tab and the arrows (the D-pad) move
   between File, Import and Cancel, Enter (A) takes the focused one, Esc (B) cancels; the Mod page then says what
-  came in. Only the stub importer exists so far (`.obstub` text files, copied to the mod's `imports` folder); the
-  car, sound and script importers use the same dialog. The command line has `import check` and `import run`.
+  came in. The importers are the **car importer** (below) and the stub importer (`.obstub` text files, copied to the
+  mod's `imports` folder); the sound and script importers (#91) use the same dialog. The file may also be a folder.
+  The command line has `import check` and `import run`.
+- **Car importer** (Import dialog, "Read as Car folder"): type the path of a car folder of the community's tools
+  (`<NAME>/` with `GEOMETRY.BIN` and `TEXTURES.BIN`, as NFS-CarToolkit writes it, [community-formats.md](community-formats.md)),
+  or of its `GEOMETRY.BIN`. The verdicts say what it found: the car's name (the folder's, in the game's spelling),
+  the models and how many carry the car's name, the textures, an optional `VINYLS.BIN` and `PARTS_ANIMATIONS.BIN`, the
+  files that are not brought in, the car whose record it copies, other enabled packs that add a car of the same name
+  (a warning: the car registry keeps one of the two) and that saves are not touched. Errors that keep Import off: a
+  name of a car the game has, models that are not named `<NAME>_…`, files that do not read as the game's, a missing
+  `TEXTURES.BIN` (an empty one is fine), a car the mod has already, a `cars/added.toml` that does not read. Import
+  copies the files unchanged to `cars/<NAME>/` of the mod and lists the car in `cars/added.toml` (kept as it was, the
+  new entry after it) as a copy of `PEUGOT`; a `car.toml` next to the files with `copy_of = "TAXI"` picks another
+  car. The mod then adds the car as [add-on cars](add-on-cars.md) describes, the Cars workspace lists it, and its
+  checks list names a car that another enabled pack adds too. If a copy fails midway, the files already written are
+  taken away again. Database edits (endscripts) and sound files are not read by it (#91).
 - **Edit report**: Enter shows what the open mod changes compared with the game, in words (its props, races,
   textures, credits), as `modpack report` prints it. It is made from a scratch pack in the mod's `.editor` folder,
   removed after; nothing is shared or written elsewhere.

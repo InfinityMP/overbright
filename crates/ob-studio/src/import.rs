@@ -4,8 +4,10 @@
 //! mod ([`Importer::import`]). Nothing is written until the player takes Import, and nothing is ever written over
 //! a file the mod has.
 //!
-//! The stub importer ([`Stub`]) reads a small text file (`.obstub`: the line `OBSTUB 1`, then any text) and copies
+//! The car importer ([`car::Car`]) reads a car folder of the community's tools; the stub importer ([`Stub`]) reads a small text file (`.obstub`: the line `OBSTUB 1`, then any text) and copies
 //! it to the mod's `imports` folder; it stands for the car, sound and script importers that follow.
+
+pub mod car;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -65,7 +67,7 @@ pub trait Importer {
 
 /// Every importer, in the order they are asked.
 pub fn importers() -> Vec<Box<dyn Importer>> {
-    vec![Box::new(Stub)]
+    vec![Box::new(car::Car::new()), Box::new(Stub)]
 }
 
 /// The first importer that knows `file`.
@@ -75,8 +77,8 @@ pub fn detect(file: &Path) -> Option<Box<dyn Importer>> {
 
 /// What the dialog shows for `file`: the importer's name and its verdicts, or the one verdict that nothing knows it.
 pub fn inspect(file: &Path, mod_dir: &Path) -> (Option<&'static str>, Vec<Verdict>) {
-    if !file.is_file() {
-        let what = if file.as_os_str().is_empty() { "Type the path of a file to bring in" } else { "No such file" };
+    if !file.is_file() && !file.is_dir() {
+        let what = if file.as_os_str().is_empty() { "Type the path of a file or folder to bring in" } else { "No such file or folder" };
         let level = if file.as_os_str().is_empty() { Level::Info } else { Level::Error };
         return (None, vec![Verdict::new(level, what)]);
     }
