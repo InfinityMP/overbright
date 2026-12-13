@@ -137,7 +137,7 @@ fn list_runs(file: &str, list: usize, info_offset: u64, body: &[u8]) -> Vec<Run>
             if encode_run(&back, base + start, align) != want {
                 return None;
             }
-            let tab = make_tab(json.as_bytes(), &bin, &gltf::read_list(json.as_bytes(), &bin).ok()?);
+            let tab = make_tab(json.as_bytes(), &bin, &back, base + start, align);
             Some((json, bin, tab))
         })();
         if let Some((json, bin, tab)) = built {
@@ -253,7 +253,7 @@ struct Row {
 
 ob_core::persist!(Row { solid, stride, vertices, indices });
 
-const TAB_MAGIC: &[u8; 8] = b"OBMTAB01";
+const TAB_MAGIC: &[u8; 8] = b"OBMTAB02";
 
 fn tab_path(stem: &str) -> String {
     format!("{stem}.tab")
@@ -267,57 +267,208 @@ fn offset_in(whole: &[u8], part: &[u8]) -> u64 {
     (part.as_ptr() as usize - whole.as_ptr() as usize) as u64
 }
 
-fn make_tab(json: &[u8], bin: &[u8], docs: &[Doc]) -> Vec<u8> {
-    let rows: Vec<Row> = docs
+/// Where the vertex and index arrays lie in the run's encoded bytes: the run encoded with every array zero and with
+/// every array 0xFF differs exactly there. None when the two do not differ in as many separate stretches of the
+/// arrays' lengths as there are arrays.
+fn array_holes(docs: &[Doc], start: usize, align: usize) -> Option<Vec<(usize, usize)>> {
+    let fill = |v: u8| -> Vec<u8> {
+        let filled: Vec<Doc> = docs
+            .iter()
+            .map(|d| {
+                let mut c = d.clone();
+                c.mesh.vertices = std::borrow::Cow::Owned(vec![v; d.mesh.vertices.len()]);
+                c.mesh.indices = std::borrow::Cow::Owned(vec![v; d.mesh.indices.len()]);
+                c
+            })
+            .collect();
+        encode_run(&filled, start, align)
+    };
+    let (zero, full) = (fill(0), fill(0xFF));
+    if zero.len() != full.len() {
+        return None;
+    }
+    let mut holes = Vec::new();
+    let mut at = 0;
+    while at < zero.len() {
+        if zero[at] == full[at] {
+            at += 1;
+            continue;
+        }
+        let from = at;
+        while at < zero.len() && zero[at] != full[at] {
+            at += 1;
+        }
+        holes.push((from, at - from));
+    }
+    let want: Vec<usize> =
+        docs.iter().flat_map(|d| [d.mesh.vertices.len(), d.mesh.indices.len()]).filter(|&n| n > 0).collect();
+    (holes.len() == want.len() && holes.iter().map(|h| h.1).eq(want.iter().copied())).then_some(holes)
+}
+
+/// What the loader needs of a solid besides its vertex and index arrays, in a flat encoding (format 2), and the run's
+/// encoded bytes with the arrays cut out: derived from the glTF file, never read for anything else, and used only
+/// while it names the glTF file's own digest (or the set's verified bundle holds both). A glTF file edited by hand (or
+/// any file without an index) is read the slow way, with the same result.
+///
+/// ```text
+/// "OBMTAB02"  u64 digest of the glTF file  u32 solids  u64 buffer length
+/// u32 hash[solids]  u32 row end[solids]  rows (a `Row` each)
+/// u64 start of the run in the original file  u32 arrays  { u64 position, u64 buffer offset, u64 length }[arrays]
+/// u64 skeleton length  skeleton (the run's bytes without the arrays)
+/// ```
+fn make_tab(json: &[u8], bin: &[u8], docs: &[Doc], start: usize, align: usize) -> Vec<u8> {
+    let rows: Vec<Vec<u8>> = docs
         .iter()
         .map(|d| {
             let mut solid = engine_solid(d);
             solid.vertices = Vec::new();
             solid.normals = Vec::new();
             solid.indices = Vec::new();
+            let mut w = Writer::default();
             Row {
                 solid,
                 stride: d.mesh.layout.stride() as u32,
                 vertices: (offset_in(bin, &d.mesh.vertices), d.mesh.vertices.len() as u64),
                 indices: (offset_in(bin, &d.mesh.indices), d.mesh.indices.len() as u64),
             }
+            .put(&mut w);
+            w.buf
         })
         .collect();
-    let mut w = Writer::default();
-    w.buf.extend_from_slice(TAB_MAGIC);
-    gltf_digest(json).put(&mut w);
-    ((rows.len() as u32), bin.len() as u64).put(&mut w);
-    for r in &rows {
-        r.put(&mut w);
+    let mut t = TAB_MAGIC.to_vec();
+    t.extend_from_slice(&gltf_digest(json).to_le_bytes());
+    t.extend_from_slice(&(docs.len() as u32).to_le_bytes());
+    t.extend_from_slice(&(bin.len() as u64).to_le_bytes());
+    for d in docs {
+        t.extend_from_slice(&d.hash().to_le_bytes());
     }
-    w.buf
+    let mut end = 0u32;
+    for r in &rows {
+        end += r.len() as u32;
+        t.extend_from_slice(&end.to_le_bytes());
+    }
+    for r in &rows {
+        t.extend_from_slice(r);
+    }
+    // The arrays in the order the encoder writes them, and the run without them.
+    let encoded = encode_run(docs, start, align);
+    let holes = array_holes(docs, start, align).filter(|_| !encoded.is_empty());
+    let arrays: Vec<&[u8]> =
+        docs.iter().flat_map(|d| [&d.mesh.vertices[..], &d.mesh.indices[..]]).filter(|a| !a.is_empty()).collect();
+    t.extend_from_slice(&(start as u64).to_le_bytes());
+    let holes = holes.unwrap_or_default();
+    t.extend_from_slice(&(holes.len() as u32).to_le_bytes());
+    let mut skeleton = Vec::new();
+    let mut at = 0;
+    for (&(pos, len), a) in holes.iter().zip(&arrays) {
+        t.extend_from_slice(&(pos as u64).to_le_bytes());
+        t.extend_from_slice(&offset_in(bin, a).to_le_bytes());
+        t.extend_from_slice(&(len as u64).to_le_bytes());
+        skeleton.extend_from_slice(&encoded[at..pos]);
+        at = pos + len;
+    }
+    skeleton.extend_from_slice(&encoded[at..]);
+    t.extend_from_slice(&(skeleton.len() as u64).to_le_bytes());
+    t.extend_from_slice(&skeleton);
+    t
 }
 
-/// The solids of a list through its index; None when the index is absent, stale or damaged.
-fn solids_by_tab(json: &[u8], bin: &[u8], tab: &[u8]) -> Option<Vec<engine::Solid>> {
-    let head = tab.get(..8)?;
-    if head != TAB_MAGIC {
+/// A loader index, parsed to its sections.
+struct TabView<'a> {
+    digest: u64,
+    solids: usize,
+    bin_len: u64,
+    hashes: &'a [u8],
+    ends: &'a [u8],
+    rows: &'a [u8],
+    /// The part after the rows: start, arrays, skeleton.
+    rebuild: &'a [u8],
+}
+
+fn le32(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())
+}
+
+fn le64(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+}
+
+fn tab_view(tab: &[u8]) -> Option<TabView<'_>> {
+    let rest = tab.strip_prefix(TAB_MAGIC)?;
+    let digest = le64(rest, 0)?;
+    let solids = u32::from_le_bytes(rest.get(8..12)?.try_into().ok()?) as usize;
+    let bin_len = le64(rest, 12)?;
+    let rest = rest.get(20..)?;
+    let hashes = rest.get(..solids * 4)?;
+    let ends = rest.get(solids * 4..solids * 8)?;
+    let rest = rest.get(solids * 8..)?;
+    let rows_len = if solids == 0 { 0 } else { le32(ends, solids - 1) as usize };
+    Some(TabView { digest, solids, bin_len, hashes, ends, rows: rest.get(..rows_len)?, rebuild: rest.get(rows_len..)? })
+}
+
+/// The buffer size from which a list's solids are decoded on the thread pool.
+const PAR_MIN_BUFFER: usize = 24 << 20;
+
+/// The solids of a list through its index; None when the index is absent, stale or damaged. `want` keeps only the
+/// solids whose hash it accepts (the others' rows are not decoded, nor their vertex and index arrays touched).
+/// `trusted`: the glTF file is the set's own, verified at mount, so its digest is not checked (nothing reads it).
+fn solids_by_tab(
+    json: &[u8],
+    bin: &[u8],
+    tab: &[u8],
+    want: Option<&(dyn Fn(u32) -> bool + Sync)>,
+    trusted: bool,
+) -> Option<Vec<engine::Solid>> {
+    let t = tab_view(tab)?;
+    if t.bin_len != bin.len() as u64 || (!trusted && t.digest != gltf_digest(json)) {
         return None;
     }
-    let mut r = ob_core::cache::Reader::new(tab);
-    r.take(8).ok()?;
-    let digest = u64::get(&mut r).ok()?;
-    let (n, bin_len) = <(u32, u64)>::get(&mut r).ok()?;
-    if digest != gltf_digest(json) || bin_len != bin.len() as u64 {
+    let picked: Vec<usize> = (0..t.solids).filter(|&i| want.is_none_or(|w| w(le32(t.hashes, i)))).collect();
+    let one = |i: usize| {
+        let from = if i == 0 { 0 } else { le32(t.ends, i - 1) as usize };
+        let mut r = ob_core::cache::Reader::new(t.rows.get(from..le32(t.ends, i) as usize)?);
+        let Row { mut solid, stride, vertices, indices } = Row::get(&mut r).ok()?;
+        let v = bin.get(vertices.0 as usize..(vertices.0 + vertices.1) as usize)?;
+        let ix = bin.get(indices.0 as usize..(indices.0 + indices.1) as usize)?;
+        fill_vertices(&mut solid, stride as usize, v, ix);
+        Some(solid)
+    };
+    // A car's list is a few milliseconds of work: waking the pool for it costs more than it saves (twice the CPU time
+    // of the same decode in one thread, measured), so only a big buffer is split, in chunks of whole solids.
+    if bin.len() < PAR_MIN_BUFFER {
+        return picked.into_iter().map(one).collect();
+    }
+    picked.into_par_iter().with_min_len(32).map(one).collect()
+}
+
+/// The run's original bytes from its index: the skeleton with the arrays copied from the buffer. None when the
+/// index is absent, stale (another glTF file, another start) or damaged.
+fn encode_by_tab(json: &[u8], bin: &[u8], tab: &[u8], start: usize, trusted: bool, out: &mut Vec<u8>) -> Option<()> {
+    let t = tab_view(tab)?;
+    if t.bin_len != bin.len() as u64 || (!trusted && t.digest != gltf_digest(json)) {
         return None;
     }
-    let mut rows = Vec::with_capacity(n as usize);
-    for _ in 0..n {
-        rows.push(Row::get(&mut r).ok()?);
+    let r = t.rebuild;
+    if le64(r, 0)? != start as u64 {
+        return None;
     }
-    rows.into_par_iter()
-        .map(|Row { mut solid, stride, vertices, indices }| {
-            let v = bin.get(vertices.0 as usize..(vertices.0 + vertices.1) as usize)?;
-            let i = bin.get(indices.0 as usize..(indices.0 + indices.1) as usize)?;
-            fill_vertices(&mut solid, stride as usize, v, i);
-            Some(solid)
-        })
-        .collect()
+    let n = u32::from_le_bytes(r.get(8..12)?.try_into().ok()?) as usize;
+    let table = r.get(12..12 + n * 24)?;
+    let skel_len = le64(r, 12 + n * 24)? as usize;
+    let skeleton = r.get(20 + n * 24..)?;
+    if skeleton.len() != skel_len || n == 0 {
+        return None;
+    }
+    let (mut at, base) = (0usize, out.len());
+    for h in table.chunks_exact(24) {
+        let (pos, off, len) = (le64(h, 0)? as usize, le64(h, 8)? as usize, le64(h, 16)? as usize);
+        let lit = pos.checked_sub(out.len() - base)?;
+        out.extend_from_slice(skeleton.get(at..at + lit)?);
+        at += lit;
+        out.extend_from_slice(bin.get(off..off + len)?);
+    }
+    out.extend_from_slice(skeleton.get(at..)?);
+    Some(())
 }
 
 fn fill_vertices(s: &mut engine::Solid, stride: usize, v: &[u8], i: &[u8]) {
@@ -339,6 +490,55 @@ fn fill_vertices(s: &mut engine::Solid, stride: usize, v: &[u8], i: &[u8]) {
     s.indices.extend(i.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])));
 }
 
+// ---- the game's reader of the open files -------------------------------------------------------------------------
+
+/// One solid list of a graduated car file as the mounted layer holds it: the glTF file, its buffer and its loader
+/// index (absent: the list is read the slow way, with the same result).
+pub struct OpenList {
+    json: ob_core::game_fs::Mapped,
+    bin: ob_core::game_fs::Mapped,
+    tab: Option<ob_core::game_fs::Mapped>,
+}
+
+/// The solid lists of the game file at `path` (`CARS/<NAME>/GEOMETRY.BIN`, a shared part file or a rim file) in
+/// the file's order, when the mounted base set holds them as open files; None otherwise (no set, a car the set has
+/// not graduated, an added car, a file replaced in the game folder): the game then reads the original file. The
+/// solids of the lists, in order, are the solids the engine's parser gives for the file (Eq1).
+pub fn open_lists(path: &std::path::Path) -> Option<Vec<OpenList>> {
+    let mut stems: BTreeMap<(u32, u32), [Option<ob_core::game_fs::Mapped>; 3]> = BTreeMap::new();
+    for (rest, bytes) in ob_core::game_fs::items_of(path, "meshes") {
+        let (stem, ext) = rest.rsplit_once('.')?;
+        let (n, run) = match stem.split_once("_R") {
+            Some((n, r)) => (n.parse().ok()?, r.parse().ok()?),
+            None => (stem.parse().ok()?, 0),
+        };
+        let at = match ext {
+            "GLTF" => 0,
+            "BIN" => 1,
+            "TAB" => 2,
+            _ => continue,
+        };
+        stems.entry((n, run)).or_default()[at] = Some(bytes);
+    }
+    if stems.is_empty() {
+        return None;
+    }
+    stems.into_values().map(|[json, bin, tab]| Some(OpenList { json: json?, bin: bin?, tab })).collect()
+}
+
+impl OpenList {
+    /// The list's solids, only those whose hash `want` accepts when it is given.
+    pub fn solids(&self, want: Option<&(dyn Fn(u32) -> bool + Sync)>) -> Result<Vec<engine::Solid>, String> {
+        if let Some(t) = &self.tab
+            && let Some(s) = solids_by_tab(&self.json, &self.bin, t, want, true)
+        {
+            return Ok(s);
+        }
+        let docs = gltf::read_list(&self.json, &self.bin)?;
+        Ok(docs.par_iter().filter(|d| want.is_none_or(|w| w(d.hash()))).map(engine_solid).collect())
+    }
+}
+
 impl Kind for Meshes {
     fn name(&self) -> &'static str {
         "meshes"
@@ -347,7 +547,8 @@ impl Kind for Meshes {
         3
     }
     fn version(&self) -> u32 {
-        1
+        // 2: the loader index holds the run's bytes without the arrays and a row table (format 2).
+        2
     }
     fn claims(&self, unit: &str) -> bool {
         unit.starts_with("cars-") && unit != "cars-common"
@@ -398,6 +599,12 @@ impl Kind for Meshes {
         let [g, b] = &node.items[..] else { return Err("a mesh run names a glTF file and its buffer".into()) };
         let json = items.get(g).ok_or_else(|| format!("no item {g}"))?;
         let bin = items.get(b).ok_or_else(|| format!("no item {b}"))?;
+        let tab = items.get(&tab_path(g.trim_end_matches(".gltf")));
+        if let Some(t) = &tab
+            && encode_by_tab(&json, &bin, t, node.offset as usize, items.verified(), out).is_some()
+        {
+            return Ok(());
+        }
         let solids = gltf::read_list(&json, &bin)?;
         out.extend_from_slice(&encode_run(&solids, node.offset as usize, solid_align(original)));
         Ok(())
@@ -429,7 +636,7 @@ impl Kind for Meshes {
                 let json = items.get(&format!("{stem}.gltf")).ok_or("item vanished")?;
                 let bin = items.get(&format!("{stem}.bin")).ok_or_else(|| format!("no buffer of {stem}"))?;
                 let tab = items.get(&tab_path(&stem));
-                let solids = match tab.and_then(|t| solids_by_tab(&json, &bin, &t)) {
+                let solids = match tab.and_then(|t| solids_by_tab(&json, &bin, &t, None, false)) {
                     Some(s) => s,
                     None => gltf::read_list(&json, &bin)?.par_iter().map(engine_solid).collect(),
                 };

@@ -813,6 +813,15 @@ every `GEOMETRY*.BIN` of them: the 56 car and part-group files and the 24 rim fi
   loader needs besides the vertex and index arrays. It names the digest of the glTF file it was made from; a glTF
   file that differs (edited, or an index that is missing) is read the slow way with the same result. The index is
   derived data, never an authoring input, and the glTF file stays the only source of values.
+- **The game reads them** (choice): when the mounted base set holds a car file's solid lists as open files, the car load
+  takes the solids from the glTF files (`meshes::open_lists`, asked through `game_fs::items_of`) instead of the
+  original's parser, for the car's own `GEOMETRY.BIN`, for the solids a car takes from the shared part files
+  (`EXHAUST`, `BRAKES`, `MIRRORS_*`, `SPOILER*`, `ROOF`, `AUDIO`, `PLATES`) and for the rims (`CARS/WHEELS/GEOMETRY_<BRAND>.BIN`).
+  The pick from a shared file keeps only the wanted solids, through the loader index, so a file's other solids are
+  never decoded. With no base set, a car the set has not graduated, an added car unit, or a game-folder copy that
+  replaced the file, the game reads the original file exactly as before (observed: the parity gate with and without
+  the graduated set gives the same pictures and state hashes). The chunks the solid readers do not own (collision, the
+  part tables, marker records) are still read from the original bytes, which the layer rebuilds from the open files.
 - **glTF files are stored, not deflated** (choice, performance.md §7): inflating the JSON cost more than the
   rest of a car's load.
 - Not yet stored in the file as the sections above ask: the list header chunks (0x80134001: info, hash table, offset

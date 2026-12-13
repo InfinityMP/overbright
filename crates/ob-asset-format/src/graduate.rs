@@ -106,6 +106,11 @@ pub trait ItemSet: Sync {
     fn get(&self, path: &str) -> Option<Cow<'_, [u8]>>;
     /// Every item path, sorted.
     fn paths(&self) -> Vec<String>;
+    /// Whether the items are a finished bundle's (verified at mount, never edited), so a derived index over them
+    /// is as current as they are without hashing the items again.
+    fn verified(&self) -> bool {
+        false
+    }
 }
 
 /// Items in memory.
@@ -132,6 +137,9 @@ impl ItemSet for BundleItems<'_> {
     }
     fn paths(&self) -> Vec<String> {
         self.0.entries().iter().map(|e| e.path.clone()).filter(|p| !p.starts_with("residual/")).collect()
+    }
+    fn verified(&self) -> bool {
+        true
     }
 }
 

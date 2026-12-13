@@ -67,6 +67,13 @@ pub trait Layer: Send + Sync {
     fn has_item(&self, _item: &str) -> bool {
         false
     }
+    /// The open-format items the set holds for the game file `key` (upper case, as [`Layer::get`] takes it) in the
+    /// item folder `folder` of its unit: each item named `<dir of key>/<folder>/<file name of key>.<rest>`, as (`rest`
+    /// in upper case, bytes), sorted by name. Empty when the set holds none, or the file was replaced in the game
+    /// folder after the import (the folder's copy wins).
+    fn items_of(&self, _key: &str, _folder: &str) -> Vec<(String, Mapped)> {
+        Vec::new()
+    }
     /// A short name for log lines (the base set's id).
     fn name(&self) -> &str;
 }
@@ -120,6 +127,20 @@ pub fn mounted() -> Option<String> {
 /// Whether the mounted layer holds the open-format item `item` (false with no layer mounted).
 pub fn has_item(item: &str) -> bool {
     MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|m| m.layer.has_item(item))
+}
+
+/// The open-format items of the game file at `path` in the item folder `folder` of its unit ([`Layer::items_of`]):
+/// empty with no layer, outside the game folder, or for a file of an added car unit (its own files are read).
+pub fn items_of(path: &Path, folder: &str) -> Vec<(String, Mapped)> {
+    if super::added::peek(path).is_some() {
+        return Vec::new();
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(m) = g.as_ref() else { return Vec::new() };
+    match key_of_path(m, path) {
+        Some(k) => m.layer.items_of(&k, folder),
+        None => Vec::new(),
+    }
 }
 
 /// Files and bytes served by the layer, and game files read from the folder
