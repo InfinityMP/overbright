@@ -111,6 +111,8 @@ pub const LOCAL: &[Local] = &[
     Local { id: "browser.export_area", on: BROWSER, key: Key { key: K::E, ctrl: true, shift: true, alt: false }, what: "Export the area", over_editor: false },
     Local { id: "browser.import", on: BROWSER, key: ctrl(K::I), what: "Import", over_editor: false },
     Local { id: "browser.watch", on: BROWSER, key: Key { key: K::W, ctrl: true, shift: true, alt: false }, what: "Watch the exported model while you edit it", over_editor: false },
+    Local { id: "browser.engine_use", on: BROWSER, key: ctrl_shift(K::U), what: "Engine sounds: use the recording for a car", over_editor: false },
+    Local { id: "browser.engine_add", on: BROWSER, key: ctrl_shift(K::A), what: "Engine sounds: add a recording", over_editor: false },
     Local { id: "looks.blank", on: &[W::Looks], key: ctrl(K::B), what: "Show a blank picture", over_editor: false },
     Local { id: "looks.pick", on: &[W::Looks], key: ctrl(K::P), what: "Pick a surface in the world", over_editor: false },
     Local { id: "looks.swap", on: &[W::Looks], key: ctrl(K::R), what: "Swap the sides of the before / after", over_editor: false },

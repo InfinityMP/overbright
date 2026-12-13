@@ -117,3 +117,22 @@ fn a_flac_recording_lists_decodes_and_sweeps() {
     let e = ob_assets::engine_sounds::decode_flac(&wrong, &dir.join("Tone_V1.flac")).unwrap_err();
     assert!(e.contains("AUD.3"), "{e}");
 }
+
+#[test]
+fn the_windows_helpers_agree_with_the_command_line() {
+    assert_eq!(parse_levels("").unwrap(), [0, 1, 2, 3]);
+    assert_eq!(parse_levels("2, 3").unwrap(), [2, 3]);
+    assert!(parse_levels("4").is_err() && parse_levels("x").is_err());
+    let s = ob_testkit::Scratch::new("studio-engine-add-file");
+    let file = s.path().join("MyEngine.gin");
+    std::fs::write(&file, gin(640)).unwrap();
+    let line = check_file(&file, None).unwrap();
+    assert!(line.starts_with("MyEngine: 1000–7000 rpm"), "{line}");
+    assert!(check_file(&file, Some("bad name")).is_err());
+    assert!(check_file(&s.path().join("none.gin"), None).is_err());
+    let m = s.path().join("mod");
+    let a = add_file(&m, &[], &file, None).unwrap();
+    assert_eq!((a.name.as_str(), a.replaces, a.files.len()), ("MyEngine", false, 2));
+    let r = add_file(&m, &[], &s.path().join("none.gin"), None).unwrap_err();
+    assert!(!r.usage);
+}

@@ -401,7 +401,9 @@ impl Layout {
 
 /// The rail's entry height with names (the icon, the name and the key), at its largest and at its smallest.
 pub const RAIL_ITEM_H: f32 = 82.0;
-pub const RAIL_ITEM_MIN: f32 = 64.0;
+pub const RAIL_ITEM_MIN: f32 = 58.0;
+/// The icon-only rail's smallest entry.
+pub const RAIL_ICON_MIN: f32 = 34.0;
 
 /// Where the rail's entries and the MAKE / SHARE headings go in `rail`: the entries from the top (Home, then MAKE
 /// and its workspaces) and from the bottom (Settings, Mod, with SHARE over them). With names the entries share
@@ -414,7 +416,8 @@ pub fn rail_slots(rail: Rect, names: bool) -> (Vec<(Workspace, Rect)>, Vec<(&'st
     let item_h = if names {
         ((rail.height() - 16.0 - 40.0 - 4.0 * count) / count).clamp(RAIL_ITEM_MIN, RAIL_ITEM_H).floor()
     } else {
-        42.0
+        // Icons only: 42 points each, fewer when the rail is short (a 600-point window).
+        ((rail.height() - 16.0 - 4.0 * count) / count).clamp(RAIL_ICON_MIN, 42.0).floor()
     };
     let mut top = rail.top() + 8.0;
     let mut bottom = rail.bottom() - 8.0;

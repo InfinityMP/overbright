@@ -28,6 +28,10 @@ fn json_of(r: &Recording) -> Value {
     })
 }
 
+fn refused(e: es::Refused) -> Done {
+    fail(if e.usage { USAGE } else { FAILED }, e.why)
+}
+
 fn line_of(r: &Recording) -> String {
     let mut s =
         format!("{} ({}) · {}", r.name, if matches!(r.from, From::Game(_)) { "game" } else { "mod" }, r.describe());
@@ -101,66 +105,46 @@ pub(super) fn run(name: &str, line: &args::Line, env: &Env, mod_dir: Option<Path
         "engine.add" => {
             let Some(m) = mod_dir else { return fail(USAGE, "--mod is needed") };
             let file = PathBuf::from(text(line, "file"));
-            let name = Some(text(line, "name"))
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
-            let gin = match std::fs::read(&file) {
-                Ok(b) => b,
-                Err(e) => return fail(FAILED, format!("{}: {e}", file.display())),
-            };
-            let game_has = all.iter().any(|r| matches!(r.from, From::Game(_)) && r.name.eq_ignore_ascii_case(&name));
-            let op = if game_has {
-                ob_asset_format::engine_sounds::Op::Replace
-            } else {
-                ob_asset_format::engine_sounds::Op::Add
-            };
-            match es::add(&m, &name, &gin, op) {
-                Ok(files) => Done {
+            let name = Some(text(line, "name")).filter(|n| !n.is_empty());
+            match es::add_file(&m, &all, &file, name.as_deref()) {
+                Ok(a) => Done {
                     code: OK,
                     text: vec![format!(
-                        "{name} {} the mod: {}",
-                        if game_has { "replaces the game's recording in" } else { "added to" },
-                        files.join(", ")
+                        "{} {} the mod: {}",
+                        a.name,
+                        if a.replaces { "replaces the game's recording in" } else { "added to" },
+                        a.files.join(", ")
                     )],
-                    doc: json!({ "recording": name, "op": if game_has { "replace" } else { "add" }, "files": files }),
+                    doc: json!({ "recording": a.name, "op": if a.replaces { "replace" } else { "add" }, "files": a.files }),
                 },
-                Err(e) => fail(FAILED, e),
+                Err(e) => refused(e),
             }
         }
         "engine.assign" => {
             let Some(m) = mod_dir else { return fail(USAGE, "--mod is needed") };
-            let car = text(line, "car");
-            let types = root.as_deref().map(es::car_types).unwrap_or_default();
-            let Some(car) = types.iter().find(|t| t.eq_ignore_ascii_case(&car)).cloned() else {
-                return fail(USAGE, format!("--car: no car type `{car}` (see `data show --kind car`)"));
-            };
-            let levels: Result<Vec<u8>, _> = match text(line, "levels") {
-                l if l.is_empty() => Ok(vec![0, 1, 2, 3]),
-                l => l.split(',').map(|x| x.trim().parse::<u8>()).collect(),
-            };
-            let Ok(levels) = levels else { return fail(USAGE, "--levels: numbers 0 to 3, comma-separated") };
-            let rec = Some(text(line, "recording")).filter(|r| !r.is_empty());
-            let decel = Some(text(line, "decel")).filter(|r| !r.is_empty());
-            for r in rec.iter().chain(decel.iter()) {
-                if es::named(&all, r).is_none() {
-                    return fail(USAGE, format!("no engine recording `{r}` (see `engine list`)"));
-                }
-            }
-            let canon = |r: &str| es::named(&all, r).map(|x| x.name.clone());
-            let (rec, decel) = (rec.as_deref().and_then(canon), decel.as_deref().and_then(canon));
-            match es::assign(&m, &car, &levels, rec.as_deref(), decel.as_deref()) {
-                Ok(f) => Done {
+            let (rec, decel) = (text(line, "recording"), text(line, "decel"));
+            let done = es::assign_named(
+                &m,
+                root.as_deref(),
+                &all,
+                &text(line, "car"),
+                &text(line, "levels"),
+                Some(rec.as_str()),
+                Some(decel.as_str()),
+            );
+            match done {
+                Ok(a) => Done {
                     code: OK,
-                    text: vec![match &rec {
-                        Some(r) => format!("{car} plays {r} at engine level {:?} in the mod", levels),
-                        None => format!("{car} plays the game's engine sound again at engine level {:?}", levels),
+                    text: vec![match &a.recording {
+                        Some(r) => format!("{} plays {r} at engine level {:?} in the mod", a.car, a.levels),
+                        None => format!("{} plays the game's engine sound again at engine level {:?}", a.car, a.levels),
                     }],
                     doc: json!({
-                        "car": car, "levels": levels, "recording": rec, "decel": decel,
-                        "lines": f.cars.len(),
+                        "car": a.car, "levels": a.levels, "recording": a.recording, "decel": a.decel,
+                        "lines": a.lines,
                     }),
                 },
-                Err(e) => fail(FAILED, e),
+                Err(e) => refused(e),
             }
         }
         other => fail(USAGE, format!("`{other}` is not an engine command")),

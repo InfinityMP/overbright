@@ -36,7 +36,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
+const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
 
 #[derive(Default)]
 struct Cli {
@@ -85,6 +85,10 @@ struct Cli {
     /// The Strings tab's Add language (the name typed) or Add string (the label typed) dialog open (a `--shot`).
     add_language: Option<String>,
     add_string: Option<String>,
+    /// The Engine sounds dialogs open (a `--shot`): Use for a car on this recording (`--engine-car` typed), or Add a recording (`--engine-add` the file typed).
+    engine_use: Option<String>,
+    engine_car: Option<String>,
+    engine_add: Option<String>,
     /// The first tutorial ("Your first mod") at this step (1 … 5, 6: the last card) on the open mod (a `--shot`).
     tutorial: Option<usize>,
     /// The race tutorial at this step (1 … 6, 7: the last card) on the open mod (a `--shot`).
@@ -256,6 +260,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--import" => c.import = Some(val("--import")?),
             "--add-language" => c.add_language = Some(val("--add-language")?),
             "--add-string" => c.add_string = Some(val("--add-string")?),
+            "--engine-use" => c.engine_use = Some(val("--engine-use")?),
+            "--engine-car" => c.engine_car = Some(val("--engine-car")?),
+            "--engine-add" => c.engine_add = Some(val("--engine-add")?),
             "--race-tutorial" => {
                 let n: usize = val("--race-tutorial")?.parse()?;
                 if !(1..=7).contains(&n) {
@@ -732,6 +739,18 @@ fn run_shot(cli: &Cli) -> Result<()> {
             if let Some(d) = s.strings_form.as_mut() {
                 d.name = text.clone();
             }
+        }
+    }
+    if let Some(rec) = &cli.engine_use {
+        s.engine_form_use(rec.clone());
+        if let (Some(d), Some(car)) = (s.engine_form.as_mut(), &cli.engine_car) {
+            d.first = car.clone();
+        }
+    }
+    if let Some(file) = &cli.engine_add {
+        s.engine_form_add();
+        if let Some(d) = s.engine_form.as_mut() {
+            d.first = file.clone();
         }
     }
     let gpu = pollster::block_on(Gpu::new(None, Gpu::new_instance()))?;

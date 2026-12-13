@@ -501,8 +501,8 @@ fn the_rail_entries_never_overlap() {
                 }
                 if l.rail_names {
                     assert!(r.height() >= layout::RAIL_ITEM_MIN, "{what}: {w:?} is {} high", r.height());
-                    // The key line is the lowest (67 under the top, pulled up with a slot under 74 points; 11 points of text).
-                    assert!(67.0 + (r.height() - 74.0).min(0.0) + 7.0 <= r.height(), "{what}: {w:?}'s lines do not fit its slot");
+                    // The key line is the lowest (67 of 74 down the slot, in proportion in a shorter one; 11 points of text).
+                    assert!(67.0 * (r.height() / 74.0).min(1.0) + 5.0 <= r.height(), "{what}: {w:?}'s lines do not fit its slot");
                 }
             }
             for (word, at) in &heads {

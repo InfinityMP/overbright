@@ -80,6 +80,10 @@ pub enum Act {
     ExportEngine { name: String },
     /// Give the Bench's car this engine recording in the mod (`audio/engine/assign.toml`).
     AssignEngine { name: String },
+    /// Open Use for a car on this engine recording.
+    UseEngine { name: String },
+    /// Open Add a recording.
+    AddEngine,
 }
 
 /// What the page drew where (the layout check).
@@ -404,6 +408,14 @@ impl Page {
     pub fn import_act(&self) -> Option<Act> {
         match self.export_act()? {
             Act::ExportModel { solid, name } => Some(Act::ImportModel { solid, name }),
+            _ => None,
+        }
+    }
+
+    /// What Ctrl+Shift+U does: give the focused engine recording to a car.
+    pub fn engine_use_act(&self) -> Option<Act> {
+        match self.export_act()? {
+            Act::ExportEngine { name } => Some(Act::UseEngine { name }),
             _ => None,
         }
     }

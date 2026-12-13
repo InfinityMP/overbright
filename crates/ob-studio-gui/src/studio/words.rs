@@ -200,6 +200,46 @@ pub const NO_ENGINES: &str = "The game has no engine recordings here";
 pub const PREVIEW_ENGINE: &str = "Engine recording";
 pub const PLAY_SWEEP: &str = "Play sweep";
 pub const USE_FOR_BENCH_CAR: &str = "Use for the Bench car";
+pub const ENGINE_USE_FOR_CAR: &str = "Use for a car…";
+pub const ENGINE_ADD: &str = "Add a recording…";
+pub const ENGINE_USE_TITLE: &str = "Use for a car";
+pub const ENGINE_ADD_TITLE: &str = "Add a recording";
+pub const ENGINE_USE_LINE: &str = "Give a car type this engine recording in the mod. Nothing is written until you take Use.";
+pub const ENGINE_ADD_LINE: &str = "Add a GIN engine recording to the mod: a new name, or one the game has to replace that recording.";
+pub const ENGINE_CAR_HINT: &str = "A car type, as the Cars table of Data has it";
+pub const ENGINE_LEVELS: &str = "Engine levels";
+pub const ENGINE_EVERY_LEVEL: &str = "Every level";
+pub const ENGINE_FILE: &str = "GIN file";
+pub const ENGINE_FILE_HINT: &str = "The path of the GIN file";
+pub const ENGINE_NAME_HINT: &str = "Left empty: the file's name";
+pub const ENGINE_USE_BUTTON: &str = "Use";
+pub const ENGINE_TYPE_A_CAR: &str = "Type a car type, or step through them with the arrows";
+pub const ENGINE_TYPE_A_FILE: &str = "Type the path of a GIN file";
+pub const ENGINE_STEP_KEYS: &str = "← → change the car or the levels";
+/// The Browser's Engine sounds: "Level 2".
+pub fn engine_level(l: usize) -> String {
+    format!("Level {l}")
+}
+/// The levels a form's choice names (0 is every level).
+pub fn engine_levels_choice(i: usize) -> String {
+    if i == 0 { t(ENGINE_EVERY_LEVEL).to_string() } else { engine_level(i - 1) }
+}
+pub fn engine_no_car(car: &str) -> String {
+    format!("The game has no car type {car}")
+}
+pub fn engine_use_goes(car: &str, recording: &str, levels: &str) -> String {
+    format!("{car} will play {recording} at {}", levels.to_lowercase())
+}
+pub fn engine_use_done(car: &str, recording: &str) -> String {
+    format!("{car} plays {recording} in this mod")
+}
+pub fn engine_added(name: &str, replaces: bool) -> String {
+    if replaces {
+        format!("{name} replaces the game's recording of that name in this mod")
+    } else {
+        format!("{name} is added to this mod")
+    }
+}
 pub const BENCH_CAR_FIRST: &str = "Choose a car on the Bench first: the recording is given to that car";
 pub const RPM_TABLE: &str = "Rpm table";
 pub const LABEL_RPM_RANGE: &str = "Rpm range";
@@ -383,6 +423,7 @@ pub const TEXTURES: &str = "Textures";
 pub const EXPORT_GLTF: &str = "Export glTF";
 pub const BRING_BACK: &str = "Bring back";
 pub const WATCH_MODEL: &str = "Watch edits";
+pub const CHOOSE_AN_ENGINE_RECORDING: &str = "Choose an engine recording first";
 pub const CHOOSE_A_MODEL_TO_WATCH: &str = "Choose a model to watch: textures have no glTF";
 pub const THIS_MOD: &str = "This mod";
 /// Looks: the before / after switches under the texture's picture.
@@ -1605,6 +1646,22 @@ pub const ALL: &[&str] = &[
     PREVIEW_ENGINE,
     PLAY_SWEEP,
     USE_FOR_BENCH_CAR,
+    ENGINE_USE_FOR_CAR,
+    ENGINE_ADD,
+    ENGINE_USE_TITLE,
+    ENGINE_ADD_TITLE,
+    ENGINE_USE_LINE,
+    ENGINE_ADD_LINE,
+    ENGINE_CAR_HINT,
+    ENGINE_LEVELS,
+    ENGINE_EVERY_LEVEL,
+    ENGINE_FILE,
+    ENGINE_FILE_HINT,
+    ENGINE_NAME_HINT,
+    ENGINE_USE_BUTTON,
+    ENGINE_TYPE_A_CAR,
+    ENGINE_TYPE_A_FILE,
+    ENGINE_STEP_KEYS,
     BENCH_CAR_FIRST,
     RPM_TABLE,
     LABEL_RPM_RANGE,
@@ -1805,6 +1862,7 @@ pub const ALL: &[&str] = &[
     BRING_BACK,
     WATCH_MODEL,
     CHOOSE_A_MODEL_TO_WATCH,
+    CHOOSE_AN_ENGINE_RECORDING,
     THIS_MOD,
     SLIDER,
     SIDE_BY_SIDE,

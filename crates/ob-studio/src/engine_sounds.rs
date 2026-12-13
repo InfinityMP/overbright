@@ -317,5 +317,118 @@ pub fn assign(
     Ok(f)
 }
 
+/// What adding the GIN `file` as `name` (default the file's name without `.gin`) would add, before anything is written:
+/// the recording as the list would say it, or why it is refused.
+pub fn check_file(file: &Path, name: Option<&str>) -> Result<String, String> {
+    let name = name
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .or_else(|| file.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let gin = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let r = es::recording_from_gin(&name, es::Op::Add, &format!("{name}.gin"), &gin).map_err(|e| e.to_string())?;
+    let h = &r.header;
+    Ok(format!(
+        "{name}: {:.0}–{:.0} rpm · {} Hz · {:.1} s",
+        h.min_rpm,
+        h.max_rpm,
+        h.rate_hz,
+        h.frames as f32 / h.rate_hz.max(1) as f32
+    ))
+}
+
+/// Why an engine edit was refused: what the caller asked for is wrong (`usage`), or the disk or the file is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub usage: bool,
+    pub why: String,
+}
+
+fn usage(why: impl Into<String>) -> Refused {
+    Refused { usage: true, why: why.into() }
+}
+
+/// The engine levels typed as `0,2,3`; empty is all four.
+pub fn parse_levels(text: &str) -> Result<Vec<u8>, String> {
+    if text.trim().is_empty() {
+        return Ok((0..es::LEVELS as u8).collect());
+    }
+    let v: Result<Vec<u8>, _> = text.split(',').map(|x| x.trim().parse::<u8>()).collect();
+    match v {
+        Ok(v) if v.iter().all(|&l| usize::from(l) < es::LEVELS) => Ok(v),
+        _ => Err("numbers 0 to 3, comma-separated".into()),
+    }
+}
+
+/// What [`add_file`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Added {
+    pub name: String,
+    /// The name is one of the game's recordings, which the mod's now replaces.
+    pub replaces: bool,
+    pub files: Vec<String>,
+}
+
+/// Adds the GIN file `file` to the mod as a recording named `name` (default the file's name without `.gin`); a name
+/// the game has replaces that recording.
+pub fn add_file(mod_dir: &Path, all: &[Recording], file: &Path, name: Option<&str>) -> Result<Added, Refused> {
+    let name = name
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .or_else(|| file.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let gin = std::fs::read(file).map_err(|e| Refused { usage: false, why: format!("{}: {e}", file.display()) })?;
+    let replaces = all.iter().any(|r| matches!(r.from, From::Game(_)) && r.name.eq_ignore_ascii_case(&name));
+    let op = if replaces { es::Op::Replace } else { es::Op::Add };
+    let files = add(mod_dir, &name, &gin, op).map_err(|why| Refused { usage: false, why })?;
+    Ok(Added { name, replaces, files })
+}
+
+/// What [`assign_named`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assigned {
+    pub car: String,
+    pub levels: Vec<u8>,
+    pub recording: Option<String>,
+    pub decel: Option<String>,
+    pub lines: usize,
+}
+
+/// The car type the game has under `car` (any case), as the game spells it.
+pub fn car_named(root: Option<&Path>, car: &str) -> Result<String, Refused> {
+    let types = root.map(car_types).unwrap_or_default();
+    types
+        .iter()
+        .find(|t| t.eq_ignore_ascii_case(car))
+        .cloned()
+        .ok_or_else(|| usage(format!("--car: no car type `{car}` (see `data show --kind car`)")))
+}
+
+/// Gives car type `car` the recording `recording` (and `decel`) at the engine `levels` typed as `0,1` (empty: all),
+/// checked against the game's car types and the recordings in `all`; no recording takes the car's lines at those
+/// levels out.
+pub fn assign_named(
+    mod_dir: &Path,
+    root: Option<&Path>,
+    all: &[Recording],
+    car: &str,
+    levels: &str,
+    recording: Option<&str>,
+    decel: Option<&str>,
+) -> Result<Assigned, Refused> {
+    let car = car_named(root, car)?;
+    let levels = parse_levels(levels).map_err(|e| usage(format!("--levels: {e}")))?;
+    let (rec, decel) = (recording.filter(|r| !r.is_empty()), decel.filter(|r| !r.is_empty()));
+    for r in rec.iter().chain(decel.iter()) {
+        if named(all, r).is_none() {
+            return Err(usage(format!("no engine recording `{r}` (see `engine list`)")));
+        }
+    }
+    let canon = |r: &str| named(all, r).map(|x| x.name.clone());
+    let (rec, decel) = (rec.and_then(canon), decel.and_then(canon));
+    let f = assign(mod_dir, &car, &levels, rec.as_deref(), decel.as_deref()).map_err(|why| Refused { usage: false, why })?;
+    Ok(Assigned { car, levels, recording: rec, decel, lines: f.cars.len() })
+}
+
 #[cfg(test)]
 mod tests;

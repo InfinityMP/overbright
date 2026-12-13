@@ -38,6 +38,16 @@ fn bases(line: &args::Line, env: &Env) -> Result<Vec<String>, Done> {
     Ok(recs.iter().map(|r| ob_asset_format::records::record_name(crate::records::CAR, r)).collect())
 }
 
+/// The registry for the mod's list `added`: the game's own, with the other packs' cars; the stand-in that knows the
+/// naming rules only when the game's data cannot be read.
+fn registry(line: &args::Line, env: &Env, m: &Mod, added: &cars::Added) -> Result<Box<dyn CarRegistry>, Done> {
+    let root = game_root(line, env)?;
+    match cars::PackRegistry::open(&root, added.write().as_deref(), Some(&m.dir)) {
+        Ok(r) => Ok(Box::new(r)),
+        Err(_) => Ok(Box::new(StubRegistry::new(bases(line, env)?, added.clone()))),
+    }
+}
+
 fn list_of(h: &History) -> Result<cars::Added, Done> {
     cars::read(h.doc(cars::FILE)).map_err(|e| fail(FAILED, format!("{} does not read: {e}", cars::FILE)))
 }
@@ -52,8 +62,8 @@ fn word(l: Level) -> &'static str {
 
 fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let added = list_of(&open(m, None)?)?;
-    let reg = StubRegistry::new(bases(line, env)?, added.clone());
-    let checks = cars::all_checks(&reg);
+    let reg = registry(line, env, m, &added)?;
+    let checks = cars::all_checks(&*reg);
     let mut text: Vec<String> = added.cars.iter().map(|c| format!("{}: copy of {}", c.name, c.copy_of)).collect();
     if text.is_empty() {
         text.push("The mod adds no cars.".into());
@@ -88,8 +98,8 @@ fn add(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let from = cars::tidy(text_arg(line, "from")?);
     let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
     let now = list_of(&h)?;
-    let reg = StubRegistry::new(bases(line, env)?, now.clone());
-    let next = cars::add_copy(&reg, &now, &name, &from).map_err(|why| fail(USAGE, why.join("; ")))?;
+    let reg = registry(line, env, m, &now)?;
+    let next = cars::add_copy(&*reg, &now, &name, &from).map_err(|why| fail(USAGE, why.join("; ")))?;
     let doc = json!({ "name": name, "copy_of": from });
     if line.switch("dry-run") {
         return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {name} would be made as a copy of {from}")] });
