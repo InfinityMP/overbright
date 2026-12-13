@@ -5,7 +5,7 @@
   crate_licenses.py --metadata M.json [--map /cargo-home=DIR] --target TRIPLE --out FILE [--root nfsu2 --root ob-studio-gui]
 
 M.json is `cargo metadata --format-version 1 --locked --offline --filter-platform TRIPLE` of the released
-tree with the default features (the shipping build: no dev-harness). The crates are the normal-dependency
+tree with the shipping features (`vr`; no dev-harness). The crates are the normal-dependency
 closure of the root packages (the workspace's packages that hold the player's programs: `nfsu2` with the game
 and the launcher, `ob-studio-gui` with Studio and the map editor; dev- and build-dependencies left out, the roots themselves
 not listed, nor the workspace's library crates under them); proc-macro crates and what only they

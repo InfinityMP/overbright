@@ -3,7 +3,7 @@
 #
 #   release_check.sh [OUTDIR]
 #
-# Builds `game` with the default features (no `dev-harness`) into its own target dir
+# Builds `game` with the shipping features (`vr`, no `dev-harness`) into its own target dir
 # ($CARGO_TARGET_DIR/ship: the checks' own binary in $CARGO_TARGET_DIR/release stays the harness build),
 # then asserts:
 #   1. none of the harness's strings is in it: the private test saves' file and profile names (in the
@@ -29,7 +29,7 @@ SHIP_TARGET=${SHIP_TARGET:-$CARGO_TARGET_DIR/ship}
 O=${1:-$SHIP_TARGET}; mkdir -p "$O"
 # The game's asset cache: the caller's NFSU2_CACHE_DIR, else a folder of this run (never the player's cache).
 export NFSU2_CACHE_DIR="${NFSU2_CACHE_DIR:-$O/cache}"
-cargo build --release --bin game --target-dir "$SHIP_TARGET" || { echo "RELEASE: FAIL (build)"; exit 1; }
+cargo build --release --bin game --features vr --target-dir "$SHIP_TARGET" || { echo "RELEASE: FAIL (build)"; exit 1; }
 BIN=$SHIP_TARGET/release/game
 F=()
 strings -n 4 "$BIN" > "$O/strings.txt"

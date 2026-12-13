@@ -62,6 +62,9 @@ pub(crate) use native::world::layouts::{array_layout, bind_reflection, bind_text
 pub(crate) use self::core::shader::registry::{subgroup_clusters, world_module_source, world_module_source_for, world_module_source_modern, world_source, world_source_modern};
 pub mod debug;
 pub mod enh;
+/// VR through OpenXR (opt-in: the `vr` feature and `--vr`).
+#[cfg(feature = "vr")]
+pub mod xr;
 pub use self::debug::pop_meter::*;
 use self::enh::geometry::lod_fade::*;
 use self::native::world::plan::*;

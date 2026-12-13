@@ -98,11 +98,17 @@ WINRT=(--section "mingw-w64 runtime (C runtime parts statically linked into the 
     "$W/mingw-w64-copyright.txt" \
     --section "libgcc (statically linked into the Windows programs): GPL-3.0-or-later with the GCC Runtime Library Exception 3.1" \
     "$W/rustdoc/licenses/GCC-exception-3.1.txt")
+# The OpenXR loader (VR; the `vr` feature is in the release builds) compiled from the SDK bundled in openxr-sys: its own
+# licence and JsonCpp's are not crate licence files, so they come as sections.
+XR=("$B"/cargo-home/registry/src/*/openxr-sys-*/OpenXR-SDK)
+[ -f "${XR[0]}/LICENSE" ] || die "openxr-sys's OpenXR-SDK/LICENSE is not in the crate cache ($B/cargo-home)"
+OPENXR=(--section "OpenXR loader (Khronos OpenXR-SDK, built into the game from openxr-sys's sources)" "${XR[0]}/LICENSE" \
+    --section "JsonCpp (compiled into the OpenXR loader)" "${XR[0]}/src/external/jsoncpp/LICENSE")
 for t in x86_64-unknown-linux-gnu x86_64-pc-windows-gnu; do
     "$PODMAN" run --rm --network=none -v "$B/src:/src:ro" -v "$B/cargo-home:/cargo-home:ro" -w /src "$IMAGE" \
-        cargo metadata --format-version 1 --locked --offline --filter-platform "$t" > "$W/meta-$t.json" 2> "$W/meta-$t.err" \
+        cargo metadata --format-version 1 --locked --offline --features vr --filter-platform "$t" > "$W/meta-$t.json" 2> "$W/meta-$t.err" \
         || die "cargo metadata $t ($W/meta-$t.err)"
-    extra=("${STD[@]}"); [ $t = x86_64-pc-windows-gnu ] && extra+=("${WINRT[@]}")
+    extra=("${STD[@]}" "${OPENXR[@]}"); [ $t = x86_64-pc-windows-gnu ] && extra+=("${WINRT[@]}")
     if python3 -I "$HERE/crate_licenses.py" --metadata "$W/meta-$t.json" --map "/cargo-home=$B/cargo-home" \
         --target "$t" --out "$W/LICENSES-$t.txt" "${extra[@]}" > "$W/licences-$t.log" 2>&1; then
         ok "third-party licences $t: $(sed -n 1p "$W/licences-$t.log" | sed 's/^crate_licenses: [^:]*: //; s/ -> .*//') + std$([ $t = x86_64-pc-windows-gnu ] && echo ', mingw-w64, libgcc')"

@@ -45,6 +45,8 @@ cargo build --release --features dev-harness --bins --examples
   (`scripts/checks/release_check.sh` checks that). The tests and the checks build with the feature.
 - `--no-default-features` builds with the system allocator instead of mimalloc;
   `--features profile-tracy` adds Tracy profiling scopes.
+- `--features vr` adds opt-in VR through OpenXR (`game.exe --vr`). It builds the OpenXR loader, which needs
+  CMake; see [docs/playing/vr.md](docs/playing/vr.md).
 - The developer probes (`devprobes/`) are part of the maintainer's private set and not in the public
   repository; with the set laid over a checkout they are a workspace member, checked with
   `cargo check --release -p devprobes`.
