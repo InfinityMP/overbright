@@ -139,11 +139,11 @@ Sound Tuner.
 |---|---|
 | `GEOMETRY.BIN`, `TEXTURES.BIN`, `VINYLS.BIN`, `GLOBALB`, name hash | read (car meshes, textures, car records, parts, presets) |
 | `.gin`, `.abk` sound files | read and played |
-| Car Sound Tuner INI files | read at run time with the setting on |
+| Car Sound Tuner INI files | read at run time with the setting on; imported as engine recordings and assignments (Studio's sound importer) |
 | TexMod `.tpf` | converted ([texmod-import.md](texmod-import.md)) |
 | The HUD mod package | unpacked, parts found |
 | glTF 2.0 | written by Studio's mesh export; read for the asset format's meshes (asset-format/meshes.md) |
-| Binary endscripts | not read |
+| Binary endscripts | `update_collection`, `increase_collection`, `decrease_collection` of car type values imported as overlay entries (Studio's script importer); the rest listed as not taken |
 | A car folder (`GEOMETRY.BIN`, `TEXTURES.BIN`) | imported as an added car (Studio's car importer) |
 | Unlimiter INI files | not read |
 | `PARTS_ANIMATIONS.BIN` | not read |
@@ -167,5 +167,16 @@ Decided from the table above:
    registry.
    Done for the folder: Studio's car importer ([studio.md](studio.md), "Car importer"); the record comes from a copy of a game car,
    not from the folder's database edits (step 2).
+
+Steps 1 and 2 are done in Studio's import dialog: the sound importer takes recordings and per-car choices, the
+script importer takes value changes of existing car types ([studio.md](studio.md), "Sound importer", "Script importer").
+
+How the script importer names fields: Binarius' property names are those of the Darius library's car type classes
+(MIT; `CarTypeInfo`, `EngineInfo`, `RigidBodyInfo`, `TireInfo`, read in the public source). A name is taken only when
+its offset and size in that class equal a field of Overbright's car record (**observed** in the sources, not
+traced in the game); `Cost`, `ManufacturerName`, `HeadlightFOV` and the rest are refused until their place in the
+record is known here. The Endscript documentation's examples use both `GLOBAL\GLOBALB.LZC` and `.BUN` for
+`CarTypeInfos`; in the reference install the decompressed LZC equals the BUN byte for byte (**observed**), so both
+names are read as the car types.
 
 Sizes are in the issue.

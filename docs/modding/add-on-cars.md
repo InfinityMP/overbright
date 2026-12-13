@@ -47,7 +47,7 @@ declares it in `cars/added.toml` as a copy of a car the game has, so the registr
 parts ([studio.md](studio.md), "Car importer"). It never touches a save. Observed with our own test unit
 (`crates/ob-studio/src/import/car/tests.rs`): the imported mod, mounted, serves `CARS/<NAME>/GEOMETRY.BIN` to the game's
 own car load, and unmounted, serves nothing. Whether a real community car looks right depends on its record, which
-is a copy; the database edits it comes with (endscripts) are not read by this importer (#91).
+is a copy; the database edits it comes with (endscripts) are read by the script importer ([studio.md](studio.md)), which changes values of existing cars and adds no car.
 
 ## Native stays native
 

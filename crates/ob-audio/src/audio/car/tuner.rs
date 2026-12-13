@@ -180,6 +180,14 @@ pub fn load(root: &Path, car_types: &[&str]) -> Option<Data> {
         ob_core::log_file::fact("car sounds: Car Sound Tuner installed but switched off in its settings; built-in car sounds");
         return None;
     }
+    Some(read_tables(root, car_types))
+}
+
+/// The tables the tuner's files under `<root>/scripts/CarSoundData` make, read the way the plugin reads them (a
+/// folder that is not an install works too: no plugin or settings file is needed, a file that is not there leaves
+/// the built-in record). Studio's sound importer reads a pack's folder through it.
+pub fn read_tables(root: &Path, car_types: &[&str]) -> Data {
+    let folder = format!("{SCRIPTS}/CarSoundData");
     let mut files = 0;
     let mut read = |table: &str, name: &str| -> Option<Ini> {
         let dir = format!("{folder}/{table}");
@@ -328,7 +336,7 @@ pub fn load(root: &Path, car_types: &[&str]) -> Option<Data> {
         }
     }
     d.files = files;
-    Some(d)
+    d
 }
 
 /// The built-in records as the plugin copies them before reading its files: entry `i` is record `i % count`.

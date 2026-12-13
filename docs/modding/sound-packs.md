@@ -57,6 +57,13 @@ The log says what was taken: `car sounds: Car Sound Tuner data from scripts/CarS
 mapped)` and, with `RUST_LOG=info`, one line per car that plays another row. A key the plugin does not know (a typo) is named and left
 out; `DualGinsu`'s `Unk0` is not used by Overbright and is named when a file sets it.
 
+## Importing a pack into a mod
+
+Studio's import dialog reads a tuner pack's folder and brings its engine recordings and the choice of recording per
+car type into a mod, so the mod plays them without the tuner's folder or the **Car Sound Tuner sounds** setting
+([studio.md](studio.md), "Sound importer"). Banks, volumes, rpm ranges, shift patterns, turbos and sweeteners are not
+carried by a mod; the dialog names them.
+
 ## The pack's engine off the throttle
 
 Many tuner records play one recording (`GinsuAccel`, `UseDualGinsu= 0`) over the bank layers of another of the

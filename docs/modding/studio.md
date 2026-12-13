@@ -875,8 +875,8 @@ Ctrl+0 (SHARE ▸ Mod, `ob://<mod id>/@mod`) shows the open mod as you share it:
   sentence each as in the Problems tab (info, warning, error). Import is on while no verdict is an error; nothing is
   written before it, and nothing is ever written over a file the mod has. Tab and the arrows (the D-pad) move
   between File, Import and Cancel, Enter (A) takes the focused one, Esc (B) cancels; the Mod page then says what
-  came in. The importers are the **car importer** (below) and the stub importer (`.obstub` text files, copied to the
-  mod's `imports` folder); the sound and script importers (#91) use the same dialog. The file may also be a folder.
+  came in. The importers are the **car importer**, the **sound importer** and the **script importer** (below) and the
+  stub importer (`.obstub` text files, copied to the mod's `imports` folder). The file may also be a folder.
   The command line has `import check` and `import run`.
 - **Car importer** (Import dialog, "Read as Car folder"): type the path of a car folder of the community's tools
   (`<NAME>/` with `GEOMETRY.BIN` and `TEXTURES.BIN`, as NFS-CarToolkit writes it, [community-formats.md](community-formats.md)),
@@ -890,7 +890,31 @@ Ctrl+0 (SHARE ▸ Mod, `ob://<mod id>/@mod`) shows the open mod as you share it:
   new entry after it) as a copy of `PEUGOT`; a `car.toml` next to the files with `copy_of = "TAXI"` picks another
   car. The mod then adds the car as [add-on cars](add-on-cars.md) describes, the Cars workspace lists it, and its
   checks list names a car that another enabled pack adds too. If a copy fails midway, the files already written are
-  taken away again. Database edits (endscripts) and sound files are not read by it (#91).
+  taken away again. Database edits (endscripts) and sound files are read by the importers below, not by this one.
+- **Sound importer** (Import dialog, "Read as Sound pack"): type the path of an engine sound pack of the community's
+  Car Sound Tuner: the folder that holds `scripts/CarSoundData` and `SOUND/ENGINE` (or its `scripts` or
+  `CarSoundData` folder, or a file in it; [community-formats.md](community-formats.md), [sound-packs.md](sound-packs.md)).
+  The tables are read the way the game reads an install of the tuner, and each car type whose recording differs from
+  the game's gets the pack's recording at the engine levels that differ: the recordings (`.gin`) go to
+  `audio/engine/recordings/` of the mod and the choices to `audio/engine/assign.toml` ([Engine sounds](#engine-sounds)).
+  The verdicts say what is taken (recordings, car types) and, as warnings, what is not and why: a mapping for a car the
+  game has not, a recording that is not in the pack or does not read as a recording, a recording or an assignment the
+  mod has already (nothing is written over it), a key the tuner does not read, and what a mod has no place for (the
+  engine records' banks, volumes, rpm ranges and mix points, shift patterns, sweeteners, turbo and idle launch
+  records, `.abk` banks). A pack recording with the name of one of the game's replaces it for every car that plays it
+  (a warning). Import is off when nothing can be taken, or the game's car list is not available. The pack's folder
+  is only read.
+- **Script importer** (Import dialog, "Read as Script file"): type the path of an endscript (`.end` or `.endscript`)
+  of the community's Binary or Binarius. The lines `update_collection`, `increase_collection` and
+  `decrease_collection` of `CarTypeInfos` (file `GLOBAL\GLOBALB.BUN` or `.LZC`) that set a value of a car the game
+  has become entries of the mod's `records/car.toml` overlay with the game's value as the guard, applied in script
+  order; a value equal to the game's needs no entry. Only the fields in the importer's name table are taken (engine
+  rpm, inertia and curves, mass, size, inertia, the tyre values, centre of gravity, SUV, skin and traffic caps), each
+  matched to the record by its place and size. Every other line is listed as not taken, grouped by reason: a car the
+  game has not, a record added or removed, text, textures, files, careers, parts, a field not in the name table, a
+  line inside `checkbox`, `combobox` or `if`, a command that is not in the Endscript documentation. A value the mod's
+  overlay sets already is kept (nothing is written over it). A value beyond what the game's own cars have is a
+  warning, as in the Data page. Import is off when no line can be taken or the game's car records are not available.
 - **Edit report**: Enter shows what the open mod changes compared with the game, in words (its props, races,
   textures, credits), as `modpack report` prints it. It is made from a scratch pack in the mod's `.editor` folder,
   removed after; nothing is shared or written elsewhere.

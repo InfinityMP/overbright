@@ -4,10 +4,13 @@
 //! mod ([`Importer::import`]). Nothing is written until the player takes Import, and nothing is ever written over
 //! a file the mod has.
 //!
-//! The car importer ([`car::Car`]) reads a car folder of the community's tools; the stub importer ([`Stub`]) reads a small text file (`.obstub`: the line `OBSTUB 1`, then any text) and copies
-//! it to the mod's `imports` folder; it stands for the car, sound and script importers that follow.
+//! The car importer ([`car::Car`]) reads a car folder of the community's tools, the sound importer ([`sound::Sound`]) an
+//! engine sound pack of the Car Sound Tuner and the script importer ([`script::Script`]) an endscript; the stub importer ([`Stub`]) reads a small text file (`.obstub`: the line `OBSTUB 1`, then any text) and copies
+//! it to the mod's `imports` folder.
 
 pub mod car;
+pub mod script;
+pub mod sound;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -67,7 +70,7 @@ pub trait Importer {
 
 /// Every importer, in the order they are asked.
 pub fn importers() -> Vec<Box<dyn Importer>> {
-    vec![Box::new(car::Car::new()), Box::new(Stub)]
+    vec![Box::new(car::Car::new()), Box::new(sound::Sound::new()), Box::new(script::Script::new()), Box::new(Stub)]
 }
 
 /// The first importer that knows `file`.
@@ -182,6 +185,16 @@ mod tests {
         // The second time it is refused, and the first is not touched.
         assert!(!importable(&inspect(&f, &m).1));
         assert!(matches!(import(&f, &m), Err(Failed::Disk(_) | Failed::Exists(_))));
+    }
+
+    #[test]
+    fn the_registry_names_the_sound_and_script_importers() {
+        let t = std::env::temp_dir().join(format!("ob-studio-import-reg-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("scripts/CarSoundData")).unwrap();
+        std::fs::write(t.join("a.end"), "[VERSN2]\n").unwrap();
+        assert_eq!(detect(&t.join("a.end")).map(|i| i.name()), Some("Script file"));
+        assert_eq!(detect(&t).map(|i| i.name()), Some("Sound pack"));
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
