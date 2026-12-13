@@ -119,8 +119,16 @@ fn overlay_cache() -> &'static std::sync::Mutex<OverlayCache> {
 /// The mod packs' record overlays of `kind` (`records/<kind>.toml`, docs/modding/asset-format/records.md), read
 /// again whenever the mounted packs change. With no pack mounted it is empty and every record is the original's.
 fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> {
+    overlay_stack_for(kind, crate::mod_packs::overlay_roots())
+}
+
+/// How many pack sets' overlays of one kind stay read at once. A reader that asks for another set of packs (a
+/// thread that sees the mounted packs at another moment) must not push out the set the others still use: that
+/// would read the files again mid-run.
+const OVERLAY_SETS_KEPT: usize = 4;
+
+fn overlay_stack_for(kind: &str, roots: Vec<(String, std::path::PathBuf)>) -> std::sync::Arc<ob_asset_format::records::Stack> {
     use std::sync::Arc;
-    let roots = crate::mod_packs::overlay_roots();
     let mut c = overlay_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, s)) = c.iter().find(|(k, r, _)| k == kind && *r == roots) {
         return s.clone();
@@ -130,7 +138,11 @@ fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> 
         log::warn!("record overlay left out: {r}");
     }
     let stack = Arc::new(stack);
-    c.retain(|(k, _, _)| k != kind);
+    if c.iter().filter(|(k, _, _)| k == kind).count() >= OVERLAY_SETS_KEPT {
+        if let Some(oldest) = c.iter().position(|(k, _, _)| k == kind) {
+            c.remove(oldest);
+        }
+    }
     c.push((kind.to_string(), roots, stack.clone()));
     stack
 }
@@ -460,6 +472,14 @@ mod tests {
     #[test]
     fn the_test_mods_overlay_follows_its_file() {
         let _l = crate::mod_packs::test_lock();
+        struct ClearTestMod;
+        impl Drop for ClearTestMod {
+            fn drop(&mut self) {
+                crate::mod_packs::set_test_mod(None);
+                super::reload_overlays();
+            }
+        }
+        let _clear = ClearTestMod;
         let dir = std::env::temp_dir().join(format!("ob-test-mod-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("records")).unwrap();
         let file = dir.join("records/car.toml");
@@ -489,6 +509,33 @@ mod tests {
         super::reload_overlays();
         assert_eq!(read(), 0.0);
         crate::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another reader asking for another set of packs does not make the first set's overlays read again.
+    #[test]
+    fn another_set_of_packs_keeps_the_first_sets_overlays() {
+        let _l = crate::mod_packs::test_lock();
+        let dir = std::env::temp_dir().join(format!("ob-test-sets-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("records")).unwrap();
+        let file = dir.join("records/car.toml");
+        let overlay = |v: f32| {
+            format!("schema = \"ob.record-overlay/1.0\"\nkind = \"car\"\n[[set]]\nrecord = \"TESTCAR\"\nfield = \"mass\"\nvalue = {v}\n")
+        };
+        let mass = |roots: &[(String, std::path::PathBuf)]| {
+            let mut r = vec![0u8; super::CAR_TYPE_SIZE];
+            r[..7].copy_from_slice(b"TESTCAR");
+            super::overlay_stack_for("car", roots.to_vec()).apply("car", &mut r);
+            f32::from_le_bytes(r[0x220..0x224].try_into().unwrap())
+        };
+        let mine = vec![("mine".to_string(), dir.clone())];
+        std::fs::write(&file, overlay(2.0)).unwrap();
+        super::reload_overlays();
+        assert_eq!(mass(&mine), 2.0);
+        std::fs::write(&file, overlay(3.0)).unwrap();
+        assert_eq!(mass(&[]), 0.0);
+        assert_eq!(mass(&mine), 2.0, "the other set did not push the first out");
+        super::reload_overlays();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
