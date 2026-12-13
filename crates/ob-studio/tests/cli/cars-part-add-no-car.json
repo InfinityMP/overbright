@@ -1,0 +1,10 @@
+{
+  "command": "cars.part.add",
+  "error": {
+    "kind": "usage",
+    "message": "there is no car NOPE"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

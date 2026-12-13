@@ -1,0 +1,11 @@
+{
+  "car": "ALPHA",
+  "command": "cars.part.add",
+  "copy_of": "0x1A2B3C4D",
+  "exit": 0,
+  "format": 1,
+  "level": null,
+  "name": "OB HOOD",
+  "ok": true,
+  "slot": 9
+}

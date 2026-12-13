@@ -1,0 +1,18 @@
+{
+  "cars": [],
+  "checks": [],
+  "command": "cars.show",
+  "count": 0,
+  "exit": 0,
+  "format": 1,
+  "ok": true,
+  "parts": [
+    {
+      "car": "ALPHA",
+      "level": null,
+      "name": "OB HOOD",
+      "problem": null,
+      "slot": 9
+    }
+  ]
+}

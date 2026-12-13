@@ -1,0 +1,10 @@
+{
+  "command": "cars.part.add",
+  "error": {
+    "kind": "usage",
+    "message": "a part of this name is declared twice"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

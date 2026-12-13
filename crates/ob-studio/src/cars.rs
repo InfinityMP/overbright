@@ -383,5 +383,7 @@ pub fn all_checks(reg: &dyn CarRegistry) -> Vec<Check> {
     v
 }
 
+pub mod parts;
+
 #[cfg(test)]
 mod tests;

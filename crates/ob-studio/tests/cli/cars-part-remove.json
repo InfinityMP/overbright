@@ -1,0 +1,9 @@
+{
+  "car": "ALPHA",
+  "command": "cars.part.remove",
+  "exit": 0,
+  "format": 1,
+  "ok": true,
+  "removed": "OB HOOD",
+  "slot": 9
+}

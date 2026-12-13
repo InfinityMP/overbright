@@ -1828,6 +1828,17 @@ impl Studio {
                 self.changes.load(&folder);
                 self.cars_feed();
             }
+            Ask::CommitParts { label, text } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let docs = std::collections::BTreeMap::from([(ob_studio::cars::parts::FILE.to_string(), text)]);
+                let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
+                if let Err(e) = self.changes.edit_docs(session, &folder, &docs, &label) {
+                    let note = format!("{}: {e}", words::t(words::NOT_CHANGED));
+                    self.cars.note = Some((ob_look::lamp::Mark::Error, note));
+                }
+                self.changes.load(&folder);
+                self.cars_feed();
+            }
             Ask::Bench(car) => {
                 self.bench.car = Some(car);
                 self.open_on(Workspace::Bench);

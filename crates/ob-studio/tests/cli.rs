@@ -1589,6 +1589,29 @@ fn the_car_records_are_data_rows_whose_edits_are_overlay_steps() {
 }
 
 #[test]
+fn add_on_parts_are_added_listed_and_removed_as_steps_with_the_loaders_refusals() {
+    let (s, dir) = fixture("cli-parts", false);
+    let e = car_env();
+    let add = |name: &'static str, car: &'static str, slot: &'static str| ["cars", "part", "add", "--mod", "<mod>", "--car", car, "--slot", slot, "--name", name, "--copy_of", "0x1A2B3C4D"];
+    let cases: &[(&str, &[&str], i32)] = &[
+        ("cars-part-add-dry-run", &[&add("OB HOOD", "ALPHA", "9")[..], &["--dry-run"]].concat(), cli::OK),
+        ("cars-part-add", &add("OB HOOD", "ALPHA", "9"), cli::OK),
+        ("cars-part-add-twice", &add("OB HOOD", "BRAVO", "9"), cli::USAGE),
+        ("cars-part-add-no-car", &add("OB WING", "NOPE", "12"), cli::USAGE),
+        ("cars-part-add-bad-slot", &add("OB WING", "ALPHA", "999"), cli::USAGE),
+        ("cars-part-show", &["cars", "show", "--mod", "<mod>"], cli::OK),
+        ("cars-part-remove-unknown", &["cars", "part", "remove", "--mod", "<mod>", "--name", "NOPE"], cli::USAGE),
+        ("cars-part-remove", &["cars", "part", "remove", "--mod", "<mod>", "--name", "OB HOOD"], cli::OK),
+    ];
+    for (case, words, code) in cases {
+        assert_eq!(golden(case, words, &s, &dir, &e), *code, "{case}");
+    }
+    assert!(!dir.join("cars/parts.toml").exists(), "the last part took the file with it");
+    let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
+    assert!(out.contains("Add part OB HOOD") && out.contains("Remove part OB HOOD"), "{out}");
+}
+
+#[test]
 fn an_added_cars_own_values_are_data_rows_and_edits_go_into_the_mods_car_overlay() {
     let (_s, dir) = fixture("cli-added-car", false);
     let e = car_env();

@@ -1,6 +1,7 @@
 //! A mod's added cars on the command line (docs/modding/studio.md, "Cars"): `cars show` lists them with their
 //! checks, `cars add` makes one from a copy of another car and `cars remove` takes one out, each change one step of
-//! the mod's history, as the Studio Cars workspace makes them.
+//! the mod's history, as the Studio Cars workspace makes them. `cars part add` and `cars part remove` do the same for the
+//! mod's add-on parts (`cars/parts.toml`, [`crate::cars::parts`]), and `cars show` lists them.
 
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ pub(super) fn run(name: &str, line: &args::Line, env: &Env, m: &Mod) -> Done {
     let r = match name {
         "cars.show" => show(line, env, m),
         "cars.add" => add(line, env, m),
+        "cars.part.add" => part_add(line, env, m),
+        "cars.part.remove" => part_remove(line, env, m),
         _ => remove(line, env, m),
     };
     match r {
@@ -34,7 +37,7 @@ fn open(m: &Mod, author: Option<&str>) -> Result<History, Done> {
 /// The game's car names (the car records, in type-index order).
 fn bases(line: &args::Line, env: &Env) -> Result<Vec<String>, Done> {
     let root = game_root(line, env)?;
-    let recs = crate::records::originals(&root, crate::records::CAR).map_err(|e| fail(NO_GAME, e))?;
+    let recs = (env.records)(&root, crate::records::CAR).map_err(|e| fail(NO_GAME, e))?;
     Ok(recs.iter().map(|r| ob_asset_format::records::record_name(crate::records::CAR, r)).collect())
 }
 
@@ -69,10 +72,13 @@ fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
         text.push("The mod adds no cars.".into());
     }
     text.extend(checks.iter().map(|k| format!("{} {}: {}", word(k.level), k.car, k.text)));
+    let parts = part_list(&open(m, None)?, &added, line, env)?;
+    text.extend(parts.iter().map(|p| format!("part {}: {} slot {}{}{}", p.0.name, p.0.car, p.0.slot, p.0.level.map_or(String::new(), |l| format!(" level {l}")), p.1.as_ref().map_or(String::new(), |b| format!(" (problem: {b})")))));
+    let parts_json: Vec<Value> = parts.iter().map(|(p, bad)| json!({ "name": p.name, "car": p.car, "slot": p.slot, "level": p.level, "problem": bad })).collect();
     let cars_json: Vec<Value> = added.cars.iter().map(|c| json!({ "name": c.name, "copy_of": c.copy_of })).collect();
     let checks_json: Vec<Value> =
         checks.iter().map(|k| json!({ "level": word(k.level), "car": k.car, "text": k.text })).collect();
-    Ok(Done { code: OK, doc: json!({ "count": cars_json.len(), "cars": cars_json, "checks": checks_json }), text })
+    Ok(Done { code: OK, doc: json!({ "count": cars_json.len(), "cars": cars_json, "checks": checks_json, "parts": parts_json }), text })
 }
 
 fn text_arg<'a>(line: &'a args::Line, key: &str) -> Result<&'a str, Done> {
@@ -121,4 +127,72 @@ fn remove(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     }
     commit(&mut h, env, &format!("Remove car {name}"), &next)?;
     Ok(Done { code: OK, doc, text: vec![format!("Removed {}", gone.join(", "))] })
+}
+
+/// The names a part may be for: the game's cars and the mod's own.
+fn part_cars(line: &args::Line, env: &Env, added: &cars::Added) -> Result<Vec<String>, Done> {
+    let mut v = bases(line, env)?;
+    v.extend(added.cars.iter().map(|c| c.name.clone()));
+    Ok(v)
+}
+
+/// The mod's parts as declared, each with what is wrong with it (the loader's check).
+fn part_list(h: &History, added: &cars::Added, line: &args::Line, env: &Env) -> Result<Vec<(ob_assets::car::addon_parts::NewPart, Option<String>)>, Done> {
+    let Some(text) = h.doc(cars::parts::FILE) else { return Ok(vec![]) };
+    let parts = ob_assets::car::addon_parts::read_declarations(text, "this mod")
+        .map_err(|e| fail(FAILED, format!("{} does not read: {e}", cars::parts::FILE)))?;
+    let names = part_cars(line, env, added).unwrap_or_default();
+    let bad = ob_assets::car::addon_parts::check(&parts, &names);
+    Ok(parts.into_iter().zip(bad).collect())
+}
+
+fn commit_parts(h: &mut History, env: &Env, label: &str, now: Option<String>) -> Result<(), Done> {
+    let docs = std::collections::BTreeMap::from([(cars::parts::FILE.to_string(), now)]);
+    match h.commit(&env.author.borrow(), label, docs) {
+        Ok(Outcome::Made(_)) => {}
+        Ok(o) => return Err(fail(FAILED, format!("not changed: {o:?}"))),
+        Err(e) => return Err(fail(FAILED, format!("{e:#}"))),
+    }
+    h.save().map_err(|e| fail(FAILED, format!("{e:#}")))
+}
+
+fn num_arg(line: &args::Line, key: &str) -> Result<Option<u8>, Done> {
+    match line.args.get(key) {
+        None => Ok(None),
+        Some(v) => v.as_u64().and_then(|n| u8::try_from(n).ok()).map(Some).ok_or_else(|| fail(USAGE, format!("--{key}: give a number"))),
+    }
+}
+
+fn part_add(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
+    let spec = cars::parts::Spec {
+        car: text_arg(line, "car")?.trim().to_string(),
+        slot: num_arg(line, "slot")?.ok_or_else(|| fail(USAGE, "--slot: give the slot"))?,
+        name: text_arg(line, "name")?.trim().to_string(),
+        copy_of: text_arg(line, "copy_of")?.trim().to_string(),
+        level: num_arg(line, "level")?,
+    };
+    let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
+    let added = list_of(&h)?;
+    let names = part_cars(line, env, &added)?;
+    let next = cars::parts::add(h.doc(cars::parts::FILE), &spec, &names).map_err(|why| fail(USAGE, why.join("; ")))?;
+    let doc = json!({ "name": spec.name, "car": spec.car, "slot": spec.slot, "copy_of": spec.copy_of, "level": spec.level });
+    if line.switch("dry-run") {
+        return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {} would be added for {}", spec.name, spec.car)] });
+    }
+    commit_parts(&mut h, env, &format!("Add part {}", spec.name), Some(next))?;
+    Ok(Done { code: OK, doc, text: vec![format!("Added the part {} for {} (slot {})", spec.name, spec.car, spec.slot)] })
+}
+
+fn part_remove(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
+    let name = text_arg(line, "name")?.trim().to_string();
+    let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
+    let Some((next, gone)) = h.doc(cars::parts::FILE).and_then(|t| cars::parts::remove(t, &name)) else {
+        return Err(fail(USAGE, format!("--name: the mod adds no part {name}")));
+    };
+    let doc = json!({ "removed": gone.name, "car": gone.car, "slot": gone.slot });
+    if line.switch("dry-run") {
+        return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: would remove the part {}", gone.name)] });
+    }
+    commit_parts(&mut h, env, &format!("Remove part {name}"), next)?;
+    Ok(Done { code: OK, doc, text: vec![format!("Removed the part {}", gone.name)] })
 }

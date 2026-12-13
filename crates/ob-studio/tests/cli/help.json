@@ -774,6 +774,58 @@
       "words": "cars remove"
     },
     {
+      "command": "cars.part.add",
+      "flags": [
+        {
+          "flag": "--car",
+          "label": "The car it is for (a game car or one the mod added), or * for every car",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--slot",
+          "label": "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)",
+          "needed": true,
+          "type": "u8"
+        },
+        {
+          "flag": "--name",
+          "label": "What the shop shows: 1 to 40 plain characters",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--copy_of",
+          "label": "The part it starts from: its hash (0x1A2B3C4D) or its name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--level",
+          "label": "The upgrade level, 1 to 3 (default: the source part's)",
+          "needed": false,
+          "type": "u8"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+      "words": "cars part add"
+    },
+    {
+      "command": "cars.part.remove",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added part's name",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+      "words": "cars part remove"
+    },
+    {
       "command": "career.show",
       "flags": [
         {

@@ -1329,7 +1329,37 @@ pub const CARS_CHECKS: &str = "Checks";
 pub const CARS_ON_BENCH: &str = "Preview on the Bench";
 pub const CARS_IN_DATA: &str = "Values in Data";
 pub const CARS_PARTS_HEAD: &str = "This mod's parts";
-pub const CARS_PARTS_NONE: &str = "No parts added: a mod adds parts in its Cars page";
+pub const CARS_PARTS_NONE: &str = "No parts added yet";
+pub const CARS_PARTS_NOTE: &str = "A part is a new variant of a part the game has: it takes the source part's kind and models and the price of its slot's category at its level. The mod keeps the list with its cars. The source is the hash or the name of a part of the game's part tables.";
+pub const CARS_PART_FOR: &str = "Part for";
+pub const CARS_PART_SLOT: &str = "Slot";
+pub const CARS_PART_SLOT_HINT: &str = "Press Enter, then type a slot (9 hood, 12 spoiler)";
+pub const CARS_PART_NAME_HINT: &str = "Press Enter, then type the name the shop shows";
+pub const CARS_PART_COPY: &str = "Starts from";
+pub const CARS_PART_COPY_HINT: &str = "Press Enter, then type a part's hash or name";
+pub const CARS_PART_LEVEL: &str = "Level";
+pub const CARS_PART_LEVEL_SOURCE: &str = "The source part's";
+pub const CARS_PART_ADD: &str = "Add the part";
+pub const CARS_PART_NEEDS_SLOT: &str = "Type the part's slot first";
+/// "slot 9".
+pub fn cars_part_slot(slot: u8) -> String {
+    format!("{slot} (0x{slot:02X})")
+}
+pub fn cars_part_bad_slot(text: &str) -> String {
+    format!("{text} is not a slot: a number from 0 to 169 (or 0x00 to 0xA9)")
+}
+pub fn cars_part_added(name: &str, car: &str) -> String {
+    format!("Added the part {name} for {car}")
+}
+pub fn cars_part_removed(name: &str) -> String {
+    format!("Removed the part {name}")
+}
+pub fn cars_step_add_part(name: &str) -> String {
+    format!("Add part {name}")
+}
+pub fn cars_step_remove_part(name: &str) -> String {
+    format!("Remove part {name}")
+}
 /// "PEUGOT · slot 9 · level 2".
 pub fn cars_part_line(car: &str, slot: u8, level: Option<u8>) -> String {
     match level {
@@ -1466,6 +1496,17 @@ pub const ALL: &[&str] = &[
     CARS_IN_DATA,
     CARS_PARTS_HEAD,
     CARS_PARTS_NONE,
+    CARS_PARTS_NOTE,
+    CARS_PART_FOR,
+    CARS_PART_SLOT,
+    CARS_PART_SLOT_HINT,
+    CARS_PART_NAME_HINT,
+    CARS_PART_COPY,
+    CARS_PART_COPY_HINT,
+    CARS_PART_LEVEL,
+    CARS_PART_LEVEL_SOURCE,
+    CARS_PART_ADD,
+    CARS_PART_NEEDS_SLOT,
     BUILD_ROW,
     BUILD_PUT,
     BUILD_SAVE,
