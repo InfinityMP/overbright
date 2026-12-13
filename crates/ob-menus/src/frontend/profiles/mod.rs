@@ -33,8 +33,11 @@ pub use store::*;
 /// Load profile `name` from disk and make it current.
 pub fn load(name: &str) -> Result<NativeSave> {
     let s = read(name)?;
-    ob_assets::mod_packs::sidecar::check(&resolve(name));
-    set_current(&resolve(name), s.clone());
+    let name = resolve(name);
+    ob_assets::mod_packs::sidecar::check(&name);
+    set_current(&name, s.clone());
+    // The career slots that hold an added car (Overbright's own record; the profile file holds a native car there).
+    set_current_added(&name, ob_assets::mod_packs::sidecar::read_cars(&name));
     Ok(s)
 }
 

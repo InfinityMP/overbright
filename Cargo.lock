@@ -2470,6 +2470,7 @@ dependencies = [
  "image",
  "libc",
  "log",
+ "ob-asset-format",
  "ob-assets",
  "ob-audio",
  "ob-core",

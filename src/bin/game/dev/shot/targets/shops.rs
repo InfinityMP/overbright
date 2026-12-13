@@ -439,8 +439,13 @@ pub(super) fn carbon(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.parts_browser_in(Some(0x5E), 0, None))
 }
 
+/// NFSU2_SHOT_LOT_CAR=<car type>: that car selected (an added car of a mod pack turned on with NFSU2_TRY_PACK).
 pub(super) fn carlot(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
-    Ok(game.career_lot())
+    let mut mode = game.career_lot();
+    if let (Ok(car), Mode::Menu(Menu::CarLot(lot))) = (std::env::var("NFSU2_SHOT_LOT_CAR"), &mut mode) {
+        lot.selected = lot.cars.iter().position(|c| c.name == car).with_context(|| format!("{car} is not in the lot"))?;
+    }
+    Ok(mode)
 }
 
 /// Back in the career car lot: "exit back to Explore Mode?" over

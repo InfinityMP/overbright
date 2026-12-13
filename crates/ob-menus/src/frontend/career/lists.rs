@@ -34,12 +34,16 @@ impl Profile {
     }
 
     /// [`Profile::lot_cars`] in `region` (its exclusions, [`lot_excluded`]).
+    ///
+    /// Then the added cars of the mounted packs (none in the original), after the original's, under the same rules:
+    /// a stock car, offered once the event its unlock record names is won (a pack's car has none: offered from the
+    /// start). One bought goes into a career slot; the profile file holds its stand-in and the save sidecar the car
+    /// (`added`, docs/modding/add-on-cars.md).
     pub fn lot_cars_in(&self, region: u32, data: &CareerData, types: &[ob_assets::car::CarType]) -> Vec<usize> {
         let excluded = lot_excluded(region);
-        // The original's car types only: the lot's cars go into the native save (an added car's place there is
-        // the save sidecar's, docs/modding/add-on-cars.md).
-        (0..types.len().min(ob_assets::car::NATIVE_CAR_TYPES))
-            .filter(|&i| types[i].stock_car && !excluded.contains(&i))
+        let native = types.len().min(ob_assets::car::NATIVE_CAR_TYPES);
+        (0..types.len())
+            .filter(|&i| types[i].stock_car && !(i < native && excluded.contains(&i)))
             .filter(|&i| {
                 let hash = bin_hash(&types[i].name);
                 data.unlocks.iter().filter(|(car, _)| *car == hash).all(|&(_, trigger)| {
@@ -70,6 +74,7 @@ impl Profile {
         let lot = self.lot_cars_in(region, data, types);
         let (excluded, always) = (lot_excluded(region), qr_always(region));
         let native = types.len().min(ob_assets::car::NATIVE_CAR_TYPES);
+        let lot: Vec<usize> = lot.into_iter().filter(|&i| i < native).collect();
         (0..native)
             .filter(|&i| types[i].stock_car && !excluded.contains(&i))
             .filter(|i| lot.contains(i) || always.contains(i) || crate::frontend::cheats::car_type(*i))
@@ -132,11 +137,11 @@ mod region_tests {
         assert_eq!(strip(&eu_qr), strip(&us_qr));
     }
 
-    /// An added car (a mod pack's, listed after the 46): Quick Race offers it after the original's, the career lot
-    /// (whose cars go into the native save) never does; the original's lists are unchanged.
+    /// An added car (a mod pack's, listed after the 46): Quick Race and the career lot offer it after the original's;
+    /// the original's lists are unchanged.
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
-    fn added_cars_are_offered_in_quick_race_only() {
+    fn added_cars_are_offered_after_the_originals() {
         let root = crate::testkit::game_root();
         let data = CareerData::load(&root).unwrap();
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN")).unwrap();
@@ -148,7 +153,9 @@ mod region_tests {
         added.handling.type_index = ob_assets::car::registry::FIRST_ADDED_SLOT;
         assert!(added.stock_car);
         types.push(added);
-        assert_eq!(p.lot_cars_in(EUROPE, &data, &types), lot);
+        let with_lot = p.lot_cars_in(EUROPE, &data, &types);
+        assert_eq!(with_lot[..lot.len()], lot[..]);
+        assert_eq!(with_lot[lot.len()..], [ob_assets::car::NATIVE_CAR_TYPES]);
         let with = p.quick_race_cars_in(EUROPE, &data, &types);
         assert_eq!(with[..qr.len()], qr[..]);
         assert_eq!(with[qr.len()..], [ob_assets::car::NATIVE_CAR_TYPES]);

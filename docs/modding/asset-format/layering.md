@@ -250,3 +250,6 @@ is off, not installed, or another version or content now is reported in the log 
 X 1.0.0, which is off now (nothing was changed in the save)"); a looks-only pack is not. `affects_play` is the
 manifest's value or, when the pack's map data holds placements, races or collision edits, true (the stricter value).
 A trial run's copy (Try it once) has its own sidecar folder in its data home, so the player's own is not touched.
+A career slot that holds an added car (a pack's) is a `[[car]]` entry: the profile file's slot holds a stand-in, an
+original car, and the entry holds the added car and its state; the file is written while such an entry exists even
+with no pack on ([add-on-cars.md](../add-on-cars.md), "In the career").

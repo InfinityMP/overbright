@@ -1,9 +1,9 @@
 # Add-on cars (in progress)
 
 A mod pack can add new cars next to the original 46 (#94). This page describes the parts that exist now: **the loader
-for an added car's files** and **the one registry** that gives an added car its record, its type slot, its own
-parts and preset rides, and lists the names two packs both add. The garage, the car lot and the save handling come
-in later steps (#94) (see "What is not there yet").
+for an added car's files**, **the one registry** that gives an added car its record, its type slot, its own
+parts and preset rides, and lists the names two packs both add, and **the career**: an added car in the car lot,
+the garage and the saves. The rest comes in later steps (#94) (see "What is not there yet").
 
 ## Where an added car's files go
 
@@ -106,8 +106,38 @@ What the game does with them:
   a unit, or a unit without a declaration, adds nothing to the lists.
 - **Quick Race** offers the added cars after the original's (a Quick Race car is not saved). Customize is not
   offered for one: a customized car becomes a My Cars record of the native save.
-- The **career car lot**, the traffic and every native table read only the original 46; the native save's owned
-  bits are computed on the game's own part database.
+- The **career car lot** (the showroom: one screen in UG2) offers them after the original's, under the same rules
+  (a stock car; offered once the event its unlock record names is won, and a pack's car has none, so from the
+  start). See "In the career" below.
+- The traffic and every native table read only the original 46; the native save's owned bits are computed on the
+  game's own part database.
+
+## In the career: lot, garage and saves
+
+An added car is bought in the car lot, driven, and kept in a career slot like an original car: it shows in the
+garage's Car Select, the shops fit parts to it and it races. The profile file is the original's own format and the
+original game can load it, so it **never names an added car**:
+
+- The profile file's slot holds a **stand-in**: the original car the added car's copy chain starts from (a copy of
+  the 206 stands in as the 206), written as a new stock car, the record a car lot purchase of that car writes. The
+  writer applies this to every write (`Profile::native_view`), so no path can put an added car into the file; My
+  Cars records and the main menu's car never hold one (Customize is not offered for it).
+- The **save sidecar** (`<data home>/NFS Underground 2 Mods/<name>.toml`, beside the profiles' folder, see
+  asset-format/layering.md §8) holds one `[[car]]` entry per such slot: the slot, the added car, the stand-in,
+  a digest of the stand-in slot's bytes as written, and the car's parts, upgrades, brands, spend and dyno settings.
+- A load puts the added car back in its slot when its pack is on (declared, with its unit) and the slot still holds
+  the bytes the entry recorded. With the pack off, the profile loads with the stand-in in that slot (nothing is
+  deleted: a save made then keeps the entry). If the slot was changed since (by the original game, or by a session
+  without the pack), the slot keeps its change and the entry is dropped at the next save.
+
+Why (traced in SPEED2.EXE, and observed under Wine): the original's car table has exactly 46 records
+(the loader 0x636BF0 fixes up 0x189E0 = 46 × 0x890 bytes and every walk of the table stops there). A career slot
+naming another car type loads ("Load complete.") and then crashes on first use: Career → Resume Career faults at
+0x50388F, where Career_LoadRide 0x503880 reads the record that the name lookup 0x610140 did not find. The original's
+car lot lists the profile's own stock list (0x4DF9C0 over 0x5162D0), which is saved with each car's type index
+(0x516500) and built only for a new profile, so it could never show an added car either (traced). Showing added
+cars in the lot from the game's car list instead is a choice of Overbright's; with no pack the list is the
+original's.
 
 ## The test car
 
@@ -125,8 +155,8 @@ The record, the registry and loading an added car in a race come with #599; the 
 
 - **Parts of its own.** An added car's parts are a copy of its source car's; parts made for it (and for any car)
   come with add-on parts.
-- **Garage, car lot and saves.** The car lot and the garage, the save sidecar that holds an added car, and the
-  fall-back to a native car when the pack is gone.
+- **Unlock rules of its own.** An added car is in the lot from the start; a pack cannot yet give it an unlock
+  event.
 - **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's.
 - **Cars in the open format** (glTF meshes, texture folders): these need the mesh loader of the open asset format.
   For now, a unit is in the original's encoding.
@@ -146,3 +176,11 @@ The record, the registry and loading an added car in a race come with #599; the 
   gone when the packs are off.
 - `crates/ob-menus/src/frontend/career/native_map/fresh.rs` `the_written_profile_is_the_originals`: the new
   profile is the original's byte for byte, also with an added type after the 46.
+- `crates/ob-menus/src/frontend/career/lists.rs` `added_cars_are_offered_after_the_originals`: the lot and Quick
+  Race list an added car after the original's, whose lists are unchanged.
+- `crates/ob-menus/src/frontend/career/added.rs` `an_added_car_is_kept_beside_the_profile_and_never_in_it`: with
+  the game's data and the test car's pack, the car bought in the lot is kept across a save and a load (Resume
+  too); the profile file holds neither its name nor its hash, and its slot is byte for byte the slot of a profile
+  that bought the 206 there; with the pack off the save loads with the 206 and a save leaves the file and the
+  sidecar as they were; on again, the car is back; a stand-in changed while the pack was off is kept and the
+  entry dropped. `the_sidecar_car_records_read_back`: the `[[car]]` entries round trip.

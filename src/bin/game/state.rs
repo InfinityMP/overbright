@@ -173,7 +173,7 @@ impl Game {
             let beside = beside();
             (assets.join().unwrap(), data.join().unwrap(), beside)
         });
-        let (assets, data) = (assets?, data?);
+        let (assets, mut data) = (assets?, data?);
         let route_triggers = career::RouteTriggers::load(&root);
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))?;
         let mut parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
@@ -185,7 +185,7 @@ impl Game {
             &car_types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
             settings.enh.car_sound_tuner,
         );
-        let car_records = ob_assets::car::car_type_records(&globalb)?;
+        let mut car_records = ob_assets::car::car_type_records(&globalb)?;
         let tricks = ob_sim::drift::parse_tricks(&globalb);
         let ai = match (ob_sim::ai::route::AiTuning::parse(&globalb), ob_sim::opponents::Bounds::parse(&globalb)) {
             (Some(tuning), Some(bounds)) => Some(AiData { tuning, presets: ob_sim::ai::route::Presets::parse(&globalb), bounds, curves: ob_sim::ai::route::ClassCurves::parse(&globalb) }),
@@ -204,6 +204,13 @@ impl Game {
         if !added.added().is_empty() {
             added.extend_part_db(&mut parts);
             car_types.extend(ob_assets::car::added::added_car_types());
+            // The career car's record (ratings, the racers' pace) and the car lot's logo, as for an original car.
+            for t in &car_types[ob_assets::car::NATIVE_CAR_TYPES.min(car_types.len())..] {
+                if let Some((_, r)) = ob_assets::car::added::added_record(&t.name) {
+                    car_records.push((t.name.clone(), r));
+                }
+                data.makes.insert(t.name.clone(), t.manufacturer.clone());
+            }
         }
         let boot_profiles = profiles::boot();
         if let profiles::Boot::One(name) = &boot_profiles
