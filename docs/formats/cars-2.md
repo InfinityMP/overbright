@@ -663,8 +663,8 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   +8). 0x86347D is set when a career car slot becomes current (0x541550,
   0x500BD0: +0x8740 = "CAREER_SLOT_%d"). The only writer of 0x83AAB8 seen,
   0x521110, stores the name of the car just customized when its session
-  has no unsaved change (0x50E900 compares the 0xAA part slots of the
-  list's car and the session's). 0x55BE00 (the front end's Back) calls it
+  has no unsaved change (0x50E900 compares the handling blocks and then
+  the 0xAA part slots of the list's car and the session's). 0x55BE00 (the front end's Back) calls it
   only when the screen it returns to is UI_OLCarSelect or UI_QRCarSelect
   (strings 0x794DF0, 0x78F354), so main-menu Customize sets it and the
   career's shops (back to UI_CareerCrib, 0x78F5A4) never do; 0x515D70

@@ -7,7 +7,9 @@
 //! front bumper to the Peugeot 206 and the exit's save prompt, options.sav
 //! saved after that with the EA Trax play mode set to Sequential and track
 //! 1 to Racing, player 1's transmission Manual, Career Difficulty Hard and
-//! Steering (Left) remapped to J). Each holds only the game's numbers,
+//! Steering (Left) remapped to J); mycar_perf_only.sav from a fresh profile
+//! after the main menu's Customize fitted only the Engine Street Package to
+//! the Peugeot 206 and the exit's save prompt. Each holds only the game's numbers,
 //! hashes and the profile name "NAME".
 
 mod common;
@@ -299,6 +301,30 @@ fn my_cars_load_and_write_back() {
     q.my_cars[2] = Some(career::MyCar { id: career::tuned_car_id(2), car: "PEUGOT".into(), installed: m.installed.clone(), perf: Default::default() });
     let back = Profile::from_native(&q.to_native(&s, &ctx), &ctx);
     assert_eq!(back.my_cars[2].as_ref().map(|m| &m.installed), Some(&m.installed));
+}
+
+/// mycar_perf_only.sav: a fresh profile, main-menu Customize on the stock
+/// Peugeot 206, only the Engine Street Package fitted, Back to the car
+/// select and the save prompt answered Yes (Wine). The record the session
+/// made stays (0x50E900 found the handling block changed, so 0x521110 did
+/// not free it): TUNED_CAR_0 with no visual part but its performance
+/// parts, player 0's car. It comes back from the file and is written as
+/// it was.
+#[test]
+#[cfg_attr(not(all(ob_game, ob_private)), ignore = "needs NFSU2_ROOT (the player's own game files) and OB_PRIVATE (private captures and saves)")]
+fn my_car_with_only_performance_parts_is_saved() {
+    let (_, ctx) = context();
+    let bytes = common::private("tests/fixtures/native_saves/mycar_perf_only.sav");
+    let s = NativeSave::parse(&bytes).unwrap();
+    let p = Profile::from_native(&s, &ctx);
+    let m = p.my_cars[0].as_ref().expect("TUNED_CAR_0 kept");
+    assert_eq!((m.id, m.car.as_str()), (career::tuned_car_id(0), "PEUGOT"));
+    // No visual part: only what every new record holds where the stock
+    // list has none (the stock paint in 0x3F, the vinyl colours 0x4D…0x5C).
+    assert!(m.installed.keys().all(|&k| k == 0x3F || (0x4D..=0x5C).contains(&k)), "no visual part: {:?}", m.installed);
+    assert!(!m.perf.is_empty(), "the engine package's parts");
+    assert_eq!(p.menu_car_id, Some(career::tuned_car_id(0)));
+    assert_eq!(p.to_native(&s, &ctx).to_bytes(), bytes);
 }
 
 /// Owned visual parts go into the career slot's bit sets (0x503D50 /

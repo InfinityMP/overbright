@@ -674,6 +674,67 @@ fn quick_race_customize_back_without_a_profile_keeps_the_car() {
     assert_eq!(lot.cars[lot.selected].my_car, Some(0), "on the tuned car");
 }
 
+/// Wine (fresh profile NAME, Save option Prompt): main-menu Customize on
+/// the stock Peugeot 206 and Quick Race's Customize on the stock Lancer,
+/// each with only the Engine Street Package fitted. Back keeps the record
+/// the session made (0x521110 frees it only when 0x50E900 finds the
+/// handling block and the 0xAA part slots unchanged, and performance
+/// parts change the handling), player 0's car stays TUNED_CAR_n, the
+/// changed latch 0x838540 is set and the save point asks; the save holds
+/// the record (`tests/fixtures/native_saves/mycar_perf_only.sav`).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn customize_with_only_performance_parts_keeps_the_car() {
+    testkit::game();
+    let mut game = Game::new().unwrap();
+    let mut p = Profile::new("PERF");
+    p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    game.profile = Some(p);
+    game.settings.save_prompts = true;
+    game.settings.autosave = false;
+    // Main-menu Customize.
+    game.mode = game.icon_menu(MenuKind::Main);
+    game.act(Action::Customize, MenuKind::Main).unwrap();
+    game.menu_key(Key::Accept).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::CustomizeCategory))));
+    let (k, made) = game.save_flow.customize_car.expect("a My Cars record");
+    assert!(made, "a stock car gets a new record");
+    let session = game.profile.as_mut().unwrap();
+    assert!(session.installed.is_empty());
+    session.perf.extend([0u8, 1, 2, 3]);
+    game.menu_key(Key::Back).unwrap();
+    game.icon_forward_finish();
+    let p = game.profile.as_ref().expect("the loaded profile back");
+    let rec = p.my_cars[k].as_ref().expect("the record kept");
+    assert_eq!(rec.perf.iter().copied().collect::<Vec<_>>(), vec![0, 1, 2, 3]);
+    assert_eq!(p.menu_car_id, Some(career::tuned_car_id(k)), "player 0's car stays the tuned one");
+    assert!(game.save_flow.customize_changed, "the session changed the profile (0x838540)");
+    let Mode::Menu(Menu::CarLot(lot)) = &game.mode else { panic!("the car select") };
+    assert_eq!(lot.cars[lot.selected].my_car, Some(k), "on the tuned car");
+    game.menu_key(Key::Back).unwrap();
+    assert!(matches!(&game.mode, Mode::Menu(Menu::McMessage(m, _)) if m.text.contains("save")), "the save point asks");
+    // Quick Race's Customize: the same, the save point before the car select.
+    game.save_flow.customize_changed = false;
+    game.drop_snapshot();
+    game.quick.tracks = game.quick_track_select(screens::QrMode::Circuit, 0.0);
+    let e = game.quick_event(screens::QrMode::Circuit);
+    game.mode = game.quick_car_select(Some(e));
+    if let Mode::Menu(Menu::CarLot(lot)) = &mut game.mode {
+        lot.selected = lot.cars.iter().position(|c| c.my_car.is_none()).expect("a stock car");
+    }
+    game.menu_key(Key::Button1).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::CustomizeCategory))));
+    let (k, made) = game.save_flow.customize_car.expect("a My Cars record");
+    assert!(made);
+    game.profile.as_mut().unwrap().perf.extend([0u8, 1, 2, 3]);
+    game.menu_key(Key::Back).unwrap();
+    game.icon_forward_finish();
+    assert!(matches!(&game.mode, Mode::Menu(Menu::McMessage(m, _)) if m.text.contains("save")), "the save point asks");
+    let p = game.profile.as_ref().unwrap();
+    assert!(p.my_cars[k].as_ref().is_some_and(|m| !m.perf.is_empty()), "the record kept");
+    assert_eq!(p.menu_car_id, Some(career::tuned_car_id(k)));
+}
+
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn profile_made_after_declining_the_boot_keeps_the_bonus_bank() {

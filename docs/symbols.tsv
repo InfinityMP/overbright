@@ -2075,7 +2075,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x5035C0	function	Garage_FindCar	a My Cars record or career slot by id	verified	formats.md (My Cars)
 0x521110	function	Customize_FreeUnchangedCar	frees a session-made My Cars record still all stock and names the stock car player 0's	verified	formats.md (My Cars)
 0x55BE00	function	Customize_Back	the customize front end's Back	verified	formats.md (My Cars)
-0x50E900	function	Customize_CarChanged	whether the session car differs from the list's in any of the 0xAA slots	verified	formats.md (My Cars)
+0x50E900	function	Customize_CarChanged	whether the session car differs from the list's: the handling blocks first (0x5B5360 → 0x4FDD90, so performance parts count), then the 0xAA slots	verified	formats.md (My Cars)
 0x516360	function	Garage_IsStockCar	whether an id is one of the stock entries	verified	formats.md (My Cars)
 0x502A40	function	RaceRecord_SetPlayerCar	race record +4 + 4·player = a car id	verified	formats.md (My Cars)
 0x5264B0	function	Race_AssignGridSlots	number racer info +0x03 (grid slot) by order 1/2/3	verified	formats.md:10152
