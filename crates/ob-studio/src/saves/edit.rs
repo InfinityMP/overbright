@@ -22,6 +22,9 @@ pub const MAX_CASH: u32 = 999_999_999;
 /// The most a count (races, outruns) takes.
 pub const MAX_COUNT: u32 = 1_000_000;
 
+/// The dwords of a car record's upgrade state (0x94 bytes at `REC_UPGRADE`).
+pub const UPGRADE_DWORDS: usize = 0x94 / 4;
+
 /// The length of a career slot's saved extra block that holds the owned-part sets and the brand list.
 const OWNED_LEN: usize = 0x3C0;
 
@@ -53,6 +56,10 @@ pub enum Field {
     Car(u8),
     /// Career slot `n`: the money spent on the car.
     Spent(u8),
+    /// A car's upgrade state (the ten category levels, the performance-unique flags, the fitted performance parts),
+    /// dword `k` of its [`UPGRADE_DWORDS`]. Only a car build writes it (experimental: the game reads it as written,
+    /// the shops that write it with prices and brands were not traced).
+    Upgrade(Place, u8),
     /// Races entered.
     RacesEntered,
     /// Free-roam driving time in seconds (-1 in a new career).
@@ -102,6 +109,7 @@ impl Field {
             Field::Owned(n, at, mask) => format!("slot.{}.owned.{at:#X}.{mask:#04X}", n + 1),
             Field::Car(n) => format!("slot.{}.car", n + 1),
             Field::Spent(n) => format!("slot.{}.spent", n + 1),
+            Field::Upgrade(p, k) => format!("upgrade.{}.{k}", place_dot(p)),
             Field::RacesEntered => "races".into(),
             Field::DriveTime => "drive-time".into(),
             Field::Reputation(n) => format!("record.{}.reputation", n + 1),
@@ -149,6 +157,12 @@ impl Field {
                     _ => return Err(bad()),
                 }
             }
+            ["upgrade", kind, n, k] => {
+                let place = Place::parse(&format!("{kind} {n}")).ok_or_else(bad)?;
+                let k: usize = k.parse().map_err(|_| bad())?;
+                ensure!(k < UPGRADE_DWORDS, "`{s}`: the upgrade state has {UPGRADE_DWORDS} dwords, 0 to {}", UPGRADE_DWORDS - 1);
+                Field::Upgrade(place, k as u8)
+            }
             ["part", kind, n, slot] => {
                 let place = Place::parse(&format!("{kind} {n}")).ok_or_else(bad)?;
                 let slot = slot.strip_prefix("0x").or_else(|| slot.strip_prefix("0X"));
@@ -183,6 +197,7 @@ impl Field {
             ("part.PLACE.N.SLOT", "a car's part in a part slot (PLACE: career, mycar, ranked): a part the car takes there, by name or hash (`saves parts`)", true),
             ("slot.N.own.SLOT.PART", "career slot N: part PART of part slot SLOT owned (bought), on or off; parts sharing its bit go with it", true),
             ("slot.N.car", "career slot N (1 to 5): the car it holds, by type name or hash (`saves cars`); stock parts, owned parts cleared as the car lot's trade-in does", true),
+            ("upgrade.PLACE.N.K", "a car's upgrade state, dword K (0 to 36): the levels, flags and fitted performance parts a car build carries", false),
             ("slot.N.spent", "career slot N: money spent on the car", false),
             ("races", "races entered", false),
             ("drive-time", "free-roam driving time in seconds, -1 for none", false),
@@ -206,6 +221,7 @@ impl Field {
             Field::Owned(n, at, mask) => Value::B(s.u8(s.slot(usize::from(n)) + ns::SLOT_EXTRA + usize::from(at)) & mask != 0),
             Field::Car(n) => Value::U(s.u32(Place::Career(n).record(s) + ns::REC_CAR)),
             Field::Spent(n) => Value::U(s.u32(s.slot(usize::from(n)) + ns::SLOT_EXTRA + ns::EXTRA_SPENT)),
+            Field::Upgrade(p, k) => Value::U(s.u32(p.record(s) + ns::REC_UPGRADE + 4 * usize::from(k))),
             Field::RacesEntered => Value::U(s.u32(ns::RACES_ENTERED)),
             Field::DriveTime => Value::F(s.f32(ns::DRIVE_TIME)),
             Field::Reputation(n) => Value::F(s.f32(s.stage(usize::from(n)) + ns::ST_REP)),
@@ -258,6 +274,7 @@ impl Field {
             (Field::DriveTime, Value::F(t)) => ensure!(t == -1.0 || (0.0..=3.6e7).contains(&t), "seconds, or -1 for none"),
             (Field::Reputation(_), Value::F(r)) => ensure!((0.0..=1.0e9).contains(&r), "reputation is 0 or more"),
             (Field::Volume(_), Value::F(x)) => ensure!((0.0..=1.0).contains(&x), "a volume is 0 to 1"),
+            (Field::Upgrade(_, k), Value::U(_)) => ensure!(usize::from(k) < UPGRADE_DWORDS, "the upgrade state has {UPGRADE_DWORDS} dwords"),
             (Field::Part(..) | Field::Car(_), Value::U(_)) | (_, Value::B(_)) => {}
             _ => bail!("not a value of this field"),
         }
@@ -282,6 +299,10 @@ impl Field {
                 s.set_u8(o, if b { v | mask } else { v & !mask });
             }
             (Field::Spent(n), Value::U(x)) => s.set_u32(s.slot(usize::from(n)) + ns::SLOT_EXTRA + ns::EXTRA_SPENT, x),
+            (Field::Upgrade(p, k), Value::U(x)) => {
+                let at = p.record(s) + ns::REC_UPGRADE + 4 * usize::from(k);
+                s.set_u32(at, x);
+            }
             (Field::RacesEntered, Value::U(x)) => s.set_u32(ns::RACES_ENTERED, x),
             (Field::DriveTime, Value::F(x)) => s.set_f32(ns::DRIVE_TIME, x),
             (Field::Reputation(n), Value::F(x)) => s.set_f32(s.stage(usize::from(n)) + ns::ST_REP, x),

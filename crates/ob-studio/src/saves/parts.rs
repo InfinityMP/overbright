@@ -99,6 +99,13 @@ impl Catalogue {
         self.ctx.db.as_ref().expect("checked in load")
     }
 
+    /// The type names of every car the part tables know, sorted.
+    pub fn type_names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.types.values().cloned().collect();
+        v.sort();
+        v
+    }
+
     /// The part tables' name of a car type (its bin hash), if the game has it.
     pub fn car(&self, type_hash: u32) -> Option<&str> {
         self.types.get(&type_hash).map(String::as_str)

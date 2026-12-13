@@ -113,7 +113,7 @@ fn removing_a_car_is_a_step_and_the_list_goes_when_empty() {
     make(&mut s, "A_CAR", "TAXI");
     s.cars_asks();
     s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
-    s.cars.cars.activate(Id::Car(0), 2);
+    s.cars.cars.activate(Id::Car(0), 3);
     s.cars_asks();
     assert_eq!(doc(&d), None);
     assert_eq!(labels(&d).last().map(String::as_str), Some("Remove car A_CAR"));

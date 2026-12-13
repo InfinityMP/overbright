@@ -1325,6 +1325,22 @@ pub const CARS_NONE: &str = "No cars added yet";
 pub const CARS_CHECKS: &str = "Checks";
 pub const CARS_ON_BENCH: &str = "Preview on the Bench";
 pub const CARS_IN_DATA: &str = "Values in Data";
+pub const BUILD_ROW: &str = "Car build";
+pub const BUILD_PUT: &str = "Put in the draft";
+pub const BUILD_SAVE: &str = "Save as a build";
+pub const BUILD_NONE: &str = "No car builds in this mod yet: Save as a build keeps this car in it";
+pub const BUILD_UPGRADE: &str = "Upgrade level";
+pub const BUILD_SECOND_STEP: &str = "This slot takes the car first: Apply, then put the build in the draft again for its parts";
+pub const BUILDS_HEAD: &str = "Car builds";
+pub const BUILDS_NOTE: &str = "A car build is a small file in the mod (builds/): the car, its parts, paint, vinyls and performance upgrades. It travels with the mod's export; load it from the Saves page, Cars, Car build.";
+/// "Put Harbour Peugot in the draft (12 changes)".
+pub fn build_put(name: &str, n: usize) -> String {
+    format!("Put {name} in the draft ({n} changes)")
+}
+/// "Kept PEUGOT Career slot 1 as a car build in the mod".
+pub fn build_kept(name: &str) -> String {
+    format!("Kept {name} as a car build in the mod")
+}
 /// "46 cars in the game".
 pub fn cars_in_game(n: usize) -> String {
     format!("{n} cars in the game")
@@ -1369,6 +1385,14 @@ pub const ALL: &[&str] = &[
     CARS_CHECKS,
     CARS_ON_BENCH,
     CARS_IN_DATA,
+    BUILD_ROW,
+    BUILD_PUT,
+    BUILD_SAVE,
+    BUILD_NONE,
+    BUILD_UPGRADE,
+    BUILD_SECOND_STEP,
+    BUILDS_HEAD,
+    BUILDS_NOTE,
     SAVES_THE_PROFILE,
     SAVES_LAST_BACKUP,
     SAVES_NO_DIFF,

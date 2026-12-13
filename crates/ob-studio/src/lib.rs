@@ -17,6 +17,7 @@ pub mod changes;
 pub mod bench;
 pub mod bench_runs;
 pub mod bisect;
+pub mod builds;
 pub mod cars;
 pub mod chase_view;
 pub mod cli;
