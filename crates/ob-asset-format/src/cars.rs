@@ -42,6 +42,10 @@ const INDEX_SCHEMA: &str = "ob.car-index/1.";
 const PRESETS_SCHEMA: &str = "ob.car-presets/1.";
 const PERFORMANCE_SCHEMA: &str = "ob.performance/1.";
 
+/// The loader index (see [`make_tab`]): outside `global/cars/` and `global/parts/`, so it is no part of the model.
+pub(crate) const LOAD_TAB: &str = "global/cars.tab";
+const TAB_MAGIC: &[u8; 8] = b"OBCTAB01";
+
 /// Fill bytes ahead of the car records in chunk 0x34600 (cars.md §3.2).
 const CAR_FILL: usize = 8;
 
@@ -741,14 +745,40 @@ fn item_bytes(path: &str, payload: &[u8]) -> Vec<u8> {
     }
 }
 
-/// An item's payload, read back from its bytes.
+/// Whether a car type's payload names the car its file is named after.
+fn type_name_ok(path: &str, rec: &[u8]) -> bool {
+    let name = path.strip_prefix(TYPES).and_then(|n| n.strip_suffix(".toml"));
+    name.is_some() && rec.len() >= 32 && well_formed_text(&rec[..32]) == name
+}
+
+/// An item's payload, read back from its bytes (the text parsed).
+#[cfg(test)]
 fn payload_of(items: &dyn ItemSet, path: &str) -> Result<Vec<u8>, String> {
+    payload(items, path, None)
+}
+
+/// An item's payload: from the loader index while the item's text is the one the index was made from, else
+/// parsed from the text.
+fn payload(items: &dyn ItemSet, path: &str, tab: Option<&Tab>) -> Result<Vec<u8>, String> {
     let bytes = items.get(path).ok_or_else(|| format!("no item {path}"))?;
-    let text = |what: &str| std::str::from_utf8(&bytes).map_err(|_| format!("{path}: {what} is not UTF-8 text"));
-    let ctx = |e: String| format!("{path}: {e}");
+    if let Some((digest, p)) = tab.filter(|_| is_text_item(path)).and_then(|t| t.get(path))
+        && *digest == text_key(items, path, &bytes)
+        // The name check of a type file holds whichever way the payload is read.
+        && (!path.starts_with(TYPES) || type_name_ok(path, p))
+    {
+        return Ok(p.to_vec());
+    }
     if path.starts_with(crate::career::DIR) {
+        // The career files have their own reader.
         return crate::career::payload(items, path);
     }
+    parse_payload(path, &bytes)
+}
+
+/// The payload a text item stands for (other items: their bytes).
+fn parse_payload(path: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let text = |what: &str| std::str::from_utf8(bytes).map_err(|_| format!("{path}: {what} is not UTF-8 text"));
+    let ctx = |e: String| format!("{path}: {e}");
     if path == INDEX {
         Ok(parse_index(text("the index")?).map_err(ctx)?.join("\n").into_bytes())
     } else if let Some(name) = path.strip_prefix(TYPES).and_then(|n| n.strip_suffix(".toml")) {
@@ -763,8 +793,74 @@ fn payload_of(items: &dyn ItemSet, path: &str) -> Result<Vec<u8>, String> {
     } else if is_performance(path) {
         parse_multi(text("the packages")?, "package", Rec::Package, PERFORMANCE_SCHEMA).map_err(ctx)
     } else {
-        Ok(bytes.into_owned())
+        Ok(bytes.to_vec())
     }
+}
+
+// ---- the loader index -------------------------------------------------------------------------------------------
+
+/// Whether an item is a text file whose payload has to be parsed (the rest are stored payloads).
+fn is_text_item(path: &str) -> bool {
+    path == INDEX
+        || path == PRESETS
+        || is_performance(path)
+        || (path.starts_with(TYPES) && path.ends_with(".toml"))
+        || path == crate::career::POOL_ITEM
+        || crate::career::Table::of_item(path).is_some()
+}
+
+/// What an index entry is checked against: the digest of the item's text, and for a career table that reads names
+/// from the string pool also the pool's text (its payload depends on both).
+fn text_key(items: &dyn ItemSet, path: &str, text: &[u8]) -> u64 {
+    let pooled = crate::career::Table::of_item(path).is_some_and(|t| t.pooled());
+    match items.get(crate::career::POOL_ITEM).filter(|_| pooled) {
+        Some(pool) => xxhash_rust::xxh3::xxh3_64_with_seed(text, xxhash_rust::xxh3::xxh3_64(&pool)),
+        None => xxhash_rust::xxh3::xxh3_64(text),
+    }
+}
+
+/// The loader index: for every text item, its path, the digest of the text it was made from and the payload that
+/// text stands for. Derived data, never an authoring input: [`load_open`](Kind::load_open) takes a payload from it
+/// only while the item's text still has that digest, and parses the text otherwise (an edited, added or renamed file),
+/// with the same result. `None` when there is no text item.
+fn make_tab(entries: &[(&str, u64, &[u8])]) -> Option<Vec<u8>> {
+    if entries.is_empty() {
+        return None;
+    }
+    let mut t = TAB_MAGIC.to_vec();
+    t.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (path, key, payload) in entries {
+        t.extend_from_slice(&(path.len() as u16).to_le_bytes());
+        t.extend_from_slice(path.as_bytes());
+        t.extend_from_slice(&key.to_le_bytes());
+        t.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        t.extend_from_slice(payload);
+    }
+    Some(t)
+}
+
+/// A loader index read: (text digest, payload) by item path.
+type Tab<'a> = HashMap<&'a str, (u64, &'a [u8]), std::hash::BuildHasherDefault<Fnv>>;
+
+/// The entries of a loader index by path. `None` when it is damaged or of another version (the loader then parses
+/// every text).
+fn read_tab(tab: &[u8]) -> Option<Tab<'_>> {
+    fn take<'a>(r: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+        let (a, b) = r.split_at_checked(n)?;
+        *r = b;
+        Some(a)
+    }
+    let mut r = tab.strip_prefix(TAB_MAGIC)?;
+    let n = u32::from_le_bytes(take(&mut r, 4)?.try_into().ok()?) as usize;
+    let mut m = HashMap::with_capacity_and_hasher(n.min(4096), Default::default());
+    for _ in 0..n {
+        let len = u16::from_le_bytes(take(&mut r, 2)?.try_into().ok()?) as usize;
+        let path = std::str::from_utf8(take(&mut r, len)?).ok()?;
+        let digest = u64::from_le_bytes(take(&mut r, 8)?.try_into().ok()?);
+        let size = u32::from_le_bytes(take(&mut r, 4)?.try_into().ok()?) as usize;
+        m.insert(path, (digest, take(&mut r, size)?));
+    }
+    r.is_empty().then_some(m)
 }
 
 // ---- what is claimed --------------------------------------------------------------------------------------------
@@ -947,7 +1043,10 @@ impl Kind for Cars {
     }
 
     fn version(&self) -> u32 {
-        2
+        // Each earlier value was written by a different build, so a set made by either must be re-derived:
+        // 2: the career data (`global/career/`), and, in another build, the loader index (`global/cars.tab`);
+        // 3: both together (the index covers the car items and the career tables).
+        3
     }
 
     fn claims(&self, unit: &str) -> bool {
@@ -962,6 +1061,7 @@ impl Kind for Cars {
                 let reg = Reg::new(&f.bytes, lzc_of(input));
                 let items = &mut d.items;
                 let mut reg = reg;
+                let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
                 let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| match reg.classify(
                     c.path,
                     c.id,
@@ -971,12 +1071,29 @@ impl Kind for Cars {
                     Some(cl) => {
                         for (p, payload) in &cl.entries {
                             items.push(Item { path: p.clone(), bytes: reg.item_bytes(p, payload), stored: true });
+                            if is_text_item(p) {
+                                texts.push((p.clone(), payload.clone()));
+                            }
                         }
                         Claim::Decode { count: 1, items: cl.items, proof: Proof::Bytes, patches: vec![] }
                     }
                     None => Claim::Default,
                 })
                 .map_err(|r| r.to_string())?;
+                let by_path: HashMap<&str, &[u8]> = d.items.iter().map(|i| (i.path.as_str(), &i.bytes[..])).collect();
+                // Only a text that parses back to its payload gets an entry (the writer's own text always does): the
+                // index never stands for a value its text does not hold.
+                let mem =
+                    crate::graduate::MemItems(d.items.iter().map(|i| (i.path.clone(), i.bytes.clone())).collect());
+                let entries: Vec<(&str, u64, &[u8])> = texts
+                    .iter()
+                    .map(|(p, payload)| (p.as_str(), by_path[p.as_str()], &payload[..]))
+                    .filter(|(p, _, want)| payload(&mem, p, None).is_ok_and(|b| b == *want))
+                    .map(|(p, text, payload)| (p, text_key(&mem, p, text), payload))
+                    .collect();
+                if let Some(tab) = make_tab(&entries) {
+                    d.items.push(Item { path: LOAD_TAB.into(), bytes: tab, stored: true });
+                }
                 d.files.push(DecodedFile {
                     original: f.path.to_string(),
                     container: Container::Chunks,
@@ -1018,16 +1135,18 @@ impl Kind for Cars {
     ) -> Result<(), String> {
         let id = node.path.rsplit('/').next().and_then(id_of).ok_or("a node without a chunk id")?;
         let first = node.items.first().ok_or("a decoded node without items")?;
+        let tab_bytes = if node.items.iter().any(|p| is_text_item(p)) { items.get(LOAD_TAB) } else { None };
+        let tab = tab_bytes.as_deref().and_then(read_tab);
         let mut body = Vec::new();
         if first.starts_with(crate::career::DIR) {
-            body = crate::career::body(crate::career::payload(items, first)?, first);
+            body = crate::career::body(payload(items, first, tab.as_ref())?, first);
         } else if first == INDEX {
             body.resize(CAR_FILL, 0x11);
             for p in &node.items[1..] {
-                body.extend(payload_of(items, p)?);
+                body.extend(payload(items, p, tab.as_ref())?);
             }
         } else {
-            body = payload_of(items, first)?;
+            body = payload(items, first, tab.as_ref())?;
         }
         out.extend_from_slice(&id.to_le_bytes());
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -1049,35 +1168,17 @@ impl Kind for Cars {
     }
 
     fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
-        let paths: Vec<String> = items
-            .paths()
-            .into_iter()
-            .filter(|p| {
-                p.starts_with("global/cars/") || p.starts_with("global/parts/") || p.starts_with(crate::career::DIR)
-            })
-            .collect();
-        // The text files are the work: each is read on its own, so a few threads share them (the order of the
-        // results does not matter: the model is keyed by path).
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4).min(paths.len().max(1));
-        let parts: Vec<Result<Vec<(String, Vec<u8>)>, String>> = std::thread::scope(|s| {
-            let workers: Vec<_> = (0..threads)
-                .map(|t| {
-                    let paths = &paths;
-                    s.spawn(move || {
-                        paths
-                            .iter()
-                            .skip(t)
-                            .step_by(threads)
-                            .map(|p| payload_of(items, p).map(|b| (p.clone(), b)))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                })
-                .collect();
-            workers.into_iter().map(|w| w.join().unwrap_or_else(|_| Err("a reader panicked".into()))).collect()
-        });
+        // One pass on the caller's thread: with the loader index the work is a digest and a copy per item, less than
+        // starting a thread costs (and on a busy machine the wait for a thread to run is the larger part).
+        let tab_bytes = items.get(LOAD_TAB);
+        let tab = tab_bytes.as_deref().and_then(read_tab);
         let mut m = BTreeMap::new();
-        for part in parts {
-            m.extend(part?);
+        for p in items.paths() {
+            if !(p.starts_with("global/cars/") || p.starts_with("global/parts/") || p.starts_with(crate::career::DIR)) {
+                continue;
+            }
+            let b = payload(items, &p, tab.as_ref())?;
+            m.insert(p, b);
         }
         // The index and the type files name each other (CRS.1).
         if let Some(names) = m.get(INDEX) {

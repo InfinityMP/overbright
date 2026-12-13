@@ -209,7 +209,10 @@ fn the_cars_kind_takes_the_career_chunks_and_gives_them_back() {
     let mut tricks = vec![0x11u8; 8];
     tricks.extend((0..48u8).map(|i| i | 1));
     let container = |tail: &[u8]| {
-        chunk(0x8003_4A10, &[chunk(0x34A1D, &p.body()), chunk(0x34A11, &ev), chunk(0x34A1E, &[3u8; 24]), tail.to_vec()].concat())
+        chunk(
+            0x8003_4A10,
+            &[chunk(0x34A1D, &p.body()), chunk(0x34A11, &ev), chunk(0x34A1E, &[3u8; 24]), tail.to_vec()].concat(),
+        )
     };
     let mut f = container(&[]);
     f.extend(chunk(0x34A07, &tricks));
@@ -220,10 +223,53 @@ fn the_cars_kind_takes_the_career_chunks_and_gives_them_back() {
     let paths: Vec<&str> = got.keys().map(String::as_str).collect();
     assert_eq!(
         paths,
-        ["global/career/cash-pickups.toml", "global/career/events.toml", "global/career/pool.toml", "global/career/tracks.toml", "global/career/tricks.toml"]
+        [
+            "global/career/cash-pickups.toml",
+            "global/career/events.toml",
+            "global/career/pool.toml",
+            "global/career/tracks.toml",
+            "global/career/tricks.toml"
+        ]
     );
     // Without the game's own copy of the same size nothing is taken.
     assert!(round_trip_none(&f, &jdlz_stub(f.len() + 1)));
+}
+
+#[test]
+fn the_loader_index_holds_the_career_tables_and_follows_the_pool() {
+    use crate::cars::{CARS, LOAD_TAB};
+    use crate::graduate::Kind;
+    let p = pool();
+    let chunk = |id: u32, body: &[u8]| {
+        let mut v = id.to_le_bytes().to_vec();
+        v.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        v.extend_from_slice(body);
+        v
+    };
+    let mut ev = event_with(true);
+    ev.extend(event_with(false));
+    let f = chunk(0x8003_4A10, &[chunk(0x34A1D, &p.body()), chunk(0x34A11, &ev)].concat());
+    let lzc = jdlz_stub(f.len());
+    let d = CARS.decode(&input(&f, &lzc)).unwrap();
+    let mut m: std::collections::BTreeMap<String, Vec<u8>> =
+        d.items.iter().map(|i| (i.path.clone(), i.bytes.clone())).collect();
+    assert!(m.contains_key(Table::Event.item()), "the events are taken");
+    let hash = |m: &std::collections::BTreeMap<String, Vec<u8>>| {
+        CARS.load_open("global", &MemItems(m.clone())).unwrap().hash()
+    };
+    let mut no_tab = m.clone();
+    no_tab.remove(LOAD_TAB);
+    let want = hash(&m);
+    assert_eq!(want, hash(&no_tab), "the same model with and without the index");
+    assert_ne!(m[LOAD_TAB], Vec::<u8>::new());
+    // The pool's names move: the events' offsets change with them, though the events' text is the same.
+    let pool_text = String::from_utf8(m[POOL_ITEM].clone()).unwrap();
+    let swapped = pool_text.replace("RACER_A", "TMP").replace("MOVIE.VP6", "RACER_A").replace("TMP", "MOVIE.VP6");
+    assert_ne!(pool_text, swapped);
+    m.insert(POOL_ITEM.into(), swapped.into_bytes());
+    no_tab.insert(POOL_ITEM.into(), m[POOL_ITEM].clone());
+    assert_ne!(hash(&m), want, "the pool counts");
+    assert_eq!(hash(&m), hash(&no_tab), "a changed pool: the index is not used for the tables that read it");
 }
 
 fn round_trip_none(bun: &[u8], lzc: &[u8]) -> bool {
@@ -239,7 +285,11 @@ fn the_players_career_tables_round_trip() {
     let root = testkit::game_root();
     let bun = std::fs::read(ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN")).unwrap();
     let lzc = std::fs::read(ob_core::game_fs::path(&root, "GLOBAL/GlobalB.lzc")).unwrap();
-    assert_eq!(ob_formats::formats::jdlz::decompress(&lzc).unwrap(), bun, "the game's copy and GLOBALB.BUN say the same");
+    assert_eq!(
+        ob_formats::formats::jdlz::decompress(&lzc).unwrap(),
+        bun,
+        "the game's copy and GLOBALB.BUN say the same"
+    );
     let got = round_trip(&bun, &lzc);
     assert_eq!(got.len(), 13, "{:?}", got.keys().collect::<Vec<_>>());
     let ev = String::from_utf8(got["global/career/events.toml"].clone()).unwrap();
