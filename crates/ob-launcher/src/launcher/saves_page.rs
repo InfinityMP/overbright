@@ -899,6 +899,7 @@ pub fn fake_plan(from: PathBuf) -> Plan {
             covers: (1..=covers)
                 .map(|n| FileCopy { name: format!("{name} DVD {n}"), bytes: Vec::new(), mtime: None })
                 .collect(),
+            sidecar: None,
         },
         act,
     };

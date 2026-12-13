@@ -1,0 +1,86 @@
+//! The files of a mod folder an export carries as they are (their own formats, checked to read): engine table
+//! overrides, UI art (texture images and fonts) and the fonts of a language. Each is a file the game reads from a
+//! mounted pack's folder, so each path here is also on the unpack list ([`super::UNPACKED_DIRS`]).
+
+use std::path::Path;
+
+use ob_asset_format::engine_tables as et;
+
+/// The most a carried folder is walked down (a pack's texture folders hold their images one or two levels down).
+const DEPTH: usize = 3;
+
+/// The folders of UI texture images the game reads from a pack, as the pack keeps them. `global/textures/images`
+/// holds the UI's `ui/` and a converted texture pack's `world`, `car` and `any` too.
+const IMAGE_DIRS: &[&str] = &["frontend/textures/images", "global/textures/images"];
+
+fn is_image(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.ends_with(".png") || n.ends_with(".dds")
+}
+
+fn is_font(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".bin")
+}
+
+/// The files of `dir/rel` (recursively, sorted) that `keep` accepts, as logical paths with their bytes. A file that is
+/// not a valid logical path, is a link or is too large to share is left out.
+fn walk(dir: &Path, rel: &str, depth: usize, keep: &dyn Fn(&str, &Path) -> bool, out: &mut Vec<(String, Vec<u8>)>) {
+    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { return };
+    let mut names: Vec<_> = rd.flatten().collect();
+    names.sort_by_key(|e| e.file_name());
+    for e in names {
+        let Some(n) = e.file_name().to_str().map(str::to_string) else { continue };
+        let path = format!("{rel}/{n}");
+        let Ok(t) = e.file_type() else { continue };
+        if t.is_dir() && depth > 0 {
+            walk(dir, &path, depth - 1, keep, out);
+        } else if t.is_file()
+            && ob_asset_format::names::logical_path(&path, false).is_ok()
+            && keep(&n, &e.path())
+            && e.metadata().is_ok_and(|m| m.len() <= ob_map::tools::map::share::MAX_BYTES)
+            && let Ok(b) = std::fs::read(e.path())
+        {
+            out.push((path, b));
+        }
+    }
+}
+
+/// The engine table overrides of the mod (`tables/<name>.toml`) that read.
+pub(super) fn table_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut all = Vec::new();
+    walk(dir, et::DIR, 0, &|n, _| n.ends_with(".toml"), &mut all);
+    all.retain(|(path, bytes)| {
+        let stem = path.rsplit('/').next().and_then(|n| n.strip_suffix(".toml")).unwrap_or_default();
+        et::parse(stem, bytes).is_ok()
+    });
+    all
+}
+
+/// The UI art of the mod: texture images (`frontend/textures/images/`, `global/textures/images/`) and the fonts every
+/// language shares (`frontend/ui/fonts/*.bin`, kept when they read).
+pub(super) fn ui_art_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for d in IMAGE_DIRS {
+        walk(dir, d, DEPTH, &|n, _| is_image(n), &mut out);
+    }
+    walk(dir, super::ui_art::FONT_DIR, 0, &|n, p| is_font(n) && super::ui_art::read_font(p).is_ok(), &mut out);
+    out
+}
+
+/// The fonts of each language the mod holds (`text/<language>/fonts/*.bin`, kept when they read), for the language
+/// folders whose key is a pack folder's.
+pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let Ok(rd) = std::fs::read_dir(dir.join("text")) else { return Vec::new() };
+    let mut keys: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|k| ob_asset_format::strings::valid_language_key(k))
+        .collect();
+    keys.sort();
+    let mut out = Vec::new();
+    for k in keys {
+        walk(dir, &format!("text/{k}/fonts"), 0, &|n, p| is_font(n) && super::ui_art::read_font(p).is_ok(), &mut out);
+    }
+    out
+}

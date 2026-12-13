@@ -16,9 +16,13 @@ Both hold the same files: `map.obmap`, the mod's texture list and `textures/…`
 editor's work files (`work/` and every name starting with a dot) are never in them.
 
 A mod that adds a car or changes record values carries them too. The `.zip` holds the mod's files as they are; the
-`.obpk` holds `cars/added.toml` with the unit files of each car it declares (`cars/<NAME>/`), and every
-`records/<kind>.toml` that reads (a file that does not read is left out, and Studio's checks name it). Such a pack is
-tagged **affects play**
+`.obpk` holds `cars/added.toml` with the unit files of each car it declares (`cars/<NAME>/`), the add-on parts of
+`cars/parts.toml` ([Add-on parts](add-on-parts.md)), every `records/<kind>.toml` that reads, and the strings of
+`text/<language>/strings.toml` and `language.toml` ([Translations](translations.md)); a file that does not read is
+left out, and Studio's checks name it. The `.obpk` also holds the engine table overrides (`tables/<name>.toml`), the
+engine sounds (`audio/engine/`), the car builds (`builds/`), the HUD layout, UI art (`frontend/textures/images/`,
+`global/textures/images/`, shared fonts in `frontend/ui/fonts/`) and a language's own fonts (`text/<language>/fonts/`);
+an installed pack unpacks every one of them. A pack with cars, parts, records or tables is tagged **affects play**
 ([Add-on cars](add-on-cars.md), [Career values](career.md); a worked pack is the [example](example-pack.md)).
 
 ## Before you export
@@ -50,7 +54,8 @@ From a shell: `overbright-studio-cli pack export --mod <dir> --to <file.zip>` ([
 Send the file to a friend. They add it in the launcher, on the **Mods** page:
 
 - A `.zip`: **Import a map mod…**, then turn the mod on with its switch.
-- A `.obpk`: **Import…** under **Mod packs**. A pack file also shows in the map mod import's file list.
+- A `.obpk`: **Import…** under **Mod packs**. A pack file also shows in the map mod import's file list, and one
+  dropped on the launcher's window or given to `overbright --add-packages` is added as a mod pack too.
 
 Studio never turns a mod on by itself. Packs apply in the order the launcher shows, the first line the strongest.
 **Move up** and **Move down** change it. If two mods give the same value, Studio's Changes page shows who wins

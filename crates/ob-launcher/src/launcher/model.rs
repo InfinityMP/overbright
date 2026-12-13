@@ -1739,6 +1739,26 @@ pub fn read_packages(dir: &Path) -> Vec<DirEntry> {
     v
 }
 
+/// Whether `p` is a mod pack file (`.obpk`): given among texture packages (dropped, or on the command line) it is
+/// added as a mod pack, as the Mods page's "Add map mod…" adds one, not read as a texture package.
+pub fn is_mod_pack_file(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ob_asset_format::modpack::EXTENSION))
+}
+
+/// Mod pack files added (see [`is_mod_pack_file`]): per file whether it was added and its result line.
+pub fn add_mod_packs(env: &dyn Env, paths: &[PathBuf]) -> Vec<(bool, String)> {
+    paths
+        .iter()
+        .map(|p| {
+            let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            match env.import_pack(p) {
+                Ok(id) => (true, format!("{name}: mod pack added ({id}); turn it on in the Mods page")),
+                Err(e) => (false, format!("{name}: not added: {e}")),
+            }
+        })
+        .collect()
+}
+
 /// Paths given as packages (dropped, or on the command line) with each
 /// folder that is no package (no `texmod.def`, no TexWizard pack) standing
 /// for the TexWizard packs in it, when it holds any.

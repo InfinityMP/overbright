@@ -6,7 +6,7 @@
 //! ```toml
 //! [[part]]
 //! car = "PEUGOT"                 # a car of the part database (original or added), or "*" for every car
-//! slot = 9                       # the slot the part fills (0..0xAA)
+//! slot = 12                      # the slot the part fills (0..0xAA): 12 (0x0C) the spoiler, 9 the hood
 //! name = "OB TEST SPOILER"       # what the shop shows
 //! copy_of = "0x1A2B3C4D"         # a part of the database it starts from: its hash, or its name (hashed)
 //! level = 2                      # optional, 1..=3: the upgrade level (price, unlock and points follow the slot's
@@ -224,6 +224,15 @@ fn prepare(db: &mut PartDb, d: &NewPart, seen: &HashSet<u32>) -> Result<(Part, A
     let Some(src) = db.parts.iter().find(|p| p.hash == d.copy_of && p.slot == kind).copied() else {
         return Err(format!("there is no part {:08X} for slot {} to copy", d.copy_of, d.slot));
     };
+    // The shops never list a hood of kind 5 (0x5449D0): taken, but the player will not find it there.
+    if d.slot == 9 && src.kind == 5 {
+        log::warn!(
+            "add-on part {} of {}: its source {:08X} is a hood of kind 5, which the shops never list",
+            d.name,
+            d.source,
+            d.copy_of
+        );
+    }
     let level = d.level.unwrap_or(src.level);
     if !(1..=3).contains(&level) {
         return Err(format!("level {level}: an added part is level 1 to 3 (0 is the stock part, 4 a unique one)"));
@@ -421,10 +430,15 @@ pub fn entries_text(entries: &[Entry]) -> String {
 
 /// What a profile's sidecar entries become on a save: the entries of the profile as it is now (`now`), and of the
 /// entries the sidecar held (`old`) the parts that are not a mounted pack's now (a pack switched off keeps its
-/// parts in the sidecar), for the cars still in their place.
-pub fn merged(old: &[Entry], now: Vec<Entry>, declared: &Declared) -> Vec<Entry> {
+/// parts in the sidecar), for the cars still in their place. `places` are the profile's cars as they are now
+/// (where, car): an old entry whose car is no longer in its place (sold, or another car there) is dropped, so a car
+/// of the same type bought there later starts without the parts.
+pub fn merged(old: &[Entry], now: Vec<Entry>, declared: &Declared, places: &[(String, String)]) -> Vec<Entry> {
     let mut out = now;
     for o in old {
+        if !places.iter().any(|(at, car)| *at == o.at && *car == o.car) {
+            continue;
+        }
         let keep_installed: BTreeMap<u8, u32> =
             o.installed.iter().filter(|&(_, &h)| !declared.is_declared(h)).map(|(&s, &h)| (s, h)).collect();
         let keep_owned: BTreeSet<(u8, u32)> =

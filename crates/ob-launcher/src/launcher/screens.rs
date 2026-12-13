@@ -3678,6 +3678,16 @@ impl<'e> App<'e> {
                     (archive(p) && !ob_assets::texture_mods::zip_has_texwizard_pack(p))
                         || (purpose == Some(BrowseFor::HudMod) && p.is_dir())
                 });
+                // A mod pack file is added as one (as "Add map mod…" does), not read as a texture package.
+                let (mod_packs, packs): (Vec<PathBuf>, Vec<PathBuf>) =
+                    packs.into_iter().partition(|p| super::model::is_mod_pack_file(p));
+                if !mod_packs.is_empty() {
+                    self.go(Screen::Mods);
+                    let lines = super::model::add_mod_packs(self.env, &mod_packs);
+                    self.model.mods.results =
+                        lines.into_iter().map(|(ok, l)| (if ok { Mark::Ok } else { Mark::Error }, l)).collect();
+                    self.refresh_mods();
+                }
                 // A dropped folder that is no package: the TexWizard packs in it.
                 let packs = super::model::expand_packages(packs);
                 if !packs.is_empty() {

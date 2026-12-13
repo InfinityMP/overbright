@@ -85,11 +85,31 @@ impl Profile {
         out
     }
 
+    /// Where each car of the profile is kept now (where, car): its career slots and My Cars records, and the slots
+    /// the sidecar keeps for an added car (`added`; while its pack is off the slot holds its stand-in).
+    fn places(&self, added: &[ob_assets::mod_packs::sidecar::Car]) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for i in 0..self.slots.len().min(CAR_SLOTS) {
+            if let Some(car) = self.stashed_slot(i).and_then(|s| s.car.clone()) {
+                out.push((career_at(i), car));
+            }
+        }
+        out.extend(self.my_cars.iter().flatten().filter(|m| !m.car.is_empty()).map(|m| (mycar_at(m.id), m.car.clone())));
+        out.extend(added.iter().map(|c| (career_at(c.slot), c.name.clone())));
+        out
+    }
+
     /// The sidecar text of this profile on a save: what it has of add-on parts now, and what its sidecar held of
-    /// parts whose pack is not mounted (`old`: the text kept with the profile). Empty when there is none.
-    pub fn added_side_text(&self, old: &str) -> String {
+    /// parts whose pack is not mounted (`old`: the text kept with the profile) for the cars still in their places
+    /// (`added`: the added cars' slots the sidecar keeps). Empty when there is none.
+    pub fn added_side_text(&self, old: &str, added: &[ob_assets::mod_packs::sidecar::Car]) -> String {
         let now = if self.scratch { Vec::new() } else { self.added_entries() };
-        addon_parts::entries_text(&addon_parts::merged(&addon_parts::parse_entries(old), now, &addon_parts::declared()))
+        addon_parts::entries_text(&addon_parts::merged(
+            &addon_parts::parse_entries(old),
+            now,
+            &addon_parts::declared(),
+            &self.places(added),
+        ))
     }
 
     /// Puts the sidecar's add-on parts (`text`, as [`Profile::added_side_text`] wrote it) on the cars they were
@@ -184,7 +204,7 @@ mod tests {
         assert_eq!(native.payload, plain.to_native(&base, &ctx).payload, "the native save never names the added part");
         assert!(!native.payload.windows(4).any(|w| w == added.to_le_bytes()));
         // The sidecar entries bring it back on the same car in the same place.
-        let side = p.added_side_text("");
+        let side = p.added_side_text("", &[]);
         assert!(side.contains("career:0") && side.contains(&added.to_string()), "{side}");
         let mut q = Profile::from_native(&native, &ctx);
         assert!(!q.owned.contains(&(9, added)));
@@ -201,7 +221,20 @@ mod tests {
         let mut off = Profile::from_native(&native, &ctx);
         off.apply_added_parts(&side);
         assert!(off.installed.get(&9).is_none());
-        assert_eq!(off.added_side_text(&side), side, "kept while the pack is off");
+        assert_eq!(off.added_side_text(&side, &[]), side, "kept while the pack is off");
+        // Sold while the pack is off (another car in the slot): a save drops the kept parts, so the same car bought
+        // there again does not get them back.
+        let mut sold = off.clone();
+        sold.take_stock_car(0, "FOCUS");
+        let after = sold.added_side_text(&side, &[]);
+        assert_eq!(after, "", "the parts went with the car");
+        sold.take_stock_car(0, "PEUGOT");
+        assert_eq!(sold.added_side_text(&after, &[]), "");
+        std::fs::write(&order, "# Overbright mods v1\nobparts\n").unwrap();
+        ob_assets::mod_packs::mount(&[]);
+        let mut again = sold.clone();
+        again.apply_added_parts(&after);
+        assert!(again.installed.get(&9).is_none() && !again.owned.contains(&(9, added)), "no free part");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

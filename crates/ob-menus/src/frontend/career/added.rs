@@ -97,6 +97,7 @@ impl Profile {
                 name: car.clone(),
                 native,
                 check: slot_digest(written, i),
+                check_before: None,
                 installed: cs.installed.iter().map(|(&k, &h)| (k, h)).collect(),
                 owned: cs.owned.iter().copied().collect(),
                 perf: cs.perf.iter().copied().collect(),
@@ -111,9 +112,10 @@ impl Profile {
         for c in kept {
             if c.slot < self.slots.len().min(5)
                 && !out.iter().any(|o| o.slot == c.slot)
-                && slot_digest(written, c.slot) == c.check
+                && c.matches(slot_digest(written, c.slot))
             {
-                out.push(c.clone());
+                // Recorded against the slot as written now.
+                out.push(Car { check: slot_digest(written, c.slot), check_before: None, ..c.clone() });
             }
         }
         out.sort_by_key(|c| c.slot);
@@ -122,12 +124,13 @@ impl Profile {
 
     /// Put the added cars of `cars` (the sidecar's records) back in their slots of this profile, read from `save`:
     /// each one whose car is in force (its pack on, declared and with its unit) and whose slot holds the bytes it
-    /// recorded. Every other slot keeps what the profile file holds.
+    /// recorded ([`Car::matches`]: as written, or as before a save whose profile write failed). Every other slot
+    /// keeps what the profile file holds.
     pub fn apply_added(&mut self, cars: &[Car], save: &NativeSave) {
         for c in cars {
             if c.slot >= self.slots.len().min(5)
                 || !ob_assets::car::added::is_added(&c.name)
-                || slot_digest(save, c.slot) != c.check
+                || !c.matches(slot_digest(save, c.slot))
             {
                 continue;
             }
@@ -297,6 +300,7 @@ mod tests {
             name: "OBTEST".into(),
             native: "PEUGOT".into(),
             check: u64::MAX - 5,
+            check_before: Some(7),
             installed: vec![(0x1D, 0xFFFF_FFFF), (3, 7)],
             owned: vec![(7, 1)],
             perf: vec![1, 0x43],
@@ -307,7 +311,7 @@ mod tests {
             levels: Some([0.5f32.to_bits(); 10]),
             tuning: vec![vec![100; 41]; 5],
         };
-        let none = Car { levels: None, slot: 4, ..c.clone() };
+        let none = Car { levels: None, slot: 4, check_before: None, ..c.clone() };
         let text = to_text_with(&[], &[c.clone(), none.clone()]);
         assert_eq!(parse_cars(&text), [c, none]);
         assert!(parse(&text).is_empty(), "no pack");

@@ -327,7 +327,7 @@ fn write_sidecar(copy: &Working, draft: &Draft, base: &NativeSave, new: &NativeS
     let packs = old.as_deref().map(sc::parse).unwrap_or_default();
     // The add-on parts the profile keeps are kept as they were (the draft does not change them).
     let parts = old.as_deref().map(|t| ob_assets::car::addon_parts::entries_text(&ob_assets::car::addon_parts::parse_entries(t))).unwrap_or_default();
-    sc::write_with_in(&copy.dir, &copy.name, &packs, &cars, &parts).with_context(|| file.display().to_string())
+    sc::write_with_in(&copy.dir, &copy.name, &packs, &cars, &parts, false).with_context(|| file.display().to_string())
 }
 
 /// Put the copy's last backup back (the apply before it is undone); the bytes it had are kept as a backup too.

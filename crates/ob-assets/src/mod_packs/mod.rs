@@ -13,6 +13,7 @@
 
 pub mod added_cars;
 mod car_builds;
+mod pack_carry;
 mod content;
 mod credits;
 mod convert;
@@ -51,8 +52,10 @@ static ACTIVE: RwLock<Vec<sidecar::Pack>> = RwLock::new(Vec::new());
 
 /// Whether the installed pack `p` carries the "affects play" tag (its manifest, or what its map data holds).
 pub fn pack_affects_play(p: &modpack::Installed) -> bool {
-    let map = materialize(p).ok().and_then(|r| content::read(&r).ok().flatten());
-    sidecar::affects_play(&p.manifest, map.as_ref())
+    match materialize(p) {
+        Ok(root) => inside::root_affects_play(&p.manifest, content::read(&root).ok().flatten().as_ref(), &root),
+        Err(_) => sidecar::affects_play(&p.manifest, None),
+    }
 }
 
 /// The packs mounted in this run (weakest first), for the save sidecar ([`sidecar`]).
@@ -234,8 +237,9 @@ fn load_in(
         let pack = |map: Option<&MapMod>| sidecar::Pack {
             id: p.id.clone(),
             version: p.manifest.version.to_string(),
-            // A pack with add-on parts changes what a profile can own and fit, so its save names it.
-            affects_play: sidecar::affects_play(&p.manifest, map) || root.join(crate::car::addon_parts::FILE).is_file(),
+            // What it holds counts as well as its manifest's flag (add-on parts, added cars, record overlays, engine
+            // tables): a save made with it names it.
+            affects_play: inside::root_affects_play(&p.manifest, map, &root),
             digest: sidecar::digest_of(p),
         };
         match content::read(&root) {
@@ -384,6 +388,29 @@ pub fn stack_in(dir: &Path, base: Option<&BaseId>) -> (modpack::Plan, Vec<(Strin
     (plan, out.mods)
 }
 
+/// The files the game reads of a mounted pack, by logical path: [`UNPACKED_FILES`] and everything under
+/// [`UNPACKED_DIRS`]. A pack file's other entries (`pack.toml`, the provenance, the items file) are not unpacked.
+/// The pack writers ([`pack_export::write_pack`]) refuse a content file outside this list, so what an export writes is
+/// what an install unpacks. Changing either list changes what an unpacked folder holds: bump [`UNPACK_LAYOUT`] with it.
+pub const UNPACKED_FILES: &[&str] = &[store::FILE];
+/// The folders of [`UNPACKED_FILES`]: map data and images, cars and parts, front-end art, the HUD layout and fonts,
+/// strings, record overlays, engine tables, engine sounds and car builds.
+pub const UNPACKED_DIRS: &[&str] =
+    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/"];
+/// The layout of an unpacked folder: part of its name, so a folder unpacked with another list is unpacked again.
+pub const UNPACK_LAYOUT: u32 = 3;
+
+/// Whether a pack file's entry `path` is unpacked (see [`UNPACKED_FILES`]).
+pub fn is_unpacked(path: &str) -> bool {
+    UNPACKED_FILES.contains(&path) || UNPACKED_DIRS.iter().any(|d| path.starts_with(d))
+}
+
+/// The folder a pack file of the pack `id` with the bundle digest `digest` is unpacked into, under `cache`.
+fn unpack_dir(cache: &Path, id: &str, digest: &str) -> PathBuf {
+    let key = digest.replace(':', "-");
+    cache.join("mod-packs").join(format!("{id}-{}-v{UNPACK_LAYOUT}", &key[..key.len().min(24)]))
+}
+
 /// A pack's files on disk: its folder, or the folder its pack file was unpacked into.
 pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
     use ob_asset_format::bundle::{self, Bundle};
@@ -392,21 +419,17 @@ pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
         modpack::Source::File(f) => f,
     };
     let b = Bundle::open(file, bundle::Kind::PackFile).map_err(|e| e.to_string())?;
-    let key = b.digest().to_string().replace(':', "-");
     let cache = ob_core::cache::dir().unwrap_or_else(|| std::env::temp_dir().join("overbright-cache"));
-    let root = cache.join("mod-packs").join(format!("{}-{}", p.id, &key[..key.len().min(24)]));
+    let root = unpack_dir(&cache, &p.id, &b.digest().to_string());
     if root.join(".complete").is_file() {
         return Ok(root);
     }
     b.verify().map_err(|e| e.to_string())?;
     let tmp = cache.join("mod-packs").join(format!(".tmp-{}-{}", p.id, ob_core::unique_tag()));
     let _ = std::fs::remove_dir_all(&tmp);
-    let wanted = |path: &str| {
-        path == store::FILE || ["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/"].iter().any(|d| path.starts_with(d))
-    };
     let mut total = 0u64;
     let r = (|| -> Result<(), String> {
-        for e in b.entries().iter().filter(|e| wanted(&e.path)) {
+        for e in b.entries().iter().filter(|e| is_unpacked(&e.path)) {
             total += e.size;
             if total > ob_map::tools::map::share::MAX_BYTES
                 || (e.path == store::FILE && e.size > ob_map::tools::map::format::MAX_FILE_BYTES)
@@ -440,3 +463,6 @@ pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod complete_tests;

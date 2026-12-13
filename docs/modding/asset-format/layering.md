@@ -63,7 +63,11 @@ the one in use is …"). A pack made from a Studio map mod holds the kinds as th
 file, stay in a `map.obmap` that holds nothing else. An older pack with its whole map in `map.obmap` and `textures/world|car/…` still reads, and a converted texture
 pack's `global/textures/images/` folders are read by renderer (§7). The game reads them above the plain map mods and
 reports clashes between packs (§4) in its log and in the launcher's Mods page. A `.obpk` is unpacked once into the cache,
-keyed by its digest.
+keyed by its digest and the unpack layout (`mod-packs/<id>-<digest>-v<layout>`). What is unpacked is one list
+(`mod_packs::UNPACKED_FILES` and `UNPACKED_DIRS`: `map.obmap` and everything under `textures/`, `world/`, `races/`,
+`cars/`, `global/`, `frontend/`, `text/`, `records/`, `tables/` and `audio/`); the pack writers refuse a content file
+outside it, so everything an export writes is read after an install, and the layout number changes with the list, so a
+folder unpacked with another list is unpacked again.
 
 ## 3. Merge rules
 
@@ -248,7 +252,15 @@ the original reads that folder). Each profile save writes it while a pack is on,
 never gets the file or the folder. A profile load reads it: an `affects_play` pack that was on at the last save and
 is off, not installed, or another version or content now is reported in the log ("this save was made with the mod pack
 X 1.0.0, which is off now (nothing was changed in the save)"); a looks-only pack is not. `affects_play` is the
-manifest's value or, when the pack's map data holds placements, races or collision edits, true (the stricter value).
+manifest's value or, when the pack holds placements, races or collision edits, added cars (`cars/added.toml`), add-on
+parts (`cars/parts.toml`), record overlays (`records/*.toml`) or engine tables (`tables/*.toml`), true (the stricter
+value; the same check gives Look inside its tag).
+The sidecar is written before the profile file, durable when Durable Saves is on. A sidecar that cannot be written
+fails the save (the game's save error) and the profile file is not written, so the two never disagree. Should the
+profile's own write fail after it, each `[[car]]` entry also keeps `check_before`, the digest of its slot as the file
+held it before, and a load accepts either digest. Save Backups copy the sidecar with the profile
+(`<NAME> Backups/<NAME>/mods/<backup's name>`), and the launcher's snapshots (`mods.toml`), restore, rename,
+duplicate and delete take it with the profile.
 A trial run's copy (Try it once) has its own sidecar folder in its data home, so the player's own is not touched.
 A career slot that holds an added car (a pack's) is a `[[car]]` entry: the profile file's slot holds a stand-in, an
 original car, and the entry holds the added car and its state; the file is written while such an entry exists even
