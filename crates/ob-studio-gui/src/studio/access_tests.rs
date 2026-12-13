@@ -122,6 +122,7 @@ fn view_row(s: &Studio) -> usize {
         Workspace::Looks => s.looks.focus,
         Workspace::Hud => s.hud.focus,
         Workspace::Bench => s.bench.focus,
+        Workspace::Cars => s.cars.focus,
         Workspace::Changes => s.changes.focus,
         Workspace::Data => s.data.row.unwrap_or(0),
         _ => 0,

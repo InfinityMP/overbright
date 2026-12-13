@@ -10,10 +10,10 @@ use super::workspace::{Kind, Section, Workspace};
 pub const MENU_H: f32 = 32.0;
 /// A tool workspace's toolbar (the map editor's `TOOLBAR_H`).
 pub const TOOLBAR_H: f32 = 40.0;
-/// The rail: with names and Ctrl+number at 850 or more lines, icons only below.
+/// The rail: with names and Ctrl+number at 860 or more lines, icons only below.
 pub const RAIL_W: f32 = 72.0;
 pub const RAIL_ICONS_W: f32 = 48.0;
-pub const RAIL_NAMES_FROM_H: f32 = 850.0;
+pub const RAIL_NAMES_FROM_H: f32 = 860.0;
 /// A folded panel's strip (the map editor's fold strip).
 pub const STRIP: f32 = 28.0;
 /// The left panel: its width by default (wide windows / below), its drag range, and below which window width it
@@ -401,7 +401,7 @@ impl Layout {
 
 /// The rail's entry height with names (the icon, the name and the key), at its largest and at its smallest.
 pub const RAIL_ITEM_H: f32 = 82.0;
-pub const RAIL_ITEM_MIN: f32 = 70.0;
+pub const RAIL_ITEM_MIN: f32 = 64.0;
 
 /// Where the rail's entries and the MAKE / SHARE headings go in `rail`: the entries from the top (Home, then MAKE
 /// and its workspaces) and from the bottom (Settings, Mod, with SHARE over them). With names the entries share

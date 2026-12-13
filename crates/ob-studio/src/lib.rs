@@ -17,6 +17,7 @@ pub mod changes;
 pub mod bench;
 pub mod bench_runs;
 pub mod bisect;
+pub mod cars;
 pub mod chase_view;
 pub mod cli;
 pub mod collision_view;
@@ -49,10 +50,10 @@ pub mod world_checks;
 pub mod writer_bugs;
 
 /// The documents of a mod's history: the map (`map.obmap`), the texture list (`looks.toml`, [`looks`]), the HUD
-/// layout (`frontend/ui/hud-layout.toml`, [`hud`]) and the record overlays of the cars, the performance packages and
+/// layout (`frontend/ui/hud-layout.toml`, [`hud`]), the cars the mod adds (`cars/added.toml`, [`cars`]) and the record overlays of the cars, the performance packages and
 /// the preset rides (`records/car.toml`, `part.toml`, `preset.toml`, [`records`]).
 pub const MOD_DOCS: &[&str] =
-    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2]];
+    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2], cars::FILE];
 
 /// The documents of the mod in `dir`: [`MOD_DOCS`], plus the strings and language files of every language the game
 /// has or the mod folder holds (`text/<language>/strings.toml`, [`strings`]).

@@ -1,0 +1,177 @@
+//! The Cars workspace: on the rail with its own key, a car made from a copy as one step of the mod's history, the
+//! refusals, the checks, the previews on the Bench and in Data, and the page drawn inside its area at the review
+//! sizes.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use ob_map::tools::map::format::MapMod;
+use ob_map::tools::map::store;
+use ob_studio::history::{self, History};
+
+use super::Studio;
+use super::cars::{Ask, Id};
+use super::lists::Line;
+use super::shot::{frames, raw_input};
+use super::workspace::{Section, Workspace};
+
+const FOLDER: &str = "harbour-edits";
+const MAP: &str = "overbright-map 1\nname = Harbour\n";
+
+fn maps(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ob-studio-cars-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let dir = d.join(FOLDER);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = MapMod::parse(MAP).unwrap().write();
+    let mut h = History::open(&dir, &store::editor_dir(&d, FOLDER), &[store::FILE], "test", Arc::new(history::disk::Real)).unwrap();
+    h.commit("test", "Make the mod", BTreeMap::from([(store::FILE.to_string(), Some(text))])).unwrap();
+    h.save().unwrap();
+    std::fs::write(d.join("enabled.txt"), format!("{FOLDER}\n")).unwrap();
+    d
+}
+
+fn bases() -> Vec<String> {
+    ["PEUGOT", "TAXI", "350Z"].iter().map(|s| s.to_string()).collect()
+}
+
+fn doc(maps: &std::path::Path) -> Option<String> {
+    let h = History::open_read(&maps.join(FOLDER), &store::editor_dir(maps, FOLDER), &ob_studio::mod_docs(&maps.join(FOLDER)), Arc::new(history::disk::Real)).unwrap();
+    h.doc(ob_studio::cars::FILE).map(str::to_string)
+}
+
+fn labels(maps: &std::path::Path) -> Vec<String> {
+    let h = History::open_read(&maps.join(FOLDER), &store::editor_dir(maps, FOLDER), &ob_studio::mod_docs(&maps.join(FOLDER)), Arc::new(history::disk::Real)).unwrap();
+    h.steps().iter().map(|s| s.label.clone()).collect()
+}
+
+fn page(maps: &std::path::Path) -> Studio {
+    let mut s = Studio::new(maps.to_path_buf(), Some(FOLDER));
+    s.nav.workspace = Workspace::Cars;
+    s.cars.cars.feed(bases(), doc(maps).as_deref(), true);
+    s
+}
+
+/// Make `name` from `from` through the page's own rows.
+fn make(s: &mut Studio, name: &str, from: &str) {
+    let at = s.cars.cars.sources().iter().position(|c| c == from).unwrap();
+    while s.cars.cars.source_name().as_deref() != Some(from) {
+        s.cars.cars.activate(Id::Source, 1);
+    }
+    assert_eq!(s.cars.cars.source_name().as_deref(), Some(from), "{at}");
+    s.cars.cars.commit_text(Id::Name, name);
+    s.cars.cars.activate(Id::Make, 0);
+}
+
+#[test]
+fn cars_has_its_place_on_the_rail_and_a_free_key() {
+    assert!(Workspace::ALL.contains(&Workspace::Cars));
+    assert_eq!(Workspace::Cars.section(), Section::Make);
+    assert_eq!(Workspace::Cars.ctrl_key(), "9");
+    assert_eq!(Workspace::from_view("@cars"), Some(Workspace::Cars));
+    assert_eq!(Workspace::Cars.on_rail(), Workspace::Cars);
+    let others: Vec<_> = Workspace::ALL.into_iter().chain(Workspace::PAGES).filter(|w| *w != Workspace::Cars).collect();
+    assert!(others.iter().all(|w| w.ctrl_key() != "9"));
+}
+
+#[test]
+fn a_copy_is_made_named_and_written_as_one_step() {
+    let d = maps("make");
+    let mut s = page(&d);
+    make(&mut s, "harbour taxi", "TAXI");
+    let Some(Ask::Commit { label, .. }) = s.cars.cars.ask.clone() else { panic!("asked {:?}", s.cars.cars.ask) };
+    assert_eq!(label, "Add car HARBOUR_TAXI");
+    s.cars_asks();
+    let text = doc(&d).expect("the mod keeps the list");
+    assert!(text.contains("HARBOUR_TAXI") && text.contains("TAXI"));
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Add car HARBOUR_TAXI"));
+    // The list shows the car and its check, and the car joins the cars that can be copied.
+    let s_lines = s.cars.cars.lines();
+    assert!(s_lines.contains(&Id::Car(0)));
+    assert!(s.cars.cars.sources().contains(&"HARBOUR_TAXI".to_string()));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_refused_name_writes_nothing() {
+    let d = maps("refuse");
+    let mut s = page(&d);
+    make(&mut s, "taxi", "PEUGOT");
+    assert!(s.cars.cars.ask.is_none(), "a name the game has");
+    s.cars.cars.commit_text(Id::Name, "");
+    let ob = s.cars.cars.activate(Id::Make, 0);
+    assert!(matches!(ob, super::cars::Act::Note(Some((ob_look::lamp::Mark::Warn, _)))));
+    assert!(doc(&d).is_none());
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn removing_a_car_is_a_step_and_the_list_goes_when_empty() {
+    let d = maps("remove");
+    let mut s = page(&d);
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
+    s.cars.cars.activate(Id::Car(0), 2);
+    s.cars_asks();
+    assert_eq!(doc(&d), None);
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Remove car A_CAR"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_previews_go_to_the_bench_and_to_data() {
+    let d = maps("preview");
+    let mut s = page(&d);
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
+    s.cars.cars.activate(Id::Car(0), 0);
+    assert_eq!(s.cars.cars.ask, Some(Ask::Bench("TAXI".into())));
+    s.cars_asks();
+    assert_eq!(s.nav.workspace, Workspace::Bench);
+    assert_eq!(s.bench.car.as_deref(), Some("TAXI"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn without_a_mod_the_page_says_so_and_has_no_rows() {
+    let d = maps("nomod");
+    let mut s = page(&d);
+    s.cars.cars.feed(bases(), None, false);
+    assert!(s.cars.cars.lines().is_empty());
+    assert!(!s.cars.lines().iter().any(|l| matches!(l, Line::Car(_))));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn the_page_draws_at_the_review_sizes() {
+    let d = maps("draw");
+    for size in [(1280, 800), (960, 600), (1920, 1080)] {
+        let mut s = page(&d);
+        make(&mut s, "A_CAR", "TAXI");
+        s.cars_asks();
+        s.frame(raw_input(size, 1.0, 0, vec![]));
+        frames(&mut s, size, 1.0, 2);
+        assert!(s.cars.last.body.width() > 100.0, "{size:?}: the page drew its rows");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn an_added_car_is_a_row_of_changes_and_resetting_it_takes_the_car_out() {
+    let d = maps("changes");
+    let mut s = page(&d);
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    let data = super::changes::load(&d, FOLDER).unwrap();
+    let row = data.rows.iter().find(|r| r.kind == ob_studio::cars::KIND).expect("a row for the added car");
+    assert_eq!((row.key.as_str(), row.added), ("car:A_CAR", true));
+    assert_eq!(super::changes::jump(&data, row, None).as_deref(), Some("ob://harbour-edits/@cars"));
+    assert!(data.steps.iter().any(|st| st.label == "Add car A_CAR" && st.items.iter().any(|(k, _)| k == ob_studio::cars::KIND)));
+    super::changes::reset(&d, FOLDER, &[(ob_studio::cars::KIND.into(), "car:A_CAR".into(), "*".into())], "Give back A_CAR").unwrap();
+    assert_eq!(doc(&d), None);
+    assert!(super::changes::load(&d, FOLDER).unwrap().rows.iter().all(|r| r.kind != ob_studio::cars::KIND));
+    let _ = std::fs::remove_dir_all(d);
+}
