@@ -17,6 +17,7 @@ crates/ob-core/src/cache/prune.rs	5	the asset cache, shader cache and cache veri
 crates/ob-core/src/cache/read_ahead.rs	1	the layer's own folder side or its stamp/cache files
 crates/ob-core/src/cache/temp.rs	4	the asset cache, shader cache and cache verification (own data)
 crates/ob-core/src/fingerprint.rs	2	the game-folder check (size and hash of key files before an import)
+crates/ob-core/src/game_fs/added.rs	2	the player's packs (user-chosen paths): an added car unit's files in a pack, answered for CARS/<NAME>/ (never a game file)
 crates/ob-core/src/log_file.rs	3	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-core/src/platform/dirs.rs	3	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-core/src/platform/vulkan.rs	2	system files (/proc, /sys, /dev, /etc)
@@ -54,6 +55,7 @@ crates/ob-launcher/src/launcher/screens.rs	1	the player's packs, mods and import
 crates/ob-launcher/src/launcher/start_log.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/transfer.rs	8	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/trial.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
+crates/ob-assets/src/mod_packs/added_cars.rs	2	the player's packs, mods and importers (user-chosen paths): a pack's added car unit folders
 crates/ob-assets/src/mod_packs/content.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/convert.rs	5	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/credits.rs	1	the player's mod credits file (a user-chosen folder)

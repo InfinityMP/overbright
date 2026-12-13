@@ -11,6 +11,7 @@
 //! A pack that is refused (another Overbright, another base set, a missing dependency) is not mounted at all and the
 //! log says why; clashes between packs are logged, never errors.
 
+pub mod added_cars;
 mod content;
 mod credits;
 mod convert;
@@ -278,6 +279,7 @@ pub fn mount(taken: &[String]) -> Mounted {
         strings::mount(&[]);
         crate::engine_tables::mount(&with_test_mod(Vec::new()));
         crate::engine_sounds::mount(&[]);
+        added_cars::mount(&ob_core::game_root(), &[]);
         ROOTS.write().unwrap_or_else(|e| e.into_inner()).clear();
         ACTIVE.write().unwrap_or_else(|e| e.into_inner()).clear();
         return Mounted::default();
@@ -318,6 +320,7 @@ pub fn mount(taken: &[String]) -> Mounted {
     strings::mount(&roots);
     crate::engine_tables::mount(&with_test_mod(roots.clone()));
     crate::engine_sounds::mount(&roots);
+    added_cars::mount(&ob_core::game_root(), &roots);
     *ROOTS.write().unwrap_or_else(|e| e.into_inner()) = roots;
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = out.packs.clone();
     out

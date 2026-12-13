@@ -708,3 +708,74 @@ fn a_mount_with_no_order_file_leaves_no_pack_in_force() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// A pack that adds a car unit (`cars/OBTEST/`, the placeholder test car in the original's encoding): switched on, the
+/// game's car load reads its files under `CARS/OBTEST/` through the game files, with the same parsers as an original
+/// car's; switched off, nothing of it is read. A unit named like an original car is refused.
+#[test]
+fn an_added_car_unit_is_read_by_the_car_load() {
+    let _serial = serial();
+    let home = scratch("addcar-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("addcar-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let dir = mods_dir().join("obtest-car");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        "format = 2\nkind = \"mod\"\nid = \"obtest-car\"\nname = \"Test car\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+         licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n",
+    )
+    .unwrap();
+    crate::car::sample_unit::write(&dir.join("cars/OBTEST"), "OBTEST").unwrap();
+    // A unit under an original car's name, and the pack's other car content: never units.
+    crate::car::sample_unit::write(&dir.join("cars/PEUGOT"), "PEUGOT").unwrap();
+    std::fs::create_dir_all(dir.join("cars/_any/textures/images")).unwrap();
+    let rel = |n: &str| format!("CARS/{n}/GEOMETRY.BIN");
+
+    // Off: nothing mounted, nothing answered.
+    assert!(mount(&[]).mods.is_empty());
+    assert!(ob_core::game_fs::added_names().is_empty());
+    assert!(ob_core::game_fs::read(&game, &rel("OBTEST")).is_err());
+
+    modpack::set_enabled(&mods_dir(), "obtest-car", true).unwrap();
+    mount(&[]);
+    let have_game = ob_core::game_fs::is_file(&game, "GLOBAL/GLOBALB.BUN");
+    if have_game {
+        // With the game's data PEUGOT is an original car type: refused, and the original's file is read.
+        assert_eq!(ob_core::game_fs::added_names(), ["OBTEST"]);
+        assert_ne!(ob_core::game_fs::read(&game, &rel("PEUGOT")).unwrap(), crate::car::sample_unit::geometry("PEUGOT"));
+    } else {
+        assert!(ob_core::game_fs::added_names().contains(&"OBTEST".to_string()));
+    }
+    assert_eq!(ob_core::game_fs::read(&game, &rel("OBTEST")).unwrap(), crate::car::sample_unit::geometry("OBTEST"));
+    // The car load's own reader: the solids and the texture pack, parsed as an original unit's are.
+    let unit = crate::car::UnitFiles::load(&game, "OBTEST").unwrap();
+    let names: Vec<&str> = unit.solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, crate::car::sample_unit::solid_names("OBTEST"));
+    let body = &unit.solids[0];
+    assert_eq!((body.vertices.len(), body.normals.len(), body.indices.len()), (24, 24, 36));
+    assert_eq!(body.textures, [ob_formats::formats::hash::bin_hash("OBTEST_SKIN1")]);
+    assert_eq!((body.bbox_min, body.bbox_max), ([-2.1, -0.9, 0.0], [2.1, 0.9, 1.3]));
+    let skin = &unit.textures[&ob_formats::formats::hash::bin_hash("OBTEST_SKIN1")];
+    assert_eq!((skin.name.as_str(), skin.width, skin.height), ("OBTEST_SKIN1", 8, 8));
+    // A second load is the asset cache's, keyed by the pack file's bytes: the same result.
+    let again = crate::car::UnitFiles::load(&game, "OBTEST").unwrap();
+    assert_eq!(again.solids.len(), 2);
+    // Collision: no `_CV` volume, the default hull (as the original gives such a car).
+    let (hull, _) = crate::car::collision_hull(&unit.geometry, "OBTEST");
+    assert_eq!(hull.len(), 8);
+
+    // Off again: taken down.
+    modpack::set_enabled(&mods_dir(), "obtest-car", false).unwrap();
+    mount(&[]);
+    assert!(ob_core::game_fs::added_names().is_empty());
+    assert!(ob_core::game_fs::read(&game, &rel("OBTEST")).is_err());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

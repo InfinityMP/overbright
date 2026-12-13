@@ -27,6 +27,8 @@ mod model;
 mod paint;
 mod parts;
 mod record;
+#[doc(hidden)]
+pub mod sample_unit;
 mod names;
 mod skin;
 mod wheels;
@@ -42,6 +44,7 @@ pub use self::parts::*;
 pub use self::record::*;
 pub use self::skin::*;
 pub use self::wheels::*;
+pub use self::load::UnitFiles;
 
 #[derive(Clone)]
 pub struct Car {
