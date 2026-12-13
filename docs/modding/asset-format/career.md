@@ -609,8 +609,10 @@ loads unchanged without the pack.
 
 ## 10. Open points
 
-1. How open events, stage ends and unlocks are evaluated in full, and what breaks when events are added: the
-   condition for every **M** list to grow, the save's capacities (visit table 0x180, win lists 35 / 4 / 10).
+1. Traced: how open events, stage ends and unlocks are evaluated, and the limits a pack must keep (open list 64,
+   32 candidates per stage and slot, visit table 384, win lists 35 / 4 / 10, the hard-coded last race 0x04CCE3E1,
+   stage definitions 0..5, marker table 64, World Map list 71), in [formats: Career progression](../../formats/career-2.md#career-progression-what-opens-events-ends-stages-and-unlocks-and-the-limits-a-career-pack-must-keep).
+   Still open there: what event `+0x0C` values 0, 1 and 2 mean (no gating reader found).
 2. Event `+0x06`, `+0x14`, `+0x2C`; stage `u_0x06`, `u_0x26`, `u_0x2c`, `u_0x35`, `u_0x36`, `u_0x38`, `u_0x4c`;
    shop `+0x52..+0x73`, `u_0x78`; car unlock `u_0x04`; message `+0x06`.
 3. The second career container (8 events, 2 stages): no reader found for its career tables; kept. Its performance,

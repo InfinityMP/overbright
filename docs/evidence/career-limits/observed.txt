@@ -1,0 +1,34 @@
+Career progression limits: reads in the original SPEED2.EXE under Wine (docs/formats/career-2.md,
+"Career progression: what opens events, ends stages and unlocks, and the limits a career pack must keep").
+
+Setup: a private copy of the Wine install on its own Xvfb display, no audio, frame period 1/60 s (0x865558).
+The career chunk was edited in the decompressed GlobalB (byte-identical to GLOBAL/GLOBALB.BUN): clones of existing
+stage-1 events appended to 0x34A11 with new hashes, later chunks moved by a multiple of 0x1000. Saves: copies of
+tests/fixtures/native_saves/stage1_win_streetx.sav (stage 1, STAGE_1_SHORT_1 won) and stage5_start.sav.
+Path: title, load the profile, Career > Resume Career > garage > Return to Explore Mode > Yes.
+Reads from g_Career 0x85AD40: open list +0x71C8 (64), kind counts +0x72C8 (bytes: circuit, drag, street X, drift,
+sprint), visit table +0x7AFC / +0x7B00; sim ticks 0x865188.
+
+native data, stage-1 save:
+  free roam: open 4 [0x4F7D2AC5, 0xC7483590, 0xB0DEF68B, 0x1FD60BD2], counts 01 01 00 01 01.
+
+stage-1 caps +0x30 / +0x34 / +0x32 set to -1, 15 clones each of the stage-1 circuit, sprint and street X (269 events):
+  free roam: open 49, counts 10 01 0F 01 10 (16 circuits, 1 drag, 15 street X, 1 drift, 16 sprints).
+  A cap of -1 opens every candidate.
+
+same with 25 clones each (299 events):
+  entering free roam the open list is full (64), sim ticks stay at 4000 (the load's start), the main thread runs,
+  counts 1A 01 xx 01 1A with xx changing on every read (83, 50, D2, B2, 78, E7). 64 - 26 - 26 - 1 - 1 = 10 street X
+  fit; the next street X is picked, dropped and picked again: an endless loop in 0x527D40's slot loop.
+
+native data with S5_CIRCUIT_36's hash 0x04CCE3E1 changed, stage-5 save:
+  the game exits on the way into the world:
+  "Unhandled page fault on read access to 00000010 at address 00527E02"
+  (0x527E02 = mov edx,[esi+0x10] after 0x4FFC90 found no 0x04CCE3E1).
+
+From the earlier run of the same setup (stage-1 save, clones of the stage-1 street X event):
+  20 clones: open 5, one clone among them; 33 clones: loads and plays;
+  34 clones: "Unhandled page fault on read access to 7E570029 at address 00527C66" on entering free roam
+  (the 32-entry candidate array of 0x527BC0 overflowed into the saved this pointer and loop index).
+  Visit count 384 in the save + 20 clones: loads; in free roam entry 384 (a clone's hash) is written to
+  career +0x8700 / +0x8704 and the marker code then zeroes +0x8700, erasing the entry's hash.
