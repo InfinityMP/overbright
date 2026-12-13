@@ -1,0 +1,9 @@
+# Cars this mod adds (Studio, Cars). Each is a copy of another car.
+
+[[added]]
+name = "OBGARAGE"
+copy_of = "PEUGOT"
+
+[[added.preset]]
+name = "OBGARAGE_STREET"
+copy_of = "DDAY_PLAYER_CAR"

@@ -605,6 +605,17 @@ fn warm_up(game: &mut Game, what: &str, frames: usize, env: &BenchEnv) -> Result
             let Mode::Race(r) = &game.mode else { anyhow::bail!("the race ended at the start") };
             let track = r.route.road.length;
             println!("event {}: {} m of road, {} laps", r.event, track as u32, r.laps);
+            // NFSU2_BENCH_RECORDS=1: the values the running game holds for the player's car and the events (the
+            // record overlays of the mounted packs are in them), for the mod proofs.
+            if std::env::var_os("NFSU2_BENCH_RECORDS").is_some()
+                && let Some(d) = game.sim.drive.as_ref()
+            {
+                let [front, rear] = &d.car.car_type.handling.tyres;
+                println!("records: car {} tyre grip front {} rear {}", d.car.car_type.name, front.grip, rear.grip);
+                for e in &game.game_data.career.events {
+                    println!("records: event {} purse {}", e.name, e.reward);
+                }
+            }
             if what == "latency" {
                 return bench_latency(game, frames).map(|()| true);
             }

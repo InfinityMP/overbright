@@ -34,6 +34,7 @@ pub(super) fn record_inputs(line: &args::Line, env: &Env, h: &History, kind: &st
     })?;
     let originals =
         (env.records)(&root, kind).map_err(|e| fail(NO_GAME, format!("the game's {kind} records do not load: {e}")))?;
+    let originals = records::with_added_cars(kind, &originals, h.doc(crate::cars::FILE));
     let file = records::file_of(kind);
     let mine =
         records::read(kind, h.doc(file).unwrap_or_default()).map_err(|e| fail(FAILED, format!("{file} does not read: {e}")))?;

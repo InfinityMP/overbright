@@ -2478,7 +2478,7 @@ impl Studio {
     /// The Dyno view's inputs: the game's car records and this mod's overlay.
     fn dyno_feed(&mut self) {
         let kind = ob_studio::records::CAR;
-        let originals = self.records_of(kind);
+        let originals = self.records_for_mod(kind);
         let mine = self
             .open_mod()
             .map(|m| m.folder.clone())
@@ -2491,7 +2491,7 @@ impl Studio {
     /// The Dyno's edits of one car as one undo step, held to the game's own range unless the mod opted in.
     fn dyno_edits(&mut self, edits: &[ob_studio::data::CellEdit], label: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
-        let Some(originals) = self.records_of(ob_studio::records::CAR) else {
+        let Some(originals) = self.records_for_mod(ob_studio::records::CAR) else {
             self.data.note = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
             return;
         };
@@ -2536,7 +2536,7 @@ impl Studio {
         let Some(kind) = ob_studio::records::kind(kind) else {
             return self.changes.data().map(|d| d.rows.clone()).unwrap_or_default();
         };
-        let (Some(folder), Some(originals)) = (self.open_mod().map(|m| m.folder.clone()), self.records_of(kind)) else {
+        let (Some(folder), Some(originals)) = (self.open_mod().map(|m| m.folder.clone()), self.records_for_mod(kind)) else {
             return Vec::new();
         };
         let path = self.maps.join(&folder).join(ob_studio::records::file_of(kind));
@@ -2576,6 +2576,20 @@ impl Studio {
         self.data_reload();
     }
 
+    /// The game's records of `kind` and, for cars, the open mod's added cars (each a copy of the car it names): the
+    /// records the Data page and the Dyno show and the mod's overlay may name.
+    fn records_for_mod(&mut self, kind: &'static str) -> Option<std::sync::Arc<Vec<Vec<u8>>>> {
+        let base = self.records_of(kind)?;
+        if kind != ob_studio::records::CAR {
+            return Some(base);
+        }
+        let text = self.open_mod().and_then(|m| std::fs::read_to_string(self.maps.join(&m.folder).join(ob_studio::cars::FILE)).ok());
+        if text.is_none() {
+            return Some(base);
+        }
+        Some(std::sync::Arc::new(ob_studio::records::with_added_cars(kind, &base, text.as_deref())))
+    }
+
     /// The game's records of `kind` as its files store them (read once per game folder).
     fn records_of(&mut self, kind: &'static str) -> Option<std::sync::Arc<Vec<Vec<u8>>>> {
         let root = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone()?;
@@ -2591,7 +2605,7 @@ impl Studio {
     /// Record cells written in the mod's history as one undo step.
     fn data_records(&mut self, kind: &'static str, edits: &[ob_studio::data::CellEdit], label: &str, refused: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
-        let Some(originals) = self.records_of(kind) else {
+        let Some(originals) = self.records_for_mod(kind) else {
             self.data.note = Some(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET)));
             return;
         };

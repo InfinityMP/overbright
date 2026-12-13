@@ -1,0 +1,7 @@
+# In-game record overlays of the example pack (game --bench drive 60, NFSU2_BENCH_RECORDS=1)
+## pack on, NFSU2_BENCH_CAR=OBGARAGE
+records: car OBGARAGE tyre grip front 1.6 rear 1.6
+records: event S2_CIRCUIT_3 purse 450
+## pack off (control)
+records: car PEUGOT tyre grip front 1.45 rear 1.4250001
+records: event S2_CIRCUIT_3 purse 300

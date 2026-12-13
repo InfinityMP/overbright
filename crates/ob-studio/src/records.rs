@@ -116,6 +116,35 @@ fn rec_career(globalb: &[u8], kind: &str) -> Result<Vec<Vec<u8>>, String> {
     ob_asset_format::career::original_records(kind, globalb)
 }
 
+/// The car records with the mod's added cars after them: each added car (`added_text` is the mod's
+/// `cars/added.toml`; an absent or unreadable list adds none) is a copy of the car it names (a game car, or a car
+/// added before it) under its own name, so its values can be read and overlaid like any car's. Other kinds, and
+/// a mod with no added car, give `originals` unchanged.
+pub fn with_added_cars(kind: &str, originals: &[Vec<u8>], added_text: Option<&str>) -> Vec<Vec<u8>> {
+    let mut out = originals.to_vec();
+    if kind != CAR {
+        return out;
+    }
+    let Ok(added) = crate::cars::read(added_text) else { return out };
+    for c in added.cars {
+        if out.iter().any(|r| rec::record_name(kind, r) == c.name) {
+            continue;
+        }
+        let Some(src) = out.iter().find(|r| rec::record_name(kind, r) == c.copy_of) else { continue };
+        let mut r = src.clone();
+        for at in [0usize, 0x20] {
+            if r.len() >= at + 0x20 {
+                let f = &mut r[at..at + 0x20];
+                f.fill(0);
+                let n = c.name.len().min(0x1F);
+                f[..n].copy_from_slice(&c.name.as_bytes()[..n]);
+            }
+        }
+        out.push(r);
+    }
+    out
+}
+
 /// A value as a Changes-view value.
 fn value(f: &rec::Field, v: f64) -> toml::Value {
     rec::toml_of(f, v)
@@ -275,6 +304,21 @@ mod tests {
         assert_eq!((r[0].key.as_str(), mass(0).from, mass(0).game), ("car:AAA", From::Yours, Some(toml::Value::Float(1.4))));
         assert_eq!((mass(1).from, mass(1).yours), (From::Other("strong".into()), None));
         assert_eq!(mass(0).original, Some(toml::Value::Float(1.25)));
+    }
+
+    #[test]
+    fn an_added_car_is_a_copy_of_the_car_it_names_and_takes_overlay_edits() {
+        let orig = vec![record("AAA", 1.25)];
+        let text = "[[added]]\nname = \"COPYA\"\ncopy_of = \"AAA\"\n\n[[added]]\nname = \"COPYB\"\ncopy_of = \"COPYA\"\n\n[[added]]\nname = \"COPYC\"\ncopy_of = \"ZZZ\"\n";
+        let all = with_added_cars(CAR, &orig, Some(text));
+        let names: Vec<String> = all.iter().map(|r| rec::record_name(CAR, r)).collect();
+        assert_eq!(names, ["AAA", "COPYA", "COPYB"], "a car copying a missing car is left out");
+        assert_eq!(rec::read(rec::field(CAR, "mass").unwrap(), &all[2]), 1.25);
+        assert_eq!(with_added_cars(PART, &orig, Some(text)).len(), 1);
+        assert_eq!(with_added_cars(CAR, &orig, None).len(), 1);
+        let f = plan(&File::new(CAR), &all, &[edit("car:COPYB", "mass", "1.3")]).unwrap();
+        assert_eq!(f.get("COPYB", "mass").map(|e| e.value), Some(1.3f32 as f64));
+        assert!(plan(&File::new(CAR), &orig, &[edit("car:COPYB", "mass", "1.3")]).is_err());
     }
 
     #[test]

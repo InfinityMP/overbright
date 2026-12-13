@@ -283,6 +283,49 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
 }
 
 #[test]
+fn a_pack_carries_added_cars_and_record_overlays() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("cars_rec-cache"));
+    let maps = scratch("cars_rec");
+    make(&maps, "garage", &MapMod { name: "Garage".into(), ..Default::default() }, false);
+    let dir = maps.join("garage");
+    std::fs::create_dir_all(dir.join("cars/OBCAR/sub")).unwrap();
+    std::fs::create_dir_all(dir.join("records")).unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/GEOMETRY.BIN"), b"geometry").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/TEXTURES.BIN"), b"").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/sub/NOT_A_UNIT_FILE.BIN"), b"x").unwrap();
+    std::fs::write(dir.join("cars/OTHER.BIN"), b"not declared").unwrap();
+    let overlay = "schema = \"ob.record-overlay/1.0\"\nkind = \"event\"\n\n[[set]]\nrecord = \"S2_CIRCUIT_3\"\nfield = \"purse\"\nvalue = 450\nguard = 300\n";
+    std::fs::write(dir.join("records/event.toml"), overlay).unwrap();
+    // A file that does not read is left out; a file for a kind the game does not know is never looked at.
+    std::fs::write(dir.join("records/car.toml"), "not a record file").unwrap();
+    std::fs::write(dir.join("records/other.toml"), overlay).unwrap();
+    let out = scratch("cars_rec-out");
+    let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
+    let root = scratch("cars_rec-root");
+    unpack(&e.to, &root);
+    for f in ["cars/added.toml", "cars/OBCAR/GEOMETRY.BIN", "cars/OBCAR/TEXTURES.BIN", "records/event.toml"] {
+        assert!(root.join(f).is_file(), "{f}");
+    }
+    assert_eq!(std::fs::read_to_string(root.join("records/event.toml")).unwrap(), overlay);
+    for f in ["cars/OBCAR/sub", "cars/OTHER.BIN", "records/car.toml", "records/other.toml"] {
+        assert!(!root.join(f).exists(), "{f}");
+    }
+    let manifest = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(manifest.contains("\"cars\"") && manifest.contains("\"career\"") && manifest.contains("affects_play = true"), "{manifest}");
+    // A mod with neither holds neither.
+    make(&maps, "plain", &MapMod { name: "Plain".into(), ..Default::default() }, false);
+    let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
+    let r2 = scratch("cars_rec-root2");
+    unpack(&e.to, &r2);
+    assert!(!r2.join("cars").exists() && !r2.join("records").exists());
+    for d in [maps, out, root, r2] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
 fn an_older_pack_with_a_map_file_still_mounts_and_an_index_key_is_refused() {
     let _serial = serial();
     let home = scratch("old-home");
@@ -832,6 +875,47 @@ fn an_added_car_unit_is_read_by_the_car_load() {
     std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
     mount(&[]);
     for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The example mod (`examples/mod-pack/garage-example`): exported as a pack, switched on, its car unit is the one the
+/// test car's generator writes and reads through the car load, and its record overlays read.
+#[test]
+fn the_example_pack_exports_mounts_and_reads() {
+    let _serial = serial();
+    let home = scratch("example-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("example-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mod-pack");
+    let out = scratch("example-out");
+    let e = export_map_mod(&maps, "garage-example", &out, None, &ExportOpts { licence: Some("CC0-1.0"), ..opts() }).unwrap();
+    assert_eq!(modpack::import(&mods_dir(), &e.to, &engine()).unwrap(), "garage-example");
+    modpack::set_enabled(&mods_dir(), "garage-example", true).unwrap();
+    mount(&[]);
+    assert_eq!(ob_core::game_fs::added_names(), ["OBGARAGE"]);
+    let rel = |f: &str| format!("CARS/OBGARAGE/{f}");
+    assert_eq!(ob_core::game_fs::read(&game, &rel("GEOMETRY.BIN")).unwrap(), crate::car::sample_unit::geometry("OBGARAGE"));
+    let unit = crate::car::UnitFiles::load(&game, "OBGARAGE").unwrap();
+    let names: Vec<&str> = unit.solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, crate::car::sample_unit::solid_names("OBGARAGE"));
+    // The overlays read for the kinds they name and no other.
+    let roots = overlay_roots();
+    assert!(roots.iter().any(|r| r.0 == "garage-example"));
+    for kind in ["car", "event"] {
+        let (stack, refused) = ob_asset_format::records::Stack::load(kind, &roots);
+        assert!(refused.is_empty(), "{kind}: {refused:?}");
+        assert_eq!(stack.packs(), ["garage-example"], "{kind}");
+    }
+    modpack::set_enabled(&mods_dir(), "garage-example", false).unwrap();
+    mount(&[]);
+    assert!(ob_core::game_fs::added_names().is_empty());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache, out] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

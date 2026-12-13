@@ -50,6 +50,8 @@ An imported base set that was graduated by this version holds the career as text
 (`events.toml`, `stages.toml`, `pool.toml` and the others, [asset-format/career.md](asset-format/career.md)). The game then
 reads the career from them; without such a set it reads the original file as before. The magazine setups stay in the original file.
 
+A pack that holds `records/event.toml` or another career file is tagged **affects play**. The [example pack](example-pack.md) raises the purse of one event.
+
 ## Reachability check
 
 The career has rules the original follows exactly and tables of fixed size. A career that breaks one hangs, crashes or can

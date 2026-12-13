@@ -208,6 +208,9 @@ pub fn export_dir(
     let audio = engine_sound_files(dir);
     let has_audio = !audio.is_empty();
     files.extend(audio);
+    // The added cars and record overlays the mod carries (Studio's Cars workspace and Data page).
+    let (kept, has_cars, has_career) = car_and_record_files(dir);
+    files.extend(kept);
     let textures = files.iter().filter(|f| f.0.contains("/textures/images/")).count();
     let mut contents = Vec::new();
     if !map.props.is_empty() || !map.collision.is_empty() {
@@ -224,6 +227,12 @@ pub fn export_dir(
     }
     if has_audio {
         contents.push("audio");
+    }
+    if has_cars {
+        contents.push("cars");
+    }
+    if has_career {
+        contents.push("career");
     }
     let (origin, share_as) = if !derived.is_empty() {
         ("from-game-files", "local-only")
@@ -242,7 +251,12 @@ pub fn export_dir(
             origin,
             share: share_as,
             contents,
-            affects_play: !map.props.is_empty() || !map.races.is_empty() || !map.collision.is_empty() || has_audio,
+            affects_play: !map.props.is_empty()
+                || !map.races.is_empty()
+                || !map.collision.is_empty()
+                || has_audio
+                || has_cars
+                || has_career,
             files,
             provenance,
         },
@@ -250,6 +264,51 @@ pub fn export_dir(
         base,
         o,
     )
+}
+
+/// The mod folder's added cars and record overlays that read, by logical path: `cars/added.toml` with the files of
+/// each declared car's unit (`cars/<NAME>/`), and `records/<kind>.toml` for every kind the game applies. Returns the
+/// files, whether the mod adds a car, and whether it changes career values. A file that does not read is left out
+/// (Studio's checks name it); a declared car with no unit is kept as declared.
+fn car_and_record_files(dir: &Path) -> (Vec<(String, Vec<u8>)>, bool, bool) {
+    let mut out = Vec::new();
+    let (mut cars, mut career) = (false, false);
+    if let Ok(text) = std::fs::read_to_string(dir.join(crate::car::added::FILE))
+        && let Ok(declared) = crate::car::added::read_declarations(&text, "export")
+        && !declared.is_empty()
+    {
+        cars = true;
+        out.push((crate::car::added::FILE.to_string(), text.into_bytes()));
+        for car in &declared {
+            // Only the unit's own files: sub-folders are not part of it.
+            if !car.name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') {
+                continue;
+            }
+            let unit = format!("cars/{}", car.name);
+            let Ok(rd) = std::fs::read_dir(dir.join(&unit)) else { continue };
+            let mut names: Vec<_> = rd.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name()).collect();
+            names.sort();
+            for n in names {
+                let Some(n) = n.to_str().map(str::to_string) else { continue };
+                if let Ok(b) = std::fs::read(dir.join(&unit).join(&n)) {
+                    out.push((format!("{unit}/{n}"), b));
+                }
+            }
+        }
+    }
+    for kind in ob_asset_format::records::KINDS {
+        let rel = format!("records/{kind}.toml");
+        let Ok(bytes) = std::fs::read(dir.join(&rel)) else { continue };
+        if ob_asset_format::records::parse(kind, &bytes).is_err() {
+            continue;
+        }
+        match *kind {
+            ob_asset_format::records::CAR | ob_asset_format::records::PART | ob_asset_format::records::PRESET => cars = true,
+            _ => career = true,
+        }
+        out.push((rel, bytes));
+    }
+    (out, cars, career)
 }
 
 /// The mod folder's engine-sound files that read (`ob_asset_format::engine_sounds`): each recording's TOML and GIN
