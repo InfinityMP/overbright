@@ -5,6 +5,7 @@ pub(crate) mod icon_menus;
 pub(crate) mod save_flow;
 pub(crate) mod dialogs_impl;
 pub(crate) mod car_select;
+pub(crate) mod saved_races;
 pub(crate) mod actions;
 pub(crate) mod garage_view;
 pub(crate) mod fe_tick;

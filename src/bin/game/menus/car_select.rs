@@ -78,6 +78,8 @@ impl Game {
     /// at the record's difficulty) drawn now; drift tracks with +0x80 = 1
     /// race alone (0x4CD7A0: 0x89E7C4 = 0).
     pub(crate) fn quick_event(&mut self, mode: screens::QrMode) -> usize {
+        // A plain Quick Race never runs a saved race's route.
+        self.clear_saved_race();
         let ty = ob_menus::frontend::quick_race::race_type(mode);
         let r = self.settings.qr[ty];
         let alone = ty == 3 && self.game_data.career.tracks.get(&r.track).is_some_and(|t| t.drift_kind == 1);
@@ -286,6 +288,8 @@ pub(crate) struct QuickRaceState {
     /// The chosen Quick Race car's parts and performance parts when it is
     /// a My Cars record.
     pub(crate) parts: Option<(std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>)>,
+    /// The saved race (a mod's race preset) the car select is for; its route is in `sim.map_race`.
+    pub(crate) saved: Option<usize>,
 }
 
 impl Default for QuickRaceState {
@@ -299,6 +303,7 @@ impl Default for QuickRaceState {
             options: None,
             event: None,
             mode: None,
+            saved: None,
         }
     }
 }

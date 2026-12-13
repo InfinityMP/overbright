@@ -102,6 +102,10 @@ impl Game {
 
     pub(crate) fn start_race(&mut self, index: usize, quick: bool, from_map: bool) -> Result<()> {
         self.drop_snapshot();
+        // A saved race's route belongs to a Quick Race only (or a map test run).
+        if !quick {
+            self.sim.map_race = None;
+        }
         self.start_race_from(index, quick, from_map, true)
     }
 

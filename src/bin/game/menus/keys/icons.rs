@@ -136,6 +136,7 @@ impl Game {
                 }
                 self.icon_menu(MenuKind::Main)
             }
+            MenuKind::SavedRaces => self.leave_saved_races(),
             MenuKind::Career | MenuKind::QrMode | MenuKind::Profile => self.icon_menu(MenuKind::Main),
             MenuKind::Rewards => self.icon_menu(MenuKind::Crib),
             MenuKind::Covers(_) | MenuKind::SignedSponsors => self.icon_menu(MenuKind::Rewards),

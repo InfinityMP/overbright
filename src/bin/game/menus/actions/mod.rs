@@ -61,6 +61,8 @@ impl Game {
             | Action::Options
             | Action::PauseSetting(_)
             | Action::Setting(_)
+            | Action::SavedRaces
+            | Action::SavedRace(_)
             | Action::QrMode(_) => self.act_main_options(action, kind, now)?,
             Action::NewCareer
             | Action::Sign(_)

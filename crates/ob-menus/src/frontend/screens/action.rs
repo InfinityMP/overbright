@@ -52,6 +52,10 @@ pub enum Action {
     TuneMode(u8),
     // UI_QRModeSelect (0x4B2D60)
     QrMode(QrMode),
+    /// Clone extra (Saved Races, listed in the mode strip only while a mod supplies race presets): the preset list.
+    SavedRaces,
+    /// The nth preset of that list.
+    SavedRace(usize),
     // UI_OptionsMain (0x4B6240)
     Setting(u32),
     // UI_PauseOptionsMain (0x4C3000): the same handlers (0x49A620…) set
