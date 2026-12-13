@@ -1634,6 +1634,53 @@ impl Studio {
         self.cars.cars.set_registry(self.cars_registry.as_ref().and_then(|(_, r)| r.clone()));
         let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
         self.cars.cars.set_others(others);
+        self.builds_feed();
+    }
+
+    /// The car builds of the open mod go to the Cars workspace and the Saves page, with the cars the mod packs
+    /// switched on add (what a build of an added car needs).
+    pub(super) fn builds_feed(&mut self) {
+        let dir = self.open_mod().map(|m| self.maps.join(&m.folder));
+        let list = dir.as_deref().map(ob_studio::builds::list).unwrap_or_default();
+        let others: Vec<(String, std::path::PathBuf)> = ob_assets::mod_packs::roots();
+        let packs = ob_studio::builds::installed_cars(&others);
+        self.cars.cars.feed_builds(list.clone());
+        self.saves.saves.feed_builds(dir.is_some(), list, packs);
+    }
+
+    /// The first build of an added car, kept in the mod (needs the game's part tables).
+    fn cars_stock_build(&mut self, car: &str) {
+        use ob_look::lamp::Mark;
+        let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) else { return };
+        let note = (|| -> anyhow::Result<String> {
+            let Some(game) = ob_assets::qol::setup::game_root() else { anyhow::bail!("the game folder is not set") };
+            let cat = ob_studio::saves::parts::Catalogue::load(&game)?;
+            let added = ob_studio::cars::read(self.doc_text(ob_studio::cars::FILE).as_deref()).map_err(anyhow::Error::msg)?;
+            let bases: Vec<String> = self
+                .records_of(ob_studio::records::CAR)
+                .map(|o| o.iter().map(|r| ob_asset_format::records::record_name(ob_studio::records::CAR, r)).collect())
+                .unwrap_or_default();
+            let mut reg = ob_studio::cars::StubRegistry::new(bases, added);
+            reg.others = ob_studio::builds::installed_cars(&ob_assets::mod_packs::roots());
+            let b = ob_studio::builds::stock(&cat, &reg, car, &format!("{car} stock"))?;
+            ob_studio::builds::save(&dir, &b)?;
+            Ok(words::build_kept(&b.name))
+        })();
+        self.cars.note = Some(match note {
+            Ok(m) => (Mark::Ok, m),
+            Err(e) => (Mark::Error, format!("{e:#}")),
+        });
+        self.builds_feed();
+    }
+
+    /// A car build the Saves page keeps (one file of the mod's `builds/`, not a step of its history).
+    pub(super) fn builds_keep(&mut self) {
+        let Some(b) = self.saves.saves.keep.take() else { return };
+        let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) else { return };
+        if let Err(e) = ob_studio::builds::save(&dir, &b) {
+            self.cars.note = Some((ob_look::lamp::Mark::Error, format!("{e:#}")));
+        }
+        self.builds_feed();
     }
 
     /// What the Cars workspace asked for: a step of the mod's history, the Bench on a car, or the Data page.
@@ -1655,6 +1702,13 @@ impl Studio {
             Ask::Bench(car) => {
                 self.bench.car = Some(car);
                 self.open_on(Workspace::Bench);
+            }
+            Ask::StockBuild(car) => self.cars_stock_build(&car),
+            Ask::RemoveBuild(id) => {
+                if let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) {
+                    let _ = ob_studio::builds::remove(&dir, &id);
+                }
+                self.builds_feed();
             }
             Ask::Data => {
                 let rows = self.data_rows(ob_studio::records::CAR);
@@ -4303,6 +4357,9 @@ impl Studio {
             w @ (Workspace::Conflicts | Workspace::Extensions | Workspace::Saves) => {
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 let time = self.time();
+                if w == Workspace::Saves {
+                    self.builds_feed();
+                }
                 let page = match w {
                     Workspace::Conflicts => &mut self.conflicts,
                     Workspace::Saves => &mut self.saves,
@@ -4313,6 +4370,9 @@ impl Studio {
                     && let Some(f) = self.open_mod().map(|m| m.folder.clone())
                 {
                     self.refresh_mod(&f);
+                }
+                if w == Workspace::Saves {
+                    self.builds_keep();
                 }
             }
             Workspace::Automation => {

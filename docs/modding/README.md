@@ -31,6 +31,7 @@ art; every pack is one you add yourself.
 | Page | What it covers |
 |---|---|
 | [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files and declares it (`cars/added.toml`), the one registry that gives it a record, a type slot, parts and presets, the clash list, and why original cars and native saves are never touched. |
+| [Car builds](car-builds.md) | A car with its parts, paint, vinyls and performance upgrades as one small versioned file in a mod (`builds/`), saved and loaded in Studio, shared with the mod's export, and what a build of an added car needs. |
 
 ## Career mods
 

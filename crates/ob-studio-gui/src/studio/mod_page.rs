@@ -212,6 +212,7 @@ pub fn load(maps: &Path, folder: &str, game: Option<&Path>, given: Option<GivenT
     let checks = run_checks(&map, &dir, game, given);
     let mut ready = share::ready(&map, checks.as_deref(), derived.len());
     ready.extend(share::looks(&dir));
+    ready.extend(ob_studio::builds::share_points(&dir));
     let check_warnings = checks
         .as_deref()
         .map_or(0, |c| c.iter().filter(|c| c.level == ob_studio::session::Level::Warning && !c.ok).count());

@@ -698,3 +698,42 @@ fn a_read_only_field_says_why_it_is_locked() {
     // Every field of the editor that is writable is not on the list.
     assert!(all.iter().all(|l| ob_studio::saves::edit::Field::parse(l.key).is_err()), "a locked key names a writable field");
 }
+
+/// A car build: the Cars part keeps a car as a build in the open mod (one file of its `builds/`), lists it, and
+/// puts it in the draft of a copy through the same Apply as every other edit.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_car_build_is_kept_in_the_mod_and_put_in_the_draft() {
+    let fx = Fixture::new("builds");
+    with_a_206(&fx);
+    let maps = fx.base.join("maps");
+    let dir = maps.join("harbour");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("map.obmap"), "overbright-map 1\nname = Harbour\n").unwrap();
+    let mut s = Studio::new(maps, Some("harbour"));
+    s.saves.saves.set_roots(fx.profiles.clone(), fx.work.clone());
+    s.saves.saves.set_game(Some(crate::testkit::game_root()));
+    s.nav.workspace = Workspace::Saves;
+    s.saves.load(None);
+    s.saves.saves.open_named("RACER").unwrap();
+    s.saves.saves.set_section_named("cars").unwrap();
+    s.builds_feed();
+    // Keep the car: chip 3 (Save as a build) of the Car build row.
+    s.saves.saves.activate(Id::Build(ob_studio::saves::view::Place::Career(0)), 3);
+    s.builds_keep();
+    let kept = ob_studio::builds::list(&dir);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let b = kept[0].1.as_ref().unwrap();
+    assert_eq!(b.car, "PEUGOT");
+    assert!(b.parts.contains(&(9, 0xC362_7E23)));
+    // Change the hood in the draft, then put the build in: the draft holds the build's hood again.
+    s.saves.saves.edit_text("part.career.1.0x09=COBRA").unwrap();
+    let act = s.saves.saves.activate(Id::Build(ob_studio::saves::view::Place::Career(0)), 2);
+    if let super::saves::Act::Note(Some((m, t))) = &act {
+        assert!(!matches!(m, ob_look::lamp::Mark::Error), "{t}");
+    }
+    let open = s.saves.saves.open.as_ref().unwrap();
+    assert!(open.draft.value_of(Field::Part(ob_studio::saves::view::Place::Career(0), 9)).is_none(), "back to the copy's own hood");
+    let shown: Vec<String> = texts_rows(&s);
+    assert!(shown.iter().any(|v| v.contains("PEUGOT") && v.contains("1/1")), "{shown:?}");
+}

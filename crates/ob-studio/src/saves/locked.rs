@@ -122,7 +122,7 @@ pub const ALL: &[Locked] = &[
         key: "car.performance",
         what: "A car's fitted performance parts and upgrade levels",
         why: Why::NotTraced,
-        text: "The game writes them through its shops with prices and the brand list; setting them directly was not traced. A car change starts the car without them.",
+        text: "The game writes them through its shops with prices and the brand list; setting them by hand was not traced. A car change starts the car without them. Only a car build writes them, as experimental fields: the game loads them as written.",
     },
 ];
 

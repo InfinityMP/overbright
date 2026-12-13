@@ -30,8 +30,10 @@ pub enum Id {
     Name,
     /// Make the copy.
     Make,
-    /// One of this mod's added cars (chips: Preview on the Bench, Values in Data, Remove).
+    /// One of this mod's added cars (chips: Preview on the Bench, Values in Data, Save as a build, Remove).
     Car(usize),
+    /// One of the mod's car builds (chip: Remove).
+    Build(usize),
 }
 
 /// What the page asks the window to do.
@@ -43,6 +45,10 @@ pub enum Ask {
     Bench(String),
     /// Open the Data page on the Cars table.
     Data,
+    /// Keep the stock build of this added car in the mod (`builds/`).
+    StockBuild(String),
+    /// Take the car build with this id out of the mod.
+    RemoveBuild(String),
 }
 
 /// What a row did when it was taken.
@@ -70,11 +76,13 @@ pub struct State {
     pack: Option<std::sync::Arc<PackRegistry>>,
     /// What the window should do (taken each frame).
     pub ask: Option<Ask>,
+    /// The mod's car builds and the cars the installed packs add (for what a build needs).
+    builds: Vec<ob_studio::builds::Listed>,
 }
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), pack: None, ask: None }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -111,6 +119,11 @@ impl State {
         }
     }
 
+    /// The mod's car builds.
+    pub fn feed_builds(&mut self, builds: Vec<ob_studio::builds::Listed>) {
+        self.builds = builds;
+    }
+
     /// The cars that can be copied: the game's, then this mod's.
     pub fn sources(&self) -> Vec<String> {
         self.bases.iter().cloned().chain(self.added.cars.iter().map(|c| c.name.clone())).collect()
@@ -134,6 +147,9 @@ impl State {
             v.extend([Id::Source, Id::Name, Id::Make]);
         }
         v.extend((0..self.added.cars.len()).map(Id::Car));
+        if self.has_mod {
+            v.extend((0..self.builds.len()).map(Id::Build));
+        }
         v
     }
 
@@ -142,7 +158,8 @@ impl State {
         match id {
             Id::Source => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
             Id::Name | Id::Make => vec![],
-            Id::Car(_) => vec![t(words::CARS_ON_BENCH), t(words::CARS_IN_DATA), t(words::REMOVE)],
+            Id::Car(_) => vec![t(words::CARS_ON_BENCH), t(words::CARS_IN_DATA), t(words::BUILD_SAVE), t(words::REMOVE)],
+            Id::Build(_) => vec![t(words::REMOVE)],
         }
     }
 
@@ -160,6 +177,12 @@ impl State {
             }
             Id::Name => Act::Text(self.name.clone()),
             Id::Make => self.make(),
+            Id::Build(i) => {
+                if let Some((id, _)) = self.builds.get(i) {
+                    self.ask = Some(Ask::RemoveBuild(id.clone()));
+                }
+                Act::Note(None)
+            }
             Id::Car(i) => {
                 let Some(c) = self.added.cars.get(i).cloned() else { return Act::Note(None) };
                 match chip {
@@ -168,6 +191,7 @@ impl State {
                         None => return Act::Note(Some((Mark::Error, words::cars_no_preview(&c.name)))),
                     },
                     1 => self.ask = Some(Ask::Data),
+                    2 => self.ask = Some(Ask::StockBuild(c.name.clone())),
                     _ => return self.remove(&c.name),
                 }
                 Act::Note(None)
@@ -259,6 +283,25 @@ impl State {
             };
             v.push(Self::row(Id::Car(i), mark, c.name.clone(), words::cars_copy_of(&c.copy_of)));
             v.push(Item::Chips(Line::Car(Id::Car(i))));
+        }
+        if self.has_mod {
+            v.push(Item::Head(t(words::BUILDS_HEAD).into()));
+            v.push(Self::text(t(words::BUILDS_NOTE), true, None));
+            if self.builds.is_empty() {
+                v.push(Self::text(t(words::BUILD_NONE), true, None));
+            }
+            for (i, (id, b)) in self.builds.iter().enumerate() {
+                let (mark, value) = match b {
+                    Err(e) => (Mark::Error, e.clone()),
+                    Ok(b) => {
+                        let st = ob_studio::builds::status(b, &*reg);
+                        (if st.is_ready() { Mark::Ok } else { Mark::Warn }, format!("{} · {}", b.car, st.text()))
+                    }
+                };
+                let name = b.as_ref().map_or(id.clone(), |b| b.name.clone());
+                v.push(Self::row(Id::Build(i), mark, name, value));
+                v.push(Item::Chips(Line::Car(Id::Build(i))));
+            }
         }
         if !self.added.cars.is_empty() {
             v.push(Item::Head(t(words::CARS_CHECKS).into()));
