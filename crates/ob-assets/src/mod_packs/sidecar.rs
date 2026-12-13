@@ -6,6 +6,10 @@
 //! reads it when a profile is loaded: a pack that affects play ("affects play" tag) and was on at the last save but
 //! is off now, or has changed since, is reported ([`Notice`]), never silently. Nothing is deleted or changed in the
 //! profile by a notice.
+//!
+//! It also holds the career car slots that hold an added car ([`Car`], docs/modding/add-on-cars.md): the profile file
+//! keeps a car the original has in that slot, and the sidecar says which added car stands in for it while its pack
+//! is on.
 
 use std::path::{Path, PathBuf};
 
@@ -62,8 +66,46 @@ pub fn digest_of(p: &modpack::Installed) -> Option<String> {
     }
 }
 
+/// A career car slot that holds an added car (a mod pack's). The profile file's slot holds `native`, a car the
+/// original has, written as a new stock car; `check` is the digest of that slot's bytes as written
+/// ([`slot_check`]), so a slot changed since (by the original, or by a session without the pack) is not taken over.
+/// The rest is the added car's state, as the profile file would hold it for a native car.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Car {
+    /// The career slot (0–4).
+    pub slot: usize,
+    /// The added car type.
+    pub name: String,
+    /// The car the profile file's slot holds in its place.
+    pub native: String,
+    pub check: u64,
+    /// Fitted parts that are not the stock ones: (part slot, part hash).
+    pub installed: Vec<(u8, u32)>,
+    /// Parts bought: (part slot, part hash).
+    pub owned: Vec<(u8, u32)>,
+    pub perf: Vec<u8>,
+    pub perf_owned: Vec<u8>,
+    pub perf_uniques: Vec<u8>,
+    pub brands: Vec<u32>,
+    pub spent: u32,
+    /// The upgrade state's ten level floats, as bits.
+    pub levels: Option<[u32; 10]>,
+    /// The dyno settings, one per tuning mode.
+    pub tuning: Vec<Vec<u8>>,
+}
+
+/// The digest a [`Car`] keeps of its slot's bytes in the profile file (64-bit FNV-1a).
+pub fn slot_check(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3))
+}
+
 /// The sidecar's text.
 pub fn to_text(packs: &[Pack]) -> String {
+    to_text_with(packs, &[])
+}
+
+/// The sidecar's text with the added cars' slots.
+pub fn to_text_with(packs: &[Pack], cars: &[Car]) -> String {
     let mut t = String::from("# Overbright: the mod packs this profile was last saved with (the profile file itself is the original's format).\nformat = 1\n");
     for p in packs {
         t += &format!("\n[[pack]]\nid = {}\nversion = {}\naffects_play = {}\n", q(&p.id), q(&p.version), p.affects_play);
@@ -71,7 +113,71 @@ pub fn to_text(packs: &[Pack]) -> String {
             t += &format!("digest = {}\n", q(d));
         }
     }
+    let list = |v: &mut dyn Iterator<Item = String>| v.collect::<Vec<_>>().join(", ");
+    for c in cars {
+        t += &format!("\n[[car]]\nslot = {}\nname = {}\nnative = {}\ncheck = {}\n", c.slot, q(&c.name), q(&c.native), q(&format!("{:016x}", c.check)));
+        t += &format!("installed = [{}]\n", list(&mut c.installed.iter().map(|(s, h)| format!("[{s}, {h}]"))));
+        t += &format!("owned = [{}]\n", list(&mut c.owned.iter().map(|(s, h)| format!("[{s}, {h}]"))));
+        t += &format!("perf = [{}]\n", list(&mut c.perf.iter().map(u8::to_string)));
+        t += &format!("perf_owned = [{}]\n", list(&mut c.perf_owned.iter().map(u8::to_string)));
+        t += &format!("perf_uniques = [{}]\n", list(&mut c.perf_uniques.iter().map(u8::to_string)));
+        t += &format!("brands = [{}]\n", list(&mut c.brands.iter().map(u32::to_string)));
+        t += &format!("spent = {}\n", c.spent);
+        if let Some(l) = &c.levels {
+            t += &format!("levels = [{}]\n", list(&mut l.iter().map(u32::to_string)));
+        }
+        t += &format!("tuning = [{}]\n", list(&mut c.tuning.iter().map(|b| q(&b.iter().map(|x| format!("{x:02x}")).collect::<String>()))));
+    }
     t
+}
+
+/// The added cars' slots a sidecar text names (entries that do not read are left out).
+pub fn parse_cars(text: &str) -> Vec<Car> {
+    let Ok(t) = text.parse::<toml::Table>() else { return Vec::new() };
+    let int = |v: &toml::Value| v.as_integer();
+    let ints = |v: Option<&toml::Value>| -> Option<Vec<i64>> { v?.as_array()?.iter().map(int).collect() };
+    let pairs = |v: Option<&toml::Value>| -> Option<Vec<(u8, u32)>> {
+        v?.as_array()?
+            .iter()
+            .map(|p| {
+                let p = p.as_array()?;
+                Some((u8::try_from(int(p.first()?)?).ok()?, u32::try_from(int(p.get(1)?)?).ok()?))
+            })
+            .collect()
+    };
+    let bytes = |v: Option<&toml::Value>| -> Option<Vec<u8>> { ints(v)?.into_iter().map(|x| u8::try_from(x).ok()).collect() };
+    let words = |v: Option<&toml::Value>| -> Option<Vec<u32>> { ints(v)?.into_iter().map(|x| u32::try_from(x).ok()).collect() };
+    let hex = |s: &str| -> Option<Vec<u8>> {
+        (s.len() % 2 == 0).then_some(())?;
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+    };
+    t.get("car")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let v = v.as_table()?;
+            let s = |k: &str| v.get(k).and_then(toml::Value::as_str);
+            Some(Car {
+                slot: usize::try_from(v.get("slot")?.as_integer()?).ok()?,
+                name: s("name")?.to_string(),
+                native: s("native")?.to_string(),
+                check: u64::from_str_radix(s("check")?, 16).ok()?,
+                installed: pairs(v.get("installed"))?,
+                owned: pairs(v.get("owned"))?,
+                perf: bytes(v.get("perf"))?,
+                perf_owned: bytes(v.get("perf_owned"))?,
+                perf_uniques: bytes(v.get("perf_uniques"))?,
+                brands: words(v.get("brands"))?,
+                spent: u32::try_from(v.get("spent")?.as_integer()?).ok()?,
+                levels: match v.get("levels") {
+                    None => None,
+                    l => Some(words(l)?.try_into().ok()?),
+                },
+                tuning: v.get("tuning")?.as_array()?.iter().map(|b| hex(b.as_str()?)).collect::<Option<_>>()?,
+            })
+        })
+        .collect()
 }
 
 fn q(s: &str) -> String {
@@ -127,15 +233,20 @@ pub fn root() -> PathBuf {
 /// Records `packs` for the profile `name` in `root`: a file when any pack is on, none when none is (and a file left
 /// from an earlier save is removed).
 pub fn write_in(root: &Path, name: &str, packs: &[Pack]) -> std::io::Result<()> {
+    write_with_in(root, name, packs, &[])
+}
+
+/// [`write_in`] with the added cars' slots: a file when a pack is on or a slot holds an added car.
+pub fn write_with_in(root: &Path, name: &str, packs: &[Pack], cars: &[Car]) -> std::io::Result<()> {
     let path = path_in(root, name);
-    if packs.is_empty() {
+    if packs.is_empty() && cars.is_empty() {
         return match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
     std::fs::create_dir_all(root)?;
-    ob_core::platform::fs::write_atomic(&path, to_text(packs).as_bytes(), false)
+    ob_core::platform::fs::write_atomic(&path, to_text_with(packs, cars).as_bytes(), false)
 }
 
 /// The packs recorded for `name` in `root` (none when there is no sidecar).
@@ -150,9 +261,19 @@ pub fn check_in(root: &Path, name: &str, now: &[Pack]) -> Vec<Notice> {
 
 /// After a profile save: records the packs that are on for `name`.
 pub fn record(name: &str) {
-    if let Err(e) = write_in(&root(), name, &super::active()) {
+    record_with(name, &[]);
+}
+
+/// After a profile save: records the packs that are on and the slots that hold an added car for `name`.
+pub fn record_with(name: &str, cars: &[Car]) {
+    if let Err(e) = write_with_in(&root(), name, &super::active(), cars) {
         log::warn!("mod pack record for {name}: {e}");
     }
+}
+
+/// The added cars' slots recorded for `name` (none when there is no sidecar).
+pub fn read_cars(name: &str) -> Vec<Car> {
+    std::fs::read_to_string(path_in(&root(), name)).map(|t| parse_cars(&t)).unwrap_or_default()
 }
 
 /// At a profile load: the notices, logged as warnings.

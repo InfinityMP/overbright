@@ -75,7 +75,11 @@ impl Game {
     pub(crate) fn tuning_records(&self) -> Option<(Vec<u8>, Vec<u8>)> {
         let p = self.profile.as_ref()?;
         let g = ob_assets::car::shared_file(&ob_core::game_fs::path(&self.game_data.root, "GLOBAL/GLOBALB.BUN")).ok()?;
-        let stock = ob_assets::car::car_type_records(&g).ok()?.into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&p.car))?.1;
+        let stock = match ob_assets::car::car_type_records(&g).ok()?.into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&p.car)) {
+            Some((_, r)) => r,
+            // An added car (a mod pack's): its record from the registry.
+            None => ob_assets::car::added::added_record(&p.car)?.1,
+        };
         let mut up = stock.clone();
         let perf = self.with_uniques(&p.perf);
         ob_assets::performance::upgrade(&mut up, &self.game_data.career.packages, &|id| perf.contains(&id));

@@ -63,7 +63,7 @@ crates/ob-assets/src/mod_packs/convert.rs	5	the player's packs, mods and importe
 crates/ob-assets/src/mod_packs/credits.rs	1	the player's mod credits file (a user-chosen folder)
 crates/ob-assets/src/mod_packs/inside.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/pack_export.rs	6	the player's packs, mods and importers (user-chosen paths)
-crates/ob-assets/src/mod_packs/sidecar.rs	1	the program's own data: the save sidecar beside the profiles (Overbright's own small file, never a game file)
+crates/ob-assets/src/mod_packs/sidecar.rs	2	the program's own data: the save sidecar beside the profiles (Overbright's own small file, never a game file: its packs and its added cars' slots)
 crates/ob-assets/src/mod_packs/strings.rs	4	the player's mod packs' strings and language files (user-chosen paths)
 crates/ob-assets/src/mod_packs/ui_art.rs	3	the player's mod packs' UI art files (user-chosen paths)
 crates/ob-assets/src/obpack/index.rs	1	the player's packs, mods and importers (user-chosen paths)

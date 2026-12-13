@@ -24,6 +24,7 @@ use glam::Vec3;
 use ob_formats::formats::bundle::{chunks, read_cstr, read_f32, read_u16, read_u32};
 use ob_formats::formats::hash::bin_hash;
 
+mod added;
 mod data;
 use ob_assets::frontend::career::events;
 mod intro;
@@ -40,6 +41,7 @@ mod sms_rules;
 pub mod stats;
 use ob_assets::frontend::career::triggers;
 
+pub use added::*;
 pub use data::*;
 pub use events::*;
 pub use intro::*;

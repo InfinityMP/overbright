@@ -28,6 +28,9 @@ pub struct CarSlot {
     /// drops a car the clone did not understand. Cleared when a car is
     /// put in the slot.
     pub opaque: bool,
+    /// `to_native` writes the slot's car record as a new one (the stand-in
+    /// of an added car, `Profile::native_view`). Not saved.
+    pub fresh: bool,
 }
 
 /// The tuning modes of UI_PerformanceTuning_Setting (0x557420): Circuit,
@@ -122,7 +125,7 @@ impl Profile {
 
     /// The car slot `i` names after a stash (`stashed_slot(i).car`, without
     /// copying the parts).
-    fn stashed_car(&self, i: usize) -> Option<String> {
+    pub(super) fn stashed_car(&self, i: usize) -> Option<String> {
         if i == self.slot { (!self.car.is_empty()).then(|| self.car.clone()) } else { self.slots[i].car.clone() }
     }
 

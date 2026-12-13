@@ -175,8 +175,10 @@ pub fn read(name: &str) -> Result<NativeSave> {
 pub fn write(name: &str, save: &NativeSave) -> Result<()> {
     let path = find(name);
     write_to(&path, save)?;
-    // Overbright's own record of the packs on, in its own folder (never in the profile).
-    ob_assets::mod_packs::sidecar::record(&resolve(name));
+    // Overbright's own record of the packs on and the slots holding an added car, in its own folder (never in the
+    // profile).
+    let name = resolve(name);
+    ob_assets::mod_packs::sidecar::record_with(&name, &current_added(&name));
     Ok(())
 }
 

@@ -31,10 +31,42 @@ pub fn current_save() -> Option<NativeSave> {
 
 pub fn set_current(name: &str, save: NativeSave) {
     with_current(|c| *c = Some((name.to_string(), save)));
+    // Another profile: the added cars' slots kept for the one before are not its.
+    with_added(|a| {
+        if a.as_ref().is_some_and(|(n, _)| n != name) {
+            *a = None;
+        }
+    });
 }
 
 pub fn clear_current() {
     with_current(|c| *c = None);
+    with_added(|a| *a = None);
+}
+
+/// The career slots holding an added car (a mod pack's) of the profile `name`, as its last commit or load left them
+/// (the save sidecar's `[[car]]` entries; the profile's own payload holds a car the original has in their place).
+pub type AddedCars = Vec<ob_assets::mod_packs::sidecar::Car>;
+
+/// The added cars' slots kept for the profile `name` (none for another profile).
+pub fn current_added(name: &str) -> AddedCars {
+    with_added(|a| a.as_ref().filter(|(n, _)| n == name).map(|(_, c)| c.clone()).unwrap_or_default())
+}
+
+/// Keep the added cars' slots of the profile `name` (with its commit, or read from its sidecar at a load).
+pub fn set_current_added(name: &str, cars: AddedCars) {
+    with_added(|a| *a = Some((name.to_string(), cars)));
+}
+
+/// The added cars' slots kept for the current profile: [`ADDED`], or the calling thread's own in a [`sandbox`].
+static ADDED: Mutex<Option<(String, AddedCars)>> = Mutex::new(None);
+
+fn with_added<R>(f: impl FnOnce(&mut Option<(String, AddedCars)>) -> R) -> R {
+    let mut f = Some(f);
+    if let Some(r) = sandbox::with_added(|c| (f.take().expect("taken once"))(c)) {
+        return r;
+    }
+    (f.take().expect("taken once"))(&mut ADDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 /// Change the current payload in place (the options live in the profile).
@@ -58,13 +90,14 @@ pub fn update_current(f: impl FnOnce(&mut NativeSave)) {
 #[cfg(any(test, feature = "dev-harness"))]
 #[doc(hidden)]
 pub mod sandbox {
-    use super::NativeSave;
+    use super::{AddedCars, NativeSave};
     use std::cell::RefCell;
     use std::path::PathBuf;
 
     struct Sandbox {
         dir: PathBuf,
         current: Option<(String, NativeSave)>,
+        added: Option<(String, AddedCars)>,
     }
 
     impl Drop for Sandbox {
@@ -90,7 +123,7 @@ pub mod sandbox {
                 let _ = std::fs::remove_dir_all(&dir);
                 let _ = std::fs::create_dir_all(&dir);
                 ob_core::platform::dirs::set_thread_data_home(dir.clone());
-                *s = Some(Sandbox { dir, current: None });
+                *s = Some(Sandbox { dir, current: None, added: None });
             }
             s.as_ref().unwrap().dir.clone()
         })
@@ -104,14 +137,22 @@ pub mod sandbox {
     pub(super) fn with_current<R>(f: impl FnOnce(&mut Option<(String, NativeSave)>) -> R) -> Option<R> {
         SANDBOX.with_borrow_mut(|s| s.as_mut().map(|s| f(&mut s.current)))
     }
+
+    pub(super) fn with_added<R>(f: impl FnOnce(&mut Option<(String, AddedCars)>) -> R) -> Option<R> {
+        SANDBOX.with_borrow_mut(|s| s.as_mut().map(|s| f(&mut s.added)))
+    }
 }
 
 /// Without the developer harness no thread is ever in a sandbox.
 #[cfg(not(any(test, feature = "dev-harness")))]
 pub(super) mod sandbox {
-    use super::NativeSave;
+    use super::{AddedCars, NativeSave};
 
     pub(super) fn with_current<R>(_f: impl FnOnce(&mut Option<(String, NativeSave)>) -> R) -> Option<R> {
+        None
+    }
+
+    pub(super) fn with_added<R>(_f: impl FnOnce(&mut Option<(String, AddedCars)>) -> R) -> Option<R> {
         None
     }
 }

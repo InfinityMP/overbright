@@ -52,6 +52,13 @@ impl Profile {
             .or_else(|| crate::frontend::profiles::read(&name).ok())
             .unwrap_or_else(|| crate::frontend::career::fresh_save(&name));
         let s = self.to_native(&base, ctx);
+        // The slots holding an added car (a mod pack's), for the save sidecar: the profile file holds their
+        // stand-ins (`added`).
+        let kept = crate::frontend::profiles::current_added(&name);
+        let added = self.added_slots(&s, ctx, &kept);
+        if !(added.is_empty() && kept.is_empty()) {
+            crate::frontend::profiles::set_current_added(&name, added);
+        }
         if write {
             crate::frontend::profiles::write(&name, &s)?;
         }
@@ -66,6 +73,7 @@ impl Profile {
         let name = crate::frontend::profiles::current_name()?;
         let s = crate::frontend::profiles::current_save().or_else(|| crate::frontend::profiles::read(&name).ok())?;
         let mut p = Profile::from_native(&s, ctx);
+        p.apply_added(&crate::frontend::profiles::current_added(&name), &s);
         p.trigger_counters = SESSION_TRIGGER_COUNTERS.get();
         Some(p)
     }
