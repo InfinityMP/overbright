@@ -2941,6 +2941,32 @@
       "words": "browser import"
     },
     {
+      "command": "browser.watch",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The glTF to watch (default the model's export in the mod's .editor/reference)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--model",
+          "label": "The model it is for (default the one the file says it was exported from)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--seconds",
+          "label": "For how long (default: until Ctrl+C)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "run",
+      "summary": "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+      "words": "browser watch"
+    },
+    {
       "command": "checks.run",
       "flags": [],
       "kind": "read",

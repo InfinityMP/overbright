@@ -396,6 +396,87 @@ pub(super) fn import(line: &args::Line, env: &Env, mod_dir: &std::path::Path) ->
     }
 }
 
+/// `browser watch`: the model's exported glTF watched; each save is one step of the mod's history.
+pub(super) fn watch(line: &args::Line, env: &Env, m: &super::Mod) -> Done {
+    use crate::browser::{gltf, model_loop};
+    use std::time::{Duration, Instant};
+    let until = match line.args.get("seconds").and_then(Value::as_f64) {
+        Some(s) if s.is_finite() && s >= 0.0 => Some(Instant::now() + Duration::from_secs_f64(s)),
+        Some(s) => return fail(USAGE, format!("--seconds: {s} is not a time")),
+        None => None,
+    };
+    let given = text(line, "file");
+    let model_arg = Some(text(line, "model")).filter(|s| !s.is_empty());
+    let (file, wanted) = if !given.is_empty() {
+        let file = std::path::PathBuf::from(&given);
+        let foreign = match crate::browser::worker::read(&file) {
+            Ok(f) => f,
+            Err(r) => return refused(&r),
+        };
+        match model_arg.or(foreign.model) {
+            Some(w) => (file, w),
+            None => return fail(USAGE, "--model is needed: the file does not say which model it was exported from"),
+        }
+    } else {
+        let Some(w) = model_arg else { return fail(USAGE, "--file or --model is needed") };
+        (std::path::PathBuf::new(), w)
+    };
+    let root = match game_root(line, env) {
+        Ok(r) => r,
+        Err(d) => return d,
+    };
+    let region = line.flag("region").unwrap_or(REGION).to_string();
+    let world = match (env.world)(&root, &region) {
+        Ok(w) => w,
+        Err(e) => return fail(NO_GAME, format!("the game's world does not load: {e}")),
+    };
+    let ix = Index::build(&region, &world);
+    let solid = match model_named(&ix, &wanted) {
+        Ok(s) => s,
+        Err(d) => return d,
+    };
+    let orig = world.solids[solid].clone();
+    let file = if given.is_empty() {
+        gltf::reference_dir(&m.dir).join(format!("{}.gltf", gltf::file_stem(&orig.name)))
+    } else {
+        file
+    };
+    if !file.is_file() {
+        return fail(super::FAILED, format!("{} is not there: export the model first (browser export)", file.display()));
+    }
+    let used: std::collections::HashMap<u32, _> =
+        orig.textures.iter().filter_map(|h| world.textures.get(h).map(|t| (*h, t.clone()))).collect();
+    let author = env.author.borrow().clone();
+    let mut h = match crate::history::History::open(&m.dir, &m.edir, &crate::mod_docs(&m.dir), &author, std::sync::Arc::new(crate::history::disk::Real)) {
+        Ok(h) => h,
+        Err(e) => return fail(super::FAILED, format!("{}: {e}", m.dir.display())),
+    };
+    let mut w = model_loop::ModelWatch::new(&m.dir, &m.edir, &file, orig.clone(), used, &region);
+    let (mut events, mut lines) = (vec![], vec![format!("Watching {} for {}", file.display(), orig.name)]);
+    let r = w.watch(&mut h, &author, model_loop::POLL, until, &|| false, &mut |r| match r {
+        Ok(t) => {
+            lines.push(model_loop::words(&t));
+            let (outcome, step) = match &t.result {
+                crate::looks::work::Imported::Step(s) => ("step", json!(s)),
+                crate::looks::work::Imported::Unchanged => ("unchanged", Value::Null),
+                crate::looks::work::Imported::Sent(id) => ("sent", json!(id)),
+            };
+            events.push(json!({
+                "model": t.model, "outcome": outcome, "step": step, "triangles": t.triangles,
+                "own_objects": t.objects.iter().map(|o| json!({ "name": o.name, "triangles": o.triangles, "origin": "own" })).collect::<Vec<_>>(),
+            }));
+        }
+        Err(why) => {
+            lines.push(format!("not taken in: {why}"));
+            events.push(json!({ "outcome": "refused", "reason": why }));
+        }
+    });
+    match r {
+        Ok(()) => Done { code: OK, doc: json!({ "model": orig.name, "file": file, "saves": events }), text: lines },
+        Err(e) => fail(super::FAILED, e),
+    }
+}
+
 fn refused(r: &crate::browser::import::Refusal) -> Done {
     let mut d = fail(super::FAILED, format!("not imported: {r}"));
     d.text = r.0.iter().map(|w| format!("not imported: {w}")).collect();

@@ -34,6 +34,12 @@ pub fn reference_dir(mod_folder: &Path) -> PathBuf {
     mod_folder.join(".editor").join("reference")
 }
 
+/// The references folder of the mod `folder` among the mods in `maps` (the window knows a mod by its folder name,
+/// never by a path of its own: a relative one would land in whatever folder the program was started in).
+pub fn reference_dir_in(maps: &Path, folder: &str) -> PathBuf {
+    reference_dir(&maps.join(folder))
+}
+
 /// A refusal to write into the game's own files: `dir` is the game folder or inside it.
 pub fn check_target(dir: &Path, game_root: Option<&Path>) -> Result<()> {
     let Some(root) = game_root else { return Ok(()) };
@@ -103,6 +109,19 @@ fn floats(v: impl Iterator<Item = f32>, out: &mut Vec<u8>) {
     for f in v {
         out.extend_from_slice(&f.to_le_bytes());
     }
+}
+
+/// The part of the index array draw range `m` of `solid` really draws: (first index, count), the count cut at the
+/// end of the index array and down to whole triangles. None when nothing of the range is inside the array (a
+/// range the original declares past its indices draws nothing; a file made from it must not claim triangles).
+pub fn drawn_range(solid: &Solid, m: &ob_formats::formats::solid::Material) -> Option<(usize, usize)> {
+    let (first, count) = (m.first_index as usize, m.index_count as usize);
+    let have = solid.indices.len();
+    if count == 0 || first >= have {
+        return None;
+    }
+    let cut = count.min(have - first) / 3 * 3;
+    (cut > 0).then_some((first, cut))
 }
 
 /// A glTF being built: one buffer, the meshes added so far and the materials and images they share.
@@ -184,15 +203,27 @@ impl<'a> Scene<'a> {
         attrs["TEXCOORD_0"] = json!(self.accessors.len() - 1);
         let idx: Vec<u8> = solid.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
         let ibv = self.view(&idx, 34963);
+        // Vertex colours: the game stores BGRA, glTF's `COLOR_0` is RGBA (normalized bytes, a multiplier).
+        let col: Vec<u8> = solid.vertices.iter().flat_map(|v| [v.color[2], v.color[1], v.color[0], v.color[3]]).collect();
+        let cbv = self.view(&col, 34962);
+        self.accessors.push(json!({ "bufferView": cbv, "componentType": 5121, "normalized": true, "count": n, "type": "VEC4" }));
+        attrs["COLOR_0"] = json!(self.accessors.len() - 1);
 
         // One glTF material per texture slot a draw range uses; one primitive per range.
         let mut mat_of_slot: HashMap<u8, usize> = HashMap::new();
         let mut prims = vec![];
-        for m in &solid.materials {
-            let (first, count) = (m.first_index as usize, m.index_count as usize);
-            if count == 0 || first + count > solid.indices.len() {
+        // The k-th range that draws anything is the mesh's k-th primitive; a range cut at the end of the index array
+        // says so (`ob_clamped`), and a range with nothing inside the array is listed on the mesh, never dropped
+        // without a word.
+        let mut outside: Vec<usize> = vec![];
+        for (k, m) in solid.materials.iter().enumerate() {
+            if m.index_count == 0 {
                 continue;
             }
+            let Some((first, count)) = drawn_range(solid, m) else {
+                outside.push(k);
+                continue;
+            };
             let hash = solid.textures.get(m.texture_slot as usize).copied();
             let known = if self.by_texture { hash.and_then(|h| self.shared_material(h)) } else { None };
             let mi = match known.or_else(|| mat_of_slot.get(&m.texture_slot).copied()) {
@@ -209,12 +240,22 @@ impl<'a> Scene<'a> {
             self.accessors.push(json!({
                 "bufferView": ibv, "byteOffset": first * 2, "componentType": 5123, "count": count, "type": "SCALAR",
             }));
-            prims.push(json!({ "attributes": attrs, "indices": self.accessors.len() - 1, "material": mi, "mode": 4 }));
+            let mut extras = json!({ "ob_range": k });
+            if count != m.index_count as usize {
+                extras["ob_clamped"] = json!(true);
+            }
+            prims.push(json!({
+                "attributes": attrs, "indices": self.accessors.len() - 1, "material": mi, "mode": 4, "extras": extras,
+            }));
         }
         if prims.is_empty() {
             bail!("{} has no drawable material range", solid.name);
         }
-        self.meshes.push(json!({ "name": solid.name, "primitives": prims }));
+        let mut mesh = json!({ "name": solid.name, "primitives": prims });
+        if !outside.is_empty() {
+            mesh["extras"] = json!({ "ob_ranges_outside_indices": outside });
+        }
+        self.meshes.push(mesh);
         Ok(self.meshes.len() - 1)
     }
 
@@ -284,6 +325,8 @@ fn extras(region: &str, more: Value) -> Value {
         "share": "local-only",
         "note": "Exported from the player's own game files for reference; do not share.",
         "region": region,
+        // A view for outside tools (asset format meshes.md 4.6): never read back as base data.
+        "ob_view": true,
     });
     if let (Some(e), Some(m)) = (e.as_object_mut(), more.as_object()) {
         e.extend(m.clone());

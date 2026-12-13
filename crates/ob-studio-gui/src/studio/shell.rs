@@ -165,6 +165,9 @@ pub struct Studio {
     pub(super) ghost: Option<(Option<(String, String)>, u64, Option<std::sync::Arc<super::preview::Preview>>)>,
     /// The Looks workspace.
     pub looks: looks::Page,
+    /// The model file being watched while it is edited in an outside program (Browser, Watch edits).
+    pub model_watch: Option<ob_studio::browser::model_loop::Watcher>,
+    model_watch_seen: (usize, Option<String>),
     pub hud: hud::Page,
     /// The Bench workspace: a car on a turntable, its launch test, the dyno, two cars side by side.
     pub bench: bench::Page,
@@ -290,6 +293,8 @@ impl Studio {
             stack: Default::default(),
             stack_from: None,
             looks: looks::Page::new(),
+            model_watch: None,
+            model_watch_seen: (0, None),
             hud: hud::Page::new(),
             bench: bench::Page::new(),
             bench_stage: Default::default(),
@@ -1052,6 +1057,10 @@ impl Studio {
                 Some(a) => self.browser_act(a),
                 None => self.verdict = Some(words::t(words::CHOOSE_A_MODEL_TO_BRING_BACK).into()),
             },
+            "browser.watch" => match self.browser.watch_act() {
+                Some(a) => self.browser_act(a),
+                None => self.verdict = Some(words::t(words::CHOOSE_A_MODEL_TO_WATCH).into()),
+            },
             "looks.blank" => {
                 if let Some(a) = self.looks.blank_act() {
                     self.looks_act(a);
@@ -1606,7 +1615,7 @@ impl Studio {
                 let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
                 let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
                 let game = ob_assets::qol::setup::game_root();
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 self.verdict = Some(match st.session.world.solids.get(solid) {
                     None => format!("{name} is not in the loaded region"),
                     Some(s) => {
@@ -1649,7 +1658,7 @@ impl Studio {
                     return;
                 };
                 let m = ob_studio::browser::media::GameMedia::new(&game);
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 let sound = ob_studio::browser::media::Sound {
                     bank,
                     name: name.clone(),
@@ -1757,7 +1766,7 @@ impl Studio {
                 let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
                 let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
                 let game = ob_assets::qol::setup::game_root();
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 let w = &st.session.world;
                 let radius = ob_studio::browser::gltf::AREA_RADIUS;
                 self.verdict = Some(
@@ -1788,7 +1797,7 @@ impl Studio {
                 self.verdict = Some(match world.solids.get(solid) {
                     None => format!("{name} is not in the loaded region"),
                     Some(orig) => {
-                        let file = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder))
+                        let file = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder)
                             .join(format!("{}.gltf", ob_studio::browser::gltf::file_stem(&orig.name)));
                         if !file.is_file() {
                             format!("{name} has no exported file to bring back: Export glTF (Ctrl+E) first, edit it, then Bring back")
@@ -1798,7 +1807,7 @@ impl Studio {
                                 .map_err(|r| r.to_string())
                                 .and_then(|imp| {
                                     ob_studio::browser::import::write_model(
-                                        std::path::Path::new(&folder),
+                                        &self.maps.join(&folder),
                                         &imp,
                                         &world.textures,
                                         &st.session.region,
@@ -1817,6 +1826,62 @@ impl Studio {
                         }
                     }
                 });
+            }
+            browser::Act::WatchModel { solid, name } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
+                let game = ob_assets::qol::setup::game_root();
+                let dir = self.maps.join(&folder);
+                let edir = ob_map::tools::map::store::editor_dir(&self.maps, &folder);
+                let world = &st.session.world;
+                let verdict = match world.solids.get(solid) {
+                    None => format!("{name} is not in the loaded region"),
+                    Some(orig) => {
+                        let file = ob_studio::browser::gltf::reference_dir(&dir)
+                            .join(format!("{}.gltf", ob_studio::browser::gltf::file_stem(&orig.name)));
+                        // Not exported yet: the export is the file to edit.
+                        let made = if file.is_file() {
+                            Ok(())
+                        } else {
+                            ob_studio::browser::gltf::write_reference(
+                                &ob_studio::browser::gltf::reference_dir(&dir),
+                                game.as_deref(),
+                                orig,
+                                &world.textures,
+                                &st.session.region,
+                            )
+                            .map(|_| ())
+                        };
+                        match made {
+                            Err(e) => format!("{name} was not exported: {e}"),
+                            Ok(()) => {
+                                let used = orig
+                                    .textures
+                                    .iter()
+                                    .filter_map(|h| world.textures.get(h).map(|t| (*h, t.clone())))
+                                    .collect();
+                                if let Some(mut old) = self.model_watch.take() {
+                                    old.stop();
+                                }
+                                self.model_watch = Some(ob_studio::browser::model_loop::Watcher::start(
+                                    &dir,
+                                    &edir,
+                                    &file,
+                                    orig.clone(),
+                                    used,
+                                    &st.session.region,
+                                ));
+                                self.model_watch_seen = (0, None);
+                                format!(
+                                    "Watching {}: open {} in your 3D program; each save is one undo step, new objects are marked as your own",
+                                    name,
+                                    file.display()
+                                )
+                            }
+                        }
+                    }
+                };
+                self.verdict = Some(verdict);
             }
             browser::Act::OpenTexture { hash, name: _ } => {
                 // Looks: the texture is the focused row, with Open in paint program there (painted or not yet).
@@ -2671,6 +2736,7 @@ impl Studio {
         let mut export_key = false;
         let mut area_key = false;
         let mut import_key = false;
+        let mut watch_key = false;
         let looks_rows = self.on_looks_rows();
         let pick_armed = self.pick_armed();
         let mut pick_cancel = false;
@@ -2827,6 +2893,11 @@ impl Studio {
                 area_key = true;
                 false
             }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.watch", *key, modifiers) =>
+            {
+                watch_key = true;
+                false
+            }
             egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.import", *key, modifiers) =>
             {
                 import_key = true;
@@ -2969,6 +3040,7 @@ impl Studio {
             (blank_key, "looks.blank"),
             (pick_key, "looks.pick"),
             (import_key, "browser.import"),
+            (watch_key, "browser.watch"),
         ] {
             if on {
                 self.nav.input = InputKind::Keyboard;
@@ -3270,8 +3342,25 @@ impl Studio {
         }
     }
 
+    /// The model watcher's news (a save taken in, or why one was not) go to the verdict line.
+    fn poll_model_watch(&mut self) {
+        let Some(w) = self.model_watch.as_ref() else { return };
+        let s = w.state();
+        let now = (s.takes, s.error.clone());
+        if now == self.model_watch_seen {
+            return;
+        }
+        self.model_watch_seen = now;
+        self.verdict = match (s.error, s.last) {
+            (Some(e), _) => Some(format!("{}: not taken in: {e}", w.model)),
+            (None, Some(l)) => Some(format!("Watching {}: last save taken in: {l}", w.model)),
+            _ => None,
+        };
+    }
+
     /// One frame. Its texture changes are kept for the next paint (the output's `textures_delta` is left empty).
     pub fn frame(&mut self, mut raw: egui::RawInput) -> egui::FullOutput {
+        self.poll_model_watch();
         self.sync_editor();
         self.apply_shade();
         if self.browser_dock_in && !self.in_browser_dock() {

@@ -95,8 +95,8 @@ fn every_chord_the_studio_page_names_exists_in_the_code() {
         known.push_str(b.keys);
         known.push('\n');
     }
-    // Keys only a page handles: Changes' multi-select (Shift+↓) and Runs' rename (F2) and Browser's export (Ctrl+E), area export (Ctrl+Shift+E) and bring back (Ctrl+I), in `shell.rs`.
-    known.push_str("Shift+↓ F2 Shift+Tab Ctrl+E Ctrl+Shift+E Ctrl+I");
+    // Keys only a page handles: Changes' multi-select (Shift+↓) and Runs' rename (F2) and Browser's export (Ctrl+E), area export (Ctrl+Shift+E) and bring back (Ctrl+I) and watch edits (Ctrl+Shift+W), in `shell.rs`.
+    known.push_str("Shift+↓ F2 Shift+Tab Ctrl+E Ctrl+Shift+E Ctrl+I Ctrl+Shift+W");
     // The Data page's selection, copy and paste (`shell.rs`).
     known.push_str(" Shift+↑ Shift+← Shift+→ Ctrl+A Ctrl+C Ctrl+V");
     // The Strings tab's Add language and Add string (`shell.rs`, `keymap::LOCAL`).

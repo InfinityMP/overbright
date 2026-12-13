@@ -52,7 +52,7 @@ pub mod writer_bugs;
 /// layout (`frontend/ui/hud-layout.toml`, [`hud`]) and the record overlays of the cars, the performance packages and
 /// the preset rides (`records/car.toml`, `part.toml`, `preset.toml`, [`records`]).
 pub const MOD_DOCS: &[&str] =
-    &[ob_map::tools::map::store::FILE, looks::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2]];
+    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2]];
 
 /// The documents of the mod in `dir`: [`MOD_DOCS`], plus the strings and language files of every language the game
 /// has or the mod folder holds (`text/<language>/strings.toml`, [`strings`]).
