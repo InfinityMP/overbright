@@ -105,9 +105,11 @@ tests `tests/native_save.rs`, selftest `selftest_profiles`.
     +0x8C 4 sponsor wins, +0x9C 10 URL wins (each the event's hash +8, filed by
     0x513390 by category +0x34: 3 and not SUV, 1, 2), +0xC4 six dwords (the
     milestones whose photo shoot was done in the stage, each its hash +0x20;
-    0x5410A0 fills the first free one from the reward 0x541220; the reset 0x500700,
-    the save 0x500FA0, the loader 0x514400 and the copy 0x511900 are its only other
-    users; 0 to 6 set in the fixtures),
+    0x5410A0 fills the first free or equal one of the **current** stage's record from
+    the reward 0x541220, and none past six; the reset 0x500700, the save 0x500FA0 and
+    the loader 0x514400 are its only other users, so nothing reads it (0x511900, once
+    listed here, copies 0x224-byte records, not stage records); 0 to 6 set in the
+    fixtures, a finished career 3, 6, 6, 6 in stages 2–5 for 3, 6, 9, 12 shoots),
     +0xDC outruns won, +0xE0 reputation (f32), +0xE4 its race count, +0xE8
     five pointers saved as bin_hash of the name their first u16 indexes in
     the string table 0x838428 (+0xE8 the signed sponsor), +0xFC completed

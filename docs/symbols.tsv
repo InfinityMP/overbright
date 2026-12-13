@@ -2581,7 +2581,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x55EBB0	function	UI_PartsBrowser_StepPart	part list step, UP / DOWN unless at an end	verified	formats.md (Sound round 8)
 0x54FA00	function	UI_PartsBrowser_StepCategory	category strip step, LEFT / RIGHT unless at an end	verified	formats.md (Sound round 8)
 0x553BF0	function	UI_MagazineView_Ctor	vtable 0x79ACF0, +0x2C kept	verified	formats.md (Sound round 8)
-0x5410A0	function	StageRecord_FileCover	files a shot milestone's hash in the stage record's six covers (+0xC4), then the stage end 0x532C70	verified	formats.md (Career audit round 5)
+0x5410A0	function	StageRecord_FileCover	files a shot milestone's hash in the current stage record's six-entry list (+0xC4; none past six; nothing reads the list), then the stage end 0x532C70	verified	formats/career-2.md (Career progression, limit 14)
 0x541220	function	Career_PhotoShootReward	bank += milestone +0x26 + ftol(stage def +4 x visual rating + 0.005); HUD popup; 0x5410A0	verified	formats.md (Career audit round 5)
 0x541940	function	Milestone_PayReward	pays a photo shoot's reward (Bank Reward for Magazine / DVD): 0x541220, then the cover 0x837FD8 = milestone +0x28	verified	formats.md (Menus round 10; Career audit round 5)
 0x528720	function	Tourn_WinnerId	racer id with the most summed points (0x513EB0); a tie goes to racer id 0	verified	formats.md (Career audit round 5)
