@@ -16,7 +16,7 @@ fn imported(name: &str) -> (Scratch, PathBuf, PathBuf, PathBuf) {
 }
 
 /// The layer is one per process: tests that mount it take turns.
-static MOUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(crate) static MOUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn content(p: &str) -> bool {
     let top = p.split('/').next().unwrap().to_ascii_uppercase();

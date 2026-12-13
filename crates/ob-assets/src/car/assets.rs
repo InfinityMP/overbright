@@ -205,6 +205,16 @@ pub fn add_shared_part_solids(
     wanted: &std::collections::HashSet<u32>,
     solids: &mut Vec<Solid>,
 ) -> Result<()> {
+    // The base set holds the file's solids as open files: the same pick, read from them. The loader index names every
+    // solid's hash, so a file without a wanted solid costs one pass over its hashes and nothing is rebuilt or decoded.
+    if let Some(open) = ob_asset_format::meshes::open_lists(file) {
+        for list in open {
+            let have: std::collections::HashSet<u32> = solids.iter().map(|s| s.hash).collect();
+            let want = |h: u32| wanted.contains(&h) && !have.contains(&h);
+            solids.extend(list.solids(Some(&want)).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?);
+        }
+        return Ok(());
+    }
     // Each file's solid hashes, read once a run (single-flight: parallel
     // loads wait for the one read). A file that cannot be read has none.
     static INDEX: SingleFlight<std::sync::Arc<Vec<Vec<u32>>>> = SingleFlight::new();

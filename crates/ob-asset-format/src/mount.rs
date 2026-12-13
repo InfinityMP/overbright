@@ -80,6 +80,9 @@ pub struct BaseSet {
     dirs: std::sync::OnceLock<HashMap<String, Vec<(String, bool)>>>,
     /// The items of the graduated units (their logical paths, never the residual's).
     items: std::collections::HashSet<String>,
+    /// The mesh items of the graduated car units by their upper-case logical path
+    /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
+    mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
     pub hashed: u64,
     /// Game files added to a content folder after the import, or changed there ([`BaseSet::follow_folder`]): read
@@ -254,8 +257,20 @@ impl BaseSet {
         let mut files = HashMap::new();
         let mut digests = HashMap::new();
         let mut items = std::collections::HashSet::new();
-        for unit in rec.units.iter().filter(|(_, u)| u.decoded).map(|(n, _)| n) {
+        let mut mesh_items = std::collections::BTreeMap::new();
+        for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
+                if ur.kind.as_deref() == Some(crate::graduate::Kind::name(&crate::meshes::MESHES))
+                    && let Some(dir) = unit.strip_prefix("cars-")
+                    && let Some(map) = b.shared_map()
+                {
+                    for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                        let start = e.data_offset as usize;
+                        if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                            mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
+                        }
+                    }
+                }
                 items.extend(
                     b.entries().iter().map(|e| e.path.as_str()).filter(|p| p.starts_with("global/career/")).map(str::to_string),
                 );
@@ -324,6 +339,7 @@ impl BaseSet {
             skipped,
             dirs: std::sync::OnceLock::new(),
             items,
+            mesh_items,
             hashed,
             added: Default::default(),
             added_dirs: Default::default(),
@@ -446,7 +462,21 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn has_item(&self, item: &str) -> bool {
         // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
-        self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN")
+        (self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN"))
+            || (item.starts_with("cars/") && self.mesh_items.contains_key(&item.to_ascii_uppercase()))
+    }
+    fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        // A copy in the game folder that replaced the file wins.
+        if self.mesh_items.is_empty() || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let prefix = format!("{dir}/{}/{name}.", folder.to_ascii_uppercase());
+        self.mesh_items
+            .range(prefix.clone()..)
+            .take_while(|(k, _)| k.starts_with(&prefix))
+            .map(|(k, m)| (k[prefix.len()..].to_string(), m.clone()))
+            .collect()
     }
     fn name(&self) -> &str {
         &self.id
@@ -535,4 +565,4 @@ pub fn resolve(spec: &str, base: &Path) -> Result<PathBuf, Refusal> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

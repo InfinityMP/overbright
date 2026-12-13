@@ -240,11 +240,105 @@ fn timing() {
         })
     );
     let tab = &d.items.iter().find(|i| i.path.ends_with(".tab")).unwrap().bytes;
-    eprintln!("tab {} bytes, used: {}", tab.len(), solids_by_tab(json, bin, tab).is_some());
+    eprintln!("tab {} bytes, used: {}", tab.len(), solids_by_tab(json, bin, tab, None, false).is_some());
     eprintln!(
         "by_tab    {:?}",
         min(&|| {
-            std::hint::black_box(solids_by_tab(json, bin, tab).unwrap());
+            std::hint::black_box(solids_by_tab(json, bin, tab, None, false).unwrap());
         })
     );
+}
+
+/// The game's reader of the open files: a fake install whose car holds the synthetic solids, graduated and mounted.
+#[test]
+fn a_mounted_graduated_car_gives_the_engines_solids_from_its_open_files() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::import::tests::{make_tree, opts};
+    use crate::import::{Outcome, import};
+    use crate::mount::BaseSet;
+    let s = ob_testkit::Scratch::new("meshes-open-lists");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let original = synthetic_file();
+    let file = game.join("CARS/PEUGOT/GEOMETRY.BIN");
+    std::fs::write(&file, &original).unwrap();
+    let Outcome::Done { dir, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions { kinds: vec![&MESHES], threads: 2, free_space: |_| Some(u64::MAX), ..GradOptions::default() };
+    assert_eq!(graduate(&dir, &go, &|_| {}).unwrap().graduated, ["cars-PEUGOT"]);
+    let _turn = crate::mount::tests::MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let path = ob_core::game_fs::path(&game, "CARS/PEUGOT/GEOMETRY.BIN");
+
+    // No layer: the game reads the original.
+    assert!(open_lists(&path).is_none());
+
+    let mut set = BaseSet::open_with(&dir, None, &[&MESHES]).unwrap();
+    // A copy in the game folder that replaced the file after the import wins.
+    let mut changed = BaseSet::open_with(&dir, None, &[&MESHES]).unwrap();
+    std::fs::write(&file, b"replaced").unwrap();
+    assert_eq!(changed.follow_folder(&game, None).changed, ["CARS/PEUGOT/GEOMETRY.BIN"]);
+    std::fs::write(&file, &original).unwrap();
+    assert!(set.follow_folder(&game, None).changed.is_empty());
+
+    for (what, layer, open) in [("replaced", changed, false), ("as imported", set, true)] {
+        ob_core::game_fs::mount(&game, std::sync::Arc::new(layer));
+        let lists = open_lists(&path);
+        assert_eq!(lists.is_some(), open, "{what}");
+        if let Some(lists) = lists {
+            let mut got = Vec::new();
+            for l in &lists {
+                got.extend(l.solids(None).unwrap());
+            }
+            let want: Vec<engine::Solid> = bundle::chunks(&original, 0)
+                .filter(|c| c.id == LIST)
+                .flat_map(|c| engine::parse_solid_list(c).unwrap())
+                .collect();
+            assert_eq!(got.len(), 3);
+            let bytes = |v: &[engine::Solid]| {
+                let v = v.to_vec();
+                let mut w = Writer::default();
+                v.put(&mut w);
+                w.buf
+            };
+            assert_eq!(bytes(&got), bytes(&want), "the open files give the engine's solids");
+            // The picked solids only, in order.
+            let pick = want[1].hash;
+            let some = lists[0].solids(Some(&|h| h == pick)).unwrap();
+            assert_eq!(bytes(&some), bytes(&want[1..2]));
+        }
+        // Another car, and a file with no open items, read the original.
+        assert!(open_lists(&ob_core::game_fs::path(&game, "CARS/PEUGOT/TEXTURES.BIN")).is_none());
+        assert!(open_lists(&ob_core::game_fs::path(&game, "CARS/OTHER/GEOMETRY.BIN")).is_none());
+        ob_core::game_fs::unmount();
+    }
+}
+
+/// The loader index rebuilds the run's bytes (collision, part tables and markers are read from them) without
+/// parsing the glTF file, and refuses a glTF file it was not made from.
+#[test]
+fn the_loader_index_rebuilds_the_runs_bytes() {
+    let f = synthetic_file();
+    let d = MESHES.decode(&input("CARS/TEST/GEOMETRY.BIN", &f)).unwrap();
+    let get = |ext: &str| &d.items.iter().find(|i| i.path.ends_with(ext)).unwrap().bytes;
+    let (json, bin, tab) = (get(".gltf"), get(".bin"), get(".tab"));
+    let node = d.files[0].nodes.iter().find(|n| n.fate == Fate::Decoded).unwrap();
+    let want = &f[node.offset as usize..(node.offset + node.size) as usize];
+    for trusted in [false, true] {
+        let mut out = Vec::new();
+        assert!(encode_by_tab(json, bin, tab, node.offset as usize, trusted, &mut out).is_some());
+        assert_eq!(out, want);
+    }
+    let mut out = Vec::new();
+    assert!(encode_by_tab(b"{}", bin, tab, node.offset as usize, false, &mut out).is_none(), "another glTF file");
+    assert!(encode_by_tab(json, bin, tab, node.offset as usize + 1, false, &mut out).is_none(), "another start");
+    let picked = solids_by_tab(json, bin, tab, Some(&|h| h == doc_hash(&f, 1)), false).unwrap();
+    assert_eq!(picked.len(), 1);
+}
+
+fn doc_hash(file: &[u8], n: usize) -> u32 {
+    bundle::chunks(file, 0)
+        .filter(|c| c.id == LIST)
+        .flat_map(|c| engine::parse_solid_list(c).unwrap())
+        .nth(n)
+        .unwrap()
+        .hash
 }

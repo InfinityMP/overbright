@@ -161,13 +161,26 @@ impl UnitFiles {
         let car_dir = ob_core::game_fs::path(game_root, &format!("CARS/{name}"));
         let geometry =
             ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN")).context("reading car geometry")?;
-        let solids: Vec<Solid> = ob_core::cache::file_cached(crate::BUILD_ID, &ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN"), "solids", || {
+        // A graduated unit's solids come from its glTF files (docs/modding/asset-format/meshes.md §8); with none (no
+        // base set, a car it did not graduate, an added car) the original's parser reads the file.
+        let file = ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN");
+        let open = ob_asset_format::meshes::open_lists(&file).and_then(|lists| {
             let mut solids = Vec::new();
-            for list in bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST) {
-                solids.extend(parse_solid_list(list)?);
+            for l in lists {
+                solids.extend(l.solids(None).ok()?);
             }
-            Ok(solids)
-        })?;
+            Some(solids)
+        });
+        let solids: Vec<Solid> = match open {
+            Some(s) => s,
+            None => ob_core::cache::file_cached(crate::BUILD_ID, &file, "solids", || {
+                let mut solids = Vec::new();
+                for list in bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST) {
+                    solids.extend(parse_solid_list(list)?);
+                }
+                Ok(solids)
+            })?,
+        };
         let mut textures = HashMap::new();
         let file = ob_core::game_fs::path(&car_dir, "TEXTURES.BIN");
         let own = ob_core::cache::file_cached(crate::BUILD_ID, &file, "textures", || {
