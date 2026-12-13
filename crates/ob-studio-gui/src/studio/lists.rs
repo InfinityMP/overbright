@@ -235,7 +235,7 @@ impl Page {
             return false;
         }
         let before = self.focus;
-        self.focus = (self.focus as i32 + d).clamp(0, self.lines().len() as i32 - 1).max(0) as usize;
+        self.focus = (self.focus as i32 + d).clamp(0, (self.lines().len() as i32 - 1).max(0)) as usize;
         self.choice = self.default_chip();
         self.confirm_remove = None;
         self.focus != before

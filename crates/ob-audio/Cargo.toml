@@ -30,6 +30,8 @@ symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "o
 cpal = { version = "0.18", features = ["pulseaudio"] }
 
 [dev-dependencies]
+# The asset cache's test isolation (see ob-studio's note; checked by scripts/checks/test_cache.py).
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
 

@@ -36,6 +36,9 @@ image.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+# The asset cache's test isolation (ob_core::platform::dirs::cache): without it a test that loads a car writes the
+# player's own cache folder. Checked by scripts/checks/test_cache.py.
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
 
