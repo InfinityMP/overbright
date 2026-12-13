@@ -47,3 +47,9 @@ art; every pack is one you add yourself.
 library (`crates/ob-asset-format`) exists and tests the examples and schemas, Studio and its command-line tool
 use it for a mod's changes and checks, and the map editor's run files ([runs.md](asset-format/runs.md)) are one
 of its kinds; no program reads game data through it.
+
+## Reference
+
+| Page | What it covers |
+|---|---|
+| [Community car and mod tool formats](community-formats.md) | The community's car, sound and script tools: what each writes, how it is licensed, and what Overbright can import. |
