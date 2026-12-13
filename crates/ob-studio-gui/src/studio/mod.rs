@@ -46,6 +46,7 @@ pub mod import_dialog;
 pub mod inside;
 pub mod bindings;
 pub mod cars;
+pub mod career;
 pub mod keymap;
 pub mod keys_page;
 pub mod jobs;
@@ -84,6 +85,8 @@ mod agents_tests;
 mod lists_tests;
 #[cfg(test)]
 mod cars_tests;
+#[cfg(test)]
+mod career_tests;
 #[cfg(test)]
 mod saves_tests;
 #[cfg(test)]

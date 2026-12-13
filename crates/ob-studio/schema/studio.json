@@ -1762,6 +1762,55 @@
       ]
     },
     {
+      "name": "career.show",
+      "kind": "read",
+      "summary": "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+      "args": [
+        {
+          "key": "stage",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only this stage (0 to 5)"
+        },
+        {
+          "key": "event",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only events whose name has these letters"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "career.check",
+      "kind": "read",
+      "summary": "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+      "args": [
+        {
+          "key": "event",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Say why this event (its name) is locked or what opens it, instead of the list"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
       "name": "hud.export",
       "kind": "read",
       "summary": "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",

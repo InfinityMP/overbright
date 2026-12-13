@@ -1370,7 +1370,70 @@ pub fn cars_step_remove(name: &str) -> String {
     format!("Remove car {name}")
 }
 
+/// The Career board (docs/modding/studio.md, "Career board").
+pub const CAREER_WHAT: &str = "See the career as stages and events: what each event is, what opens it, what it gives";
+pub const CTRL_W: &str = "Ctrl+W";
+pub const SCROLL_BAR: &str = "Scroll bar";
+pub const CAREER_NOTE: &str = "Each column is a stage of the career; each card an event. Enter on a card lists what opens it and what it gives.";
+pub const CAREER_NO_GAME: &str = "Set the game folder to read the career.";
+pub const CAREER_ROWS_IN_DATA: &str = "Rows in Data";
+pub const CAREER_START: &str = "Start";
+pub const CAREER_NEEDS: &str = "Needs";
+pub const CAREER_GIVES: &str = "Gives";
+pub const CAREER_ENDS: &str = "Ends";
+pub const CAREER_GOAL: &str = "Goal";
+pub const CAREER_NOT_CHECKED: &str = "Not checked";
+pub const CAREER_NO_LINKS: &str = "No links: the event is open from the start of its stage";
+pub const CAREER_NO_KIND: &str = "The Data grid has no career table yet: the career opens there with the career kind of the open files (#607).";
+/// "Stage 2 · 18 events".
+pub fn career_stage_head(stage: u8, n: usize) -> String {
+    let name = if stage == 0 { CAREER_START.to_string() } else { format!("{} {stage}", SAVES_STAGE) };
+    format!("{name} · {n} {}", if n == 1 { "event" } else { "events" })
+}
+/// "Check · 3 problems".
+pub fn career_check_head(n: usize) -> String {
+    match n {
+        0 => "Check · no problems".to_string(),
+        1 => "Check · 1 problem".to_string(),
+        n => format!("Check · {n} problems"),
+    }
+}
+/// "Sprint · 4014 · 2 laps".
+pub fn career_card_line(kind: &str, track: &str, laps: u8) -> String {
+    if laps > 1 { format!("{kind} · {track} · {laps} {}", LAPS.to_lowercase()) } else { format!("{kind} · {track}") }
+}
+/// "$4,500".
+pub fn career_cash(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("${out}")
+}
+/// "S2_CIRCUIT_3 selected, stage 2".
+pub fn career_card_named(name: &str, stage: u8) -> String {
+    format!("{name}, stage {stage}")
+}
+
 pub const ALL: &[&str] = &[
+    CAREER_WHAT,
+    CTRL_W,
+    SCROLL_BAR,
+    CAREER_NOTE,
+    CAREER_NO_GAME,
+    CAREER_ROWS_IN_DATA,
+    CAREER_START,
+    CAREER_NEEDS,
+    CAREER_GIVES,
+    CAREER_ENDS,
+    CAREER_GOAL,
+    CAREER_NO_LINKS,
+    CAREER_NOT_CHECKED,
+    CAREER_NO_KIND,
     SHOW_IN_CARS,
     CARS_WHAT,
     CARS_NOTE,

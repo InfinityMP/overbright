@@ -357,7 +357,7 @@ impl Page {
             return false;
         }
         let before = self.focus;
-        self.focus = (self.focus as i32 + d).clamp(0, self.slots() as i32 - 1).max(0) as usize;
+        self.focus = (self.focus as i32 + d).clamp(0, (self.slots() as i32 - 1).max(0)) as usize;
         self.choice = 0;
         self.armed = None;
         self.focus != before

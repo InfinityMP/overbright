@@ -24,6 +24,8 @@ pub enum Workspace {
     Bench,
     /// A new car made from a copy of one the game has: its name, its checks, its preview on the Bench.
     Cars,
+    /// The career as stages of events and what links them: read-only.
+    Career,
     /// The save editor (Ctrl+F): a profile's career, cars and unlocks, edited on a copy. A player's tool, not a mod's.
     Saves,
     Mod,
@@ -66,7 +68,7 @@ pub enum Kind {
 
 impl Workspace {
     /// Every workspace in rail order (top to bottom).
-    pub const ALL: [Workspace; 12] = [
+    pub const ALL: [Workspace; 13] = [
         Workspace::Home,
         Workspace::World,
         Workspace::Races,
@@ -76,6 +78,7 @@ impl Workspace {
         Workspace::Hud,
         Workspace::Bench,
         Workspace::Cars,
+        Workspace::Career,
         Workspace::Saves,
         Workspace::Mod,
         Workspace::Settings,
@@ -93,6 +96,7 @@ impl Workspace {
             Workspace::Hud => words::t(words::HUD),
             Workspace::Bench => words::t(words::BENCH),
             Workspace::Cars => words::t(words::CARS),
+            Workspace::Career => words::t(words::SAVES_CAREER),
             Workspace::Mod => words::t(words::MOD),
             Workspace::Settings => words::t(words::SETTINGS),
             Workspace::Changes => words::t(words::CHANGES),
@@ -117,6 +121,7 @@ impl Workspace {
             Workspace::Hud => "7",
             Workspace::Bench => "8",
             Workspace::Cars => "9",
+            Workspace::Career => "W",
             Workspace::Mod => "0",
             Workspace::Settings => ",",
             Workspace::Changes => "D",
@@ -141,6 +146,7 @@ impl Workspace {
             Workspace::Hud => words::t(words::SEE_THE_HUD_ON_EVERY_SCREEN_SHAPE),
             Workspace::Bench => words::t(words::TEST_A_CAR_SPIN_IT_LAUNCH),
             Workspace::Cars => words::t(words::CARS_WHAT),
+            Workspace::Career => words::t(words::CAREER_WHAT),
             Workspace::Changes => words::t(words::EVERYTHING_YOUR_MOD_CHANGES_AND_WHICH),
             Workspace::Data => words::t(words::YOUR_PROPS_AND_RACES_AS_A),
             Workspace::Agents => words::t(words::CONNECT_AN_AGENT_SEE_WHAT),
@@ -164,6 +170,7 @@ impl Workspace {
             | Workspace::Hud
             | Workspace::Bench
             | Workspace::Cars
+            | Workspace::Career
             | Workspace::Saves
             | Workspace::Changes
             | Workspace::Data => Section::Make,
@@ -191,6 +198,7 @@ impl Workspace {
             Workspace::Hud => "@hud",
             Workspace::Bench => "@bench",
             Workspace::Cars => "@cars",
+            Workspace::Career => "@career",
             Workspace::Mod => "@mod",
             Workspace::Settings => "@settings",
             Workspace::Changes => "@changes",
@@ -250,6 +258,7 @@ mod tests {
             sections,
             [
                 Section::Top,
+                Section::Make,
                 Section::Make,
                 Section::Make,
                 Section::Make,

@@ -466,6 +466,25 @@ pub const COMMANDS: &[Command] = &[
         args: &[f("name", TEXT, Req::Yes, "The added car's name")],
     },
     Command {
+        name: "career.show",
+        kind: CommandKind::Read,
+        summary: "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+        args: &[
+            f("stage", TEXT, Req::No, "Only this stage (0 to 5)"),
+            f("event", TEXT, Req::No, "Only events whose name has these letters"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "career.check",
+        kind: CommandKind::Read,
+        summary: "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+        args: &[
+            f("event", TEXT, Req::No, "Say why this event (its name) is locked or what opens it, instead of the list"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
         name: "hud.export",
         kind: CommandKind::Read,
         summary: "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",

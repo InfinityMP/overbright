@@ -22,6 +22,7 @@ use super::home::{self, ModSummary, Saved};
 use super::inside::{FindItem, PLACES_SHOWN};
 use super::bench;
 use super::bench_stage;
+use super::career;
 use super::hud;
 use super::looks;
 use super::layout::{self, Dock, Layout, Memory, Want};
@@ -39,7 +40,7 @@ use ob_studio::create::Template;
 /// The menus, left to right (Test and Mod fold into Go and File on narrow windows).
 const MENUS: [&str; 7] = [words::FILE, words::EDIT, words::VIEW, words::GO, words::TEST, words::MOD, words::HELP];
 /// Home's "what each place does" rows, in rail order.
-pub(super) const PLACES: [Workspace; 15] = [
+pub(super) const PLACES: [Workspace; 16] = [
     Workspace::World,
     Workspace::Races,
     Workspace::Looks,
@@ -48,6 +49,7 @@ pub(super) const PLACES: [Workspace; 15] = [
     Workspace::Hud,
     Workspace::Bench,
     Workspace::Cars,
+    Workspace::Career,
     Workspace::Saves,
     Workspace::Data,
     Workspace::Changes,
@@ -175,6 +177,9 @@ pub struct Studio {
     pub model_watch: Option<ob_studio::browser::model_loop::Watcher>,
     model_watch_seen: (usize, Option<String>),
     pub hud: hud::Page,
+    /// The Career board.
+    pub career: career::Page,
+    pub(super) career_tried: bool,
     /// The Bench workspace: a car on a turntable, its launch test, the dyno, two cars side by side.
     pub bench: bench::Page,
     /// The game's car models for the Bench's pictures.
@@ -307,6 +312,8 @@ impl Studio {
             model_watch: None,
             model_watch_seen: (0, None),
             hud: hud::Page::new(),
+            career: career::Page::new(),
+            career_tried: false,
             bench: bench::Page::new(),
             bench_stage: Default::default(),
             game: None,
@@ -397,6 +404,11 @@ impl Studio {
         }
         if self.nav.workspace == Workspace::Hud
             && let Some(n) = self.hud.crumb()
+        {
+            v.push(n);
+        }
+        if self.nav.workspace == Workspace::Career
+            && let Some(n) = self.career.crumb()
         {
             v.push(n);
         }
@@ -516,6 +528,9 @@ impl Studio {
         }
         if w == Workspace::Cars {
             self.cars_feed();
+        }
+        if w == Workspace::Career {
+            self.career_feed();
         }
         if w == Workspace::Saves {
             // Only here: the game's profile folder is read when the page is opened, not before.
@@ -908,6 +923,37 @@ impl Studio {
                 self.nav.level = Level::Row;
                 if let Some(a) = act {
                     self.bench_ask(a);
+                }
+                return;
+            }
+        }
+        if self.on_career_rows() {
+            let act = match b {
+                Pad::Up => {
+                    self.career.vertical(-1);
+                    Some(None)
+                }
+                Pad::Down => {
+                    self.career.vertical(1);
+                    Some(None)
+                }
+                Pad::Left => {
+                    self.career.horizontal(-1);
+                    Some(None)
+                }
+                Pad::Right => {
+                    self.career.horizontal(1);
+                    Some(None)
+                }
+                Pad::A => Some(self.career.activate()),
+                Pad::B if self.career.back() => Some(None),
+                _ => None,
+            };
+            if let Some(act) = act {
+                self.nav.input = kind;
+                self.nav.level = Level::Row;
+                if let Some(a) = act {
+                    self.career_ask(a);
                 }
                 return;
             }
@@ -1580,6 +1626,17 @@ impl Studio {
         }
     }
 
+    /// The Career board has the keys (↑ ↓ ← →, Enter / A, Esc / B).
+    pub(super) fn on_career_rows(&self) -> bool {
+        self.nav.workspace == Workspace::Career
+            && self.nav.area == Area::View
+            && self.nav.level != Level::Menu
+            && !self.nav.find_open
+            && !self.nav.address_text
+            && self.verdict.is_none()
+            && !self.dialog_up()
+    }
+
     /// The HUD rows have the keys (↑ ↓ ← →, Enter / A, Esc / B).
     pub(super) fn on_hud_rows(&self) -> bool {
         self.nav.workspace == Workspace::Hud
@@ -1681,6 +1738,40 @@ impl Studio {
             self.cars.note = Some((ob_look::lamp::Mark::Error, format!("{e:#}")));
         }
         self.builds_feed();
+    }
+
+    /// The Career board reads the game's career data once, when the page is first shown.
+    pub(super) fn career_feed(&mut self) {
+        use ob_studio::career_board::{CareerSource, GameCareer};
+        if self.career.has_board() || self.career_tried {
+            return;
+        }
+        self.career_tried = true;
+        let board = match self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone() {
+            Some(root) => GameCareer::load(&root).map(|g| (g.board(), g.report())).map_err(|e| format!("{e:#}")),
+            None => Err(words::t(words::CAREER_NO_GAME).to_string()),
+        };
+        match board {
+            Ok((b, report)) => {
+                self.career.feed(Ok(b));
+                self.career.feed_report(&report);
+            }
+            Err(e) => self.career.feed(Err(e)),
+        }
+    }
+
+    /// What the Career board asked for: its event's rows in the Data grid.
+    pub(super) fn career_ask(&mut self, a: career::Ask) {
+        let career::Ask::Data { kind, row } = a;
+        match ob_studio::data::all_kinds().into_iter().find(|k| *k == kind) {
+            Some(k) => {
+                let rows = self.data_rows(k);
+                self.data.set_kind(k, &rows);
+                self.open_on(Workspace::Data);
+                self.data.focus_key(&row);
+            }
+            None => self.career.note = Some(words::t(words::CAREER_NO_KIND).into()),
+        }
     }
 
     /// What the Cars workspace asked for: a step of the mod's history, the Bench on a car, or the Data page.
@@ -3010,13 +3101,14 @@ impl Studio {
             || self.on_browser_rows()
             || self.on_looks_rows()
             || self.on_hud_rows()
+            || self.on_career_rows()
             || (self.on_bench_rows() && !self.bench.typing())
             || self.on_settings_rows();
         let settings_rows = self.on_settings_rows();
         let data_rows = self.on_data_rows() && !self.data.typing();
         let agents_rows = self.on_agents_rows() || (self.on_automation_rows() && !self.automation.is_typing());
         let browser_rows = self.on_browser_rows();
-        let hud_rows = self.on_hud_rows() || (self.on_bench_rows() && !self.bench.typing());
+        let hud_rows = self.on_hud_rows() || self.on_career_rows() || (self.on_bench_rows() && !self.bench.typing());
         let bench_keys = self.on_bench_rows() && !self.bench.typing();
         let mut bench_run_key = false;
         let mut stream_key = false;
@@ -3449,6 +3541,31 @@ impl Studio {
                 }
                 continue;
             }
+            if self.nav.workspace == Workspace::Career {
+                let act = match key {
+                    egui::Key::ArrowUp => {
+                        self.career.vertical(-1);
+                        None
+                    }
+                    egui::Key::ArrowDown => {
+                        self.career.vertical(1);
+                        None
+                    }
+                    egui::Key::ArrowLeft => {
+                        self.career.horizontal(-1);
+                        None
+                    }
+                    egui::Key::ArrowRight => {
+                        self.career.horizontal(1);
+                        None
+                    }
+                    _ => self.career.activate(),
+                };
+                if let Some(a) = act {
+                    self.career_ask(a);
+                }
+                continue;
+            }
             if self.nav.workspace == Workspace::Hud {
                 let act = match key {
                     egui::Key::ArrowUp => {
@@ -3555,6 +3672,9 @@ impl Studio {
                 continue;
             }
             if self.nav.workspace == Workspace::Hud && c == Command::Back && self.on_hud_rows() && self.hud.back() {
+                continue;
+            }
+            if self.nav.workspace == Workspace::Career && c == Command::Back && self.on_career_rows() && self.career.back() {
                 continue;
             }
             if self.nav.workspace == Workspace::Bench && self.on_bench_rows() {
@@ -4345,6 +4465,15 @@ impl Studio {
                     && let Some(f) = self.open_mod().map(|m| m.folder.clone())
                 {
                     self.refresh_mod(&f);
+                }
+            }
+            Workspace::Career => {
+                let inner = slab.shrink2(vec2(20.0, 14.0));
+                let focused = self.nav.area == Area::View && self.nav.legend();
+                self.career_feed();
+                let time = self.time();
+                if let Some(a) = self.career.draw(ui, inner, focused, time) {
+                    self.career_ask(a);
                 }
             }
             Workspace::Cars => {
