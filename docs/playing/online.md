@@ -59,7 +59,7 @@ to the host whose code it was given.
 
 To play offline again, switch **Online play** off on the same page.
 
-## What is not there yet
+## What is not there yet (#616)
 
 - One room per host, up to eight players. No server list and no matchmaking: players share the join code.
 - No connection through routers without a forwarded port (no NAT traversal or relay).
