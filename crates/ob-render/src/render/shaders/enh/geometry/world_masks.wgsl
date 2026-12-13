@@ -31,7 +31,14 @@ fn wet_mask(in: VertexOut, alpha_test: bool) -> MaskOut {
     let to_eye = frame.camera.xyz - in.world_position;
     let ndotv = clamp(abs(dot(n, to_eye)) * inverseSqrt(max(dot(n, n) * dot(to_eye, to_eye), 1e-20)), 0.0, 1.0);
     let texel = sample_tex(in.uv);
-    let screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
+    var screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
+    // (Enhanced Reflections' plane: the pixel the receiver's own reflection takes; compiled in as
+    // `reflect_colour` has it, `PLANAR_RECEIVERS`.)
+    if PLANAR_RECEIVERS {
+        if frame.clip.x > 1.5 {
+            screen = planar_screen(in.world_position, n, screen);
+        }
+    }
     let r0 = texel * in.color;
     if alpha_test && r0.a <= ALPHA_REF {
         discard;
@@ -151,8 +158,15 @@ fn reflect_mrt(in: VertexOut, alpha_test: bool) -> ReflectMrt {
     let to_eye = frame.camera.xyz - in.world_position;
     let ndotv = clamp(abs(dot(n, to_eye)) * inverseSqrt(max(dot(n, n) * dot(to_eye, to_eye), 1e-20)), 0.0, 1.0);
     let texel = sample_tex(in.uv);
-    let screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
+    var screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
     var reflected = textureSample(reflected_tex, reflected_samp, screen).rgb;
+    // (Enhanced Reflections' plane, as `reflect_colour` has it.)
+    if PLANAR_RECEIVERS {
+        if frame.clip.x > 1.5 {
+            screen = planar_screen(in.world_position, n, screen);
+            reflected = textureSampleLevel(reflected_tex, reflected_samp, screen, 0.0).rgb;
+        }
+    }
     let r0 = texel * in.color;
     let depth = dot(in.world_position - frame.camera.xyz, frame.forward.xyz);
     // (The mask's values whatever the weather: the dry road's are `wet_surface`'s dry branch, as the mask

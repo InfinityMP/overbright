@@ -26,7 +26,7 @@ fn road_reflection_gpu_native_restore_angle_and_mask() {
             for coverage in [false, true] {
                 let key = PipelineKey { effect: Effect::Reflect, blend: Blend::None, alpha_test: true };
                 make_pipeline(&gpu.device, &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None,
-                    SceneMode { samples: if coverage { 4 } else { 1 }, reversed: false, coverage, hdr: false, lamps: false, modern: 0, bias_q: 0, lamp_features: 0, shade: 0 }, None, fade);
+                    SceneMode { samples: if coverage { 4 } else { 1 }, reversed: false, coverage, hdr: false, lamps: false, modern: 0, bias_q: 0, lamp_features: 0, shade: 0, planar: false }, None, fade);
             }
         }
     }
@@ -37,7 +37,7 @@ fn road_reflection_gpu_native_restore_angle_and_mask() {
     let mut capture = Vec::new();
     for y in 0..64 { for x in 0..64 { let c = if (x + y) % 2 == 0 { 128 } else { 0 }; capture.extend([c, c, c, 255]); } }
     let capture_view = upload_rgba(&gpu, 64, 64, &capture);
-    let reflection = bind_texture(&gpu.device, &make_texture_layout(&gpu.device, "reflection", false), &capture_view, &sampler);
+    let reflection = bind_reflection(&gpu.device, &make_reflection_layout(&gpu.device), &capture_view, &create_depth(&gpu, 64, 64), &sampler);
     let vertices: Vec<Vertex> = [[-1.0, -1.0, 0.5], [1.0, -1.0, 0.5], [1.0, 1.0, 0.5], [-1.0, -1.0, 0.5], [1.0, 1.0, 0.5], [-1.0, 1.0, 0.5]].into_iter().map(|position| Vertex { position, color: [255; 4], uv: [0.5; 2] }).collect();
     let vertices = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&vertices), usage: wgpu::BufferUsages::VERTEX });
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: 64, height: 64, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
@@ -389,4 +389,48 @@ fn overlay_draws_are_the_placements_group_draws() {
     assert_eq!(overlay_draws([2, 0], &placement_slots, &slot_group, &group_draws), vec![0, 1, 3]);
     assert!(overlay_draws(None, &placement_slots, &slot_group, &group_draws).is_empty());
     assert!(overlay_draws([9], &placement_slots, &slot_group, &group_draws).is_empty());
+}
+
+/// Enhanced Reflections' plane (`planar_screen`, world_reflect_enh.wgsl), its arithmetic on the CPU:
+/// the capture's view depth recovered from the main view's matrix (reversed or not, jittered, with
+/// the game's field of view), and a level receiver on the plane keeping its own pixel along the ray.
+#[test]
+fn planar_lookup_reads_the_capture_depth_from_the_main_matrix() {
+    let mut camera = ob_core::draw::camera::Camera::new(Vec3::new(10.0, -4.0, 7.0), 0.3, -0.12);
+    camera.game_fov = Some(1.1);
+    camera.near = 0.25;
+    camera.far = 3000.0;
+    camera.jitter = glam::Vec2::new(0.0007, -0.0004);
+    let aspect = 16.0 / 9.0;
+    let capture = camera.view_projection(aspect);
+    let h = 6.5;
+    let mirror = road_plane_matrix(h);
+    for reversed in [false, true] {
+        let main = camera.view_projection_depth(aspect, reversed);
+        // As the shader: rows of the main matrix, the reversed z row turned back.
+        let row = |i: usize| glam::Vec4::new(main.x_axis[i], main.y_axis[i], main.z_axis[i], main.w_axis[i]);
+        let row_w = row(3);
+        let row_z = if reversed { row_w - row(2) } else { row(2) };
+        let a = -row_z.truncate().dot(row_w.truncate()) / row_w.truncate().length_squared();
+        let b = row_z.w + a * row_w.w;
+        for x in [Vec3::new(14.0, 30.0, 9.0), Vec3::new(-20.0, 120.0, 2.0), Vec3::new(12.0, 3.0, 6.6)] {
+            // The capture holds the mirrored world through the unreversed projection.
+            let c = capture * mirror.transform_point3(x).extend(1.0);
+            let d = c.z / c.w;
+            // The main matrix's w row is the capture's.
+            let w = (main * mirror.transform_point3(x).extend(1.0)).w;
+            assert!((b / (d + a) - c.w).abs() < 1e-3 * c.w, "{reversed} {x}: {} vs {}", b / (d + a), c.w);
+            assert!((w - c.w).abs() < 1e-4 * c.w);
+        }
+        // A level receiver on the plane: the mirrored ray stays on its own pixel.
+        let p = Vec3::new(13.0, 25.0, h);
+        let v = (p - camera.position).normalize();
+        let r = v - 2.0 * v.dot(Vec3::Z) * Vec3::Z;
+        let c0 = main * Vec3::new(p.x, p.y, 2.0 * h - p.z).extend(1.0);
+        let c1 = main * Vec3::new(r.x, r.y, -r.z).extend(0.0);
+        let screen = |c: glam::Vec4| glam::Vec2::new(c.x, c.y) / c.w;
+        for s in [0.5, 5.0, 40.0, 160.0] {
+            assert!((screen(c0 + c1 * s) - screen(c0)).length() < 1e-5);
+        }
+    }
 }

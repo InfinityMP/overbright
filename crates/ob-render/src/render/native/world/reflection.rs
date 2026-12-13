@@ -83,8 +83,8 @@ impl WorldRenderer {
             view_formats: &[],
         });
         let color = texture.create_view(&Default::default());
-        let bind_group = bind_texture(&gpu.device, &self.reflection_layout, &color, &self.reflection_sampler);
         let depth = create_depth(gpu, size.0, size.1);
+        let bind_group = bind_reflection(&gpu.device, &self.reflection_layout, &color, &depth, &self.reflection_sampler);
         self.reflection = Some(ReflectionTarget { size, texture, color, depth, bind_group });
     }
 }

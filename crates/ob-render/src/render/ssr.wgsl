@@ -417,7 +417,13 @@ fn fs_trace(@builtin(position) frag_in: vec4<f32>) -> @location(0) vec4<f32> {
                 let on_mask = hs > 0.0 && abs(hs - cell_z) <= 0.04 * hs + 0.2;
                 // From the road: the road itself (grazing rays against the
                 // pyramid's nearest depth) is no hit; a car on it is.
-                let road_self = !car && on_mask && !is_car(hk) && textureLoad(term_tex, hm, 0).a > 0.002;
+                // Only the road on the start's own plane, though: where the road rises above it
+                // (the far side of a dip, a tunnel's ramp up) the ray meets it, and passing
+                // through took what stands behind the rise.
+                let hq = (s0 + dir * mid) / size;
+                let hp = vec3<f32>((hq.x * 2.0 - 1.0) / p.proj.x * cell_z, (1.0 - hq.y * 2.0) / p.proj.y * cell_z, cell_z);
+                let above = dot(hp - origin, n) > max(0.3, 0.02 * cell_z);
+                let road_self = !car && on_mask && !is_car(hk) && textureLoad(term_tex, hm, 0).a > 0.002 && !above;
                 // From a car: its own body is no hit while the ray grazes
                 // it (an interpolated normal's ray just under the surface
                 // it starts on); the road and other cars are. Once the

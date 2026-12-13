@@ -115,6 +115,7 @@ impl PostFx {
             modern: 0,
             bias_q: 0,
             shade: 0,
+            planar: false,
             ..crate::render::SceneMode::current(opts, self.samples)
         };
         if mode != crate::render::SceneMode::NATIVE && self.fog_ms.as_ref().is_none_or(|f| f.0 != mode) {
