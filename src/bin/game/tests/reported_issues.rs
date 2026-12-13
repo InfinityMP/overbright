@@ -1885,6 +1885,7 @@ fn bumper_view_leaves_out_the_players_shadow_and_neon_hood_view_keeps_them() {
 /// `wet_roads_stay_dry_under_the_cover_zones`.)
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+#[cfg_attr(not(ob_private), ignore = "needs OB_PRIVATE (private captures and saves)")]
 fn the_road_stays_wet_under_cover_as_in_the_original() {
     testkit::game();
     // (place, x, y, z, heading°, clock) → (amount, wetness, +0x1E4, +0x1E8) as read back.
