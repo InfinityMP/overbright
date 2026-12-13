@@ -124,6 +124,21 @@ fn file_stamp(m: &std::fs::Metadata) -> (u64, u64, u64) {
     (m.len(), mtime, ino)
 }
 
+/// The kept copy of `path` when the file's map is one `kept` node over the whole file: the bundle's stored, aligned
+/// entry (a file a graduated unit's kind does not decode).
+fn whole_kept(b: &std::sync::Arc<Bundle>, path: &str, size: u64) -> Option<ob_core::game_fs::Mapped> {
+    let e = b.get(&kept_path(path)).filter(|e| e.mapped() && e.size == size)?;
+    let text = b.read(b.get(&import::map_path(path))?).ok()?;
+    let map = crate::residual::FileMap::parse(&String::from_utf8_lossy(&text)).ok()?;
+    let n = map.nodes.first().filter(|_| map.nodes.len() == 1)?;
+    let k = n.kept.as_ref()?;
+    if n.fate != crate::residual::Fate::Kept || n.offset != 0 || n.size != size || k.offset != 0 || k.count != size {
+        return None;
+    }
+    let start = e.data_offset as usize;
+    ob_core::game_fs::Mapped::new(b.shared_map()?, start..start + size as usize)
+}
+
 impl BaseSet {
     /// Opens and verifies the finished base set in `set` (`<base>/<id>/`). `stamps`: the folder for the
     /// verification stamps (the cache folder); None verifies every bundle's digest at every mount.
@@ -245,6 +260,11 @@ impl BaseSet {
                 digests.insert(key.clone(), d);
             }
             if let Some(ur) = rec.units.get(&unit).filter(|u| u.decoded) {
+                // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
+                if let Some(m) = whole_kept(b, &f.path, f.size) {
+                    files.insert(key, Held::Kept(m));
+                    continue;
+                }
                 let kind = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
                     Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this Overbright does not have", ur.kind))
                         .in_pack(&rec.id)

@@ -186,7 +186,8 @@ pub trait Kind: Sync {
 
 /// The kinds this build can graduate. A kind's slice adds one line here.
 pub fn builtin() -> Vec<&'static dyn Kind> {
-    vec![&crate::meshes::MESHES]
+
+    vec![&crate::cars::CARS, &crate::meshes::MESHES]
 }
 
 fn lay3(msg: impl Into<String>) -> Refusal {
@@ -601,14 +602,18 @@ fn block_range(text: &str, table: &str, name: &str) -> Option<std::ops::Range<us
 }
 
 /// `key = <value>` on its own line of `block`, replaced (or the block unchanged when the key is missing).
-fn set_line(text: &mut String, range: std::ops::Range<usize>, key: &str, value: &str) {
+fn set_line(text: &mut String, range: std::ops::Range<usize>, key: &str, value: &str) -> std::ops::Range<usize> {
     let block = &text[range.clone()];
     let pat = format!("\n{key} = ");
     if let Some(at) = block.find(&pat) {
         let from = range.start + at + 1;
         let to = from + text[from..].find('\n').map_or(text.len() - from, |n| n + 1);
-        text.replace_range(from..to, &format!("{key} = {value}\n"));
+        let line = format!("{key} = {value}\n");
+        let end = (range.end + line.len()).saturating_sub(to - from);
+        text.replace_range(from..to, &line);
+        return range.start..end;
     }
+    range
 }
 
 /// `import.toml` with `p`'s unit recorded as graduated: its `[[unit]]` and `[[bundle]]` blocks, the residual totals
@@ -632,7 +637,10 @@ fn with_unit(mut text: String, p: &Prepared, version: &str) -> Result<String, Re
     text.replace_range(r, &block);
     let r = block_range(&text, "bundle", &format!("{}.obz", p.unit))
         .ok_or_else(|| miss(format!("bundle {}.obz", p.unit)))?;
-    set_line(&mut text, r.clone(), "size", &p.size.to_string());
+    set_line(&mut text, r, "size", &p.size.to_string());
+    // The size line may have changed the block's length: find the block again.
+    let r = block_range(&text, "bundle", &format!("{}.obz", p.unit))
+        .ok_or_else(|| miss(format!("bundle {}.obz", p.unit)))?;
     set_line(&mut text, r, "digest", &format!("\"{}\"", p.digest));
     // [residual]: kept units keep their files whole; graduated ones record their own totals.
     let doc: toml::Table = text.parse().map_err(|e| lay3(format!("import.toml: {e}")))?;
@@ -655,12 +663,12 @@ fn with_unit(mut text: String, p: &Prepared, version: &str) -> Result<String, Re
     }
     let res = text.find("\n[residual]\n").ok_or_else(|| miss("[residual]".into()))? + 1;
     let range = res..text.len();
-    set_line(&mut text, range.clone(), "kept_bytes", &kept.to_string());
+    let range = set_line(&mut text, range, "kept_bytes", &kept.to_string());
     set_line(&mut text, range, "shadow_bytes", &shadow.to_string());
     let imp = text.find("\n[importer]\n").ok_or_else(|| miss("[importer]".into()))? + 1;
     let end = text[imp + 1..].find("\n[").map_or(text.len(), |e| imp + 1 + e + 1);
-    set_line(&mut text, imp..end, "epoch", &import::EPOCH.to_string());
-    set_line(&mut text, imp..end, "overbright", &format!("\"{version}\""));
+    let range = set_line(&mut text, imp..end, "epoch", &import::EPOCH.to_string());
+    set_line(&mut text, range, "overbright", &format!("\"{version}\""));
     Ok(text)
 }
 
