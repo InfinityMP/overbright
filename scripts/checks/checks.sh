@@ -417,6 +417,12 @@ if [ "$SET" != shots ]; then
   run stray_opens 60 "$HERE/stray_opens.sh" "$REPO"
   say "stray_opens rc=$RC: $(grep -E '^STRAY OPENS: ok' "$O/stray_opens.log" | cut -c14-160)"
   [ $RC = 0 ] || { grep -vE '^STRAY OPENS: ok' "$O/stray_opens.log" | head -20 | tee -a "$OUT"; fail stray_opens; }
+  # The original-encoding ratchet (original_readers.py, original-readers.txt): no crate that is not listed reads the
+  # original's file encodings through ob-formats' parsers, none reads a module it is not listed for, and the list only
+  # shrinks as kinds graduate into open files (docs/modding/asset-format/import.md §4.3).
+  run original_readers 60 "$HERE/original_readers.sh" "$REPO"
+  say "original_readers rc=$RC: $(grep -E '^ORIGINAL READERS: ok' "$O/original_readers.log" | cut -c19-160)"
+  [ $RC = 0 ] || { grep -vE '^ORIGINAL READERS: ok' "$O/original_readers.log" | head -20 | tee -a "$OUT"; fail original_readers; }
   # Deferrals in the public docs ("comes later", "not yet", "planned", ...) each name an open issue (docs_later.py,
   # docs-later-phrases.txt, docs-later-allow.txt).
   run docs_later 60 "$HERE/docs_later.sh" "$REPO"

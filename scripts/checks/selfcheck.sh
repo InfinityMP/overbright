@@ -452,6 +452,24 @@ expect pass loadgate-layer-good loadg loadgate-layer-good
 expect fail loadgate-layer-not-read loadg loadgate-layer-not-read nolayer
 expect fail loadgate-layer-in-original loadg loadgate-layer-in-original layeralways
 
+# The unit scene: one kind's load from the original's encoding against its load from open files, each arm on its own
+# set (`@set=DIR`). The sets' own files say what the stand-in's load took and which model it made.
+unitg() {
+  local c=$1 slow=$2 model=$3; shift 3
+  stub "$O/$c/b" "$@"; mkdir -p "$O/$c/kept" "$O/$c/open" "$O/$c/out/bin"
+  cp "$O/$c/b/faults" "$O/$c/out/bin/faults"; cp "$O/$c/b/game" "$O/$c/b/overbright-import"
+  echo 10 > "$O/$c/kept/load_ms"; echo "$slow" > "$O/$c/open/load_ms"; echo "$model" > "$O/$c/open/model"; echo m0 > "$O/$c/kept/model"
+  UNIT=cars-PEUGOT REPS=8 MODES=warm SCENES=unit "$HERE/loadgate.sh" bench "$O/$c/out" \
+    kept="$O/$c/b/game@set=$O/$c/kept" open="$O/$c/b/game@set=$O/$c/open" || return 1
+  python3 -I "$REPO/scripts/perf/loadstat.py" gate "$O/$c/out" --base kept --new open
+}
+expect pass unit-gate-faster unitg unit-gate-faster 6 m0
+expect pass unit-gate-same unitg unit-gate-same 10 m0
+expect fail unit-gate-slower unitg unit-gate-slower 40 m0
+expect fail unit-gate-other-model unitg unit-gate-other-model 8 m1
+expect fail unit-gate-no-layer-line unitg unit-gate-no-layer-line 8 m0 nolayer
+expect fail unit-gate-run-fails unitg unit-gate-run-fails 8 m0 unitrc
+
 # ---- lavapipe.sh ---------------------------------------------------------------------
 : > "$O/fake_icd.json"
 lvp() { local c=$1; shift; stub "$O/$c/b" "$@"; LVP_ICD="$O/fake_icd.json" LVP_SHOTS="main" "$HERE/lavapipe.sh" "$O/$c/out" "$O/$c/b/game"; }
@@ -595,6 +613,30 @@ stray_opens() {
 }
 expect pass stray-opens-good stray_opens stray-opens-good
 for w in new-file more stale noreason; do expect fail "stray-opens-$w" stray_opens "stray-opens-$w" "$w"; done
+
+# ---- original_readers.sh (the original-encoding ratchet) --------------------------------------------------------------
+# A small tree: a listed crate using a listed parser module passes; a new crate reading one, a listed crate reading
+# another module, a new crate depending on ob-formats, a module the crate stopped using and a dependency it dropped
+# fail; test code is not counted.
+original_readers() {
+  local c=$1 what=${2:-} t="$O/$1"
+  mkdir -p "$t/scripts/checks" "$t/crates/ob-a/src" "$t/crates/ob-formats/src/formats" "$t/src"
+  cp "$HERE/original_readers.sh" "$HERE/original_readers.py" "$t/scripts/checks/"
+  printf 'reader solid bundle\ndepends ob-a\nuses ob-a solid\n' > "$t/scripts/checks/original-readers.txt"
+  printf '[package]\nname = "ob-a"\n[dependencies]\nob-formats = { path = "../ob-formats" }\n' > "$t/crates/ob-a/Cargo.toml"
+  printf 'use ob_formats::formats::solid::Solid;\n#[cfg(test)]\nmod t { use ob_formats::formats::bundle; }\n' > "$t/crates/ob-a/src/lib.rs"
+  printf 'pub fn x() {}\n' > "$t/crates/ob-formats/src/formats/solid.rs"
+  case $what in
+    new-crate) mkdir -p "$t/crates/ob-b/src"; printf 'use ob_formats::formats::solid;\n' > "$t/crates/ob-b/src/lib.rs" ;;
+    new-module) printf 'use ob_formats::formats::{bundle, self};\n' | cat - "$t/crates/ob-a/src/lib.rs" > "$t/l.rs" && mv "$t/l.rs" "$t/crates/ob-a/src/lib.rs" ;;
+    new-dependency) mkdir -p "$t/crates/ob-c/src"; printf '[dependencies]\nob-formats = { path = "../ob-formats" }\n' > "$t/crates/ob-c/Cargo.toml"; : > "$t/crates/ob-c/src/lib.rs" ;;
+    stale-module) printf 'reader solid bundle\ndepends ob-a\nuses ob-a solid bundle\n' > "$t/scripts/checks/original-readers.txt" ;;
+    stale-dependency) printf 'reader solid bundle\ndepends ob-a\ndepends ob-z\nuses ob-a solid\n' > "$t/scripts/checks/original-readers.txt" ;;
+  esac
+  bash "$t/scripts/checks/original_readers.sh" "$t"
+}
+expect pass original-readers-good original_readers original-readers-good
+for w in new-crate new-module new-dependency stale-module stale-dependency; do expect fail "original-readers-$w" original_readers "original-readers-$w" "$w"; done
 
 # ---- docs_later.sh (every deferral in the public docs names an issue) ------------------------------------------
 # A small tree: a deferral with an issue reference passes, one without fails, an allowed one passes, a skipped

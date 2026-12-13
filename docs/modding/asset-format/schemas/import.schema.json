@@ -214,6 +214,16 @@
               "kept",
               "decoded"
             ]
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "kept_bytes": {
+            "$ref": "common.schema.json#/$defs/u64"
+          },
+          "shadow_bytes": {
+            "$ref": "common.schema.json#/$defs/u64"
           }
         },
         "required": [

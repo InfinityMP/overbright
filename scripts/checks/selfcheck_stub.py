@@ -38,6 +38,7 @@ Faults: one per line in the file `faults` next to this script (absent: none), ea
   nosoak            --bench soak prints no SOAK line
   levelstale        --probe says prepared=1 whatever the Graphics level in options.txt (no program key)
   nolayer           NFSU2_BASE is ignored: no asset layer exit line (a binary without the layer)
+  unitrc            overbright-import bench-unit exits 1 without its JSON (the stand-in answers bench-unit when run by any name)
   layeralways       the asset layer's exit line also with NFSU2_BASE=off (a run that read the set though told not to)
 Called as `overbright-studio` (a copy of this file under that name) it answers Studio's `--shot OUT
 --size WxH [--scale F] [--mod M --workspace home|world|races ...]` with a PNG of that size (rows of grey stripes; on a world
@@ -221,9 +222,36 @@ def editor(a):
     return 1 if ed('edrc') else 0
 
 
+def bench_unit(a):
+    """`overbright-import bench-unit --set DIR --unit U --json F --trace T` (loadgate.sh scene `unit`): one timed load.
+    The set's own files say what the load took: `load_ms` (default 10) and `model` (default m0); noise is added.
+    Faults: nolayer (no 'from base set' line), unitrc (exit 1 without the JSON)."""
+    g = dict(zip(a[1::2], a[2::2]))
+    sd = g.get('--set', '')
+    def val(n, d):
+        try:
+            return open(os.path.join(sd, n)).read().strip()
+        except OSError:
+            return d
+    if 'unitrc' in F:
+        print('error=stub failure')
+        return 1
+    ms = float(val('load_ms', '10')) + random.gauss(0, 0.3)
+    if 'nolayer' not in F:
+        print(f"asset layer: stub: unit {g.get('--unit')} (stub) from base set, stub")
+    print(f"bench unit {g.get('--unit')}: open 0.100 ms, load {ms:.3f} ms, model {val('model', 'm0')}")
+    json.dump({'load_ms': ms + 0.1, 'first_frame_ms': 0.0}, open(g['--json'], 'w'))
+    t = [{'name': 'unit open', 'ph': 'X', 'ts': 0, 'dur': 100.0}, {'name': 'unit load', 'ph': 'X', 'ts': 100, 'dur': ms * 1000}]
+    open(g['--trace'], 'w').write(json.dumps(t))
+    print('ok=1')
+    return 0
+
+
 def main(a):
     if os.path.basename(sys.argv[0]) == 'overbright-studio':
         return editor(a)
+    if a[:1] == ['bench-unit']:
+        return bench_unit(a)
     rc = 0
     name = ''
     ad = adapter()

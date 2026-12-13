@@ -1,0 +1,33 @@
+# original_readers.py's list (docs/modding/asset-format/import.md §4.3): the parser modules of ob-formats that read the
+# original game's file encodings, and which crates still read them directly. It only shrinks: a kind that graduates
+# into open files takes its modules off the crates that read them; a new crate does not appear here.
+#
+# reader MODULE...       modules of crates/ob-formats/src/formats that decode the original's encodings (the byte
+#                        reader helper, the name hash, the player's own formats and the mod formats are not among them)
+# depends CRATE          the crate has ob-formats in its [dependencies]
+# uses CRATE MODULE...   the parser modules the crate names outside test code
+reader ai_routes bundle camera_tracks collision comp eagl huff jdlz lights magazines parameter_map parts roads scenery smackable solid texture texture_anim tpf track viv visibility vp6 world_anim zam
+depends nfsu2
+depends ob-asset-format
+depends ob-assets
+depends ob-audio
+depends ob-launcher
+depends ob-map
+depends ob-menus
+depends ob-render
+depends ob-settings
+depends ob-sim
+depends ob-studio
+depends ob-studio-gui
+uses examples ai_routes bundle jdlz texture tpf
+uses nfsu2 ai_routes bundle camera_tracks huff jdlz lights magazines parts roads solid texture viv
+uses ob-asset-format tpf
+uses ob-assets bundle collision eagl huff jdlz lights parameter_map parts scenery smackable solid texture texture_anim tpf track visibility viv vp6 world_anim zam
+uses ob-audio bundle viv
+uses ob-launcher bundle jdlz texture
+uses ob-map bundle collision roads tpf
+uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
+uses ob-render ai_routes bundle lights solid texture
+uses ob-sim ai_routes bundle camera_tracks eagl jdlz parts roads texture
+uses ob-studio bundle jdlz magazines parts roads solid texture visibility viv
+uses ob-studio-gui roads visibility

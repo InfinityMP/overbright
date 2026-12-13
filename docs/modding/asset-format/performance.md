@@ -188,6 +188,11 @@ Each kind's move to the format ([parity.md](parity.md) §3) passes this gate in 
 - **Both sources in one binary.** The developer harness reads each kind either way (`NFSU2_BASE=off` or a base set),
   and the two arms run interleaved, so machine noise affects both alike
   (`loadgate.sh run OUT orig=GAME@original base=GAME@base`).
+- **Per kind, built.** `loadgate.sh` scene `unit` with per-arm sets (`kept=BIN@set=A open=BIN@set=B`, `UNIT=<unit>`)
+  times one unit's load by `overbright-import bench-unit`: the original's parser on the kept bytes against the
+  kind's loader of the open files, both from the same binary, and requires the same model hash. A kind's graduation
+  commit carries this run (the stages are `unit open` and `unit load`). `scripts/checks/original_readers.sh` is the
+  companion ratchet: it fails when a crate not on its list starts reading the original's encodings.
 - **Benchmarks.** Existing: `--bench transitions` (menu first), `--bench boot`, `--bench explore` / `race`, the load
   set of the perf gates (`SET=loads`, at least 10 repetitions; load wall time varies by about 13 % between runs,
   docs/developing/perf-gates.md), per-stage spans from `NFSU2_TRACE` compared on thread CPU time. New: `--bench units` (open each
