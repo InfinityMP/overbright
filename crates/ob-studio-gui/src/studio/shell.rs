@@ -1683,6 +1683,18 @@ impl Studio {
             std::fs::read_to_string(self.maps.join(folder).join(ob_assets::car::addon_parts::FILE)).ok()
         });
         self.cars.cars.feed_parts(parts.as_deref());
+        let reg = self.pack_registry(text.clone());
+        self.cars.cars.set_registry(reg);
+        let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
+        self.cars.cars.set_others(others);
+        self.builds_feed();
+    }
+
+    /// The registry over the game's data for the open mod's list of added cars (`text`), made again only when the game,
+    /// the list or the mod changes; None without the game or a mod. The Cars workspace and the car builds both ask
+    /// their questions of it.
+    fn pack_registry(&mut self, text: Option<String>) -> Option<std::sync::Arc<ob_studio::cars::PackRegistry>> {
+        let has_mod = self.open_mod().is_some();
         let game = self.game.clone().flatten();
         let dir = self.open_mod().map(|m| m.dir.clone());
         let key: CarsKey = (game.clone(), text.clone(), dir.clone());
@@ -1694,10 +1706,7 @@ impl Studio {
                 .map(std::sync::Arc::new);
             self.cars_registry = Some((key, reg));
         }
-        self.cars.cars.set_registry(self.cars_registry.as_ref().and_then(|(_, r)| r.clone()));
-        let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
-        self.cars.cars.set_others(others);
-        self.builds_feed();
+        self.cars_registry.as_ref().and_then(|(_, r)| r.clone())
     }
 
     /// The car builds of the open mod go to the Cars workspace and the Saves page, with the cars the mod packs
@@ -1707,25 +1716,33 @@ impl Studio {
         let list = dir.as_deref().map(ob_studio::builds::list).unwrap_or_default();
         let others: Vec<(String, std::path::PathBuf)> = ob_assets::mod_packs::roots();
         let packs = ob_studio::builds::installed_cars(&others);
+        let reg = self.pack_registry(self.doc_text(ob_studio::cars::FILE));
         self.cars.cars.feed_builds(list.clone());
-        self.saves.saves.feed_builds(dir.is_some(), list, packs);
+        self.saves.saves.feed_builds(dir.is_some(), list, packs, reg);
     }
 
     /// The first build of an added car, kept in the mod (needs the game's part tables).
-    fn cars_stock_build(&mut self, car: &str) {
+    pub(super) fn cars_stock_build(&mut self, car: &str) {
         use ob_look::lamp::Mark;
         let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) else { return };
         let note = (|| -> anyhow::Result<String> {
             let Some(game) = ob_assets::qol::setup::game_root() else { anyhow::bail!("the game folder is not set") };
             let cat = ob_studio::saves::parts::Catalogue::load(&game)?;
-            let added = ob_studio::cars::read(self.doc_text(ob_studio::cars::FILE).as_deref()).map_err(anyhow::Error::msg)?;
+            let text = self.doc_text(ob_studio::cars::FILE);
+            let added = ob_studio::cars::read(text.as_deref()).map_err(anyhow::Error::msg)?;
             let bases: Vec<String> = self
                 .records_of(ob_studio::records::CAR)
                 .map(|o| o.iter().map(|r| ob_asset_format::records::record_name(ob_studio::records::CAR, r)).collect())
                 .unwrap_or_default();
-            let mut reg = ob_studio::cars::StubRegistry::new(bases, added);
-            reg.others = ob_studio::builds::installed_cars(&ob_assets::mod_packs::roots());
-            let b = ob_studio::builds::stock(&cat, &reg, car, &format!("{car} stock"))?;
+            // The game's registry; the stand-in only when it does not read.
+            let b = match self.pack_registry(text) {
+                Some(real) => ob_studio::builds::stock(&cat, &*real, car, &format!("{car} stock"))?,
+                None => {
+                    let mut reg = ob_studio::cars::StubRegistry::new(bases, added);
+                    reg.others = ob_studio::builds::installed_cars(&ob_assets::mod_packs::roots());
+                    ob_studio::builds::stock(&cat, &reg, car, &format!("{car} stock"))?
+                }
+            };
             ob_studio::builds::save(&dir, &b)?;
             Ok(words::build_kept(&b.name))
         })();

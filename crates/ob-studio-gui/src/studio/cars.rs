@@ -372,7 +372,7 @@ impl Default for State {
 /// A shared registry as a [`CarRegistry`].
 /// The game's registry plus the cars the mod folder's other enabled packs add (the game's registry reads the game's
 /// own pack list; the mod folder's `enabled.txt` can name more).
-struct RcReg(std::sync::Arc<PackRegistry>, Vec<AddedCar>);
+pub(super) struct RcReg(pub(super) std::sync::Arc<PackRegistry>, pub(super) Vec<AddedCar>);
 
 impl CarRegistry for RcReg {
     fn base_cars(&self) -> Vec<String> {

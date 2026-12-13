@@ -301,6 +301,13 @@ fn a_pack_carries_added_cars_and_record_overlays() {
     // A file that does not read is left out; a file for a kind the game does not know is never looked at.
     std::fs::write(dir.join("records/car.toml"), "not a record file").unwrap();
     std::fs::write(dir.join("records/other.toml"), overlay).unwrap();
+    // A build of the mod's own added car travels with it.
+    std::fs::create_dir_all(dir.join("builds")).unwrap();
+    std::fs::write(
+        dir.join("builds/street.toml"),
+        "format = \"overbright-car-build\"\nversion = 1\nname = \"Street\"\ncar = \"OBCAR\"\npack = \"this mod\"\n\n[parts]\n",
+    )
+    .unwrap();
     let out = scratch("cars_rec-out");
     let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
     let root = scratch("cars_rec-root");
@@ -309,11 +316,15 @@ fn a_pack_carries_added_cars_and_record_overlays() {
         assert!(root.join(f).is_file(), "{f}");
     }
     assert_eq!(std::fs::read_to_string(root.join("records/event.toml")).unwrap(), overlay);
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    let build = String::from_utf8(p.read(p.get("builds/street.toml").unwrap()).unwrap().into_owned()).unwrap();
+    assert!(build.contains("pack = \"garage\""), "{build}");
     for f in ["cars/OBCAR/sub", "cars/OTHER.BIN", "records/car.toml", "records/other.toml"] {
         assert!(!root.join(f).exists(), "{f}");
     }
     let manifest = std::fs::read_to_string(root.join("pack.toml")).unwrap();
     assert!(manifest.contains("\"cars\"") && manifest.contains("\"career\"") && manifest.contains("affects_play = true"), "{manifest}");
+    assert_eq!(manifest.matches("\"cars\"").count(), 1, "cars named once: {manifest}");
     // A mod with neither holds neither.
     make(&maps, "plain", &MapMod { name: "Plain".into(), ..Default::default() }, false);
     let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
@@ -937,6 +948,42 @@ fn car_pack(id: &str, unit: Option<&str>, added: &str) -> PathBuf {
     }
     std::fs::write(dir.join(crate::car::added::FILE), added).unwrap();
     dir
+}
+
+#[test]
+fn a_pack_file_carries_the_mods_car_builds() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("builds-cache"));
+    let maps = scratch("builds");
+    make(&maps, "garage", &mov("Garage", 1.0), false);
+    let b = maps.join("garage").join("builds");
+    std::fs::create_dir_all(&b).unwrap();
+    let build = |name: &str, pack: &str| {
+        format!(
+            "format = \"overbright-car-build\"\nversion = 1\nname = \"{name}\"\ncar = \"OBTEST\"\npack = \"{pack}\"\n\n[parts]\n"
+        )
+    };
+    std::fs::write(b.join("mine.toml"), build("Mine", "this mod")).unwrap();
+    std::fs::write(b.join("other.toml"), build("Other", "some-pack")).unwrap();
+    std::fs::write(b.join("junk.toml"), "format = \"something-else\"\n").unwrap();
+    std::fs::write(b.join("broken.toml"), "= not toml").unwrap();
+    let out = scratch("builds-out");
+    let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    p.verify().unwrap();
+    let read = |path: &str| String::from_utf8(p.read(p.get(path).unwrap()).unwrap().into_owned()).unwrap();
+    let paths: Vec<&str> = p.entries().iter().map(|e| e.path.as_str()).filter(|x| x.starts_with("builds/")).collect();
+    assert_eq!(paths, ["builds/mine.toml", "builds/other.toml"], "only the builds that read");
+    assert!(read("builds/mine.toml").contains("pack = \"garage\""), "the mod itself is the pack, by its id");
+    assert!(read("builds/other.toml").contains("pack = \"some-pack\""));
+    assert!(read("pack.toml").contains("\"cars\""), "the contents name the cars family");
+    // No builds folder: nothing of it in the pack.
+    make(&maps, "plain", &mov("Plain", 1.0), false);
+    let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    assert!(!p.entries().iter().any(|e| e.path.starts_with("builds/")));
+    let _ = std::fs::remove_dir_all(maps);
+    let _ = std::fs::remove_dir_all(out);
 }
 
 /// A pack folder `id` in the mods folder that declares add-on parts (`cars/parts.toml`).

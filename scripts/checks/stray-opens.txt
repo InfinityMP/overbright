@@ -56,6 +56,7 @@ crates/ob-launcher/src/launcher/start_log.rs	2	the program's own data: settings,
 crates/ob-launcher/src/launcher/transfer.rs	8	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/trial.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-assets/src/mod_packs/added_cars.rs	2	the player's packs, mods and importers (user-chosen paths): a pack's added car unit folders
+crates/ob-assets/src/mod_packs/car_builds.rs	2	the player's packs, mods and importers (user-chosen paths): a mod's car builds
 crates/ob-assets/src/car/added.rs	2	the player's packs (user-chosen paths): a pack's added-car records file
 crates/ob-assets/src/car/addon_parts.rs	2	the player's packs (user-chosen paths): a pack's add-on parts file
 crates/ob-assets/src/car/registry_view.rs	1	the player's packs (user-chosen paths): a pack's added-car records file, read for Studio's registry view

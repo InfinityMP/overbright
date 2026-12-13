@@ -146,6 +146,29 @@ car lot lists the profile's own stock list (0x4DF9C0 over 0x5162D0), which is sa
 cars in the lot from the game's car list instead is a choice of Overbright's; with no pack the list is the
 original's.
 
+## Builds of an added car
+
+A car build ([car-builds.md](car-builds.md)) can be a build of an added car: its file names the car and the pack
+that adds it (`pack = "<pack id>"`; a build of the mod's own car says `pack = "this mod"`, and the `.obpk` export
+writes the mod's id there). Studio checks it against the game's own registry, the one the loader above reads (the
+mod's `cars/added.toml` and the packs switched on), so a build whose pack is missing says which pack it needs.
+
+- **Into a save.** Only a career slot takes one, the way the car lot does: Studio's save copy holds the **stand-in**
+  (the original car the copy chain starts from, a slot holding another car first takes it as the trade-in does), and
+  the copy's own save sidecar (`<copy folder>/<name>.toml`) gets the `[[car]]` entry with the build's parts and
+  levels and the digest of the slot as written. The profile file never names the added car.
+- **Back to the game.** The sidecar travels with the copy: a copy made from a profile takes the profile's sidecar
+  from beside the profiles' folder, a duplicate and a profile set keep it, and *Export* (`saves export`,
+  `saves sets --action export`) writes it beside the folder it writes the profiles into
+  (`<folder>/../NFS Underground 2 Mods/<name>.toml`), where the game reads the sidecars of that folder (a test run's
+  data folder holds `NFS Underground 2/` and `NFS Underground 2 Mods/` side by side). An export whose sidecar would
+  land in the player's own sidecar folder is refused. A load there puts the added car back with the build's parts
+  while the pack is on; with it off the stand-in loads, as for a bought car.
+- **In a pack.** The `.obpk` carries `builds/<id>.toml` of every build that reads, so a pack that adds a car can
+  bring ready builds of it; `cars` is among its contents once.
+- An undo or restore of the copy puts the earlier bytes back but leaves the sidecar: an entry whose slot digest no
+  longer matches is dropped at the next apply, and the game drops it at load.
+
 ## The test car
 
 `crates/ob-assets/src/car/sample_unit.rs` writes a small car unit made from placeholder geometry of our own: a
@@ -191,3 +214,13 @@ The record, the registry and loading an added car in a race come with #599; the 
   that bought the 206 there; with the pack off the save loads with the 206 and a save leaves the file and the
   sidecar as they were; on again, the car is back; a stand-in changed while the pack was off is kept and the
   entry dropped. `the_sidecar_car_records_read_back`: the `[[car]]` entries round trip.
+- `crates/ob-studio/src/builds/tests.rs` `a_build_of_an_added_car_is_written_as_stand_in_and_sidecar`: the apply
+  writes the stand-in and the copy's sidecar entry; `an_added_cars_build_comes_back_when_the_game_loads_the_copy`
+  (with the game's data and the test car's pack): a profile saved by the game, a build of the added car applied to
+  its copy, the copy exported as a test run's profile folder, and the game's own profile load there gives the slot
+  the added car with the build's part and level; the player's profile and sidecar are unchanged.
+- `crates/ob-studio/src/saves/tests.rs` `the_save_sidecar_goes_with_the_copy_and_back_out_beside_it`: the sidecar
+  goes into the copy, a duplicate and a set, out beside an export, and never into the player's sidecar folder.
+- `crates/ob-assets/src/mod_packs/tests.rs` `a_pack_file_carries_the_mods_car_builds`: the `.obpk` carries the
+  builds that read, with the mod's own id for `this mod`; `a_pack_carries_added_cars_and_record_overlays`: one pack
+  holds `cars/added.toml` with the unit, `records/` and a build of the added car, with `cars` named once.

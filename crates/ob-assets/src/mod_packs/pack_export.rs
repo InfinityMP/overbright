@@ -203,6 +203,10 @@ pub fn export_dir(
     if let Some(t) = &hud {
         files.push((crate::hud_layout::FILE.to_string(), t.clone().into_bytes()));
     }
+    // The car builds the mod carries (docs/modding/car-builds.md): the format's own files, kept when they read.
+    let builds = super::car_builds::build_files(dir, folder);
+    let has_builds = !builds.is_empty();
+    files.extend(builds);
     // The engine sounds the mod carries (Studio's Browser, Engine sounds): its recordings with their GINs and its
     // assignment, the format's own files, kept when they read (audio.md §3.3).
     let audio = engine_sound_files(dir);
@@ -241,6 +245,10 @@ pub fn export_dir(
     } else {
         ("own-work", "local-only")
     };
+    // Builds are of the cars family; a mod that adds its car names it once.
+    if has_builds && !contents.contains(&"cars") {
+        contents.push("cars");
+    }
     let provenance = provenance_text(&o.build, &derived, converted_from, &super::credits::of_dir(dir));
     write_pack(
         Build {

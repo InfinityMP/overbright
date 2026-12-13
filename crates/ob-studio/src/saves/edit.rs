@@ -364,11 +364,28 @@ pub struct Draft {
     pub cars: Vec<(u8, NewCar)>,
     /// Type names of the cars the draft names, by hash, for the summary.
     pub names: Vec<(u32, String)>,
+    /// The career slots the draft makes hold an added car (a car build of one, docs/modding/car-builds.md): the save
+    /// copy's slot holds the stand-in, and the copy's save sidecar keeps the added car, written by the apply.
+    pub added: Vec<AddedSlot>,
+}
+
+/// A career slot that holds an added car once the draft is applied: the profile file names its stand-in (an original
+/// car), and the save sidecar (`mod_packs::sidecar`) names the added car with the parts the slot's record holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedSlot {
+    /// The career slot (0 to 4).
+    pub slot: u8,
+    /// The added car type.
+    pub car: String,
+    /// The original car the profile file's slot holds in its place (the end of the added car's copy chain).
+    pub native: String,
+    /// The parts of the stand-in's stock record (slot, hash): the sidecar keeps what differs from these.
+    pub stock: Vec<(u8, u32)>,
 }
 
 impl Draft {
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty()
+        self.changes.is_empty() && self.added.is_empty()
     }
 
     /// Put `change` in the draft: refused when the value is outside what the field takes, and a value the save
@@ -390,6 +407,7 @@ impl Draft {
                 let new = parts.built(h).filter(|_| parts.swappable().iter().any(|c| c.0 == h));
                 let Some(new) = new else { bail!("{h:#010X} is not a car the game's list offers a slot") };
                 self.cars.retain(|c| c.0 != n);
+                self.added.retain(|a| a.slot != n);
                 self.changes.retain(|c| {
                     !matches!(c.field, Field::Car(m) | Field::Owned(m, ..) if m == n)
                         && !matches!(c.field, Field::Part(Place::Career(m), _) if m == n)

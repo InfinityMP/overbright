@@ -33,7 +33,7 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `saves rename` | run | Another name for a working copy (`--to`) |
 | `saves remove` | destructive | Remove a working copy and its backups (`--yes`) |
 | `saves restore` | run | Put one of a copy's backups back (`--backup N`) |
-| `saves export` | run | Write a copy as `<to>/<NAME>/<NAME>` for a test run; refused in the game's profile folder |
+| `saves export` | run | Write a copy as `<to>/<NAME>/<NAME>` for a test run, its save sidecar (added cars) beside `<to>` in `NFS Underground 2 Mods/`; refused in the game's profile folder and where the sidecar would land in the player's |
 | `saves sets` | run | Profile sets: `--action list`, `make`, `export`, `restore`, `remove` |
 | `saves undo` | run | Put a working copy back to before its last apply |
 | `saves fields` | read | The fields `saves set` writes, verified or experimental, and the read-only fields with the reason each is locked |

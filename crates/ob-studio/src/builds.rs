@@ -12,9 +12,12 @@
 //!   holds the parts of the car the added one starts from (`base`; an added car's parts are a copy of its source
 //!   car's). A build that needs a pack that is not installed says which ([`status`]).
 //! * **Applying**: the original's save format never names an added car (a save that does loads and then crashes), so
-//!   a build of an added car is listed, checked and kept but not put into a save ([`Refusal::AddedCar`]). A build of a
-//!   game car goes into a slot that holds that car; a career slot that holds another car first takes the car (the
-//!   car lot's trade-in, one draft), and the build is applied again for its parts ([`Plan::second_step`]).
+//!   a build of an added car goes into a career slot the way buying it does (docs/modding/add-on-cars.md): the save
+//!   copy's slot holds the **stand-in**, the original car the added car's copy chain starts from, and the copy's save
+//!   sidecar keeps the added car, its parts and its levels ([`Draft::added`]; written by the apply). My Cars and
+//!   ranked slots take no added car ([`Refusal::AddedCar`]). A build of a game car goes into a slot that holds that
+//!   car; a career slot that holds another car first takes the car (the car lot's trade-in, one draft), and the
+//!   build is applied again for its parts ([`Plan::second_step`]).
 //! * Nothing here touches a profile or the game: a plan only fills a [`Draft`]; the window or `saves apply`
 //!   writes it into a save copy with its backup.
 
@@ -26,7 +29,7 @@ use ob_formats::formats::native_save as ns;
 use ob_formats::formats::native_save::NativeSave;
 
 use crate::cars::CarRegistry;
-use crate::saves::edit::{Change, Draft, Field, UPGRADE_DWORDS, Value};
+use crate::saves::edit::{AddedSlot, Change, Draft, Field, UPGRADE_DWORDS, Value};
 use crate::saves::parts::Catalogue;
 use crate::saves::view::Place;
 
@@ -59,8 +62,10 @@ pub struct CarBuild {
 /// Why a build is not what it should be, or cannot be put in a save.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The car is one a pack adds; a native save cannot hold it.
-    AddedCar(String),
+    /// The car is one a pack adds, and the place is not a career slot: only a career slot keeps one (the save sidecar).
+    AddedCar { car: String, place: String },
+    /// The car is one a pack adds, and no game car stands in for it (its copy chain does not reach one).
+    NoStandIn(String),
     /// The slot holds another car and cannot take this one.
     OtherCar { place: String, holds: String, wants: String },
 }
@@ -68,9 +73,13 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refusal::AddedCar(c) => write!(
+            Refusal::AddedCar { car, place } => write!(
                 f,
-                "{c} is a car a pack adds, and the original's save format cannot hold it (a save that names it crashes the game): the build is kept and checked, not put into a save"
+                "{car} is a car a pack adds; only a career slot keeps one (the save's sidecar), not {place}"
+            ),
+            Refusal::NoStandIn(c) => write!(
+                f,
+                "{c} is a car a pack adds, and it does not start from a car the game has, so no original car can stand in for it in the save"
             ),
             Refusal::OtherCar { place, holds, wants } => write!(
                 f,
@@ -307,18 +316,39 @@ pub struct Plan {
     pub second_step: bool,
 }
 
-/// The draft that puts `b` into `place` of `base`. `reg` says whether the car is the game's.
-pub fn plan(base: &NativeSave, place: Place, b: &CarBuild, cat: &Catalogue, reg: &dyn CarRegistry) -> Result<Plan> {
-    if !reg.base_cars().iter().any(|c| c == &b.car) {
-        return Err(Refusal::AddedCar(b.car.clone()).into());
+/// The game car that stands in for `car` in a save: `car` itself when the game has it, else the end of its copy chain
+/// through the registry's added cars (the build's `base` when the registry does not know the car).
+fn stand_in(reg: &dyn CarRegistry, b: &CarBuild) -> Option<String> {
+    let bases = reg.base_cars();
+    if bases.contains(&b.car) {
+        return Some(b.car.clone());
     }
-    let hash = bin_hash(&b.car);
+    let all = reg.added_cars();
+    let mut root = b.car.clone();
+    for _ in 0..=all.len() {
+        match all.iter().find(|a| a.name == root) {
+            Some(a) => root = a.copy_of.clone(),
+            None => break,
+        }
+    }
+    if bases.contains(&root) { Some(root) } else { b.base.clone().filter(|x| bases.contains(x)) }
+}
+
+/// The draft that puts `b` into `place` of `base`. `reg` says which cars are the game's and which a pack adds. A
+/// build of an added car is put in as the stand-in car with an [`AddedSlot`] in the draft (career slots only).
+pub fn plan(base: &NativeSave, place: Place, b: &CarBuild, cat: &Catalogue, reg: &dyn CarRegistry) -> Result<Plan> {
+    let native = stand_in(reg, b).ok_or_else(|| Refusal::NoStandIn(b.car.clone()))?;
+    let is_added = native != b.car;
+    if is_added && !matches!(place, Place::Career(_)) {
+        return Err(Refusal::AddedCar { car: b.car.clone(), place: place.key() }.into());
+    }
+    let hash = bin_hash(&native);
     let holds = base.u32(place.record(base) + ns::REC_CAR);
     let mut draft = Draft::default();
     if holds != hash {
         let Place::Career(n) = place else {
             let now = cat.car(holds).unwrap_or("no car").to_string();
-            return Err(Refusal::OtherCar { place: place.key(), holds: now, wants: b.car.clone() }.into());
+            return Err(Refusal::OtherCar { place: place.key(), holds: now, wants: native }.into());
         };
         draft.set_checked(base, Change { field: Field::Car(n), value: Value::U(hash) }, Some(cat))?;
         return Ok(Plan { draft, skipped: vec![], second_step: true });
@@ -352,6 +382,10 @@ pub fn plan(base: &NativeSave, place: Place, b: &CarBuild, cat: &Catalogue, reg:
     }
     for (k, &v) in b.upgrade.iter().enumerate() {
         draft.set_checked(base, Change { field: Field::Upgrade(place, k as u8), value: Value::U(v) }, Some(cat))?;
+    }
+    if let (true, Place::Career(n)) = (is_added, place) {
+        let stock = cat.built(hash).map(|c| from_record(&c.record).0).unwrap_or_default();
+        draft.added.push(AddedSlot { slot: n, car: b.car.clone(), native, stock });
     }
     Ok(Plan { draft, skipped, second_step: false })
 }
