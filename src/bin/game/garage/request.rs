@@ -49,7 +49,7 @@ impl Game {
             {
                 true
             }
-            Mode::Menu(Menu::Icons(_, MenuKind::Main | MenuKind::QrMode)) => true,
+            Mode::Menu(Menu::Icons(_, MenuKind::Main | MenuKind::QrMode | MenuKind::SavedRaces)) => true,
             Mode::Menu(Menu::CarLot(lot)) => matches!(lot.state, LotState::QuickRace(_) | LotState::Customize),
             _ => !career,
         };
@@ -340,6 +340,7 @@ impl Game {
                     | MenuKind::Options
                     | MenuKind::Profile
                     | MenuKind::QrMode
+                    | MenuKind::SavedRaces
                     | MenuKind::Crib
                     | MenuKind::CustomizeCategory
                     | MenuKind::RimBrand

@@ -277,6 +277,8 @@ pub(crate) enum MenuKind {
     Career,
     Crib,
     QrMode,
+    /// Clone extra: the race presets mods supply, opened from the Quick Race mode strip.
+    SavedRaces,
     Options,
     Rewards,
     Profile,
@@ -316,7 +318,7 @@ impl MenuKind {
             MenuKind::Main => "UI_Main",
             MenuKind::Career => "UI_StartCareer",
             MenuKind::Crib => "UI_CareerCrib",
-            MenuKind::QrMode => "UI_QRModeSelect",
+            MenuKind::QrMode | MenuKind::SavedRaces => "UI_QRModeSelect",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

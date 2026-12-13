@@ -50,6 +50,7 @@ impl Game {
         let LotState::QuickRace(event) = lot.state else { unreachable!() };
         if key == Key::Back {
             self.mode = match (event, self.quick.options.clone()) {
+                (Some(_), _) if self.quick.saved.is_some() => self.icon_menu(MenuKind::SavedRaces),
                 (Some(_), Some(mut o)) => {
                     o.opened = now;
                     Mode::Menu(Menu::QrOptions(o))

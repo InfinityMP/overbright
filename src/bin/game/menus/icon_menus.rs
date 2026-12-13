@@ -63,7 +63,15 @@ impl Game {
                 return Mode::Menu(Menu::Icons(m, kind));
             }
             MenuKind::CustomizeCategory => (None, screens::CUSTOMIZE_MENU.to_vec()),
-            MenuKind::QrMode => (None, screens::QR_MODE_MENU.to_vec()),
+            MenuKind::QrMode => {
+                let mut options = screens::QR_MODE_MENU.to_vec();
+                // Clone extra: with no mod supplying a preset the strip is the original's seven.
+                if !self.saved_races().is_empty() {
+                    options.push(screens::SAVED_RACES_OPTION);
+                }
+                (None, options)
+            }
+            MenuKind::SavedRaces => return self.saved_races_menu(),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
             // 0x4C3000 also sets Header_text "PAUSE OPTIONS", Back_button
             // and Select_button.

@@ -187,6 +187,10 @@ pub(crate) const RAY_TRACING: u32 = 0xC1_04E0_67;
 pub(crate) const ADVANCED: u32 = 0xC1_04E0_68;
 pub(crate) const HDR_CALIBRATION: u32 = 0xC1_04E0_69;
 pub(crate) const RAIN_ON_LENS: u32 = 0xC1_04E0_6A;
+/// The Quick Race mode strip's entry for the race presets mods supply (listed only then).
+pub const SAVED_RACES: u32 = 0xC1_04E1_01;
+/// The title the saved-race strip gives an entry before the preset's own name is set.
+pub const SAVED_RACE: u32 = 0xC1_04E1_02;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -328,6 +332,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         ADVANCED => "Advanced",
         HDR_CALIBRATION => "HDR Calibration",
         RAIN_ON_LENS => "Rain on the Lens",
+        SAVED_RACES => "Saved Races",
+        SAVED_RACE => "Saved Race",
         _ => return None,
     })
 }

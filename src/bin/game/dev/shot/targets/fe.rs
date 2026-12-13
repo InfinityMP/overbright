@@ -9,6 +9,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("profile", profile),
     Target::name("customize", customize),
     Target::name("qrmode", qrmode),
+    Target::name("qrsaved", qrsaved),
     Target::name("online", online),
     Target::name("ealogin", ealogin),
     Target::name("ealogin_connect", ealogin_connect),
@@ -73,6 +74,12 @@ pub(super) fn customize(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn qrmode(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.icon_menu(MenuKind::QrMode))
+}
+
+/// The saved-race strip; needs a mod or pack with a race preset enabled (the strip of the modes without one is `qrmode`).
+pub(super) fn qrsaved(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    anyhow::ensure!(!game.saved_races().is_empty(), "no race preset is enabled");
+    Ok(game.saved_races_menu())
 }
 
 pub(super) fn online(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {

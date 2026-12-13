@@ -138,3 +138,6 @@ mod pause_controls;
 // The map editor and custom races (docs/modding/map-editor.md).
 #[cfg(test)]
 mod map_editor;
+// Saved races in Quick Race (docs/modding/saved-races.md).
+#[cfg(test)]
+mod saved_races;
