@@ -16,15 +16,10 @@ impl Game {
 
     /// Controller extra (Controls in Pause Menu, off = native): whether the
     /// pause's options (`race`: over a paused race) list Controls. Every
-    /// race mode's pause, an outrun's in free roam among them; not the
-    /// dyno's test run (a shop) nor plain free roam.
+    /// race mode's pause and the Explore Mode (free roam) pause; not the
+    /// dyno's test run (a shop).
     pub(crate) fn pause_controls_offered(&self, race: bool) -> bool {
-        self.settings.enh.pad.pause_controls
-            && if race {
-                !self.pause_context(true).test_run
-            } else {
-                self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some())
-            }
+        self.settings.enh.pad.pause_controls && (!race || !self.pause_context(true).test_run)
     }
 
     pub(crate) fn icon_menu(&self, kind: MenuKind) -> Mode {

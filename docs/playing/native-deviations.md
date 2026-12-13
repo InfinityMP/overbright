@@ -180,7 +180,7 @@ Where and when it rains stays the original's.
 | Pause on Disconnect | Off | Pauses a race or free roam when the driving pad is unplugged |
 | Safe Axis Binding | Off | Capturing an axis on the Controls page keeps the roles of the other axes (the original clears them) |
 | Quit with Both Sticks | Off | Pressing both sticks (L3 + R3) together on the main menu asks the quit question, as the Q key does (the original has no pad shortcut) |
-| Controls in Pause Menu | Off | A race's pause options list Controls after Player and open the Controls page over the paused race (the original offers Controls from the main menu only) |
+| Controls in Pause Menu | Off | A race's and Explore Mode's pause options list Controls after Player and open the Controls page over the paused game (the original offers Controls from the main menu only) |
 | Right Stick Shifting | Off | Pushing the right stick up shifts up, pulling it down shifts down, besides the bound inputs; the stick's vertical axis then no longer drives the pedals (the original binds axes only to steering and the pedals) |
 
 ### 3.8 Packs (5)
