@@ -91,6 +91,17 @@ menu timings under heavy load can differ; no failure seen from it.
   after it: a test waiting for `exclusive()` then holds nothing another test waits for.
 * `NFSU2_TEST_SHARED_STATE=1` turns the game tests' sandbox off, to
   reproduce the old behaviour.
+* The game test binary runs with `RADV_DEBUG=nodcc` (set before `main` by
+  `test_isolation::NODCC`, unless `RADV_DEBUG` is already set): RADV's
+  delta colour compression on the multisampled scene draws an identical
+  frame differently about once in a thousand draws (two pixels of a palm's
+  alpha-tested edge in `tests::streak_ticks`, which the light trails then
+  carried into later frames, so the rates' comparison failed about once in
+  130 runs). Redrawing that frame 30 000 times gave the second image 20–40
+  times with DCC on and never with it off, with or without the staging belt,
+  inline render jobs or the preloads. `tests::streak_ticks::a_redrawn_frame_is_the_same_image`
+  draws it 2000 more times (a few seconds); the checks and parity gates already ran with DCC
+  off (docs/developing/perf-gates.md, "Determinism notes").
 * Read a drawn frame back only after `WindowState::settle`: the frame's
   last command buffers are submitted from a worker (`FrameEnd`), so a
   read-back queued right after `draw` can copy the target before them and

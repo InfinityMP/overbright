@@ -29,11 +29,41 @@
 //!
 //! The guards live in a thread-local slot and are released when the test's
 //! thread ends (also after a panic).
+//!
+//! * the GPU driver's run-to-run noise: RADV's delta colour compression on
+//!   the multisampled scene draws one or two edge pixels of an identical
+//!   frame differently about once in a thousand draws (an alpha-tested palm
+//!   edge in `streak_ticks`), which the light trails then carry into later
+//!   frames. The test binary starts with `RADV_DEBUG=nodcc` ([`NODCC`]), as
+//!   the checks and parity gates do; a `RADV_DEBUG` already set is kept
+//!   (`RADV_DEBUG=` keeps DCC on).
 
 use std::cell::RefCell;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 static SETTINGS: RwLock<()> = RwLock::new(());
+
+/// Whether [`NODCC`] set `RADV_DEBUG` (the caller had not).
+#[cfg(target_os = "linux")]
+static NODCC_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `RADV_DEBUG=nodcc` for the whole test binary unless the caller set
+/// `RADV_DEBUG`: run from the ELF's init array, before `main` and before
+/// any thread or Vulkan instance exists (the only safe point to change the
+/// environment). Only Mesa's RADV reads the variable.
+#[cfg(target_os = "linux")]
+#[used]
+#[unsafe(link_section = ".init_array")]
+pub(crate) static NODCC: extern "C" fn() = {
+    extern "C" fn nodcc() {
+        if std::env::var_os("RADV_DEBUG").is_none() {
+            // SAFETY: the process has a single thread before `main`.
+            unsafe { std::env::set_var("RADV_DEBUG", "nodcc") };
+            NODCC_SET.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    nodcc
+};
 
 enum Held {
     Shared(#[allow(dead_code)] RwLockReadGuard<'static, ()>),
@@ -213,5 +243,16 @@ mod tests {
         assert_eq!(slots_for(Some(34_000), Some("0")), 1);
         assert_eq!(slots_for(None, None), usize::MAX);
         assert!(available_mb().is_some_and(|mb| mb > 0));
+    }
+
+    /// The test binary runs with RADV's colour compression off unless the
+    /// caller set `RADV_DEBUG` itself.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_test_binary_turns_dcc_off() {
+        let v = std::env::var("RADV_DEBUG").expect("RADV_DEBUG set before main");
+        if super::NODCC_SET.load(std::sync::atomic::Ordering::Relaxed) {
+            assert_eq!(v, "nodcc");
+        }
     }
 }
