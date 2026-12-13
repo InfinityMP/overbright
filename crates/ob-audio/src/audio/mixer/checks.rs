@@ -132,14 +132,25 @@ impl Mixer {
         // Offline the game runs faster than the decoder threads: wait until
         // each playing track holds the samples this pump needs, as a live
         // device's real-time pace would allow. The mix is then a function
-        // of the posted events alone (the rate gate's WAVs); the
-        // bound (60 s, a decoder that hangs) only keeps a check from
-        // waiting for good, and says so.
-        let t0 = std::time::Instant::now();
-        while !self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).tracks_ready(frames) {
-            if t0.elapsed().as_secs_f32() >= 60.0 {
-                log::warn!("audio: offline pump: a track's decoder gave no samples for 60 s; mixed without them");
+        // of the posted events alone (the rate gate's WAVs). A decoder
+        // always ends its buffer (`done`, a panic included), so the wait
+        // ends; never mix without the samples. Only a decoder that makes
+        // no progress at all for 60 s (a hung read) stops the run, loudly:
+        // a silent short mix would be a wrong result that looks like a
+        // rate difference.
+        let mut last = (usize::MAX, std::time::Instant::now());
+        loop {
+            let (ready, held) = {
+                let m = self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                (m.tracks_ready(frames), m.track_samples())
+            };
+            if ready {
                 break;
+            }
+            if held != last.0 {
+                last = (held, std::time::Instant::now());
+            } else if last.1.elapsed().as_secs_f32() >= 60.0 {
+                panic!("audio: offline pump: a track's decoder made no progress for 60 s (hung); not mixing without its samples");
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

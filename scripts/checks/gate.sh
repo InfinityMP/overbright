@@ -140,6 +140,8 @@ export SHOTS SHOT_BASE_MAP NFSU2_SHOT_CLOCK=$SC
 # the parity's rate gate does. PG: the gates above, as far as the scope reaches them.
 export RATE=${RATE:-strict}
 GATES_RUN=$PG
+# A differing rate flow keeps its tables and WAVs here (perf.sh rate_keep_evidence); not a folder gates-prune removes.
+export RATE_FLOW_EVIDENCE_DIR=${RATE_FLOW_EVIDENCE_DIR:-$G/rate-evidence}
 # The game binaries' own data folders (std::env::temp_dir) under OUTDIR, not /tmp.
 mkdir -p "$GT"
 # The harness reads the maintainer's private set from $OB_PRIVATE, else from the source folder its binary was built

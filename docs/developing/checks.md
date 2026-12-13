@@ -673,6 +673,12 @@ all identical, 1 hard (counted column or image class, failed run, missed
 self-test), 3 only report-only differences. About 15–25 min on the loaded
 machine (see the evidence file's last line).
 
+**Evidence of a differing flow:** when a flow's state tables or WAVs differ across
+schedules (or a run fails), `perf.sh rate` copies that flow's `.tsv` and `.wav` of every
+schedule, the reference's included, to `rate-evidence/<flow>/` (`RATE_FLOW_EVIDENCE_DIR`;
+the gate sets it to `<gate>/rate-evidence`, a plain `perf.sh rate OUT` uses `OUT/../rate-evidence`),
+so a failure that does not reproduce can still be compared byte for byte.
+
 **What it guarantees** (docs/original/uncapped-fps.md "Rate independence: what the
 gate guarantees"): all 600 state cells (15 columns × 10 flows × 30 / 120 /
 200 Hz and jitter) identical to 60 Hz; every offline mix byte-identical;

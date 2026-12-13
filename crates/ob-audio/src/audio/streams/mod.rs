@@ -87,8 +87,9 @@ pub struct Streams {
     /// when it has no speech object).
     speech_line: Option<(TrackBuf, LineStamp)>,
     nis_line: Option<(TrackBuf, LineStamp)>,
-    /// The clock those bounds read ([`LineClock`]): the wall
-    /// clock until the game hands the mixer-frame clock per tick.
+    /// The clock those bounds read ([`LineClock`]): the mixer-frame clock
+    /// at frame 0 from the start (a line started before the first tick has
+    /// a tick stamp), then the game's per tick.
     line_clock: LineClock,
     /// Decode the lines on the caller's thread ([`Streams::set_inline_decode`]).
     inline_decode: bool,
@@ -161,7 +162,7 @@ impl Streams {
             speech_track: None,
             speech_line: None,
             nis_line: None,
-            line_clock: LineClock::Wall,
+            line_clock: LineClock::Mixer { frames: 0, rate: 48000 },
             inline_decode: false,
             lib: speech::Library::default(),
             backup: Backup::default(),

@@ -10,10 +10,11 @@ enum LineState {
 }
 
 /// The clock the lines' "over" bound ([`within_length`]) reads (for
-/// frame-rate independence): the wall clock (today's default), or the mixer
-/// frames the game has pumped, handed in once per tick
+/// frame-rate independence): the mixer frames the game has pumped (the
+/// default, from frame 0), handed in once per tick
 /// ([`Streams::set_line_clock`]; 800 frames a RACE tick at 48 kHz), so a
-/// line is over at the same tick at any display rate.
+/// line is over at the same tick at any display rate; or the wall clock
+/// (only for tests of the old form).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineClock {
     Wall,
@@ -596,13 +597,13 @@ mod tests {
 
     /// The tick form: on the mixer-frame clock a line is over at a
     /// fixed mixer frame, whatever the wall clock does, and a hold shifts
-    /// it by the frames held; the wall form (the default) is unchanged.
+    /// it by the frames held; the wall form is unchanged.
     #[test]
     fn lines_end_on_the_mixer_frame_clock() {
         let mixer = Mixer::offline(48000);
         let mut s = Streams::new(std::path::Path::new("/nonexistent"));
         s.speech = Some(Arc::new(speech::Bank::default()));
-        assert_eq!(s.line_clock, LineClock::Wall);
+        s.set_line_clock(LineClock::Wall);
         // 1 s at 22050 Hz: over 1.5 s on, 72 000 frames at 48 kHz.
         let n = line_limit_frames(22050, 1, 22050, true, 48000);
         assert_eq!(n, 72_000);
@@ -640,5 +641,42 @@ mod tests {
         assert!(s.speech_playing(&mixer));
         at(&mut s, start + n + 10_000);
         assert!(!s.speech_playing(&mixer));
+    }
+
+    /// A line started before the first tick has a tick stamp: a real-time
+    /// stall (the wall clock jumping) does not end it, and it is over at
+    /// the same mixer frame whether the ticks are 30 or 60 Hz ones.
+    #[test]
+    fn a_line_started_before_the_first_tick_follows_the_tick_clock_at_30_and_60_hz() {
+        let mixer = Mixer::offline(48000);
+        // 0.1 s at 22050 Hz: over 0.6 s on, 28 800 frames at 48 kHz.
+        let limit = line_limit_frames(2205, 1, 22050, true, 48000);
+        assert_eq!(limit, 28_800);
+        let over_at = |tick_frames: u64, stall: bool| {
+            let mut s = Streams::new(std::path::Path::new("/nonexistent"));
+            s.speech = Some(Arc::new(speech::Bank::default()));
+            // The line starts before any tick has set the clock.
+            let buf = Arc::new(Mutex::new(TrackPcm { channels: 1, rate: 22050, samples: vec![0.1; 2205], done: true }));
+            s.speech_line = Some((buf.clone(), s.line_now()));
+            s.speech_track = Some(mixer.play_track(buf, 1.0, 2));
+            if stall {
+                // A real-time stall far past the line's length.
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            }
+            let mut frames = 0u64;
+            loop {
+                s.set_line_clock(LineClock::Mixer { frames, rate: 48000 });
+                if !s.speech_playing(&mixer) {
+                    return frames;
+                }
+                assert!(frames < 10 * limit, "the line never ends");
+                frames += tick_frames;
+            }
+        };
+        let (a, b, c) = (over_at(1600, true), over_at(800, true), over_at(800, false));
+        // The first tick frame at or after the bound, per schedule; the 60 Hz one (800 a tick) is exact.
+        assert_eq!(b, limit);
+        assert_eq!(a, limit.div_ceil(1600) * 1600);
+        assert_eq!(c, b, "a stall changes nothing");
     }
 }
