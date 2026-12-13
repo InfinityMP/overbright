@@ -186,17 +186,18 @@ texture pack and the collision hull (the default box, as the original gives a ca
 developer probe `added_car_pack <mods folder> [NAME] [COPY_OF] [pack id]` writes it as a pack with its
 declaration; `NFSU2_TRY_PACK=<pack id>` turns it on for one run.
 
-## What is not there yet (#94, #599)
+## What is not there yet (#94, #97)
 
-The record, the registry and loading an added car in a race come with #599; the rest is tracked in #94.
+The record, the registry and loading an added car in a race are in. What remains is tracked in #94 (add-ons) and
+#97 (the open file formats).
 
-- **Parts of its own.** An added car's parts are a copy of its source car's; parts added for it (and for any car)
-  are in [add-on-parts.md](add-on-parts.md).
 - **Unlock rules of its own.** An added car is in the lot from the start; a pack cannot yet give it an unlock
-  event.
-- **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's.
-- **Cars in the open format** (glTF meshes, texture folders): these need the mesh loader of the open asset format.
-  For now, a unit is in the original's encoding.
+  event (#94).
+- **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's (#94).
+- **Added cars in the open format** (glTF meshes, texture folders): a unit is still in the original's encoding.
+  Original cars already load their solids from glTF; the added car's side is in #97.
+
+Parts added for a car (and for any car) are in [add-on-parts.md](add-on-parts.md).
 
 ## Tests
 

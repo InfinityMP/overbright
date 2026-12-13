@@ -827,4 +827,4 @@ every `GEOMETRY*.BIN` of them: the 56 car and part-group files and the 24 rim fi
 - Not yet stored in the file as the sections above ask: the list header chunks (0x80134001: info, hash table, offset
   table) stay in the residual as kept bytes; `OB_material` and glTF materials are not written; placeholders and
   `skinned60` solids are not read (cars have none). The world, global, scene and platform lists are the next units of
-  this kind (#601).
+  this kind (#97).
