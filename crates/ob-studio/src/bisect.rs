@@ -332,9 +332,7 @@ fn replay_in(g: &Game, t: &TempStack, text: &str) -> Result<crate::runs::record:
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    if let Some(c) = ob_core::cache::dir() {
-        cmd.env("NFSU2_CACHE_DIR", c);
-    }
+    ob_core::cache::pass_to_child(&mut cmd);
     let status = cmd.status().map_err(|e| format!("could not start ({}): {e}", g.exe.display()))?;
     let replay = std::fs::read_to_string(&out).unwrap_or_default();
     let _ = std::fs::remove_file(&out);

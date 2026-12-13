@@ -20,7 +20,7 @@ fn game_exe() -> PathBuf {
         let me = std::env::current_exe().expect("the test program's path");
         me.parent().and_then(Path::parent).expect("the target folder").join(if cfg!(windows) { "game.exe" } else { "game" })
     });
-    assert!(exe.is_file(), "the game program {} is not built: `cargo build --bins` first, or set OB_GAME_EXE", exe.display());
+    assert!(exe.is_file(), "the game program {} is not built: `cargo build --bins --features dev-harness` first (the replay flags are the developer harness's), or set OB_GAME_EXE", exe.display());
     exe
 }
 
@@ -69,8 +69,8 @@ fn record(exe: &Path, root: &Path, map_file: &Path, script: &str, into: &Path, n
     let out = into.join(format!("{name}.run"));
     std::fs::write(&src, script).unwrap();
     let header: Header = replay::replayable(script).expect("the script is a complete run with inputs");
-    let status = Command::new(exe)
-        .args(replay::args(map_file, &header, &src, 60, &out))
+    let mut cmd = Command::new(exe);
+    cmd.args(replay::args(map_file, &header, &src, 60, &out))
         .env("NFSU2_ROOT", root)
         .env("NFSU2_HEADLESS_ONLY", "1")
         .env("NFSU2_AUDIO_HOST", "none")
@@ -78,9 +78,9 @@ fn record(exe: &Path, root: &Path, map_file: &Path, script: &str, into: &Path, n
         .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("start the game");
+        .stderr(Stdio::null());
+    ob_core::cache::pass_to_child(&mut cmd);
+    let status = cmd.status().expect("start the game");
     assert!(status.success(), "the game recorded {name}: {status}");
     std::fs::read_to_string(&out).unwrap()
 }

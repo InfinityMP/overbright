@@ -76,8 +76,35 @@ pub(super) fn qrmode(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.icon_menu(MenuKind::QrMode))
 }
 
-/// The saved-race strip; needs a mod or pack with a race preset enabled (the strip of the modes without one is `qrmode`).
+/// The saved-race strip: a mod or pack with a race preset enabled (the strip of the modes without one is `qrmode`).
+/// With none, a short sprint over the first three checkpoints of a career sprint's track is written into the data
+/// folder as a mod and enabled, only when that folder is under the temp folder (a checks run's sandbox, never the
+/// player's own maps).
 pub(super) fn qrsaved(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    use ob_map::tools::map::{format::{CustomRace, MapMod, RaceKind}, store};
+    if game.saved_races().is_empty() {
+        let dir = store::maps_dir();
+        anyhow::ensure!(
+            dir.starts_with(std::env::temp_dir()),
+            "no race preset is enabled, and {} is not a sandbox folder to write the fixture mod into (point XDG_DATA_HOME or NFSU2_DATA_DIR under the temp folder)",
+            dir.display()
+        );
+        let career = &game.game_data.career;
+        let event = career
+            .events
+            .iter()
+            .find(|e| e.kind == career::EventKind::Sprint && e.races.first().is_none_or(|r| r.1 & 1 == 0))
+            .ok_or_else(|| anyhow::anyhow!("the career has no sprint to build the fixture race from"))?;
+        let number = event.races.first().map_or(event.track, |r| r.0);
+        let route = career::load_route(&game.game_data.root, &career.tracks[&number], false)?;
+        let mut race = CustomRace::new("short", number, RaceKind::Sprint);
+        race.name = "Docks sprint".into();
+        race.checkpoints = route.checkpoints[..3].to_vec();
+        let m = MapMod { name: "Saved races fixture".into(), races: vec![race], ..Default::default() };
+        store::save(&dir, "saved-races", &m)?;
+        store::set_enabled(&dir, "saved-races", true)?;
+        ob_assets::tools::map::reload_active();
+    }
     anyhow::ensure!(!game.saved_races().is_empty(), "no race preset is enabled");
     Ok(game.saved_races_menu())
 }
