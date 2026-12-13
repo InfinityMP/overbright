@@ -1260,7 +1260,65 @@ pub fn saves_backups(n: usize) -> String {
     if n == 1 { "1 backup kept".into() } else { format!("{n} backups kept") }
 }
 
+/// The Cars workspace (docs/modding/studio.md, "Cars").
+pub const SHOW_IN_CARS: &str = "Show in Cars";
+pub const CARS_WHAT: &str = "Make a new car from a copy of one the game has: name it, see its checks, preview it";
+pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are.";
+pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
+pub const CARS_MAKE: &str = "Make a car";
+pub const CARS_COPY_OF: &str = "Copy of";
+pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
+pub const CARS_MAKE_COPY: &str = "Make the copy";
+pub const CARS_TYPE_A_NAME: &str = "Type a name for the new car first";
+pub const CARS_THIS_MODS: &str = "This mod's cars";
+pub const CARS_NONE: &str = "No cars added yet";
+pub const CARS_CHECKS: &str = "Checks";
+pub const CARS_ON_BENCH: &str = "Preview on the Bench";
+pub const CARS_IN_DATA: &str = "Values in Data";
+/// "46 cars in the game".
+pub fn cars_in_game(n: usize) -> String {
+    format!("{n} cars in the game")
+}
+/// "copy of TAXI".
+pub fn cars_copy_of(src: &str) -> String {
+    format!("copy of {src}")
+}
+/// "Made HARBOUR_TAXI as a copy of TAXI".
+pub fn cars_made(name: &str, src: &str) -> String {
+    format!("Made {name} as a copy of {src}")
+}
+pub fn cars_removed(gone: &[String]) -> String {
+    format!("Removed {}", gone.join(", "))
+}
+pub fn cars_no_preview(name: &str) -> String {
+    format!("{name} has no car of the game to show: its source is missing")
+}
+pub fn cars_unreadable(why: &str) -> String {
+    format!("The mod's list of added cars does not read: {why}")
+}
+/// The history steps.
+pub fn cars_step_add(name: &str) -> String {
+    format!("Add car {name}")
+}
+pub fn cars_step_remove(name: &str) -> String {
+    format!("Remove car {name}")
+}
+
 pub const ALL: &[&str] = &[
+    SHOW_IN_CARS,
+    CARS_WHAT,
+    CARS_NOTE,
+    CARS_NO_MOD,
+    CARS_MAKE,
+    CARS_COPY_OF,
+    CARS_NAME_HINT,
+    CARS_MAKE_COPY,
+    CARS_TYPE_A_NAME,
+    CARS_THIS_MODS,
+    CARS_NONE,
+    CARS_CHECKS,
+    CARS_ON_BENCH,
+    CARS_IN_DATA,
     SAVES_THE_PROFILE,
     SAVES_LAST_BACKUP,
     SAVES_NO_DIFF,

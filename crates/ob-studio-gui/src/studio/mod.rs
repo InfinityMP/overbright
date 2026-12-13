@@ -44,6 +44,7 @@ pub mod hud;
 pub mod import_dialog;
 pub mod inside;
 pub mod bindings;
+pub mod cars;
 pub mod keymap;
 pub mod keys_page;
 pub mod jobs;
@@ -80,6 +81,8 @@ mod windows_tests;
 mod agents_tests;
 #[cfg(test)]
 mod lists_tests;
+#[cfg(test)]
+mod cars_tests;
 #[cfg(test)]
 mod saves_tests;
 #[cfg(test)]

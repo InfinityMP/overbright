@@ -407,6 +407,18 @@ pub fn rail_icon(p: &Painter, w: Workspace, c: Pos2, col: Color32) {
             p.circle_stroke(c + vec2(4.5, 3.0), 2.5, s);
             p.line_segment([c + vec2(-10.0, 8.0), c + vec2(10.0, 8.0)], s);
         }
+        Workspace::Cars => {
+            let cc = c + vec2(2.0, -1.0);
+            // A car seen from the side over a dashed line: a copy of it.
+            p.add(Shape::line(vec![cc + vec2(-10.0, 0.0), cc + vec2(-7.0, -4.0), cc + vec2(-1.0, -6.0), cc + vec2(3.0, -4.0), cc + vec2(5.0, 0.0)], s));
+            p.line_segment([cc + vec2(-10.0, 0.0), cc + vec2(5.0, 0.0)], s);
+            p.circle_stroke(cc + vec2(-6.5, 1.0), 2.0, s);
+            p.circle_stroke(cc + vec2(1.0, 1.0), 2.0, s);
+            for i in 0..4 {
+                let x = -10.0 + i as f32 * 5.5;
+                p.line_segment([cc + vec2(x, 8.0), cc + vec2(x + 3.0, 8.0)], s);
+            }
+        }
         Workspace::Mod => {
             let top = [c + vec2(0.0, -9.0), c + vec2(8.0, -4.5), c + vec2(0.0, 0.0), c + vec2(-8.0, -4.5)];
             p.add(Shape::closed_line(top.to_vec(), s));

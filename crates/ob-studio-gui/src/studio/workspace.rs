@@ -22,6 +22,8 @@ pub enum Workspace {
     Hud,
     /// A car on a turntable, its launch test, the dyno and a second car beside it.
     Bench,
+    /// A new car made from a copy of one the game has: its name, its checks, its preview on the Bench.
+    Cars,
     Mod,
     Settings,
     /// The Changes page (Ctrl+D): not on the rail; it opens over World and goes back to where it was opened.
@@ -64,7 +66,7 @@ pub enum Kind {
 
 impl Workspace {
     /// Every workspace in rail order (top to bottom).
-    pub const ALL: [Workspace; 10] = [
+    pub const ALL: [Workspace; 11] = [
         Workspace::Home,
         Workspace::World,
         Workspace::Races,
@@ -73,6 +75,7 @@ impl Workspace {
         Workspace::Runs,
         Workspace::Hud,
         Workspace::Bench,
+        Workspace::Cars,
         Workspace::Mod,
         Workspace::Settings,
     ];
@@ -88,6 +91,7 @@ impl Workspace {
             Workspace::Runs => words::t(words::RUNS),
             Workspace::Hud => words::t(words::HUD),
             Workspace::Bench => words::t(words::BENCH),
+            Workspace::Cars => words::t(words::CARS),
             Workspace::Mod => words::t(words::MOD),
             Workspace::Settings => words::t(words::SETTINGS),
             Workspace::Changes => words::t(words::CHANGES),
@@ -111,6 +115,7 @@ impl Workspace {
             Workspace::Looks => "6",
             Workspace::Hud => "7",
             Workspace::Bench => "8",
+            Workspace::Cars => "9",
             Workspace::Mod => "0",
             Workspace::Settings => ",",
             Workspace::Changes => "D",
@@ -134,6 +139,7 @@ impl Workspace {
             Workspace::Runs => words::t(words::PLAY_A_RECORDED_RUN_BACK_READ),
             Workspace::Hud => words::t(words::SEE_THE_HUD_ON_EVERY_SCREEN_SHAPE),
             Workspace::Bench => words::t(words::TEST_A_CAR_SPIN_IT_LAUNCH),
+            Workspace::Cars => words::t(words::CARS_WHAT),
             Workspace::Changes => words::t(words::EVERYTHING_YOUR_MOD_CHANGES_AND_WHICH),
             Workspace::Data => words::t(words::YOUR_PROPS_AND_RACES_AS_A),
             Workspace::Agents => words::t(words::CONNECT_AN_AGENT_SEE_WHAT),
@@ -156,6 +162,7 @@ impl Workspace {
             | Workspace::Runs
             | Workspace::Hud
             | Workspace::Bench
+            | Workspace::Cars
             | Workspace::Changes
             | Workspace::Data => Section::Make,
             Workspace::Mod | Workspace::Agents | Workspace::Conflicts | Workspace::Extensions => Section::Share,
@@ -182,6 +189,7 @@ impl Workspace {
             Workspace::Looks => "@looks",
             Workspace::Hud => "@hud",
             Workspace::Bench => "@bench",
+            Workspace::Cars => "@cars",
             Workspace::Mod => "@mod",
             Workspace::Settings => "@settings",
             Workspace::Changes => "@changes",
@@ -250,6 +258,7 @@ mod tests {
                 Section::Make,
                 Section::Make,
                 Section::Make,
+                Section::Make,
                 Section::Share,
                 Section::Bottom
             ]
@@ -267,6 +276,7 @@ mod tests {
         assert_eq!(Workspace::for_ctrl_key("6"), Some(Workspace::Looks));
         assert_eq!(Workspace::for_ctrl_key("7"), Some(Workspace::Hud));
         assert_eq!(Workspace::for_ctrl_key("8"), Some(Workspace::Bench));
+        assert_eq!(Workspace::for_ctrl_key("9"), Some(Workspace::Cars));
     }
 
     #[test]

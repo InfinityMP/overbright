@@ -218,6 +218,8 @@ fn find_runs_commands_and_goes_to_places() {
     s.workspace(Workspace::Mod);
     frames(&mut s, size, 1.0, 1);
     press(&mut s, size, vec![key(egui::Key::K, true, false)]);
+    // Narrowed by a word of the place's name, so the list shows it however many workspaces there are.
+    press(&mut s, size, vec![egui::Event::Text("world".into())]);
     let items = s.find_items();
     let k = items.iter().position(|i| *i == FindItem::Place(1)).unwrap_or_else(|| panic!("{items:?}"));
     // The list scrolls when it is taller than the window: the place is reached with the keys and drawn once

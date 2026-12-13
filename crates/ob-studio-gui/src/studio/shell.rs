@@ -39,7 +39,7 @@ use ob_studio::create::Template;
 /// The menus, left to right (Test and Mod fold into Go and File on narrow windows).
 const MENUS: [&str; 7] = [words::FILE, words::EDIT, words::VIEW, words::GO, words::TEST, words::MOD, words::HELP];
 /// Home's "what each place does" rows, in rail order.
-pub(super) const PLACES: [Workspace; 13] = [
+pub(super) const PLACES: [Workspace; 14] = [
     Workspace::World,
     Workspace::Races,
     Workspace::Looks,
@@ -47,6 +47,7 @@ pub(super) const PLACES: [Workspace; 13] = [
     Workspace::Runs,
     Workspace::Hud,
     Workspace::Bench,
+    Workspace::Cars,
     Workspace::Data,
     Workspace::Changes,
     Workspace::Agents,
@@ -145,6 +146,8 @@ pub struct Studio {
     pub extensions: super::lists::Page,
     /// The Saves page.
     pub saves: super::lists::Page,
+    /// The Cars workspace ([`super::cars`], on the same rows-and-chips page).
+    pub cars: super::lists::Page,
     /// The Automation page.
     pub automation: super::automation::Page,
     /// The Browser workspace.
@@ -287,6 +290,7 @@ impl Studio {
             conflicts: super::lists::Page::new(maps.clone(), super::lists::Which::Conflicts),
             extensions: super::lists::Page::new(maps.clone(), super::lists::Which::Extensions),
             saves: super::lists::Page::new(maps.clone(), super::lists::Which::Saves),
+            cars: super::lists::Page::new(maps.clone(), super::lists::Which::Cars),
             automation: super::automation::Page::new(maps.clone()),
             browser: browser::Page::new(),
             kept_target: None,
@@ -500,6 +504,9 @@ impl Studio {
         if w == Workspace::Agents {
             let f = self.open_mod().map(|m| m.folder.clone());
             self.agents.load(f.as_deref());
+        }
+        if w == Workspace::Cars {
+            self.cars_feed();
         }
         if w == Workspace::Saves {
             // Only here: the game's profile folder is read when the page is opened, not before.
@@ -1463,6 +1470,11 @@ impl Studio {
 
     /// The mod's HUD layout file as its history holds it now (the editor's, when it has the mod open).
     fn hud_text(&self) -> Option<String> {
+        self.doc_text(ob_studio::hud::FILE)
+    }
+
+    /// A document of the open mod as its history holds it now (the editor's, when it has the mod open).
+    pub(super) fn doc_text(&self, doc: &str) -> Option<String> {
         let folder = self.open_mod()?.folder.clone();
         let hosted = self
             .editor
@@ -1471,12 +1483,51 @@ impl Studio {
             .filter(|s| s.session.folder == folder)
             .and_then(|s| s.session.history.as_ref());
         match hosted {
-            Some(h) => h.doc(ob_studio::hud::FILE).map(str::to_string),
-            None => std::fs::read_to_string(self.maps.join(&folder).join(ob_studio::hud::FILE)).ok(),
+            Some(h) => h.doc(doc).map(str::to_string),
+            None => std::fs::read_to_string(self.maps.join(&folder).join(doc)).ok(),
         }
     }
 
-    /// An edit of the HUD layout, or its start from the native layout: one step of the mod's history.
+    /// The Cars workspace is given what the window knows: the game's car names and the mod's list of added cars.
+    pub(super) fn cars_feed(&mut self) {
+        let bases: Vec<String> = self
+            .records_of(ob_studio::records::CAR)
+            .map(|o| o.iter().map(|r| ob_asset_format::records::record_name(ob_studio::records::CAR, r)).collect())
+            .unwrap_or_default();
+        let text = self.doc_text(ob_studio::cars::FILE);
+        let has_mod = self.open_mod().is_some();
+        self.cars.cars.feed(bases, text.as_deref(), has_mod);
+    }
+
+    /// What the Cars workspace asked for: a step of the mod's history, the Bench on a car, or the Data page.
+    pub(super) fn cars_asks(&mut self) {
+        use super::cars::Ask;
+        let Some(ask) = self.cars.cars.ask.take() else { return };
+        match ask {
+            Ask::Commit { label, text } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let docs = std::collections::BTreeMap::from([(ob_studio::cars::FILE.to_string(), text)]);
+                let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
+                if let Err(e) = self.changes.edit_docs(session, &folder, &docs, &label) {
+                    let note = format!("{}: {e}", words::t(words::NOT_CHANGED));
+                    self.cars.note = Some((ob_look::lamp::Mark::Error, note));
+                }
+                self.changes.load(&folder);
+                self.cars_feed();
+            }
+            Ask::Bench(car) => {
+                self.bench.car = Some(car);
+                self.open_on(Workspace::Bench);
+            }
+            Ask::Data => {
+                let rows = self.data_rows(ob_studio::records::CAR);
+                self.data.set_kind(ob_studio::records::CAR, &rows);
+                self.open_on(Workspace::Data);
+            }
+        }
+    }
+
+    /// An edit of the HUD from the native layout: one step of the mod's history.
     pub(super) fn hud_act(&mut self, a: hud::Act) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let mut layout = ob_studio::hud::read(self.hud_text().as_deref()).unwrap_or_default();
@@ -2031,6 +2082,7 @@ impl Studio {
             Workspace::Conflicts => self.conflicts.typing(),
             Workspace::Extensions => self.extensions.typing(),
             Workspace::Saves => self.saves.typing(),
+            Workspace::Cars => self.cars.typing(),
             _ => false,
         }
     }
@@ -2047,13 +2099,14 @@ impl Studio {
             Workspace::Conflicts => Some(&mut self.conflicts),
             Workspace::Extensions => Some(&mut self.extensions),
             Workspace::Saves => Some(&mut self.saves),
+            Workspace::Cars => Some(&mut self.cars),
             _ => None,
         }
     }
 
     /// The Conflicts or Extensions page has the keys: its view has focus and nothing else is typed.
     pub(super) fn on_lists_rows(&self) -> bool {
-        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves)
+        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves | Workspace::Cars)
             && self.nav.area == Area::View
             && self.nav.level != Level::Menu
             && !self.nav.find_open
@@ -2703,6 +2756,7 @@ impl Studio {
             || self.conflicts.typing() && self.nav.workspace == Workspace::Conflicts
             || self.extensions.typing() && self.nav.workspace == Workspace::Extensions
             || self.saves.typing() && self.nav.workspace == Workspace::Saves
+            || self.cars.typing() && self.nav.workspace == Workspace::Cars
             || (self.nav.workspace == Workspace::Automation && self.automation.is_typing())
             || (self.nav.workspace == Workspace::Data && self.data.typing())
             || (self.nav.workspace == Workspace::Bench && self.bench.typing());
@@ -4016,6 +4070,13 @@ impl Studio {
                 {
                     self.refresh_mod(&f);
                 }
+            }
+            Workspace::Cars => {
+                let focused = self.nav.area == Area::View && self.nav.legend();
+                let time = self.time();
+                self.cars_feed();
+                self.cars.draw(ui, inner, focused, time);
+                self.cars_asks();
             }
             w @ (Workspace::Conflicts | Workspace::Extensions | Workspace::Saves) => {
                 let focused = self.nav.area == Area::View && self.nav.legend();

@@ -445,6 +445,27 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "cars.show",
+        kind: CommandKind::Read,
+        summary: "The cars the mod adds (each a copy of another car) and what is wrong with them",
+        args: &[],
+    },
+    Command {
+        name: "cars.add",
+        kind: CommandKind::Edit,
+        summary: "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
+        args: &[
+            f("name", TEXT, Req::Yes, "The new car's name: capital letters, digits and _, up to 31 characters"),
+            f("from", TEXT, Req::Yes, "The car to copy"),
+        ],
+    },
+    Command {
+        name: "cars.remove",
+        kind: CommandKind::Edit,
+        summary: "Take an added car out of the mod, with the cars copied from it (as one undo step)",
+        args: &[f("name", TEXT, Req::Yes, "The added car's name")],
+    },
+    Command {
         name: "hud.export",
         kind: CommandKind::Read,
         summary: "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",

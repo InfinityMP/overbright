@@ -733,6 +733,47 @@
       "words": "modpack report"
     },
     {
+      "command": "cars.show",
+      "flags": [],
+      "kind": "read",
+      "summary": "The cars the mod adds (each a copy of another car) and what is wrong with them",
+      "words": "cars show"
+    },
+    {
+      "command": "cars.add",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The new car's name: capital letters, digits and _, up to 31 characters",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--from",
+          "label": "The car to copy",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
+      "words": "cars add"
+    },
+    {
+      "command": "cars.remove",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take an added car out of the mod, with the cars copied from it (as one undo step)",
+      "words": "cars remove"
+    },
+    {
       "command": "hud.export",
       "flags": [
         {

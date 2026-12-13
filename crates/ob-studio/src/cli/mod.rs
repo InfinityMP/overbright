@@ -27,6 +27,7 @@ pub mod dyno;
 pub mod saves;
 pub mod engine;
 pub mod find;
+pub mod cars;
 pub mod hud;
 pub mod looks;
 pub mod ops;
@@ -245,6 +246,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "modpack.export" => with_mod(line, |m| export_pack(line, m)),
         "modpack.convert" => convert_pack(line, env),
         "modpack.report" => report_pack(line),
+        "cars.show" | "cars.add" | "cars.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),

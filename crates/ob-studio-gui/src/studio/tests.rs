@@ -257,7 +257,8 @@ fn a_new_mod_from_home_by_keyboard_opens_ready() {
     let mut s = Studio::new(dir.clone(), None);
     frames(&mut s, size, 1.0, 2);
     // Home with no mod open: Open a mod, New mod…, the places, the tutorials, the two mods, Empty map mod, the
-    // templates.
+    // templates. (The first key press shows the legend line, which takes room from the places list: let it settle.)
+    press(&mut s, size, vec![key(egui::Key::ArrowUp, false, false)]);
     let targets = s.home_targets();
     let empty = targets.iter().rposition(|a| *a == super::shell::HomeAct::NewMod).unwrap();
     assert!(targets[empty + 1..].iter().all(|a| matches!(a, super::shell::HomeAct::Template(_))), "{targets:?}");

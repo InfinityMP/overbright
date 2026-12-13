@@ -1,0 +1,308 @@
+//! Add-on cars in Studio (docs/modding/studio.md, "Cars"): a new car made from a copy of one the game has, named,
+//! checked and previewed. What a mod keeps is a list of added cars (`cars/added.toml`, one `[[added]]` entry with
+//! the car's `name` and the car it is a copy of, `copy_of`), a document of the mod's history, so making or removing
+//! a car is one undo step and the Changes view lists it.
+//!
+//! What the game does with such an entry is the add-on loader's work (#594): it gives the car a type index after
+//! the game's own, its record, its files and its parts. Studio meets it through [`CarRegistry`], the small trait the
+//! loader's registry implements. Until it does, [`StubRegistry`] answers from the file alone, with the rules this
+//! module can know without the loader; the checks that need the loader say so ([`Check`] of level info).
+//!
+//! The registry trait needs, and the loader's registry must give:
+//! * `base_cars`: the names of the game's own cars, in type-index order (the 46 records);
+//! * `added_cars`: every added car in force, this mod's and other packs' (each with the pack that adds it);
+//! * `clash`: why a name cannot be used (a base car's, another pack's car with the same name);
+//! * `checks`: what is wrong with one added car (a missing source, no free slot in the part groups, a unit that
+//!   does not load); the stub only knows the naming rules and the limit it carries;
+//! * `preview_source`: the car whose model and values stand for an added car on the Bench until it has its own.
+//!
+//! Nothing here touches the native tables: with no `cars/added.toml` in a mod, no car is added and the game is
+//! byte for byte what it was.
+
+use crate::changes::{From, Row, Value};
+use crate::session::Level;
+
+/// Where the mod keeps its added cars.
+pub const FILE: &str = "cars/added.toml";
+/// The row kind of an added car in the Changes view.
+pub const KIND: &str = "car-added";
+/// The longest car name: the car record's name field is 0x20 bytes, the last one the terminator.
+pub const NAME_MAX: usize = 31;
+/// The most cars the stub lets a mod add. A stand-in: the loader's registry owns the real limit (the part groups
+/// are a `u8`, 181 of them free; each added car takes at least one).
+pub const STUB_MAX_ADDED: usize = 16;
+
+/// A car added by a pack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddedCar {
+    pub name: String,
+    /// The car it was copied from (a base car's name, or another added car's).
+    pub copy_of: String,
+    /// The pack that adds it (None: the mod being edited).
+    pub pack: Option<String>,
+}
+
+/// One finding about an added car.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub level: Level,
+    /// The car it is about.
+    pub car: String,
+    pub text: String,
+}
+
+/// Why a name is taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Clash {
+    /// A car the game has.
+    Base,
+    /// A car another pack adds (its name).
+    Pack(String),
+    /// A car this mod adds.
+    Mine,
+}
+
+/// What Studio needs from the car registry (the loader's one registry, built in #594).
+pub trait CarRegistry {
+    /// The game's own cars, in type-index order.
+    fn base_cars(&self) -> Vec<String>;
+    /// Every added car in force.
+    fn added_cars(&self) -> Vec<AddedCar>;
+    /// Why `name` cannot be used for a new car, if it cannot.
+    fn clash(&self, name: &str) -> Option<Clash>;
+    /// What is wrong with the added car `name`.
+    fn checks(&self, name: &str) -> Vec<Check>;
+    /// The car whose model and values stand for `name` on the Bench; None when `name` is not an added car.
+    fn preview_source(&self, name: &str) -> Option<String>;
+}
+
+/// The mod's list of added cars.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    pub cars: Vec<AddedCar>,
+}
+
+/// The list a document holds; the reason when it does not read. No document is an empty list.
+pub fn read(text: Option<&str>) -> Result<Added, String> {
+    let Some(text) = text else { return Ok(Added::default()) };
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.message().to_string())?;
+    let mut cars = vec![];
+    if let Some(list) = t.get("added") {
+        for (i, e) in list.as_array().ok_or("`added` is not a list")?.iter().enumerate() {
+            let s = |k: &str| e.get(k).and_then(toml::Value::as_str).map(str::to_string);
+            let name = s("name").ok_or(format!("added car {}: no `name`", i + 1))?;
+            let copy_of = s("copy_of").ok_or(format!("added car {name}: no `copy_of`"))?;
+            cars.push(AddedCar { name, copy_of, pack: None });
+        }
+    }
+    Ok(Added { cars })
+}
+
+impl Added {
+    /// The document: sorted as they were made (order is the order of adding), nothing when empty.
+    pub fn write(&self) -> Option<String> {
+        if self.cars.is_empty() {
+            return None;
+        }
+        let mut out = String::from("# Cars this mod adds (Studio, Cars). Each is a copy of another car.\n");
+        for c in &self.cars {
+            out.push_str(&format!("\n[[added]]\nname = {:?}\ncopy_of = {:?}\n", c.name, c.copy_of));
+        }
+        Some(out)
+    }
+
+    pub fn get(&self, name: &str) -> Option<&AddedCar> {
+        self.cars.iter().find(|c| c.name == name)
+    }
+}
+
+/// The name as the game keeps car names: upper case, letters, digits and `_`, starting with a letter.
+pub fn name_problem(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return Some("a car needs a name".into());
+    }
+    if name.len() > NAME_MAX {
+        return Some(format!("the name is longer than {NAME_MAX} letters"));
+    }
+    if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return Some("the name starts with a capital letter".into());
+    }
+    if let Some(c) = name.chars().find(|c| !(c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')) {
+        return Some(format!("`{c}` is not allowed: use capital letters, digits and _"));
+    }
+    None
+}
+
+/// A typed name as the game would have it: surrounding space gone, upper case, spaces and `-` as `_`.
+pub fn tidy(name: &str) -> String {
+    name.trim().chars().map(|c| if c == ' ' || c == '-' { '_' } else { c.to_ascii_uppercase() }).collect()
+}
+
+/// `name` made as a copy of `copy_of`: the new list, or every reason it cannot be.
+pub fn add_copy(reg: &dyn CarRegistry, now: &Added, name: &str, copy_of: &str) -> Result<Added, Vec<String>> {
+    let mut why = vec![];
+    if let Some(p) = name_problem(name) {
+        why.push(p);
+    } else if let Some(c) = reg.clash(name) {
+        why.push(match c {
+            Clash::Base => format!("{name} is a car the game has"),
+            Clash::Pack(p) => format!("{name} is already added by {p}"),
+            Clash::Mine => format!("{name} is already one of this mod's cars"),
+        });
+    }
+    let known = reg.base_cars().iter().any(|b| b == copy_of) || reg.added_cars().iter().any(|a| a.name == copy_of);
+    if !known {
+        why.push(format!("there is no car {copy_of} to copy"));
+    }
+    if why.is_empty() {
+        let mut out = now.clone();
+        out.cars.push(AddedCar { name: name.into(), copy_of: copy_of.into(), pack: None });
+        Ok(out)
+    } else {
+        Err(why)
+    }
+}
+
+/// `name` taken out (with the cars copied from it, which would have no source): the new list, and what went.
+pub fn remove(now: &Added, name: &str) -> Option<(Added, Vec<String>)> {
+    now.get(name)?;
+    let mut gone = vec![name.to_string()];
+    loop {
+        let more: Vec<String> =
+            now.cars.iter().filter(|c| !gone.contains(&c.name) && gone.contains(&c.copy_of)).map(|c| c.name.clone()).collect();
+        if more.is_empty() {
+            break;
+        }
+        gone.extend(more);
+    }
+    let out = Added { cars: now.cars.iter().filter(|c| !gone.contains(&c.name)).cloned().collect() };
+    Some((out, gone))
+}
+
+/// The Changes view's rows for the added cars: one per car, an addition with its source as the one value.
+pub fn rows(added: &Added) -> Vec<Row> {
+    added
+        .cars
+        .iter()
+        .map(|c| Row {
+            kind: KIND,
+            key: format!("car:{}", c.name),
+            added: true,
+            values: vec![Value {
+                field: "copy_of".into(),
+                from: From::Yours,
+                game: Some(toml::Value::String(c.copy_of.clone())),
+                yours: Some(toml::Value::String(c.copy_of.clone())),
+                original: None,
+            }],
+        })
+        .collect()
+}
+
+/// The rows a step changed: the cars `after` has and `before` lacks, and (with no value of this mod) the ones it
+/// lost.
+pub fn compare(before: &Added, after: &Added) -> Vec<Row> {
+    let mut out: Vec<Row> = rows(&Added { cars: after.cars.iter().filter(|c| before.get(&c.name).is_none()).cloned().collect() });
+    for c in before.cars.iter().filter(|c| after.get(&c.name).is_none()) {
+        let mut r = rows(&Added { cars: vec![c.clone()] }).remove(0);
+        r.added = false;
+        for v in &mut r.values {
+            v.yours = None;
+            v.game = None;
+            v.from = From::Original;
+        }
+        out.push(r);
+    }
+    out
+}
+
+/// The registry as the file alone can answer: the game's car names, this mod's list and (for the clash test) the
+/// cars other packs add. Replaced by the loader's registry in #594.
+pub struct StubRegistry {
+    pub base: Vec<String>,
+    pub mine: Added,
+    pub others: Vec<AddedCar>,
+}
+
+impl StubRegistry {
+    pub fn new(base: Vec<String>, mine: Added) -> StubRegistry {
+        StubRegistry { base, mine, others: vec![] }
+    }
+}
+
+impl CarRegistry for StubRegistry {
+    fn base_cars(&self) -> Vec<String> {
+        self.base.clone()
+    }
+
+    fn added_cars(&self) -> Vec<AddedCar> {
+        self.mine.cars.iter().cloned().chain(self.others.iter().cloned()).collect()
+    }
+
+    fn clash(&self, name: &str) -> Option<Clash> {
+        if self.base.iter().any(|b| b == name) {
+            Some(Clash::Base)
+        } else if let Some(o) = self.others.iter().find(|o| o.name == name) {
+            Some(Clash::Pack(o.pack.clone().unwrap_or_else(|| "another pack".into())))
+        } else if self.mine.get(name).is_some() {
+            Some(Clash::Mine)
+        } else {
+            None
+        }
+    }
+
+    fn checks(&self, name: &str) -> Vec<Check> {
+        let Some(car) = self.mine.get(name) else { return vec![] };
+        let mut out = vec![];
+        let mut add = |level, text: String| out.push(Check { level, car: name.into(), text });
+        if let Some(p) = name_problem(name) {
+            add(Level::Error, p);
+        }
+        let others = self.mine.cars.iter().filter(|c| c.name == name).count();
+        if others > 1 {
+            add(Level::Error, format!("{name} is added {others} times"));
+        }
+        if self.base.iter().any(|b| b == name) {
+            add(Level::Error, format!("{name} is a car the game has"));
+        }
+        if let Some(o) = self.others.iter().find(|o| o.name == name) {
+            add(Level::Error, format!("{} adds a car with the same name", o.pack.as_deref().unwrap_or("another pack")));
+        }
+        let source_ok = self.base.iter().any(|b| *b == car.copy_of) || self.mine.get(&car.copy_of).is_some();
+        if !source_ok {
+            add(Level::Error, format!("the car it was copied from, {}, is not in this game", car.copy_of));
+        }
+        if self.mine.cars.len() > STUB_MAX_ADDED {
+            add(Level::Warning, format!("{} cars added; Studio's stand-in registry allows {STUB_MAX_ADDED}", self.mine.cars.len()));
+        }
+        if source_ok {
+            add(
+                Level::Info,
+                format!("Uses {}'s model, textures and values until the add-on loader gives it its own", car.copy_of),
+            );
+        }
+        out
+    }
+
+    fn preview_source(&self, name: &str) -> Option<String> {
+        let mut at = self.mine.get(name)?;
+        // A copy of a copy shows what the first of the chain is a copy of (bounded: a loop shows nothing).
+        for _ in 0..=self.mine.cars.len() {
+            match self.mine.get(&at.copy_of) {
+                Some(next) => at = next,
+                None => return self.base.iter().any(|b| *b == at.copy_of).then(|| at.copy_of.clone()),
+            }
+        }
+        None
+    }
+}
+
+/// Every check of every car of `reg`'s list, worst first.
+pub fn all_checks(reg: &dyn CarRegistry) -> Vec<Check> {
+    let mut v: Vec<Check> = reg.added_cars().iter().flat_map(|c| reg.checks(&c.name)).collect();
+    v.sort_by(|a, b| b.level.cmp(&a.level));
+    v
+}
+
+#[cfg(test)]
+mod tests;
