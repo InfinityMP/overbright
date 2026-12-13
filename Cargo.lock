@@ -2308,12 +2308,15 @@ dependencies = [
 name = "ob-asset-format"
 version = "0.9.0"
 dependencies = [
+ "glam",
  "memmap2",
  "miniz_oxide 0.8.9",
  "ob-core",
  "ob-formats",
  "ob-testkit",
+ "rayon",
  "semver",
+ "serde_json",
  "sha2",
  "toml",
  "xxhash-rust",

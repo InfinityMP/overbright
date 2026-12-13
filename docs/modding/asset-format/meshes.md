@@ -1,6 +1,6 @@
 # Asset format: meshes (solids)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — implemented for the car files (§8); the rest is design.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 Every mesh of the original is a **solid**, kept in **solid lists** (chunk 0x80134000). The format stores each
@@ -792,3 +792,30 @@ bundles with deflated JSON (≈ 502 MB if JSON entries must be stored), against 
 Import time: reading and copying ≈ 420 MB, writing JSON and running the encoder per solid: ≈ 3–6 s on one core of
 a desktop CPU, ≈ 1–2 s in parallel per file [guess]. Loading from the cooked form is unchanged; a cook miss parses
 the JSON of a region (≈ 24 MB for L4RA's 10,735 solids, from the measured 2.3 KB a solid) in ≈ 0.1–0.2 s [guess].
+
+## 8. What is implemented (car files)
+
+`crates/ob-asset-format/src/meshes.rs` is the `meshes` kind (epoch 3). It claims the units `cars-<NAME>` and reads
+every `GEOMETRY*.BIN` of them: the 56 car and part-group files and the 24 rim files, 80 solid lists (observed: all
+23,802 car solids and 5,074 rim solids of the reference install round-trip; none is kept).
+
+- **Writer and reader** (`meshes/doc.rs`, `meshes/gltf.rs`, `meshes/read.rs`): one `<FILE>.<n>.gltf` and `<FILE>.<n>.bin`
+  per list under `meshes/` of the unit, profile of §3 (extensions `OB_solid`, `OB_marker`, `OB_solid_list`).
+  The vertex and index arrays are the original bytes; the reader parses the JSON by a scanner that knows the profile
+  and parses the solid nodes in parallel (choice: the general JSON tree was four times slower than the original's
+  parser on one car).
+- **Eq2** (observed): the writer's output equals the original chunk for every solid, including the padding chunks
+  between solids (§6.2). The importer proves it per solid before it decodes anything: a solid that does not come back
+  byte for byte is kept as it is, and Eq1 then refuses the unit (it stays at stage 0).
+- **Eq1** (observed): the model of the open files (`Vec<Solid>` per list) hashes equal to the engine's parser on the
+  original, per unit.
+- **Loader index** (choice): next to each list the bundle holds `<FILE>.<n>.tab`, a flat encoding of everything the
+  loader needs besides the vertex and index arrays. It names the digest of the glTF file it was made from; a glTF
+  file that differs (edited, or an index that is missing) is read the slow way with the same result. The index is
+  derived data, never an authoring input, and the glTF file stays the only source of values.
+- **glTF files are stored, not deflated** (choice, performance.md §7): inflating the JSON cost more than the
+  rest of a car's load.
+- Not yet stored in the file as the sections above ask: the list header chunks (0x80134001: info, hash table, offset
+  table) stay in the residual as kept bytes; `OB_material` and glTF materials are not written; placeholders and
+  `skinned60` solids are not read (cars have none). The world, global, scene and platform lists are the next units of
+  this kind (#601).

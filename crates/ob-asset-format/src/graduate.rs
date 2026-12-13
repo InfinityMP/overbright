@@ -186,7 +186,7 @@ pub trait Kind: Sync {
 
 /// The kinds this build can graduate. A kind's slice adds one line here.
 pub fn builtin() -> Vec<&'static dyn Kind> {
-    Vec::new()
+    vec![&crate::meshes::MESHES]
 }
 
 fn lay3(msg: impl Into<String>) -> Refusal {
