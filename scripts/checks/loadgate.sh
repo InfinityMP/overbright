@@ -23,6 +23,12 @@
 #          leaves nothing behind; ~1.7 GB, removed at the end); COLD_ROOT=inplace drops NFSU2_ROOT itself (pages
 #          other programs map stay resident: each run's log says how much)
 #   cores  warm, pinned to LOW_CPUS (default 0-3: four cores of a low-end machine; the game's pools follow it)
+# An arm may name its own base set: `LABEL=BIN@set=DIR` reads the set in DIR (a base arm). That is how a kind's move is
+# gated: the same binary on the set before the kind graduated (`kept=BIN@set=A`) and after (`open=BIN@set=B`).
+# Scene `unit` (UNIT=<import unit>, e.g. cars-PEUGOT): one timed load of that unit by the arm's
+# `overbright-import bench-unit` (the file next to BIN; UNIT_BIN overrides): the original's parser on the kept bytes
+# for a set where the unit is not graduated, the loader of the open files where it is. Its stages are `unit open`
+# and `unit load`; both arms must report the same model (the run's log carries it, the gate compares them).
 # Scenes (SCENES, default "boot explore"): --bench boot (process start to the first frame and the title) and
 # --bench explore FRAMES (the first free-roam load and its first frame; FRAMES default 20); any other bench scene
 # (race, racing, drive) the same way, its scenario's load and first frame; "transitions" adds
@@ -52,23 +58,30 @@ run_one() {
     NFSU2_AUDIO_HOST=none NFSU2_ROOT="$root" NFSU2_TRACE="$base.trace.json" NFSU2_BENCH_SIZE=1920x1080)
   # The asset layer's switch (crates/ob-assets/src/asset_layer.rs): the base set by its folder, or off (never a set the caller's
   # environment or the arm's data folder would choose).
-  if [ "$src" = base ]; then env+=(NFSU2_BASE="$BASESET"); else env+=(NFSU2_BASE=off); fi
+  local set=${SETDIRS[$label]:-$BASESET}
+  if [ "$src" = base ]; then env+=(NFSU2_BASE="$set"); else env+=(NFSU2_BASE=off); fi
   if [ -n "${IGPU:-}" ]; then
     [ -n "${IGPU_DEVICE:-}" ] || die "IGPU needs IGPU_DEVICE=vendor:device (scripts/local.env)"
     env+=(MESA_VK_DEVICE_SELECT="$IGPU_DEVICE" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1)
   fi
   local -a args=(--bench "$scene") pre=()
   # Every scene but boot and transitions loads a scenario and writes its JSON (load_ms, first_frame_ms).
-  case $scene in boot|transitions) ;; *) args+=("$FRAMES"); env+=(NFSU2_BENCH_JSON="$base.json") ;; esac
+  case $scene in boot|transitions|unit) ;; *) args+=("$FRAMES"); env+=(NFSU2_BENCH_JSON="$base.json") ;; esac
   [ "$mode" = cores ] && pre=(taskset -c "$LOW_CPUS")
+  local bin=${BINS[$label]}
+  if [ "$scene" = unit ]; then
+    # One timed load of one unit: the importer's bench, the same JSON and trace the game's benches write.
+    bin=${UBINS[$label]}; args=(bench-unit --set "$set" --unit "${UNIT:?UNIT=<import unit> for the unit scene}" --json "$base.json" --trace "$base.trace.json")
+    env+=(NFSU2_BASE="$set")
+  fi
   rm -f "$base.json" "$base.trace.json"
-  { echo "bin: ${BINS[$label]} assets $src"; echo "config: $mode $scene rep $rep"; echo "loadavg: $(cat /proc/loadavg)"; } > "$base.txt"
+  { echo "bin: $bin assets $src${SETDIRS[$label]:+ set ${SETDIRS[$label]}}"; echo "config: $mode $scene rep $rep"; echo "loadavg: $(cat /proc/loadavg)"; } > "$base.txt"
   if [ "$mode" = cold ]; then
     local -a drop=("$root" "$out/cache-$label" "$out/mesa-$label" "${BINS[$label]}")
-    [ "$src" = base ] && drop+=("$BASESET")
+    [ "$src" = base ] && drop+=("$set")
     echo "cold: $(python3 -I "$COLD" drop "${drop[@]}")" >> "$base.txt"
   fi
-  env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE "${env[@]}" "${pre[@]}" timeout 600 "${BINS[$label]}" "${args[@]}" >> "$base.txt" 2>&1 &
+  env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE "${env[@]}" "${pre[@]}" timeout 600 "$bin" "${args[@]}" >> "$base.txt" 2>&1 &
   local pid=$!; echo "$pid $label $mode $scene r$rep" >> "$out/pids.log"
   wait $pid; local rc=$?
   # The exit line of a run that read through the layer: a `base` run must have it, an `original` run must not.
@@ -84,7 +97,7 @@ run_one() {
   return $rc
 }
 
-declare -A BINS SRCS
+declare -A BINS SRCS SETDIRS UBINS
 LABELS=()
 parse_arms() {
   local a
@@ -93,9 +106,13 @@ parse_arms() {
     local label=${a%%=*} rest=${a#*=} src=original
     case $rest in *@*) src=${rest##*@}; rest=${rest%@*} ;; esac
     [[ $label =~ ^[A-Za-z0-9.-]+$ ]] || die "label $label: letters, digits, dot and dash only"
-    case $src in original|base) ;; *) die "arm $a: SRC is original or base" ;; esac
+    case $src in
+      original|base) ;;
+      set=*) [ -d "${src#set=}" ] || die "arm $a: no base set ${src#set=}"; SETDIRS[$label]=$(cd "${src#set=}" && pwd); src=base ;;
+      *) die "arm $a: SRC is original, base or set=DIR" ;;
+    esac
     [ -x "$rest" ] || die "no binary $rest"
-    [ "$src" = base ] && { [ -n "${NFSU2_BASE_SET:-}" ] && [ -d "$NFSU2_BASE_SET" ] || die "arm $a reads the base set: NFSU2_BASE_SET must name it"; }
+    [ "$src" = base ] && [ -z "${SETDIRS[$label]:-}" ] && { [ -n "${NFSU2_BASE_SET:-}" ] && [ -d "$NFSU2_BASE_SET" ] || die "arm $a reads the base set: NFSU2_BASE_SET must name it"; }
     LABELS+=("$label"); BINS[$label]=$(readlink -f "$rest"); SRCS[$label]=$src
   done
   [ ${#LABELS[@]} -ge 1 ] || die "no arms"
@@ -112,7 +129,13 @@ cmd_bench() {
   for l in "${LABELS[@]}"; do
     local dst="$out/bin/$l"
     if [ -f "$dst" ] && ! cmp -s "$dst" "${BINS[$l]}"; then die "$out holds another binary for label $l; use a fresh OUT"; fi
-    cp "${BINS[$l]}" "$dst" && BINS[$l]=$dst || die "copy of the binary for $l failed"
+    local orig_bin=${BINS[$l]}
+    cp "$orig_bin" "$dst" && BINS[$l]=$dst || die "copy of the binary for $l failed"
+    if [[ " $SCENES " == *" unit "* ]]; then
+      local ub=${UNIT_BIN:-$(dirname "$orig_bin")/overbright-import}
+      [ -x "$ub" ] || die "no $ub for the unit scene (UNIT_BIN=...)"
+      cp "$ub" "$dst.import" && UBINS[$l]=$dst.import || die "copy of the importer for $l failed"
+    fi
   done
   ROOT=$NFSU2_ROOT; BASESET=${NFSU2_BASE_SET:-}
   if [[ " $MODES " == *" cold "* ]] && [ "$COLD_ROOT" = copy ]; then
@@ -121,6 +144,11 @@ cmd_bench() {
       mv "$out/root.tmp" "$out/root" || die "copy of the game data failed"
     fi
     ROOT="$out/root"
+    for l in "${LABELS[@]}"; do
+      [ -n "${SETDIRS[$l]:-}" ] || continue
+      [ -d "$out/set-$l" ] || { python3 -I "$COLD" copy "${SETDIRS[$l]}" "$out/set-$l.tmp" > /dev/null && mv "$out/set-$l.tmp" "$out/set-$l"; } || die "copy of the base set of $l failed"
+      SETDIRS[$l]="$out/set-$l"
+    done
     if [ -n "$BASESET" ]; then
       [ -d "$out/base-set" ] || { python3 -I "$COLD" copy "$BASESET" "$out/base-set.tmp" > /dev/null && mv "$out/base-set.tmp" "$out/base-set"; } || die "copy of the base set failed"
       BASESET="$out/base-set"
@@ -160,7 +188,7 @@ cleanup() {
   local out=$1
   [ -n "${LOADGATE_KEEP:-}" ] && return 0
   local l; for l in "${LABELS[@]}"; do rm -rf "$out/cache-$l" "$out/mesa-$l" "$out/xdg-$l"; done
-  rm -rf "$out/root" "$out/base-set" "$out/bin"
+  rm -rf "$out/root" "$out/base-set" "$out/bin"; for l in "${LABELS[@]}"; do rm -rf "$out/set-$l"; done
 }
 
 cmd=${1:-}; shift || true

@@ -7,6 +7,10 @@
 //! overbright-import verify [--base <dir>] [--id <id>]
 //! overbright-import repair [--game <dir>] [--base <dir>] [--id <id>]
 //! overbright-import fingerprint [--game <dir>] [--manifest]
+//! overbright-import plan [--base <dir>] [--id <id>]
+//! overbright-import graduate [--base <dir>] [--id <id>] [--kind <name>]... [--unit <name>]... [--cook]
+//! overbright-import cook [--base <dir>] [--id <id>]
+//! overbright-import bench-unit --set <dir> --unit <name> [--json <file>] [--trace <file>]
 //! ```
 //!
 //! `--game` defaults to `NFSU2_ROOT`; `--base` to the `base` folder in Overbright's own folder. The game folder is
@@ -15,7 +19,7 @@
 use ob_asset_format::import::{self, Edition, Options, Outcome, Verdict};
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest]";
+const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint|plan|graduate|cook|bench-unit [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest] [--kind <name>] [--unit <name>] [--cook]";
 
 fn main() {
     std::process::exit(run(std::env::args().skip(1).collect()));
@@ -38,7 +42,9 @@ fn run(argv: Vec<String>) -> i32 {
     }
     let mut verb = None;
     let (mut game, mut base, mut id) = (None, None, None);
-    let (mut force, mut manifest) = (false, false);
+    let (mut force, mut manifest, mut cook) = (false, false, false);
+    let (mut only_kinds, mut only_units) = (Vec::new(), Vec::new());
+    let (mut set, mut json, mut trace): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -46,6 +52,12 @@ fn run(argv: Vec<String>) -> i32 {
             "--base" => base = it.next().map(PathBuf::from),
             "--id" => id = it.next(),
             "--force" => force = true,
+            "--cook" => cook = true,
+            "--set" => set = it.next().map(PathBuf::from),
+            "--json" => json = it.next().map(PathBuf::from),
+            "--trace" => trace = it.next().map(PathBuf::from),
+            "--kind" => only_kinds.extend(it.next()),
+            "--unit" => only_units.extend(it.next()),
             "--manifest" => manifest = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -110,6 +122,110 @@ fn run(argv: Vec<String>) -> i32 {
             };
             match import::repair(&set, &game, &Options::default(), &line) {
                 Ok(_) => {
+                    line("ok=1");
+                    0
+                }
+                Err(r) => fail(r),
+            }
+        }
+        Some("plan") | Some("graduate") | Some("cook") => {
+            let set = match set_dir(&base, id.as_deref()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
+            let kinds = ob_asset_format::graduate::builtin();
+            if verb.as_deref() == Some("plan") {
+                return match ob_asset_format::graduate::plan(&set, &kinds) {
+                    Ok(p) => {
+                        for (unit, step) in p {
+                            line(&format!("unit={unit} {step:?}"));
+                        }
+                        line("ok=1");
+                        0
+                    }
+                    Err(r) => fail(r),
+                };
+            }
+            let cook_all = |kinds: &[&'static dyn ob_asset_format::graduate::Kind]| -> Result<(), String> {
+                let Some(dir) = ob_core::platform::dirs::cache() else { return Err("no cache folder".into()) };
+                let store = ob_asset_format::cooked::CookedStore::new(dir.join("cooked"));
+                let (cooked, hits) = ob_asset_format::cooked::cook_set(
+                    &set,
+                    &store,
+                    kinds,
+                    ob_asset_format::cooked::Target::Desktop,
+                    &line,
+                )
+                .map_err(|r| r.to_string())?;
+                line(&format!("cooked={} already={}", cooked.len(), hits.len()));
+                Ok(())
+            };
+            if verb.as_deref() == Some("cook") {
+                return match cook_all(&kinds) {
+                    Ok(()) => {
+                        line("ok=1");
+                        0
+                    }
+                    Err(e) => fail(e),
+                };
+            }
+            let opt = ob_asset_format::graduate::GradOptions {
+                kinds: kinds.clone(),
+                only_kinds,
+                only_units,
+                ..Default::default()
+            };
+            match ob_asset_format::graduate::graduate(&set, &opt, &line) {
+                Ok(rep) if rep.failed.is_empty() => {
+                    line(&format!("graduated={} skipped={}", rep.graduated.len(), rep.skipped));
+                    if cook && let Err(e) = cook_all(&kinds) {
+                        return fail(e);
+                    }
+                    line("ok=1");
+                    0
+                }
+                Ok(rep) => {
+                    for (u, r) in &rep.failed {
+                        line(&format!("failed={u} {r}"));
+                    }
+                    fail(format!("{} unit(s) did not pass their proof and stay as they were", rep.failed.len()))
+                }
+                Err(r) => fail(r),
+            }
+        }
+        Some("bench-unit") => {
+            // The load-speed gate's run (scripts/checks/loadgate.sh, scene `unit`): one timed load of one unit.
+            let (Some(set), Some(unit)) = (set.clone(), only_units.first().cloned()) else {
+                return fail("bench-unit needs --set <dir> and --unit <name>");
+            };
+            match ob_asset_format::graduate::bench_unit(&set, &unit, &ob_asset_format::graduate::builtin()) {
+                Ok(r) => {
+                    let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+                    println!(
+                        "asset layer: {}: unit {unit} ({}) from base set, {}",
+                        r.set_id,
+                        r.kind,
+                        if r.open_files { "open files" } else { "original encoding" }
+                    );
+                    println!("bench unit {unit}: open {:.3} ms, load {:.3} ms, model {}", ms(r.open), ms(r.load), r.model);
+                    if let Some(j) = &json {
+                        let t = format!("{{\"load_ms\": {:.4}, \"first_frame_ms\": 0.0}}\n", ms(r.open + r.load));
+                        if let Err(e) = std::fs::write(j, t) {
+                            return fail(format!("{}: {e}", j.display()));
+                        }
+                    }
+                    if let Some(t) = &trace {
+                        let us = |d: std::time::Duration| d.as_secs_f64() * 1e6;
+                        let text = format!(
+                            "[\n{{\"name\":\"unit open\",\"ph\":\"X\",\"ts\":0,\"dur\":{:.1}}},\n{{\"name\":\"unit load\",\"ph\":\"X\",\"ts\":{:.1},\"dur\":{:.1}}}\n]\n",
+                            us(r.open),
+                            us(r.open),
+                            us(r.load)
+                        );
+                        if let Err(e) = std::fs::write(t, text) {
+                            return fail(format!("{}: {e}", t.display()));
+                        }
+                    }
                     line("ok=1");
                     0
                 }

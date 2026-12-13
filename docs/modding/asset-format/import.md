@@ -1,7 +1,8 @@
 # Asset format: the importer
 
-Status: **draft 1 — stage 0 implemented** (`crates/ob-asset-format/src/import.rs`, the console program
-`overbright-import`; §13), decoding units not yet (#97). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
+Status: **draft 1 — stage 0 and the graduation machinery implemented** (`crates/ob-asset-format/src/import.rs`,
+`graduate.rs`, `residual.rs`, the console program `overbright-import`; §13), the kinds that use it are the rest of
+#97 (cars: §4.3). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
 apply. Schema of the import record: [`schemas/import.schema.json`](schemas/import.schema.json).
 
 The importer turns the player's own installed copy of the game into a base set, once. It is the only part of
@@ -22,7 +23,7 @@ provenance per item (OpenRCT2's `originalId`, https://github.com/OpenRCT2/object
   resumes.
 - **Verified.** Every item is proven equal to what Overbright's parser of the original gives (§5,
   [parity.md](parity.md)), and every original byte is either decoded or kept ([residual.md](residual.md)).
-- **Once.** Afterwards the original folder is not needed (§4.2); the launcher says so, and keeps working if it is gone.
+- **Once.** Afterwards the original folder is not needed (§4.3); the launcher says so, and keeps working if it is gone.
 
 ## 2. Input
 
@@ -111,7 +112,45 @@ kind must have graduated before engine-level work that depends on it (baked data
 since only a graduated kind can be replaced by content that is not the original's. A graduation rewrites only the
 bundles of the units it touches (≈ 0.3 GB at most, so about 0.6 GB of free space while it runs).
 
-### 4.2 Storage policies: the folder is not needed after the import
+### 4.2 The kind interface (what a graduating kind implements)
+
+A kind graduates by implementing `graduate::Kind` (`crates/ob-asset-format/src/graduate.rs`) and adding one line to
+`graduate::builtin()`. Everything else (the plan, the proofs, the bundle, the journal, verify, repair, mount, the
+cook step, the load-speed gate) is the machinery's and the same for every kind. The kind pages' import sections
+(§4 here) are what these methods do.
+
+| Method | What the kind says | Proof it feeds |
+|---|---|---|
+| `name`, `since_epoch`, `version` | The name `import.toml` records (`cars`); the epoch that introduced the decoder ([versioning.md](versioning.md) §4.2); the unit version, raised when the decoder or the item layout changes (sets with a lower version are re-derived) | `plan` |
+| `claims(unit)` | Which import units (`cars-PEUGOT`, `global`) are the kind's | `plan` |
+| `decode(input)` | The unit's files (the kept bytes, or the rebuilt content of an earlier graduation) into **items** (open files: logical path, bytes, stored or deflated) and, per original file, a map of **nodes** and the kept bytes the nodes point into. `residual::ChunkScaffold` makes the nodes of a chunk-container file; the kind only says which chunks it decodes (`Claim::Decode`, proof `bytes`, `patched` or `values`) and everything else is kept byte for byte | the rebuild invariant |
+| `encode(unit, items, file, node, out)` | Writes a decoded node's bytes from the items (the kind's encoder) | Eq2 |
+| `load_original(input)` | The engine's parser on the original's bytes, as it runs today, giving the unit's model | Eq1 and the load gate's slow arm |
+| `load_open(unit, items)` | The loader of the open files, giving the same model; no cooking inside (cooked.md §3) | Eq1 and the load gate's other arm |
+| `serves_original()` | Whether the game's old parsers can still be given the original bytes of graduated files (plain and chunk containers rebuild exactly; compressed ones have no compressor) | the mount |
+| `cook_jobs(unit)` | The cooked entries a load needs (cooked.md §8), made after the graduation | the cook step |
+
+What the machinery does with them, per unit ([`graduate::graduate`]):
+
+1. Reads the unit's files **from the kept copies in the base set, never from the game folder**.
+2. `decode`, then checks every map (`RES.1`, `RES.2`, `RES.6`).
+3. **Eq1**: `load_original(input).hash() == load_open(items).hash()`; the hash is XXH3-128 over the model's flat encoding (`graduate::eq1`). A difference is `IMP.3`.
+4. **Rebuild**: every file's content is rebuilt from its map, the encoder and the kept bytes and equals the map's content digest (and, for plain and chunk containers, the original's SHA-256); a difference is `IMP.4`.
+5. Writes `<unit>.obz.new`, reads it back **through the same item reader the game uses** and proves 3 and 4 again on the written bytes.
+6. Only then replaces the unit: `import.toml.new` is written, a journal names the unit, the bundle and `import.toml` are renamed, the journal is removed. A stop at any point is finished or undone by the next run (`graduate::recover`); a game never mounts a set with a journal or lock (`LAY.3`). A failed proof leaves the unit and the record exactly as they were, with the refusal in the report: a unit is never half graduated.
+
+**Order is data.** A kind's items and nodes keep the original's order, and a loader reads them in that order; the model hash is order-sensitive, so a loader that sorted would fail Eq1.
+
+**Compressed containers.** A file wrapped by JDLZ or HUFF is decoded from its unwrapped content (`Form::Content` on a re-derivation; the kind unwraps on the first graduation). Its map describes the content (`content_size`, `content_digest`); the original's compressed bytes are identified by `original_digest` and not rebuilt (no compressor exists), so the mount answers such a name as not held and the kind's loader reads the items (`serves_original() == false`). Compressed *nodes* inside an uncompressed file (residual.md §3.1) parse and validate, and their rebuild is open (#97).
+
+**Interfaces the next slices use.**
+
+- *Cars (#97, the cars kind).* One kind named `cars` claiming `cars-*` and the `global` unit's car records. The car records are fixed-layout records in chunks of `GLOBAL/GlobalB.lzc` (a JDLZ file: unwrapped content form, `serves_original() = false` until the game's car loader reads the items) and per-car `CARS/<NAME>/*.BIN` chunk files (plain chunk containers: rebuilt exactly, so the old parsers keep working on a graduated car unit until the loader switches). Records are `bytes` nodes where the encoder is exact, `patched` where unused tail bytes differ (cars.md §3.4 lists them; RES.6 limits the patches to 1/16 of a node). `load_original` is today's `Car` loader on the bytes; `load_open` reads the TOML items; the Eq1 model is the `ob-core` flat encoding of the car type table.
+- *Meshes (#97, solids to glTF).* One kind `meshes` claiming `cars-*` geometry and the `world-*` solid lists. Solids are run nodes (`Claim::Decode { count: n }` over the sibling chunks of a solid list, padding included), their vertex and index payloads stay byte-identical inside the glTF buffer (a stored `.bin` item, aligned, read in place), so Eq2 holds for the vertex data by construction and the encoder only writes headers, tables and fills. The loader must read the stored payload zero-copy: the load-speed gate on about 420 MB of solids is what fails first if it copies. Cooked entries reference the payload ranges (`cooked::ExtRef`) instead of copying them.
+
+A kind whose graduation fails its proof on a real install stays at stage 0 and says so; nothing else changes.
+
+### 4.3 Storage policies: the folder is not needed after the import
 
 | Policy | What the base set holds | The game folder afterwards | Who makes it |
 |---|---|---|---|
@@ -337,7 +376,7 @@ It prints the progress lines of §9 and ends with `ok=1`, or `error=<one line>` 
   rebuilt bundle equals the recorded one).
 - **Read only.** The game folder is opened for reading only; `SPEED2.EXE` is hashed for the record only. The
   reference install imports in about 50 s from and to an NVMe SSD (1.80 GB).
-- Not yet (#97): the launcher screen, the cook step (§5 step 7), decoding units (§4.1), linked sets (§4.2), pausing
+- Not yet (#97): the launcher screen, the cook step (§5 step 7), decoding units (§4.1), linked sets (§4.3), pausing
   for the game.
 
 ### Reading through the asset layer

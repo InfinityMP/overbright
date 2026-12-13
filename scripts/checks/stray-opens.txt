@@ -4,6 +4,7 @@ crates/ob-asset-format/src/bundle.rs	2	the import and the base set itself (the g
 crates/ob-asset-format/src/docs.rs	2	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/engine_sounds.rs	4	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/engine_tables.rs	2	the player's packs, mods and importers (user-chosen paths)
+crates/ob-asset-format/src/graduate.rs	6	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/import.rs	10	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/modpack.rs	5	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/modpack/items.rs	3	the player's packs, mods and importers (user-chosen paths)
@@ -89,4 +90,5 @@ src/bin/game/enh/ghost.rs	1	the run file named on the command line (--ghost): th
 src/bin/game/enh/replay.rs	2	the run file named on the command line (--replay): the player's own recording, not a game file
 crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
+crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link

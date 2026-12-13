@@ -113,6 +113,12 @@
           "$ref": "common.schema.json#/$defs/u32",
           "minimum": 1
         },
+        "header": {
+          "$ref": "common.schema.json#/$defs/u64"
+        },
+        "chunk": {
+          "type": "boolean"
+        },
         "copy": {
           "type": "object",
           "properties": {
