@@ -423,6 +423,11 @@ if [ "$SET" != shots ]; then
   run original_readers 60 "$HERE/original_readers.sh" "$REPO"
   say "original_readers rc=$RC: $(grep -E '^ORIGINAL READERS: ok' "$O/original_readers.log" | cut -c19-160)"
   [ $RC = 0 ] || { grep -vE '^ORIGINAL READERS: ok' "$O/original_readers.log" | head -20 | tee -a "$OUT"; fail original_readers; }
+  # The test-cache rule (test_cache.py): a crate with tests that reaches the asset cache enables ob-core/dev-harness in
+  # its dev-dependencies, so its tests never write the player's own cache folder.
+  run test_cache 60 "$HERE/test_cache.sh" "$REPO"
+  say "test_cache rc=$RC: $(grep -E '^TEST CACHE: ok' "$O/test_cache.log" | cut -c13-160)"
+  [ $RC = 0 ] || { grep -vE '^TEST CACHE: ok' "$O/test_cache.log" | head -20 | tee -a "$OUT"; fail test_cache; }
   # Deferrals in the public docs ("comes later", "not yet", "planned", ...) each name an open issue (docs_later.py,
   # docs-later-phrases.txt, docs-later-allow.txt).
   run docs_later 60 "$HERE/docs_later.sh" "$REPO"
