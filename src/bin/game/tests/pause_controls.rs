@@ -62,10 +62,64 @@ fn off_keeps_the_four_pause_options() {
     let mut game = racing(false);
     pause_options(&mut game);
     assert_eq!(actions(&game), screens::PAUSE_OPTIONS_MENU.map(|o| o.action).to_vec());
-    // On, plain free roam (not a race) is not offered either.
-    game.settings.enh.pad.pause_controls = true;
-    game.sim.encounters = None;
-    assert!(!game.pause_controls_offered(false));
+}
+
+/// The Explore Mode pause's options, as its keys open them.
+fn explore_pause_options(game: &mut Game) {
+    game.mode = game.icon_menu(MenuKind::ExplorePause);
+    game.act(Action::Options, MenuKind::ExplorePause).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::PauseOptions(false)))), "{}", flow_mode(&game.mode));
+}
+
+/// Explore Mode, option off: the four native options, no Controls.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn explore_off_keeps_the_four_pause_options() {
+    testkit::game();
+    let mut game = career_at(1, 0);
+    assert!(!game.settings.enh.pad.pause_controls);
+    explore_pause_options(&mut game);
+    assert_eq!(actions(&game), screens::PAUSE_OPTIONS_MENU.map(|o| o.action).to_vec());
+    // Off, the Controls action opens nothing.
+    let before = flow_mode(&game.mode);
+    game.act(Action::PauseSetting(4), MenuKind::PauseOptions(false)).unwrap();
+    assert_eq!(flow_mode(&game.mode), before);
+}
+
+/// Explore Mode, option on: Controls after Player; the page over the paused
+/// free roam; Back to the pause's options, Back again to the pause; and
+/// nothing advances (world counter, sim clock) while the page is open, at
+/// any frame rate.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn explore_on_opens_controls_and_freezes_the_world() {
+    testkit::game();
+    for fps in [30.0f32, 60.0, 120.0, 200.0] {
+        let mut game = career_at(1, 0);
+        game.settings.enh.pad.pause_controls = true;
+        for _ in 0..30 {
+            game.advance(1.0 / 60.0).unwrap();
+        }
+        explore_pause_options(&mut game);
+        let acts = actions(&game);
+        assert_eq!(acts.len(), 5);
+        assert_eq!(acts[4], Action::PauseSetting(4));
+        assert_eq!(acts[..4], screens::PAUSE_OPTIONS_MENU.map(|o| o.action));
+        game.act(Action::PauseSetting(4), MenuKind::PauseOptions(false)).unwrap();
+        let Mode::Menu(Menu::Controls(c)) = &game.mode else { panic!("not Controls ({})", flow_mode(&game.mode)) };
+        assert_eq!(c.pause, Some(false));
+        assert!(crate::render::frame::world_under(&game.mode, true));
+        let (counter, sim) = (game.pacing.clocks.world_counter, game.pacing.clocks.sim_clock);
+        for _ in 0..(fps as usize * 2) {
+            game.advance(1.0 / fps).unwrap();
+        }
+        assert_eq!((game.pacing.clocks.world_counter, game.pacing.clocks.sim_clock), (counter, sim), "frozen at {fps} fps");
+        assert!(matches!(game.mode, Mode::Menu(Menu::Controls(_))));
+        press(&mut game, KeyCode::Escape);
+        assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::PauseOptions(false)))), "{}", flow_mode(&game.mode));
+        press(&mut game, KeyCode::Escape);
+        assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "{}", flow_mode(&game.mode));
+    }
 }
 
 /// On: Controls after Player; the page over the paused race (the race

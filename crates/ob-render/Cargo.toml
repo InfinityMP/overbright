@@ -29,6 +29,14 @@ rayon.workspace = true
 wgpu.workspace = true
 winit.workspace = true
 xxhash-rust.workspace = true
+# VR (opt-in, the `vr` feature; render::xr): OpenXR with the Khronos loader built in (`static`, needs
+# CMake at build time), and ash at the version wgpu-hal 30 uses, for the Vulkan handles OpenXR hands over.
+openxr = { version = "0.22", default-features = false, features = ["static"], optional = true }
+ash = { version = "0.38", optional = true }
+
+# The Mesa meta guard (render/core/meta_guard.rs): the device's entry points, as wgpu-hal's Vulkan backend loads them.
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = "0.38"
 
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
@@ -42,5 +50,7 @@ ob-assets = { path = "../ob-assets", features = ["dev-harness"] }
 ob-sim = { path = "../ob-sim", features = ["dev-harness"] }
 
 [features]
+# VR through OpenXR (docs/playing/vr.md; off by default, the game also needs `--vr`): the root package's `vr`.
+vr = ["dep:openxr", "dep:ash"]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).
 dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness"]

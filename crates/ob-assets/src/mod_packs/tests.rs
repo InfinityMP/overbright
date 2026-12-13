@@ -283,6 +283,281 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
 }
 
 #[test]
+fn a_pack_carries_added_cars_and_record_overlays() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("cars_rec-cache"));
+    let maps = scratch("cars_rec");
+    make(&maps, "garage", &MapMod { name: "Garage".into(), ..Default::default() }, false);
+    let dir = maps.join("garage");
+    std::fs::create_dir_all(dir.join("cars/OBCAR/sub")).unwrap();
+    std::fs::create_dir_all(dir.join("records")).unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/GEOMETRY.BIN"), b"geometry").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/TEXTURES.BIN"), b"").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/sub/NOT_A_UNIT_FILE.BIN"), b"x").unwrap();
+    std::fs::write(dir.join("cars/OTHER.BIN"), b"not declared").unwrap();
+    let overlay = "schema = \"ob.record-overlay/1.0\"\nkind = \"event\"\n\n[[set]]\nrecord = \"S2_CIRCUIT_3\"\nfield = \"purse\"\nvalue = 450\nguard = 300\n";
+    std::fs::write(dir.join("records/event.toml"), overlay).unwrap();
+    // A file that does not read is left out; a file for a kind the game does not know is never looked at.
+    std::fs::write(dir.join("records/car.toml"), "not a record file").unwrap();
+    std::fs::write(dir.join("records/other.toml"), overlay).unwrap();
+    // A build of the mod's own added car travels with it.
+    std::fs::create_dir_all(dir.join("builds")).unwrap();
+    std::fs::write(
+        dir.join("builds/street.toml"),
+        "format = \"overbright-car-build\"\nversion = 1\nname = \"Street\"\ncar = \"OBCAR\"\npack = \"this mod\"\n\n[parts]\n",
+    )
+    .unwrap();
+    let out = scratch("cars_rec-out");
+    let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
+    let root = scratch("cars_rec-root");
+    unpack(&e.to, &root);
+    for f in ["cars/added.toml", "cars/OBCAR/GEOMETRY.BIN", "cars/OBCAR/TEXTURES.BIN", "records/event.toml"] {
+        assert!(root.join(f).is_file(), "{f}");
+    }
+    assert_eq!(std::fs::read_to_string(root.join("records/event.toml")).unwrap(), overlay);
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    let build = String::from_utf8(p.read(p.get("builds/street.toml").unwrap()).unwrap().into_owned()).unwrap();
+    assert!(build.contains("pack = \"garage\""), "{build}");
+    for f in ["cars/OBCAR/sub", "cars/OTHER.BIN", "records/car.toml", "records/other.toml"] {
+        assert!(!root.join(f).exists(), "{f}");
+    }
+    let manifest = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(manifest.contains("\"cars\"") && manifest.contains("\"career\"") && manifest.contains("affects_play = true"), "{manifest}");
+    assert_eq!(manifest.matches("\"cars\"").count(), 1, "cars named once: {manifest}");
+    // A mod with neither holds neither.
+    make(&maps, "plain", &MapMod { name: "Plain".into(), ..Default::default() }, false);
+    let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
+    let r2 = scratch("cars_rec-root2");
+    unpack(&e.to, &r2);
+    assert!(!r2.join("cars").exists() && !r2.join("records").exists());
+    for d in [maps, out, root, r2] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A GIN of `frames` samples (2 rpm steps, 3 cycles, blocks of zeros): enough for an engine recording that reads.
+fn gin(frames: u32) -> Vec<u8> {
+    let mut d = b"Gnsu20\0\0".to_vec();
+    for v in [1000.0f32.to_bits(), 7000.0f32.to_bits(), 2, 3, frames, 22050] {
+        d.extend_from_slice(&v.to_le_bytes());
+    }
+    for p in [0, frames / 2, frames - 1] {
+        d.extend_from_slice(&p.to_le_bytes());
+    }
+    for c in [0, frames / 3, 2 * frames / 3, frames] {
+        d.extend_from_slice(&c.to_le_bytes());
+    }
+    d.resize(d.len() + (frames as usize).div_ceil(32) * 19, 0);
+    d
+}
+
+/// An installed pack file unpacks every content file its export wrote (map data, engine sounds, added cars, record
+/// overlays), so the game reads all of them: the engine sounds are in use after the mount. An unpacked folder of an
+/// older layout (one that left the engine sounds out) is not taken for this layout's: the pack is unpacked again.
+#[test]
+fn an_installed_pack_file_unpacks_everything_its_export_wrote() {
+    use ob_asset_format::bundle::{self, Bundle};
+    use ob_asset_format::engine_sounds as es;
+    let _serial = serial();
+    let home = scratch("whole-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("whole-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let maps = scratch("whole-maps");
+    make(&maps, "sounds", &mov("Sounds", 1.0), false);
+    let dir = maps.join("sounds");
+    let rec = dir.join(es::RECORDINGS_DIR);
+    std::fs::create_dir_all(&rec).unwrap();
+    let g = gin(640);
+    let r = es::recording_from_gin("OBTEST_V8", es::Op::Add, "OBTEST_V8.gin", &g).unwrap();
+    std::fs::write(rec.join("OBTEST_V8.gin"), &g).unwrap();
+    std::fs::write(rec.join("OBTEST_V8.toml"), es::render_recording(&r)).unwrap();
+    let a = es::AssignmentFile {
+        cars: vec![es::Assignment { car: "350Z".into(), levels: vec![0], accel: "OBTEST_V8".into(), decel: None }],
+    };
+    std::fs::write(dir.join(es::ASSIGNMENT_FILE), es::render_assignment(&a)).unwrap();
+    std::fs::create_dir_all(dir.join("cars/OBCAR")).unwrap();
+    std::fs::create_dir_all(dir.join("records")).unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+    std::fs::write(dir.join("cars/OBCAR/GEOMETRY.BIN"), b"geometry").unwrap();
+    let overlay = "schema = \"ob.record-overlay/1.0\"\nkind = \"event\"\n\n[[set]]\nrecord = \"S2_CIRCUIT_3\"\nfield = \"purse\"\nvalue = 450\nguard = 300\n";
+    std::fs::write(dir.join("records/event.toml"), overlay).unwrap();
+    let out = scratch("whole-out");
+    let e = export_map_mod(&maps, "sounds", &out, None, &opts()).unwrap();
+
+    // Every content file the export wrote is one the install unpacks (the metadata files are not content).
+    let b = Bundle::open(&e.to, bundle::Kind::PackFile).unwrap();
+    let meta = ["pack.toml", ob_map::tools::map::share::PROVENANCE, modpack::ITEMS_FILE];
+    let content: Vec<String> = b.entries().iter().map(|e| e.path.clone()).filter(|p| !meta.contains(&p.as_str())).collect();
+    for f in [es::ASSIGNMENT_FILE, "audio/engine/recordings/OBTEST_V8.gin", "audio/engine/recordings/OBTEST_V8.toml", "cars/added.toml", "records/event.toml"] {
+        assert!(content.iter().any(|c| c == f), "the export wrote {f}: {content:?}");
+    }
+    assert!(content.iter().all(|c| is_unpacked(c)), "{content:?}");
+    // A writer that puts in a file the game would not read is refused.
+    let bad = pack_export::Build {
+        id: "stray",
+        name: "Stray",
+        authors: "",
+        description: "",
+        origin: "own-work",
+        share: "local-only",
+        contents: vec![],
+        affects_play: false,
+        files: vec![("notes/readme.txt".into(), b"x".to_vec())],
+        provenance: String::new(),
+    };
+    assert!(pack_export::write_pack(bad, &out, None, &opts()).unwrap_err().contains("notes/readme.txt"));
+
+    // An unpacked folder of the layout before (named without a layout version, its engine sounds left out) is there.
+    let key = b.digest().to_string().replace(':', "-");
+    let old = cache.join("mod-packs").join(format!("sounds-{}", &key[..key.len().min(24)]));
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join(".complete"), b"").unwrap();
+
+    assert_eq!(modpack::import(&mods_dir(), &e.to, &engine()).unwrap(), "sounds");
+    modpack::set_enabled(&mods_dir(), "sounds", true).unwrap();
+    assert_eq!(mount(&[]).mods.len(), 1);
+    let root = root_of("sounds").unwrap();
+    assert_ne!(root, old, "a folder of another layout is not used");
+    assert!(root.file_name().unwrap().to_string_lossy().ends_with(&format!("-v{UNPACK_LAYOUT}")), "{}", root.display());
+    for c in &content {
+        assert!(root.join(c).is_file(), "{c} is unpacked");
+    }
+    assert!(crate::engine_sounds::recording("OBTEST_V8").is_some(), "the pack's engine recording is in use");
+    assert_eq!(crate::engine_sounds::assigned("350Z", 0).map(|a| a.0).as_deref(), Some("OBTEST_V8.gin"));
+    modpack::set_enabled(&mods_dir(), "sounds", false).unwrap();
+    let _ = std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE));
+    mount(&[]);
+    assert!(!crate::engine_sounds::active());
+    for d in [home, cache, maps, out] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A pack whose manifest does not carry the "affects play" flag is still tagged by what it holds: an added car, a
+/// record overlay, an engine table or add-on parts make the save sidecar name it and Look inside call it "Affects
+/// play"; a pack with none of them (and no map data) stays looks-only.
+#[test]
+fn a_pack_without_the_flag_is_tagged_by_what_it_holds() {
+    let _serial = serial();
+    let home = scratch("tag-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("tag-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let overlay = "schema = \"ob.record-overlay/1.0\"\nkind = \"event\"\n\n[[set]]\nrecord = \"S2_CIRCUIT_3\"\nfield = \"purse\"\nvalue = 450\nguard = 300\n";
+    let table = format!("schema = \"{}\"\ntable = \"ai_lock\"\n[[set]]\nat = [0]\nvalue = 1.0\n", ob_asset_format::engine_tables::SCHEMA);
+    let packs: [(&str, Option<(&str, String)>, bool); 5] = [
+        ("tag-cars", Some((crate::car::added::FILE, "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n".to_string())), true),
+        ("tag-records", Some(("records/event.toml", overlay.to_string())), true),
+        ("tag-tables", Some(("tables/ai_lock.toml", table)), true),
+        ("tag-parts", Some((crate::car::addon_parts::FILE, String::new())), true),
+        ("tag-plain", None, false),
+    ];
+    for (id, file, _) in &packs {
+        let dir = mods_dir().join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("pack.toml"),
+            format!(
+                "format = 2\nkind = \"mod\"\nid = \"{id}\"\nname = \"Tag\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+                 licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n"
+            ),
+        )
+        .unwrap();
+        if let Some((rel, body)) = file {
+            std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(rel), body).unwrap();
+        }
+        modpack::set_enabled(&mods_dir(), id, true).unwrap();
+    }
+    let plan = modpack::plan(&mods_dir(), None, &engine());
+    let (_, out, _) = load_in(&mods_dir(), None, &[], None);
+    for (id, _, tagged) in &packs {
+        let p = plan.layers.iter().find(|p| p.id == *id).unwrap_or_else(|| panic!("{id} is planned: {:?}", plan.refused));
+        assert_eq!(p.manifest.affects_play, None, "{id}: no flag in the manifest");
+        let sidecar = out.packs.iter().find(|p| p.id == *id).unwrap();
+        assert_eq!(sidecar.affects_play, *tagged, "{id}: the save sidecar's tag");
+        assert_eq!(pack_affects_play(p), *tagged, "{id}: the launcher's tag");
+        let shown = inside(id, None).unwrap().lines();
+        let want = if *tagged { "Affects play" } else { "Looks only" };
+        assert!(shown.iter().any(|l| l.starts_with(want)), "{id}: {shown:?}");
+    }
+    let _ = std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE));
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// An added car's unit folder is found in any case, as mounting finds it: a mod whose `cars/obcar/` holds the unit
+/// of the declared `OBCAR` exports its files (under the declared name).
+#[test]
+fn an_added_car_unit_folder_in_another_case_is_exported() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("unit-case-cache"));
+    let maps = scratch("unit-case");
+    make(&maps, "garage", &MapMod { name: "Garage".into(), ..Default::default() }, false);
+    let dir = maps.join("garage");
+    std::fs::create_dir_all(dir.join("cars/obcar")).unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+    std::fs::write(dir.join("cars/obcar/GEOMETRY.BIN"), b"geometry").unwrap();
+    let out = scratch("unit-case-out");
+    let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
+    let root = scratch("unit-case-root");
+    unpack(&e.to, &root);
+    assert_eq!(std::fs::read(root.join("cars/OBCAR/GEOMETRY.BIN")).unwrap(), b"geometry");
+    for d in [maps, out, root] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The add-on parts and the strings a mod holds travel in its pack file, and an install unpacks them; a file that
+/// does not read stays behind.
+#[test]
+fn a_pack_carries_add_on_parts_and_strings() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("parts_text-cache"));
+    let maps = scratch("parts_text");
+    make(&maps, "hoods", &MapMod { name: "Hoods".into(), ..Default::default() }, false);
+    let dir = maps.join("hoods");
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    let parts = "[[part]]\ncar = \"PEUGOT\"\nslot = 9\nname = \"OB HOOD\"\ncopy_of = \"0x1A2B3C4D\"\nlevel = 1\n";
+    std::fs::write(dir.join("cars/parts.toml"), parts).unwrap();
+    let strings = ob_asset_format::strings::SCHEMA;
+    std::fs::create_dir_all(dir.join("text/german")).unwrap();
+    std::fs::create_dir_all(dir.join("text/klingon")).unwrap();
+    std::fs::create_dir_all(dir.join("text/Bad_Key")).unwrap();
+    let table = format!("schema = \"{strings}\"\n\n[[string]]\nlabel = \"A\"\ntext = \"Haube\"\n");
+    std::fs::write(dir.join("text/german/strings.toml"), &table).unwrap();
+    std::fs::write(dir.join("text/klingon/strings.toml"), "not a strings file").unwrap();
+    std::fs::write(dir.join("text/klingon/language.toml"), ob_asset_format::strings::render_language("Klingon")).unwrap();
+    std::fs::write(dir.join("text/Bad_Key/strings.toml"), &table).unwrap();
+    let out = scratch("parts_text-out");
+    let e = export_map_mod(&maps, "hoods", &out, None, &opts()).unwrap();
+    let root = scratch("parts_text-root");
+    unpack(&e.to, &root);
+    assert_eq!(std::fs::read_to_string(root.join("cars/parts.toml")).unwrap(), parts);
+    assert_eq!(std::fs::read_to_string(root.join("text/german/strings.toml")).unwrap(), table);
+    assert!(root.join("text/klingon/language.toml").is_file());
+    for f in ["text/klingon/strings.toml", "text/Bad_Key", "text/bad_key"] {
+        assert!(!root.join(f).exists(), "{f}");
+    }
+    let manifest = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(manifest.contains("\"cars\"") && manifest.contains("\"text\"") && manifest.contains("affects_play = true"), "{manifest}");
+    // A parts file that does not read, or declares nothing, is not carried.
+    std::fs::write(dir.join("cars/parts.toml"), "[[part]\nnot toml").unwrap();
+    let e = export_map_mod(&maps, "hoods", &out, None, &opts()).unwrap();
+    let r2 = scratch("parts_text-root2");
+    unpack(&e.to, &r2);
+    assert!(!r2.join("cars/parts.toml").exists());
+    for d in [maps, out, root, r2] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
 fn an_older_pack_with_a_map_file_still_mounts_and_an_index_key_is_refused() {
     let _serial = serial();
     let home = scratch("old-home");
@@ -629,7 +904,7 @@ fn a_save_sidecar_records_the_packs_and_a_pack_that_is_off_later_is_reported() {
 
     // Nothing on: a save makes no sidecar and no folder (native default).
     assert!(mount(&[]).packs.is_empty());
-    sidecar::record("ANN");
+    sidecar::record_with_in(&sidecar::root(), "ANN", &[], "", false).unwrap();
     assert!(!sidecar::root().exists());
 
     modpack::set_enabled(&mods_dir(), "docks", true).unwrap();
@@ -638,7 +913,7 @@ fn a_save_sidecar_records_the_packs_and_a_pack_that_is_off_later_is_reported() {
     let mut on: Vec<_> = m.packs.iter().map(|p| (p.id.clone(), p.affects_play)).collect();
     on.sort();
     assert_eq!(on, [("docks".to_string(), true), ("paint".to_string(), false)]);
-    sidecar::record("ANN");
+    sidecar::record_with_in(&sidecar::root(), "ANN", &[], "", false).unwrap();
     let file = sidecar::root().join("ann.toml");
     assert!(file.is_file(), "the sidecar is its own file beside the profiles' folder");
     assert!(!sidecar::root().starts_with(home.join(ob_core::platform::dirs::PROFILES_FOLDER)), "never inside the profiles' folder");
@@ -661,7 +936,7 @@ fn a_save_sidecar_records_the_packs_and_a_pack_that_is_off_later_is_reported() {
     // Another profile has no sidecar: no notice.
     assert!(sidecar::check("BOB").is_empty());
     // A save made now, with no pack on, removes the record.
-    sidecar::record("ANN");
+    sidecar::record_with_in(&sidecar::root(), "ANN", &[], "", false).unwrap();
     assert!(!file.exists());
 
     for d in [home, cache, maps, out] {
@@ -682,6 +957,62 @@ fn the_sidecar_compares_versions_and_digests() {
     let now = vec![p("a", "1.0.0", true, Some("sha256:2")), p("we\"ird", "2.0.0", true, None)];
     assert_eq!(compare(&saved, &now).len(), 1);
     assert!(compare(&saved, &saved).is_empty());
+}
+
+/// One sidecar holds both kinds a profile keeps of pack content, an added car's slot and an added part, and each
+/// reads back as written; a file with only one kind (or only packs) still reads, and with nothing to keep no file
+/// is written.
+#[test]
+fn a_sidecar_with_an_added_car_and_an_added_part_reads_back() {
+    use super::sidecar::{self, Car, Pack};
+    use crate::car::addon_parts::{Entry, entries_text, parse_entries};
+    let root = scratch("sc-both");
+    let pack = Pack { id: "cars".into(), version: "1.0.0".into(), affects_play: true, digest: None };
+    let car = Car {
+        slot: 1,
+        name: "OBTEST".into(),
+        native: "PEUGOT".into(),
+        check: 0x0123_4567_89AB_CDEF,
+        installed: vec![(3, 7)],
+        owned: vec![(3, 7), (7, 1)],
+        perf: vec![1],
+        spent: 500,
+        levels: Some([0.25f32.to_bits(); 10]),
+        tuning: vec![vec![50; 4]],
+        ..Car::default()
+    };
+    let part = Entry {
+        at: "career:1".into(),
+        car: "OBTEST".into(),
+        installed: [(0x1D, 0xC0FF_EE01)].into_iter().collect(),
+        owned: [(0x1D, 0xC0FF_EE01), (0x1D, 0xC0FF_EE02)].into_iter().collect(),
+    };
+    let mycar = Entry { at: "mycar:0000002a".into(), car: "PEUGOT".into(), installed: [(4, 9)].into_iter().collect(), ..Entry::default() };
+    let extra = entries_text(&[part.clone(), mycar.clone()]);
+
+    sidecar::write_with_in(&root, "ANN", &[pack.clone()], &[car.clone()], &extra, false).unwrap();
+    let text = sidecar::read_text_in(&root, "ANN").expect("a sidecar");
+    assert_eq!(sidecar::parse(&text), [pack.clone()], "{text}");
+    assert_eq!(sidecar::parse_cars(&text), [car.clone()], "{text}");
+    assert_eq!(parse_entries(&text), [part.clone(), mycar.clone()], "{text}");
+
+    // No pack on, but an added car's slot and add-on parts kept: still a file, both kinds in it.
+    sidecar::write_with_in(&root, "BOB", &[], &[car.clone()], &extra, false).unwrap();
+    let text = sidecar::read_text_in(&root, "BOB").expect("a sidecar");
+    assert!(sidecar::parse(&text).is_empty());
+    assert_eq!((sidecar::parse_cars(&text), parse_entries(&text)), (vec![car.clone()], vec![part.clone(), mycar]));
+
+    // Files with one kind only (as written before both were kept in one file) still read.
+    let cars_only = sidecar::to_text_with(&[pack.clone()], &[car.clone()]);
+    assert_eq!((sidecar::parse_cars(&cars_only), parse_entries(&cars_only)), (vec![car], vec![]));
+    let parts_only = sidecar::to_text(&[pack.clone()]) + &entries_text(&[part.clone()]);
+    assert_eq!((sidecar::parse_cars(&parts_only), parse_entries(&parts_only)), (vec![], vec![part]));
+    assert_eq!(sidecar::parse(&parts_only), [pack]);
+
+    // Nothing to keep: no file, and a file left from before is removed.
+    sidecar::write_with_in(&root, "ANN", &[], &[], "", false).unwrap();
+    assert!(sidecar::read_text_in(&root, "ANN").is_none());
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -705,6 +1036,413 @@ fn a_mount_with_no_order_file_leaves_no_pack_in_force() {
     assert!(active().is_empty(), "the save sidecar and the load check see no pack");
     assert!(roots().is_empty(), "no pack folder is read any more");
     for d in [home, cache, maps, out] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A pack that adds a car unit (`cars/OBTEST/`, the placeholder test car in the original's encoding): switched on, the
+/// game's car load reads its files under `CARS/OBTEST/` through the game files, with the same parsers as an original
+/// car's; switched off, nothing of it is read. A unit named like an original car is refused.
+#[test]
+fn an_added_car_unit_is_read_by_the_car_load() {
+    let _serial = serial();
+    let home = scratch("addcar-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("addcar-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let dir = mods_dir().join("obtest-car");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        "format = 2\nkind = \"mod\"\nid = \"obtest-car\"\nname = \"Test car\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+         licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n",
+    )
+    .unwrap();
+    crate::car::sample_unit::write(&dir.join("cars/OBTEST"), "OBTEST").unwrap();
+    // A unit under an original car's name, and the pack's other car content: never units.
+    crate::car::sample_unit::write(&dir.join("cars/PEUGOT"), "PEUGOT").unwrap();
+    std::fs::create_dir_all(dir.join("cars/_any/textures/images")).unwrap();
+    let rel = |n: &str| format!("CARS/{n}/GEOMETRY.BIN");
+
+    // Off: nothing mounted, nothing answered.
+    assert!(mount(&[]).mods.is_empty());
+    assert!(ob_core::game_fs::added_names().is_empty());
+    assert!(ob_core::game_fs::read(&game, &rel("OBTEST")).is_err());
+
+    modpack::set_enabled(&mods_dir(), "obtest-car", true).unwrap();
+    mount(&[]);
+    let have_game = ob_core::game_fs::is_file(&game, "GLOBAL/GLOBALB.BUN");
+    if have_game {
+        // With the game's data PEUGOT is an original car type: refused, and the original's file is read.
+        assert_eq!(ob_core::game_fs::added_names(), ["OBTEST"]);
+        assert_ne!(ob_core::game_fs::read(&game, &rel("PEUGOT")).unwrap(), crate::car::sample_unit::geometry("PEUGOT"));
+    } else {
+        assert!(ob_core::game_fs::added_names().contains(&"OBTEST".to_string()));
+    }
+    assert_eq!(ob_core::game_fs::read(&game, &rel("OBTEST")).unwrap(), crate::car::sample_unit::geometry("OBTEST"));
+    // The car load's own reader: the solids and the texture pack, parsed as an original unit's are.
+    let unit = crate::car::UnitFiles::load(&game, "OBTEST").unwrap();
+    let names: Vec<&str> = unit.solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, crate::car::sample_unit::solid_names("OBTEST"));
+    let body = &unit.solids[0];
+    assert_eq!((body.vertices.len(), body.normals.len(), body.indices.len()), (24, 24, 36));
+    assert_eq!(body.textures, [ob_formats::formats::hash::bin_hash("OBTEST_SKIN1")]);
+    assert_eq!((body.bbox_min, body.bbox_max), ([-2.1, -0.9, 0.0], [2.1, 0.9, 1.3]));
+    let skin = &unit.textures[&ob_formats::formats::hash::bin_hash("OBTEST_SKIN1")];
+    assert_eq!((skin.name.as_str(), skin.width, skin.height), ("OBTEST_SKIN1", 8, 8));
+    // A second load is the asset cache's, keyed by the pack file's bytes: the same result.
+    let again = crate::car::UnitFiles::load(&game, "OBTEST").unwrap();
+    assert_eq!(again.solids.len(), 2);
+    // Collision: no `_CV` volume, the default hull (as the original gives such a car).
+    let (hull, _) = crate::car::collision_hull(&unit.geometry, "OBTEST");
+    assert_eq!(hull.len(), 8);
+
+    // Off again: taken down.
+    modpack::set_enabled(&mods_dir(), "obtest-car", false).unwrap();
+    mount(&[]);
+    assert!(ob_core::game_fs::added_names().is_empty());
+    assert!(ob_core::game_fs::read(&game, &rel("OBTEST")).is_err());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The example mod (`examples/mod-pack/garage-example`): exported as a pack, switched on, its car unit is the one the
+/// test car's generator writes and reads through the car load, and its record overlays read.
+#[test]
+fn the_example_pack_exports_mounts_and_reads() {
+    let _serial = serial();
+    let home = scratch("example-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("example-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let maps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mod-pack");
+    let out = scratch("example-out");
+    let e = export_map_mod(&maps, "garage-example", &out, None, &ExportOpts { licence: Some("CC0-1.0"), ..opts() }).unwrap();
+    assert_eq!(modpack::import(&mods_dir(), &e.to, &engine()).unwrap(), "garage-example");
+    modpack::set_enabled(&mods_dir(), "garage-example", true).unwrap();
+    mount(&[]);
+    assert_eq!(ob_core::game_fs::added_names(), ["OBGARAGE"]);
+    let rel = |f: &str| format!("CARS/OBGARAGE/{f}");
+    assert_eq!(ob_core::game_fs::read(&game, &rel("GEOMETRY.BIN")).unwrap(), crate::car::sample_unit::geometry("OBGARAGE"));
+    let unit = crate::car::UnitFiles::load(&game, "OBGARAGE").unwrap();
+    let names: Vec<&str> = unit.solids.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, crate::car::sample_unit::solid_names("OBGARAGE"));
+    // The overlays read for the kinds they name and no other.
+    let roots = overlay_roots();
+    assert!(roots.iter().any(|r| r.0 == "garage-example"));
+    for kind in ["car", "event"] {
+        let (stack, refused) = ob_asset_format::records::Stack::load(kind, &roots);
+        assert!(refused.is_empty(), "{kind}: {refused:?}");
+        assert_eq!(stack.packs(), ["garage-example"], "{kind}");
+    }
+    modpack::set_enabled(&mods_dir(), "garage-example", false).unwrap();
+    mount(&[]);
+    assert!(ob_core::game_fs::added_names().is_empty());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache, out] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A pack folder `id` in the mods folder that adds the test car unit `unit` (when given) and declares `added`.
+fn car_pack(id: &str, unit: Option<&str>, added: &str) -> PathBuf {
+    let dir = mods_dir().join(id);
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        format!(
+            "format = 2\nkind = \"mod\"\nid = \"{id}\"\nname = \"Test car\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n"
+        ),
+    )
+    .unwrap();
+    if let Some(u) = unit {
+        crate::car::sample_unit::write(&dir.join("cars").join(u), u).unwrap();
+    }
+    std::fs::write(dir.join(crate::car::added::FILE), added).unwrap();
+    dir
+}
+
+#[test]
+fn a_pack_file_carries_the_mods_car_builds() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("builds-cache"));
+    let maps = scratch("builds");
+    make(&maps, "garage", &mov("Garage", 1.0), false);
+    let b = maps.join("garage").join("builds");
+    std::fs::create_dir_all(&b).unwrap();
+    let build = |name: &str, pack: &str| {
+        format!(
+            "format = \"overbright-car-build\"\nversion = 1\nname = \"{name}\"\ncar = \"OBTEST\"\npack = \"{pack}\"\n\n[parts]\n"
+        )
+    };
+    std::fs::write(b.join("mine.toml"), build("Mine", "this mod")).unwrap();
+    std::fs::write(b.join("other.toml"), build("Other", "some-pack")).unwrap();
+    std::fs::write(b.join("junk.toml"), "format = \"something-else\"\n").unwrap();
+    std::fs::write(b.join("broken.toml"), "= not toml").unwrap();
+    let out = scratch("builds-out");
+    let e = export_map_mod(&maps, "garage", &out, None, &opts()).unwrap();
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    p.verify().unwrap();
+    let read = |path: &str| String::from_utf8(p.read(p.get(path).unwrap()).unwrap().into_owned()).unwrap();
+    let paths: Vec<&str> = p.entries().iter().map(|e| e.path.as_str()).filter(|x| x.starts_with("builds/")).collect();
+    assert_eq!(paths, ["builds/mine.toml", "builds/other.toml"], "only the builds that read");
+    assert!(read("builds/mine.toml").contains("pack = \"garage\""), "the mod itself is the pack, by its id");
+    assert!(read("builds/other.toml").contains("pack = \"some-pack\""));
+    assert!(read("pack.toml").contains("\"cars\""), "the contents name the cars family");
+    // No builds folder: nothing of it in the pack.
+    make(&maps, "plain", &mov("Plain", 1.0), false);
+    let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
+    let p = ob_asset_format::bundle::Bundle::open(&e.to, ob_asset_format::bundle::Kind::PackFile).unwrap();
+    assert!(!p.entries().iter().any(|e| e.path.starts_with("builds/")));
+    let _ = std::fs::remove_dir_all(maps);
+    let _ = std::fs::remove_dir_all(out);
+}
+
+/// A pack folder `id` in the mods folder that declares add-on parts (`cars/parts.toml`).
+fn parts_pack(id: &str, parts: &str) -> PathBuf {
+    let dir = mods_dir().join(id);
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        format!(
+            "format = 2\nkind = \"mod\"\nid = \"{id}\"\nname = \"Test parts\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join(crate::car::addon_parts::FILE), parts).unwrap();
+    dir
+}
+
+/// One pack with an added car and an add-on part for an original car (the example pack's shape): the part sits last
+/// in that car's walk of its slot, as it does from a pack with parts alone.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_part_sits_last_beside_an_added_car() {
+    use crate::car::{addon_parts, added};
+    use ob_formats::formats::parts::PartDb;
+    let _serial = serial();
+    let home = scratch("carparts-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("carparts-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&game, "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base_db = PartDb::load(&globalb).unwrap();
+    let stock = base_db.stock("PEUGOT", 9).expect("the 206's stock hood").hash;
+    let dir = car_pack("obcarparts", Some("OBCP"), "[[added]]\nname = \"OBCP\"\ncopy_of = \"PEUGOT\"\n");
+    std::fs::write(
+        dir.join(addon_parts::FILE),
+        format!("[[part]]\ncar = \"PEUGOT\"\nslot = 9\nname = \"OB HOOD\"\ncopy_of = \"0x{stock:08X}\"\nlevel = 1\n"),
+    )
+    .unwrap();
+    modpack::set_enabled(&mods_dir(), "obcarparts", true).unwrap();
+    mount(&[]);
+    assert!(added::is_added("OBCP"));
+    let hood = addon_parts::part_hash("obcarparts", "OB HOOD");
+    let db = added::part_db(&globalb).unwrap();
+    let walk: Vec<u32> = db.slot_parts("PEUGOT", 9).iter().map(|p| p.hash).collect();
+    let was: Vec<u32> = base_db.slot_parts("PEUGOT", 9).iter().map(|p| p.hash).collect();
+    assert_eq!(walk, [was, vec![hood]].concat(), "the 206's hoods, the added one last");
+    // Its attributes are its source's (the shops' name string among them), so the browser names it by its own name:
+    // an add-on part is told apart by its group; no part of the game's, nor the added car's, is.
+    let p = db.find("PEUGOT", 9, Some(hood), None).unwrap();
+    assert!(db.in_added_walk(p));
+    assert_eq!(db.string(p.name as u32).as_deref(), Some("OB HOOD"));
+    assert!(db.parts.iter().filter(|q| q.hash != hood).all(|q| !db.in_added_walk(q)));
+    assert!(base_db.parts.iter().all(|q| !base_db.in_added_walk(q)));
+    modpack::set_enabled(&mods_dir(), "obcarparts", false).unwrap();
+    mount(&[]);
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).ok();
+    for d in [dir, home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// Add-on parts over the game's data: a part for one car and one for every car, from a pack. Every original car's walk
+/// of every slot is the original's with the added parts after it (so no owned-part bit of a native save moves); the
+/// added part is listed, found by its hash, named and drawn with its source's solids; switched off, nothing is left.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn added_parts_sit_last_in_every_walk() {
+    use crate::car::{addon_parts, added, parse_car_types};
+    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    let _serial = serial();
+    let home = scratch("parts-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("parts-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&game, "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base_db = PartDb::load(&globalb).unwrap();
+    let types = parse_car_types(&globalb).unwrap();
+    let src = *base_db.slot_parts("PEUGOT", 9).iter().find(|p| p.level >= 1).expect("PEUGOT has an upgraded spoiler");
+    let src_solids = base_db.solids(&src, "PEUGOT");
+    assert!(!src_solids.is_empty());
+    parts_pack(
+        "obparts",
+        &format!(
+            "[[part]]\ncar = \"PEUGOT\"\nslot = 9\nname = \"OB TEST SPOILER\"\ncopy_of = \"0x{:08X}\"\n\n\
+             [[part]]\ncar = \"*\"\nslot = 9\nname = \"OB LIP\"\ncopy_of = \"0x{:08X}\"\nlevel = 2\n",
+            src.hash, src.hash
+        ),
+    );
+    mount(&[]);
+    assert!(addon_parts::declared().parts.is_empty(), "off: nothing declared");
+    assert_eq!(added::part_db(&globalb).unwrap().groups.len(), base_db.groups.len());
+    modpack::set_enabled(&mods_dir(), "obparts", true).unwrap();
+    mount(&[]);
+    assert!(crate::mod_packs::active().iter().any(|p| p.id == "obparts" && p.affects_play), "a pack with parts affects play");
+    let db = added::part_db(&globalb).unwrap();
+    assert_eq!(db.groups.len(), base_db.groups.len() + 2, "one group per pack and car, after the last");
+    assert_eq!(db.parts.len(), base_db.parts.len() + 2);
+    let (mine, all) = (addon_parts::part_hash("obparts", "OB TEST SPOILER"), addon_parts::part_hash("obparts", "OB LIP"));
+    assert!(addon_parts::is_added(mine) && addon_parts::is_added(all) && !addon_parts::is_added(src.hash));
+    let hashes = |db: &PartDb, car: &str, slot: usize| db.slot_parts(car, slot).iter().map(|p| p.hash).collect::<Vec<_>>();
+    for t in &types {
+        for slot in 0..SLOT_TYPES.len() {
+            let was = hashes(&base_db, &t.name, slot);
+            let now = hashes(&db, &t.name, slot);
+            let extra: Vec<u32> = match (t.name.as_str(), slot) {
+                ("PEUGOT", 9) => vec![mine, all],
+                (_, 9) => vec![all],
+                _ => vec![],
+            };
+            assert_eq!(now, [was, extra].concat(), "{} slot {slot}: the original's parts first, the added last", t.name);
+        }
+    }
+    let p = db.find("PEUGOT", 9, Some(mine), None).expect("found by its hash");
+    assert_eq!((p.level, db.string(p.name as u32).as_deref()), (src.level, Some("OB TEST SPOILER")));
+    assert_eq!(db.solids(p, "PEUGOT"), src_solids, "it draws its source's solids");
+    assert_eq!(db.find("FOCUS", 9, Some(all), None).map(|p| p.level), Some(2), "the level it was given");
+    assert!(db.find("FOCUS", 9, Some(mine), None).is_none(), "not for another car");
+    assert_eq!(db.stock("PEUGOT", 9).map(|p| p.hash), base_db.stock("PEUGOT", 9).map(|p| p.hash));
+    // Off: nothing is left.
+    modpack::set_enabled(&mods_dir(), "obparts", false).unwrap();
+    mount(&[]);
+    assert!(addon_parts::declared().parts.is_empty());
+    assert!(!addon_parts::is_added(mine));
+    assert_eq!(added::part_db(&globalb).unwrap().parts.len(), base_db.parts.len());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).ok();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The registry over the game's data, through two packs: each declares OBTEST (a copy of PEUGOT in one, FOCUS in the
+/// other) and brings its unit. The stronger pack's car is kept with type slot 47, the other is in the clash list. The
+/// added car loads through the game's own car load with PEUGOT's values and its own copied parts; the 46 base types,
+/// every base car's part walks and the presets the game has stay as they were. Switched off, nothing is left.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn added_cars_go_through_the_one_registry() {
+    use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types, parse_presets};
+    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    let _serial = serial();
+    let home = scratch("registry-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("registry-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&game, "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base_types = parse_car_types(&globalb).unwrap();
+    let base_presets = parse_presets(&globalb);
+    let base_db = PartDb::load(&globalb).unwrap();
+    assert_eq!(base_types.len(), NATIVE_CAR_TYPES);
+    let preset_src = base_presets[0].name.clone();
+
+    car_pack(
+        "obtest-a",
+        Some("OBTEST"),
+        &format!("[[added]]\nname = \"OBTEST\"\ncopy_of = \"PEUGOT\"\n\n[[added.preset]]\nname = \"OBTEST_STREET\"\ncopy_of = \"{preset_src}\"\n"),
+    );
+    car_pack("obtest-b", Some("OBTEST"), "[[added]]\nname = \"OBTEST\"\ncopy_of = \"FOCUS\"\n");
+    // Off: the registry is empty and reads nothing.
+    mount(&[]);
+    assert!(added::registry().is_empty());
+    assert!(added::added_car_types().is_empty());
+    assert!(crate::car::parse_car_type_tuned(&globalb, "OBTEST", &[], &|_| false, None).is_err());
+
+    modpack::set_enabled(&mods_dir(), "obtest-a", true).unwrap();
+    modpack::set_enabled(&mods_dir(), "obtest-b", true).unwrap();
+    mount(&[]);
+    let reg = added::registry();
+    assert_eq!(reg.added().len(), 1);
+    let a = &reg.added()[0];
+    assert_eq!((a.name.as_str(), a.slot), ("OBTEST", 47));
+    assert_eq!(reg.clashes().len(), 1, "two packs add OBTEST");
+    let clash = &reg.clashes()[0];
+    assert_eq!(clash.name, "OBTEST");
+    assert_eq!(clash.kept, a.source);
+    assert_eq!(clash.left_out.len(), 1);
+    assert_ne!(clash.left_out[0], clash.kept);
+    let (kept_copy, other_copy) = if a.copy_of == "PEUGOT" { ("PEUGOT", "FOCUS") } else { ("FOCUS", "PEUGOT") };
+    assert_eq!(a.copy_of, kept_copy);
+    assert_ne!(kept_copy, other_copy);
+
+    // The base lists are the original's; the added car is a list of its own.
+    assert_eq!(parse_car_types(&globalb).unwrap().len(), NATIVE_CAR_TYPES);
+    let types = added::added_car_types();
+    assert_eq!(types.len(), 1);
+    assert_eq!((types[0].name.as_str(), types[0].handling.type_index), ("OBTEST", 47));
+    assert_eq!(added::table_index(47), base_types.iter().position(|t| t.name == kept_copy).unwrap());
+    assert_eq!(added::table_index(3), 3);
+    let src = base_types.iter().find(|t| t.name == kept_copy).unwrap();
+    assert_eq!(types[0].stock_car, src.stock_car);
+    assert_eq!(format!("{:?}", types[0].wheels), format!("{:?}", src.wheels), "the copy's values");
+
+    // Parts: every base car's walk of every slot is the same part list; the added car walks its source's parts.
+    let db = added::part_db(&globalb).unwrap();
+    assert_eq!(db.groups.len(), base_db.groups.len() + 1);
+    let hashes = |db: &PartDb, car: &str, slot: usize| db.slot_parts(car, slot).iter().map(|p| p.hash).collect::<Vec<_>>();
+    for t in &base_types {
+        for slot in 0..SLOT_TYPES.len() {
+            assert_eq!(hashes(&db, &t.name, slot), hashes(&base_db, &t.name, slot), "{} slot {slot}", t.name);
+        }
+    }
+    for slot in 0..SLOT_TYPES.len() {
+        assert_eq!(hashes(&db, "OBTEST", slot), hashes(&base_db, kept_copy, slot), "OBTEST slot {slot}");
+    }
+
+    // Presets: the base ones in their places, the added car's after them (only when its pack is the kept one).
+    let presets = parse_presets(&globalb);
+    for (x, y) in presets.iter().zip(&base_presets) {
+        assert_eq!((&x.name, &x.car), (&y.name, &y.car));
+    }
+    if kept_copy == "PEUGOT" {
+        assert_eq!(presets.len(), base_presets.len() + 1);
+        assert_eq!((presets.last().unwrap().name.as_str(), presets.last().unwrap().car.as_str()), ("OBTEST_STREET", "OBTEST"));
+    }
+
+    // The game's car load: the record, the unit's files and the copied stock parts (the unit's OBTEST_KIT00_BODY_A
+    // and OBTEST_BASE_A, drawn through the copied stock body and base parts).
+    let car = crate::car::Car::load(&game, "OBTEST").unwrap();
+    assert_eq!(car.car_type.handling.type_index, 47);
+    assert!(car.parts.len() >= 2, "the stock body and base parts draw the unit's solids: {}", car.parts.len());
+
+    // Off: nothing is left.
+    modpack::set_enabled(&mods_dir(), "obtest-a", false).unwrap();
+    modpack::set_enabled(&mods_dir(), "obtest-b", false).unwrap();
+    mount(&[]);
+    assert!(added::registry().is_empty());
+    assert!(added::part_db(&globalb).unwrap().groups.len() == base_db.groups.len());
+    assert_eq!(parse_presets(&globalb).len(), base_presets.len());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

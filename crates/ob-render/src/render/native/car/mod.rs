@@ -150,6 +150,7 @@ impl CarModeExt for CarMode {
                 lamps: false,
                 lamp_features: 0,
                 shade: 0,
+                planar: false,
                 modern,
                 ..scene
             },

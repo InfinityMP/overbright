@@ -62,6 +62,18 @@ pub trait Layer: Send + Sync {
     fn list(&self, _dir: &str) -> Option<Vec<(String, bool)>> {
         None
     }
+    /// Whether the set holds the open-format item `item` (a logical path such as `global/career/events.toml` of a
+    /// graduated unit): the game then reads the data the item stands for from the file the layer rebuilds.
+    fn has_item(&self, _item: &str) -> bool {
+        false
+    }
+    /// The open-format items the set holds for the game file `key` (upper case, as [`Layer::get`] takes it) in the
+    /// item folder `folder` of its unit: each item named `<dir of key>/<folder>/<file name of key>.<rest>`, as (`rest`
+    /// in upper case, bytes), sorted by name. Empty when the set holds none, or the file was replaced in the game
+    /// folder after the import (the folder's copy wins).
+    fn items_of(&self, _key: &str, _folder: &str) -> Vec<(String, Mapped)> {
+        Vec::new()
+    }
     /// A short name for log lines (the base set's id).
     fn name(&self) -> &str;
 }
@@ -112,6 +124,25 @@ pub fn mounted() -> Option<String> {
     MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|m| m.layer.name().to_string())
 }
 
+/// Whether the mounted layer holds the open-format item `item` (false with no layer mounted).
+pub fn has_item(item: &str) -> bool {
+    MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|m| m.layer.has_item(item))
+}
+
+/// The open-format items of the game file at `path` in the item folder `folder` of its unit ([`Layer::items_of`]):
+/// empty with no layer, outside the game folder, or for a file of an added car unit (its own files are read).
+pub fn items_of(path: &Path, folder: &str) -> Vec<(String, Mapped)> {
+    if super::added::peek(path).is_some() {
+        return Vec::new();
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(m) = g.as_ref() else { return Vec::new() };
+    match key_of_path(m, path) {
+        Some(k) => m.layer.items_of(&k, folder),
+        None => Vec::new(),
+    }
+}
+
 /// Files and bytes served by the layer, and game files read from the folder
 /// while a layer was mounted (the exit log line; the gate's layer mode).
 pub fn counts() -> (u64, u64, u64) {
@@ -139,6 +170,9 @@ fn key_of_path(m: &Mount, path: &Path) -> Option<String> {
 /// What the layer holds for the game file at `path`, without counting a read (the read-ahead's question: it warms
 /// what a load will read, it is not one).
 pub fn peek(path: &Path) -> Lookup {
+    if let Some(l) = super::added::peek(path) {
+        return l;
+    }
     let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(m) = g.as_ref() else { return Lookup::Folder };
     let Some(k) = key_of_path(m, path) else { return Lookup::Folder };
@@ -154,13 +188,18 @@ pub fn peek(path: &Path) -> Lookup {
 /// The identity of the game file at `path` as the mounted layer holds it: its size and its recorded content digest
 /// (the first 128 bits of the SHA-256, as two words). None without a layer, outside the game folder, or when the
 /// layer does not hold the file or does not know its digest. Reads nothing and counts nothing: the layer's own
-/// record answers, so a cache over the file is checked without touching the game folder or the bytes.
+/// record answers, so a cache over the file is checked without touching the game folder or the bytes. A file of an
+/// added car unit ([`super::mount_added`]) is keyed by its own bytes' digest, taken once on first use.
 pub fn identity(path: &Path) -> Option<(u64, [u64; 2])> {
-    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let m = g.as_ref()?;
-    let k = key_of_path(m, path)?;
-    let len = m.layer.get(&k)?.len() as u64;
-    let d = m.layer.digest(&k)?;
+    let (len, d) = match super::added::identity(path) {
+        Some(added) => added?,
+        None => {
+            let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let m = g.as_ref()?;
+            let k = key_of_path(m, path)?;
+            (m.layer.get(&k)?.len() as u64, m.layer.digest(&k)?)
+        }
+    };
     let w = |i: usize| u64::from_le_bytes(d[i..i + 8].try_into().expect("8 bytes"));
     Some((len, [w(0), w(8)]))
 }
@@ -210,6 +249,9 @@ fn served(m: &Mount, k: &str) -> Lookup {
 /// What the layer answers for the game file at `path` (a path under the
 /// game folder, as [`super::path`] gives).
 pub fn lookup(path: &Path) -> Lookup {
+    if let Some(l) = super::added::lookup(path) {
+        return l;
+    }
     let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(m) = g.as_ref() else { return Lookup::Folder };
     match key_of_path(m, path) {
@@ -249,6 +291,9 @@ pub enum Presence {
 /// Whether the game file or folder `rel` under `root` is there, by the layer's index (reads nothing, counts
 /// nothing).
 pub(super) fn presence(root: &Path, rel: &str) -> Presence {
+    if let Some(p) = super::added::presence(root, rel) {
+        return p;
+    }
     let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(m) = g.as_ref() else { return Presence::Unknown };
     let Some(k) = key_rel(m, root, rel) else { return Presence::Unknown };
@@ -266,6 +311,9 @@ pub(super) fn presence(root: &Path, rel: &str) -> Presence {
 /// The layer's listing of the folder `rel` under `root` (upper-case names, `true` for a folder); None when the
 /// layer does not answer it.
 pub(super) fn list_rel(root: &Path, rel: &str) -> Option<Vec<(String, bool)>> {
+    if let Some(l) = super::added::list_rel(root, rel) {
+        return Some(l);
+    }
     let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let m = g.as_ref()?;
     let k = key_rel(m, root, rel)?;
@@ -274,6 +322,9 @@ pub(super) fn list_rel(root: &Path, rel: &str) -> Option<Vec<(String, bool)>> {
 
 /// What the layer answers for the game file `rel` under `root`.
 pub(super) fn lookup_rel(root: &Path, rel: &str) -> Lookup {
+    if let Some(l) = super::added::lookup_rel(root, rel) {
+        return l;
+    }
     let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(m) = g.as_ref() else { return Lookup::Folder };
     let k = key_rel(m, root, rel);

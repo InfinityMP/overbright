@@ -6,7 +6,7 @@ The technical part of [Reflections](../../playing/settings/reflections.md): how 
 
 Options → Display → Enhancements → Graphics → Enhanced Reflections switches both car and road enhancements. Native defaults remain off. The private HD-reflections package enables this for its copied settings; changing the row back restores native shading.
 
-Car reflection direction, harmonic specular highlight and material Fresnel are evaluated per pixel using normalized interpolated surface normals. The original diffuse/material appearance remains. Enhanced car environment captures now use the main view’s mesh LOD and Detail Distance threshold, including scenery with no native low-detail mesh. Both single-face and multiview captures snapshot this policy before recording; native mode retains its low-detail capture. Resolution, near/far planes and the selected ordinary-frame face budget remain unchanged. Enhanced dynamic cubes now use fixed world XYZ axes, with matching world-space car lookup, so camera rotation cannot mix differently oriented old and new faces. The first enhanced capture, a resolution change in enhanced mode, or a change between native/enhanced bases refreshes all six faces once. Static frontend cubes retain their authored camera-relative convention. Extra captured geometry can increase GPU work. Wet roads use a horizontal planar scenery capture at the road height below the player, with main-view reflected mesh detail, a bounded nine-tap spatial filter and angle-dependent reflection strength. Authored material/vertex-alpha masks, headlight pools and already-mirrored lamp glows remain. The angle weight is artistic and preserves the original lighting style. This is a local planar capture, not SSR or ray tracing. It aligns scenery on the selected horizontal road plane; other elevations and sloping receivers remain approximate. Frontend scenes and missing/invalid road-height data retain the authored capture geometry.
+Car reflection direction, harmonic specular highlight and material Fresnel are evaluated per pixel using normalized interpolated surface normals. The original diffuse/material appearance remains. Enhanced car environment captures now use the main view’s mesh LOD and Detail Distance threshold, including scenery with no native low-detail mesh. Both single-face and multiview captures snapshot this policy before recording; native mode retains its low-detail capture. Resolution, near/far planes and the selected ordinary-frame face budget remain unchanged. Enhanced dynamic cubes now use fixed world XYZ axes, with matching world-space car lookup, so camera rotation cannot mix differently oriented old and new faces. The first enhanced capture, a resolution change in enhanced mode, or a change between native/enhanced bases refreshes all six faces once. Static frontend cubes retain their authored camera-relative convention. Extra captured geometry can increase GPU work. Wet roads use a horizontal planar scenery capture at the road height below the player, with main-view reflected mesh detail, a bounded nine-tap spatial filter and angle-dependent reflection strength. Authored material/vertex-alpha masks, headlight pools and already-mirrored lamp glows remain. The angle weight is artistic and preserves the original lighting style. This is a local planar capture, not SSR or ray tracing. It aligns scenery on the selected horizontal road plane; receivers above, below or tilted against it follow their own reflected ray through the capture's depth ("Receivers off the plane" below). Frontend scenes and missing/invalid road-height data retain the authored capture geometry.
 
 Car Reflection Res, Road Reflection Res and Reflection Update Rate remain independent controls. These interact with SSAA and can add substantial GPU work. No FPS cap or physics change was introduced.
 
@@ -24,9 +24,56 @@ Coordinate validation: three explicit GPU tests passed serially: RX8 with an asy
 
 Wet-road plane follow-up (2026-11-03): gameplay and deterministic world screenshots supply road height below the player only while the option is enabled. Both transformed props and baked world geometry use the same complete-world mirror. CPU culling uses the reflected camera and original bounds; native mode retains its original local-matrix flip and mirrored bounds. Scenery on/below the receiver is clipped with a 5 mm tolerance to keep the road surface from occluding the reflection. Headlight pools and lamp glows then draw with a separate copy of the authored capture frame, preserving their original placement and clipping behavior. No additional reflection target or draw pass is added. Plane clipping uses dedicated planar fragment entry points; the native world fragment path retains its original early-depth behavior. Performance has not been claimed equivalent from pixel restoration alone.
 
-The plane is local and horizontal, follows the player's queried ground height, and does not identify every receiving road surface. Slopes, remote bridge decks at another elevation, sudden height changes, off-screen visibility exclusions, and the existing absence of world cars from road captures remain limitations. Frontend car/floor reflection placement is unchanged.
+The plane is local and horizontal and follows the player's queried ground height. Receivers off it are corrected per pixel ("Receivers off the plane" below); what the capture does not hold (scenery below the plane, which it clips, off-screen visibility exclusions) and the existing absence of world cars from road captures remain limitations. Frontend car/floor reflection placement is unchanged.
 
 Road validation: 496 library tests passed (11 explicit tests ignored); all four reflection GPU tests passed separately. The local-plane fixture covers transformed/baked geometry equivalence, geometric placement, reflected-camera culling, below-plane clipping, missing/invalid ground fallback, native restoration, and independent authored pool/glow draws. At 1920×1080, native race and explore PNGs exactly match the car-only commit; enabled-vs-enabled comparisons against that exact commit isolate road changes to 115,440 race pixels and 401,084 explore pixels, confined to the road region. The race native PNG also matches the retained pre-enhancement build. See the maintainer's private capture for commands, images and limitations; no FPS or GPU-time improvement is claimed.
+
+### Receivers off the plane
+The capture mirrors the world about one level plane at the road's height under the player. Its own pixel is the
+reflection only for a receiver on that plane and level. Elsewhere it was wrong in a way that moved with the
+camera: in a tunnel whose road dips and rises, or on a ramp, the reflected scenery sat lower or higher than the
+object it mirrors (a tunnel mouth's lights reflected far down the road toward the car, a lamp's streak beside
+it), and where the plane clipped a tunnel's lower walls the capture showed what stands behind them as a
+"window" on the road. With Screen-Space Reflections on the same image showed through: SSR keeps the planar term
+where its rays miss, and on a dry road (a covered tunnel since Wet Roads keeps it dry) it holds its traced
+colour to the planar term's luminance.
+
+Now (`planar_screen`, `shaders/enh/materials/world_reflect_enh.wgsl`; Enhanced Reflections with its plane only):
+* The main view's frame says the plane is on (`clip.x` 2, or 3 with Reversed-Z) and holds its height
+  (`forward.w`); the capture's depth is bound beside its colour (group 2, binding 2; `make_reflection_layout`).
+* A receiver on the plane (within 5 cm) and level takes its own pixel, as before. Otherwise its reflected ray
+  (about the triangle's normal; tilts under 2.5 degrees, camber and mesh facets, keep the level mirror, from 5
+  degrees a ramp's own, smoothly between) is mirrored as the capture is and marched through the capture's depth:
+  16 steps over 160 m, closer together near the start, then four bisections. The capture's view depth comes
+  from the main matrix's z and w rows (the reversed z row turned back). A hit needs the ray to have been in front
+  of the capture first (the receiver's own mirrored surface lies on its start) and to lie within the step's
+  thickness behind it; with no hit the ray's direction at infinity; off the capture its edge.
+* The wet branch's slope, blur and stretch, the dry filter, the SSR mask and the ray-traced tier all take the
+  corrected pixel, so the planar term SSR falls back on or holds to is the same one.
+* SSR, from the road: the road at the start's own plane is still no hit (grazing rays), but where the road
+  rises above that plane by more than max(0.3 m, 2 % of its depth), the far side of a dip or a tunnel's ramp,
+  the ray meets it; before, it passed through and took what stands behind the rise.
+
+Not changed: Enhanced Reflections off (the native capture and lookup, byte-identical: Original shots of a tunnel
+and an overpass ramp are the same bytes), front-end scenes (no plane). The road's colour function takes the
+plane only in the pipelines made with Enhanced Reflections on (`SceneMode::planar`, the override
+`PLANAR_RECEIVERS`); with it off the native lookup alone is compiled. The SSR mask's entries (`wet_mask`,
+`reflect_mrt` in `world_masks.wgsl`) take the plane the same way and their pipelines set the same override, so
+the mask from the main view keeps drawing the mask pass's frames byte for byte. A uniform branch on the frame's `clip.x`
+is not enough for that: the branch alone, never taken, changed the native shader's compiled code, and with it
+a few road pixels by 1–3 levels at 3840 × 2160 and in the 144 Hz window path (none at 1280 × 960).
+
+Checked with `--shot explore` at a dipping tunnel (`NFSU2_SHOT_AT=248,-1788,7,0` and `…,180`) and a ramp under an
+overpass (`-228,270,-4,90`, 8.6 % up), dry and in the night shower (`NFSU2_RAIN_CLOCK=162`), against the planar
+image drawn with the plane moved to the height of the part of the road being judged: the tunnel mouth's lights
+now reflect directly below the mouth, the walls' reflections run along their foot, the "window" is gone. Reversed-Z
+on and off: 3 pixels of 1.2 million differ by more than 8 levels. Cost (`--bench explore 300`, 1280 × 960, the
+tunnel in the shower, Wet Roads, SSR Full, discrete GPU, two interleaved runs each): main view 0.33 → 0.36–0.37 ms,
+GPU busy 1.52 → 1.56–1.60 ms.
+
+Test: `reflection_tests::planar_lookup_reads_the_capture_depth_from_the_main_matrix` (the view depth recovered
+from the main matrix, reversed or not, jittered, with the game's field of view; a level receiver on the plane
+keeps its own pixel along the whole ray).
 
 ## Wet Roads and Screen-Space Reflections
 

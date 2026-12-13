@@ -172,11 +172,61 @@ pub fn read(name: &str) -> Result<NativeSave> {
 
 /// Write a profile (the folder is made first, as CreateDirectoryA does).
 /// The file is the existing one of any case (see [`resolve`]).
+///
+/// Overbright's own record of the packs on, the slots holding an added car
+/// and the profile's add-on parts (the save sidecar, in its own folder,
+/// never in the profile's) is written first: should it fail, the profile
+/// file is not written and the save reports the error, so the two never
+/// disagree. Should the profile's write fail after it, the record keeps
+/// the digest of each added car's slot as the file held it before
+/// ([`Car::check_before`](ob_assets::mod_packs::sidecar::Car)), so the
+/// file on disk still matches it.
 pub fn write(name: &str, save: &NativeSave) -> Result<()> {
     let path = find(name);
-    write_to(&path, save)?;
-    // Overbright's own record of the packs on, in its own folder (never in the profile).
-    ob_assets::mod_packs::sidecar::record(&resolve(name));
+    let name = resolve(name);
+    let opts = Opts { keep: ob_settings::qol::save_backups(), durable: ob_settings::qol::durable_saves() };
+    write_with(&path, &name, save, &ob_assets::mod_packs::sidecar::root(), opts)
+}
+
+/// The Enhancements page's options a profile write follows.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Opts {
+    /// Save Backups: the copies kept (0: none).
+    pub keep: usize,
+    /// Durable Saves.
+    pub durable: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the profile file's write fails (after the sidecar's).
+    pub(crate) static FAIL_PROFILE_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`write`] of profile `name`'s file `path`, its sidecar in `side_root`.
+pub(crate) fn write_with(path: &Path, name: &str, save: &NativeSave, side_root: &Path, o: Opts) -> Result<()> {
+    use ob_assets::mod_packs::sidecar;
+    let side = sidecar::path_in(side_root, name);
+    backup(path, Some(&side), o.keep);
+    let mut cars = current_added(name);
+    if let Some(on_disk) = std::fs::read(path).ok().and_then(|b| NativeSave::parse(&b).ok()) {
+        // The record on disk now says which added car the file's slot holds; a record for the same car keeps that
+        // slot's digest as the one before.
+        let before = sidecar::read_text_in(side_root, name).map(|t| sidecar::parse_cars(&t)).unwrap_or_default();
+        for c in &mut cars {
+            let Some(d) = sidecar::slot_check_of(&on_disk, c.slot) else { continue };
+            if d != c.check && before.iter().any(|b| b.slot == c.slot && b.name == c.name && b.matches(d)) {
+                c.check_before = Some(d);
+            }
+        }
+    }
+    sidecar::record_with_in(side_root, name, &cars, &side_text(name), o.durable)
+        .with_context(|| format!("{}: the mod pack record could not be written", side.display()))?;
+    #[cfg(test)]
+    if FAIL_PROFILE_WRITE.with(std::cell::Cell::take) {
+        anyhow::bail!("{}: a test's injected failure", path.display());
+    }
+    ob_core::platform::fs::write_atomic(path, &save.to_bytes(), o.durable)?;
     Ok(())
 }
 
@@ -187,15 +237,22 @@ pub fn write(name: &str, save: &NativeSave) -> Result<()> {
 /// folder), and Durable Saves, the file and folder flushed to the disk.
 /// The bytes written are the native format either way.
 pub fn write_to(path: &Path, save: &NativeSave) -> Result<()> {
-    let keep = ob_settings::qol::save_backups();
+    backup(path, None, ob_settings::qol::save_backups());
+    ob_core::platform::fs::write_atomic(path, &save.to_bytes(), ob_settings::qol::durable_saves())?;
+    Ok(())
+}
+
+/// Save Backups: the profile file `path` as it is before a write, with its
+/// mod pack record `sidecar` (when there is one), kept `keep` times
+/// (`qol::saves::backup_with`). A failed backup is logged; the save goes on.
+fn backup(path: &Path, sidecar: Option<&Path>, keep: usize) {
     if keep > 0
         && let Some(name) = path.file_name().and_then(|n| n.to_str())
-        && let Err(e) = ob_settings::qol::saves::backup(path, &ob_settings::qol::saves::backup_root().join(name), keep)
+        && let Err(e) =
+            ob_settings::qol::saves::backup_with(path, &ob_settings::qol::saves::backup_root().join(name), keep, sidecar)
     {
         log::warn!("profile backup of {} failed: {e}", path.display());
     }
-    ob_core::platform::fs::write_atomic(path, &save.to_bytes(), ob_settings::qol::durable_saves())?;
-    Ok(())
 }
 
 /// Delete a profile: its file, then its folder (the library's DeleteFileA

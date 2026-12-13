@@ -1,0 +1,22 @@
+[package]
+name = "ob-server"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's own online server: rooms, pose relay, the sprint race flow. A library (runs inside the game for Host game) and a small `ob-server` program."
+license.workspace = true
+publish = false
+
+[lib]
+name = "ob_server"
+
+[[bin]]
+name = "ob-server"
+path = "src/main.rs"
+
+[dependencies]
+ob-net-proto = { path = "../ob-net-proto" }
+ob-net = { path = "../ob-net" }
+log.workspace = true
+env_logger.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "signal"] }
+getrandom = "0.3"

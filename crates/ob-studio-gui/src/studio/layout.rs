@@ -10,10 +10,10 @@ use super::workspace::{Kind, Section, Workspace};
 pub const MENU_H: f32 = 32.0;
 /// A tool workspace's toolbar (the map editor's `TOOLBAR_H`).
 pub const TOOLBAR_H: f32 = 40.0;
-/// The rail: with names and Ctrl+number at 850 or more lines, icons only below.
+/// The rail: with names and Ctrl+number at 860 or more lines, icons only below.
 pub const RAIL_W: f32 = 72.0;
 pub const RAIL_ICONS_W: f32 = 48.0;
-pub const RAIL_NAMES_FROM_H: f32 = 850.0;
+pub const RAIL_NAMES_FROM_H: f32 = 860.0;
 /// A folded panel's strip (the map editor's fold strip).
 pub const STRIP: f32 = 28.0;
 /// The left panel: its width by default (wide windows / below), its drag range, and below which window width it
@@ -128,6 +128,9 @@ pub struct Want {
     /// A page with the right dock beside its slab (the Mod page's Browser tab): open at 1400 and wider, a drawer
     /// under that, as a tool workspace's right dock is.
     pub page_dock: bool,
+    /// A page that is a table or a board (Data, Changes, Career): its slab takes the whole width, not the reading
+    /// width of a page of text.
+    pub wide: bool,
 }
 
 impl Want {
@@ -141,6 +144,7 @@ impl Want {
             mod_name_w: 140.0,
             reading: false,
             page_dock: false,
+            wide: false,
         }
     }
 }
@@ -238,7 +242,7 @@ pub fn layout(w: f32, h: f32, want: &Want) -> Layout {
                     out.drawer = Some(r(area.right() - dw, content.top(), dw, content.height()));
                 }
             }
-            let slab_w = (area.width() - 2.0 * PAGE_MARGIN).min(PAGE_MAX_W);
+            let slab_w = (area.width() - 2.0 * PAGE_MARGIN).min(if want.wide { f32::MAX } else { PAGE_MAX_W });
             out.view = r(
                 area.left() + PAGE_MARGIN,
                 area.top() + PAGE_MARGIN,
@@ -401,7 +405,9 @@ impl Layout {
 
 /// The rail's entry height with names (the icon, the name and the key), at its largest and at its smallest.
 pub const RAIL_ITEM_H: f32 = 82.0;
-pub const RAIL_ITEM_MIN: f32 = 70.0;
+pub const RAIL_ITEM_MIN: f32 = 53.0;
+/// The icon-only rail's smallest entry.
+pub const RAIL_ICON_MIN: f32 = 34.0;
 
 /// Where the rail's entries and the MAKE / SHARE headings go in `rail`: the entries from the top (Home, then MAKE
 /// and its workspaces) and from the bottom (Settings, Mod, with SHARE over them). With names the entries share
@@ -414,7 +420,8 @@ pub fn rail_slots(rail: Rect, names: bool) -> (Vec<(Workspace, Rect)>, Vec<(&'st
     let item_h = if names {
         ((rail.height() - 16.0 - 40.0 - 4.0 * count) / count).clamp(RAIL_ITEM_MIN, RAIL_ITEM_H).floor()
     } else {
-        42.0
+        // Icons only: 42 points each, fewer when the rail is short (thirteen entries in a 600-point window).
+        ((rail.height() - 16.0 - 4.0 * count) / count).clamp(RAIL_ICON_MIN, 42.0).floor()
     };
     let mut top = rail.top() + 8.0;
     let mut bottom = rail.bottom() - 8.0;
@@ -504,7 +511,7 @@ mod tests {
             for ws in Workspace::ALL {
                 for legend in [false, true] {
                     for (drawer_open, page_dock) in [(false, false), (true, false), (false, true), (true, true)] {
-                        let want = Want { legend, drawer_open, page_dock, ..Want::new(ws.kind()) };
+                        let want = Want { legend, drawer_open, page_dock, wide: ws.wide(), ..Want::new(ws.kind()) };
                         let l = layout(lw, lh, &want);
                         let small = w < 960 || h < 600;
                         assert_eq!(l.too_small, small, "{w}x{h}");
@@ -547,6 +554,10 @@ mod tests {
         assert!((wide.view.width() - narrow.view.width() - 512.0).abs() < 0.5);
         let page = layout(2048.0, 864.0, &Want::new(Kind::Page));
         assert_eq!(page.view.width(), PAGE_MAX_W);
+        // A table or a board takes the whole width.
+        let table = layout(2048.0, 864.0, &Want { wide: true, ..Want::new(Kind::Page) });
+        assert_eq!(table.view.width(), table.content.width() - 2.0 * PAGE_MARGIN);
+        assert!(table.view.width() > PAGE_MAX_W);
     }
 
     #[test]

@@ -9,10 +9,10 @@
 ```
 overbright-studio [--mod <name|folder>] [--region <code>] [--maps <dir>]
 overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>]
-                  [--workspace home|world|races|looks|browser|runs|hud|bench|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
+                  [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--add-language NAME] [--add-string LABEL] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -24,8 +24,8 @@ overbright-studio --version
 `studio layout: clipped: …`; in World and Races it also prints `editor layout: toolbar fits …` or `editor layout: toolbar clipped: …` for the map editor's toolbar. The mods are the map editor's (`--maps`, default the map mods folder); `--mod` takes a
 mod's folder name there or the path of any mod's folder ([Getting started](studio-start.md#starting-it)). `--region <code>` opens the mod on that region (the one on the map mod's own settings when it is left out). `--select N`
 selects placement N in World (on Changes: focuses value row N); `--preview N` shows Changes row N in World or Races with its
-change drawn against the original; `--new-mod NAME` shows the New mod dialog with NAME
-typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
+change drawn against the original; `--import FILE` shows the Import dialog with FILE typed; `--new-mod NAME` shows the New mod dialog with NAME
+typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed; `--engine-use RECORDING` (with `--engine-car CAR` typed) and `--engine-add FILE` show the Engine sounds dialogs. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
 `--tutorial N` shows *Your first mod* at step N (1 to 5; 6 is the last card), `--race-tutorial N` *Make your first
 race* at step N (1 to 6; 7 is the last card). `--row N` focuses the focused
 area's N-th control, `--places` opens the places under ← (after World and Mod), `--job WORDS` shows a running
@@ -41,7 +41,7 @@ to a frame. The game folder is
 | Part | What it is |
 |---|---|
 | Menu bar | File, Edit, View, Go (every place, Changes and Data included), Test, Mod, Help; back and forward (← →); the address bar; Find; the open mod's name with its lamp. Under 1100 points wide, Test and Mod sit in Go and File. |
-| Rail | Home at the top, then the workspaces that make things (MAKE) in the order they shipped, then Mod (SHARE) and Settings at the bottom. With names and Ctrl+number at 850 or more points high, icons only below (the name shows on hover). The entries share the rail's height when it is shorter than their full size (never under 70 points); `studio::access_tests` checks that no entry meets another at any standard size. A workspace never moves and its Ctrl+number is never given to another. Changes (Ctrl+D), Data (Ctrl+G), Agents (Ctrl+J), Automation (Ctrl+U), Conflicts (Ctrl+M), Extensions (Ctrl+H) and Saves (Ctrl+F) are pages, not rail entries (Changes and Data open over World, the others under Mod): the Go menu, Home's list of places and Find open them. |
+| Rail | Home at the top, then the workspaces that make things (MAKE) in the order they shipped, then Mod (SHARE) and Settings at the bottom. Saves (Ctrl+F, the save editor) is the last MAKE entry: a tool for the player's own profiles, not a mod's. With names and Ctrl+number at 860 or more points high, icons only below (the name shows on hover). The entries share the rail's height when it is shorter than their full size (never under 53 points with names, 34 with icons only; the three lines of a short entry keep their proportions); `studio::access_tests` checks that no entry meets another at any standard size. A workspace never moves and its Ctrl+number is never given to another. Changes (Ctrl+D), Data (Ctrl+G), Agents (Ctrl+J), Automation (Ctrl+U), Conflicts (Ctrl+M) and Extensions (Ctrl+H) are pages, not rail entries (Changes and Data open over World, the others under Mod): the Go menu, Home's list of places and Find open them. |
 | Left panel | The workspace's own (World: the Mod tree). 270 points (230 under 1400 wide), dragged between 180 and 40 % of the width; folds to a 28-point strip under 1400 wide. |
 | Right dock | Inspector, History, Help, Browser (the Mod page's dock holds the Browser only, open from 1400 wide, a drawer under that). 320 points (300 under 1400 wide), 260 to 40 %; under 1180 wide a 28-point strip that opens a 340-point drawer over the view (Esc or B closes it). |
 | Bottom dock | Problems, Log, Jobs, then the workspace's tabs. 20 % of the height (120 to 240); folded to its tab strip under 700 points high (Runs: open at any height, 36 % of it, for its graphs). It spans the view's width only. |
@@ -256,6 +256,30 @@ The mod's car values are held to the range the game's own cars use unless the mo
 
 **How the Bench is checked.** `ob_studio::bench` tests the figures against the garage's own loop (every car of the game, with the game's files), the range rule and the playback at 30, 60, 120 and 200 frames a second, with irregular frames and with stalls; `studio::bench::tests` draws every view at the window sizes, walks the rows with keys, plays the launch at the same schedules and edits through the hosted Dyno; the run compare and the search are tested without a game (`ob_studio::bench_runs` and `ob_studio::bisect`: a comparison made at the four rates against stand-in games, a search over eight packs for one mod and for two that need each other, with the player's folder checked unchanged) and, with the game's files and the built game program, on the real game: `studio::bench::game_tests` has the game record two runs headless from a driver's inputs, then starts the Bench's rate check on them (both replayed at 30, 60, 120 and 200 frames a second) and requires the identical verdict, and a record with one position edited to be told apart at the first rate (a picture of the view with that data is in `docs/evidence/bench-run-compare/`); `tests/cli.rs` holds the command line's output.
 
+## Cars
+
+Ctrl+9 (MAKE ▸ Cars, `ob://<mod id>/@cars`) makes a new car from a copy of one the game has. The page is built like Saves and Extensions: rows walked with ↑ ↓, chips chosen with ← → and taken with Enter, a typed name in a text field.
+
+* **Make a car**: *Copy of* steps (Previous, Next) through the game's cars and the ones this mod added; *Name* takes the new car's name (capital letters, digits and `_`, up to 31 characters; a typed name is tidied to that form); *Make the copy* writes it into the mod as one undo step. A name the game, another pack or this mod already uses is refused with the reason.
+* **This mod's cars**: each added car with *Preview on the Bench* (the Bench shows the car it is a copy of), *Values in Data* (opens the Cars table) and *Remove* (takes the car and the cars copied from it out, one undo step).
+* **This mod's parts**: the form of *Part for*, *Slot*, *Name*, *Starts from*, *Level* and *Add the part* writes a part into `cars/parts.toml` as one undo step, checked as the game's loader checks it; each added part has *Remove*. The command line has `cars part add` and `cars part remove` ([add-on parts](add-on-parts.md#in-studio)).
+* **Checks**: what is wrong with each added car, worst first, from the one car registry the game's add-on loader reads (the game's cars, this mod's list as its history holds it and the cars other packs add): a name clash, a missing car unit, the type slot and parts the car takes. Without the game folder a stand-in answers from the mod's file alone (naming rules only).
+
+The mod keeps the list in `cars/added.toml` (`[[added]]` entries with `name` and `copy_of`), a document of its history, so Changes lists the cars and undo takes them back. A mod without that file adds no car and the game is unchanged. The command line has the same: `cars show`, `cars add`, `cars remove` ([Studio command line](studio-cli.md)).
+
+## Career board
+
+Ctrl+W (MAKE ▸ Career, `ob://<mod id>/@career`) shows the career as the game has it: one column per stage (the start of the career, then stages 1 to 5), one card per event. A card has the event's name as the career data gives it (`S2_CIRCUIT_3`), its type (Circuit, Sprint, Street X, Drag, Drift or Special), its track and laps, its kind (plain, sponsor, URL, scripted or SUV) and what winning it pays. Lamps on a card say that the event has links: needs (what opens it), gives (what winning it adds) and ends (it closes its stage). The board reads the career the game reads (`GLOBAL/GlobalB.lzc`) and changes nothing; it needs the game folder, and without one it says so. With no mod open it shows the game's career all the same.
+
+* **Keys and pad**: ← → move between stages (the row is held to a shorter stage's last card), ↑ ↓ between cards, Home and End to the first and last card of the column. Enter (A) on a card opens its list under the columns: *Rows in Data*, then each link. Enter on a link that names an event goes to that event's card, Esc (B) goes back to the cards. A click on a card selects it, a click on a line of the list takes it. The pad's D-pad moves as the arrows do.
+* **The links** are read from the career data: the wins a URL race asks for in its stage (*needs*, traced: the tier and requirement fields of the event record, 0x513510), the event stage 5's last race follows (*needs*, with a jump to that event), always-open and SUV events (*needs*), the cars, magazines and DVDs winning the event frees (*gives*, traced: the car unlock table 0x34A1F matched by the event's unlock hash, and the milestones offered when it is won, 0x5337E0), the stage's last event (*ends*) and a place to reach instead of a race (*goal*, shown by its hash; open: the names of the places are not read yet, #183).
+* **Rows in Data** opens the event's row in the Data grid. The grid shows the career's rows when the mod's open files hold the career kind (#607); until it has that table the page says so under the title and stays where it is.
+* **Fed through a small interface.** The page draws a `ob_studio::career_board::Board` and knows nothing else: `GameCareer` makes it from the career data the game reads today, and another `CareerSource` (the career kind of the open files) takes its place without the page changing.
+* **Check and why it is locked.** The board's last column, *Check*, lists what the reachability check finds (events that can never open, stages that can never end, the original's table limits, each with the number of its limit) and what it does not check; Enter on a line goes to the event. Each event's list also says what opens it and, marked *Locked*, what keeps it shut. The rules are in [Career values](career.md#reachability-check).
+* **Find** lists the board with the other workspaces. The command line has the same: `career show`, `career check` (read-only, [Studio command line](studio-cli.md)).
+
+**How the board is checked.** `studio::career_tests` draws the board at the matrix sizes with the mouse, keys and pad and requires every card and list line inside the view, walks it with keys and the pad, takes a click on a card, and with the game's files reads the real career: every stage has its column, every link that names an event names one that is on the board, and the stage-ending events and the unlocks are there. `studio::access_tests` labels every control of the page and walks the focus through it; `studio::parity_tests` requires the command line counterpart.
+
 ## Looks
 
 Ctrl+6 (MAKE ▸ Looks, `ob://<mod id>/@looks`) is where the textures of the game are painted in your own paint
@@ -333,6 +357,12 @@ The mod model is kept in `.editor/models/` with a record (`<name>.model.toml`): 
 local-only and a shared copy leaves it out. The file is read by a worker process of its own with a time and
 memory limit, so a file that crashes the reader cannot take Studio down. `browser export` and `browser import`
 do the same from the command line (`--own` there says a model is entirely your own work).
+Watch edits (Ctrl+Shift+W, `browser watch` on the command line) closes the loop: the exported file is watched while
+you edit it in your own 3D program, and each save that settled is mapped the same way and kept as one undo step of
+the mod's history (undo takes back one save, and its files with it). A material in the file that is not one of the
+model's parts is a new object of your own: it is marked as your own and kept apart in `models/`, which a shared copy
+holds, while the model made from your game files stays local-only. A save that cannot be mapped is shown with the
+reason and changes nothing.
 The model viewer also gives the mesh in numbers: vertices, triangles, whether it is lit, its size in metres (Z up)
 and its parts with their triangles (`browser mesh` prints the same lines). Export area (the button at the top right,
 Ctrl+Shift+E, X on the pad while a chip line has the focus) writes the area of 60 metres around the World camera as
@@ -397,6 +427,7 @@ granular player reads at each rpm, the curve the bench sweeps along.
   layer; the car's engine banks, shifts and turbo stay its own. `engine assign --car RX7 --recording GIN_Hummer
   [--levels 2,3] [--decel …]` gives other levels and the decel layer; without `--recording` the car plays the
   game's choice again.
+- **Use for a car… / Add a recording….** Use for a car (Ctrl+Shift+U, the pad's X menu) opens a dialog: the car type (typed, or stepped with the ‹ › chips and ← → / D-pad), the engine levels (every level, or one) and Use, which is `engine assign`. Add a recording (Ctrl+Shift+A, the X menu) takes the path of a GIN file and an optional name, shows what it holds before anything is written, and Add is `engine add`.
 - **New recordings.** `engine add --file <GIN>` adds a GIN (the format the community's engine-sound tools write) to
   the mod as a recording: a new name, or one of the game's names to replace that recording. Each is checked against
   its file (`AUD.5`). A FLAC recording (16-bit mono, with its tables in the TOML file, audio.md §3.3) written by
@@ -542,8 +573,8 @@ changed"). Nothing happens without the link: a game started without the flag nev
 | Mod name, author, description | Nothing to do: they are not part of play. | "Game: nothing changed in the world" |
 | Packs of the player (texture packs, the HUD mod) | Not part of the mod. With Reload Packs When Changed on they apply live ([Reload Packs When Changed](pack-hot-reload.md)); with it off they are read when the world or the car loads. | none |
 | Sounds | A mod cannot hold them yet (their asset layers are not built, see the [asset format](asset-format/README.md)), so there is nothing to reload. | none |
-| Cars, parts and presets (`records/car.toml`, `part.toml`, `preset.toml`) | Not sent over the link: an edit to them alone changes nothing in the running game. The game reads these overlays with its mounted packs when it starts; a reload does not read them again, so a new value shows once the game starts again. | none |
-| Engine tables (a pack's `tables/*.toml`) | Read when the game starts and fixed while it runs: a changed table needs a new game start. | none |
+| Cars, parts and presets (`records/car.toml`, `part.toml`, `preset.toml`) | Applied live: the test run counts the mod's own `records/*.toml` as its strongest pack from the start, and when one of them changes (a Data cell, the Dyno, an outside editor) the game reads the overlays again within about a second. The car list, the car records, the preset rides and the shops' performance packages follow, and the car being driven takes its new values at the next tick: it stays where it is, with its speed. Cars made after the edit (traffic, rivals, the next start) are made from the new values. A file that does not read leaves the run as it was and the status bar says why. | "Game: applied live" |
+| Engine tables (the mod's `tables/*.toml`) | Applied live the same way: the tables are read again and put in use; what reads a table at each tick has the new values at the next one, what copied a table when the run was made keeps its copy until the run starts again. | "Game: applied live" |
 
 A change the game cannot take (a file that does not read, a car it does not have) leaves the run as it was and the
 status bar says why.
@@ -572,7 +603,17 @@ until it changes again, and a removed file removes its entry. The step reaches t
 goes over the link, the texture files are seen by the pack watcher. Undo writes the earlier texture back. A mod open in
 another program of Studio is read-only here and follows that program's steps.
 
-**How the link is checked.** `live_apply` (a linked headless run: an edit applied in place is the fresh load of the
+**Values.** The link carries the mod's car, part, preset and engine table files as files: Studio looks at `records/` and
+`tables/` of the open mod a few times a second while a test runs and, when one differs from what the game was last
+given, sends the same apply an edit of the map sends; the game reads the files itself, so an edit made outside Studio
+reaches it too. This is only so in a linked run (`--studio-link`); every other run reads the packs that are mounted, as
+before. Not covered: the career's car and part name lists and cars already driving in the world keep the values they
+were made with until they are made again.
+
+**How the link is checked.** `live_apply` (a linked headless run: a car value edited in `records/car.toml` reaches the
+running car, which stays where it is, matches a fresh read, and is the original's again when the file goes; a file that
+does not read changes nothing; `car::record::tests` for the overlay cache; the editor's
+`a_value_file_written_while_testing_goes_to_the_game_as_an_apply`; an edit applied in place is the fresh load of the
 edited mod; the races apply in place or start the run over with the reason; after a start over the run is the fresh
 start's at 30, 60, 120 and 200 fps), `history::tests` and `looks::tests` (each outside file one step, undone alone) and
 the editor's `an_outside_write_is_an_undoable_step` and `an_outside_texture_file_is_an_undoable_step`.
@@ -843,6 +884,51 @@ Ctrl+0 (SHARE ▸ Mod, `ob://<mod id>/@mod`) shows the open mod as you share it:
   Convert makes a mod pack (`.obpk`) in the `exports` folder, as `overbright-studio-cli modpack convert` does. It
   refuses the game's own folder, as the old mod and as where the pack goes. Textures made from the original game's
   pixels need a second Convert as the yes. What the pack format has no place for is listed in the note.
+- **Import**: Enter opens the Import dialog (also File ▸ Import… and Ctrl+Shift+I, with a mod open): type the path
+  of a file from another tool and the dialog says which importer reads it and lists its verdicts, a lamp and a
+  sentence each as in the Problems tab (info, warning, error). Import is on while no verdict is an error; nothing is
+  written before it, and nothing is ever written over a file the mod has. Tab and the arrows (the D-pad) move
+  between File, Import and Cancel, Enter (A) takes the focused one, Esc (B) cancels; the Mod page then says what
+  came in. The importers are the **car importer**, the **sound importer** and the **script importer** (below) and the
+  stub importer (`.obstub` text files, copied to the mod's `imports` folder). The file may also be a folder.
+  The command line has `import check` and `import run`.
+- **Car importer** (Import dialog, "Read as Car folder"): type the path of a car folder of the community's tools
+  (`<NAME>/` with `GEOMETRY.BIN` and `TEXTURES.BIN`, as NFS-CarToolkit writes it, [community-formats.md](community-formats.md)),
+  or of its `GEOMETRY.BIN`. The verdicts say what it found: the car's name (the folder's, in the game's spelling),
+  the models and how many carry the car's name, the textures, an optional `VINYLS.BIN` and `PARTS_ANIMATIONS.BIN`, the
+  files that are not brought in, the car whose record it copies, other enabled packs that add a car of the same name
+  (a warning: the car registry keeps one of the two) and that saves are not touched. Errors that keep Import off: a
+  name of a car the game has, models that are not named `<NAME>_…`, files that do not read as the game's, a missing
+  `TEXTURES.BIN` (an empty one is fine), a car the mod has already, a `cars/added.toml` that does not read. Import
+  copies the files unchanged to `cars/<NAME>/` of the mod and lists the car in `cars/added.toml` (kept as it was, the
+  new entry after it) as a copy of `PEUGOT`; a `car.toml` next to the files with `copy_of = "TAXI"` picks another
+  car. The mod then adds the car as [add-on cars](add-on-cars.md) describes, the Cars workspace lists it, and its
+  checks list names a car that another enabled pack adds too. If a copy fails midway, the files already written are
+  taken away again. Database edits (endscripts) and sound files are read by the importers below, not by this one.
+- **Sound importer** (Import dialog, "Read as Sound pack"): type the path of an engine sound pack of the community's
+  Car Sound Tuner: the folder that holds `scripts/CarSoundData` and `SOUND/ENGINE` (or its `scripts` or
+  `CarSoundData` folder, or a file in it; [community-formats.md](community-formats.md), [sound-packs.md](sound-packs.md)).
+  The tables are read the way the game reads an install of the tuner, and each car type whose recording differs from
+  the game's gets the pack's recording at the engine levels that differ: the recordings (`.gin`) go to
+  `audio/engine/recordings/` of the mod and the choices to `audio/engine/assign.toml` ([Engine sounds](#engine-sounds)).
+  The verdicts say what is taken (recordings, car types) and, as warnings, what is not and why: a mapping for a car the
+  game has not, a recording that is not in the pack or does not read as a recording, a recording or an assignment the
+  mod has already (nothing is written over it), a key the tuner does not read, and what a mod has no place for (the
+  engine records' banks, volumes, rpm ranges and mix points, shift patterns, sweeteners, turbo and idle launch
+  records, `.abk` banks). A pack recording with the name of one of the game's replaces it for every car that plays it
+  (a warning). Import is off when nothing can be taken, or the game's car list is not available. The pack's folder
+  is only read.
+- **Script importer** (Import dialog, "Read as Script file"): type the path of an endscript (`.end` or `.endscript`)
+  of the community's Binary or Binarius. The lines `update_collection`, `increase_collection` and
+  `decrease_collection` of `CarTypeInfos` (file `GLOBAL\GLOBALB.BUN` or `.LZC`) that set a value of a car the game
+  has become entries of the mod's `records/car.toml` overlay with the game's value as the guard, applied in script
+  order; a value equal to the game's needs no entry. Only the fields in the importer's name table are taken (engine
+  rpm, inertia and curves, mass, size, inertia, the tyre values, centre of gravity, SUV, skin and traffic caps), each
+  matched to the record by its place and size. Every other line is listed as not taken, grouped by reason: a car the
+  game has not, a record added or removed, text, textures, files, careers, parts, a field not in the name table, a
+  line inside `checkbox`, `combobox` or `if`, a command that is not in the Endscript documentation. A value the mod's
+  overlay sets already is kept (nothing is written over it). A value beyond what the game's own cars have is a
+  warning, as in the Data page. Import is off when no line can be taken or the game's car records are not available.
 - **Edit report**: Enter shows what the open mod changes compared with the game, in words (its props, races,
   textures, credits), as `modpack report` prints it. It is made from a scratch pack in the mod's `.editor` folder,
   removed after; nothing is shared or written elsewhere.
@@ -953,9 +1039,11 @@ letters are the tools' keys and typing here (the launcher keeps Q E, Space and R
 | – | Ctrl+H | Extensions |
 | – | Ctrl+F | Saves |
 | – | Ctrl+U | Automation |
+| – | Ctrl+W | Career |
 | – | Ctrl+N | New mod |
 | – (Home's card) | F1 | The tutorial's step; starts the tutorial |
 | – | F8 | Shading: the next mode of the 3D view |
+| – | Ctrl+Shift+I | Import: a file from another tool into the open mod |
 | – | Ctrl+Shift+P | Pop the focused dock out into its own window; in a pop-out, dock it back |
 
 Every button is one press; a chord is never the only way. Help ▸ Controls lists the same table, made from the key

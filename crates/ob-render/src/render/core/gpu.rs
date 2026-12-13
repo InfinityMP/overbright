@@ -182,6 +182,15 @@ impl Gpu {
     /// for ray queries as the device is made).
     pub fn ahead() -> GpuAhead {
         let _t = ob_core::prof::span("gpu ahead");
+        // `--vr` (the `vr` feature): the device made through the OpenXR runtime; any failure is one line and the
+        // flat game's device as before.
+        #[cfg(feature = "vr")]
+        if crate::render::xr::requested() {
+            match crate::render::xr::open() {
+                Ok((instance, gpu)) => return GpuAhead { instance, opened: Ok(gpu) },
+                Err(e) => log::warn!("VR: not started ({e:#}); the game goes on on the flat screen"),
+            }
+        }
         let instance = Gpu::new_instance();
         let opened = pollster::block_on(Self::pick_quiet(&instance));
         GpuAhead { instance, opened }
@@ -223,6 +232,55 @@ impl Gpu {
     /// read from disk, with nothing set for the rest of the game
     /// ([`Gpu::publish`]).
     async fn open_quiet(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<Gpu> {
+        let required_features = Self::device_features(&adapter);
+        // docs/notes/graphics/reflections.md "Ray-traced reflections (experimental)": ray queries when the Ray Traced tier
+        // is chosen, on a discrete Vulkan GPU that offers them (experimental
+        // in wgpu); without them if refused.
+        let rt = rt::wanted(&adapter);
+        let request = |features: wgpu::Features| {
+            let desc = wgpu::DeviceDescriptor {
+                label: Some("nfsu2"),
+                required_features: features,
+                required_limits: adapter.limits(),
+                // SAFETY: only `rt::FEATURE` is experimental; it is used by
+                // the Ray Traced tier alone (`render::rt`).
+                experimental_features: if features.contains(rt::FEATURE) {
+                    unsafe { wgpu::ExperimentalFeatures::enabled() }
+                } else {
+                    wgpu::ExperimentalFeatures::disabled()
+                },
+                memory_hints: memory_hints(),
+                ..Default::default()
+            };
+            let adapter = &adapter;
+            async move {
+                // On a Mesa Vulkan driver: the internal-work commands behind
+                // one lock (`meta_guard`, docs/developing/mesa-meta-guard.md).
+                #[cfg(target_os = "linux")]
+                if crate::render::core::meta_guard::wanted(&adapter.get_info())
+                    && let Some(opened) = crate::render::core::meta_guard::request_device(adapter, &desc)
+                {
+                    return opened;
+                }
+                adapter.request_device(&desc).await
+            }
+        };
+        let (device, queue) = match request(required_features | rt).await {
+            Ok(d) => d,
+            Err(e) if !rt.is_empty() => {
+                log::warn!("ray query refused ({e}); without it");
+                request(required_features).await.context("requesting device")?
+            }
+            Err(e) => return Err(e).context("requesting device"),
+        };
+        Ok(Self::assemble(instance, adapter, device, queue))
+    }
+
+    /// The optional features the game's device asks for on `adapter` (each
+    /// has a fallback, `backend::FALLBACKS`), without the Ray Traced tier's,
+    /// and the one warning line naming what it goes without. Shared with the
+    /// VR device (`render::xr`), which is made through OpenXR instead.
+    pub(crate) fn device_features(adapter: &wgpu::Adapter) -> wgpu::Features {
         // Block compression lets the DXT textures go to the GPU untouched.
         // Immediates carry the world draws' texture layer ([`TextureArrays`])
         // and the car draws' entry (`CarShared::immediates`).
@@ -282,36 +340,15 @@ impl Gpu {
         {
             log::warn!("{line}");
         }
-        // docs/notes/graphics/reflections.md "Ray-traced reflections (experimental)": ray queries when the Ray Traced tier
-        // is chosen, on a discrete Vulkan GPU that offers them (experimental
-        // in wgpu); without them if refused.
-        let rt = rt::wanted(&adapter);
-        let request = |features: wgpu::Features| {
-            adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("nfsu2"),
-                required_features: features,
-                required_limits: adapter.limits(),
-                // SAFETY: only `rt::FEATURE` is experimental; it is used by
-                // the Ray Traced tier alone (`render::rt`).
-                experimental_features: if features.contains(rt::FEATURE) {
-                    unsafe { wgpu::ExperimentalFeatures::enabled() }
-                } else {
-                    wgpu::ExperimentalFeatures::disabled()
-                },
-                memory_hints: memory_hints(),
-                ..Default::default()
-            })
-        };
-        let (device, queue) = match request(required_features | rt).await {
-            Ok(d) => d,
-            Err(e) if !rt.is_empty() => {
-                log::warn!("ray query refused ({e}); without it");
-                request(required_features).await.context("requesting device")?
-            }
-            Err(e) => return Err(e).context("requesting device"),
-        };
+        required_features
+    }
+
+    /// The game's `Gpu` around a device just opened (by [`Gpu::open_quiet`]
+    /// or through OpenXR), with the driver's pipeline cache read from disk;
+    /// nothing set for the rest of the game yet ([`Gpu::publish`]).
+    pub(crate) fn assemble(instance: wgpu::Instance, adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Gpu {
         let pipeline_cache = DiskPipelineCache::open(&adapter, &device).map(std::sync::Arc::new);
-        Ok(Gpu {
+        Gpu {
             instance,
             adapter,
             device,
@@ -322,7 +359,7 @@ impl Gpu {
             pool: Default::default(),
             device_cache: std::sync::Arc::new(crate::render::core::device_cache::DeviceCache::new()),
             tag: NEXT_TAG.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-        })
+        }
     }
 
     /// What the rest of the game reads of the device just opened: ray

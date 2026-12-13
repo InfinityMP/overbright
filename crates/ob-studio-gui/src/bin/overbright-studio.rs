@@ -5,11 +5,11 @@
 //! overbright-studio [--mod <name|folder>] [--region <code>] [--maps <dir>]  the window, with that mod open (its folder name in the
 //!                                                        mods folder, or its folder's path)
 //! overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>]
-//!                   [--workspace home|world|races|looks|browser|runs|hud|bench|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
+//!                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | placement|race|car|part|preset (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -36,7 +36,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
-const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--add-language NAME] [--add-string LABEL] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
+const USAGE: &str = "usage: overbright-studio [--mod <folder>] [--region <code>] [--maps <dir>]\n       overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--maps <dir>] [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck] [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial 1-6] [--race-tutorial 1-7] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]";
 
 #[derive(Default)]
 struct Cli {
@@ -81,9 +81,14 @@ struct Cli {
     at: Option<f32>,
     /// The New mod dialog open with this name typed (a `--shot`).
     new_mod: Option<String>,
+    import: Option<String>,
     /// The Strings tab's Add language (the name typed) or Add string (the label typed) dialog open (a `--shot`).
     add_language: Option<String>,
     add_string: Option<String>,
+    /// The Engine sounds dialogs open (a `--shot`): Use for a car on this recording (`--engine-car` typed), or Add a recording (`--engine-add` the file typed).
+    engine_use: Option<String>,
+    engine_car: Option<String>,
+    engine_add: Option<String>,
     /// The first tutorial ("Your first mod") at this step (1 … 5, 6: the last card) on the open mod (a `--shot`).
     tutorial: Option<usize>,
     /// The race tutorial at this step (1 … 6, 7: the last card) on the open mod (a `--shot`).
@@ -252,8 +257,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--car" => c.car = Some(val("--car")?.parse()?),
             "--at" => c.at = Some(val("--at")?.parse()?),
             "--new-mod" => c.new_mod = Some(val("--new-mod")?),
+            "--import" => c.import = Some(val("--import")?),
             "--add-language" => c.add_language = Some(val("--add-language")?),
             "--add-string" => c.add_string = Some(val("--add-string")?),
+            "--engine-use" => c.engine_use = Some(val("--engine-use")?),
+            "--engine-car" => c.engine_car = Some(val("--engine-car")?),
+            "--engine-add" => c.engine_add = Some(val("--engine-add")?),
             "--race-tutorial" => {
                 let n: usize = val("--race-tutorial")?.parse()?;
                 if !(1..=7).contains(&n) {
@@ -368,6 +377,24 @@ fn main() -> ExitCode {
     }
 }
 
+/// The Data page's tab a `--kind` names: a kind (`event`), a tab as the page shows it (`Props`, `Preset cars`, `Stages`) or
+/// `career` (its first tab). Anything else is an error that lists what is taken.
+fn data_kind(k: &str) -> Result<&'static str> {
+    let want = k.trim().to_lowercase();
+    let kinds = ob_studio::data::all_kinds();
+    if want == "career" {
+        return Ok(ob_studio::records::CAREER_KINDS[0]);
+    }
+    kinds
+        .iter()
+        .copied()
+        .find(|x| *x == k || ob_studio_gui::studio::data::kind_name(x).to_lowercase() == want)
+        .ok_or_else(|| {
+            let tabs: Vec<String> = kinds.iter().map(|x| format!("{x} ({})", ob_studio_gui::studio::data::kind_name(x))).collect();
+            anyhow::anyhow!("--kind {k}: not a Data tab; one of career, {}", tabs.join(", "))
+        })
+}
+
 fn run_shot(cli: &Cli) -> Result<()> {
     let out = cli.shot.clone().context("--shot needs a path")?;
     let size = cli.size.unwrap_or((1920, 1080));
@@ -418,7 +445,7 @@ fn run_shot(cli: &Cli) -> Result<()> {
             s.changes.ensure(folder.as_deref());
             s.data_enter();
             // `--kind placement|race|car|part|preset`: the Data page's tab.
-            s.data.kind_pick = cli.kind.as_deref().and_then(|k| ob_studio::data::all_kinds().into_iter().find(|x| *x == k));
+            s.data.kind_pick = cli.kind.as_deref().map(data_kind).transpose()?;
             // `--dyno CAR` (with `--kind car`): the Cars table's Dyno view on that car.
             s.data.dyno_open = cli.dyno.clone();
         }
@@ -679,6 +706,15 @@ fn run_shot(cli: &Cli) -> Result<()> {
         shot::frames(&mut s, size, scale, 2);
         s.looks.focus = i.min(s.looks.lines().saturating_sub(1));
     } else if let Some(i) = cli.select
+        && s.nav.workspace == Workspace::Career
+    {
+        // Frames so the board is drawn, then N columns right.
+        shot::frames(&mut s, size, scale, 2);
+        s.career.horizontal(i as i32);
+        if cli.open_row {
+            let _ = s.career.activate();
+        }
+    } else if let Some(i) = cli.select
         && s.nav.workspace == Workspace::Changes
     {
         s.changes.focus = i.min(s.changes.lines().len().saturating_sub(1));
@@ -688,6 +724,12 @@ fn run_shot(cli: &Cli) -> Result<()> {
         if let Some(st) = s.editor.as_mut().and_then(|h| h.app.state.as_mut()) {
             st.selection = vec![i];
         }
+    }
+    if let (Some(k), Workspace::Data) = (cli.search.as_deref(), s.nav.workspace) {
+        // Frames so the grid loads, then the focus on the row named.
+        shot::frames(&mut s, size, scale, 2);
+        let _ = s.data.focus_key(k);
+        shot::frames(&mut s, size, scale, 1);
     }
     if let Some(c) = cli.collision {
         // One frame so World opens the mod, then the layer.
@@ -711,6 +753,12 @@ fn run_shot(cli: &Cli) -> Result<()> {
             d.name = name.clone();
         }
     }
+    if let Some(file) = &cli.import {
+        s.open_import();
+        if let Some(d) = s.import.as_mut() {
+            d.path = file.clone();
+        }
+    }
     for (mode, text) in [
         (ob_studio_gui::studio::strings_form::Mode::Language, &cli.add_language),
         (ob_studio_gui::studio::strings_form::Mode::String, &cli.add_string),
@@ -724,6 +772,18 @@ fn run_shot(cli: &Cli) -> Result<()> {
             if let Some(d) = s.strings_form.as_mut() {
                 d.name = text.clone();
             }
+        }
+    }
+    if let Some(rec) = &cli.engine_use {
+        s.engine_form_use(rec.clone());
+        if let (Some(d), Some(car)) = (s.engine_form.as_mut(), &cli.engine_car) {
+            d.first = car.clone();
+        }
+    }
+    if let Some(file) = &cli.engine_add {
+        s.engine_form_add();
+        if let Some(d) = s.engine_form.as_mut() {
+            d.first = file.clone();
         }
     }
     let gpu = pollster::block_on(Gpu::new(None, Gpu::new_instance()))?;

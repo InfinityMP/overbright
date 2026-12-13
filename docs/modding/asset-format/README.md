@@ -1,7 +1,7 @@
 # The Overbright asset format
 
 Status: **draft 1 — design; the core library exists (`crates/ob-asset-format`) and Studio and the run files
-use it; no program reads game data through it.**
+use it; the game reads the career and the car data from open files of a graduated base set, and the rest of its data from the original's files.**
 
 > **This is mostly a design.** The game still reads the original game folder directly, and its caches and mod
 > files are the ones described in the other docs ([asset-cache.md](../../developing/asset-cache.md),
@@ -13,8 +13,9 @@ use it; no program reads game data through it.**
 > as the place a rule will live, where they do not exist yet. Rules, ids and
 > numbers may still change before the first implementation; numbers marked [guess] or [est] are estimates.
 > The format's core library exists (`crates/ob-asset-format`: exact floats, names and digests, bundles, the
-> manifest, `order.txt`, the layer stack and the merge engine, the rule registry); no program reads game data
-> through it yet.
+> manifest, `order.txt`, the layer stack and the merge engine, the rule registry). Of the game's data only the career
+> and the car data are read from open files so far, and only from a base set that holds them
+> ([open-files.md](../open-files.md)); the rest is read from the original's files.
 
 Overbright's own documented, versioned format for everything the engine loads. A one-time **import** turns the
 player's own copy of the game into a **base set** in this format; from then on the game, the launcher, Studio, the

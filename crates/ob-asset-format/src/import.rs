@@ -46,8 +46,11 @@ pub const CONTENT_FOLDERS: &[&str] = &[
 /// The executable: size and SHA-256 for the record only.
 pub const EXE: &str = "SPEED2.EXE";
 
-/// The import epoch (versioning.md §1).
-pub const EPOCH: u32 = 1;
+/// The import epoch (versioning.md §1, §4.2): the newest graduation this build can make or read. It rises when a
+/// kind joins the registry or an existing kind's decoder changes ([`crate::graduate::Kind::since_epoch`]; a test
+/// fails when a registered kind is newer than this). A base set records the epoch of the importer that last wrote
+/// it; a set newer than the running build is refused (`VER.4`), an older one is offered the graduations it lacks.
+pub const EPOCH: u32 = 3;
 
 /// The version of every stage-0 import unit: a whole-file copy.
 pub const UNIT_VERSION: u32 = 1;
@@ -139,7 +142,7 @@ fn imp1(msg: impl Into<String>) -> Refusal {
     Refusal::new(Rule::Imp1, msg)
 }
 
-fn io_err(what: &str, p: &Path, e: std::io::Error) -> Refusal {
+pub(crate) fn io_err(what: &str, p: &Path, e: std::io::Error) -> Refusal {
     // Disk errors have no rule of their own; IMP.1 is the importer's "cannot read or write what it needs".
     imp1(format!("{what} {}: {e}", p.display()))
 }
@@ -501,6 +504,8 @@ pub struct Options<'a> {
     pub stop: Option<&'a AtomicBool>,
     /// The `overbright` version written into `import.toml`.
     pub version: String,
+    /// The kinds that may have graduated units in a set (verify and repair read them back through these).
+    pub kinds: Vec<&'static dyn crate::graduate::Kind>,
 }
 
 impl Default for Options<'_> {
@@ -512,6 +517,7 @@ impl Default for Options<'_> {
             free_space: ob_core::platform::fs::free_space,
             stop: None,
             version: env!("CARGO_PKG_VERSION").to_string(),
+            kinds: crate::graduate::builtin(),
         }
     }
 }
@@ -554,10 +560,10 @@ fn read_journal(path: &Path, identity: &[u8; 32]) -> Option<Journal> {
 }
 
 /// A writer that hashes what passes through it (the bundle's `xxh3-128` digest).
-struct Hashing<W: Write> {
-    inner: W,
-    h: xxhash_rust::xxh3::Xxh3,
-    n: u64,
+pub(crate) struct Hashing<W: Write> {
+    pub(crate) inner: W,
+    pub(crate) h: xxhash_rust::xxh3::Xxh3,
+    pub(crate) n: u64,
 }
 
 impl<W: Write> Write for Hashing<W> {
@@ -1003,6 +1009,22 @@ pub struct Record {
     pub identity: [u8; 32],
     pub scan: Scan,
     pub bundles: BTreeMap<String, (u64, Digest)>,
+    /// `importer.epoch`.
+    pub epoch: u32,
+    /// Every import unit as recorded (`[[unit]]`).
+    pub units: BTreeMap<String, UnitRecord>,
+}
+
+/// One `[[unit]]` of `import.toml`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitRecord {
+    pub version: u32,
+    /// `kept` (stage 0) or `decoded` (graduated, §4.1).
+    pub decoded: bool,
+    /// The graduating kind of a decoded unit.
+    pub kind: Option<String>,
+    /// The Eq1 reference hash (`model`).
+    pub model: Option<Digest>,
 }
 
 /// Reads `<set>/import.toml`.
@@ -1048,24 +1070,67 @@ pub fn read_record(set: &Path) -> Result<Record, Refusal> {
         bundles.insert(name.to_string(), (size, d));
     }
     let id = set.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(Record { id, identity, scan: Scan { root: PathBuf::new(), files, skipped, exe: None }, bundles })
+    let epoch = doc.get("importer").and_then(|t| t.get("epoch")).and_then(|v| v.as_integer()).unwrap_or(0) as u32;
+    let mut units = BTreeMap::new();
+    for u in doc.get("unit").and_then(|v| v.as_array()).into_iter().flatten() {
+        let Some(name) = u.get("name").and_then(|v| v.as_str()) else { continue };
+        units.insert(
+            name.to_string(),
+            UnitRecord {
+                version: u.get("version").and_then(|v| v.as_integer()).unwrap_or(1) as u32,
+                decoded: u.get("state").and_then(|v| v.as_str()) == Some("decoded"),
+                kind: u.get("kind").and_then(|v| v.as_str()).map(str::to_string),
+                model: u.get("model").and_then(|v| v.as_str()).and_then(|d| Digest::parse(d).ok()),
+            },
+        );
+    }
+    Ok(Record {
+        id,
+        identity,
+        scan: Scan { root: PathBuf::new(), files, skipped, exe: None },
+        bundles,
+        epoch,
+        units,
+    })
 }
 
 /// Re-checks every bundle of a finished base set (`base verify`): size, digest, CRCs and every kept file's SHA-256.
 /// Returns the damaged units with the reason; empty when the set is whole.
 pub fn verify(set: &Path, threads: usize, progress: Progress) -> Result<Vec<(String, Refusal)>, Refusal> {
+    verify_with(set, threads, &crate::graduate::builtin(), progress)
+}
+
+/// [`verify`] with the kinds that may have graduated units: a graduated unit is read back through its kind (maps,
+/// rebuild, Eq1; graduate.rs), a stage-0 unit as before.
+pub fn verify_with(
+    set: &Path,
+    threads: usize,
+    kinds: &[&'static dyn crate::graduate::Kind],
+    progress: Progress,
+) -> Result<Vec<(String, Refusal)>, Refusal> {
+    if crate::graduate::in_progress(set) {
+        return Err(Refusal::new(
+            Rule::Lay3,
+            format!("a graduation of {} is under way or was interrupted: run `overbright-import graduate`", set.display()),
+        ));
+    }
     let rec = read_record(set)?;
     let units = units(&rec.scan);
     let all: Vec<(&String, &Vec<usize>)> = units.iter().collect();
     let damaged = Mutex::new(Vec::new());
     for_units(&all, threads, None, &|unit, idx| {
-        let r = check_unit(
-            &rec.scan,
-            unit,
-            idx,
-            &set.join("bundles").join(format!("{unit}.obz")),
-            rec.bundles.get(unit).copied().or(Some((0, Alg::Xxh3_128.of(b"")))),
-        );
+        let r = if rec.units.get(unit).is_some_and(|u| u.decoded) {
+            crate::graduate::verify_unit(set, &rec, unit, kinds)
+        } else {
+            check_unit(
+                &rec.scan,
+                unit,
+                idx,
+                &set.join("bundles").join(format!("{unit}.obz")),
+                rec.bundles.get(unit).copied().or(Some((0, Alg::Xxh3_128.of(b"")))),
+            )
+            .map(|_| ())
+        };
         match r {
             Ok(_) => progress(&format!("unit={unit} ok")),
             Err(e) => {
@@ -1084,7 +1149,7 @@ pub fn verify(set: &Path, threads: usize, progress: Progress) -> Result<Vec<(Str
 /// same files (its identity matches the record). The rebuilt bundles are identical to the originals (the writer
 /// is deterministic), so `import.toml` stays as it is.
 pub fn repair(set: &Path, game: &Path, opt: &Options, progress: Progress) -> Result<Vec<String>, Refusal> {
-    let damaged = verify(set, opt.threads, progress)?;
+    let damaged = verify_with(set, opt.threads, &opt.kinds, progress)?;
     if damaged.is_empty() {
         return Ok(Vec::new());
     }
@@ -1102,6 +1167,13 @@ pub fn repair(set: &Path, game: &Path, opt: &Options, progress: Progress) -> Res
     let dir = set.join("bundles");
     let mut fixed = Vec::new();
     for (unit, _) in damaged {
+        if rec.units.get(&unit).is_some_and(|u| u.decoded) {
+            crate::graduate::repair_unit(set, game, &rec, &unit, &opt.kinds, progress)?;
+            crate::graduate::verify_unit(set, &rec, &unit, &opt.kinds)?;
+            progress(&format!("unit={unit} repaired"));
+            fixed.push(unit);
+            continue;
+        }
         let idx = units.get(&unit).ok_or_else(|| Refusal::new(Rule::Lay3, format!("unknown unit {unit}")))?;
         write_unit(&scan, &unit, idx, &dir)?;
         check_unit(&scan, &unit, idx, &dir.join(format!("{unit}.obz")), rec.bundles.get(&unit).copied())?;

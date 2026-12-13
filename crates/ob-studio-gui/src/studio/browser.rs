@@ -62,6 +62,8 @@ pub enum Act {
     ExportModel { solid: usize, name: String },
     /// Bring the model's exported file, edited outside, back as a mod model (from `.editor/reference/`).
     ImportModel { solid: usize, name: String },
+    /// Watch the model's exported file while it is edited in an outside program: each save is one undo step.
+    WatchModel { solid: usize, name: String },
     /// Play a sound's first sample on the audio output (only on a click or Enter: nothing plays by itself).
     PlaySound { bank: String, sample: u32, name: String },
     /// Write a sound as a WAV (into the mod's `.editor/reference/`, marked as from the game files).
@@ -78,6 +80,10 @@ pub enum Act {
     ExportEngine { name: String },
     /// Give the Bench's car this engine recording in the mod (`audio/engine/assign.toml`).
     AssignEngine { name: String },
+    /// Open Use for a car on this engine recording.
+    UseEngine { name: String },
+    /// Open Add a recording.
+    AddEngine,
 }
 
 /// What the page drew where (the layout check).
@@ -402,6 +408,22 @@ impl Page {
     pub fn import_act(&self) -> Option<Act> {
         match self.export_act()? {
             Act::ExportModel { solid, name } => Some(Act::ImportModel { solid, name }),
+            _ => None,
+        }
+    }
+
+    /// What Ctrl+Shift+U does: give the focused engine recording to a car.
+    pub fn engine_use_act(&self) -> Option<Act> {
+        match self.export_act()? {
+            Act::ExportEngine { name } => Some(Act::UseEngine { name }),
+            _ => None,
+        }
+    }
+
+    /// What Ctrl+Shift+W does: watch the focused model's exported file.
+    pub fn watch_act(&self) -> Option<Act> {
+        match self.export_act()? {
+            Act::ExportModel { solid, name } => Some(Act::WatchModel { solid, name }),
             _ => None,
         }
     }
@@ -1209,6 +1231,14 @@ impl Page {
                         *act = self.import_act();
                     }
                     drawn.buttons.push(ir);
+                    // And the file is watched while it is edited: each save one undo step.
+                    let wr = Rect::from_min_size(ir.right_top() + vec2(8.0, 0.0), vec2(120.0, 24.0));
+                    if wr.right() <= r.right() - 4.0 {
+                        if ui.put(wr, small_button(words::t(words::WATCH_MODEL), false)).clicked() {
+                            *act = self.watch_act();
+                        }
+                        drawn.buttons.push(wr);
+                    }
                 }
             }
         }

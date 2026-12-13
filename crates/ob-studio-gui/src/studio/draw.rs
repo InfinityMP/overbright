@@ -9,6 +9,7 @@ use ob_look::legends::{Dir, Glyph, Symbol};
 
 use crate::editor::theme::{self, LABEL, SEMI, font, rgb, tokens};
 
+use super::words;
 use super::workspace::Workspace;
 
 /// Where a value comes from (Changes, the Inspector, the tree).
@@ -407,6 +408,30 @@ pub fn rail_icon(p: &Painter, w: Workspace, c: Pos2, col: Color32) {
             p.circle_stroke(c + vec2(4.5, 3.0), 2.5, s);
             p.line_segment([c + vec2(-10.0, 8.0), c + vec2(10.0, 8.0)], s);
         }
+        Workspace::Cars => {
+            let cc = c + vec2(2.0, -1.0);
+            // A car seen from the side over a dashed line: a copy of it.
+            p.add(Shape::line(vec![cc + vec2(-10.0, 0.0), cc + vec2(-7.0, -4.0), cc + vec2(-1.0, -6.0), cc + vec2(3.0, -4.0), cc + vec2(5.0, 0.0)], s));
+            p.line_segment([cc + vec2(-10.0, 0.0), cc + vec2(5.0, 0.0)], s);
+            p.circle_stroke(cc + vec2(-6.5, 1.0), 2.0, s);
+            p.circle_stroke(cc + vec2(1.0, 1.0), 2.0, s);
+            for i in 0..4 {
+                let x = -10.0 + i as f32 * 5.5;
+                p.line_segment([cc + vec2(x, 8.0), cc + vec2(x + 3.0, 8.0)], s);
+            }
+        }
+        Workspace::Career => {
+            // Three columns of cards joined by a line: stages of events.
+            for (i, n) in [2usize, 3, 1].into_iter().enumerate() {
+                let x = -10.0 + i as f32 * 9.0;
+                for k in 0..n {
+                    let y = -9.0 + k as f32 * 7.0 + if n == 1 { 7.0 } else { 0.0 };
+                    p.rect_stroke(Rect::from_min_size(c + vec2(x, y), vec2(6.0, 5.0)), 1.0, s, StrokeKind::Inside);
+                }
+            }
+            p.line_segment([c + vec2(-4.0, -6.0), c + vec2(-1.0, -6.0)], s);
+            p.line_segment([c + vec2(5.0, 1.0), c + vec2(8.0, 1.0)], s);
+        }
         Workspace::Mod => {
             let top = [c + vec2(0.0, -9.0), c + vec2(8.0, -4.5), c + vec2(0.0, 0.0), c + vec2(-8.0, -4.5)];
             p.add(Shape::closed_line(top.to_vec(), s));
@@ -451,7 +476,7 @@ pub fn v_scrollbar(ui: &egui::Ui, body: Rect, id: egui::Id, scroll: &mut f32, co
     let room = (track.height() - thumb_h).max(1.0);
     let at = track.top() + *scroll / (content - body.height()) * room;
     let thumb = Rect::from_min_size(pos2(track.left() + 2.0, at), vec2(4.0, thumb_h));
-    let grab = ui.interact(track, id, egui::Sense::drag());
+    let grab = named(ui.interact(track, id, egui::Sense::drag()), words::t(words::SCROLL_BAR));
     if grab.dragged() {
         *scroll = (*scroll + grab.drag_delta().y / room * (content - body.height())).clamp(0.0, content - body.height());
     }

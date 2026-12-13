@@ -67,6 +67,10 @@ def read_trace(path):
     return out
 
 
+# The model hashes of the unit scene's runs per (arm, mode, scene): one value per arm, equal across arms.
+MODELS = defaultdict(set)
+
+
 def run_values(base, scene):
     """Measures of one run (dict name -> (kind, ms)), or None when the run did not complete."""
     txt = open(base + ".txt", encoding="utf-8", errors="replace").read()
@@ -85,6 +89,17 @@ def run_values(base, scene):
             v[m.group(1)] = ("total", float(m.group(2)))
         if not v:
             return None
+    elif scene == "unit":
+        # One unit's load by the importer's bench (loadgate.sh scene `unit`): its total, stages in the trace.
+        try:
+            j = json.load(open(base + ".json", encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        v["load"] = ("total", float(j["load_ms"]))
+        m = re.search(r"^bench unit \S+: .* model (\S+)$", txt, re.M)
+        if not m:
+            return None
+        MODELS[os.path.basename(base).rsplit("__r", 1)[0]].add(m.group(1))
     else:
         try:
             j = json.load(open(base + ".json", encoding="utf-8"))
@@ -301,6 +316,12 @@ def cmd_gate(args):
             lines.append(f"loadgate: {mode}: slower, not proven (repeat with more runs): " + ", ".join(f"{r['scene']} {r['measure']} {r['shift']:+.1f} ms (p {r['p_slower']:.2g})" for r in unsure[:4]))
         if fast:
             lines.append(f"loadgate: {mode}: faster: " + ", ".join(f"{r['scene']} {r['measure']} {r['shift']:+.1f} ms" for r in sorted(fast, key=lambda r: r['shift'])[:4]))
+    # The unit scene: both arms must have loaded the same model (Eq1), or the faster arm loaded something else.
+    for mode in modes:
+        ma, mb = MODELS.get(f"{args.base}__{mode}__unit", set()), MODELS.get(f"{args.new}__{mode}__unit", set())
+        if (ma or mb) and (len(ma) != 1 or ma != mb):
+            bad = True
+            lines.append(f"loadgate: {mode} unit: the arms loaded different models ({args.base}: {sorted(ma)}, {args.new}: {sorted(mb)})")
     if not modes:
         bad = True
         lines.append(f"loadgate: no runs of {args.base} and {args.new} in {args.out}/runs")

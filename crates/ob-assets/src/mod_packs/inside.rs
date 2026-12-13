@@ -29,6 +29,10 @@ pub struct Inside {
     pub textures: usize,
     /// Collision edits (walls and grounds drawn, faces taken out).
     pub collision: usize,
+    /// The cars it adds (`cars/added.toml`), each a copy of another car: `NAME (copy of CAR)`.
+    pub added_cars: Vec<String>,
+    /// The record overlays it brings (`records/<kind>.toml`): the kind, the records it changes and the values.
+    pub overlays: Vec<(String, usize, usize)>,
     /// Each prop edit in words (for the edit report).
     pub prop_lines: Vec<String>,
     /// Each race in words.
@@ -103,7 +107,23 @@ impl Inside {
         .filter(|(c, ..)| *c > 0)
         .map(|(c, a, b)| n(c, a, b))
         .collect();
+        let mut kinds = kinds;
+        if !self.added_cars.is_empty() {
+            kinds.push(n(self.added_cars.len(), "added car", "added cars"));
+        }
+        for (kind, records, values) in &self.overlays {
+            kinds.push(format!(
+                "{} {} on {} {kind} {}",
+                values,
+                if *values == 1 { "value" } else { "values" },
+                records,
+                if *records == 1 { "record" } else { "records" }
+            ));
+        }
         v.push(if kinds.is_empty() { "Changes nothing the game reads".into() } else { format!("Changes {}", kinds.join(", ")) });
+        for c in &self.added_cars {
+            v.push(format!("Adds car {c}"));
+        }
         if !self.regions.is_empty() {
             v.push(format!("Regions {}", self.regions.join(", ")));
         }
@@ -199,7 +219,8 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
             }
             out.regions = regions.into_iter().collect();
         }
-        out.affects_play = super::sidecar::affects_play(m, super::content::read(&root).ok().flatten().as_ref());
+        out.affects_play = root_affects_play(m, super::content::read(&root).ok().flatten().as_ref(), &root);
+        (out.added_cars, out.overlays) = cars_and_overlays(&root);
         let mut seen = BTreeSet::new();
         for car in [false, true] {
             for d in super::content::texture_dirs(&root, car) {
@@ -233,6 +254,45 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
     out
 }
 
+/// Whether the pack in `root` (manifest `m`, map data `map`) changes something a saved game depends on: what its
+/// manifest or map data say ([`super::sidecar::affects_play`]), or the files it brings that change what a profile
+/// can own or how the game plays: add-on parts, added cars, record overlays and engine tables. The one check for the
+/// save sidecar and Look inside, so a pack without the manifest flag is still tagged by what it holds.
+pub(super) fn root_affects_play(
+    m: &ob_asset_format::manifest::Manifest,
+    map: Option<&ob_map::tools::map::format::MapMod>,
+    root: &std::path::Path,
+) -> bool {
+    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() {
+        return true;
+    }
+    let (cars, overlays) = cars_and_overlays(root);
+    !cars.is_empty()
+        || !overlays.is_empty()
+        || !ob_asset_format::engine_tables::load(&[(String::new(), root.to_path_buf())]).0.is_empty()
+}
+
+/// The cars a pack root adds and the record overlays it brings (those that read; a file that does not is left out).
+fn cars_and_overlays(root: &std::path::Path) -> (Vec<String>, Vec<(String, usize, usize)>) {
+    let cars = std::fs::read_to_string(root.join(crate::car::added::FILE))
+        .ok()
+        .and_then(|t| crate::car::added::read_declarations(&t, "").ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| format!("{} (copy of {})", c.name, c.copy_of))
+        .collect();
+    let mut overlays = Vec::new();
+    for kind in ob_asset_format::records::KINDS {
+        let Ok(bytes) = std::fs::read(root.join(format!("records/{kind}.toml"))) else { continue };
+        let Ok(file) = ob_asset_format::records::parse(kind, &bytes) else { continue };
+        let records: BTreeSet<&str> = file.entries.iter().map(|e| e.record.as_str()).collect();
+        if !file.entries.is_empty() {
+            overlays.push((kind.to_string(), records.len(), file.entries.len()));
+        }
+    }
+    (cars, overlays)
+}
+
 /// The text of a pack's `provenance.toml` (a folder's file, or the entry in the pack file).
 pub(super) fn provenance_text(p: &modpack::Installed) -> Option<String> {
     use ob_asset_format::bundle::{self, Bundle};
@@ -254,4 +314,29 @@ fn converted_from(text: &str) -> Option<String> {
         return None;
     }
     Some(t.get("converted_from").and_then(toml::Value::as_str).unwrap_or("an older mod").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pack_root_reports_its_added_cars_and_record_overlays() {
+        let d = std::env::temp_dir().join(format!("ob-inside-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("cars")).unwrap();
+        std::fs::create_dir_all(d.join("records")).unwrap();
+        std::fs::write(d.join("cars/added.toml"), "[[added]]\nname = \"OBCAR\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+        let set = |r: &str, f: &str, v: &str| format!("[[set]]\nrecord = \"{r}\"\nfield = \"{f}\"\nvalue = {v}\n\n");
+        let head = |k: &str| format!("schema = \"ob.record-overlay/1.0\"\nkind = \"{k}\"\n\n");
+        std::fs::write(d.join("records/car.toml"), head("car") + &set("OBCAR", "tyre.front.grip", "1.6") + &set("OBCAR", "tyre.rear.grip", "1.6")).unwrap();
+        std::fs::write(d.join("records/event.toml"), head("event") + &set("S2_CIRCUIT_3", "purse", "450")).unwrap();
+        let (cars, overlays) = cars_and_overlays(&d);
+        assert_eq!(cars, ["OBCAR (copy of PEUGOT)"]);
+        assert_eq!(overlays, [("car".to_string(), 1, 2), ("event".to_string(), 1, 1)]);
+        let i = Inside { added_cars: cars, overlays, affects_play: true, made_for: "any".into(), ..Default::default() };
+        let text = i.lines().join("\n");
+        assert!(text.contains("Changes 1 added car, 2 values on 1 car record, 1 value on 1 event record"), "{text}");
+        assert!(text.contains("Adds car OBCAR (copy of PEUGOT)") && text.contains(AFFECTS_PLAY) && !text.contains("nothing the game reads"), "{text}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

@@ -81,7 +81,7 @@ pub struct Model {
     pub names: [[u32; 4]; 2],
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PartDb {
     pub parts: Vec<Part>,
     pub models: Vec<Model>,
@@ -98,6 +98,10 @@ pub struct PartDb {
     /// slot, two groups} (0x6101F0).
     pub slot_groups: Vec<[u32; 2]>,
     pub group_overrides: Vec<(u32, u32, [u32; 2])>,
+    /// Add-on groups a slot's walk meets after the slot's own two (docs/modding/add-on-parts.md): (car name hash, 0
+    /// for every car; slot; group hash). Empty in the game's own database, so every walk is then the original's;
+    /// parts a pack adds sit last in the walk, so no original part's position (the owned-part bit) moves.
+    pub extra_walk: Vec<(u32, u8, u32)>,
     /// Built on first use: per (group index, part type) the indices of the
     /// parts a search for that group may return (in database order, the
     /// group's exclusions applied), so a slot's search no longer scans
@@ -154,7 +158,7 @@ impl PartDb {
         if parts.is_empty() {
             bail!("part database without parts");
         }
-        Ok(PartDb { parts, models, attributes, lists, strings, groups, slot_groups: Vec::new(), group_overrides: Vec::new(), index: std::sync::OnceLock::new() })
+        Ok(PartDb { parts, models, attributes, lists, strings, groups, slot_groups: Vec::new(), group_overrides: Vec::new(), extra_walk: Vec::new(), index: std::sync::OnceLock::new() })
     }
 
     /// Find the database and the slot groups (0x34607) in GLOBALB.BUN and
@@ -169,6 +173,67 @@ impl PartDb {
         Ok(db)
     }
 
+    /// Appends a part group: its hash after the last group, `parts` (each with `group` set to the new group's
+    /// index) after the last part, and per-car slot overrides after the last override. Every original group,
+    /// part and override keeps its index, so no slot walk of a car outside the new group changes (the owned-part
+    /// bits count positions in a walk, docs/formats/saves-options.md). None, and nothing changed, when the group
+    /// hash is taken or no group index is free (part +7 is a byte).
+    pub fn append_group(&mut self, hash: u32, parts: &[Part], overrides: &[(u32, u32, [u32; 2])]) -> Option<u8> {
+        if self.groups.contains(&hash) || self.groups.len() > u8::MAX as usize {
+            return None;
+        }
+        let index = self.groups.len() as u8;
+        self.groups.push(hash);
+        self.parts.extend(parts.iter().map(|p| Part { group: index, ..*p }));
+        self.group_overrides.extend_from_slice(overrides);
+        // The search index is built from the parts; build it again on next use.
+        self.index = std::sync::OnceLock::new();
+        Some(index)
+    }
+
+    /// Adds `text` to the string pool (on a dword boundary, as the pool is indexed) and returns its index; None
+    /// when the pool is full (the index is 16 bits).
+    pub fn add_string(&mut self, text: &str) -> Option<u16> {
+        while self.strings.len() % 4 != 0 {
+            self.strings.push(0);
+        }
+        let index = u16::try_from(self.strings.len() / 4).ok()?;
+        self.strings.extend(text.bytes().map(|b| if b.is_ascii() { b } else { b'?' }));
+        self.strings.push(0);
+        Some(index)
+    }
+
+    /// Adds a model of solid hashes (`names`: two groups of four LODs, 0xFFFFFFFF for none) and returns its index.
+    /// A model of hashes does not depend on the part's group, so a part may move to a new group and keep its solids.
+    pub fn add_model(&mut self, middle: u16, names: [[u32; 4]; 2]) -> Option<u16> {
+        let index = u16::try_from(self.models.len()).ok().filter(|&i| i != 0xFFFF)?;
+        self.models.push(Model { named: false, middle, names });
+        Some(index)
+    }
+
+    /// Whether `part` is in a group only an added walk meets ([`Self::add_walk`]): a mod pack's add-on part. None in
+    /// the game's own database.
+    pub fn in_added_walk(&self, part: &Part) -> bool {
+        !self.extra_walk.is_empty()
+            && self.groups.get(part.group as usize).is_some_and(|g| self.extra_walk.iter().any(|w| w.2 == *g))
+    }
+
+    /// Lets the walk of `slot` meet `group` after its own groups, on the car whose name hashes to `car` (0: every
+    /// car). Rebuilds the search index on next use.
+    pub fn add_walk(&mut self, car: u32, slot: u8, group: u32) {
+        if !self.extra_walk.contains(&(car, slot, group)) {
+            self.extra_walk.push((car, slot, group));
+        }
+        self.index = std::sync::OnceLock::new();
+    }
+
+    /// The parts of the group `group` (a hash) a car of that group may take, every slot, in database order (the
+    /// group's exclusions applied): what a copy of a car's own parts takes.
+    pub fn own_parts(&self, group: u32) -> Vec<Part> {
+        let Some(index) = self.groups.iter().position(|&h| h == group) else { return Vec::new() };
+        self.parts.iter().filter(|p| p.group as usize == index && !self.excluded(p, group)).copied().collect()
+    }
+
     /// The two groups a car's parts for `slot` come from (0x6101F0).
     pub fn slot_groups(&self, car: &str, slot: usize) -> [u32; 2] {
         let car_hash = bin_hash(car);
@@ -177,6 +242,17 @@ impl PartDb {
         }
         let g = self.slot_groups.get(slot).copied().unwrap_or([0xFFFF_FFFF; 2]);
         g.map(|h| if h == 0xFFFF_FFFF { car_hash } else { h })
+    }
+
+    /// The groups a walk of `slot` on `car` meets, in order (0x61B990): the slot's two groups, then the add-on groups
+    /// of the car and of every car ([`Self::extra_walk`]).
+    fn walk_groups(&self, car: &str, slot: usize) -> Vec<u32> {
+        let mut out: Vec<u32> = self.slot_groups(car, slot).into_iter().filter(|&g| g != 0).collect();
+        if !self.extra_walk.is_empty() {
+            let car_hash = bin_hash(car);
+            out.extend(self.extra_walk.iter().filter(|&&(c, s, _)| s as usize == slot && (c == 0 || c == car_hash)).map(|&(_, _, g)| g));
+        }
+        out
     }
 
     /// The parts of group `group` (a hash) of part type `kind` the group's
@@ -210,9 +286,8 @@ impl PartDb {
     /// and level when asked, skipping parts the car's group excludes.
     pub fn find(&self, car: &str, slot: usize, hash: Option<u32>, level: Option<u8>) -> Option<&Part> {
         let kind = *SLOT_TYPES.get(slot)?;
-        self.slot_groups(car, slot)
+        self.walk_groups(car, slot)
             .into_iter()
-            .filter(|&g| g != 0)
             .find_map(|group| self.group_parts(group, kind).find(|p| hash.is_none_or(|h| p.hash == h) && level.is_none_or(|l| p.level == l)))
     }
 
@@ -231,7 +306,7 @@ impl PartDb {
     pub fn parts_for(&self, car: &str, slot: usize) -> Vec<&Part> {
         let Some(&kind) = SLOT_TYPES.get(slot) else { return Vec::new() };
         let mut out: Vec<&Part> = Vec::new();
-        for group in self.slot_groups(car, slot).into_iter().filter(|&g| g != 0) {
+        for group in self.walk_groups(car, slot) {
             for p in self.group_parts(group, kind) {
                 // find_after resumes after a part's first place in the
                 // walk, so a part met again ends it.
@@ -248,7 +323,7 @@ impl PartDb {
     /// 0x61BA60 walk them in the order 0x61B990 searches).
     pub fn find_after(&self, car: &str, slot: usize, after: Option<&Part>) -> Option<&Part> {
         let kind = *SLOT_TYPES.get(slot)?;
-        let mut candidates = self.slot_groups(car, slot).into_iter().filter(|&g| g != 0).flat_map(|group| self.group_parts(group, kind));
+        let mut candidates = self.walk_groups(car, slot).into_iter().flat_map(|group| self.group_parts(group, kind));
         match after {
             None => candidates.next(),
             Some(a) => candidates.skip_while(|p| !std::ptr::eq(*p, a)).nth(1),
@@ -260,7 +335,7 @@ impl PartDb {
     /// [`Self::find_after`] steps through one at a time).
     pub fn slot_parts(&self, car: &str, slot: usize) -> Vec<&Part> {
         let Some(&kind) = SLOT_TYPES.get(slot) else { return Vec::new() };
-        self.slot_groups(car, slot).into_iter().filter(|&g| g != 0).flat_map(|group| self.group_parts(group, kind)).collect()
+        self.walk_groups(car, slot).into_iter().flat_map(|group| self.group_parts(group, kind)).collect()
     }
 
     /// [`Self::slot_parts`] by a scan of every part (the indexed search's
@@ -268,9 +343,8 @@ impl PartDb {
     #[doc(hidden)]
     pub fn slot_parts_scan(&self, car: &str, slot: usize) -> Vec<&Part> {
         let Some(&kind) = SLOT_TYPES.get(slot) else { return Vec::new() };
-        self.slot_groups(car, slot)
+        self.walk_groups(car, slot)
             .into_iter()
-            .filter(|&g| g != 0)
             .flat_map(|group| {
                 let index = self.groups.iter().position(|&h| h == group);
                 self.parts.iter().filter(move |p| Some(p.group as usize) == index && p.slot == kind && !self.excluded(p, group))

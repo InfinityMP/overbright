@@ -1,7 +1,57 @@
 # Asset format: career data, events, stages, tracks, magazines
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **partly implemented** (the tables, tricks and track records as open files, and the editable values as record overlays; the rest is design). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
+
+## Implemented: the career tables as open files (graduation of unit `global`)
+
+`overbright-import graduate` moves the career tables of `GLOBAL/GLOBALB.BUN` into open files of the base set's `global`
+bundle (`crates/ob-asset-format/src/career.rs`). Unit `global` has one kind, the cars kind ([cars.md](cars.md)); it asks
+the career module about every chunk, so the unit's decoder grew (kind `cars`, unit version 2: a set graduated by version 1
+is re-derived by the next `graduate`). What is implemented differs from the full design below:
+
+| Chunk of `GLOBALB.BUN` | Item (`global/career/…`) | Records |
+|---|---|---|
+| career container 0x34A1D string pool | `pool.toml` | `strings`: every string, in order |
+| 0x34A11 events, 0x34A18 stages, 0x34A19 sponsors, 0x34A14 brands, 0x34A16 milestones | `events.toml`, `stages.toml`, `sponsors.toml`, `brands.toml`, `milestones.toml` | `[[event]]` … |
+| 0x34A12 shops, 0x34A17 messages, 0x34A1B world challenges, 0x34A1E cash pickups, 0x34A1F car unlocks | `shops.toml`, `messages.toml`, `challenges.toml`, `cash-pickups.toml`, `car-unlocks.toml` | `[[shop]]`, `[[message]]`, `[[challenge]]`, `[[cash_pickup]]`, `[[car_unlock]]` |
+| 0x34A07 style tricks (top level, 8 bytes of 0x11 ahead) | `tricks.toml` | `[[trick]]` |
+| 0x34201 track records (top level) | `tracks.toml` | `[[track]]` |
+
+- One file per table, not the single `career.toml` of §2; the track maps are the track records' own fields
+  (`map_left`, `map_top`, `map_size`, `map_zoom`, `map_window.0`…`2`, `map_window_fixed`), not a file of their own.
+- **Every table is Eq2** (`bytes` proof), where the design of §6 has Eq1 with a shadow for six of them. The pool is data: it lists
+  all 828 strings (the 218 no table reads included), and a text in `name`, `movie` or `opp.k.name` is the string at the
+  offset it names. The reference install's pool holds each string once, so a text names one offset; the kind takes the pool
+  (and with it events, sponsors, messages and challenges) only when every string is printable ASCII and none repeats, and
+  the first is empty. Old bytes in unused slots are fields of their own, so no shadow and no patch is kept.
+- A record writes every byte: the named fields of §3, and `u_0x<offset> = "hex:…"` for the bytes no field names; zero
+  fields are left out. A text field after which the old bytes stay (`name_tail = "hex:…"`) or that is not clean text
+  (`raw_name = "hex:…"`) keeps them. A hash field is the name when one is known (the pool's strings, the car type names,
+  the career's own names, `RANDOM`, `EV_nn`) and `"0x<hex>"` otherwise; a `hash` that is the hash of the record's `name`
+  is left out.
+- An event's goal or opponent area is one of three views, named by `area = "opponents"` (the five opponent slots as
+  `opp.<k>.name`, `.mode`, `.skill`, `.car`, `.difficulty.<d>`, `.block`), `area = "goals"` (`goal.<k>.kind`,
+  `.target`) or no key (the area as hex). In the reference install 212 events have opponents, 2 goals, 10 neither.
+- The kind takes the first career container only (the game loads only that one); the second container,
+  `0x34202` and the magazines (`FRONTEND/MAGAZINES_*.BIN`) stay as they were: kept bytes. It takes none of it unless
+  `GlobalB.lzc` unpacks to as many bytes as `GLOBALB.BUN` has (**verified** on the reference install: the unpacked file is
+  `GLOBALB.BUN`, byte for byte).
+- Reading: a line reader for the writer's own shape; any other spelling goes through the TOML parser.
+
+**The game reads the career from the open files.** With a base set that holds `global/career/…` items, the career
+loader reads `GLOBALB.BUN` (which the layer rebuilds from the items, so an edited item reaches it) in place of unpacking
+`GlobalB.lzc`; the style tricks come from `GLOBALB.BUN` as before. Without such a set the loader reads `GlobalB.lzc`
+exactly as before, and a copy of `GLOBALB.BUN` in the game folder that replaced the set's wins over the items.
+
+**Edits of existing values** are record overlays ([records.md](records.md)), kinds `event`, `stage`, `sponsor`,
+`milestone`, `cash-pickup`, `challenge`, `trick` and `track`; the fields are the ones §3 marks **M** (event `purse`,
+`traffic`, `throttle`, `race.<k>.laps`; stage `outrun_bank`, `cover_cash`, `skill_wins`, `skill.0`, `skill.1`; sponsor `purse`,
+`bonus`; milestone `cash`; cash pickup `cash`; challenge `time_s`; every trick value; track records, traffic, start gaps,
+map calibration and `hidden`). Nothing is added, removed or renamed (§1.2). Shops, brands, messages and car unlocks have
+no such field. Studio's Data page lists the rows (tab Career, one sub-tab per kind) and edits those values.
+
+Rule prefix: `CRR`; CRR.13 and CRR.14 are the item files' (an unknown field, a name that is no string of the pool).
 
 This page defines how the career tables, the race-track records, the style-points table, the magazine data and the
 track maps' calibration are stored. Field meanings come from `docs/formats/career-1.md` ("Career", "Sponsors",
@@ -546,6 +596,8 @@ loads unchanged without the pack.
 | CRR.10 | `magazines`: a list longer than its slots. |
 | CRR.11 | (warning) A track whose `region` has no `world/<REGION>/` unit in the stack: its races cannot run and it is not offered. |
 | CRR.12 | Two files of one pack set the same field of one item (§2). |
+| CRR.13 | A career item file with a field its record does not have, a field twice, a value of the wrong type or range, or an `area` that is not `opponents` or `goals` (events only). |
+| CRR.14 | A name in a pooled table that is no string of `pool.toml`, a pooled table without `pool.toml`, or a pool with a string twice, outside printable ASCII, or whose first string is not empty. |
 <!-- /generated -->
 
 ## 9. Versioning and extension
@@ -557,8 +609,10 @@ loads unchanged without the pack.
 
 ## 10. Open points
 
-1. How open events, stage ends and unlocks are evaluated in full, and what breaks when events are added: the
-   condition for every **M** list to grow, the save's capacities (visit table 0x180, win lists 35 / 4 / 10).
+1. Traced: how open events, stage ends and unlocks are evaluated, and the limits a pack must keep (open list 64,
+   32 candidates per stage and slot, visit table 384, win lists 35 / 4 / 10, the hard-coded last race 0x04CCE3E1,
+   stage definitions 0..5, marker table 64, World Map list 71), in [formats: Career progression](../../formats/career-2.md#career-progression-what-opens-events-ends-stages-and-unlocks-and-the-limits-a-career-pack-must-keep).
+   Still open there: what event `+0x0C` values 0, 1 and 2 mean (no gating reader found).
 2. Event `+0x06`, `+0x14`, `+0x2C`; stage `u_0x06`, `u_0x26`, `u_0x2c`, `u_0x35`, `u_0x36`, `u_0x38`, `u_0x4c`;
    shop `+0x52..+0x73`, `u_0x78`; car unlock `u_0x04`; message `+0x06`.
 3. The second career container (8 events, 2 stages): no reader found for its career tables; kept. Its performance,

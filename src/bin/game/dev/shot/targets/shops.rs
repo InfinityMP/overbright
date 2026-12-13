@@ -6,6 +6,8 @@ use super::*;
 pub(super) const TARGETS: &[Target] = &[
     Target::name("parts_bumper", parts_bumper),
     Target::name("parts_hood", parts_hood),
+    Target::name("parts_hood_last", parts_hood_last),
+    Target::name("parts_hood_pick", parts_hood_pick),
     Target::name("paint_base", paint_base),
     Target::name("paint_engine", paint_engine),
     Target::name("storage", storage),
@@ -78,6 +80,44 @@ pub(super) fn parts_hood(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
         _ => 0,
     };
     Ok(game.parts_browser(hood, Some(0)))
+}
+
+/// The hoods' list on its last part: with a mod pack's add-on part for the car, that part (the walk meets add-on
+/// parts last).
+pub(super) fn parts_hood_last(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    let (hood, last) = match game.parts_browser(0, None) {
+        Mode::Menu(Menu::Parts(b)) => {
+            let hood = b.categories.iter().position(|c| c.slot == 0x09).unwrap_or(0);
+            if let Some(c) = b.categories.get(hood) {
+                log::info!("shot hoods: {:?}", c.parts.iter().map(|p| format!("{:08X}", p.0)).collect::<Vec<_>>());
+            }
+            (hood, b.categories.get(hood).map_or(0, |c| c.parts.len().saturating_sub(1)))
+        }
+        _ => (0, 0),
+    };
+    Ok(game.parts_browser(hood, Some(last)))
+}
+
+/// The hoods' list on the part NFSU2_SHOT_PART names: the preview shows that part on the car.
+pub(super) fn parts_hood_pick(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    // A hash in hex, `pack/part name` (an add-on part), or `stock` (the list's first part).
+    let v = std::env::var("NFSU2_SHOT_PART").unwrap_or_default();
+    let want = match v.split_once('/') {
+        Some((pack, name)) => Some(ob_assets::car::addon_parts::part_hash(pack, name)),
+        None => u32::from_str_radix(v.trim_start_matches("0x"), 16).ok(),
+    };
+    // The part owned, so the shop lists it whatever the shot's career has unlocked.
+    if let (Some(w), Some(p)) = (want, game.profile.as_mut()) {
+        p.owned.insert((0x09, w));
+    }
+    let Mode::Menu(Menu::Parts(b)) = game.parts_browser(0, None) else { return Ok(game.parts_browser(0, None)) };
+    let hood = b.categories.iter().position(|c| c.slot == 0x09).unwrap_or(0);
+    let at = match want {
+        Some(w) => b.categories.get(hood).and_then(|c| c.parts.iter().position(|p| p.0 == w)),
+        None => Some(0),
+    };
+    log::info!("shot parts_hood_pick: {want:08X?} at {at:?}");
+    Ok(game.parts_browser(hood, at))
 }
 
 /// UI_Paint in the base paint's swatches (0x55CAD0 → 0x4C2100(0x3F)).
@@ -439,8 +479,13 @@ pub(super) fn carbon(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.parts_browser_in(Some(0x5E), 0, None))
 }
 
+/// NFSU2_SHOT_LOT_CAR=<car type>: that car selected (an added car of a mod pack turned on with NFSU2_TRY_PACK).
 pub(super) fn carlot(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
-    Ok(game.career_lot())
+    let mut mode = game.career_lot();
+    if let (Ok(car), Mode::Menu(Menu::CarLot(lot))) = (std::env::var("NFSU2_SHOT_LOT_CAR"), &mut mode) {
+        lot.selected = lot.cars.iter().position(|c| c.name == car).with_context(|| format!("{car} is not in the lot"))?;
+    }
+    Ok(mode)
 }
 
 /// Back in the career car lot: "exit back to Explore Mode?" over

@@ -396,10 +396,8 @@ fn the_runs_are_chosen_with_the_arrows_and_the_comparison_is_the_same_at_any_fra
 
 #[cfg(unix)]
 fn stand_in(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("game");
-    std::fs::write(&p, body).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ob_testkit::write_script(&p, body);
     p
 }
 
@@ -534,6 +532,35 @@ fn find_the_broken_mod_names_the_mod_shows_the_trials_and_leaves_the_players_mod
     assert_eq!(p.lines(), 4, "a run row appears");
     p.begin(Start::Find, &ctx, None);
     assert!(p.note.as_deref().is_some_and(|n| n.contains("run")), "{:?}", p.note);
+}
+
+#[test]
+fn searches_running_at_the_same_time_do_not_share_a_working_folder() {
+    // Every search builds its trial stacks in a folder of its own; with one shared folder a second search removes
+    // the stack of the first between its folder and its order.txt (seen as "order.txt: No such file or directory").
+    let d = ob_testkit::Scratch::new("bench-find-twice");
+    let mut pages = Vec::new();
+    for k in 0..4 {
+        let root = d.path().join(format!("p{k}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let mods = eight_mods(&root, "m6");
+        let (mut p, ctx) = page();
+        p.view = View::Find;
+        let env = Env { mods_dir: mods, ..Default::default() };
+        p.env = env.clone();
+        draw_env(&mut p, &ctx, (1280, 800), egui::Rect::from_min_size(egui::pos2(20.0, 20.0), egui::vec2(900.0, 500.0)), 0.0, &env);
+        pages.push((p, ctx, env));
+    }
+    for (p, ctx, _) in &mut pages {
+        p.begin(Start::Find, ctx, None);
+        assert!(p.note.is_none(), "{:?}", p.note);
+    }
+    for (p, ctx, env) in &mut pages {
+        match wait(p, ctx, env, |p| p.find.result.clone()) {
+            Found::Culprit { mods, .. } => assert_eq!(mods, ["m6"]),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 #[cfg(unix)]

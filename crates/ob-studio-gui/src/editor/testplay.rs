@@ -163,6 +163,30 @@ impl Outcome {
     }
 }
 
+/// How often the mod's value files are looked at while a test runs.
+const VALUES_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// One file of the mod that holds car, part, preset or engine table values: its name, size and modification time.
+type ValueFile = (String, u64, Option<std::time::SystemTime>);
+
+/// The mod's `records/*.toml` and `tables/*.toml` as they are on disk. `editor_dir` is the mod's `.editor` folder.
+/// The game reads the files itself when told; this only says whether it must be told.
+fn values_signature(editor_dir: &Path) -> Vec<ValueFile> {
+    let Some(root) = editor_dir.parent() else { return Vec::new() };
+    let mut out = Vec::new();
+    for sub in ["records", "tables"] {
+        let Ok(rd) = std::fs::read_dir(root.join(sub)) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if let (true, Ok(m)) = (name.ends_with(".toml"), e.metadata()) {
+                out.push((format!("{sub}/{name}"), m.len(), m.modified().ok()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 /// A test run in progress.
 #[derive(Debug)]
 pub struct TestPlay {
@@ -183,6 +207,10 @@ pub struct TestPlay {
     seq: u64,
     /// The mod as the game was last given it.
     sent: MapMod,
+    /// The mod's car, part, preset and engine table files as the game was last given them ([`values_signature`]).
+    values_sent: Vec<ValueFile>,
+    /// The same as last looked at, and when (the files are looked at a few times a second, not every frame).
+    values_seen: std::cell::RefCell<Option<(std::time::Instant, Vec<ValueFile>)>>,
     /// What the game said last (None: nothing yet).
     game: Option<link::GameState>,
     /// This run's place among the few ([`link::Slot`]).
@@ -323,6 +351,7 @@ impl TestPlay {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+        ob_core::cache::pass_to_child(&mut cmd);
         // Profile test runs: the game writes its Chrome trace beside the run it keeps (the Performance view).
         if let (true, Some((_, name))) = (s.run_profile, recording.as_ref()) {
             cmd.env("NFSU2_TRACE", ob_studio::runs::library::trace_path(&super::sim::library::dir(&s.maps, &s.session.folder), name));
@@ -345,6 +374,7 @@ impl TestPlay {
             (Target::At(..), None) => format!("Driving from the camera's spot…{unsaved}"),
         };
         let sent = s.session.map.clone();
+        let values_sent = values_signature(&dir);
         Ok(TestPlay {
             child,
             target,
@@ -354,6 +384,8 @@ impl TestPlay {
             dir,
             link,
             seq: 0,
+            values_sent,
+            values_seen: Default::default(),
             sent,
             game: None,
             slot,
@@ -464,6 +496,8 @@ impl TestPlay {
             };
             reloading = owed || aim.is_some() || own(&s.session.map) != own(&self.sent) || self.focus_sent != s.run_focus;
             self.sent = s.session.map.clone();
+            self.values_sent = values_signature(&self.dir);
+            *self.values_seen.borrow_mut() = None;
         }
         let focus = (self.focus_sent != s.run_focus).then(|| s.run_focus.clone());
         self.seq += 1;
@@ -502,7 +536,17 @@ impl TestPlay {
 
     /// The mod changed since the game was last given it.
     pub fn changed(&self, s: &EditorState) -> bool {
-        s.session.map != self.sent || s.run_focus != self.focus_sent
+        s.session.map != self.sent || s.run_focus != self.focus_sent || self.values_changed()
+    }
+
+    /// The mod's car, part, preset or engine table files differ from what the game was given. They are looked at
+    /// at most every `VALUES_EVERY`.
+    fn values_changed(&self) -> bool {
+        let mut seen = self.values_seen.borrow_mut();
+        if seen.as_ref().is_none_or(|(at, _)| at.elapsed() >= VALUES_EVERY) {
+            *seen = Some((std::time::Instant::now(), values_signature(&self.dir)));
+        }
+        seen.as_ref().is_some_and(|(_, v)| *v != self.values_sent)
     }
 
     /// What the game said it did with the last command (`applied live`,
@@ -1666,6 +1710,38 @@ mod tests {
         frame(&mut s, &mut panel);
         assert_eq!(link_words(&ctx).as_deref(), Some(GAME_NOT_CONNECTED));
         let _ = panel.test.as_mut().unwrap().child.kill();
+    }
+
+    /// A car, part, preset or engine table file written in the mod while a test runs goes to the game as an apply
+    /// that does not start the run over; the same file again goes nowhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_value_file_written_while_testing_goes_to_the_game_as_an_apply() {
+        let scratch = crate::testkit::Scratch::new("testplay-values");
+        let dir = scratch.path().to_path_buf();
+        let exe = stand_in(&dir, "5");
+        let mut s = state(&dir, MapMod::default());
+        let mut test = start_test(&mut s, &exe, Target::At(Vec3::ZERO, 0.0)).unwrap();
+        let linkdir = link::dir(&s.maps, "my-map");
+        let pid = test.child.id();
+        let said = |seq: u64| {
+            link::write_state(&linkdir, &link::GameState { pid, seq, beat_ms: link::now_ms(), ok: true, note: String::new(), turns: 9 }).unwrap();
+        };
+        said(0);
+        assert!(!test.changed(&s), "nothing written yet");
+        let mod_dir = s.maps.join("my-map");
+        for (file, text) in [("records/car.toml", "a"), ("records/part.toml", "b"), ("tables/drift_tune.toml", "c"), ("records/car.toml", "dd")] {
+            std::fs::create_dir_all(mod_dir.join(file).parent().unwrap()).unwrap();
+            std::fs::write(mod_dir.join(file), text).unwrap();
+            *test.values_seen.borrow_mut() = None;
+            assert!(test.changed(&s), "{file}");
+            test.send(&s, Op::Apply, None).unwrap();
+            assert_eq!(test.link_words(), GAME_APPLYING, "{file}");
+            said(test.seq);
+            assert_eq!(test.link_words(), GAME_CONNECTED, "{file}: an apply, not a start over");
+            assert!(!test.changed(&s), "{file}: given");
+        }
+        let _ = test.child.kill();
     }
 
     /// The health check, the reload words and the focus over the link: a

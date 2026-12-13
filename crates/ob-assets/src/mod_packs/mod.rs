@@ -11,6 +11,9 @@
 //! A pack that is refused (another Overbright, another base set, a missing dependency) is not mounted at all and the
 //! log says why; clashes between packs are logged, never errors.
 
+pub mod added_cars;
+mod car_builds;
+mod pack_carry;
 mod content;
 mod credits;
 mod convert;
@@ -49,8 +52,10 @@ static ACTIVE: RwLock<Vec<sidecar::Pack>> = RwLock::new(Vec::new());
 
 /// Whether the installed pack `p` carries the "affects play" tag (its manifest, or what its map data holds).
 pub fn pack_affects_play(p: &modpack::Installed) -> bool {
-    let map = materialize(p).ok().and_then(|r| content::read(&r).ok().flatten());
-    sidecar::affects_play(&p.manifest, map.as_ref())
+    match materialize(p) {
+        Ok(root) => inside::root_affects_play(&p.manifest, content::read(&root).ok().flatten().as_ref(), &root),
+        Err(_) => sidecar::affects_play(&p.manifest, None),
+    }
 }
 
 /// The packs mounted in this run (weakest first), for the save sidecar ([`sidecar`]).
@@ -158,6 +163,42 @@ pub fn roots() -> Vec<(String, PathBuf)> {
     ROOTS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The folder of the mod a Studio test run is testing (`--studio-link`), with the name it goes by: its record
+/// overlays (`records/*.toml`) and engine tables (`tables/*.toml`) count as the strongest pack of that run. None
+/// (every other run): nothing here is read.
+static TEST_MOD: RwLock<Option<(String, PathBuf)>> = RwLock::new(None);
+
+/// Makes `mod_folder` (named `id`) the test run's mod: see [`TEST_MOD`]. Set once at the run's start, before the
+/// game reads its records.
+pub fn set_test_mod(test: Option<(String, PathBuf)>) {
+    *TEST_MOD.write().unwrap_or_else(|e| e.into_inner()) = test;
+}
+
+/// The mod [`set_test_mod`] named: its name and folder.
+pub fn test_mod() -> Option<(String, PathBuf)> {
+    TEST_MOD.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The folders record overlays and engine tables are read from, weakest first: the mounted packs, then a Studio test
+/// run's mod.
+pub fn overlay_roots() -> Vec<(String, PathBuf)> {
+    with_test_mod(roots())
+}
+
+fn with_test_mod(mut roots: Vec<(String, PathBuf)>) -> Vec<(String, PathBuf)> {
+    if let Some(t) = TEST_MOD.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        roots.retain(|r| r.0 != t.0);
+        roots.push(t);
+    }
+    roots
+}
+
+/// Reads the engine tables again from the folders [`overlay_roots`] names (a table file of the test run's mod
+/// changed). The tables in use change only when the files' content did.
+pub fn remount_tables() {
+    crate::engine_tables::mount(&overlay_roots());
+}
+
 /// The texture folders of the mounted packs (the world's, or the cars' with `car`), the strongest pack first. None
 /// mounted: empty.
 pub fn texture_dirs(car: bool) -> Vec<PathBuf> {
@@ -196,7 +237,9 @@ fn load_in(
         let pack = |map: Option<&MapMod>| sidecar::Pack {
             id: p.id.clone(),
             version: p.manifest.version.to_string(),
-            affects_play: sidecar::affects_play(&p.manifest, map),
+            // What it holds counts as well as its manifest's flag (add-on parts, added cars, record overlays, engine
+            // tables): a save made with it names it.
+            affects_play: inside::root_affects_play(&p.manifest, map, &root),
             digest: sidecar::digest_of(p),
         };
         match content::read(&root) {
@@ -240,8 +283,9 @@ pub fn mount(taken: &[String]) -> Mounted {
         crate::hud_layout::mount(&[]);
         ui_art::mount(&[]);
         strings::mount(&[]);
-        crate::engine_tables::mount(&[]);
+        crate::engine_tables::mount(&with_test_mod(Vec::new()));
         crate::engine_sounds::mount(&[]);
+        added_cars::mount(&ob_core::game_root(), &[]);
         ROOTS.write().unwrap_or_else(|e| e.into_inner()).clear();
         ACTIVE.write().unwrap_or_else(|e| e.into_inner()).clear();
         return Mounted::default();
@@ -280,8 +324,9 @@ pub fn mount(taken: &[String]) -> Mounted {
     crate::hud_layout::mount(&roots);
     ui_art::mount(&roots);
     strings::mount(&roots);
-    crate::engine_tables::mount(&roots);
+    crate::engine_tables::mount(&with_test_mod(roots.clone()));
     crate::engine_sounds::mount(&roots);
+    added_cars::mount(&ob_core::game_root(), &roots);
     *ROOTS.write().unwrap_or_else(|e| e.into_inner()) = roots;
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = out.packs.clone();
     out
@@ -343,6 +388,29 @@ pub fn stack_in(dir: &Path, base: Option<&BaseId>) -> (modpack::Plan, Vec<(Strin
     (plan, out.mods)
 }
 
+/// The files the game reads of a mounted pack, by logical path: [`UNPACKED_FILES`] and everything under
+/// [`UNPACKED_DIRS`]. A pack file's other entries (`pack.toml`, the provenance, the items file) are not unpacked.
+/// The pack writers ([`pack_export::write_pack`]) refuse a content file outside this list, so what an export writes is
+/// what an install unpacks. Changing either list changes what an unpacked folder holds: bump [`UNPACK_LAYOUT`] with it.
+pub const UNPACKED_FILES: &[&str] = &[store::FILE];
+/// The folders of [`UNPACKED_FILES`]: map data and images, cars and parts, front-end art, the HUD layout and fonts,
+/// strings, record overlays, engine tables, engine sounds and car builds.
+pub const UNPACKED_DIRS: &[&str] =
+    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/"];
+/// The layout of an unpacked folder: part of its name, so a folder unpacked with another list is unpacked again.
+pub const UNPACK_LAYOUT: u32 = 3;
+
+/// Whether a pack file's entry `path` is unpacked (see [`UNPACKED_FILES`]).
+pub fn is_unpacked(path: &str) -> bool {
+    UNPACKED_FILES.contains(&path) || UNPACKED_DIRS.iter().any(|d| path.starts_with(d))
+}
+
+/// The folder a pack file of the pack `id` with the bundle digest `digest` is unpacked into, under `cache`.
+fn unpack_dir(cache: &Path, id: &str, digest: &str) -> PathBuf {
+    let key = digest.replace(':', "-");
+    cache.join("mod-packs").join(format!("{id}-{}-v{UNPACK_LAYOUT}", &key[..key.len().min(24)]))
+}
+
 /// A pack's files on disk: its folder, or the folder its pack file was unpacked into.
 pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
     use ob_asset_format::bundle::{self, Bundle};
@@ -351,21 +419,17 @@ pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
         modpack::Source::File(f) => f,
     };
     let b = Bundle::open(file, bundle::Kind::PackFile).map_err(|e| e.to_string())?;
-    let key = b.digest().to_string().replace(':', "-");
     let cache = ob_core::cache::dir().unwrap_or_else(|| std::env::temp_dir().join("overbright-cache"));
-    let root = cache.join("mod-packs").join(format!("{}-{}", p.id, &key[..key.len().min(24)]));
+    let root = unpack_dir(&cache, &p.id, &b.digest().to_string());
     if root.join(".complete").is_file() {
         return Ok(root);
     }
     b.verify().map_err(|e| e.to_string())?;
     let tmp = cache.join("mod-packs").join(format!(".tmp-{}-{}", p.id, ob_core::unique_tag()));
     let _ = std::fs::remove_dir_all(&tmp);
-    let wanted = |path: &str| {
-        path == store::FILE || ["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/"].iter().any(|d| path.starts_with(d))
-    };
     let mut total = 0u64;
     let r = (|| -> Result<(), String> {
-        for e in b.entries().iter().filter(|e| wanted(&e.path)) {
+        for e in b.entries().iter().filter(|e| is_unpacked(&e.path)) {
             total += e.size;
             if total > ob_map::tools::map::share::MAX_BYTES
                 || (e.path == store::FILE && e.size > ob_map::tools::map::format::MAX_FILE_BYTES)
@@ -399,3 +463,6 @@ pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod complete_tests;

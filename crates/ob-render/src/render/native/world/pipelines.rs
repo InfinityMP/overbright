@@ -7,7 +7,7 @@ use ob_formats::formats::solid::Vertex;
 use ob_formats::formats::texture::Blend;
 use crate::render::{
     ANIM_MASK_FORMAT, DEPTH_FORMAT, Effect, PipelineKey, TextureImmediates, WET_MASK_FORMAT, WET_MASK_TINT_FORMAT,
-    array_layout, bound_arrays, debug_env, frame_layout, make_texture_layout, modern_light, modern_light_bold,
+    array_layout, bound_arrays, debug_env, frame_layout, make_reflection_layout, make_texture_layout, modern_light, modern_light_bold,
     note_pipeline_at, subgroup_clusters, temporal, world_module_source_for,
 };
 
@@ -48,6 +48,11 @@ pub struct SceneMode {
     /// the main view's world modules with the mode's colour functions
     /// ([`studio_shade_source`]), wireframe as line polygons.
     pub shade: u8,
+    /// Enhanced Reflections (clone deviation): the road's colour pipelines
+    /// with the receivers off the capture's plane following their own ray
+    /// (`PLANAR_RECEIVERS`, world_reflect_enh.wgsl); off, the native lookup
+    /// alone is compiled.
+    pub planar: bool,
 }
 
 /// Bits of [`SceneMode::lamp_features`]: an option on whose uniform
@@ -114,6 +119,7 @@ impl SceneMode {
         bias_q: 0,
         lamp_features: 0,
         shade: 0,
+        planar: false,
     };
 
     /// The colour format a pipeline of this mode draws into: `format`, or
@@ -145,6 +151,7 @@ impl SceneMode {
             bias_q: if opts.temporal_frame { temporal::mip_bias_q(opts) } else { 0 },
             lamp_features: if lamps { lamp_features(opts) } else { 0 },
             shade: 0,
+            planar: opts.enhanced_reflections,
         }
     }
 
@@ -533,7 +540,7 @@ impl WorldShared {
             } else {
                 (make_texture_layout(device, "texture", true), make_texture_layout(device, "skymorph texture", true), 0)
             };
-            let reflection = make_texture_layout(device, "reflection", false);
+            let reflection = make_reflection_layout(device);
             let layout = crate::render::core::device_cache::uncached_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
                 label: Some("world"),
                 bind_group_layouts: &[Some(&frame), Some(&group1), Some(&reflection)],
@@ -1107,6 +1114,9 @@ fn make_pipeline_with(
     };
     let mut constants = mode.fragment_constants();
     constants.extend(mode.lamp_constants());
+    if mode.planar {
+        constants.push(("PLANAR_RECEIVERS", 1.0));
+    }
     let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x2];
     let instance_attributes = wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
     // LOD Fade's pipelines (clone deviation): the same with each instance's
@@ -1218,12 +1228,19 @@ pub(crate) fn wet_uniform((rain, road_wet, clock): (f32, f32, f32)) -> [f32; 4] 
 /// The road wetness under which Wet Roads draws nothing (the native path).
 pub(crate) const WET_MIN: f32 = 1.0e-3;
 
+/// The SSR mask pipelines' fragment constants: `PLANAR_RECEIVERS` with Enhanced Reflections on
+/// (as the road's colour pipelines have it, [`SceneMode::planar`]).
+fn planar_constants(planar: bool) -> &'static [(&'static str, f64)] {
+    if planar { &[("PLANAR_RECEIVERS", 1.0)] } else { &[] }
+}
+
 pub(crate) fn make_wet_mask_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     entry: &str,
     reversed: bool,
+    planar: bool,
     cache: Option<&wgpu::PipelineCache>,
 ) -> wgpu::RenderPipeline {
     let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x2];
@@ -1274,7 +1291,7 @@ pub(crate) fn make_wet_mask_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions { constants: planar_constants(planar), ..Default::default() },
             targets: &[target.clone(), target, tint],
         }),
         multiview_mask: None,
@@ -1292,6 +1309,7 @@ pub(crate) fn make_wet_mask_hidden_pipeline(
     shader: &wgpu::ShaderModule,
     entry: &str,
     reversed: bool,
+    planar: bool,
     cache: Option<&wgpu::PipelineCache>,
 ) -> wgpu::RenderPipeline {
     let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32x2];
@@ -1339,7 +1357,7 @@ pub(crate) fn make_wet_mask_hidden_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions { constants: planar_constants(planar), ..Default::default() },
             targets: &[target.clone(), target, tint],
         }),
         multiview_mask: None,
@@ -1540,7 +1558,7 @@ mod scene_mode_tests {
     fn native_mode_keeps_the_format_and_hdr_takes_half_float() {
         let f = wgpu::TextureFormat::Bgra8Unorm;
         assert_eq!(SceneMode::NATIVE.target(f), f);
-        assert_eq!(SceneMode { samples: 4, reversed: true, coverage: true, hdr: false, lamps: false, modern: 0, bias_q: 0, lamp_features: 0, shade: 0 }.target(f), f);
+        assert_eq!(SceneMode { samples: 4, reversed: true, coverage: true, hdr: false, lamps: false, modern: 0, bias_q: 0, lamp_features: 0, shade: 0, planar: false }.target(f), f);
         assert_eq!(SceneMode { hdr: true, ..SceneMode::NATIVE }.target(f), HDR_FORMAT);
         assert_ne!(SceneMode { hdr: true, ..SceneMode::NATIVE }, SceneMode::NATIVE);
     }

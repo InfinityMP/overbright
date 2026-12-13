@@ -5,6 +5,11 @@ use super::*;
 /// GLOBALB 0x00034600: one 0x890-byte record per car model.
 pub const CAR_TYPES: u32 = 0x0003_4600;
 pub const CAR_TYPE_SIZE: usize = 0x890;
+/// The number of car types the original knows (docs/original/tracing/cars.md): its loader 0x636BF0 fixes up exactly
+/// 0x189E0 bytes = 46 records, and every walk of the table (the stock list 0x516500, the traffic list, the name
+/// lookups 0x610140) stops there. A type past it (an added car) must never reach anything the original reads: a
+/// native save naming one loads, then crashes on first use (Career_LoadRide 0x503880 reads a NULL record).
+pub const NATIVE_CAR_TYPES: usize = 0x189E0 / CAR_TYPE_SIZE;
 /// GLOBALB 0x00135200: one 0xA0-byte light material.
 pub const LIGHT_MATERIAL: u32 = 0x0013_5200;
 
@@ -104,14 +109,27 @@ pub fn parse_camera_views(r: &[u8]) -> Vec<CameraView> {
         .collect()
 }
 
+type OverlayCache = Vec<(String, Vec<(String, std::path::PathBuf)>, std::sync::Arc<ob_asset_format::records::Stack>)>;
+
+fn overlay_cache() -> &'static std::sync::Mutex<OverlayCache> {
+    static CACHE: std::sync::Mutex<OverlayCache> = std::sync::Mutex::new(Vec::new());
+    &CACHE
+}
+
 /// The mod packs' record overlays of `kind` (`records/<kind>.toml`, docs/modding/asset-format/records.md), read
 /// again whenever the mounted packs change. With no pack mounted it is empty and every record is the original's.
 fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> {
-    use std::sync::{Arc, Mutex};
-    type Cache = Vec<(String, Vec<(String, std::path::PathBuf)>, Arc<ob_asset_format::records::Stack>)>;
-    static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
-    let roots = crate::mod_packs::roots();
-    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    overlay_stack_for(kind, crate::mod_packs::overlay_roots())
+}
+
+/// How many pack sets' overlays of one kind stay read at once. A reader that asks for another set of packs (a
+/// thread that sees the mounted packs at another moment) must not push out the set the others still use: that
+/// would read the files again mid-run.
+const OVERLAY_SETS_KEPT: usize = 4;
+
+fn overlay_stack_for(kind: &str, roots: Vec<(String, std::path::PathBuf)>) -> std::sync::Arc<ob_asset_format::records::Stack> {
+    use std::sync::Arc;
+    let mut c = overlay_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, s)) = c.iter().find(|(k, r, _)| k == kind && *r == roots) {
         return s.clone();
     }
@@ -120,9 +138,19 @@ fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> 
         log::warn!("record overlay left out: {r}");
     }
     let stack = Arc::new(stack);
-    c.retain(|(k, _, _)| k != kind);
+    if c.iter().filter(|(k, _, _)| k == kind).count() >= OVERLAY_SETS_KEPT {
+        if let Some(oldest) = c.iter().position(|(k, _, _)| k == kind) {
+            c.remove(oldest);
+        }
+    }
     c.push((kind.to_string(), roots, stack.clone()));
     stack
+}
+
+/// Forgets the overlays read so far: the next record read looks at the files again (a Studio test run whose mod's
+/// `records/*.toml` changed). Without this the overlays are read again only when the mounted packs change.
+pub fn reload_overlays() {
+    overlay_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Applies the packs' overlays of `kind` to one record as the game reads it (before upgrades or tuning). An entry
@@ -135,6 +163,50 @@ pub fn apply_overlays_of(kind: &str, record: &mut [u8]) {
     for s in stack.apply(kind, record) {
         log::warn!("record overlay: {}: {}", s.pack, s.refusal);
     }
+}
+
+/// Whether the base set holds the career tables as open files (the game then reads them from `GLOBALB.BUN`, which
+/// the layer rebuilds from them).
+pub fn career_open() -> bool {
+    ob_core::game_fs::has_item(ob_asset_format::career::POOL_ITEM)
+}
+
+/// The record kinds of the career tables (`records/<kind>.toml`).
+pub mod career_kinds {
+    use ob_asset_format::records as r;
+    pub const EVENT: &str = r::EVENT;
+    pub const STAGE: &str = r::STAGE;
+    pub const SPONSOR: &str = r::SPONSOR;
+    pub const MILESTONE: &str = r::MILESTONE;
+    pub const PICKUP: &str = r::PICKUP;
+    pub const CHALLENGE: &str = r::CHALLENGE;
+    pub const TRICK: &str = r::TRICK;
+    pub const TRACK: &str = r::TRACK;
+}
+
+/// A career table's chunk body (`kind`: one of the career's record kinds, docs/modding/asset-format/career.md) with
+/// the packs' overlays applied to each record; `pool` is the career's string pool, which names the records of the
+/// pooled kinds. With no overlay of `kind` the body is returned as it is.
+pub fn overlay_career_body<'a>(kind: &str, body: &'a [u8], pool: &[u8]) -> std::borrow::Cow<'a, [u8]> {
+    let size = ob_asset_format::records::record_size(kind);
+    if size == 0 || !has_overlays(kind) {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let pooled = ob_asset_format::career::Table::of_kind(kind).is_some_and(|t| t.pooled());
+    let mut out = Vec::with_capacity(body.len());
+    for r in body.chunks(size) {
+        let mut rec = r.to_vec();
+        if rec.len() == size {
+            if pooled {
+                let at = usize::from(u16::from_le_bytes([rec[0], rec[1]]));
+                rec.extend_from_slice(ob_asset_format::career::pool_string(pool, at).as_bytes());
+            }
+            apply_overlays_of(kind, &mut rec);
+            rec.truncate(size);
+        }
+        out.extend_from_slice(&rec);
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// Applies the packs' overlays to one car type record as the game reads it from GLOBALB (before upgrades or tuning).
@@ -182,6 +254,13 @@ pub fn car_type_records_original(globalb: &[u8]) -> Result<Vec<(String, Vec<u8>)
     Ok(chunk.payload().chunks_exact(CAR_TYPE_SIZE).map(|r| (read_cstr(r, 0, 0x20), r.to_vec())).collect())
 }
 
+/// The record of the car type `name` (a base type, or an added car whose unit is mounted) and its type index, the
+/// packs' overlays applied ([`super::added::find_record`]).
+fn record_of(globalb: &[u8], name: &str) -> Result<(usize, Vec<u8>)> {
+    bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
+    super::added::find_record(globalb, name).with_context(|| format!("no car type {name}"))
+}
+
 /// One car type with performance parts fitted (0x5AC500): `fitted` says
 /// which part ids (0–0x43) the car has.
 pub fn parse_car_type_upgraded(
@@ -190,15 +269,7 @@ pub fn parse_car_type_upgraded(
     packages: &[crate::performance::Package],
     fitted: &dyn Fn(u8) -> bool,
 ) -> Result<CarType> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let (index, r) = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .enumerate()
-        .find(|(_, r)| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut r = r.to_vec();
-    apply_overlays(&mut r);
+    let (index, mut r) = record_of(globalb, name)?;
     crate::performance::upgrade(&mut r, packages, fitted);
     let mut c = car_type(&r, index);
     // The race tunes blend by the upgrade state (0x5A7540).
@@ -220,15 +291,7 @@ pub fn parse_car_type_tuned(
     fitted: &dyn Fn(u8) -> bool,
     tune: Tune,
 ) -> Result<CarType> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let (index, stock) = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .enumerate()
-        .find(|(_, r)| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut stock = stock.to_vec();
-    apply_overlays(&mut stock);
+    let (index, stock) = record_of(globalb, name)?;
     let mut r = stock.clone();
     crate::performance::upgrade(&mut r, packages, fitted);
     let tuned = tune.map(|(_, settings)| settings.0);
@@ -263,14 +326,7 @@ pub fn tuned_record(
     packages: &[crate::performance::Package],
     fitted: &dyn Fn(u8) -> bool,
 ) -> Result<Vec<u8>> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let stock = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .find(|r| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut r = stock.to_vec();
-    apply_overlays(&mut r);
+    let (_, mut r) = record_of(globalb, name)?;
     crate::performance::upgrade(&mut r, packages, fitted);
     Ok(r)
 }
@@ -377,7 +433,9 @@ impl Preset {
     }
 }
 
+/// The preset rides: GLOBALB's, then the added cars' ([`super::added`]; none without a pack that adds one).
 pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
+    let added = super::added::registry();
     bundle::chunks(globalb, 0)
         .find(|c| c.id == 0x30220)
         .map(|c| {
@@ -385,6 +443,7 @@ pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
             let over = has_overlays(ob_asset_format::records::PRESET);
             c.body
                 .chunks_exact(0x338)
+                .chain(added.preset_records().iter().map(Vec::as_slice))
                 .map(|r| {
                     let mut r = r.to_vec();
                     if over {
@@ -407,6 +466,78 @@ pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
 #[cfg(test)]
 mod tests {
     use super::parse_car_types;
+
+    /// The test run's mod counts as the strongest pack, and its overlay is read again when asked: an edit, a new
+    /// file and a removed file all show; with no test mod nothing is read.
+    #[test]
+    fn the_test_mods_overlay_follows_its_file() {
+        let _l = crate::mod_packs::test_lock();
+        struct ClearTestMod;
+        impl Drop for ClearTestMod {
+            fn drop(&mut self) {
+                crate::mod_packs::set_test_mod(None);
+                super::reload_overlays();
+            }
+        }
+        let _clear = ClearTestMod;
+        let dir = std::env::temp_dir().join(format!("ob-test-mod-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("records")).unwrap();
+        let file = dir.join("records/car.toml");
+        let record = || {
+            let mut r = vec![0u8; super::CAR_TYPE_SIZE];
+            r[..7].copy_from_slice(b"TESTCAR");
+            r
+        };
+        let mass = |r: &[u8]| f32::from_le_bytes(r[0x220..0x224].try_into().unwrap());
+        let overlay = |v: f32| {
+            format!("schema = \"ob.record-overlay/1.0\"\nkind = \"car\"\n[[set]]\nrecord = \"TESTCAR\"\nfield = \"mass\"\nvalue = {v}\n")
+        };
+        let read = || {
+            let mut r = record();
+            super::apply_overlays(&mut r);
+            mass(&r)
+        };
+        std::fs::write(&file, overlay(2.0)).unwrap();
+        assert_eq!(read(), 0.0, "no test mod: the file is not read");
+        crate::mod_packs::set_test_mod(Some(("mine".into(), dir.clone())));
+        assert_eq!(read(), 2.0);
+        std::fs::write(&file, overlay(3.0)).unwrap();
+        assert_eq!(read(), 2.0, "kept until it is asked to look again");
+        super::reload_overlays();
+        assert_eq!(read(), 3.0);
+        std::fs::remove_file(&file).unwrap();
+        super::reload_overlays();
+        assert_eq!(read(), 0.0);
+        crate::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another reader asking for another set of packs does not make the first set's overlays read again.
+    #[test]
+    fn another_set_of_packs_keeps_the_first_sets_overlays() {
+        let _l = crate::mod_packs::test_lock();
+        let dir = std::env::temp_dir().join(format!("ob-test-sets-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("records")).unwrap();
+        let file = dir.join("records/car.toml");
+        let overlay = |v: f32| {
+            format!("schema = \"ob.record-overlay/1.0\"\nkind = \"car\"\n[[set]]\nrecord = \"TESTCAR\"\nfield = \"mass\"\nvalue = {v}\n")
+        };
+        let mass = |roots: &[(String, std::path::PathBuf)]| {
+            let mut r = vec![0u8; super::CAR_TYPE_SIZE];
+            r[..7].copy_from_slice(b"TESTCAR");
+            super::overlay_stack_for("car", roots.to_vec()).apply("car", &mut r);
+            f32::from_le_bytes(r[0x220..0x224].try_into().unwrap())
+        };
+        let mine = vec![("mine".to_string(), dir.clone())];
+        std::fs::write(&file, overlay(2.0)).unwrap();
+        super::reload_overlays();
+        assert_eq!(mass(&mine), 2.0);
+        std::fs::write(&file, overlay(3.0)).unwrap();
+        assert_eq!(mass(&[]), 0.0);
+        assert_eq!(mass(&mine), 2.0, "the other set did not push the first out");
+        super::reload_overlays();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// With no pack mounted a record comes back byte for byte.
     #[test]

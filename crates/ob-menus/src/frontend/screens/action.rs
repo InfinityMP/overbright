@@ -52,6 +52,10 @@ pub enum Action {
     TuneMode(u8),
     // UI_QRModeSelect (0x4B2D60)
     QrMode(QrMode),
+    /// Clone extra (Saved Races, listed in the mode strip only while a mod supplies race presets): the preset list.
+    SavedRaces,
+    /// The nth preset of that list.
+    SavedRace(usize),
     // UI_OptionsMain (0x4B6240)
     Setting(u32),
     // UI_PauseOptionsMain (0x4C3000): the same handlers (0x49A620…) set
@@ -60,6 +64,8 @@ pub enum Action {
     /// The pause menu's "Photo Mode" (clone deviation, listed only
     /// with the Enhancements row "Photo Mode in Pause Menu" on).
     PhotoMode,
+    /// The host picks the online sprint (the explore pause menu, only while hosting online).
+    OnlineSprint,
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

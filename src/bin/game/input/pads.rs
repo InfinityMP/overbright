@@ -88,6 +88,15 @@ impl Game {
         // each taking its map for that layout from the profile).
         let started = std::time::Instant::now();
         let relayout = self.platform.pads.set_options(self.settings.enh.pad);
+        // VR (`--vr`): the headset's controllers as a pad while the headset has them.
+        #[cfg(feature = "vr")]
+        if self.platform.pads.set_virtual_pad("Quest Touch controllers", ob_render::render::xr::pad_inputs()) {
+            self.apply_pad_maps();
+        }
+        #[cfg(feature = "vr")]
+        if ob_render::render::xr::active() {
+            vr_head_keys(&self.platform.keys);
+        }
         let changes = self.platform.pads.poll(self.seconds());
         // A slow controller frame (a device lookup, a driver that blocks)
         // reaches the log, at most every ten seconds.
@@ -360,4 +369,43 @@ impl Game {
         let clock = ob_sim::pad::ff::Clock { sim, real_ms: self.real_now() / 4 };
         self.platform.pads.ff_tick(driving, p.force, clock);
     }
+}
+
+/// VR (`--vr`): the head offset keys, once a frame. Number pad 8 / 2 move the head forward / back in the car,
+/// 4 / 6 left / right, 9 / 3 up / down, 5 back to the camera's place. Snap (the default): 2.5 cm a press;
+/// `NFSU2_VR_HEAD_MOVE=smooth`: 25 cm a second while held.
+#[cfg(feature = "vr")]
+fn vr_head_keys(keys: &std::collections::HashSet<KeyCode>) {
+    use glam::Vec3;
+    static HELD: std::sync::Mutex<(Vec<KeyCode>, Option<std::time::Instant>)> = std::sync::Mutex::new((Vec::new(), None));
+    static SMOOTH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let smooth = *SMOOTH.get_or_init(|| std::env::var("NFSU2_VR_HEAD_MOVE").is_ok_and(|v| v.trim().eq_ignore_ascii_case("smooth")));
+    let dirs = [
+        (KeyCode::Numpad8, Vec3::NEG_Z),
+        (KeyCode::Numpad2, Vec3::Z),
+        (KeyCode::Numpad4, Vec3::NEG_X),
+        (KeyCode::Numpad6, Vec3::X),
+        (KeyCode::Numpad9, Vec3::Y),
+        (KeyCode::Numpad3, Vec3::NEG_Y),
+    ];
+    let Ok(mut held) = HELD.lock() else { return };
+    let now = std::time::Instant::now();
+    let dt = held.1.map_or(0.0, |t| (now - t).as_secs_f32().min(0.1));
+    held.1 = Some(now);
+    if keys.contains(&KeyCode::Numpad5) && !held.0.contains(&KeyCode::Numpad5) {
+        ob_render::render::xr::reset_head();
+    }
+    let mut delta = Vec3::ZERO;
+    for (key, dir) in dirs {
+        let down = keys.contains(&key);
+        if smooth && down {
+            delta += dir * 0.25 * dt;
+        } else if !smooth && down && !held.0.contains(&key) {
+            delta += dir * 0.025;
+        }
+    }
+    if delta != Vec3::ZERO {
+        ob_render::render::xr::move_head(delta);
+    }
+    held.0 = keys.iter().copied().filter(|k| *k == KeyCode::Numpad5 || dirs.iter().any(|(d, _)| d == k)).collect();
 }

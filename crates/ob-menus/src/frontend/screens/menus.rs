@@ -90,6 +90,29 @@ pub const QR_MODE_MENU: [IconOption; 7] = [
     opt(fe_ids::QR_MODE_FREE_RUN_ICON, fe_ids::QR_MODE_FREE_RUN_LABEL, Action::QrMode(QrMode::FreeRun)),
 ];
 
+/// Clone extra (Saved Races in Quick Race): the entry the mode strip gets after Free Run while an enabled mod or pack
+/// supplies race presets (`ob.race`). The original's strip has the seven above and nothing else; with no preset it is
+/// built from [`QR_MODE_MENU`] alone. The icon is Circuit's.
+pub const SAVED_RACES_OPTION: IconOption =
+    opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::SAVED_RACES, Action::SavedRaces);
+
+/// The strip of saved races (clone extra): one entry per preset, each titled with the preset's name (the strip's title
+/// text is set per entry, as the sponsor screens set theirs) and showing its mode's Quick Race icon.
+pub fn saved_races_menu(names: &[String], modes: &[QrMode]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let icon = |m: QrMode| match m {
+        QrMode::Sprint => fe_ids::QR_MODE_SPRINT_ICON,
+        QrMode::Drag => fe_ids::QR_MODE_DRAG_ICON,
+        QrMode::Drift => fe_ids::QR_MODE_DRIFT_ICON,
+        QrMode::StreetX => fe_ids::QR_MODE_STREET_X_ICON,
+        QrMode::Url => fe_ids::QR_MODE_URL_ICON,
+        QrMode::FreeRun => fe_ids::QR_MODE_FREE_RUN_ICON,
+        QrMode::Circuit => fe_ids::QR_MODE_CIRCUIT_ICON,
+    };
+    let options = modes.iter().enumerate().map(|(i, &m)| opt(icon(m), crate::frontend::options::SAVED_RACE, Action::SavedRace(i))).collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
+}
+
 /// UI_OptionsMain.
 pub const OPTIONS_MENU: [IconOption; 7] = [
     opt(fe_ids::PAUSE_SETTING_0_AND_SETTING_0_ICON, fe_ids::TXT_AUDIO, Action::Setting(0)), // "Audio"
@@ -156,6 +179,17 @@ pub fn profile_menu(_has_profile: bool) -> Vec<IconOption> {
 /// Run"; "Options"; "Quit to Main Menu".
 pub fn explore_pause_menu(career: bool, garage: bool) -> Vec<IconOption> {
     explore_pause_menu_with(career, garage, ob_settings::qol::photo_mode())
+}
+
+/// [`explore_pause_menu`] with the host's "Online Sprint" item before Quit when `online` (never otherwise: the native
+/// list is unchanged).
+pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool) -> Vec<IconOption> {
+    let mut v = explore_pause_menu(career, garage);
+    if online {
+        let at = v.len().saturating_sub(1);
+        v.insert(at, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::ONLINE_SPRINT, Action::OnlineSprint));
+    }
+    v
 }
 
 /// [`explore_pause_menu`] with the Photo Mode item listed or not.

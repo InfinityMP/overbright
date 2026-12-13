@@ -48,6 +48,7 @@ impl Game {
         // menus too, measured under Wine): one accumulator and one carry
         // from boot through menu → load → world → menu.
         let rate_now = |g: &Game| if g.scene_frame_cap() { ob_core::frame_clock::SCENE } else { ob_core::frame_clock::RACE };
+        self.pacing.frame_began = Instant::now();
         let mut frame = self.pacing.cadence.begin(units);
         let (mut updates, mut world) = (0usize, 0.0f32);
         while let Some(dt) = self.pacing.cadence.tick(&mut frame, rate_now(self)) {
@@ -241,6 +242,10 @@ pub(crate) struct Pacing {
     /// between interpolated (`ob_core::frame_clock::TickClock`; agreed
     /// deviation, docs/playing/native-deviations.md "World update rate").
     pub(crate) cadence: ob_core::frame_clock::TickClock,
+    /// When the frame being ticked was measured: the moment its last tick stands for (with the cadence's `acc`
+    /// still to give, each tick before stands that much earlier). Its ticks run one after another while real time
+    /// goes on, so "now" inside a tick is later than the moment the tick stands for (online play's held start).
+    pub(crate) frame_began: Instant,
     /// Low Latency (docs/playing/modern-extras.md): the pacer, the VRR probe
     /// (redone every few seconds) and the window's monitor's refresh rate.
     pub(crate) pacer: ob_sim::latency::Pacer,
@@ -291,6 +296,7 @@ impl Pacing {
             clocks: Default::default(),
             last: started,
             cadence: Default::default(),
+            frame_began: started,
             pacer: Default::default(),
             due: None,
             wait_began: None,

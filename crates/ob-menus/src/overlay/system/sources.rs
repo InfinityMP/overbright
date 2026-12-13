@@ -252,6 +252,47 @@ pub fn read_amdgpu(device: &Path, hwmon: Option<&Path>) -> GpuMetrics {
     g
 }
 
+/// Reads the GPU's metrics (taken from [`Sources::take_gpu_reader`]). The
+/// reads can block for as long as the card takes to wake from runtime
+/// suspend (and a read wakes it), so call it from a thread that nothing
+/// waits for, and only ask when the card is awake ([`GpuReader::awake`]).
+#[derive(Debug, Default)]
+pub struct GpuReader {
+    #[cfg(target_os = "linux")]
+    nvml: Option<super::nvml::Nvml>,
+    device: Option<PathBuf>,
+    hwmon: Option<PathBuf>,
+    driver: Option<String>,
+}
+
+impl GpuReader {
+    /// False while the kernel has the card runtime-suspended, suspending or
+    /// resuming (`power/runtime_status` other than "active"); a read then
+    /// would wake it or wait for it. True where the file is absent.
+    pub fn awake(&self) -> bool {
+        self.device.as_deref().is_none_or(runtime_active)
+    }
+
+    pub fn read(&self) -> GpuMetrics {
+        #[cfg(target_os = "linux")]
+        if let Some(n) = &self.nvml {
+            return n.read();
+        }
+        match &self.device {
+            Some(d) if self.driver.as_deref().is_none_or(|n| n == "amdgpu") => read_amdgpu(d, self.hwmon.as_deref()),
+            // TODO: i915 / xe publish gt_cur_freq_mhz and little else
+            // in sysfs; their busy time is in fdinfo (prof::gpu_memory).
+            _ => GpuMetrics::default(),
+        }
+    }
+}
+
+/// Whether the PCI device behind a DRM device folder is runtime-active
+/// (true when the kernel publishes no state).
+pub fn runtime_active(device: &Path) -> bool {
+    read_text(&device.join("power/runtime_status")).is_none_or(|s| s == "active")
+}
+
 /// Where each metric is read, found once ([`Sources::discover`]).
 #[derive(Debug, Default)]
 pub struct Sources {
@@ -366,18 +407,15 @@ impl Sources {
         Some((read_num(p)?, *wrap))
     }
 
-    pub fn gpu(&self) -> GpuMetrics {
-        #[cfg(target_os = "linux")]
-        if let Some(n) = &self.nvml {
-            return n.read();
-        }
-        match &self.gpu_device {
-            Some(d) if self.gpu_driver.as_deref().is_none_or(|n| n == "amdgpu") => {
-                read_amdgpu(d, self.gpu_hwmon.as_deref())
-            }
-            // TODO: i915 / xe publish gt_cur_freq_mhz and little else
-            // in sysfs; their busy time is in fdinfo (prof::gpu_memory).
-            _ => GpuMetrics::default(),
+    /// The GPU's reader, moved out of the sources so a thread of its own can
+    /// own it: reading a GPU can block while the card wakes up.
+    pub fn take_gpu_reader(&mut self) -> GpuReader {
+        GpuReader {
+            #[cfg(target_os = "linux")]
+            nvml: self.nvml.take(),
+            device: self.gpu_device.clone(),
+            hwmon: self.gpu_hwmon.clone(),
+            driver: self.gpu_driver.clone(),
         }
     }
 
@@ -474,7 +512,7 @@ mod tests {
     #[test]
     fn discovery_picks_the_adapters_card_and_the_cpu_sensor() {
         let r = root();
-        let s = Sources::discover(&r, Some((0x1002, 0x7001)));
+        let mut s = Sources::discover(&r, Some((0x1002, 0x7001)));
         if !cfg!(target_os = "linux") {
             return;
         }
@@ -484,7 +522,7 @@ mod tests {
         assert!(s.rapl.is_none());
         assert_eq!(s.cpu_mhz(), Some((4100, 4700)));
         assert_eq!(s.cpu_temp(), Some(77.125));
-        let g = s.gpu();
+        let g = s.take_gpu_reader().read();
         assert_eq!(
             g,
             GpuMetrics {
@@ -501,7 +539,7 @@ mod tests {
             }
         );
         // The iGPU when asked for, its power from power1_input (an APU).
-        let i = Sources::discover(&r, Some((0x1002, 0x7002))).gpu();
+        let i = Sources::discover(&r, Some((0x1002, 0x7002))).take_gpu_reader().read();
         assert_eq!(
             (i.busy, i.core_mhz, i.power_w, i.temp_c, i.hotspot_c),
             (Some(3.0), Some(600), Some(12.0), Some(45.0), None)
@@ -515,10 +553,23 @@ mod tests {
     }
 
     #[test]
+    fn a_card_that_is_not_active_is_not_asked() {
+        let dir = std::env::temp_dir().join(format!("ob-runtime-status-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("power")).unwrap();
+        // The fixture's card publishes no runtime state: asked as before.
+        assert!(runtime_active(&root().join("sys/class/drm/card0/device")));
+        for (state, awake) in [("active", true), ("suspended", false), ("resuming", false), ("suspending", false)] {
+            std::fs::write(dir.join("power/runtime_status"), format!("{state}\n")).unwrap();
+            assert_eq!(runtime_active(&dir), awake, "{state}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_missing_tree_degrades_to_nothing() {
-        let s = Sources::discover(Path::new("/nonexistent-overlay-root"), None);
+        let mut s = Sources::discover(Path::new("/nonexistent-overlay-root"), None);
         assert!(s.gpu_device.is_none() && s.cpu_hwmon.is_none());
-        assert_eq!(s.gpu(), GpuMetrics::default());
+        assert_eq!(s.take_gpu_reader().read(), GpuMetrics::default());
         assert_eq!((s.cpu_mhz(), s.cpu_temp(), s.rss(), s.proc_io(), s.diskstats()), (None, None, None, None, None));
         assert!(s.threads().is_empty() && s.proc_stat().1.is_empty());
     }

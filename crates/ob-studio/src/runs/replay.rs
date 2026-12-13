@@ -215,15 +215,16 @@ fn replay_text(
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     let out = work.join(format!("replay-{fps}.obrun"));
     let _ = std::fs::remove_file(&out);
-    let status = Command::new(exe)
-        .args(args(map_file, header, run, fps, &out))
+    let mut cmd = Command::new(exe);
+    cmd.args(args(map_file, header, run, fps, &out))
         .env("NFSU2_ROOT", root)
         .env("NFSU2_HEADLESS_ONLY", "1")
         .env("NFSU2_AUDIO_HOST", "none")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .stderr(Stdio::null());
+    ob_core::cache::pass_to_child(&mut cmd);
+    let status = cmd.status();
     let replay = std::fs::read_to_string(&out).unwrap_or_default();
     let _ = std::fs::remove_file(&out);
     match status {

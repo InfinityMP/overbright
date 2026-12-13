@@ -39,9 +39,26 @@ pub fn kind_name(kind: &str) -> &'static str {
         words::t(words::PRESET_CARS)
     } else if kind == ob_studio::strings::KIND {
         words::t(words::LABEL_STRINGS)
+    } else if ob_studio::records::is_career(kind) {
+        career_name(kind)
     } else {
         words::t(words::RACES)
     }
+}
+
+/// A career kind's name on its tab.
+fn career_name(kind: &str) -> &'static str {
+    use ob_studio::records as r;
+    words::t(match kind {
+        r::EVENT => words::CAREER_EVENTS,
+        r::STAGE => words::CAREER_STAGES,
+        r::SPONSOR => words::CAREER_SPONSORS,
+        r::MILESTONE => words::CAREER_MILESTONES,
+        r::PICKUP => words::CAREER_PICKUPS,
+        r::CHALLENGE => words::CAREER_CHALLENGES,
+        r::TRICK => words::CAREER_TRICKS,
+        _ => words::CAREER_TRACKS,
+    })
 }
 
 /// What the page asks the shell to do.
@@ -212,7 +229,20 @@ impl Page {
         self.editing.is_some() || self.searching
     }
 
+    /// Focus the row whose key is `key` (or ends with `:key`) among the rows shown.
+    pub fn focus_key(&mut self, key: &str) -> bool {
+        let Some(g) = &self.grid else { return false };
+        let at = (0..g.counts().1).find(|i| g.key(*i).is_some_and(|k| k == key || k.ends_with(&format!(":{key}"))));
+        if let Some(i) = at {
+            self.row = Some(i);
+            self.anchor = None;
+        }
+        at.is_some()
+    }
+
     pub fn set_kind(&mut self, kind: &'static str, rows: &[Row]) {
+        // The Career tab's own name opens its first kind.
+        let kind = ob_studio::records::kind(kind).unwrap_or(kind);
         if self.kind != kind {
             self.kind = kind;
             self.grid = None;
@@ -447,11 +477,19 @@ impl Page {
         let tw = tg.size().x;
         p.galley(pos2(inner.left(), y0 + 14.0 - tg.size().y / 2.0), tg, rgb(t.lime));
         let mut x = inner.left() + tw + 18.0;
-        for k in all_kinds() {
-            let label = kind_name(k);
+        // The eight career kinds share one tab, "Career"; a second row names them while it is the current one.
+        let in_career = ob_studio::records::is_career(self.kind);
+        let tabs: Vec<&'static str> = all_kinds().into_iter().filter(|k| !ob_studio::records::is_career(k)).collect();
+        let mut tab_list: Vec<(&'static str, &'static str, bool)> = Vec::new();
+        for k in tabs {
+            tab_list.push((k, kind_name(k), k == self.kind));
+            if k == ob_studio::records::PRESET {
+                tab_list.push((ob_studio::records::CAREER_KINDS[0], words::t(words::SAVES_CAREER), in_career));
+            }
+        }
+        for (k, label, cur) in tab_list {
             let g = p.layout_no_wrap(label.into(), draw::label_font(16.0), rgb(t.ink));
             let r = Rect::from_min_size(pos2(x, y0), vec2(g.size().x + 20.0, 28.0));
-            let cur = k == self.kind;
             if cur {
                 p.rect_filled(r, 4.0, if focused { rgb(t.lime) } else { theme::over(t.pressed, t.slab.over(t.page)) });
             }
@@ -467,6 +505,27 @@ impl Page {
                 self.kind_pick = Some(k);
             }
             x = r.right() + 6.0;
+        }
+        // The career's own tabs.
+        let mut sub_h = 0.0;
+        if in_career {
+            sub_h = 34.0;
+            let mut sx = inner.left();
+            for k in ob_studio::records::CAREER_KINDS {
+                let label = kind_name(k);
+                let g = p.layout_no_wrap(label.into(), draw::label_font(15.0), rgb(t.ink));
+                let r = Rect::from_min_size(pos2(sx, y0 + 34.0), vec2(g.size().x + 18.0, 26.0));
+                let cur = k == self.kind;
+                if cur {
+                    p.rect_filled(r, 4.0, if focused { rgb(t.lime) } else { theme::over(t.pressed, t.slab.over(t.page)) });
+                }
+                let col = if cur && focused { rgb(t.on_play) } else if cur { rgb(t.lime) } else { rgb(t.ink) };
+                p.text(r.center(), Align2::CENTER_CENTER, label, draw::label_font(15.0), col);
+                if super::draw::named(ui.interact(r, egui::Id::new(("data-kind", k)), egui::Sense::click()), label).clicked() {
+                    self.kind_pick = Some(k);
+                }
+                sx = r.right() + 6.0;
+            }
         }
         // Search.
         let search = Rect::from_min_size(pos2(inner.right() - 220.0, y0), vec2(220.0, 28.0));
@@ -503,7 +562,7 @@ impl Page {
             );
             return (ask, drawn);
         };
-        let mut top = y0 + 40.0;
+        let mut top = y0 + 40.0 + sub_h;
         // The line under the title: the note, and the table's file buttons.
         let mut bx = inner.right();
         let table_buttons: Vec<(&str, Ask)> = if self.on_dyno() {

@@ -175,7 +175,7 @@ pub(in crate::render) fn make_frames(gpu: &Gpu, world: &World, default_texture: 
 /// itself.
 pub(in crate::render) fn make_reflection_binding(gpu: &Gpu) -> (wgpu::BindGroupLayout, wgpu::Sampler, wgpu::BindGroup) {
     let device = &gpu.device;
-    let reflection_layout = make_texture_layout(device, "reflection", false);
+    let reflection_layout = make_reflection_layout(device);
     let reflection_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("reflection"),
         mag_filter: wgpu::FilterMode::Linear,
@@ -183,7 +183,7 @@ pub(in crate::render) fn make_reflection_binding(gpu: &Gpu) -> (wgpu::BindGroupL
         ..Default::default()
     });
     let black = upload_rgba(gpu, 1, 1, &[0, 0, 0, 255]);
-    let no_reflection = bind_texture(device, &reflection_layout, &black, &reflection_sampler);
+    let no_reflection = bind_reflection(device, &reflection_layout, &black, &create_depth(gpu, 1, 1), &reflection_sampler);
     (reflection_layout, reflection_sampler, no_reflection)
 }
 

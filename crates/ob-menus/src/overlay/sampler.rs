@@ -4,7 +4,7 @@
 //! refresh. Deltas (loads, rates) are over the time between two samples.
 //! When CSV logging is on, each sample also writes a row ([`super::csv`]).
 
-use super::sources::{CpuTimes, GpuMetrics, ProcIo, Sources};
+use super::sources::{CpuTimes, GpuMetrics, GpuReader, ProcIo, Sources};
 use super::stats::FrameSummary;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -65,7 +65,6 @@ pub struct Prev {
     disk: Option<(u64, u64)>,
     gfx_ns: Option<u64>,
     threads: Vec<(u64, u64)>,
-    vrr: Option<(ob_sim::latency::vrr::Vrr, Instant)>,
 }
 
 /// Thread names as the overlay shows them: the main thread (the process's
@@ -74,8 +73,58 @@ fn thread_label(tid: u64, name: &str, pid: u64) -> String {
     if tid == pid { "main".to_string() } else { name.to_string() }
 }
 
-/// One sample from `src`, deltas against `prev` (updated).
-pub fn sample(src: &Sources, prev: &mut Prev, started: Instant) -> Snapshot {
+/// What can block: the GPU's own files and the display probe wake a
+/// runtime-suspended card and wait for it. Read by [`SlowSource`] on a thread
+/// of its own, never by the sampler or the game.
+#[derive(Clone, Debug, Default)]
+pub struct Slow {
+    pub gpu: GpuMetrics,
+    pub vrr: Option<ob_sim::latency::vrr::Vrr>,
+}
+
+/// The slow reads. `read` may block; it is only called off the sampler thread.
+pub trait SlowSource: Send {
+    fn read(&mut self) -> Slow;
+}
+
+/// The system's: the GPU's metrics while the card is awake (a sleeping card is
+/// left asleep: "n/a"), and the display probe every 2 s.
+pub struct SystemSlow {
+    gpu: GpuReader,
+    probe_vrr: bool,
+    vrr: Option<(ob_sim::latency::vrr::Vrr, Instant)>,
+}
+
+impl SystemSlow {
+    pub fn new(gpu: GpuReader, probe_vrr: bool) -> SystemSlow {
+        SystemSlow { gpu, probe_vrr, vrr: None }
+    }
+}
+
+impl SlowSource for SystemSlow {
+    fn read(&mut self) -> Slow {
+        let now = Instant::now();
+        let gpu = if self.gpu.awake() { self.gpu.read() } else { GpuMetrics::default() };
+        if self.probe_vrr && self.vrr.as_ref().is_none_or(|(_, at)| now.duration_since(*at) > Duration::from_secs(2)) {
+            self.vrr = Some((ob_sim::latency::vrr::probe(), now));
+        }
+        Slow { gpu, vrr: self.vrr.as_ref().map(|v| v.0.clone()) }
+    }
+}
+
+/// One slow read within `wait`, or nothing known (a card that does not answer
+/// in time). For callers that sample once, on their own thread.
+pub fn slow_within(mut source: impl SlowSource + 'static, wait: Duration) -> Slow {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().name("perf slow once".into()).spawn(move || {
+        let _ = tx.send(source.read());
+    });
+    spawned.ok().and_then(|_| rx.recv_timeout(wait).ok()).unwrap_or_default()
+}
+
+/// One sample from `src`, deltas against `prev` (updated); `slow` is the
+/// latest of the reads that can block.
+pub fn sample(src: &Sources, prev: &mut Prev, started: Instant, slow: &Slow) -> Snapshot {
     let now = Instant::now();
     let dt = prev.at.map(|a| now.duration_since(a).as_secs_f64()).filter(|d| *d > 1e-4);
     let rate = |a: u64, b: u64| dt.map(|d| b.saturating_sub(a) as f64 / d);
@@ -94,7 +143,7 @@ pub fn sample(src: &Sources, prev: &mut Prev, started: Instant) -> Snapshot {
         }
         prev.energy = Some(e);
     }
-    s.gpu = src.gpu();
+    s.gpu = slow.gpu.clone();
     if src.root == std::path::Path::new("/")
         && let Some((vram, gtt, gfx)) = ob_core::prof::gpu_memory()
     {
@@ -144,14 +193,9 @@ pub fn sample(src: &Sources, prev: &mut Prev, started: Instant) -> Snapshot {
         s.threads = per;
     }
     prev.threads = threads.iter().map(|t| (t.0, t.2)).collect();
-    if src.root == std::path::Path::new("/") {
-        if prev.vrr.as_ref().is_none_or(|(_, at)| now.duration_since(*at) > Duration::from_secs(2)) {
-            prev.vrr = Some((ob_sim::latency::vrr::probe(), now));
-        }
-        if let Some((v, _)) = &prev.vrr {
-            s.vrr = Some(v.describe());
-            s.vrr_active = v.known.then(|| v.active());
-        }
+    if let Some(v) = &slow.vrr {
+        s.vrr = Some(v.describe());
+        s.vrr_active = v.known.then(|| v.active());
     }
     prev.at = Some(now);
     s
@@ -164,7 +208,13 @@ struct Shared {
     stop: AtomicBool,
     /// Samples per second.
     hz: AtomicU32,
+    /// The latest slow read, and when it was made (older than [`STALE`]:
+    /// its source is not answering, shown as unknown).
+    slow: Mutex<Option<(Instant, Slow)>>,
 }
+
+/// A slow read older than this is not shown.
+const STALE: Duration = Duration::from_secs(3);
 
 /// The sampler thread; stopped when dropped.
 pub struct Sampler {
@@ -175,22 +225,43 @@ pub struct Sampler {
 impl Sampler {
     /// Start sampling the system (`pci`: the GPU drawn on).
     pub fn start(pci: Option<(u32, u32)>, hz: u32) -> Sampler {
-        let shared = Arc::new(Shared { latest: Mutex::new(None), frames: Mutex::new(FrameSummary::default()), csv: Mutex::new(None), stop: AtomicBool::new(false), hz: AtomicU32::new(hz.clamp(2, 10)) });
+        Sampler::start_with(pci, hz, None)
+    }
+
+    /// As [`Sampler::start`], the slow reads (GPU, display) from `slow` when
+    /// given. They run on a thread of their own that nothing waits for: a
+    /// card that is asleep or slow to wake leaves them "n/a" and never holds
+    /// the sampler, the game or the exit.
+    pub fn start_with(pci: Option<(u32, u32)>, hz: u32, slow: Option<Box<dyn SlowSource>>) -> Sampler {
+        let shared = Arc::new(Shared { latest: Mutex::new(None), frames: Mutex::new(FrameSummary::default()), csv: Mutex::new(None), stop: AtomicBool::new(false), hz: AtomicU32::new(hz.clamp(2, 10)), slow: Mutex::new(None) });
         let s = shared.clone();
         let thread = std::thread::Builder::new()
             .name("perf sampler".into())
             .spawn(move || {
-                let src = Sources::discover(std::path::Path::new("/"), pci);
+                let mut src = Sources::discover(std::path::Path::new("/"), pci);
+                let mut source = slow.unwrap_or_else(|| Box::new(SystemSlow::new(src.take_gpu_reader(), true)));
+                let worker = s.clone();
+                let _ = std::thread::Builder::new().name("perf sampler slow".into()).spawn(move || {
+                    while !worker.stop.load(Ordering::Relaxed) {
+                        let read = source.read();
+                        *worker.slow.lock().unwrap() = Some((Instant::now(), read));
+                        std::thread::park_timeout(Duration::from_secs_f64(1.0 / f64::from(worker.hz.load(Ordering::Relaxed).max(1))));
+                    }
+                });
+                let latest_slow = || match &*s.slow.lock().unwrap() {
+                    Some((at, v)) if at.elapsed() < STALE => v.clone(),
+                    _ => Slow::default(),
+                };
                 let started = Instant::now();
                 let mut prev = Prev::default();
                 // A first sample for the deltas, then one each period.
-                sample(&src, &mut prev, started);
+                sample(&src, &mut prev, started, &latest_slow());
                 while !s.stop.load(Ordering::Relaxed) {
                     std::thread::park_timeout(Duration::from_secs_f64(1.0 / f64::from(s.hz.load(Ordering::Relaxed).max(1))));
                     if s.stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    let snap = sample(&src, &mut prev, started);
+                    let snap = sample(&src, &mut prev, started, &latest_slow());
                     if let Some(log) = s.csv.lock().unwrap().as_mut() {
                         let f = *s.frames.lock().unwrap();
                         log.row(&snap, &f);
@@ -261,10 +332,11 @@ mod tests {
     #[test]
     fn a_sample_of_the_fixture_tree() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/overlay/root");
-        let src = Sources::discover(&root, Some((0x1002, 0x7001)));
+        let mut src = Sources::discover(&root, Some((0x1002, 0x7001)));
+        let slow = SystemSlow::new(src.take_gpu_reader(), false).read();
         let started = Instant::now();
         let mut prev = Prev::default();
-        let first = sample(&src, &mut prev, started);
+        let first = sample(&src, &mut prev, started, &slow);
         // No deltas yet.
         assert_eq!((first.cpu, first.io_read, first.disk_read, first.process_cpu), (None, None, None, None));
         assert_eq!(first.mem_total, Some(16384000 * 1024));
@@ -274,7 +346,7 @@ mod tests {
         // Not the live system's DRM clients for a fixture root.
         assert_eq!(first.own_vram, None);
         std::thread::sleep(Duration::from_millis(5));
-        let second = sample(&src, &mut prev, started);
+        let second = sample(&src, &mut prev, started, &slow);
         // The same files again: no time on any CPU, no I/O.
         assert_eq!(second.cpu, None);
         assert_eq!(second.io_read, Some(0.0));
@@ -288,19 +360,61 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_sampler_thread_samples_and_stops() {
-        let s = Sampler::start(None, 10);
+    /// A slow source that answers at once.
+    struct Quick;
+    impl SlowSource for Quick {
+        fn read(&mut self) -> Slow {
+            Slow { gpu: GpuMetrics { busy: Some(42.0), ..GpuMetrics::default() }, vrr: None }
+        }
+    }
+
+    /// A slow source that never answers: a card that does not wake.
+    struct Stuck;
+    impl SlowSource for Stuck {
+        fn read(&mut self) -> Slow {
+            loop {
+                std::thread::park();
+            }
+        }
+    }
+
+    fn wait_for_sample(s: &Sampler) -> Snapshot {
         let t = Instant::now();
         while s.latest().is_none() && t.elapsed() < Duration::from_secs(3) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let snap = s.latest().expect("a sample within 3 s");
+        s.latest().expect("a sample within 3 s")
+    }
+
+    #[test]
+    fn the_sampler_thread_samples_and_stops() {
+        let s = Sampler::start_with(None, 10, Some(Box::new(Quick)));
+        let snap = wait_for_sample(&s);
         if cfg!(target_os = "linux") {
             assert!(snap.mem_total.is_some() && snap.rss.is_some() && !snap.threads.is_empty());
         }
+        // The slow source's figure arrives with a later sample.
+        let t = Instant::now();
+        while s.latest().and_then(|l| l.gpu.busy).is_none() && t.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(s.latest().and_then(|l| l.gpu.busy), Some(42.0));
         let stop = Instant::now();
         drop(s);
         assert!(stop.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_gpu_that_does_not_answer_holds_nothing_up() {
+        let s = Sampler::start_with(None, 10, Some(Box::new(Stuck)));
+        let snap = wait_for_sample(&s);
+        assert_eq!((snap.gpu.busy, snap.vrr.is_some()), (None, false));
+        let stop = Instant::now();
+        drop(s);
+        assert!(stop.elapsed() < Duration::from_secs(1));
+        // The one-shot read gives up in time too.
+        let t = Instant::now();
+        let slow = slow_within(Stuck, Duration::from_millis(100));
+        assert!(t.elapsed() < Duration::from_secs(1) && slow.gpu == GpuMetrics::default());
     }
 }

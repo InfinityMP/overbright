@@ -25,12 +25,23 @@ pub const OUTPUT_LIMIT: usize = 256 << 20;
 
 /// The worker's side: read `path`, print the result (`{"ok": Foreign}` or `{"refused": [reasons]}`).
 pub fn run_worker(path: &Path) -> i32 {
+    no_crash_dumps();
     let doc = match read_gltf(path) {
         Ok(f) => serde_json::json!({ "ok": f }),
         Err(r) => serde_json::json!({ "refused": r.0 }),
     };
     println!("{doc}");
     0
+}
+
+/// A worker that crashes leaves nothing behind: no core file, and no wait for a system crash handler (which can keep
+/// the dead process from being reaped for seconds under load, long enough for the deadline to call a crash a hang).
+fn no_crash_dumps() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: prctl with PR_SET_DUMPABLE only sets a flag of this process.
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
 }
 
 /// The program that can act as the worker, when there is one.
@@ -175,13 +186,59 @@ mod tests {
     #[test]
     fn a_crash_a_hang_and_a_runaway_end_the_worker_only() {
         let long = Duration::from_secs(10);
-        assert!(err("kill -SEGV $$", long, 1 << 20).contains("crash"));
+        // A signal death that leaves no core dump: a dump handler of the system (systemd-coredump, apport) can keep a
+        // dead script from being reaped for longer than the limit under load, which says nothing about the worker.
+        assert!(err("kill -KILL $$", long, 1 << 20).contains("crash"));
         assert!(err("exit 3", long, 1 << 20).contains("crash"));
         assert!(err("echo nonsense", long, 1 << 20).contains("no answer"));
         let t = Instant::now();
         assert!(err("sleep 30", Duration::from_millis(300), 1 << 20).contains("took longer"));
         assert!(t.elapsed() < Duration::from_secs(5));
         assert!(err("yes", long, 1 << 16).contains("ran away"));
+    }
+
+    /// Not a test of its own: the child that [`a_worker_that_segfaults_is_a_crash`] starts. With `OB_TEST_CRASH_CHILD`
+    /// set it crashes itself the way a worker does (`dump` leaves out the worker's own no-dump step).
+    #[test]
+    fn crash_child() {
+        let Ok(how) = std::env::var("OB_TEST_CRASH_CHILD") else { return };
+        if how != "dump" {
+            no_crash_dumps();
+        }
+        // SAFETY: raising a signal on this process, which is the point (the runtime's own handler is taken off first,
+        // or it would swallow the signal).
+        unsafe {
+            libc::signal(libc::SIGSEGV, libc::SIG_DFL);
+            libc::raise(libc::SIGSEGV);
+        }
+    }
+
+    fn segv_script(how: &str) -> PathBuf {
+        let me = std::env::current_exe().unwrap();
+        script("segv", &format!("OB_TEST_CRASH_CHILD={how} exec {} browser::worker::tests::crash_child --exact --test-threads=1", me.display()))
+    }
+
+    #[test]
+    fn a_worker_that_segfaults_is_a_crash() {
+        let msg = |how: &str, time| {
+            read_limited(&segv_script(how), Path::new("x.gltf"), time, 1 << 20).unwrap_err().to_string()
+        };
+        let m = msg("worker", Duration::from_secs(10));
+        assert!(m.contains("crash"), "got: {m}");
+    }
+
+    #[test]
+    #[ignore = "measurement: crash verdicts at a short limit, with and without the worker's no-dump step"]
+    fn probe() {
+        for how in ["dump", "worker"] {
+            let s = segv_script(how);
+            let mut crash = 0;
+            for _ in 0..40 {
+                let m = read_limited(&s, Path::new("x"), Duration::from_millis(120), 1 << 20).unwrap_err().to_string();
+                crash += m.contains("crash") as u32;
+            }
+            eprintln!("PROBE {how}: {crash} of 40 reported as crash");
+        }
     }
 
     #[test]

@@ -146,7 +146,30 @@ pub fn make(dir: &Path, profiles: &Path, origin: &Origin) -> Result<Working> {
     ensure!(std::fs::read(&copy.file)? == bytes, "the copy differs from the profile");
     // Where it came from, for the compare and for putting it back.
     let _ = ob_core::platform::fs::write_atomic(&copy.dir.join("origin.txt"), origin.file.display().to_string().as_bytes(), false);
+    // The profile's save sidecar comes along (the added cars of its career slots), as the copy's own: a set
+    // member's from its folder, a profile's from where the game reads it, beside the profiles' folder.
+    let beside = origin.file.parent().and_then(Path::parent).and_then(sidecar_for);
+    let from = sidecar_of(&origin.file, &origin.name)
+        .or_else(|| beside.map(|d| ob_assets::mod_packs::sidecar::path_in(&d, &origin.name)).filter(|p| p.is_file()));
+    if let Some(from) = from {
+        copy_sidecar(&from, &copy.dir, &copy.name)?;
+    }
     Ok(copy)
+}
+
+/// The save sidecar (`mod_packs::sidecar`) of a working copy or a set member whose file is `file`
+/// (`<NAME>/<NAME>`): `<NAME>/<name>.toml` beside the file, when there is one.
+pub fn sidecar_of(file: &Path, name: &str) -> Option<PathBuf> {
+    file.parent().map(|d| ob_assets::mod_packs::sidecar::path_in(d, name)).filter(|p| p.is_file())
+}
+
+/// Copy the sidecar `from` as the sidecar of `name` in the folder `root` (checked to read back).
+fn copy_sidecar(from: &Path, root: &Path, name: &str) -> Result<PathBuf> {
+    let text = std::fs::read(from).with_context(|| from.display().to_string())?;
+    let to = ob_assets::mod_packs::sidecar::path_in(root, name);
+    ob_core::platform::fs::write_atomic(&to, &text, false).with_context(|| to.display().to_string())?;
+    ensure!(std::fs::read(&to)? == text, "the sidecar copy differs");
+    Ok(to)
 }
 
 /// What a finding of the check on open is about.
@@ -247,7 +270,64 @@ pub fn apply(copy: &Working, draft: &Draft) -> Result<Applied> {
         }
         bail!("the written copy does not read back as the draft; the earlier bytes are back");
     }
+    write_sidecar(copy, draft, &base, &new)?;
     Ok(Applied { backup, lines })
+}
+
+/// The copy's save sidecar (`<copy folder>/<name>.toml`, `mod_packs::sidecar`) after `draft` was written as `new`: an
+/// entry for each slot the draft makes hold an added car (the parts and the ten levels the slot's record holds now), the
+/// entries of other slots kept while their slot is still the bytes they recorded, and none for a slot the draft gave
+/// another car. No file is made when no slot holds an added car.
+fn write_sidecar(copy: &Working, draft: &Draft, base: &NativeSave, new: &NativeSave) -> Result<()> {
+    use ob_assets::mod_packs::sidecar as sc;
+    let file = sc::path_in(&copy.dir, &copy.name);
+    let old = std::fs::read_to_string(&file).ok();
+    if draft.added.is_empty() && old.is_none() {
+        return Ok(());
+    }
+    let digest_in = |s: &NativeSave, n: usize| {
+        let o = s.slot(n);
+        sc::slot_check(&s.payload[o..o + ns::SLOT_LEN])
+    };
+    let digest = |n: usize| digest_in(new, n);
+    let swapped = |n: usize| draft.changes.iter().any(|c| matches!(c.field, super::edit::Field::Car(m) if usize::from(m) == n));
+    let mut cars: Vec<sc::Car> = old
+        .as_deref()
+        .map(sc::parse_cars)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| c.slot < 5 && !swapped(c.slot) && !draft.added.iter().any(|a| usize::from(a.slot) == c.slot))
+        // An entry another program's change of the slot already made stale stays stale (the game drops it).
+        .filter(|c| c.check == digest_in(base, c.slot))
+        .map(|c| sc::Car { check: digest(c.slot), ..c })
+        .collect();
+    for a in &draft.added {
+        let at = super::view::Place::Career(a.slot).record(new);
+        let dword = |o: usize| u32::from_le_bytes(new.payload[at + o..at + o + 4].try_into().unwrap());
+        let installed: Vec<(u8, u32)> = (0..ns::PART_SLOTS)
+            .map(|k| (k as u8, dword(ns::REC_PARTS + 4 * k)))
+            .filter(|&(k, h)| h != 0 && !a.stock.contains(&(k, h)))
+            .collect();
+        let mut levels = [0u32; 10];
+        for (i, l) in levels.iter_mut().enumerate() {
+            *l = dword(ns::REC_UPGRADE + 4 * i);
+        }
+        cars.push(sc::Car {
+            slot: usize::from(a.slot),
+            name: a.car.clone(),
+            native: a.native.clone(),
+            check: digest(usize::from(a.slot)),
+            owned: installed.clone(),
+            installed,
+            levels: Some(levels),
+            ..sc::Car::default()
+        });
+    }
+    cars.sort_by_key(|c| c.slot);
+    let packs = old.as_deref().map(sc::parse).unwrap_or_default();
+    // The add-on parts the profile keeps are kept as they were (the draft does not change them).
+    let parts = old.as_deref().map(|t| ob_assets::car::addon_parts::entries_text(&ob_assets::car::addon_parts::parse_entries(t))).unwrap_or_default();
+    sc::write_with_in(&copy.dir, &copy.name, &packs, &cars, &parts, false).with_context(|| file.display().to_string())
 }
 
 /// Put the copy's last backup back (the apply before it is undone); the bytes it had are kept as a backup too.
@@ -294,6 +374,9 @@ pub fn duplicate(dir: &Path, from: &Working, to: &str) -> Result<Working> {
         let _ = ob_core::platform::fs::write_atomic(&new.dir.join("origin.txt"), o.display().to_string().as_bytes(), false);
     }
     ensure!(new.read()? == save, "the new copy does not read back");
+    if let Some(from) = sidecar_of(&from.file, &from.name) {
+        copy_sidecar(&from, &new.dir, &new.name)?;
+    }
     Ok(new)
 }
 
@@ -324,12 +407,33 @@ pub fn restore(copy: &Working, n: usize) -> Result<PathBuf> {
 }
 
 /// Write the copy as `<to>/<NAME>/<NAME>` (a folder of profiles for a test run to use). Refused inside the game's
-/// own profile folder: nothing of Studio's is put among the player's profiles.
+/// own profile folder: nothing of Studio's is put among the player's profiles. The copy's save sidecar (the added
+/// cars of its career slots) goes where the game reads it for that folder, beside it:
+/// `<to>/../NFS Underground 2 Mods/<name>.toml` ([`sidecar_for`]); never the player's own sidecar folder.
 pub fn export(copy: &Working, to: &Path, profiles: &Path) -> Result<PathBuf> {
     ensure!(!inside(to, profiles) && !inside(profiles, to), "that folder is, or holds, the game's profile folder");
     let bytes = std::fs::read(&copy.file)?;
     NativeSave::parse(&bytes)?;
+    let side = sidecar_of(&copy.file, &copy.name);
+    let root = sidecar_for(to);
+    if side.is_some() {
+        let root = root.as_deref().context("the folder has no parent for the save sidecar")?;
+        let player = sidecar_for(profiles);
+        ensure!(
+            player.as_deref().is_none_or(|p| !inside(root, p) && !inside(p, root)),
+            "the save sidecar would go into the player's own sidecar folder"
+        );
+    }
     let file = to.join(&copy.name).join(&copy.name);
     ob_core::platform::fs::write_atomic(&file, &bytes, false)?;
+    if let (Some(from), Some(root)) = (side, root) {
+        copy_sidecar(&from, &root, &copy.name)?;
+    }
     Ok(file)
+}
+
+/// The folder the game reads the save sidecars of the profiles' folder `profiles` from: beside it (the data
+/// home's `NFS Underground 2 Mods`, `mod_packs::sidecar::root`).
+pub fn sidecar_for(profiles: &Path) -> Option<PathBuf> {
+    profiles.parent().map(|d| d.join(ob_assets::mod_packs::sidecar::FOLDER))
 }

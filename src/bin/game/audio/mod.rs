@@ -254,6 +254,9 @@ impl Game {
         // An offline mix (the harness's captures) decodes the lines inline,
         // so a line plays from the tick that asked for it.
         streams.set_inline_decode(mixer.is_offline());
+        // The tick clock from the start: a line started before the first tick (audio_tick_begin) must
+        // not be stamped on the wall clock (a real-time stall would then end it, or not, at another tick).
+        streams.set_line_clock(ob_audio::audio::streams::LineClock::Mixer { frames: 0, rate: mixer.rate() });
         Audio {
             mixer,
             speech_fields: [0; 2],

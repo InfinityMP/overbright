@@ -28,6 +28,11 @@ No game files are included: you need your own PC copy of the game.
 - **A launcher.** Finds and checks your game, prepares the shaders in the background, sets up texture
   mods and the HD HUD mod you already have, and can skip the intro movies and the title screen (each on its
   own) so the game starts straight into the menus.
+- **Opt-in VR.** Play in an OpenXR headset: stereo races, the HUD on a panel, recentring. Off until you turn it on
+  in Settings › Advanced ([docs/playing/vr.md](docs/playing/vr.md)). The VR support was contributed by
+  [i2ichardt](https://github.com/i2ichardt).
+- **Experimental online play.** Drive free roam and race a sprint with friends, hosted from your own game. Off by
+  default, and with it off the game opens no network connection ([docs/playing/online.md](docs/playing/online.md)).
 - **Linux and Windows**, with ready-made builds for both.
 
 ## Screenshots
@@ -114,7 +119,9 @@ The Linux archive was tested in a container of each of these distributions, on M
 The front end from the game's own menus, fonts and text; Career, Quick Race (every race type and Free Run),
 Customize, options, EA Trax, credits and profiles in the original's save format. Bayview in free roam with
 traffic, events, shops, outruns, sponsors and the ending; replays. Automatic and manual gearboxes, keyboard,
-mouse and controllers. A portable mode that keeps everything beside the program (below).
+mouse and controllers. A portable mode that keeps everything beside the program (below). Add-on cars and parts
+from mod packs ([docs/modding/add-on-cars.md](docs/modding/add-on-cars.md)), opt-in VR and experimental online play
+(both off until you turn them on).
 
 ## Known issues
 
@@ -147,14 +154,15 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
   ([#155](https://github.com/j0braun/overbright/issues/155)): with Enhanced graphics, LOD Fade on and more than
   1 sample per pixel, the game can close while it prepares the graphics. At 1 sample per pixel this is fixed.
   If it happens, turn LOD Fade or multisampling off.
-- **Controllers** were tested with a virtual Xbox 360 pad only. Rumble, PlayStation and Switch pads and the
+- **Controllers** were tested with a virtual Xbox 360 pad only. Rumble (on Windows the PlayStation pads' HID rumble too), PlayStation and Switch pads and the
   Steam Deck's controls were not tried on real hardware.
 
 **Not in the game**
 
-- **Online and LAN:** the menus are there, as in the original. Online shows the original's offline message;
-  LAN's "Looking for LAN servers" search finds no games. There is no multiplayer of any kind. (Split
-  screen has no menu entry in the original PC game either.)
+- **The original's Online and LAN modes:** the menus are there, as in the original. Online shows the original's
+  offline message; LAN's "Looking for LAN servers" search finds no games. (Split screen has no menu entry in the
+  original PC game either.) Overbright has its own experimental online play instead, off by default: free roam
+  together and sprint races, one player hosts ([docs/playing/online.md](docs/playing/online.md)).
 
 **Deliberate changes you will notice**
 
@@ -198,6 +206,12 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
   [docs/modding/studio-looks.md](docs/modding/studio-looks.md)). Its before / after view is one picture with a divider you drag (or move with the arrow keys or the pad).
 - **Automation** is in Studio's window (Ctrl+U) and on the command line: external tools, forms, templates and check rules a mod declares as files, and any history step as a command line you can copy and run
   ([docs/modding/studio-automation.md](docs/modding/studio-automation.md)). Extensions and the per-field merge with its Conflicts page are in the window too.
+- **Add-on cars and parts, car builds and the career board** are in Studio's window. An added car or part is a
+  record in a mod pack ([cars](docs/modding/add-on-cars.md), [parts](docs/modding/add-on-parts.md)); a car build
+  can be saved, shared and carried in a pack ([docs/modding/car-builds.md](docs/modding/car-builds.md)); the career
+  board edits events and checks that each one can be reached ([docs/modding/career.md](docs/modding/career.md)).
+- **Importers** bring in a car, a sound pack or a script from the community's formats, from the Import dialog
+  ([docs/modding/community-formats.md](docs/modding/community-formats.md)).
 - Tested on Linux; on Windows only under Wine.
 
 **Map editor** (in preview)

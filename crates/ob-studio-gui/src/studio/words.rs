@@ -200,6 +200,46 @@ pub const NO_ENGINES: &str = "The game has no engine recordings here";
 pub const PREVIEW_ENGINE: &str = "Engine recording";
 pub const PLAY_SWEEP: &str = "Play sweep";
 pub const USE_FOR_BENCH_CAR: &str = "Use for the Bench car";
+pub const ENGINE_USE_FOR_CAR: &str = "Use for a car…";
+pub const ENGINE_ADD: &str = "Add a recording…";
+pub const ENGINE_USE_TITLE: &str = "Use for a car";
+pub const ENGINE_ADD_TITLE: &str = "Add a recording";
+pub const ENGINE_USE_LINE: &str = "Give a car type this engine recording in the mod. Nothing is written until you take Use.";
+pub const ENGINE_ADD_LINE: &str = "Add a GIN engine recording to the mod: a new name, or one the game has to replace that recording.";
+pub const ENGINE_CAR_HINT: &str = "A car type, as the Cars table of Data has it";
+pub const ENGINE_LEVELS: &str = "Engine levels";
+pub const ENGINE_EVERY_LEVEL: &str = "Every level";
+pub const ENGINE_FILE: &str = "GIN file";
+pub const ENGINE_FILE_HINT: &str = "The path of the GIN file";
+pub const ENGINE_NAME_HINT: &str = "Left empty: the file's name";
+pub const ENGINE_USE_BUTTON: &str = "Use";
+pub const ENGINE_TYPE_A_CAR: &str = "Type a car type, or step through them with the arrows";
+pub const ENGINE_TYPE_A_FILE: &str = "Type the path of a GIN file";
+pub const ENGINE_STEP_KEYS: &str = "← → change the car or the levels";
+/// The Browser's Engine sounds: "Level 2".
+pub fn engine_level(l: usize) -> String {
+    format!("Level {l}")
+}
+/// The levels a form's choice names (0 is every level).
+pub fn engine_levels_choice(i: usize) -> String {
+    if i == 0 { t(ENGINE_EVERY_LEVEL).to_string() } else { engine_level(i - 1) }
+}
+pub fn engine_no_car(car: &str) -> String {
+    format!("The game has no car type {car}")
+}
+pub fn engine_use_goes(car: &str, recording: &str, levels: &str) -> String {
+    format!("{car} will play {recording} at {}", levels.to_lowercase())
+}
+pub fn engine_use_done(car: &str, recording: &str) -> String {
+    format!("{car} plays {recording} in this mod")
+}
+pub fn engine_added(name: &str, replaces: bool) -> String {
+    if replaces {
+        format!("{name} replaces the game's recording of that name in this mod")
+    } else {
+        format!("{name} is added to this mod")
+    }
+}
 pub const BENCH_CAR_FIRST: &str = "Choose a car on the Bench first: the recording is given to that car";
 pub const RPM_TABLE: &str = "Rpm table";
 pub const LABEL_RPM_RANGE: &str = "Rpm range";
@@ -302,6 +342,20 @@ pub const NOT_SET: &str = "Not set";
 
 /// Making a mod: Home's "Start something new", File ▸ New mod… and its dialog.
 pub const NEW_MOD: &str = "New mod…";
+pub const IMPORT: &str = "Import…";
+/// The words the importer begins a verdict with when it leaves something out.
+pub const IMPORT_NOT_TAKEN: &str = "Not taken";
+pub const EXPORT_AS_MOD_PACK: &str = "Export as mod pack…";
+pub const IMPORT_TITLE: &str = "Import";
+pub const IMPORT_LINE: &str = "Bring in a file or folder from another tool. Nothing is written until you take Import.";
+pub const IMPORT_FILE_HINT: &str = "The path of the file or folder";
+pub const IMPORT_READ_AS: &str = "Read as";
+pub const IMPORT_MORE: &str = "More";
+pub const IMPORT_OPEN_A_MOD_FIRST: &str = "Open a mod first: a file is imported into the open mod";
+pub const IMPORT_ROW_VALUE: &str = "Bring in a file from another tool";
+pub const IMPORT_DONE: &str = "Imported";
+pub const CTRL_SHIFT_I: &str = "Ctrl+Shift+I";
+pub const IMPORT_WHAT: &str = "Import a file from another tool into the open mod";
 pub const ADD_LANGUAGE: &str = "Add language";
 pub const ADD_STRING: &str = "Add string";
 pub const ADD: &str = "Add";
@@ -371,6 +425,9 @@ pub const USED_BY_MODELS: &str = "Used by models";
 pub const TEXTURES: &str = "Textures";
 pub const EXPORT_GLTF: &str = "Export glTF";
 pub const BRING_BACK: &str = "Bring back";
+pub const WATCH_MODEL: &str = "Watch edits";
+pub const CHOOSE_AN_ENGINE_RECORDING: &str = "Choose an engine recording first";
+pub const CHOOSE_A_MODEL_TO_WATCH: &str = "Choose a model to watch: textures have no glTF";
 pub const THIS_MOD: &str = "This mod";
 /// Looks: the before / after switches under the texture's picture.
 pub const SLIDER: &str = "Slider";
@@ -427,6 +484,15 @@ pub const RACES: &str = "Races";
 pub const PROPS: &str = "Props";
 pub const CARS: &str = "Cars";
 pub const PRESET_CARS: &str = "Preset cars";
+/// The Data page's career tabs (the first tab "Career" is [`SAVES_CAREER`]).
+pub const CAREER_EVENTS: &str = "Events";
+pub const CAREER_STAGES: &str = "Stages";
+pub const CAREER_SPONSORS: &str = "Sponsors";
+pub const CAREER_MILESTONES: &str = "Milestones";
+pub const CAREER_PICKUPS: &str = "Cash pickups";
+pub const CAREER_CHALLENGES: &str = "Challenges";
+pub const CAREER_TRICKS: &str = "Tricks";
+pub const CAREER_TRACKS: &str = "Tracks";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -1247,7 +1313,209 @@ pub fn saves_backups(n: usize) -> String {
     if n == 1 { "1 backup kept".into() } else { format!("{n} backups kept") }
 }
 
+/// The Cars workspace (docs/modding/studio.md, "Cars").
+pub const SHOW_IN_CARS: &str = "Show in Cars";
+pub const CARS_WHAT: &str = "Make a new car from a copy of one the game has: name it, see its checks, preview it";
+pub const CARS_NOTE: &str = "A new car starts as a copy of a car the game has. The mod keeps the list of added cars; the game's own files and saves stay as they are. Removing a car takes it off the list and keeps its files in cars/NAME/; importing a car of that name again takes the folder over.";
+pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
+pub const CARS_MAKE: &str = "Make a car";
+pub const CARS_COPY_OF: &str = "Copy of";
+pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
+pub const CARS_MAKE_COPY: &str = "Make the copy";
+pub const CARS_TYPE_A_NAME: &str = "Type a name for the new car first";
+pub const CARS_THIS_MODS: &str = "This mod's cars";
+pub const CARS_NONE: &str = "No cars added yet";
+pub const CARS_CHECKS: &str = "Checks";
+pub const CARS_ON_BENCH: &str = "Preview on the Bench";
+pub const CARS_IN_DATA: &str = "Values in Data";
+pub const CARS_PARTS_HEAD: &str = "This mod's parts";
+pub const CARS_PARTS_NONE: &str = "No parts added yet";
+pub const CARS_PARTS_NOTE: &str = "A part is a new variant of a part the game has: it takes the source part's kind and models and the price of its slot's category at its level. The mod keeps the list with its cars. The source is the hash or the name of a part of the game's part tables.";
+pub const CARS_PART_FOR: &str = "Part for";
+pub const CARS_PART_SLOT: &str = "Slot";
+pub const CARS_PART_SLOT_HINT: &str = "Press Enter, then type a slot (9 hood, 12 spoiler)";
+pub const CARS_PART_NAME_HINT: &str = "Press Enter, then type the name the shop shows";
+pub const CARS_PART_COPY: &str = "Starts from";
+pub const CARS_PART_COPY_HINT: &str = "Press Enter, then type a part's hash or name";
+pub const CARS_PART_LEVEL: &str = "Level";
+pub const CARS_PART_LEVEL_SOURCE: &str = "The source part's";
+pub const CARS_PART_ADD: &str = "Add the part";
+pub const CARS_PART_NEEDS_SLOT: &str = "Type the part's slot first";
+/// "slot 9".
+pub fn cars_part_slot(slot: u8) -> String {
+    format!("{slot} (0x{slot:02X})")
+}
+pub fn cars_part_bad_slot(text: &str) -> String {
+    format!("{text} is not a slot: a number from 0 to 169 (or 0x00 to 0xA9)")
+}
+pub fn cars_part_added(name: &str, car: &str) -> String {
+    format!("Added the part {name} for {car}")
+}
+pub fn cars_part_removed(name: &str) -> String {
+    format!("Removed the part {name}")
+}
+pub fn cars_step_add_part(name: &str) -> String {
+    format!("Add part {name}")
+}
+pub fn cars_step_remove_part(name: &str) -> String {
+    format!("Remove part {name}")
+}
+/// "PEUGOT · slot 9 · level 2".
+pub fn cars_part_line(car: &str, slot: u8, level: Option<u8>) -> String {
+    match level {
+        Some(l) => format!("{car} · slot {slot} · level {l}"),
+        None => format!("{car} · slot {slot}"),
+    }
+}
+pub fn cars_parts_unreadable(why: &str) -> String {
+    format!("The mod's list of added parts does not read: {why}")
+}
+pub const BUILD_ROW: &str = "Car build";
+pub const BUILD_PUT: &str = "Put in the draft";
+pub const BUILD_SAVE: &str = "Save as a build";
+pub const BUILD_NONE: &str = "No car builds in this mod yet: Save as a build keeps this car in it";
+pub const BUILD_UPGRADE: &str = "Upgrade level";
+pub const BUILD_SECOND_STEP: &str = "This slot takes the car first: Apply, then put the build in the draft again for its parts";
+pub const BUILD_ADDED: &str = "An added car: the copy holds its stand-in, an original car, and its sidecar keeps the added car (Apply writes both)";
+pub const BUILDS_HEAD: &str = "Car builds";
+pub const BUILDS_NOTE: &str = "A car build is a small file in the mod (builds/): the car, its parts, paint, vinyls and performance upgrades. It travels with the mod's export; load it from the Saves page, Cars, Car build.";
+/// "Put Harbour Peugot in the draft (12 changes)".
+pub fn build_put(name: &str, n: usize) -> String {
+    format!("Put {name} in the draft ({n} changes)")
+}
+/// "Kept PEUGOT Career slot 1 as a car build in the mod".
+pub fn build_kept(name: &str) -> String {
+    format!("Kept {name} as a car build in the mod")
+}
+/// "46 cars in the game".
+pub fn cars_in_game(n: usize) -> String {
+    format!("{n} cars in the game")
+}
+/// "copy of TAXI".
+pub fn cars_copy_of(src: &str) -> String {
+    format!("copy of {src}")
+}
+/// "Made HARBOUR_TAXI as a copy of TAXI".
+pub fn cars_made(name: &str, src: &str) -> String {
+    format!("Made {name} as a copy of {src}")
+}
+pub fn cars_removed(gone: &[String]) -> String {
+    format!("Removed {}", gone.join(", "))
+}
+pub fn cars_no_preview(name: &str) -> String {
+    format!("{name} has no car of the game to show: its source is missing")
+}
+pub fn cars_unreadable(why: &str) -> String {
+    format!("The mod's list of added cars does not read: {why}")
+}
+/// The history steps.
+pub fn cars_step_add(name: &str) -> String {
+    format!("Add car {name}")
+}
+pub fn cars_step_remove(name: &str) -> String {
+    format!("Remove car {name}")
+}
+
+/// The Career board (docs/modding/studio.md, "Career board").
+pub const CAREER_WHAT: &str = "See the career as stages and events: what each event is, what opens it, what it gives";
+pub const CTRL_W: &str = "Ctrl+W";
+pub const SCROLL_BAR: &str = "Scroll bar";
+pub const CAREER_NOTE: &str = "Each column is a stage of the career; each card an event. Enter on a card lists what opens it and what it gives.";
+pub const CAREER_NO_GAME: &str = "Set the game folder to read the career.";
+pub const CAREER_ROWS_IN_DATA: &str = "Rows in Data";
+pub const CAREER_START: &str = "Start";
+pub const CAREER_NEEDS: &str = "Needs";
+pub const CAREER_GIVES: &str = "Gives";
+pub const CAREER_ENDS: &str = "Ends";
+pub const CAREER_GOAL: &str = "Goal";
+pub const CAREER_NOT_CHECKED: &str = "Not checked";
+pub const CAREER_NO_LINKS: &str = "No links: the event is open from the start of its stage";
+pub const CAREER_NO_KIND: &str = "The Data grid has no career table yet: the career opens there with the career kind of the open files (#607).";
+/// "Stage 2 · 18 events".
+pub fn career_stage_head(stage: u8, n: usize) -> String {
+    let name = if stage == 0 { CAREER_START.to_string() } else { format!("{} {stage}", SAVES_STAGE) };
+    format!("{name} · {n} {}", if n == 1 { "event" } else { "events" })
+}
+/// "Check · 3 problems".
+pub fn career_check_head(n: usize) -> String {
+    match n {
+        0 => "Check · no problems".to_string(),
+        1 => "Check · 1 problem".to_string(),
+        n => format!("Check · {n} problems"),
+    }
+}
+/// "Sprint · 4014 · 2 laps".
+pub fn career_card_line(kind: &str, track: &str, laps: u8) -> String {
+    if laps > 1 { format!("{kind} · {track} · {laps} {}", LAPS.to_lowercase()) } else { format!("{kind} · {track}") }
+}
+/// "$4,500".
+pub fn career_cash(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("${out}")
+}
+/// "S2_CIRCUIT_3 selected, stage 2".
+pub fn career_card_named(name: &str, stage: u8) -> String {
+    format!("{name}, stage {stage}")
+}
+
 pub const ALL: &[&str] = &[
+    CAREER_WHAT,
+    CTRL_W,
+    SCROLL_BAR,
+    CAREER_NOTE,
+    CAREER_NO_GAME,
+    CAREER_ROWS_IN_DATA,
+    CAREER_START,
+    CAREER_NEEDS,
+    CAREER_GIVES,
+    CAREER_ENDS,
+    CAREER_GOAL,
+    CAREER_NO_LINKS,
+    CAREER_NOT_CHECKED,
+    CAREER_NO_KIND,
+    SHOW_IN_CARS,
+    CARS_WHAT,
+    CARS_NOTE,
+    CARS_NO_MOD,
+    CARS_MAKE,
+    CARS_COPY_OF,
+    CARS_NAME_HINT,
+    CARS_MAKE_COPY,
+    CARS_TYPE_A_NAME,
+    CARS_THIS_MODS,
+    CARS_NONE,
+    CARS_CHECKS,
+    CARS_ON_BENCH,
+    CARS_IN_DATA,
+    CARS_PARTS_HEAD,
+    CARS_PARTS_NONE,
+    CARS_PARTS_NOTE,
+    CARS_PART_FOR,
+    CARS_PART_SLOT,
+    CARS_PART_SLOT_HINT,
+    CARS_PART_NAME_HINT,
+    CARS_PART_COPY,
+    CARS_PART_COPY_HINT,
+    CARS_PART_LEVEL,
+    CARS_PART_LEVEL_SOURCE,
+    CARS_PART_ADD,
+    CARS_PART_NEEDS_SLOT,
+    BUILD_ROW,
+    BUILD_PUT,
+    BUILD_SAVE,
+    BUILD_NONE,
+    BUILD_UPGRADE,
+    BUILD_SECOND_STEP,
+    BUILD_ADDED,
+    BUILDS_HEAD,
+    BUILDS_NOTE,
     SAVES_THE_PROFILE,
     SAVES_LAST_BACKUP,
     SAVES_NO_DIFF,
@@ -1534,6 +1802,22 @@ pub const ALL: &[&str] = &[
     PREVIEW_ENGINE,
     PLAY_SWEEP,
     USE_FOR_BENCH_CAR,
+    ENGINE_USE_FOR_CAR,
+    ENGINE_ADD,
+    ENGINE_USE_TITLE,
+    ENGINE_ADD_TITLE,
+    ENGINE_USE_LINE,
+    ENGINE_ADD_LINE,
+    ENGINE_CAR_HINT,
+    ENGINE_LEVELS,
+    ENGINE_EVERY_LEVEL,
+    ENGINE_FILE,
+    ENGINE_FILE_HINT,
+    ENGINE_NAME_HINT,
+    ENGINE_USE_BUTTON,
+    ENGINE_TYPE_A_CAR,
+    ENGINE_TYPE_A_FILE,
+    ENGINE_STEP_KEYS,
     BENCH_CAR_FIRST,
     RPM_TABLE,
     LABEL_RPM_RANGE,
@@ -1653,12 +1937,25 @@ pub const ALL: &[&str] = &[
     IN_GAME_ON_SHORT,
     READY_TO_SHARE,
     EXPORT,
+    EXPORT_AS_MOD_PACK,
+    IMPORT_NOT_TAKEN,
     EXPORT_ANYWAY,
     DERIVED_TITLE,
     SHOW,
     HIDE,
     NOT_SET,
     NEW_MOD,
+    IMPORT,
+    IMPORT_TITLE,
+    IMPORT_LINE,
+    IMPORT_FILE_HINT,
+    IMPORT_READ_AS,
+    IMPORT_MORE,
+    IMPORT_OPEN_A_MOD_FIRST,
+    IMPORT_ROW_VALUE,
+    IMPORT_DONE,
+    CTRL_SHIFT_I,
+    IMPORT_WHAT,
     ADD_LANGUAGE,
     ADD_STRING,
     ADD,
@@ -1721,6 +2018,9 @@ pub const ALL: &[&str] = &[
     TEXTURES,
     EXPORT_GLTF,
     BRING_BACK,
+    WATCH_MODEL,
+    CHOOSE_A_MODEL_TO_WATCH,
+    CHOOSE_AN_ENGINE_RECORDING,
     THIS_MOD,
     SLIDER,
     SIDE_BY_SIDE,
@@ -1778,6 +2078,14 @@ pub const ALL: &[&str] = &[
     PROPS,
     CARS,
     PRESET_CARS,
+    CAREER_EVENTS,
+    CAREER_STAGES,
+    CAREER_SPONSORS,
+    CAREER_MILESTONES,
+    CAREER_PICKUPS,
+    CAREER_CHALLENGES,
+    CAREER_TRICKS,
+    CAREER_TRACKS,
     DATA,
     SEARCH,
     NO_MOD_OPEN_OPEN_ONE_ON_3,

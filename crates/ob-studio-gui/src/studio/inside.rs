@@ -35,6 +35,7 @@ pub fn runs_from_find(c: Command) -> bool {
             | Command::EditAddress
             | Command::CopyAddress
             | Command::NewMod
+            | Command::ImportFile
             | Command::Workspace(Workspace::Changes)
             | Command::Workspace(Workspace::Data)
             | Command::Workspace(Workspace::Agents)
@@ -67,7 +68,7 @@ impl Studio {
         !self.nav.find_open
             && !self.nav.address_text
             && !self.places_menu
-            && self.new_mod.is_none()
+            && !self.dialog_up()
             && self.nav.level != Level::Menu
             && !self.in_browser_dock()
             && !self.in_agents_dock()
@@ -187,6 +188,8 @@ impl Studio {
             Workspace::Conflicts if a == Area::View => _ = self.conflicts.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Extensions if a == Area::View => _ = self.extensions.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Automation if a == Area::View => _ = self.automation.step_focus(if end { 1000 } else { -1000 }),
+            Workspace::Cars if a == Area::View => _ = self.cars.step_focus(if end { 1000 } else { -1000 }),
+            Workspace::Career if a == Area::View => _ = self.career.vertical(if end { 1000 } else { -1000 }),
             Workspace::Saves if a == Area::View => _ = self.saves.step_focus(if end { 1000 } else { -1000 }),
             Workspace::Looks if a == Area::View => {
                 self.looks.focus = if end { self.looks.lines().saturating_sub(1) } else { 0 }
@@ -247,6 +250,8 @@ impl Studio {
             Workspace::Conflicts => self.conflicts.step_focus(d),
             Workspace::Extensions => self.extensions.step_focus(d),
             Workspace::Automation => self.automation.step_focus(d),
+            Workspace::Cars => self.cars.step_focus(d),
+            Workspace::Career => self.career.vertical(d),
             Workspace::Saves => self.saves.step_focus(d),
             Workspace::Settings => self.settings.step_focus(d),
             _ => false,
@@ -392,7 +397,7 @@ impl Studio {
             _ => true,
         });
         for c in run {
-            if self.new_mod.is_none() && !self.nav.address_text {
+            if !self.dialog_up() && !self.nav.address_text {
                 self.nav.mouse();
                 self.command(c, None);
                 self.nav.mouse();

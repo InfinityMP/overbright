@@ -16,7 +16,7 @@
 //! * [`runs`]: the Runs workspace's list (the editor's playback, Telemetry tab and compare are the editor's).
 //! * [`changes`]: the Changes page (what the open mod changes, value by value, and who wins).
 //! * [`mod_page`]: the Mod page (details, files, clashes, ready to share, export).
-//! * [`new_mod`]: the New mod dialog.
+//! * [`new_mod`]: the New mod dialog; [`import_dialog`]: the Import dialog.
 //! * [`strings_form`]: the Strings tab's Add language and Add string dialogs.
 //! * [`guide`]: the tutorials, "Your first mod" and "Make your first race".
 //! * [`home`]: the mods as Home and the status bar show them (read through the mod's history).
@@ -35,14 +35,18 @@ pub mod changes;
 pub mod data;
 pub mod dyno;
 pub mod draw;
+pub mod engine_form;
 pub mod focus;
 pub mod guide;
 pub mod home;
 pub mod bench;
 pub mod bench_stage;
 pub mod hud;
+pub mod import_dialog;
 pub mod inside;
 pub mod bindings;
+pub mod cars;
+pub mod career;
 pub mod keymap;
 pub mod keys_page;
 pub mod jobs;
@@ -79,6 +83,10 @@ mod windows_tests;
 mod agents_tests;
 #[cfg(test)]
 mod lists_tests;
+#[cfg(test)]
+mod cars_tests;
+#[cfg(test)]
+mod career_tests;
 #[cfg(test)]
 mod saves_tests;
 #[cfg(test)]

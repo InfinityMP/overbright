@@ -1,0 +1,50 @@
+# Open files for the game's data
+
+The original keeps its data in packed binary files. Overbright's asset format keeps the same data as files you can
+read and edit: text for numbers and tables, glTF for car models. This page says what is available now and how a mod
+uses it. The format itself is on [asset-format/](asset-format/README.md).
+
+## Two ways a mod reaches the data
+
+1. **Overlays, for every player.** A mod pack changes single values of the game's own records without carrying the
+   records: `records/car.toml`, `part.toml`, `preset.toml` and one file per career kind. It works on the original
+   files as they are, needs no import and no base set, and a pack made this way works for every player with the game.
+   Pages: [Career values](career.md), [Record overlays](asset-format/records.md), Studio's Data page
+   ([Studio](studio.md#data)).
+2. **Open files in a base set.** The import that makes a base set from your game folder can *graduate* a kind: the
+   unit's original files are replaced by the open files, checked to give the same data (the model hash and the
+   byte-for-byte rebuild; [import.md](asset-format/import.md) §4.1). The game then reads those files. Graduation is
+   on demand, and a kind that fails its check stays as it was.
+
+With nothing graduated and no pack on, the game reads the original files exactly as before.
+
+## The kinds that are open now
+
+| Kind | Holds | Page |
+|---|---|---|
+| `cars` | car types, preset rides, performance packages and the part database (`global/cars/`, `global/parts/`): one record per file, every byte of the record written | [cars.md](asset-format/cars.md) |
+| `meshes` | the cars' and rims' solid lists as glTF 2.0 files (open them in a 3D program); the vertex and index data is the original's bytes | [meshes.md](asset-format/meshes.md) |
+| `career` | events, stages, sponsors, milestones, shops, messages, challenges, cash pickups, car unlocks, style tricks and track records as text files (`global/career/`); the game reads the career from them | [career.md](asset-format/career.md) |
+
+Every other kind stays in the encoding of the game folder inside the base set (stage 0). Each kind's page says what is
+implemented and what is design only.
+
+## What a modder can do with it
+
+- **Edit values** in Studio's Data page or with `data set`; the result is an overlay file in the mod, so the base set
+  is never touched ([Studio command line](studio-cli.md)).
+- **Add a car** with its own unit and a record copied from a car the game has ([Add-on cars](add-on-cars.md)); the
+  [example pack](example-pack.md) does this end to end.
+- **Bring in a car or a model** from your own 3D program: the Browser exports a model as glTF and watches the file, one
+  undo step per save ([Studio Browser](studio.md#browser)).
+- **See it in the game at once.** A Studio test run carries cars, parts, presets, engine tables and props into the
+  running game in place ([The game link](studio.md#the-game-link)).
+- **Convert what the community made**: car folders, engine sound packs and endscripts, through the import dialog
+  ([Community formats](community-formats.md)).
+
+## Tools
+
+`overbright-import plan` lists, per unit, whether it will graduate, regraduate, is current or stays kept;
+`overbright-import graduate --kind <kind>` applies the plan crash-safely (a journal and a lock; a half-done set is
+never mounted). It is a developer tool that reads the original's formats; players of a release use the launcher's
+import. See [import.md](asset-format/import.md) §4 and [versioning.md](asset-format/versioning.md) §4.2.

@@ -285,6 +285,11 @@ impl Mix {
         }
     }
 
+    /// The rpm engine voice `slot`'s recording plays at ([`Granular::played_rpm`]); None without a voice.
+    pub fn engine_played_rpm(&self, slot: usize, ratio: f32) -> Option<f32> {
+        self.engines.get(slot).and_then(|e| e.as_ref()).map(|e| e.player.played_rpm(ratio))
+    }
+
     /// Engine voice `slot`'s cutoff (0x473F9A / 0x47416F: trunc(HM +0xBC) to 0x72403E, voice parameter kind 6;
     /// [`Engine::low_pass`]).
     pub fn engine_cutoff(&mut self, slot: usize, cutoff: i32) {
@@ -656,6 +661,15 @@ impl Mix {
             let need = t.pos + f64::from(pcm.rate.max(1)) / f64::from(self.rate) * frames as f64 + 2.0;
             pcm.done || (pcm.samples.len() / pcm.channels.max(1)) as f64 >= need
         })
+    }
+
+    /// Samples held by the unpaused tracks' buffers (decoder progress for [`Mix::tracks_ready`]'s waiter).
+    pub(super) fn track_samples(&self) -> usize {
+        self.tracks
+            .iter()
+            .filter(|t| !t.paused)
+            .map(|t| t.buf.lock().unwrap_or_else(std::sync::PoisonError::into_inner).samples.len())
+            .sum()
     }
 
     fn render_tracks(

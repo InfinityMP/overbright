@@ -29,11 +29,27 @@ pub struct Camera {
     /// clip space (NDC units): the projection is moved by it. Zero
     /// (native) everywhere but the main view's draw with TAA.
     pub jitter: Vec2,
+    /// A headset eye's view (VR, opt-in; None everywhere else): its full orientation and its own off-centre
+    /// field of view replace the yaw / pitch / up and the symmetric projection in [`Camera::view`] and the
+    /// projections. `yaw` and `pitch` are kept in step with its forward for the code that reads them.
+    pub eye: Option<EyeView>,
+}
+
+/// A headset eye's orientation (in world space) and field of view (OpenXR's four half-angles, radians: left and
+/// down negative), for [`Camera::eye`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeView {
+    pub forward: Vec3,
+    pub up: Vec3,
+    pub angle_left: f32,
+    pub angle_right: f32,
+    pub angle_up: f32,
+    pub angle_down: f32,
 }
 
 impl Camera {
     pub fn new(position: Vec3, yaw: f32, pitch: f32) -> Camera {
-        Camera { position, yaw, pitch, fov_y: 60f32.to_radians(), game_fov: None, up: Vec3::Z, near: 0.5, far: 20_000.0, jitter: Vec2::ZERO }
+        Camera { position, yaw, pitch, fov_y: 60f32.to_radians(), game_fov: None, up: Vec3::Z, near: 0.5, far: 20_000.0, jitter: Vec2::ZERO, eye: None }
     }
 
     pub fn looking_at(eye: Vec3, target: Vec3) -> Camera {
@@ -60,7 +76,25 @@ impl Camera {
     }
 
     pub fn view(&self) -> Mat4 {
+        if let Some(e) = &self.eye {
+            return Mat4::look_to_rh(self.position, e.forward, e.up);
+        }
         Mat4::look_to_rh(self.position, self.forward(), self.up)
+    }
+
+    /// This camera as a headset eye's ([`Camera::eye`]): at `position`, looking along `forward` with `up`, with
+    /// the eye's field of view; yaw and pitch follow `forward`.
+    pub fn with_eye(&self, position: Vec3, eye: EyeView) -> Camera {
+        let f = eye.forward.normalize_or(Vec3::Y);
+        Camera {
+            position,
+            yaw: f.x.atan2(f.y),
+            pitch: f.z.clamp(-1.0, 1.0).asin(),
+            up: eye.up,
+            jitter: Vec2::ZERO,
+            eye: Some(eye),
+            ..*self
+        }
     }
 
     pub fn view_projection(&self, aspect: f32) -> Mat4 {
@@ -94,6 +128,9 @@ impl Camera {
     /// The projection with `near` mapped to depth 0 and `far` to 1 (either
     /// way round).
     fn projection_between(&self, aspect: f32, near: f32, far: f32) -> Mat4 {
+        if let Some(e) = &self.eye {
+            return off_centre(e, near, far);
+        }
         let mut proj = Mat4::perspective_rh(self.fov_y, aspect, near, far);
         if let Some(fov) = self.game_fov {
             // The h / w and m00 factor of the aspect mode (Hor+ by
@@ -117,9 +154,48 @@ impl Camera {
     }
 }
 
+/// An off-centre perspective projection from a headset eye's four half-angles, right-handed with depth 0..1 like
+/// `Mat4::perspective_rh` (`near` to 0 and `far` to 1, either way round): the symmetric case equals it.
+fn off_centre(e: &EyeView, near: f32, far: f32) -> Mat4 {
+    let (l, r) = (e.angle_left.tan(), e.angle_right.tan());
+    let (d, u) = (e.angle_down.tan(), e.angle_up.tan());
+    let (w, h) = (r - l, u - d);
+    let range = far / (near - far);
+    glam::Mat4::from_cols(
+        glam::Vec4::new(2.0 / w, 0.0, 0.0, 0.0),
+        glam::Vec4::new(0.0, 2.0 / h, 0.0, 0.0),
+        glam::Vec4::new((r + l) / w, (u + d) / h, range, -1.0),
+        glam::Vec4::new(0.0, 0.0, range * near, 0.0),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn symmetric_eye_matches_perspective() {
+        let half = 0.6f32;
+        let e = EyeView { forward: Vec3::Y, up: Vec3::Z, angle_left: -half, angle_right: half, angle_up: half, angle_down: -half };
+        let a = off_centre(&e, 0.5, 1000.0);
+        let b = Mat4::perspective_rh(2.0 * half, 1.0, 0.5, 1000.0);
+        assert!(a.abs_diff_eq(b, 1e-4), "{a:?} {b:?}");
+        // Reversed depth: near and far swapped, as projection_between does.
+        let ar = off_centre(&e, 1000.0, 0.5);
+        let br = Mat4::perspective_rh(2.0 * half, 1.0, 1000.0, 0.5);
+        assert!(ar.abs_diff_eq(br, 1e-4));
+    }
+
+    #[test]
+    fn eye_view_looks_where_it_points() {
+        let c = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let e = EyeView { forward: Vec3::X, up: Vec3::Z, angle_left: -0.7, angle_right: 0.8, angle_up: 0.75, angle_down: -0.8 };
+        let ec = c.with_eye(Vec3::new(1.0, 2.0, 3.0), e);
+        let p = ec.view() * Vec3::new(11.0, 2.0, 3.0).extend(1.0);
+        // 10 ahead of the eye is straight down its -Z.
+        assert!((p.x).abs() < 1e-4 && (p.y).abs() < 1e-4 && (p.z + 10.0).abs() < 1e-4, "{p:?}");
+        assert!((ec.forward() - Vec3::X).length() < 1e-4);
+    }
 
     #[test]
     fn reversed_depth_keeps_the_frustum() {

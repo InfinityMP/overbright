@@ -52,6 +52,16 @@ impl Profile {
             .or_else(|| crate::frontend::profiles::read(&name).ok())
             .unwrap_or_else(|| crate::frontend::career::fresh_save(&name));
         let s = self.to_native(&base, ctx);
+        // The slots holding an added car (a mod pack's), for the save sidecar: the profile file holds their
+        // stand-ins (`added`).
+        let kept = crate::frontend::profiles::current_added(&name);
+        let added = self.added_slots(&s, ctx, &kept);
+        // What the profile keeps of add-on parts is in memory with the payload (for the cars still in their places).
+        let side = self.added_side_text(&crate::frontend::profiles::side_text(&name), &added);
+        if !(added.is_empty() && kept.is_empty()) {
+            crate::frontend::profiles::set_current_added(&name, added);
+        }
+        crate::frontend::profiles::set_side_text(&name, side);
         if write {
             crate::frontend::profiles::write(&name, &s)?;
         }
@@ -66,6 +76,9 @@ impl Profile {
         let name = crate::frontend::profiles::current_name()?;
         let s = crate::frontend::profiles::current_save().or_else(|| crate::frontend::profiles::read(&name).ok())?;
         let mut p = Profile::from_native(&s, ctx);
+        p.apply_added(&crate::frontend::profiles::current_added(&name), &s);
+        // After the added cars: an add-on part kept for an added car's slot needs that car in it.
+        p.apply_added_parts(&crate::frontend::profiles::side_text(&name));
         p.trigger_counters = SESSION_TRIGGER_COUNTERS.get();
         Some(p)
     }

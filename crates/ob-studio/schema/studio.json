@@ -1721,6 +1721,152 @@
       ]
     },
     {
+      "name": "cars.show",
+      "kind": "read",
+      "summary": "The cars the mod adds (each a copy of another car) and what is wrong with them",
+      "args": []
+    },
+    {
+      "name": "cars.add",
+      "kind": "edit",
+      "summary": "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The new car's name: capital letters, digits and _, up to 31 characters"
+        },
+        {
+          "key": "from",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The car to copy"
+        }
+      ]
+    },
+    {
+      "name": "cars.remove",
+      "kind": "edit",
+      "summary": "Take an added car out of the mod, with the cars copied from it (as one undo step)",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added car's name"
+        }
+      ]
+    },
+    {
+      "name": "cars.part.add",
+      "kind": "edit",
+      "summary": "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+      "args": [
+        {
+          "key": "car",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The car it is for (a game car or one the mod added), or * for every car"
+        },
+        {
+          "key": "slot",
+          "type": "u8",
+          "required": "yes",
+          "merge": false,
+          "label": "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)"
+        },
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "What the shop shows: 1 to 40 plain characters"
+        },
+        {
+          "key": "copy_of",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The part it starts from: its hash (0x1A2B3C4D) or its name"
+        },
+        {
+          "key": "level",
+          "type": "u8",
+          "required": "no",
+          "merge": false,
+          "label": "The upgrade level, 1 to 3 (default: the source part's)"
+        }
+      ]
+    },
+    {
+      "name": "cars.part.remove",
+      "kind": "edit",
+      "summary": "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added part's name"
+        }
+      ]
+    },
+    {
+      "name": "career.show",
+      "kind": "read",
+      "summary": "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+      "args": [
+        {
+          "key": "stage",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only this stage (0 to 5)"
+        },
+        {
+          "key": "event",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only events whose name has these letters"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "career.check",
+      "kind": "read",
+      "summary": "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+      "args": [
+        {
+          "key": "event",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Say why this event (its name) is locked or what opens it, instead of the list"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
       "name": "hud.export",
       "kind": "read",
       "summary": "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",
@@ -2044,6 +2190,34 @@
           "required": "no",
           "merge": false,
           "label": "With --pick value: the value as JSON"
+        }
+      ]
+    },
+    {
+      "name": "import.check",
+      "kind": "read",
+      "summary": "What the importer that reads a file from another tool finds in it, before anything is written: the verdict list of Studio's Import dialog (an error stops the import)",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The file from the other tool"
+        }
+      ]
+    },
+    {
+      "name": "import.run",
+      "kind": "run",
+      "summary": "Bring a file from another tool into the mod, when its verdicts have no error; nothing is written over a file the mod has",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The file from the other tool"
         }
       ]
     },
@@ -4006,6 +4180,34 @@
           "required": "no",
           "merge": false,
           "label": "The model is entirely your own work: shared with the mod, without the game's pictures"
+        }
+      ]
+    },
+    {
+      "name": "browser.watch",
+      "kind": "run",
+      "summary": "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The glTF to watch (default the model's export in the mod's .editor/reference)"
+        },
+        {
+          "key": "model",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The model it is for (default the one the file says it was exported from)"
+        },
+        {
+          "key": "seconds",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "For how long (default: until Ctrl+C)"
         }
       ]
     },

@@ -343,7 +343,7 @@ impl Game {
         // 0x435BE0 asks NisAudio_Request (0x435CE8) for the scene with the
         // entry's variant; the player car's engine sound index picks the
         // +4 tracks (`d.car` as 0x4690B0(0)'s context +0x8C).
-        let car_type = self.game_data.car_types.iter().position(|t| t.name == d.car.car_type.name).unwrap_or(0);
+        let car_type = self.game_data.table_index(&d.car.car_type.name);
         let tuple = ob_audio::audio::speech::nis::race_start(
             n,
             entry.variant,
@@ -469,7 +469,7 @@ impl Game {
         // NIS_Select_End by the scene and the adjusted variant's track bit
         // (0x484A98..0x484ADD).
         if let (Some((scene, _, variant, _, _)), Some(d)) = (picked.as_ref(), self.sim.drive.as_ref()) {
-            let car_type = self.game_data.car_types.iter().position(|t| t.name == d.car.car_type.name).unwrap_or(0);
+            let car_type = self.game_data.table_index(&d.car.car_type.name);
             let track =
                 ob_audio::audio::speech::nis::track(*variant, self.race_flow.game_mode, ob_audio::audio::engine::sound_index(car_type));
             let name = scene.kind.name();

@@ -10,6 +10,10 @@ impl Game {
     /// The option actions (each option's vtable action; see screens).
     pub(crate) fn act(&mut self, action: Action, kind: MenuKind) -> Result<()> {
         // The pause menu's Photo Mode (opt-in), over the paused world.
+        if action == Action::OnlineSprint {
+            self.online_pick_open();
+            return Ok(());
+        }
         if action == Action::PhotoMode {
             self.photo_open();
             return Ok(());
@@ -51,7 +55,7 @@ impl Game {
         }
         let next = match action {
             // Handled at the top.
-            Action::PhotoMode => return Ok(()),
+            Action::PhotoMode | Action::OnlineSprint => return Ok(()),
             Action::Unavailable | Action::Inert => return Ok(()),
             Action::Career
             | Action::QuickRace
@@ -61,6 +65,8 @@ impl Game {
             | Action::Options
             | Action::PauseSetting(_)
             | Action::Setting(_)
+            | Action::SavedRaces
+            | Action::SavedRace(_)
             | Action::QrMode(_) => self.act_main_options(action, kind, now)?,
             Action::NewCareer
             | Action::Sign(_)

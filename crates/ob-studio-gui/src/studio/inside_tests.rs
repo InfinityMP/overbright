@@ -218,14 +218,18 @@ fn find_runs_commands_and_goes_to_places() {
     s.workspace(Workspace::Mod);
     frames(&mut s, size, 1.0, 1);
     press(&mut s, size, vec![key(egui::Key::K, true, false)]);
+    // Narrowed by a word of the place's name, so the list shows it however many workspaces there are.
+    press(&mut s, size, vec![egui::Event::Text("world".into())]);
     let items = s.find_items();
     let k = items.iter().position(|i| *i == FindItem::Place(1)).unwrap_or_else(|| panic!("{items:?}"));
-    let out = press(&mut s, size, vec![]);
-    assert!(texts(&out).iter().any(|t| t == "Harbour edits › World"), "{:?}", texts(&out));
+    // The list scrolls when it is taller than the window: the place is reached with the keys and drawn once
+    // focused, whatever the commands before it are.
     for _ in 0..k {
         press(&mut s, size, vec![key(egui::Key::ArrowDown, false, false)]);
     }
     assert_eq!(s.find_focus, k);
+    let out = press(&mut s, size, vec![]);
+    assert!(texts(&out).iter().any(|t| t == "Harbour edits › World"), "{:?}", texts(&out));
     press(&mut s, size, vec![key(egui::Key::Enter, false, false)]);
     assert_eq!(s.nav.workspace, Workspace::World);
     // By pad: Y, the D-pad to Changes (its command, Ctrl+D), A.
@@ -407,5 +411,22 @@ fn open_a_mod_lists_the_mods_in_find_and_opens_the_one_taken() {
     press(&mut s, size, vec![key(egui::Key::Enter, false, false)]);
     assert!(!s.nav.find_open);
     assert_eq!(s.open_mod().map(|m| m.folder.as_str()), Some("drift-park"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn find_lists_import_with_its_keys_and_opens_the_dialog() {
+    let dir = two("find-import");
+    let size = (1280, 800);
+    let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+    frames(&mut s, size, 1.0, 2);
+    press(&mut s, size, vec![key(egui::Key::K, true, false)]);
+    frames(&mut s, size, 1.0, 1);
+    press(&mut s, size, vec![egui::Event::Text("import".into())]);
+    assert_eq!(s.find_items(), [FindItem::Run(nav::Command::ImportFile)]);
+    let out = press(&mut s, size, vec![]);
+    assert!(texts(&out).iter().any(|t| t == "Ctrl+Shift+I"), "the command's keys beside it");
+    press(&mut s, size, vec![key(egui::Key::Enter, false, false)]);
+    assert!(s.import.is_some(), "Find ran Import");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -163,6 +163,20 @@ pub fn language_args(language: &str) -> Vec<String> {
     if language.is_empty() { Vec::new() } else { vec!["--language".into(), language.into()] }
 }
 
+/// Whether this build can run the game in a headset: the `vr` feature (the release builds have it; a plain
+/// developer build does not, and then the Advanced page has no VR row).
+pub const VR_BUILD: bool = cfg!(feature = "vr");
+
+/// The game's arguments for the VR switch (Settings › Advanced): `--vr` when the build has VR and the switch is on.
+pub fn vr_args(prefs: &super::model::Prefs) -> Vec<String> {
+    vr_args_for(VR_BUILD, prefs)
+}
+
+/// [`vr_args`] for a build with or without VR (a build without it never passes `--vr`, whatever an old file says).
+pub fn vr_args_for(vr_build: bool, prefs: &super::model::Prefs) -> Vec<String> {
+    if vr_build && prefs.vr { vec!["--vr".into()] } else { Vec::new() }
+}
+
 /// The failure screen's data for an ended run.
 pub fn failure_of(e: &Ended) -> Failure {
     Failure {
@@ -295,6 +309,7 @@ impl Run<'_> {
         // The language chosen on the Settings page, also kept in
         // language.txt for a start without the launcher.
         game.args.extend(language_args(&self.app.model.choices.language));
+        game.args.extend(vr_args(&self.app.model.prefs));
         // Try it once: the pack on for this run, the saves in a copy.
         let trial = match self.app.model.mods.try_pack.take() {
             Some(id) => {
@@ -314,7 +329,9 @@ impl Run<'_> {
             }
             None => None,
         };
-        let env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
+        let mut env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
+        // Online play (experimental): the game is told only with Online on and the choices usable.
+        env.extend(super::online::game_env(&self.app.model.online, &super::online::identity_file(&super::dirs::data_dir())));
         match game.start_with(&env) {
             Ok(r) => {
                 self.trial = trial;

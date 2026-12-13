@@ -157,6 +157,13 @@ impl WorldRenderer {
         self.prepare_sky_ng(gpu, params, scene_mode, main_fog);
         self.prepare_ambient(gpu, params, scene_mode, &visible, main_fog);
         let mut main_uniform = uniform(main_proj, if enhanced { 1.0 } else { f32::MIN }, 0.0);
+        // Enhanced Reflections' plane (its capture drawn this frame): its height for the receivers
+        // off it (`planar_screen`, world_reflect_enh.wgsl), clip.x 2 (3 with the main view's depth
+        // reversed, whose z row the shader turns back into the capture's).
+        if let Some(height) = params.road_reflection_plane.filter(|h| reflecting && enhanced && h.is_finite()) {
+            main_uniform.clip[0] = if scene_mode.reversed { 3.0 } else { 2.0 };
+            main_uniform.forward[3] = height;
+        }
         if fades.is_some() {
             main_uniform.cull = [scale, 0.0, 1.0, scene_mode.samples as f32];
         }
@@ -807,13 +814,15 @@ impl WorldRenderer {
         // lamps' module, whose wet_mask reads the slot's material and map;
         // off, the native module as before.
         let surface = opts.surface_detail > 0 && self.arrays;
-        if self.wet_mask_pipelines.as_ref().is_none_or(|(k, _)| *k != (reversed, surface)) {
+        // (Enhanced Reflections' plane: `PLANAR_RECEIVERS`, as the road's colour pipelines.)
+        let planar = opts.enhanced_reflections;
+        if self.wet_mask_pipelines.as_ref().is_none_or(|(k, _)| *k != (reversed, surface, planar)) {
             let mode = gpu.world_shared().mode_with(&gpu.device, self.arrays, false, surface, false);
             let make = |entry| {
-                make_wet_mask_pipeline(&gpu.device, &mode.layout, &mode.shader, entry, reversed, gpu.pipeline_cache())
+                make_wet_mask_pipeline(&gpu.device, &mode.layout, &mode.shader, entry, reversed, planar, gpu.pipeline_cache())
             };
             self.wet_mask_pipelines = Some((
-                (reversed, surface),
+                (reversed, surface, planar),
                 [make("fs_wet_mask"), make("fs_wet_mask_alpha_test"), make("fs_overlay_mask")],
             ));
         }
@@ -915,7 +924,7 @@ impl WorldRenderer {
             });
             let m = shared.mode_with(&gpu.device, self.arrays, false, surface, false);
             let make = |entry| {
-                make_wet_mask_pipeline(&gpu.device, &m.layout, &m.shader, entry, reversed, gpu.pipeline_cache())
+                make_wet_mask_pipeline(&gpu.device, &m.layout, &m.shader, entry, reversed, mode.planar, gpu.pipeline_cache())
             };
             let kind = [make("fs_wet_mask_kind"), make("fs_wet_mask_kind_alpha_test")];
             let make_hidden = |entry| {
@@ -925,6 +934,7 @@ impl WorldRenderer {
                     &m.shader,
                     entry,
                     reversed,
+                    mode.planar,
                     gpu.pipeline_cache(),
                 )
             };

@@ -22,6 +22,7 @@ use ob_studio::vcs_merge::{self, Conflict};
 use crate::editor::theme::{self, TITLE, font, rgb, tokens};
 
 use super::draw;
+use super::cars;
 use super::saves;
 use super::words;
 
@@ -36,6 +37,7 @@ pub enum Which {
     Conflicts,
     Extensions,
     Saves,
+    Cars,
 }
 
 /// The rows the keys and the pad walk.
@@ -51,6 +53,8 @@ pub enum Line {
     Conflict(usize),
     /// Saves: a row of [`saves`].
     Save(saves::Id),
+    /// Cars: a row of [`cars`].
+    Car(cars::Id),
 }
 
 type Done = (Mark, String, bool);
@@ -92,6 +96,8 @@ pub struct Page {
     pub last: Drawn,
     /// The Saves page's state.
     pub saves: saves::State,
+    /// The Cars workspace's state.
+    pub cars: cars::State,
 }
 
 /// What was drawn where (for the tests' clip check).
@@ -134,6 +140,7 @@ impl Page {
             scroll: 0.0,
             last: Drawn::default(),
             saves: saves::State::new(),
+            cars: cars::State::new(),
         }
     }
 
@@ -159,6 +166,7 @@ impl Page {
             }
             Which::Extensions => self.installed = extensions::list(&self.root),
             Which::Saves => self.saves.reload(),
+            Which::Cars => {}
         }
         if other {
             self.focus = 0;
@@ -186,6 +194,7 @@ impl Page {
                 v
             }
             Which::Saves => self.saves.lines().into_iter().map(Line::Save).collect(),
+            Which::Cars => self.cars.lines().into_iter().map(Line::Car).collect(),
         }
     }
 
@@ -207,6 +216,7 @@ impl Page {
             }
             Line::Conflict(_) => vec![words::t(words::KEEP_OURS), words::t(words::TAKE_THEIRS), words::t(words::EDIT)],
             Line::Save(id) => self.saves.chips(id),
+            Line::Car(id) => self.cars.chips(id),
         }
     }
 
@@ -214,6 +224,7 @@ impl Page {
     fn chip_main(&self, l: Line, k: usize) -> bool {
         match l {
             Line::Save(id) => self.saves.chip_main(id, k),
+            Line::Car(id) => self.cars.chip_main(id, k),
             Line::Ext(_) => false,
             _ => k == 0,
         }
@@ -224,7 +235,7 @@ impl Page {
             return false;
         }
         let before = self.focus;
-        self.focus = (self.focus as i32 + d).clamp(0, self.lines().len() as i32 - 1).max(0) as usize;
+        self.focus = (self.focus as i32 + d).clamp(0, (self.lines().len() as i32 - 1).max(0)) as usize;
         self.choice = self.default_chip();
         self.confirm_remove = None;
         self.focus != before
@@ -279,6 +290,7 @@ impl Page {
                 }
                 Line::Conflict(i) => self.resolve(i, "value", Some(text)),
                 Line::Save(id) => self.note = self.saves.commit_text(id, &text),
+                Line::Car(id) => self.note = self.cars.commit_text(id, &text),
                 _ => {}
             }
             return true;
@@ -299,6 +311,10 @@ impl Page {
             Line::Save(id) => match self.saves.activate(id, self.choice) {
                 saves::Act::Text(seed) => self.editing = Some(seed),
                 saves::Act::Note(n) => self.note = n,
+            },
+            Line::Car(id) => match self.cars.activate(id, self.choice) {
+                cars::Act::Text(seed) => self.editing = Some(seed),
+                cars::Act::Note(n) => self.note = n,
             },
         }
         self.clamp();
@@ -448,6 +464,7 @@ impl Page {
             Which::Conflicts => words::t(words::CONFLICTS),
             Which::Extensions => words::t(words::EXTENSIONS),
             Which::Saves => words::t(words::SAVES),
+            Which::Cars => words::t(words::CARS),
         };
         let mut clip = p.clone();
         clip.set_clip_rect(inner);
@@ -526,6 +543,7 @@ impl Page {
                 }
             }
             Which::Saves => items = self.saves.items(),
+            Which::Cars => items = self.cars.items(),
         }
         if let Some((mark, note)) = &self.note {
             items.push(Item::Text { text: note.clone(), dim: false, mark: Some(*mark) });
@@ -599,7 +617,7 @@ impl Page {
                         let width = (p.layout_no_wrap(name.to_string(), font("body", 14.0), rgb(t.ink)).size().x + 28.0).max(104.0);
                         let b = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(width, 30.0));
                         x += width + 8.0;
-                        let hit = ui.interact(b, egui::Id::new(("lists-chip", self.which as u8, format!("{l:?}"), k)), egui::Sense::click());
+                        let hit = draw::named(ui.interact(b, egui::Id::new(("lists-chip", self.which as u8, format!("{l:?}"), k)), egui::Sense::click()), name);
                         let main = self.chip_main(*l, k);
                         clipper.rect_filled(b, 6.0, if main { rgb(t.play) } else { theme::over(t.button_fill, t.slab.over(t.page)) });
                         clipper.text(b.center(), Align2::CENTER_CENTER, name, font("body", 14.0), if main { rgb(t.on_play) } else { rgb(t.ink) });
@@ -647,7 +665,7 @@ impl Page {
                         clipper.rect_stroke(r.expand2(vec2(2.0, 0.0)), 6.0, Stroke::new(1.0, rgb(t.lime)), StrokeKind::Inside);
                     }
                     if let Some(l) = line
-                        && ui.interact(r.intersect(body), egui::Id::new(("lists-row", self.which as u8, format!("{l:?}"))), egui::Sense::click()).clicked()
+                        && draw::named(ui.interact(r.intersect(body), egui::Id::new(("lists-row", self.which as u8, format!("{l:?}"))), egui::Sense::click()), name.clone()).clicked()
                     {
                         clicked = Some((*l, None));
                     }

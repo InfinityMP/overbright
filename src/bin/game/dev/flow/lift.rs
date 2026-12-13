@@ -22,28 +22,68 @@ pub(crate) fn flow_lift(game: &mut Game) -> Result<()> {
     game.audio = Some(game.new_audio(Mixer::offline(audio_capture_rate())));
     *AUDIO_CAPTURE.lock().unwrap() = Some((Vec::new(), 0.0));
     game.profile = None;
-    game.mode = game.icon_menu(MenuKind::Main);
-    game.quick.tracks = game.quick_track_select(screens::QrMode::Circuit, 0.0);
-    let e = game.quick_event(screens::QrMode::Circuit);
-    game.quick.car = Some("PEUGOT".into());
-    game.start_race(e, true, false)?;
-    // Past the countdown.
-    for _ in 0..(6.0 * 60.0) as u32 {
-        game.advance_for(1.0 / 60.0)?;
+    if std::env::var_os("NFSU2_LIFT_FREE_RUN").is_some() {
+        // Quick Race's Free Run with the car select's first car (the Peugeot): no racers' engines in the mix.
+        game.mode = game.icon_menu(MenuKind::QrMode);
+        game.act(Action::QrMode(screens::QrMode::FreeRun), MenuKind::QrMode)?;
+        game.menu_key(Key::Accept)?;
+        // NFSU2_LIFT_NEUTRAL: Transmission Manual, then Shift Down to neutral, so the held throttle revs the
+        // standing car to the limiter and the release lets the revs fall freely.
+        let neutral = std::env::var_os("NFSU2_LIFT_NEUTRAL").is_some();
+        if matches!(game.mode, Mode::Menu(Menu::Dialog(..))) {
+            if neutral {
+                game.menu_key(Key::Left)?;
+            }
+            game.menu_key(Key::Accept)?;
+        }
+        anyhow::ensure!(matches!(game.mode, Mode::Explore), "free run explores");
+        for _ in 0..(2.0 * 60.0) as u32 {
+            game.advance_for(1.0 / 60.0)?;
+        }
+        if neutral {
+            anyhow::ensure!(game.settings.players[0].manual, "the Transmission answer is Manual");
+            let tick = game.pacing.clocks.tick;
+            game.input_at(tick, InputEvent::press(KeyCode::ControlLeft));
+            game.input_at(tick + 3, InputEvent::KeyUp(KeyCode::ControlLeft));
+            for _ in 0..(3.0 * 60.0) as u32 {
+                game.advance_for(1.0 / 60.0)?;
+            }
+        }
+    } else {
+        // NFSU2_LIFT_DRAG: a Quick Race drag (manual gears: the throttle held stays in the gear it starts in).
+        let mode =
+            if std::env::var_os("NFSU2_LIFT_DRAG").is_some() { screens::QrMode::Drag } else { screens::QrMode::Circuit };
+        game.mode = game.icon_menu(MenuKind::Main);
+        game.quick.tracks = game.quick_track_select(mode, 0.0);
+        let e = game.quick_event(mode);
+        game.quick.car = Some("PEUGOT".into());
+        game.start_race(e, true, false)?;
+        // Past the countdown.
+        for _ in 0..(6.0 * 60.0) as u32 {
+            game.advance_for(1.0 / 60.0)?;
+        }
     }
     let mut f = std::io::BufWriter::new(std::fs::File::create(&out)?);
     use std::io::Write;
     writeln!(
         f,
-        "t\tkey\thm7c\thm80\thm84\thmb8\tgainA\tgainB\tf8\td0\tthrottle\tgin0\tgin1\tp4\thybrid\tentry\tcutoff"
+        "t\tkey\thm7c\thm80\thm84\thmb8\tgainA\tgainB\tf8\td0\tthrottle\tgin0\tgin1\tp4\thybrid\tentry\tcutoff\tctx_rpm\tgear\tabk_rpm"
     )?;
+    // NFSU2_LIFT_BRAKE: the brake held with the throttle (the engine revs with the car held).
+    let brake = std::env::var_os("NFSU2_LIFT_BRAKE").is_some();
     let mut t = 0.0f32;
-    for _ in 0..2 {
+    // NFSU2_LIFT_CYCLES: how many hold / release cycles (2).
+    let cycles = env("NFSU2_LIFT_CYCLES", 2.0) as u32;
+    for _ in 0..cycles {
         for (secs, on) in [(hold, true), (rel, false)] {
             if on {
                 game.platform.keys.insert(KeyCode::ArrowUp);
+                if brake {
+                    game.platform.keys.insert(KeyCode::ArrowDown);
+                }
             } else {
                 game.platform.keys.remove(&KeyCode::ArrowUp);
+                game.platform.keys.remove(&KeyCode::ArrowDown);
             }
             for _ in 0..(secs * 60.0) as u32 {
                 game.advance_for(1.0 / 60.0)?;
@@ -55,7 +95,7 @@ pub(crate) fn flow_lift(game: &mut Game) -> Result<()> {
                 let p4 = h.abk_block_fx(level0, a.reverb.out[2], a.reverb.out[3])[4];
                 writeln!(
                     f,
-                    "{t:.3}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.3}\t{:.1}\t{:.3}\t{:.1}\t{}\t{}\t{p4}\t{}\t{entry}\t{}",
+                    "{t:.3}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.3}\t{:.1}\t{:.3}\t{:.1}\t{}\t{}\t{p4}\t{}\t{entry}\t{}\t{:.0}\t{}\t{:.0}",
                     on as u8,
                     h.out[0],
                     h.out[1],
@@ -70,6 +110,9 @@ pub(crate) fn flow_lift(game: &mut Game) -> Result<()> {
                     bytes[1],
                     h.rec80().hybrid as u8,
                     h.gin_cutoff(),
+                    h.ctx.rpm,
+                    h.phys.gear,
+                    h.played_rpm.unwrap_or(h.rpm_map),
                 )?;
             }
         }

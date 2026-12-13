@@ -18,10 +18,12 @@ scripts/checks/perfgate.sh run <outdir> <outdir of gate.sh>/b/game   # perf regr
 scripts/checks/baselines.sh record|check|rebless <outdir> <game> …   # the stored output baselines: frames, sounds, simulation hashes ("Output baselines")
 scripts/checks/loadgate.sh run <outdir> base=<game>[@original|@base] new=<game>[@original|@base]   # the load-speed gate: warm, cold, 4 cores ("Load-speed gate")
 scripts/checks/selfcheck.sh <outdir>             # the gates' self-test: broken inputs must fail, good ones pass (~20 s)
+scripts/checks/release_features.sh              # the release feature sets (vr, dev-harness) still compile: cargo check, in fast and full
 scripts/checks/devprobes.sh                      # the developer probes (devprobes/) still compile: cargo check -p devprobes
 scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upward reference, package edges only down, no dev-harness in the shipped tree, Studio's crates without the library `nfsu2` (ARCHITECTURE.md "Layers"; in fast and full)
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
 scripts/checks/reexports.sh [repo]                # no re-export at an old path of the crate split: no `use ob_*::…` at a crate root and no `pub use ob_*::…` anywhere (src/, crates/, build_support/) beyond reexports-allow.txt (each with its reason); a fixed one is taken off the list; in fast and full
+scripts/checks/original_readers.sh [repo]        # the original-encoding ratchet: no crate off original-readers.txt reads the original's file encodings through ob-formats' parsers, none reads a module it is not listed for, and the list only shrinks as kinds graduate (docs/modding/asset-format/import.md §4.2); in fast and full
 scripts/checks/stray_opens.sh [repo]            # the stray-open lint: no direct `std::fs` open of a path in production code beyond the counts of stray-opens.txt (a game file is read through `game_fs`, which the asset layer answers); in fast and full
 scripts/checks/docs_later.sh [repo]               # the deferral lint: every "comes later", "not yet", "planned", "(preview)" ... in README.md and the public docs (phrases: docs-later-phrases.txt; lab-record folders: docs-later-skip.txt) names an open issue (`#123` or an issues URL) in its list item, table row or paragraph, or is listed in docs-later-allow.txt (history or a state of the code; one line per wording); in fast and full
 scripts/checks/studio_checks.sh [repo] [part]    # Studio's dependency budget, lint and registry coverage ("Studio checks"; in fast and full)
@@ -37,6 +39,7 @@ scripts/checks/wine_smoke.sh <outdir> [game]     # the Windows dev-harness game.
 scripts/checks/traffic_harness.sh <outdir> [bin]  # the traffic harness, this game only: free roam standing and with the scripted player, statistics (report-only, in no set; docs/traffic-harness.md)
 scripts/checks/wine_smoke.sh --selfcheck <outdir> [game]   # every Wine smoke check on a broken input: each must fail
 scripts/checks/wine_smoke.sh --env-check <outdir>  # the Wine runs' environment on a stand-in for wine (no Wine needed)
+scripts/checks/online_two_hosts.sh <outdir> [case…]  # online play between two network stacks: the host game in an Ubuntu 22.04 container, the client native or under Wine, a sprint to the results at mixed frame rates (in no set; docs/developing/ob-server.md)
 ASSET_LAYER=1 scripts/checks/gate.sh …           # the parity with the new binary reading through an import of NFSU2_ROOT (docs/modding/asset-format/import.md §13)
 CHECKS=full scripts/checks/gate.sh …            # with the rate gate v2 (counted by default: RATE=strict; RATE=0 leaves it out)
 scripts/perf/perf.sh rate <outdir> <game>        # the rate gate v2 alone: hash columns, α=0 images, WAVs across 30/60/120/200 Hz + jitter
@@ -500,6 +503,12 @@ scripts/checks/loadgate.sh selftest                      # the statistics on gen
   own). Scenes (`SCENES`): `--bench boot` (process start to the entry, the first frame and the title) and
   `--bench explore 20` (the first free-roam load of a process and its first frame); `transitions` can be added.
   Every run writes `NFSU2_TRACE`; each span's wall time summed over the run is a stage (`frame: …` spans left out).
+- **Per-kind gate (scene `unit`).** `UNIT=<import unit> loadgate.sh run OUT kept=BIN@set=A open=BIN@set=B SCENES=unit`:
+  an arm may name its own base set (`@set=DIR`, a base arm); the scene runs `overbright-import bench-unit` (the file
+  next to BIN, or `UNIT_BIN`) once per run: the original's parser on the kept bytes where the unit is not graduated,
+  the kind's loader of the open files where it is. Stages `unit open` and `unit load`; the two arms must report the
+  same model hash (Eq1) or the gate fails. A kind's graduation passes it, set against its stage-0 set, before it
+  merges (performance.md §6).
 - **Modes** (`MODES`): `warm` (every file in the OS's file cache), `cold` (below), `cores` (warm, pinned with
   `taskset -c` to `LOW_CPUS`, default `0-3`: four cores of a low-end machine; the game's thread pools follow the
   affinity). `IGPU=1` runs every mode on the integrated GPU.
@@ -665,6 +674,12 @@ of the others counts (the runs end on a tick count). perf.sh rate's exit: 0
 all identical, 1 hard (counted column or image class, failed run, missed
 self-test), 3 only report-only differences. About 15–25 min on the loaded
 machine (see the evidence file's last line).
+
+**Evidence of a differing flow:** when a flow's state tables or WAVs differ across
+schedules (or a run fails), `perf.sh rate` copies that flow's `.tsv` and `.wav` of every
+schedule, the reference's included, to `rate-evidence/<flow>/` (`RATE_FLOW_EVIDENCE_DIR`;
+the gate sets it to `<gate>/rate-evidence`, a plain `perf.sh rate OUT` uses `OUT/../rate-evidence`),
+so a failure that does not reproduce can still be compared byte for byte.
 
 **What it guarantees** (docs/original/uncapped-fps.md "Rate independence: what the
 gate guarantees"): all 600 state cells (15 columns × 10 flows × 30 / 120 /

@@ -23,6 +23,19 @@ fn digest(pixels: &[u8]) -> u64 {
 /// frame left it (a frame between ticks puts the committed one back).
 #[allow(clippy::type_complexity)]
 fn run(hz: f32, ticks: u64) -> (std::collections::BTreeMap<u64, u64>, std::collections::BTreeMap<u64, u64>) {
+    let (out, buffers, _) = run_redrawing(hz, ticks, None);
+    (out, buffers)
+}
+
+/// [`run`], and with `redraw` = (tick, n) the α = 0 frame of that tick
+/// drawn `n` more times: each image's digest, with how often it came out.
+#[allow(clippy::type_complexity)]
+fn run_redrawing(
+    hz: f32,
+    ticks: u64,
+    redraw: Option<(u64, usize)>,
+) -> (std::collections::BTreeMap<u64, u64>, std::collections::BTreeMap<u64, u64>, std::collections::BTreeMap<u64, usize>)
+{
     let mut game = Game::new().unwrap();
     let mut profile = Profile::new("STREAK_TICKS_TEST");
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
@@ -37,6 +50,7 @@ fn run(hz: f32, ticks: u64) -> (std::collections::BTreeMap<u64, u64>, std::colle
     let mut frames = crate::dev::ticks::Frames::new(hz);
     let mut out = std::collections::BTreeMap::new();
     let mut buffers = std::collections::BTreeMap::new();
+    let mut redrawn = std::collections::BTreeMap::new();
     let (p0, dir) = {
         let d = game.sim.drive.as_ref().unwrap();
         (d.state.position, d.state.orientation * Vec3::X)
@@ -55,7 +69,19 @@ fn run(hz: f32, ticks: u64) -> (std::collections::BTreeMap<u64, u64>, std::colle
                     w.settle();
                     let pixels = ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), SIZE.0, SIZE.1);
                     out.insert(game.pacing.clocks.tick - start, digest(&pixels));
+                    if let Some((_, n)) = redraw.filter(|r| r.0 == game.pacing.clocks.tick - start) {
+                        *redrawn.entry(digest(&pixels)).or_insert(0) += 1;
+                        for _ in 0..n {
+                            game.draw_between(f.alpha)?;
+                            let w = game.platform.window.as_mut().unwrap();
+                            w.settle();
+                            let pixels =
+                                ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), SIZE.0, SIZE.1);
+                            *redrawn.entry(digest(&pixels)).or_insert(0) += 1;
+                        }
+                    }
                 }
+                let w = game.platform.window.as_mut().unwrap();
                 if let Some(slot) = slot.filter(|s| !buffers.contains_key(s)) {
                     w.settle();
                     let Some(t) = w.post.as_ref().and_then(|p| p.dev_streak_texture()) else { return Ok(()) };
@@ -66,7 +92,21 @@ fn run(hz: f32, ticks: u64) -> (std::collections::BTreeMap<u64, u64>, std::colle
             })
             .unwrap();
     }
-    (out, buffers)
+    (out, buffers, redrawn)
+}
+
+/// The same frame drawn again is the same image: the α = 0 frame of the
+/// tick the rates once parted at (a palm's alpha-tested edge, two pixels
+/// that RADV's colour compression drew differently about once in a
+/// thousand draws; test_isolation's `NODCC`), drawn 2000 more times.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_redrawn_frame_is_the_same_image() {
+    testkit::game();
+    super::test_isolation::exclusive();
+    let (_, _, redrawn) = run_redrawing(60.0, 246, Some((245, 2000)));
+    assert_eq!(redrawn.values().sum::<usize>(), 2001, "the frame drawn 2001 times");
+    assert_eq!(redrawn.len(), 1, "redraws of one frame gave {} images: {redrawn:?}", redrawn.len());
 }
 
 /// α = 0 frames at 30 / 120 / 200 Hz are the 60 Hz frames of their tick,

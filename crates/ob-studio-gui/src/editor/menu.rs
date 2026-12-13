@@ -674,8 +674,8 @@ pub fn bar(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     });
 }
 
-/// File's items for the open mod: Save, Mod details, Import, Export (Studio's
-/// File menu has them too).
+/// File's items for the open mod: Save, Mod details, Import, Export. Inside Studio, whose own File menu has Import
+/// (its dialog), the editor's is left out: one entry, not two.
 pub fn mod_file_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     let open = app.state.is_some();
     if item(ui, words::t(words::SAVE), Some(&SAVE), open) {
@@ -685,7 +685,7 @@ pub fn mod_file_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         out.push(Action::Details);
     }
     ui.separator();
-    if item(ui, "Import…", None, true) {
+    if !hosted(ui.ctx()) && item(ui, "Import…", None, true) {
         out.push(Action::Import);
     }
     if item(ui, "Export…", None, open) {

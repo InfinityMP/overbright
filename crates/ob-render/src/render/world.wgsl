@@ -7,6 +7,8 @@
 #endif
 @group(2) @binding(0) var reflected_tex: texture_2d<f32>;
 @group(2) @binding(1) var reflected_samp: sampler;
+// The capture's depth (Enhanced Reflections' plane: `planar_screen`).
+@group(2) @binding(2) var reflected_depth: texture_depth_2d;
 // skymorph.efx only: SKYMORPHTEXTURE, the sky pair faded from.
 @group(3) @binding(0) var morph_tex: texture_2d<f32>;
 @group(3) @binding(1) var morph_samp: sampler;

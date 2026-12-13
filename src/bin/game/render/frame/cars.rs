@@ -46,6 +46,8 @@ pub(crate) struct SceneGame<'a> {
     pub(crate) settings: &'a options::Settings,
     /// The ghost of a test run (`--ghost`), if there is one.
     pub(crate) ghost: Option<&'a crate::enh::ghost::GhostCar>,
+    /// The other players' cars (online play), render-only; None in the shots.
+    pub(crate) online: Option<&'a crate::online_presence::RemoteCars>,
 }
 
 /// What a kind of drawn car is (its LOD table and the traffic's fade).

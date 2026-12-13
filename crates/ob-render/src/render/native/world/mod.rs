@@ -128,8 +128,8 @@ pub struct WorldRenderer {
     /// use, its two pipelines (without and with the alpha test), and
     /// whether this frame's world drew it.
     pub(in crate::render) wet_mask: Option<WetMask>,
-    /// By (Reversed-Z, Surface Detail: the lamps' module).
-    pub(in crate::render) wet_mask_pipelines: Option<((bool, bool), [wgpu::RenderPipeline; 3])>,
+    /// By (Reversed-Z, Surface Detail: the lamps' module, Enhanced Reflections' plane).
+    pub(in crate::render) wet_mask_pipelines: Option<((bool, bool, bool), [wgpu::RenderPipeline; 3])>,
     /// The mask from the main view's pipelines, by (scene mode, scene format, LOD Fade, Reversed-Z, Surface
     /// Detail) ([`WorldRenderer::mask_mrt_for`]).
     pub(in crate::render) mask_mrt_pipelines:

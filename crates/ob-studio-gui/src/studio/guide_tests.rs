@@ -334,6 +334,8 @@ fn the_race_tutorial_by_keyboard() {
     let sc = Scratch::new("studio-race-guide-keys");
     let mut s = studio(&sc);
     frames(&mut s, size(), scale(), 2);
+    // The first key press shows the legend line, which takes room from the places list: let it settle.
+    press(&mut s, egui::Key::ArrowUp);
     // START HERE's second row: down to it, Enter.
     let at = s.home_targets().iter().position(|a| *a == HomeAct::StartTutorial(Tutorial::FirstRace)).unwrap();
     for _ in 0..at {
@@ -416,10 +418,10 @@ fn templates_and_the_sample_from_home() {
     let mut s = studio(&sc);
     frames(&mut s, size(), scale(), 2);
     let to = |s: &mut Studio, a: HomeAct| {
-        let at = s.home_targets().iter().position(|x| *x == a).unwrap_or_else(|| panic!("{a:?}"));
         for _ in 0..30 {
             press(s, egui::Key::ArrowUp);
         }
+        let at = s.home_targets().iter().position(|x| *x == a).unwrap_or_else(|| panic!("{a:?}"));
         for _ in 0..at {
             press(s, egui::Key::ArrowDown);
         }

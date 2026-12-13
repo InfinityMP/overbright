@@ -99,7 +99,7 @@ fn every_screen_fits_every_size() {
         for (w, h) in SIZES {
             let a = app(&env, &fonts, s, w, h, 1.0);
             let mut ui = a.ui.clone();
-            if matches!(s, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced) {
+            if matches!(s, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online) {
                 // A long list of mods scrolls (the Dev page's tools too, on
                 // the smallest windows).
                 ui.view.h = ui.content_h.max(ui.view.h);
@@ -529,6 +529,37 @@ fn game_language_row_lists_only_supported_languages() {
     assert_eq!((a.model.language_name().as_str(), a.model.supported_languages().len()), ("English", 1));
     assert!(super::window::language_args("").is_empty());
     assert_eq!(super::window::language_args("German"), ["--language", "German"]);
+}
+
+/// The VR switch (Settings › Advanced): off by default, kept in launcher.txt, and the game gets `--vr` only
+/// when the build has VR and the switch is on; a build without VR shows no row.
+#[test]
+fn vr_switch_row_and_game_arguments() {
+    use super::model::Prefs;
+    use super::window::{vr_args_for, VR_BUILD};
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = app(&env, &fonts, Screen::Advanced, 1280, 720, 1.0);
+    assert!(!a.model.prefs.vr, "off by default");
+    assert_eq!(a.ui.get("vr").is_some(), VR_BUILD, "the row is there only in a build with VR");
+    let t = all_text(&a);
+    assert_eq!(t.contains("VR headset (OpenXR)") && t.contains("docs/playing/vr.md"), VR_BUILD, "{t}");
+    if VR_BUILD {
+        a.st.focus = Some("vr");
+        key(&mut a, &fonts, Key::Right);
+        assert!(a.model.prefs.vr);
+        assert_eq!(super::window::vr_args(&a.model.prefs), ["--vr"]);
+        key(&mut a, &fonts, Key::Right);
+        assert!(!a.model.prefs.vr && super::window::vr_args(&a.model.prefs).is_empty());
+    }
+    // The setting as the file keeps it, and what each kind of build passes on.
+    let on = Prefs { vr: true, ..Prefs::default() };
+    assert!(on.text().contains("vr on") && Prefs::parse(&on.text()).vr);
+    assert!(!Prefs::default().text().contains("vr"), "off stays unwritten");
+    assert!(!Prefs::parse("vr off\n").vr);
+    assert_eq!(vr_args_for(true, &Prefs::parse("vr on\n")), ["--vr"]);
+    assert!(vr_args_for(true, &Prefs::default()).is_empty());
+    assert!(vr_args_for(false, &on).is_empty(), "a build without VR never passes --vr");
 }
 
 /// The start boxes Skip Intro Movies and Skip Title Screen are the game's
@@ -1019,7 +1050,7 @@ fn every_state_fits_every_size_and_scale() {
                 let mut ui = a.ui.clone();
                 // The main screen with the shaders' block may scroll (Play stays in view).
                 let shaders = a.screen == Screen::Main && super::screens::shaders(&a.model) != super::screens::Shaders::Quiet;
-                let may_scroll = a.screen.document() || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced) || shaders || (h as f32 / dpi) < 480.0;
+                let may_scroll = a.screen.document() || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online) || shaders || (h as f32 / dpi) < 480.0;
                 if may_scroll {
                     ui.view.h = ui.content_h.max(ui.view.h);
                 }
@@ -1063,7 +1094,7 @@ fn every_screen_fits_the_standard_matrix() {
         let mut view = a.ui.view;
         let shaders = a.screen == Screen::Main && super::screens::shaders(&a.model) != super::screens::Shaders::Quiet;
         let may_scroll = a.screen.document()
-            || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced)
+            || matches!(a.screen, Screen::Mods | Screen::Storage | Screen::Dev | Screen::Advanced | Screen::Online)
             || shaders
             || size.logical().1 < 480.0;
         if may_scroll {
@@ -1329,7 +1360,7 @@ fn mods_order_only_on_a_collision() {
 #[test]
 fn launcher_prefs_and_paused_round_trip() {
     use super::model::{Paused, Prefs};
-    let p = Prefs { text: 150, reduced_motion: true, sounds: true, updates: Some(true) };
+    let p = Prefs { text: 150, reduced_motion: true, sounds: true, updates: Some(true), vr: true };
     assert_eq!(Prefs::parse(&p.text()), p);
     assert_eq!(Prefs::parse(&Prefs { updates: Some(false), ..p }.text()).updates, Some(false));
     assert_eq!(Prefs::default().updates, None, "unanswered: no check");
@@ -1925,6 +1956,28 @@ fn dropped_files_do_what_choosing_them_does() {
     let p = on_window(&m, "add");
     assert_eq!(m.ui.pointer_at(p.cx(), p.cy(), &m.st), super::ui::Pointer::Hand);
     assert_eq!(m.ui.pointer_at(1.0, 1.0, &m.st), super::ui::Pointer::Default);
+}
+
+/// A mod pack file (.obpk) given as a package, dropped or on the command line (`--add-packages`), is added as a mod
+/// pack, not read as a texture package; with texture packages beside it, those are still imported.
+#[test]
+fn a_mod_pack_file_given_as_a_package_is_added_as_a_mod_pack() {
+    use std::path::{Path, PathBuf};
+    assert!(super::model::is_mod_pack_file(Path::new("/d/garage-example-1.0.0.obpk")));
+    assert!(super::model::is_mod_pack_file(Path::new("/d/GARAGE.OBPK")));
+    for p in ["/d/roads-hd.tpf", "/d/pack.zip", "/d/obpk", "/d/folder"] {
+        assert!(!super::model::is_mod_pack_file(Path::new(p)), "{p}");
+    }
+    let env = FakeEnv;
+    let lines = super::model::add_mod_packs(&env, &[PathBuf::from("/d/docks-remix-1.0.0.obpk")]);
+    assert_eq!(lines, [(true, "docks-remix-1.0.0.obpk: mod pack added (docks-remix); turn it on in the Mods page".into())]);
+    let fonts = Fonts::new();
+    let mut m = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+    m.input(&Input::Drop(vec![PathBuf::from("/data/player/packs/docks-remix-1.0.0.obpk")]), &fonts);
+    assert_eq!(m.screen, Screen::Mods);
+    assert_eq!(m.model.mods.results.len(), 1, "{:?}", m.model.mods.results);
+    assert!(m.model.mods.results[0].1.contains("mod pack added (docks-remix)"), "{:?}", m.model.mods.results);
+    assert!(m.model.mods.results[0].0 == super::ui::Mark::Ok);
 }
 
 /// winit's wheel deltas as the launcher's input: notches as lines, a

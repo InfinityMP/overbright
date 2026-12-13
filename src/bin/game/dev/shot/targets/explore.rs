@@ -13,6 +13,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("pause_quit", pause),
     Target::name("pause_undim", pause),
     Target::name("pause_options", pause),
+    Target::name("pause_options_controls", pause),
+    Target::name("pause_controls", pause),
     Target::name("pause_audio", pause),
     Target::name("pause_settings_display", pause),
     Target::name("pause_player", pause),
@@ -43,6 +45,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("shopenter", shopenter),
     Target::name("explore", explore),
     Target::name("race", explore),
+    Target::name("online_roam", online_roam),
+    Target::name("online_results", online_results),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
     Target::name("hood", explore),
@@ -184,6 +188,28 @@ pub(super) fn pause(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             std::mem::replace(&mut game.mode, Mode::Explore)
         }
         "pause_options" => game.icon_menu(MenuKind::PauseOptions(false)),
+        // Controls in Pause Menu on (Controller extra): the free roam
+        // pause's options with Controls, and the Controls page over it.
+        "pause_options_controls" | "pause_controls" => {
+            game.settings.enh.pad.pause_controls = true;
+            game.mode = game.icon_menu(MenuKind::ExplorePause);
+            game.act(Action::Options, MenuKind::ExplorePause)?;
+            if let Mode::Menu(Menu::Icons(m, _)) = &mut game.mode {
+                m.select_now(m.options.len() - 1);
+            }
+            anyhow::ensure!(
+                matches!(&game.mode, Mode::Menu(Menu::Icons(m, MenuKind::PauseOptions(false))) if m.options.len() == 5),
+                "the free roam pause's options with Controls"
+            );
+            if screen == "pause_controls" {
+                game.act(Action::PauseSetting(4), MenuKind::PauseOptions(false))?;
+                anyhow::ensure!(
+                    matches!(&game.mode, Mode::Menu(Menu::Controls(c)) if c.pause == Some(false)),
+                    "the Controls page over the paused free roam"
+                );
+            }
+            std::mem::replace(&mut game.mode, Mode::Explore)
+        }
         // The settings page's Display group (HDR calibration) from the pause,
         // opened as the other options pages' shots (settled).
         "pause_settings_display" => Mode::Menu(Menu::Options(options::OptionsScreen::new_in(
@@ -1179,4 +1205,40 @@ pub(super) fn outrun(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     finish_scene(game, gpu, format);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
+}
+
+/// `online_roam`: free roam with two remote players from a bot feed (`online_presence`: a recorded-style synthetic
+/// 20 Hz pose stream through the same channel a transport uses, no network): their cars with lights, the minimap dots
+/// driving beside and ahead of the player.
+pub(super) fn online_roam(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let mode = explore(game, cx)?;
+    let d = game.sim.drive.as_ref().context("the drive")?;
+    // Two bots cruising along the player's heading, left and right ahead of it, in view of the chase camera.
+    let (origin, fwd, side) = (d.state.position, d.state.orientation * Vec3::X, d.state.orientation * Vec3::Y);
+    let own = d.car.car_type.name.clone();
+    let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(2).collect();
+    anyhow::ensure!(cars.len() == 2, "two other car types");
+    game.online.shot_feed(&cars, origin, fwd, side, 2.0);
+    let root = game.game_data.root.clone();
+    game.online.load_models_now(&root);
+    anyhow::ensure!(game.online.drawn().count() == 2, "both remote cars drawn");
+    Ok(mode)
+}
+
+/// `online_results`: free roam after an online sprint: the results list (place, name, time) over the roam with the
+/// other players' cars, as the HUD draws it once the server has everybody's time.
+pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::online_net::ResultLine;
+    use ob_net_proto::FinishStatus;
+    let mode = online_roam(game, cx)?;
+    let line = |name: &str, place, status, time_ms| ResultLine { name: name.into(), place, status, time_ms };
+    game.online_play.results = Some((
+        vec![
+            line("Night Rider", 1, FinishStatus::Finished, Some(61_240)),
+            line("Apex", 2, FinishStatus::Finished, Some(63_870)),
+            line("Ghost", 3, FinishStatus::TimedOut, None),
+        ],
+        std::time::Instant::now(),
+    ));
+    Ok(mode)
 }

@@ -213,6 +213,8 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         let _t = ob_core::prof::span("start: boot screen");
         game.mode = game.boot_screen(BootStep::Blank);
     }
+    // Online play, only when the launcher (or the environment) asked for it.
+    game.online_net_start();
     // The window reads the real controllers too (hot-plug through gilrs).
     let t = ob_core::prof::span("start: controllers");
     game.platform.pads = ob_sim::pad::host::Host::new(true);

@@ -41,14 +41,11 @@ fn a_run_without_a_car_does_not_compare() {
 /// another file beside it (`<run>.at<fps>`) at the rate that has one.
 #[cfg(unix)]
 fn stand_in(dir: &Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join("game");
-    std::fs::write(
+    ob_testkit::write_script(
         &p,
         "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in --replay) run=$2;; --replay-fps) fps=$2;; --stream) out=$2;; esac; shift; done\nif [ -f \"$run.at$fps\" ]; then cp \"$run.at$fps\" \"$out\"; else cp \"$run\" \"$out\"; fi\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     p
 }
 

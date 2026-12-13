@@ -27,6 +27,8 @@ pub mod dyno;
 pub mod saves;
 pub mod engine;
 pub mod find;
+pub mod cars;
+pub mod career;
 pub mod hud;
 pub mod looks;
 pub mod ops;
@@ -226,6 +228,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
             Done { code: OK, text: vec![registry::export().pretty()], doc: json!({ "schema": doc }) }
         }
         "pack.create" => create(line),
+        "import.check" | "import.run" => with_mod(line, |m| import_cmd(cmd.name, line, m)),
         "vcs.init" => with_mod(line, vcs_init),
         "vcs.status" => with_mod(line, vcs_status),
         "vcs.merge" => vcs::merge_driver(line),
@@ -244,6 +247,9 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "modpack.export" => with_mod(line, |m| export_pack(line, m)),
         "modpack.convert" => convert_pack(line, env),
         "modpack.report" => report_pack(line),
+        "cars.show" | "cars.add" | "cars.remove" | "cars.part.add" | "cars.part.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
+        "career.show" => career::show(line, env),
+        "career.check" => career::check(line, env),
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
@@ -273,6 +279,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "browser.search" | "browser.used" | "browser.export" | "browser.sounds" | "browser.strings" | "browser.wav"
         | "browser.mesh" | "browser.area" | "browser.menus" | "browser.fonts" | "browser.animations"
         | "browser.magazines" | "browser.movies" | "browser.speech" => browser::run(cmd.name, line, env),
+        "browser.watch" => with_mod(line, |m| browser::watch(line, env, m)),
         "browser.import" => with_mod(line, |m| browser::import(line, env, &m.dir)),
         "engine.list" | "engine.sweep" => engine::run(cmd.name, line, env, line.flag("mod").filter(|d| !d.is_empty()).map(PathBuf::from)),
         "engine.add" | "engine.assign" => with_mod(line, |m| engine::run(cmd.name, line, env, Some(m.dir.clone()))),
@@ -281,6 +288,31 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         }
         _ if cmd.kind == CommandKind::Edit => with_mod(line, |m| edit(line, cmd, env, m)),
         other => fail(USAGE, format!("`{other}` is not on the command line yet")),
+    }
+}
+
+/// `import check` and `import run`: a file from another tool, read and brought into the mod ([`crate::import`]).
+fn import_cmd(name: &str, line: &args::Line, m: &Mod) -> Done {
+    let file = PathBuf::from(line.args.get("file").and_then(Value::as_str).unwrap_or_default());
+    let (reader, verdicts) = crate::import::inspect(&file, &m.dir);
+    let level = |l: &crate::session::Level| format!("{l:?}").to_lowercase();
+    let list: Vec<Value> = verdicts.iter().map(|v| json!({ "level": level(&v.level), "text": v.text })).collect();
+    let mut text: Vec<String> = verdicts.iter().map(|v| format!("{}: {}", level(&v.level), v.text)).collect();
+    let ok = reader.is_some() && crate::import::importable(&verdicts);
+    let doc = json!({ "reader": reader, "verdicts": list, "importable": ok });
+    if name == "import.check" {
+        return Done { code: if ok { OK } else { FAILED }, doc, text };
+    }
+    if !ok {
+        return Done { code: FAILED, doc, text };
+    }
+    match crate::import::import(&file, &m.dir) {
+        Ok(written) => {
+            let files: Vec<String> = written.iter().map(|p| p.display().to_string()).collect();
+            text.extend(files.iter().map(|f| format!("wrote {f}")));
+            Done { code: OK, doc: json!({ "reader": reader, "verdicts": list, "written": files }), text }
+        }
+        Err(e) => fail(FAILED, e.to_string()),
     }
 }
 

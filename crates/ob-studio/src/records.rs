@@ -20,10 +20,41 @@ pub const CAR: &str = rec::CAR;
 pub const PART: &str = rec::PART;
 /// The preset rides' kind (`records/preset.toml`).
 pub const PRESET: &str = rec::PRESET;
+/// The career's record kinds (events, stages, sponsors, milestones, cash pickups, world challenges, style tricks and
+/// race tracks: docs/modding/asset-format/career.md).
+pub const EVENT: &str = rec::EVENT;
+pub const STAGE: &str = rec::STAGE;
+pub const SPONSOR: &str = rec::SPONSOR;
+pub const MILESTONE: &str = rec::MILESTONE;
+pub const PICKUP: &str = rec::PICKUP;
+pub const CHALLENGE: &str = rec::CHALLENGE;
+pub const TRICK: &str = rec::TRICK;
+pub const TRACK: &str = rec::TRACK;
+/// The name the Career tab goes by (the board's "Rows in Data"): it opens the first career kind, events.
+pub const CAREER: &str = "career";
+/// The career's kinds, in the Data page's order.
+pub const CAREER_KINDS: [&str; 8] = [EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
 /// Every record kind, in the Data page's order.
-pub const KINDS: [&str; 3] = [CAR, PART, PRESET];
+pub const KINDS: [&str; 11] = [CAR, PART, PRESET, EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
 /// The overlay files in a mod's folder (documents of its history), in [`KINDS`] order.
-pub const FILES: [&str; 3] = ["records/car.toml", "records/part.toml", "records/preset.toml"];
+pub const FILES: [&str; 11] = [
+    "records/car.toml",
+    "records/part.toml",
+    "records/preset.toml",
+    "records/event.toml",
+    "records/stage.toml",
+    "records/sponsor.toml",
+    "records/milestone.toml",
+    "records/cash-pickup.toml",
+    "records/challenge.toml",
+    "records/trick.toml",
+    "records/track.toml",
+];
+
+/// Whether `kind` is one of the career's.
+pub fn is_career(kind: &str) -> bool {
+    CAREER_KINDS.contains(&kind)
+}
 
 /// The overlay file of `kind`.
 pub fn file_of(kind: &str) -> &'static str {
@@ -37,6 +68,7 @@ pub fn kind_of_file(doc: &str) -> Option<&'static str> {
 
 /// The record kind `kind` names, as a `'static` name.
 pub fn kind(kind: &str) -> Option<&'static str> {
+    let kind = if kind == CAREER { EVENT } else { kind };
     KINDS.iter().copied().find(|k| *k == kind)
 }
 
@@ -74,8 +106,43 @@ pub fn originals(root: &std::path::Path, kind: &str) -> Result<Vec<Vec<u8>>, Str
             let p = career.child(0x34A15).ok_or("no performance packages in the career data")?;
             Ok(p.body.chunks_exact(rec::PART_SIZE).map(<[u8]>::to_vec).collect())
         }
+        k if is_career(k) => rec_career(&read("GLOBAL/GLOBALB.BUN")?, k),
         other => Err(format!("`{other}` is not a record kind")),
     }
+}
+
+/// The career's records of `kind` (each followed by its name where the record holds none).
+fn rec_career(globalb: &[u8], kind: &str) -> Result<Vec<Vec<u8>>, String> {
+    ob_asset_format::career::original_records(kind, globalb)
+}
+
+/// The car records with the mod's added cars after them: each added car (`added_text` is the mod's
+/// `cars/added.toml`; an absent or unreadable list adds none) is a copy of the car it names (a game car, or a car
+/// added before it) under its own name, so its values can be read and overlaid like any car's. Other kinds, and
+/// a mod with no added car, give `originals` unchanged.
+pub fn with_added_cars(kind: &str, originals: &[Vec<u8>], added_text: Option<&str>) -> Vec<Vec<u8>> {
+    let mut out = originals.to_vec();
+    if kind != CAR {
+        return out;
+    }
+    let Ok(added) = crate::cars::read(added_text) else { return out };
+    for c in added.cars {
+        if out.iter().any(|r| rec::record_name(kind, r) == c.name) {
+            continue;
+        }
+        let Some(src) = out.iter().find(|r| rec::record_name(kind, r) == c.copy_of) else { continue };
+        let mut r = src.clone();
+        for at in [0usize, 0x20] {
+            if r.len() >= at + 0x20 {
+                let f = &mut r[at..at + 0x20];
+                f.fill(0);
+                let n = c.name.len().min(0x1F);
+                f[..n].copy_from_slice(&c.name.as_bytes()[..n]);
+            }
+        }
+        out.push(r);
+    }
+    out
 }
 
 /// A value as a Changes-view value.
@@ -240,6 +307,21 @@ mod tests {
     }
 
     #[test]
+    fn an_added_car_is_a_copy_of_the_car_it_names_and_takes_overlay_edits() {
+        let orig = vec![record("AAA", 1.25)];
+        let text = "[[added]]\nname = \"COPYA\"\ncopy_of = \"AAA\"\n\n[[added]]\nname = \"COPYB\"\ncopy_of = \"COPYA\"\n\n[[added]]\nname = \"COPYC\"\ncopy_of = \"ZZZ\"\n";
+        let all = with_added_cars(CAR, &orig, Some(text));
+        let names: Vec<String> = all.iter().map(|r| rec::record_name(CAR, r)).collect();
+        assert_eq!(names, ["AAA", "COPYA", "COPYB"], "a car copying a missing car is left out");
+        assert_eq!(rec::read(rec::field(CAR, "mass").unwrap(), &all[2]), 1.25);
+        assert_eq!(with_added_cars(PART, &orig, Some(text)).len(), 1);
+        assert_eq!(with_added_cars(CAR, &orig, None).len(), 1);
+        let f = plan(&File::new(CAR), &all, &[edit("car:COPYB", "mass", "1.3")]).unwrap();
+        assert_eq!(f.get("COPYB", "mass").map(|e| e.value), Some(1.3f32 as f64));
+        assert!(plan(&File::new(CAR), &orig, &[edit("car:COPYB", "mass", "1.3")]).is_err());
+    }
+
+    #[test]
     fn edits_are_all_or_none_and_checked() {
         let orig = vec![record("AAA", 1.25)];
         let f = File::new(rec::CAR);
@@ -285,5 +367,35 @@ mod tests {
         assert_eq!(r[0].key, "preset:RAC");
         let edited = plan(&File::new(PRESET), &[q], &[edit("preset:RAC", "perf_level", "2")]).unwrap();
         assert_eq!(edited.get("RAC", "perf_level").map(|e| e.value), Some(2.0));
+    }
+
+    #[test]
+    fn career_records_are_rows_by_their_names_and_edit_in_their_own_units() {
+        // An event's name is the pool text after the record's bytes; a stage's is its number.
+        let mut e = vec![0u8; rec::EVENT_SIZE];
+        e[0x30..0x34].copy_from_slice(&1500u32.to_le_bytes());
+        e.extend_from_slice(b"S2_CIRCUIT_3");
+        let mut st = vec![0u8; rec::STAGE_SIZE];
+        st[0] = 2;
+        st[2..4].copy_from_slice(&100i16.to_le_bytes());
+        let r = rows(&[e.clone()], &File::new(EVENT), &Stack::new());
+        assert_eq!(r[0].key, "event:S2_CIRCUIT_3");
+        let purse = r[0].values.iter().find(|v| v.field == "purse").unwrap();
+        assert_eq!(purse.original, Some(toml::Value::Integer(1500)));
+        let edited = plan(&File::new(EVENT), &[e.clone()], &[edit("event:S2_CIRCUIT_3", "purse", "2500")]).unwrap();
+        let mut applied = e.clone();
+        Stack::new().apply(EVENT, &mut applied);
+        let mut stack = Stack::new();
+        stack.push("mine", edited);
+        stack.apply(EVENT, &mut applied);
+        assert_eq!(u32::from_le_bytes(applied[0x30..0x34].try_into().unwrap()), 2500);
+        assert_eq!(&applied[..0x30], &e[..0x30]);
+        assert_eq!(&applied[0x34..], &e[0x34..]);
+        let r = rows(&[st.clone()], &File::new(STAGE), &Stack::new());
+        assert_eq!(r[0].key, "stage:2");
+        let bad = plan(&File::new(STAGE), &[st], &[edit("stage:2", "outrun_bank", "99999")]).unwrap_err();
+        assert!(bad[0].why.contains("outside"), "{}", bad[0].why);
+        assert_eq!(kind_of_file("records/cash-pickup.toml"), Some(PICKUP));
+        assert!(KINDS.iter().all(|k| !rec::catalog(k).is_empty()));
     }
 }

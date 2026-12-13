@@ -98,6 +98,7 @@ pub enum Command {
     Redo,
     /// Ctrl+N: the New mod dialog.
     NewMod,
+    ImportFile,
     /// F1: the tutorial's step (starts the tutorial when it is not running).
     Tutorial,
     /// F8: the next shading mode of the 3D view.
@@ -120,7 +121,7 @@ pub struct KeyRow {
 }
 
 /// The key table: Help ▸ Controls and the legend row are made from it.
-pub const KEYS: [KeyRow; 28] = [
+pub const KEYS: [KeyRow; 30] = [
     KeyRow {
         command: Command::Select,
         keys: words::ENTER,
@@ -263,11 +264,25 @@ pub const KEYS: [KeyRow; 28] = [
         help: words::SAVES_WHAT,
     },
     KeyRow {
+        command: Command::Workspace(Workspace::Career),
+        keys: words::CTRL_W,
+        pad: None,
+        word: words::SAVES_CAREER,
+        help: words::CAREER_WHAT,
+    },
+    KeyRow {
         command: Command::NewMod,
         keys: words::CTRL_N,
         pad: None,
         word: words::NEW_MOD_TITLE,
         help: words::MAKE_A_NEW_MAP_MOD_HOME,
+    },
+    KeyRow {
+        command: Command::ImportFile,
+        keys: words::CTRL_SHIFT_I,
+        pad: None,
+        word: words::IMPORT_TITLE,
+        help: words::IMPORT_WHAT,
     },
     KeyRow {
         command: Command::Tutorial,
@@ -638,7 +653,7 @@ mod tests {
         assert_eq!(k(egui::Key::Num6, true), Some(Command::Workspace(Workspace::Looks)));
         assert_eq!(k(egui::Key::Num7, true), Some(Command::Workspace(Workspace::Hud)));
         assert_eq!(k(egui::Key::Num8, true), Some(Command::Workspace(Workspace::Bench)));
-        assert_eq!(k(egui::Key::Num9, true), None, "no workspace there yet");
+        assert_eq!(k(egui::Key::Num9, true), Some(Command::Workspace(Workspace::Cars)));
         // Letters are the tools' keys and typing: Studio takes none without Ctrl.
         assert_eq!(k(egui::Key::Q, false), None);
         assert_eq!(k(egui::Key::E, false), None);

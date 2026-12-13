@@ -203,12 +203,14 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
     for v in h.versions() {
         note(&paint(&v.docs));
     }
+    let cars_in = |s: &history::doc::State| ob_studio::cars::read(s.get(ob_studio::cars::FILE).map(String::as_str)).unwrap_or_default();
     let steps = h
         .steps()
         .iter()
         .map(|s| {
             let mut rows = map::compare_maps(&parse(&s.before), &parse(&s.after), folder);
             rows.extend(tex::compare_looks(&paint(&s.before), &paint(&s.after)));
+            rows.extend(ob_studio::cars::compare(&cars_in(&s.before), &cars_in(&s.after)));
             let rows = order(rows);
             StepInfo {
                 seq: s.seq,
@@ -225,6 +227,7 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
         .map(|v| {
             let mut rows = map::compare_maps(&parse(&v.docs), &m, folder);
             rows.extend(tex::compare_looks(&paint(&v.docs), &mine));
+            rows.extend(ob_studio::cars::compare(&cars_in(&v.docs), &ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).unwrap_or_default()));
             (v.name.clone(), order(rows))
         })
         .collect();
@@ -234,6 +237,7 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
         r.values.retain(|v| v.field == tex::IMAGE);
         r
     }));
+    rows.extend(ob_studio::cars::rows(&ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).unwrap_or_default()));
     let mut clashes = game.clashes(folder);
     clashes.extend(painted.clashes(folder));
     Ok(Data {
@@ -268,8 +272,18 @@ fn reset_docs(
     folder: &str,
     picks: &[(String, String, String)],
 ) -> Result<BTreeMap<String, Option<String>>> {
+    let (cars_picked, picks): (Vec<_>, Vec<_>) = picks.iter().cloned().partition(|(k, _, _)| k == ob_studio::cars::KIND);
     let (paints, edits): (Vec<_>, Vec<_>) = picks.iter().cloned().partition(|(k, _, _)| k == tex::TEXTURE);
     let mut docs = BTreeMap::new();
+    if !cars_picked.is_empty() {
+        let mut list = ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).map_err(anyhow::Error::msg)?;
+        for (_, key, _) in &cars_picked {
+            let name = key.strip_prefix("car:").unwrap_or(key);
+            let Some((left, _)) = ob_studio::cars::remove(&list, name) else { bail!("nothing to reset: the mod no longer adds {name}") };
+            list = left;
+        }
+        docs.insert(ob_studio::cars::FILE.to_string(), list.write());
+    }
     if !edits.is_empty() {
         let Some(new) = map::reset_all(m, folder, &edits) else {
             bail!("nothing to reset: the mod no longer gives it")
@@ -293,12 +307,14 @@ fn commit_docs(
     docs: BTreeMap<String, Option<String>>,
 ) -> Result<String> {
     let looks = h.doc(ob_studio::looks::FILE).map(str::to_string);
+    let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
     match h.commit(history::STUDIO, label, docs)? {
         Outcome::Made(_) => {}
         other => bail!("not reset: {other:?}"),
     }
     h.save()?;
     let (dir, edir) = (maps.join(folder), store::editor_dir(maps, folder));
+    ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)).map_err(anyhow::Error::msg)?;
     ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
         .map_err(anyhow::Error::msg)?;
     Ok(label.to_string())
@@ -319,7 +335,7 @@ fn reset_in(
     picks: &[(String, String, String)],
     label: &str,
 ) -> Result<String> {
-    if picks.iter().any(|(k, _, _)| k == tex::TEXTURE) {
+    if picks.iter().any(|(k, _, _)| k == tex::TEXTURE || k == ob_studio::cars::KIND) {
         // A texture is not the session's map: the step goes into the history it keeps, then the session follows.
         let Some(h) = s.history.as_mut() else { bail!("not reset: the mod has no history") };
         let docs = reset_docs(&s.map, h, folder, picks)?;
@@ -341,10 +357,12 @@ fn reset_in(
 pub fn undo(maps: &Path, folder: &str, redo: bool) -> Result<Option<String>> {
     let mut h = open_write(maps, folder)?;
     let looks = h.doc(ob_studio::looks::FILE).map(str::to_string);
+    let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
     let r = if redo { h.redo(history::STUDIO)? } else { h.undo(history::STUDIO)? };
     h.save()?;
     // A paint taken back or made again: the pack data follows the texture list.
     let (dir, edir) = (maps.join(folder), store::editor_dir(maps, folder));
+    ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)).map_err(anyhow::Error::msg)?;
     ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
         .map_err(anyhow::Error::msg)?;
     Ok(r)
@@ -1087,6 +1105,17 @@ impl Page {
         self.with_history(session, folder, apply)
     }
 
+    /// Documents of the mod written as one step of its history (a document of `None` is taken away).
+    pub fn edit_docs(
+        &mut self,
+        session: Option<&mut MapSession>,
+        folder: &str,
+        docs: &BTreeMap<String, Option<String>>,
+        label: &str,
+    ) -> std::result::Result<String, String> {
+        self.with_history(session, folder, |h| Self::commit_docs_step(h, docs, label))
+    }
+
     /// A language the mod adds (its manifest, as `strings addlanguage` writes it) as one step.
     pub fn add_language(
         &mut self,
@@ -1233,9 +1262,13 @@ impl Page {
         let done = match writer(session, &folder) {
             Some(s) => {
                 let looks = s.history.as_ref().and_then(|h| h.doc(ob_studio::looks::FILE).map(str::to_string));
+                let models = s.history.as_ref().and_then(|h| h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string));
                 let r = if redo { s.redo() } else { s.undo() };
                 if let Some(h) = s.history.as_ref() {
                     let (dir, edir) = (self.maps.join(&folder), store::editor_dir(&self.maps, &folder));
+                    if let Err(e) = ob_studio::browser::model_loop::follow(&dir, &edir, models.as_deref(), h.doc(ob_studio::browser::model_loop::FILE)) {
+                        log::warn!("changes: models not written: {e}");
+                    }
                     if let Err(e) =
                         ob_studio::looks::work::follow(&dir, &edir, looks.as_deref(), h.doc(ob_studio::looks::FILE))
                     {
@@ -1395,6 +1428,9 @@ pub fn jump(d: &Data, r: &Row, field: Option<&str>) -> Option<String> {
     if r.kind == tex::TEXTURE {
         return last_step(d, r).map(|s| format!("ob://{}/@changes?step={}", d.folder, s.seq));
     }
+    if r.kind == ob_studio::cars::KIND {
+        return Some(format!("ob://{}/@cars", d.folder));
+    }
     Some(item_address(&d.folder, r, field))
 }
 
@@ -1403,6 +1439,7 @@ pub fn jump_word(r: &Row) -> &'static str {
     match r.kind {
         map::RACE => words::t(words::SHOW_IN_RACES),
         tex::TEXTURE => words::t(words::SHOW_IN_HISTORY),
+        ob_studio::cars::KIND => words::t(words::SHOW_IN_CARS),
         _ => super::words::t(words::SHOW_IN_WORLD),
     }
 }

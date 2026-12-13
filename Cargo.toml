@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 exclude = ["fuzz"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-studio", "crates/ob-studio-gui"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -50,7 +50,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 
 # One version for every package of the workspace (the release's).
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -76,6 +76,12 @@ ob-menus = { path = "crates/ob-menus" }
 ob-launcher = { path = "crates/ob-launcher" }
 # The look shared by the launcher, the map editor and Studio (crates/ob-look).
 ob-look = { path = "crates/ob-look" }
+# Other players' presence, protocol-independent (crates/ob-presence: pose samples in through a channel, interpolated remote cars out; no network code).
+ob-presence = { path = "crates/ob-presence" }
+# Online play (experimental): the protocol, the transport and the in-process server for Host game.
+ob-net-proto = { path = "crates/ob-net-proto" }
+ob-net = { path = "crates/ob-net" }
+ob-server = { path = "crates/ob-server" }
 # The asset format: the base set the game reads through by default once a verified import exists
 # (src/asset_layer.rs), the importer the launcher's Game data screen runs (src/launcher/game_data.rs), and the run
 # file check (`ob.run`) on the simulation's stream (src/bin/game/enh/sim_stream.rs).
@@ -155,6 +161,8 @@ ob-testkit = { path = "crates/ob-testkit" }
 profile-tracy = ["profiling/profile-with-tracy"]
 default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
+# VR through OpenXR (off by default; at run time also `--vr`): `cargo build --release --features vr`.
+vr = ["ob-render/vr", "ob-launcher/vr"]
 # The developer harness (`--shot`, `--selftest`, flows, benches, parity,
 # playthrough, audio capture …, src/bin/game/dev/): not part of the shipped
 # game, off by default. Without it the dev hooks in the game's paths are
@@ -162,7 +170,7 @@ mimalloc = ["dep:mimalloc"]
 # error. The checks, the gate, perf.sh and pgo.sh build with it:
 # `cargo build --release --features dev-harness`; the game's tests need it
 # too (`cargo test --release --features dev-harness`).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness"]
 
 # Integration tests that use the developer harness's library aids
 # (`frontend::drawn_texts`): built only with `dev-harness`.

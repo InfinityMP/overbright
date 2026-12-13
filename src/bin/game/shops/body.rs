@@ -15,12 +15,14 @@ impl Game {
             .collect()
     }
 
-    /// A part as a browser lists it: hash, name, price, owned, installed.
+    /// A part as a browser lists it: hash, name, price, owned, installed. A mod pack's add-on part shows its own
+    /// name: the attributes it shares with its source would name the source (docs/modding/add-on-parts.md).
     pub(crate) fn browser_part(&self, slot: u8, part: &ob_formats::formats::parts::Part) -> screens::BrowserPart {
         let profile = self.profile.as_ref();
-        let name = self
-            .game_data.parts
-            .attribute(part, ob_formats::formats::hash::bin_hash("LANGUAGEHASH"))
+        let added = self.game_data.parts.in_added_walk(part);
+        let name = (!added)
+            .then(|| self.game_data.parts.attribute(part, ob_formats::formats::hash::bin_hash("LANGUAGEHASH")))
+            .flatten()
             .and_then(|h| self.game_data.assets.strings.get(h))
             .map(str::to_string)
             .or_else(|| self.game_data.parts.string(part.name as u32))

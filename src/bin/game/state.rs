@@ -46,6 +46,10 @@ pub(crate) struct Game {
     pub(crate) recorder: Option<crate::enh::sim_stream::Recorder>,
     /// The recorded run shown as a see-through car (`--ghost`, `enh::ghost`); read-only: not part of the run.
     pub(crate) ghost: Option<crate::enh::ghost::GhostCar>,
+    /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
+    pub(crate) online: crate::online_presence::RemoteCars,
+    /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
+    pub(crate) online_play: crate::online_sprint::OnlinePlay,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
@@ -93,7 +97,9 @@ pub(crate) struct GameData {
     pub(crate) career: CareerData,
     /// The part database (GLOBALB 0x80034602).
     pub(crate) parts: ob_formats::formats::parts::PartDb,
-    /// The car types (GLOBALB).
+    /// The car types: GLOBALB's 46 in type-index order, then the added cars of the mounted packs (positions from
+    /// `ob_assets::car::NATIVE_CAR_TYPES` on; each one's type index is its `handling.type_index`, from 47). Native
+    /// tables and the native save read only the first 46.
     pub(crate) car_types: Vec<ob_assets::car::CarType>,
     /// The car-type records as stored, for the shops' ratings.
     pub(crate) car_records: Vec<(String, Vec<u8>)>,
@@ -105,6 +111,19 @@ pub(crate) struct GameData {
     pub(crate) magazines: Option<ob_formats::formats::magazines::Magazines>,
     /// G35: the run's caches of what the game files give.
     pub(crate) caches: std::sync::Arc<Caches>,
+}
+
+impl GameData {
+    /// The type index the program's index-keyed tables (engine sound and the like) are read at for the car type
+    /// `name`: its place for a base type, its base car's for an added one (`ob_assets::car::added::table_index`);
+    /// 0 for a name the game does not have.
+    pub(crate) fn table_index(&self, name: &str) -> usize {
+        match self.car_types.iter().position(|t| t.name == name) {
+            Some(i) if i < ob_assets::car::NATIVE_CAR_TYPES => i,
+            Some(i) => ob_assets::car::added::table_index(self.car_types[i].handling.type_index),
+            None => 0,
+        }
+    }
 }
 
 impl Game {
@@ -158,11 +177,11 @@ impl Game {
             let beside = beside();
             (assets.join().unwrap(), data.join().unwrap(), beside)
         });
-        let (assets, data) = (assets?, data?);
+        let (assets, mut data) = (assets?, data?);
         let route_triggers = career::RouteTriggers::load(&root);
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))?;
-        let parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
-        let car_types = ob_assets::car::parse_car_types(&globalb)?;
+        let mut parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
+        let mut car_types = ob_assets::car::parse_car_types(&globalb)?;
         // Opt-in (`enh.car_sound_tuner`): a Car Sound Tuner install's car sound records (scripts/CarSoundData), read
         // the way its plugin reads them; off, the executable's.
         ob_audio::audio::car::tuner::install(
@@ -170,7 +189,7 @@ impl Game {
             &car_types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
             settings.enh.car_sound_tuner,
         );
-        let car_records = ob_assets::car::car_type_records(&globalb)?;
+        let mut car_records = ob_assets::car::car_type_records(&globalb)?;
         let tricks = ob_sim::drift::parse_tricks(&globalb);
         let ai = match (ob_sim::ai::route::AiTuning::parse(&globalb), ob_sim::opponents::Bounds::parse(&globalb)) {
             (Some(tuning), Some(bounds)) => Some(AiData { tuning, presets: ob_sim::ai::route::Presets::parse(&globalb), bounds, curves: ob_sim::ai::route::ClassCurves::parse(&globalb) }),
@@ -182,6 +201,27 @@ impl Game {
         // The native profiles (`profiles`): one profile on disk is loaded at
         // once, several wait for the boot's list.
         career::NativeContext::init_with(&data, &parts, &car_types);
+        // Added cars (mod packs, docs/modding/add-on-cars.md): their types after the 46 and their part groups after
+        // the last, for the lists that offer them and the car loads. The native save's context above holds the base
+        // set's alone; with no added car nothing changes.
+        let added = ob_assets::car::added::registry();
+        if !added.added().is_empty() {
+            added.extend_part_db(&mut parts);
+            car_types.extend(ob_assets::car::added::added_car_types());
+            // The career car's record (ratings, the racers' pace) and the car lot's logo, as for an original car.
+            for t in &car_types[ob_assets::car::NATIVE_CAR_TYPES.min(car_types.len())..] {
+                if let Some((_, r)) = ob_assets::car::added::added_record(&t.name) {
+                    car_records.push((t.name.clone(), r));
+                }
+                data.makes.insert(t.name.clone(), t.manufacturer.clone());
+            }
+        }
+        // The packs' add-on parts (docs/modding/add-on-parts.md): last in their slots' walks, so the shops list
+        // them after the original's. The native context above holds none.
+        let addon = ob_assets::car::addon_parts::extend_part_db(&mut parts);
+        if !addon.parts.is_empty() {
+            log::info!("add-on parts: {}", addon.parts.iter().map(|p| format!("{} ({})", p.name, p.source)).collect::<Vec<_>>().join(", "));
+        }
         let boot_profiles = profiles::boot();
         if let profiles::Boot::One(name) = &boot_profiles
             && let Err(e) = profiles::load(name)
@@ -217,6 +257,8 @@ impl Game {
             test_clock: None,
             recorder: None,
             ghost: None,
+            online: Default::default(),
+            online_play: Default::default(),
             feed: None,
             fe: menus::FeState::new(boot_profiles),
             save_flow: Default::default(),

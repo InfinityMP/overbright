@@ -304,48 +304,23 @@ impl Drop for Scratch {
 
 /// Writes `body` as an executable script at `path`, ready to be started at
 /// once. A test binary runs tests on many threads: a fork on another thread
-/// can inherit this file's write descriptor between the write and its own
-/// exec, and an exec of the script meanwhile fails with "Text file busy"
-/// (ETXTBSY). Renaming does not help (the inode is what is busy), so after
-/// closing the file this waits until no process holds it open for writing
-/// any more (those children exec within milliseconds).
+/// copies every descriptor this process has open, and a script file that a
+/// forked child still holds open for writing cannot be executed ("Text file
+/// busy", ETXTBSY) until that child execs. Renaming does not help (the inode
+/// is what is busy), and polling for holders cannot be exact (a child is
+/// invisible in /proc while it is being created). So this process never
+/// holds the file open: a short helper process writes it and exits, and no
+/// fork of this process can have the descriptor.
 #[cfg(unix)]
 pub fn write_script(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::write(path, body).unwrap_or_else(|e| panic!("script {}: {e}", path.display()));
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let Ok(want) = std::fs::canonicalize(path) else { return };
-    let me = std::process::id().to_string();
-    let t = std::time::Instant::now();
-    while t.elapsed().as_secs() < 10 && held_open(&want, &me) {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-}
-
-/// Whether any process (not `skip`, this one: its own descriptors are the
-/// test's and cannot be in a fork's way) has `file` open (Linux /proc; elsewhere
-/// nothing is seen). Over-approximates "for writing", which only waits longer.
-#[cfg(unix)]
-fn held_open(file: &Path, skip: &str) -> bool {
-    let Ok(procs) = std::fs::read_dir("/proc") else { return false };
-    for p in procs.flatten() {
-        let name = p.file_name();
-        let name = name.to_string_lossy();
-        if !name.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let Ok(fds) = std::fs::read_dir(p.path().join("fd")) else { continue };
-        for fd in fds.flatten() {
-            if std::fs::read_link(fd.path()).is_ok_and(|l| l == file) {
-                // A fork child of this very test binary is a different pid; the
-                // test binary's own threads share one pid and are skipped.
-                if *name != *skip {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+    assert!(body.len() < 64 * 1024, "script body too long for an argument");
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"", "write-script", body])
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap_or_else(|e| panic!("script {}: {e}", path.display()));
+    assert!(out.status.success(), "script {}: {}", path.display(), String::from_utf8_lossy(&out.stderr));
 }
 
 /// A name part no other process and no earlier call of this process uses:
@@ -473,4 +448,66 @@ macro_rules! bind {
             $crate::private_str(&HOOKS, rel)
         }
     };
+}
+
+#[cfg(all(test, unix))]
+mod script_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Threads that start processes all the time while others write and start
+    /// scripts: the start of a written script must never fail.
+    fn hammer(write: fn(&Path, &str), rounds: usize) -> usize {
+        let dir = Scratch::new("script-hammer");
+        let stop = AtomicBool::new(false);
+        let mut failed = 0;
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = std::process::Command::new("/bin/true").status();
+                    }
+                });
+            }
+            let writers: Vec<_> = (0..4)
+                .map(|w| {
+                    let dir = dir.path().to_path_buf();
+                    s.spawn(move || {
+                        let mut bad = 0;
+                        for i in 0..rounds {
+                            let p = dir.join(format!("s{w}"));
+                            write(&p, &format!("#!/bin/sh\nexit {}\n", i % 7));
+                            if std::process::Command::new(&p).status().ok().and_then(|s| s.code()) != Some((i % 7) as i32) {
+                                bad += 1;
+                            }
+                        }
+                        bad
+                    })
+                })
+                .collect();
+            for w in writers {
+                failed += w.join().unwrap();
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
+        failed
+    }
+
+    #[test]
+    fn a_written_script_always_starts() {
+        let n = std::env::var("OB_SCRIPT_HAMMER").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
+        assert_eq!(hammer(write_script, n), 0, "a script written by write_script failed to start");
+    }
+
+    /// The race is real: a plain write then start fails now and then.
+    #[test]
+    #[ignore = "demonstrates the race; fails on purpose when it shows"]
+    fn a_plain_write_can_fail_to_start() {
+        let plain = |p: &Path, b: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(p, b).unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        assert_eq!(hammer(plain, 400), 0);
+    }
 }

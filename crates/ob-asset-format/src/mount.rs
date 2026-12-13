@@ -16,16 +16,73 @@ use crate::digest::Digest;
 use crate::import::{self, kept_path, unit_of};
 use crate::{Refusal, Rule};
 
-/// A mounted base set: every kept file by its upper-case game path.
+/// How the set holds a game file: kept (stage 0: a slice of the bundle) or rebuilt on first use from a graduated
+/// unit's maps, residual and items (the original's bytes, byte for byte).
+enum Held {
+    Kept(ob_core::game_fs::Mapped),
+    Rebuilt(std::sync::Arc<Rebuilt>),
+}
+
+impl Held {
+    fn len(&self) -> usize {
+        match self {
+            Held::Kept(m) => m.len(),
+            Held::Rebuilt(r) => r.size as usize,
+        }
+    }
+
+    fn get(&self) -> Option<ob_core::game_fs::Mapped> {
+        match self {
+            Held::Kept(m) => Some(m.clone()),
+            Held::Rebuilt(r) => r.get(),
+        }
+    }
+}
+
+/// A file of a graduated unit, rebuilt when the game first asks for it and kept in an anonymous read-only map.
+/// A file whose original is not rebuilt (compressed in the original, or a kind whose loader reads the items) is
+/// answered as not held: the kind's own loader reads the open files.
+struct Rebuilt {
+    bundle: std::sync::Arc<Bundle>,
+    kind: &'static dyn crate::graduate::Kind,
+    unit: String,
+    original: String,
+    size: u64,
+    cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+}
+
+impl Rebuilt {
+    fn get(&self) -> Option<ob_core::game_fs::Mapped> {
+        self.cell
+            .get_or_init(|| {
+                if !self.kind.serves_original() {
+                    return None;
+                }
+                let bytes = crate::graduate::rebuild_original(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
+                let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
+                m[..bytes.len()].copy_from_slice(&bytes);
+                let m = std::sync::Arc::new(m.make_read_only().ok()?);
+                ob_core::game_fs::Mapped::new(m, 0..bytes.len())
+            })
+            .clone()
+    }
+}
+
+/// A mounted base set: every game file by its upper-case game path.
 pub struct BaseSet {
     id: String,
-    files: HashMap<String, ob_core::game_fs::Mapped>,
+    files: HashMap<String, Held>,
     /// The recorded SHA-256 of every kept file (the asset cache's source keys).
     digests: HashMap<String, [u8; 32]>,
     /// What the import's scan skipped inside the content folders (upper case): not known absent.
     skipped: Vec<String>,
     /// The folders' entries (upper-case folder key, "" the root, to its (name, is a folder) pairs), made on the first listing.
     dirs: std::sync::OnceLock<HashMap<String, Vec<(String, bool)>>>,
+    /// The items of the graduated units (their logical paths, never the residual's).
+    items: std::collections::HashSet<String>,
+    /// The mesh items of the graduated car units by their upper-case logical path
+    /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
+    mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
     pub hashed: u64,
     /// Game files added to a content folder after the import, or changed there ([`BaseSet::follow_folder`]): read
@@ -72,10 +129,41 @@ fn file_stamp(m: &std::fs::Metadata) -> (u64, u64, u64) {
     (m.len(), mtime, ino)
 }
 
+/// The kept copy of `path` when the file's map is one `kept` node over the whole file: the bundle's stored, aligned
+/// entry (a file a graduated unit's kind does not decode).
+fn whole_kept(b: &std::sync::Arc<Bundle>, path: &str, size: u64) -> Option<ob_core::game_fs::Mapped> {
+    let e = b.get(&kept_path(path)).filter(|e| e.mapped() && e.size == size)?;
+    let text = b.read(b.get(&import::map_path(path))?).ok()?;
+    let map = crate::residual::FileMap::parse(&String::from_utf8_lossy(&text)).ok()?;
+    let n = map.nodes.first().filter(|_| map.nodes.len() == 1)?;
+    let k = n.kept.as_ref()?;
+    if n.fate != crate::residual::Fate::Kept || n.offset != 0 || n.size != size || k.offset != 0 || k.count != size {
+        return None;
+    }
+    let start = e.data_offset as usize;
+    ob_core::game_fs::Mapped::new(b.shared_map()?, start..start + size as usize)
+}
+
 impl BaseSet {
     /// Opens and verifies the finished base set in `set` (`<base>/<id>/`). `stamps`: the folder for the
     /// verification stamps (the cache folder); None verifies every bundle's digest at every mount.
     pub fn open(set: &Path, stamps: Option<&Path>) -> Result<BaseSet, Refusal> {
+        BaseSet::open_with(set, stamps, &crate::graduate::builtin())
+    }
+
+    /// [`BaseSet::open`] with the kinds that read graduated units: a unit graduated by a kind not in `kinds` is
+    /// refused (`VER.4`); a set being graduated is refused (`LAY.3`).
+    pub fn open_with(
+        set: &Path,
+        stamps: Option<&Path>,
+        kinds: &[&'static dyn crate::graduate::Kind],
+    ) -> Result<BaseSet, Refusal> {
+        if crate::graduate::in_progress(set) {
+            return Err(Refusal::new(
+                Rule::Lay3,
+                format!("a graduation of {} is under way or was interrupted", set.display()),
+            ));
+        }
         let rec = import::read_record(set)?;
         let p = set.join("import.toml");
         let doc: toml::Table = std::fs::read_to_string(&p)
@@ -154,7 +242,7 @@ impl BaseSet {
                 }
             }
         });
-        let mut bundles: HashMap<String, Bundle> = HashMap::new();
+        let mut bundles: HashMap<String, std::sync::Arc<Bundle>> = HashMap::new();
         let mut stamp_lines = String::new();
         let mut hashed = 0;
         for (r, (name, (_, digest))) in opened.into_iter().zip(names.iter().copied()) {
@@ -163,15 +251,62 @@ impl BaseSet {
                 hashed += st.0;
             }
             stamp_lines += &format!("{name} {} {} {} {digest}\n", st.0, st.1, st.2);
-            bundles.insert(name.clone(), b);
+            bundles.insert(name.clone(), std::sync::Arc::new(b));
         }
         // Index every kept file.
         let mut files = HashMap::new();
         let mut digests = HashMap::new();
+        let mut items = std::collections::HashSet::new();
+        let mut mesh_items = std::collections::BTreeMap::new();
+        for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
+            if let Some(b) = bundles.get(unit) {
+                if ur.kind.as_deref() == Some(crate::graduate::Kind::name(&crate::meshes::MESHES))
+                    && let Some(dir) = unit.strip_prefix("cars-")
+                    && let Some(map) = b.shared_map()
+                {
+                    for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                        let start = e.data_offset as usize;
+                        if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                            mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
+                        }
+                    }
+                }
+                items.extend(
+                    b.entries().iter().map(|e| e.path.as_str()).filter(|p| p.starts_with("global/career/")).map(str::to_string),
+                );
+            }
+        }
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
             let lay3 = |m: String| Refusal::new(Rule::Lay3, m).in_pack(&rec.id);
             let b = bundles.get(&unit).ok_or_else(|| lay3(format!("no bundle {unit}.obz for {}", f.path)))?;
+            let key = f.path.replace('\\', "/").to_ascii_uppercase();
+            if let Some(d) = f.sha256 {
+                digests.insert(key.clone(), d);
+            }
+            if let Some(ur) = rec.units.get(&unit).filter(|u| u.decoded) {
+                // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
+                if let Some(m) = whole_kept(b, &f.path, f.size) {
+                    files.insert(key, Held::Kept(m));
+                    continue;
+                }
+                let kind = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
+                    Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this Overbright does not have", ur.kind))
+                        .in_pack(&rec.id)
+                })?;
+                files.insert(
+                    key,
+                    Held::Rebuilt(std::sync::Arc::new(Rebuilt {
+                        bundle: b.clone(),
+                        kind: *kind,
+                        unit: unit.clone(),
+                        original: f.path.clone(),
+                        size: f.size,
+                        cell: std::sync::OnceLock::new(),
+                    })),
+                );
+                continue;
+            }
             let e =
                 b.get(&kept_path(&f.path)).ok_or_else(|| lay3(format!("{unit}.obz has no kept copy of {}", f.path)))?;
             if !e.mapped() || e.size != f.size {
@@ -184,11 +319,7 @@ impl BaseSet {
             let start = e.data_offset as usize;
             let m = ob_core::game_fs::Mapped::new(map, start..start + e.size as usize)
                 .ok_or_else(|| lay3(format!("{unit}.obz: {} lies outside the bundle", f.path)))?;
-            let key = f.path.replace('\\', "/").to_ascii_uppercase();
-            if let Some(d) = f.sha256 {
-                digests.insert(key.clone(), d);
-            }
-            files.insert(key, m);
+            files.insert(key, Held::Kept(m));
         }
         if let Some(d) = stamps
             && hashed > 0
@@ -207,6 +338,8 @@ impl BaseSet {
             digests,
             skipped,
             dirs: std::sync::OnceLock::new(),
+            items,
+            mesh_items,
             hashed,
             added: Default::default(),
             added_dirs: Default::default(),
@@ -322,10 +455,28 @@ impl BaseSet {
 
 impl ob_core::game_fs::Layer for BaseSet {
     fn get(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
-        self.files.get(key).cloned()
+        self.files.get(key).and_then(Held::get)
     }
     fn digest(&self, key: &str) -> Option<[u8; 32]> {
         self.digests.get(key).copied()
+    }
+    fn has_item(&self, item: &str) -> bool {
+        // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
+        (self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN"))
+            || (item.starts_with("cars/") && self.mesh_items.contains_key(&item.to_ascii_uppercase()))
+    }
+    fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        // A copy in the game folder that replaced the file wins.
+        if self.mesh_items.is_empty() || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let prefix = format!("{dir}/{}/{name}.", folder.to_ascii_uppercase());
+        self.mesh_items
+            .range(prefix.clone()..)
+            .take_while(|(k, _)| k.starts_with(&prefix))
+            .map(|(k, m)| (k[prefix.len()..].to_string(), m.clone()))
+            .collect()
     }
     fn name(&self) -> &str {
         &self.id
@@ -414,4 +565,4 @@ pub fn resolve(spec: &str, base: &Path) -> Result<PathBuf, Refusal> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

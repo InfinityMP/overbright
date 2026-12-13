@@ -445,6 +445,64 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "cars.show",
+        kind: CommandKind::Read,
+        summary: "The cars the mod adds (each a copy of another car) and what is wrong with them",
+        args: &[],
+    },
+    Command {
+        name: "cars.add",
+        kind: CommandKind::Edit,
+        summary: "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
+        args: &[
+            f("name", TEXT, Req::Yes, "The new car's name: capital letters, digits and _, up to 31 characters"),
+            f("from", TEXT, Req::Yes, "The car to copy"),
+        ],
+    },
+    Command {
+        name: "cars.remove",
+        kind: CommandKind::Edit,
+        summary: "Take an added car out of the mod, with the cars copied from it (as one undo step)",
+        args: &[f("name", TEXT, Req::Yes, "The added car's name")],
+    },
+    Command {
+        name: "cars.part.add",
+        kind: CommandKind::Edit,
+        summary: "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+        args: &[
+            f("car", TEXT, Req::Yes, "The car it is for (a game car or one the mod added), or * for every car"),
+            f("slot", U8, Req::Yes, "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)"),
+            f("name", TEXT, Req::Yes, "What the shop shows: 1 to 40 plain characters"),
+            f("copy_of", TEXT, Req::Yes, "The part it starts from: its hash (0x1A2B3C4D) or its name"),
+            f("level", U8, Req::No, "The upgrade level, 1 to 3 (default: the source part's)"),
+        ],
+    },
+    Command {
+        name: "cars.part.remove",
+        kind: CommandKind::Edit,
+        summary: "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+        args: &[f("name", TEXT, Req::Yes, "The added part's name")],
+    },
+    Command {
+        name: "career.show",
+        kind: CommandKind::Read,
+        summary: "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+        args: &[
+            f("stage", TEXT, Req::No, "Only this stage (0 to 5)"),
+            f("event", TEXT, Req::No, "Only events whose name has these letters"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "career.check",
+        kind: CommandKind::Read,
+        summary: "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+        args: &[
+            f("event", TEXT, Req::No, "Say why this event (its name) is locked or what opens it, instead of the list"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
         name: "hud.export",
         kind: CommandKind::Read,
         summary: "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",
@@ -592,6 +650,18 @@ pub const COMMANDS: &[Command] = &[
             f("pick", TEXT, Req::Yes, "ours, theirs or value"),
             f("value", TEXT, Req::No, "With --pick value: the value as JSON"),
         ],
+    },
+    Command {
+        name: "import.check",
+        kind: CommandKind::Read,
+        summary: "What the importer that reads a file from another tool finds in it, before anything is written: the verdict list of Studio's Import dialog (an error stops the import)",
+        args: &[f("file", TEXT, Req::Yes, "The file from the other tool")],
+    },
+    Command {
+        name: "import.run",
+        kind: CommandKind::Run,
+        summary: "Bring a file from another tool into the mod, when its verdicts have no error; nothing is written over a file the mod has",
+        args: &[f("file", TEXT, Req::Yes, "The file from the other tool")],
     },
     Command {
         name: "ext.show",
@@ -1299,6 +1369,16 @@ pub const COMMANDS: &[Command] = &[
             f("file", TEXT, Req::Yes, "The edited .gltf (with its .bin beside it)"),
             f("model", TEXT, Req::No, "The model it is for (default the one the file says it was exported from)"),
             f("own", Ty::Bool, Req::No, "The model is entirely your own work: shared with the mod, without the game's pictures"),
+        ],
+    },
+    Command {
+        name: "browser.watch",
+        kind: CommandKind::Run,
+        summary: "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+        args: &[
+            f("file", TEXT, Req::No, "The glTF to watch (default the model's export in the mod's .editor/reference)"),
+            f("model", TEXT, Req::No, "The model it is for (default the one the file says it was exported from)"),
+            f("seconds", F32, Req::No, "For how long (default: until Ctrl+C)"),
         ],
     },
     Command { name: "checks.run", kind: CommandKind::Read, summary: "Run the map checks on the pack", args: &[] },

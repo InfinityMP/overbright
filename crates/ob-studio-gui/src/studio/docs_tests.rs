@@ -95,14 +95,16 @@ fn every_chord_the_studio_page_names_exists_in_the_code() {
         known.push_str(b.keys);
         known.push('\n');
     }
-    // Keys only a page handles: Changes' multi-select (Shift+↓) and Runs' rename (F2) and Browser's export (Ctrl+E), area export (Ctrl+Shift+E) and bring back (Ctrl+I), in `shell.rs`.
-    known.push_str("Shift+↓ F2 Shift+Tab Ctrl+E Ctrl+Shift+E Ctrl+I");
+    // Keys only a page handles: Changes' multi-select (Shift+↓) and Runs' rename (F2) and Browser's export (Ctrl+E), area export (Ctrl+Shift+E) and bring back (Ctrl+I) and watch edits (Ctrl+Shift+W), in `shell.rs`.
+    known.push_str("Shift+↓ F2 Shift+Tab Ctrl+E Ctrl+Shift+E Ctrl+I Ctrl+Shift+W");
     // The Data page's selection, copy and paste (`shell.rs`).
     known.push_str(" Shift+↑ Shift+← Shift+→ Ctrl+A Ctrl+C Ctrl+V");
     // The Strings tab's Add language and Add string (`shell.rs`, `keymap::LOCAL`).
     known.push_str(" Ctrl+Shift+L Ctrl+Shift+N");
     // World's Streaming tab (`shell.rs`, `keymap::LOCAL`).
     known.push_str(" Ctrl+Shift+J");
+    // Engine sounds' Use for a car and Add a recording (`shell.rs`, `keymap::LOCAL`).
+    known.push_str(" Ctrl+Shift+U Ctrl+Shift+A");
     // Copy, cut and paste in every text field (`clip.rs`).
     known.push_str(" Ctrl+X Shift+Insert");
     // Looks' Repaint from blank and Pick in the 3D view (`shell.rs`).

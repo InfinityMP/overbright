@@ -33,8 +33,16 @@ pub use store::*;
 /// Load profile `name` from disk and make it current.
 pub fn load(name: &str) -> Result<NativeSave> {
     let s = read(name)?;
-    ob_assets::mod_packs::sidecar::check(&resolve(name));
-    set_current(&resolve(name), s.clone());
+    let name = resolve(name);
+    ob_assets::mod_packs::sidecar::check(&name);
+    set_current(&name, s.clone());
+    // The career slots that hold an added car (Overbright's own record; the profile file holds a native car there).
+    set_current_added(&name, ob_assets::mod_packs::sidecar::read_cars(&name));
+    // What the profile kept of add-on parts stays with it, also while their pack is off (the parts come back with it).
+    let side = ob_assets::mod_packs::sidecar::read_text_in(&ob_assets::mod_packs::sidecar::root(), &name)
+        .map(|t| ob_assets::car::addon_parts::entries_text(&ob_assets::car::addon_parts::parse_entries(&t)))
+        .unwrap_or_default();
+    set_side_text(&name, side);
     Ok(s)
 }
 
@@ -261,5 +269,91 @@ mod failure_tests {
         })
         .join()
         .expect("the profile is still readable");
+    }
+}
+
+/// The save sidecar beside a profile write (no game data: a made-up profile file).
+#[cfg(test)]
+mod sidecar_tests {
+    use super::*;
+    use ob_assets::mod_packs::sidecar::{self, Car};
+    use ob_formats::formats::native_save as ns;
+
+    /// A profile file whose career slot 1 holds the byte `v`.
+    fn save(v: u8) -> NativeSave {
+        let mut s = NativeSave { payload: vec![0; ns::PAYLOAD_LEN] };
+        s.set_name("SIDE");
+        let o = s.slot(1);
+        s.payload[o + 16] = v;
+        s
+    }
+
+    /// The record of an added car in slot 1 of `s`.
+    fn car(s: &NativeSave) -> Car {
+        Car {
+            slot: 1,
+            name: "OBTEST".into(),
+            native: "PEUGOT".into(),
+            check: sidecar::slot_check_of(s, 1).unwrap(),
+            spent: u32::from(s.payload[s.slot(1) + 16]),
+            ..Car::default()
+        }
+    }
+
+    /// The sidecar is written before the profile file: a sidecar that cannot be written fails the save and leaves
+    /// the profile file as it was; a profile write that fails after it leaves a record the file on disk still
+    /// matches (the slot's digest before the save), so the added car is not dropped at the next load. Save Backups
+    /// copy the record with the profile.
+    #[test]
+    fn the_sidecar_is_written_first_and_one_lost_write_keeps_the_added_car() {
+        std::thread::spawn(|| {
+            let home = sandbox::enter(&std::env::temp_dir().join(format!("nfsu2-sidecar-first-{}", std::process::id())));
+            let path = root().join("SIDE").join("SIDE");
+            let side_root = sidecar::root();
+            let opts = store::Opts { keep: 3, durable: true };
+            let (s1, s2) = (save(1), save(2));
+            assert_ne!(car(&s1).check, car(&s2).check);
+            set_current_added("SIDE", vec![car(&s1)]);
+            store::write_with(&path, "SIDE", &s1, &side_root, opts).unwrap();
+            assert_eq!(read("SIDE").unwrap(), s1);
+            let rec1 = sidecar::read_text_in(&side_root, "SIDE").unwrap();
+            assert_eq!(sidecar::parse_cars(&rec1), [car(&s1)]);
+
+            // The sidecar cannot be written (a file where its folder goes): the save is an error, and neither file
+            // changed.
+            let blocked = home.join("blocked");
+            std::fs::write(&blocked, b"in the way").unwrap();
+            set_current_added("SIDE", vec![car(&s2)]);
+            let e = store::write_with(&path, "SIDE", &s2, &blocked, opts).unwrap_err();
+            assert!(format!("{e:#}").contains("mod pack record"), "{e:#}");
+            assert_eq!(read("SIDE").unwrap(), s1, "the profile file is not written without its record");
+            assert_eq!(sidecar::read_text_in(&side_root, "SIDE").unwrap(), rec1);
+
+            // The profile's own write fails after the sidecar's: the file on disk is the one before, and the new
+            // record still matches it.
+            store::FAIL_PROFILE_WRITE.with(|f| f.set(true));
+            assert!(store::write_with(&path, "SIDE", &s2, &side_root, opts).is_err());
+            assert_eq!(read("SIDE").unwrap(), s1);
+            let rec2 = sidecar::read_text_in(&side_root, "SIDE").unwrap();
+            let kept = sidecar::parse_cars(&rec2);
+            assert_eq!((kept[0].check, kept[0].check_before), (car(&s2).check, Some(car(&s1).check)));
+            assert!(kept[0].matches(sidecar::slot_check_of(&read("SIDE").unwrap(), 1).unwrap()), "the added car stays");
+            assert!(!kept[0].matches(sidecar::slot_check_of(&save(3), 1).unwrap()), "another slot is not taken over");
+
+            // The next save goes through (the record it writes first still keeps the slot before, in case this
+            // write fails too). The backup taken before it is the profile file and the record as they were.
+            store::write_with(&path, "SIDE", &s2, &side_root, opts).unwrap();
+            assert_eq!(read("SIDE").unwrap(), s2);
+            let copies = ob_settings::qol::saves::list(&ob_settings::qol::saves::backup_root().join("SIDE"), "SIDE");
+            let newest = copies.last().unwrap();
+            assert_eq!(NativeSave::parse(&std::fs::read(newest).unwrap()).unwrap(), s1);
+            assert_eq!(std::fs::read_to_string(ob_settings::qol::saves::sidecar_of(newest)).unwrap(), rec2);
+            // A save over a file that matches its record: one digest again.
+            store::write_with(&path, "SIDE", &s2, &side_root, opts).unwrap();
+            assert_eq!(sidecar::parse_cars(&sidecar::read_text_in(&side_root, "SIDE").unwrap()), [car(&s2)]);
+            clear_current();
+        })
+        .join()
+        .unwrap();
     }
 }

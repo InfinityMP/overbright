@@ -293,7 +293,7 @@ fn setup<'s>(game: &mut Game, screen: &'s str, env: &ShotEnv) -> Result<Setup<'s
     // `crib_parts` is the garage's own parts storage on CRIB01.
     let shop_kind = match screen {
         "carlot" | "carlot_next" | "carlot_exit" | "carlot_stock" => Some(4),
-        "bodyshop" | "parts" | "parts_bumper" | "parts_hood" | "rims" | "rimstyles" | "rimsizes" | "mouse_parts" => {
+        "bodyshop" | "parts" | "parts_bumper" | "parts_hood" | "parts_hood_last" | "parts_hood_pick" | "rims" | "rimstyles" | "rimsizes" | "mouse_parts" => {
             Some(2)
         }
         "graphics" | "paint" | "paint_base" | "paint_engine" | "vinyls" | "vinyls_sponsor" | "decals"
@@ -399,7 +399,7 @@ fn post_setup(game: &mut Game, screen: &str, cust: bool) -> Result<Keys> {
     // career's (1).
     let base = if screen == "customize_display" { "options" } else { screen.split('_').next().unwrap_or(screen) };
     game.race_flow.game_mode = match base {
-        "main" | "career" | "qrmode" | "online" | "lan" | "quickrace" | "qropts" | "qrcars" | "qrsponsor"
+        "main" | "career" | "qrmode" | "qrsaved" | "online" | "lan" | "quickrace" | "qropts" | "qrcars" | "qrsponsor"
         | "options" | "controls" | "controls_capture" | "jukebox" | "credits" | "mc" | "profile" | "splash"
         | "movie" | "wheel" | "dialog" => 2,
         "customize" | "custcars" => 0x20,
@@ -681,6 +681,7 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
                 shop_scene: game.scenes.shop.as_ref(),
                 scene_crowd: game.scenes.crowd.as_ref(),
                 ghost: game.ghost.as_ref(),
+                online: Some(&game.online).filter(|o| o.active()),
                 settings: &game.settings,
             },
             encoder,
@@ -819,6 +820,8 @@ fn write_outputs(game: &mut Game, s: Setup, keys: Keys, drawn: Offscreen, out: &
     ob_render::render::native::ui::geom_dump::begin_layout();
     quads.extend(game.menu_quads(at));
     quads.extend(game.loading_quads(at));
+    // Online status and results (nothing without Online state; the `online_results` target sets it).
+    game.online_hud((width, height), &mut quads);
     // NFSU2_SHOT_FPS=1 (minimal) / standard / full: the performance
     // overlay with made-up frame figures and this machine's metrics now,
     // to check it (docs/notes/performance/overlay.md); the overlay's options from

@@ -98,7 +98,7 @@ impl Game {
             a.car_sfx.engine_silence(&mut a.mixer);
             return;
         };
-        let car_type = self.game_data.car_types.iter().position(|t| t.name == d.car.car_type.name).unwrap_or(0);
+        let car_type = self.game_data.table_index(&d.car.car_type.name);
         let entry = engine::entry(car_type, &perf);
         // A mod pack's engine sound for this car type at its engine level (none without such a pack: native).
         let assigned = ob_assets::engine_sounds::assigned(&d.car.car_type.name, engine::level(&perf));
@@ -319,6 +319,9 @@ impl Game {
         // and the azimuth the mix map gives it.
         let (level0, az) = (a.levels.level(0, 0), a.levels.az(0, 0));
         let (rpm, bytes) = h.voices(level0, *min);
+        // Engine +0x104, the abk block's rpm: the single-voice path's readback of the rpm its recording plays
+        // at (0x473FD8), from the accel voice's last block; the hybrid path keeps +0xF8.
+        h.set_played_rpm(a.mixer.engine_played_rpm(0, 1.0), *min);
         let (path, first, mut block) =
             (h.abk_path(), h.abk_first_block(), h.abk_block_fx(level0, a.reverb.out[2], a.reverb.out[3]));
         block[15] = az;

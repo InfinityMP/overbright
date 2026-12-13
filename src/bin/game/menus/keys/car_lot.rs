@@ -50,6 +50,7 @@ impl Game {
         let LotState::QuickRace(event) = lot.state else { unreachable!() };
         if key == Key::Back {
             self.mode = match (event, self.quick.options.clone()) {
+                (Some(_), _) if self.quick.saved.is_some() => self.icon_menu(MenuKind::SavedRaces),
                 (Some(_), Some(mut o)) => {
                     o.opened = now;
                     Mode::Menu(Menu::QrOptions(o))
@@ -82,9 +83,11 @@ impl Game {
         // Not for a sponsor car: the help bar drops Customize for
         // the Sponsor filter (0x4B2310; that the key does nothing
         // prov: inferred game.menu_key-2
-        // there is **inferred**).
+        // there is **inferred**). Nor for an added car (a mod pack's): a
+        // customized car becomes a My Cars record of the native save, which
+        // never names one (docs/modding/add-on-cars.md).
         if key == Key::Button1 {
-            if let Some(choice) = lot.cars.get(lot.selected).filter(|c| c.preset.is_none()).cloned() {
+            if let Some(choice) = lot.cars.get(lot.selected).filter(|c| c.preset.is_none() && !ob_assets::car::added::is_added(&c.name)).cloned() {
                 let back = lot.clone();
                 let again = lot_again_qr(&back);
                 self.customize_car_select(choice, again, Some(back));

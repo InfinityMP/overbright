@@ -769,6 +769,32 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A backup takes the profile's mod pack record (its save sidecar) with it, beside the copy and out of the
+    /// backups' list; a profile with no record gets none, and a record goes when its backup is pruned.
+    #[test]
+    fn backups_keep_the_mod_pack_record() {
+        let d = scratch("backups-sidecar");
+        let profile = d.join("profiles").join("NAME").join("NAME");
+        let side = d.join("mods").join("name.toml");
+        let store = d.join("backups").join("NAME");
+        ob_core::platform::fs::write_atomic(&profile, b"v0", false).unwrap();
+        // No record yet: the copy alone.
+        let first = saves::backup_with(&profile, &store, 2, Some(&side)).unwrap().unwrap();
+        assert!(!saves::sidecar_of(&first).exists());
+        let mut copies = vec![first];
+        for i in 1..=3u8 {
+            ob_core::platform::fs::write_atomic(&profile, format!("v{i}").as_bytes(), false).unwrap();
+            ob_core::platform::fs::write_atomic(&side, format!("record {i}").as_bytes(), false).unwrap();
+            let copy = saves::backup_with(&profile, &store, 2, Some(&side)).unwrap().unwrap();
+            assert_eq!(std::fs::read(saves::sidecar_of(&copy)).unwrap(), format!("record {i}").as_bytes());
+            copies.push(copy);
+        }
+        assert_eq!(saves::list(&store, "NAME"), copies[2..].to_vec(), "the records are not listed as backups");
+        assert!(!saves::sidecar_of(&copies[1]).exists(), "pruned with its backup");
+        assert_eq!(saves::sidecar_of(&copies[3]), store.join(saves::SIDECARS).join(copies[3].file_name().unwrap()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// A profile written the durable way, and its backup, are the
     /// original's own files byte for byte (the fixtures SPEED2.EXE wrote),
     /// so the original still loads them.

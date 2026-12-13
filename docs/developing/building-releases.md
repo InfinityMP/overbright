@@ -55,7 +55,7 @@ readable version (`0.2.1`).
   and the cache live (docs/playing/platform-dirs.md), how to report a problem, not affiliated with EA, the licence
   and where the source code is.
 - **THIRD-PARTY-LICENSES.txt** (`scripts/release/crate_licenses.py`): `cargo metadata --filter-platform <target>`
-  of the commit (run in the build image, offline, default features = the shipping build) → the
+  of the commit (run in the build image, offline, `--features vr` = the shipping build) → the
   normal-dependency closure of the packages that hold the player's programs (`nfsu2`: the game and the
   launcher; `ob-studio-gui`: the map editor); each crate's name, version, licence expression and
   whether it is linked or only used at build time (proc-macros), then every distinct licence text from the

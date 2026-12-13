@@ -82,7 +82,28 @@ pub(crate) fn main() -> Result<()> {
     // in the error output, the log and the crash report (`shell::oom`).
     #[cfg(feature = "mimalloc")]
     nfsu2::allocator::on_allocation_failure(super::oom::allocation_failed);
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--vr` (docs/playing/vr.md, opt-in): the device made through OpenXR for a headset (`ob_render::render::xr`); taken
+    // out before the other flags are read. In a build without the `vr` feature: a line, and the flat game.
+    // `--vr-dump-frames <dir>`: the eye pairs saved as PNG (a check aid, with `--vr`).
+    if let Some(i) = args.iter().position(|a| a == "--vr-dump-frames") {
+        args.remove(i);
+        let dir = args.get(i).is_some_and(|a| !a.starts_with("--")).then(|| args.remove(i));
+        #[cfg(feature = "vr")]
+        match dir {
+            Some(d) => ob_render::render::xr::set_dump_dir(d.into()),
+            None => log::warn!("--vr-dump-frames needs a folder"),
+        }
+        #[cfg(not(feature = "vr"))]
+        let _ = dir;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--vr") {
+        args.remove(i);
+        #[cfg(feature = "vr")]
+        ob_render::render::xr::request();
+        #[cfg(not(feature = "vr"))]
+        log::warn!("--vr: this build has no VR support (build with `--features vr`); the flat game");
+    }
     let command = Command::parse(&args);
     // The modding tools are reachable only with `--editor` (docs/modding/map-editor.md).
     ob_assets::tools::map::set_editor_enabled(args.iter().any(|a| a == "--editor"));
@@ -147,6 +168,15 @@ pub(crate) fn main() -> Result<()> {
             ob_assets::tools::map::set_only(Some(only));
             // Studio's link: worlds keep their original placements for live edits.
             ob_assets::tools::map::set_live(t.link.is_some());
+            // Studio's link: the mod's own car, part, preset and engine table values count for this run (and are read
+            // again when they change, `flow::live_apply`). Other runs read the mounted packs' only.
+            if t.link.is_some() {
+                let root = match &t.file {
+                    Some(path) => ob_map::tools::map::store::root_of_file(path),
+                    None => ob_map::tools::map::store::maps_dir().join(&t.folder),
+                };
+                ob_assets::mod_packs::set_test_mod(Some((t.folder.clone(), root)));
+            }
             // Studio Looks: the mod's textures live in this run (opt-in).
             if let Some(dir) = &t.looks {
                 ob_render::render::pack_reload::set_live(Some(dir.clone()));

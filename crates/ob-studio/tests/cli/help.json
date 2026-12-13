@@ -733,6 +733,145 @@
       "words": "modpack report"
     },
     {
+      "command": "cars.show",
+      "flags": [],
+      "kind": "read",
+      "summary": "The cars the mod adds (each a copy of another car) and what is wrong with them",
+      "words": "cars show"
+    },
+    {
+      "command": "cars.add",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The new car's name: capital letters, digits and _, up to 31 characters",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--from",
+          "label": "The car to copy",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
+      "words": "cars add"
+    },
+    {
+      "command": "cars.remove",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take an added car out of the mod, with the cars copied from it (as one undo step)",
+      "words": "cars remove"
+    },
+    {
+      "command": "cars.part.add",
+      "flags": [
+        {
+          "flag": "--car",
+          "label": "The car it is for (a game car or one the mod added), or * for every car",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--slot",
+          "label": "The part slot it fills, 0 to 0xA9 (12 the spoiler, 9 the hood)",
+          "needed": true,
+          "type": "u8"
+        },
+        {
+          "flag": "--name",
+          "label": "What the shop shows: 1 to 40 plain characters",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--copy_of",
+          "label": "The part it starts from: its hash (0x1A2B3C4D) or its name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--level",
+          "label": "The upgrade level, 1 to 3 (default: the source part's)",
+          "needed": false,
+          "type": "u8"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Add a part for a car to the mod (`cars/parts.toml`): a new variant of a part of the game's part tables, as one undo step; refused with the loader's own words when the loader would leave it out",
+      "words": "cars part add"
+    },
+    {
+      "command": "cars.part.remove",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added part's name",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take an added part out of the mod by its name (as one undo step); the other parts and comments of the file stay",
+      "words": "cars part remove"
+    },
+    {
+      "command": "career.show",
+      "flags": [
+        {
+          "flag": "--stage",
+          "label": "Only this stage (0 to 5)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--event",
+          "label": "Only events whose name has these letters",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The career's stages with each event (type, track, laps, reward), what opens it and what it gives, as the Career board shows them",
+      "words": "career show"
+    },
+    {
+      "command": "career.check",
+      "flags": [
+        {
+          "flag": "--event",
+          "label": "Say why this event (its name) is locked or what opens it, instead of the list",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The career's reachability check: every event that can never open, every stage that can never end and every limit of the original's tables the career passes, each with the number of the limit it cites; why an event is locked with --event",
+      "words": "career check"
+    },
+    {
       "command": "hud.export",
       "flags": [
         {
@@ -1052,6 +1191,34 @@
       "kind": "run",
       "summary": "Decide one conflict: keep ours, take theirs or give a value; each is one step of the mod's history and the conflict leaves the list",
       "words": "vcs resolve"
+    },
+    {
+      "command": "import.check",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file from the other tool",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "What the importer that reads a file from another tool finds in it, before anything is written: the verdict list of Studio's Import dialog (an error stops the import)",
+      "words": "import check"
+    },
+    {
+      "command": "import.run",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file from the other tool",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Bring a file from another tool into the mod, when its verdicts have no error; nothing is written over a file the mod has",
+      "words": "import run"
     },
     {
       "command": "ext.show",
@@ -2911,6 +3078,32 @@
       "kind": "run",
       "summary": "Bring an edited glTF back as a mod model, mapped onto the original model's parts; refuses what cannot be mapped",
       "words": "browser import"
+    },
+    {
+      "command": "browser.watch",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The glTF to watch (default the model's export in the mod's .editor/reference)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--model",
+          "label": "The model it is for (default the one the file says it was exported from)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--seconds",
+          "label": "For how long (default: until Ctrl+C)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "run",
+      "summary": "Watch a model's exported glTF while you edit it in your own 3D program: each save is mapped onto the original model's parts and kept as one undo step; new objects are marked as your own",
+      "words": "browser watch"
     },
     {
       "command": "checks.run",

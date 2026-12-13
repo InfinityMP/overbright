@@ -1,0 +1,10 @@
+{
+  "command": "cars.part.add",
+  "error": {
+    "kind": "usage",
+    "message": "--slot: give a number"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

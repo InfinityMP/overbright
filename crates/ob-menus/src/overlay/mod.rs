@@ -238,12 +238,17 @@ impl Overlay {
         }
         self.refresh(s);
         if self.shown.is_some_and(|l| l >= Layout::Standard) {
-            let src = sources::Sources::discover(std::path::Path::new("/"), self.pci);
+            let mut src = sources::Sources::discover(std::path::Path::new("/"), self.pci);
+            // The GPU and display reads can wait for a sleeping card: a moment is all they get.
+            let slow = sampler::slow_within(
+                sampler::SystemSlow::new(src.take_gpu_reader(), true),
+                std::time::Duration::from_millis(500),
+            );
             let started = std::time::Instant::now();
             let mut prev = sampler::Prev::default();
-            sampler::sample(&src, &mut prev, started);
+            sampler::sample(&src, &mut prev, started, &slow);
             std::thread::sleep(std::time::Duration::from_millis(250));
-            self.snapshot = Some(sampler::sample(&src, &mut prev, started));
+            self.snapshot = Some(sampler::sample(&src, &mut prev, started, &slow));
         }
         self.sampler = None;
         self.dirty = true;

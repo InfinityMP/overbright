@@ -105,9 +105,11 @@ tests `tests/native_save.rs`, selftest `selftest_profiles`.
     +0x8C 4 sponsor wins, +0x9C 10 URL wins (each the event's hash +8, filed by
     0x513390 by category +0x34: 3 and not SUV, 1, 2), +0xC4 six dwords (the
     milestones whose photo shoot was done in the stage, each its hash +0x20;
-    0x5410A0 fills the first free one from the reward 0x541220; the reset 0x500700,
-    the save 0x500FA0, the loader 0x514400 and the copy 0x511900 are its only other
-    users; 0 to 6 set in the fixtures),
+    0x5410A0 fills the first free or equal one of the **current** stage's record from
+    the reward 0x541220, and none past six; the reset 0x500700, the save 0x500FA0 and
+    the loader 0x514400 are its only other users, so nothing reads it (0x511900, once
+    listed here, copies 0x224-byte records, not stage records); 0 to 6 set in the
+    fixtures, a finished career 3, 6, 6, 6 in stages 2–5 for 3, 6, 9, 12 shoots),
     +0xDC outruns won, +0xE0 reputation (f32), +0xE4 its race count, +0xE8
     five pointers saved as bin_hash of the name their first u16 indexes in
     the string table 0x838428 (+0xE8 the signed sponsor), +0xFC completed
@@ -389,10 +391,19 @@ tests `tests/native_save.rs`, selftest `selftest_profiles`.
   bin_hash("TUNED_CAR_<index>") with filter 2 and usable 1 (0x52A720 →
   0x516B90), marked made (0x839BC2); a My Cars record is customized
   itself; 0x502A40 makes the id player 0's car (race record +4). Back to
-  the car select (0x55BE00) runs 0x521110: a made record whose 0xAA
-  parts all equal the stock car's (0x50E900) is cleared (+4…+0x10 0,
+  the car select (0x55BE00) runs 0x521110: a made record that is still
+  the stock car (0x50E900: the handling blocks, 0x5B5360 → 0x4FDD90 with
+  0.001 tolerance, and then the 0xAA parts all equal) is cleared (+4…+0x10 0,
   +0x14 = 2, the car record zeroed) and player 0's car becomes the
-  stock entry's id. Stock entries' ids are bin_hash("STOCK_<car>")
+  stock entry's id. A car with only performance parts is therefore kept
+  (**observed** under Wine: the Engine Street Package alone on a stock
+  206 in main-menu Customize and on a stock Lancer in Quick Race's
+  Customize; player 0's car stayed TUNED_CAR_n, 0x838540 = 1, the save
+  point asked; the save `mycar_perf_only.sav`, test
+  `customize_with_only_performance_parts_keeps_the_car`). The clone
+  frees a made record only with no visual and no performance part
+  (**inferred**: every performance part changes the handling block; a
+  dyno tuning change is not in `MyCar` and not compared). Stock entries' ids are bin_hash("STOCK_<car>")
   (**inferred** from the fixtures: "STOCK_PEUGOT" = 0x959B1E16).
   UI_QRCarSelect lists the garage records whose filter bits meet the
   filter (All Cars 3 = stock 1 + My Cars 2); the clone lists the stock
@@ -1016,7 +1027,9 @@ is native; nothing was traced for it beyond the native facts cited.
   a failed rename removes the temporary file. Save Backups: before each
   write the existing file is copied unchanged to `<data home>/NFS
   Underground 2 Backups/<NAME>/<NAME>.<YYYYMMDD-HHMMSS UTC>[-n]` and the
-  newest N kept. The backups sit beside the profiles' folder, not in it:
+  newest N kept, each with the profile's mod pack record (its save sidecar,
+  when it has one) copied to `<NAME>/mods/<backup's name>` and pruned with
+  it. The backups sit beside the profiles' folder, not in it:
   the original lists every entry of its folder (FindFirstFileA "\*",
   0x6FC01E) as a profile. A backup loads in the original once copied back
   as `<NAME>/<NAME>`. **Open**: not re-checked under Wine this round (the

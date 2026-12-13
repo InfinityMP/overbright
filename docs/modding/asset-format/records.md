@@ -1,7 +1,7 @@
 # Asset format: record overlays (single fields of the game's own records)
 
-Status: **implemented** for the car type records, the performance packages and the preset rides
-(`crates/ob-asset-format/src/records.rs`). Part of the
+Status: **implemented** for the car type records, the performance packages, the preset rides and the career's records
+(`crates/ob-asset-format/src/records.rs`, `career.rs`). Part of the
 [Overbright asset format](README.md); rules from [conventions.md](conventions.md) and [layering.md](layering.md)
 apply and are not repeated.
 
@@ -9,7 +9,7 @@ Rule prefix: `REC`.
 
 ## 1. Scope
 
-A mod pack changes **single fields** of records the game reads without carrying the record. Three kinds:
+A mod pack changes **single fields** of records the game reads without carrying the record. Three kinds, and the career's eight below them:
 
 | Kind | Records | Name of a record | Read where the game reads them |
 |---|---|---|---|
@@ -17,6 +17,23 @@ A mod pack changes **single fields** of records the game reads without carrying 
 | `part` | the 30 performance packages of 0x17C bytes (career chunk 0x34A15, docs/formats/cars-1.md "Performance upgrades"): up to four parts each, with price and four gains | `<category>-<level>` (`engine-2`; categories `weight transmission nitrous engine turbo suspension brakes ecu tires aero` by number 0–9) | `ob_assets::performance::parse` |
 | `preset` | the preset rides of 0x338 bytes (GLOBALB chunk 0x30220): named cars with their parts, the cars the front end and races start from | the ride's name at +0x28 (`DDAY_PLAYER_CAR`) | `ob_assets::car::parse_presets` | The overlay names the record, the field and the new value; the
 game applies the overlays of the packs that are on, after it reads a record and before it uses it, in load order.
+
+The career's kinds (the fields are [career.md](career.md)'s **M** fields; the names are the records' own, and a field's
+place in its record is `ob_asset_format::career`'s layout):
+
+| Kind | Records | Name of a record | Read where the game reads them |
+|---|---|---|---|
+| `event` | 224 events of 0x88 bytes (career chunk 0x34A11): `purse`, `traffic`, `throttle`, `race.<k>.laps` | the event's name from the string pool (`event:S2_CIRCUIT_3`) | `CareerData::load` |
+| `stage` | 6 stages of 0x50 bytes (0x34A18): `outrun_bank`, `cover_cash`, `skill_wins`, `skill.0`, `skill.1` | the stage number (`stage:2`) | `CareerData::load` |
+| `sponsor` | 20 sponsors of 0x10 bytes (0x34A19): `purse`, `bonus` | the sponsor's name | `CareerData::load` |
+| `milestone` | 30 milestones of 0x40 bytes (0x34A16): `cash` | the milestone's name | `CareerData::load` |
+| `cash-pickup` | 59 hidden cash pickups of 0x0C bytes (0x34A1E): `cash` | the save's flag number (`cash-pickup:12`) | `CareerData::load` |
+| `challenge` | 28 world challenges of 0x18 bytes (0x34A1B): `time_s` | the challenge's name | `CareerData::load` |
+| `trick` | 39 style tricks of 0x30 bytes (0x34A07): `min_time`, `timeout_s`, `threshold`, `cap`, `max_multiplier`, `multiplier_step`, `points`, `max_count` | the trick's index (`trick:3`) | `ob_sim::drift::parse_tricks` |
+| `track` | 131 track records of 0x128 bytes (0x34201): `hidden`, `default_record_ms.<k>`, `traffic.<k>`, `start_gap_m.<k>`, `drag_fill_m.<k>`, `traffic_with.<k>`, `map_left`, `map_top`, `map_size`, `map_zoom`, `map_window.<k>`, `map_window_fixed` | the track number (`track:4014`; a number two records share applies to both) | `CareerData::load` |
+
+Names, counts, stages, categories, hashes and flags are not fields, so a save's keys (events and shops by hash, cash pickups
+by flag) never move.
 
 With no overlay, nothing is touched: the record's bytes, the simulation and the frame rate are the original's.
 
@@ -45,7 +62,7 @@ Not on this page: whole-record replacement and added car types ([cars.md](cars.m
 | Field | Type | Req. | Meaning |
 |---|---|---|---|
 | `schema` | string | yes | `ob.record-overlay/1.0` |
-| `kind` | string | yes | `car`, `part` or `preset`; MUST equal the file name without `.toml` (`REC.1`) |
+| `kind` | string | yes | `car`, `part`, `preset` or a career kind; MUST equal the file name without `.toml` (`REC.1`) |
 | `set` | array of tables | no | the entries, in file order |
 | `set[].record` | string | yes | the record's name |
 | `set[].field` | string | yes | a field of the kind (§3.2) |

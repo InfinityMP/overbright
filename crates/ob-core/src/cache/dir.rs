@@ -23,6 +23,15 @@ impl Drop for DirOverride {
     }
 }
 
+/// A game program started from here uses this process's cache folder (the same one `dir` names), so a test that
+/// starts the real game does not fill the player's or the developer's own folder through the child's defaults.
+pub fn pass_to_child(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    if let Some(c) = dir() {
+        cmd.env("NFSU2_CACHE_DIR", c);
+    }
+    cmd
+}
+
 /// Where the cache lives, or None when it is off.
 pub fn dir() -> Option<std::path::PathBuf> {
     if std::env::var_os("NFSU2_NO_CACHE").is_some_and(|v| v != "0") {

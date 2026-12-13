@@ -33,11 +33,13 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod added;
 mod layer;
 #[cfg(test)]
 pub use layer::TEST_MOUNT;
+pub use added::{AddedUnit, NAME_MAX as ADDED_NAME_MAX, Refusal as AddedRefusal, added_names, added_reads, mount_added, unmount_added, valid_name as valid_added_name};
 pub use layer::{
-    FileBytes, FileReader, Layer, Lookup, Mapped, Presence, absent_count, counts, identity, layered, lookup, misses, mount, mounted, peek,
+    FileBytes, FileReader, Layer, Lookup, Mapped, Presence, absent_count, counts, has_item, identity, items_of, layered, lookup, misses, mount, mounted, peek,
     open_file, open_reader, read_file, unmount,
 };
 

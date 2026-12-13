@@ -7,6 +7,7 @@
 # FAST=0|1, CARGO_BUILD_JOBS, OB_VERSION, OB_COMMIT, OB_SOURCE_URL, SOURCE_DATE_EPOCH.
 set -euo pipefail
 cd /src
+. scripts/release/features.sh   # the feature sets, shared with scripts/checks/release_features.sh
 rustc -V
 if [ "${MODE:-build}" = fetch ]; then
     # Every platform's crates (cargo fetch is not limited to the host), so the build can run offline.
@@ -50,10 +51,24 @@ build() { # build <name> <triple> <target dir> <exe suffix>
     # the generated code is unchanged (docs/developing/building-releases.md "Reproducibility").
     rf="$rf -C llvm-args=-use-source-filename-for-promoted-locals"
     [ "$name" = windows ] && rf="$rf -C link-arg=-Wl,--no-insert-timestamp"
+    # The OpenXR loader (C++, built by openxr-sys with CMake) needs std::mutex and std::shared_timed_mutex, which Ubuntu's
+    # default mingw-w64 g++ (win32 thread model) does not have: its C++ compiles with the posix variant.
+    # Linux: the loader's C++ runtime goes into the program (the AlmaLinux 8 image's gcc 8 keeps std::filesystem in libstdc++fs).
+    # openxr-sys asks for `-lstdc++`; a folder that holds only the static archive makes that one static (a program that
+    # needs no libstdc++.so, check_linux.sh's allow-list).
+    if [ "$name" = linux ]; then
+        mkdir -p /tmp/static-stdcxx
+        ln -sf "$(g++ -print-file-name=libstdc++.a)" /tmp/static-stdcxx/libstdc++.a
+        rf="$rf -C link-arg=-L/tmp/static-stdcxx -C link-arg=-lstdc++fs"
+    fi
+    [ "$name" = windows ] && export CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++-posix
+    # openxr-sys links no C++ runtime for a Windows target (it assumes MSVC); the GNU target needs libstdc++ and what it uses,
+    # the posix thread model's, matching the loader's objects, all static (the programs need only system DLLs), in a group because the archives refer to each other.
+    [ "$name" = windows ] && rf="$rf -C link-arg=-L/usr/lib/gcc/x86_64-w64-mingw32/10-posix -C link-arg=-Wl,--start-group -C link-arg=-l:libstdc++.a -C link-arg=-lgcc_eh -C link-arg=-l:libpthread.a -C link-arg=-lmingwex -C link-arg=-lmsvcrt -C link-arg=-lkernel32 -C link-arg=-Wl,--end-group"
     export RUSTFLAGS="$rf"
     mkdir -p "$out" "$out-dev"
-    echo "== $name: shipping (--bins)"
-    cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" --bins
+    echo "== $name: shipping (--bins, with the vr feature: VR stays off until --vr)"
+    cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" --bins --features "$SHIP_FEATURES"
     for b in "$tdir/$triple"/release/*"$ext"; do
         [ -f "$b" ] && [ -x "$b" -o -n "$ext" ] && cp -p "$b" "$out/"
     done
@@ -66,16 +81,16 @@ build() { # build <name> <triple> <target dir> <exe suffix>
     fi
     if [ "${DEV_HARNESS:-0}" = 1 ]; then
         echo "== $name: dev-harness (--bin game)"
-        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" --features dev-harness --bin game
+        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" --features "$DEV_GAME_FEATURES" --bin game
         cp -p "$tdir/$triple/release/game$ext" "$out-dev/"
         # The launcher with the harness's updater steps (`overbright --update-test`, scripts/checks/wine_smoke.sh l_update).
         echo "== $name: dev-harness (--bin overbright)"
-        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-launcher --features dev-harness --bin overbright
+        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-launcher --features "$DEV_LAUNCHER_FEATURES" --bin overbright
         cp -p "$tdir/$triple/release/overbright$ext" "$out-dev/"
     fi
     if [ "${TESTS:-0}" = 1 ]; then
         echo "== $name: cargo test --no-run (dev-harness)"
-        cargo test --release --locked --offline --target "$triple" --target-dir "$tdir" --features dev-harness --no-run
+        cargo test --release --locked --offline --target "$triple" --target-dir "$tdir" --features "$DEV_GAME_FEATURES" --no-run
     fi
 }
 for t in ${TARGETS:-linux windows}; do

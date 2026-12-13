@@ -12,6 +12,7 @@
 //! overbright --list-folder <dir> [game|packages|hud]
 //!                                              the folder browser's rows for that folder
 //! overbright --add-packages <file|folder>…     the Mods page's "Add package…" without the window
+//!                                              (a mod pack file, .obpk, is added as a mod pack)
 //! overbright --add-hud-mod <file|folder>…      the Mods page's "Add HUD mod…" without the window
 //! ```
 //! The last three do what the window does with the same code (the
@@ -67,12 +68,22 @@ fn list_folder(dir: &str, kind: Option<&str>) -> Result<(), String> {
 
 /// `--add-packages`: texture packages (TexMod, TexWizard) imported for the
 /// kept game folder; a folder that is no package stands for the TexWizard
-/// packs in it.
+/// packs in it. A mod pack file (`.obpk`) is added as a mod pack.
 fn add_packages(paths: &[String]) -> Result<(), String> {
-    let paths = model::expand_packages(paths.iter().map(std::path::PathBuf::from).collect());
+    let (packs, paths): (Vec<_>, Vec<_>) =
+        paths.iter().map(std::path::PathBuf::from).partition(|p| model::is_mod_pack_file(p));
+    let mut ok = !packs.is_empty() || !paths.is_empty();
+    for (added, line) in model::add_mod_packs(&model::RealEnv, &packs) {
+        println!("{} {line}", if added { "ok:" } else { "error:" });
+        ok &= added;
+    }
+    if paths.is_empty() {
+        return if ok { Ok(()) } else { Err("not every package was imported".into()) };
+    }
+    let paths = model::expand_packages(paths);
     let root = ob_assets::qol::setup::find();
     let out = model::import_paths(&paths, root.as_deref(), &|t| eprintln!("{t}"));
-    let mut ok = !out.is_empty();
+    ok &= !out.is_empty();
     for o in &out {
         println!("{} {}", if o.ok { "ok:" } else { "error:" }, o.line);
         ok &= o.ok;
@@ -352,7 +363,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         if ob_launcher::launcher::platform_deck::held_at_start() {
             log::info!("Shift / Ctrl / View held: the launcher window");
         } else {
-            match game.start() {
+            // The Advanced page's VR switch counts for this start too (the window adds it itself at Play).
+            let mut direct = game.clone();
+            direct.args.extend(window::vr_args(&model::Env::prefs(&model::RealEnv)));
+            match direct.start() {
                 Ok(r) => {
                     let e = r.wait();
                     if !e.failed() {

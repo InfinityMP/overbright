@@ -136,6 +136,7 @@ impl Game {
                 }
                 self.icon_menu(MenuKind::Main)
             }
+            MenuKind::SavedRaces => self.leave_saved_races(),
             MenuKind::Career | MenuKind::QrMode | MenuKind::Profile => self.icon_menu(MenuKind::Main),
             MenuKind::Rewards => self.icon_menu(MenuKind::Crib),
             MenuKind::Covers(_) | MenuKind::SignedSponsors => self.icon_menu(MenuKind::Rewards),
@@ -309,12 +310,16 @@ impl Game {
             }
             if let (Some(c), Some(p)) = (custom, self.profile.as_mut()) {
                 // The record takes the session's car; 0x521110:
-                // a record the session made that still has
-                // every stock part (0x50E900 compares the 0xAA
-                // slots) is freed and player 0's car is the
-                // stock one again.
+                // a record the session made that is still the
+                // stock car is freed and player 0's car is the
+                // stock one again. 0x50E900 compares the handling
+                // blocks first (0x5B5360 → 0x4FDD90, so the
+                // performance parts count) and then the 0xAA part
+                // slots: a car with only performance parts stays
+                // (observed under Wine, the Engine Street Package
+                // on a stock 206 / Lancer).
                 match self.save_flow.customize_car.take() {
-                    Some((k, true)) if c.installed.is_empty() => {
+                    Some((k, true)) if c.installed.is_empty() && c.perf.is_empty() => {
                         p.my_cars[k] = None;
                         p.menu_car_id = Some(career::stock_id(&c.car));
                     }

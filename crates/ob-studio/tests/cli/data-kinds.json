@@ -2454,6 +2454,366 @@
     {
       "columns": [
         {
+          "editable": true,
+          "field": "race.0.laps",
+          "label": "Race 1 laps",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "race.1.laps",
+          "label": "Race 2 laps",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "race.2.laps",
+          "label": "Race 3 laps",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "race.3.laps",
+          "label": "Race 4 laps",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "purse",
+          "label": "Purse",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic",
+          "label": "Traffic level",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "throttle",
+          "label": "AI throttle level",
+          "type": "int"
+        }
+      ],
+      "kind": "event",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "outrun_bank",
+          "label": "Outrun bank",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cover_cash",
+          "label": "Photo shoot pay",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "skill_wins",
+          "label": "Wins the skill range spreads over",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "skill.0",
+          "label": "Opponent skill at no wins",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "skill.1",
+          "label": "Opponent skill at all wins",
+          "type": "float"
+        }
+      ],
+      "kind": "stage",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "purse",
+          "label": "Purse",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "bonus",
+          "label": "Signing bonus",
+          "type": "int"
+        }
+      ],
+      "kind": "sponsor",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "cash",
+          "label": "Photo shoot pay",
+          "type": "int"
+        }
+      ],
+      "kind": "milestone",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "cash",
+          "label": "Cash",
+          "type": "int"
+        }
+      ],
+      "kind": "cash-pickup",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "time_s",
+          "label": "Time",
+          "type": "int"
+        }
+      ],
+      "kind": "challenge",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "min_time",
+          "label": "Seconds before it counts",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "timeout_s",
+          "label": "Timeout",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "threshold",
+          "label": "Points to pass",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "cap",
+          "label": "Most points in one run",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "max_multiplier",
+          "label": "Largest multiplier",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "multiplier_step",
+          "label": "Multiplier step",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "points",
+          "label": "Points per unit of rate",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "max_count",
+          "label": "Most runs that score",
+          "type": "int"
+        }
+      ],
+      "kind": "trick",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "hidden",
+          "label": "Hidden from Quick Race",
+          "type": "bool"
+        },
+        {
+          "editable": true,
+          "field": "default_record_ms.0",
+          "label": "Shown record forward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "default_record_ms.1",
+          "label": "Shown record backward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_left",
+          "label": "Map left edge",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_top",
+          "label": "Map top edge",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_size",
+          "label": "Map size",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_zoom",
+          "label": "Map zoom",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "traffic.0",
+          "label": "Traffic cars, level 0",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.1",
+          "label": "Traffic cars, level 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.2",
+          "label": "Traffic cars, level 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.3",
+          "label": "Traffic cars, level 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.4",
+          "label": "Traffic cars, level 4",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.5",
+          "label": "Traffic cars, level 5",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.6",
+          "label": "Traffic cars, level 6",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "traffic.7",
+          "label": "Traffic cars, level 7",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "start_gap_m.0",
+          "label": "Start gap forward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "start_gap_m.1",
+          "label": "Start gap backward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "drag_fill_m.0",
+          "label": "Drag fill step forward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "drag_fill_m.1",
+          "label": "Drag fill step backward",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "traffic_with.0",
+          "label": "Traffic with the player, level 0",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "traffic_with.1",
+          "label": "Traffic with the player, level 1",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "traffic_with.2",
+          "label": "Traffic with the player, level 2",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "traffic_with.3",
+          "label": "Traffic with the player, level 3",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_window.0",
+          "label": "Map window left",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_window.1",
+          "label": "Map window top",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_window.2",
+          "label": "Map window size",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "map_window_fixed",
+          "label": "Map window shown at once",
+          "type": "bool"
+        }
+      ],
+      "kind": "track",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
           "editable": false,
           "field": "label",
           "label": "Label",

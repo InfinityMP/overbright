@@ -483,6 +483,10 @@ pub struct Model {
     pub set_aside: Option<Paused>,
     /// The launcher's own preferences.
     pub prefs: Prefs,
+    /// The Online page's choices (off by default; [`super::online`]).
+    pub online: super::online::OnlinePrefs,
+    /// The hosted game's join code (or why there is none), read when the Online page opens in Host mode.
+    pub online_code: Option<Result<String, String>>,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -910,11 +914,13 @@ pub struct Prefs {
     pub sounds: bool,
     /// Check for new versions at start (`update_check`): None until the player was asked, which sends nothing.
     pub updates: Option<bool>,
+    /// Start the game with `--vr` (OpenXR headset, docs/playing/vr.md): off by default; only offered by a build with the `vr` feature.
+    pub vr: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { text: 100, reduced_motion: false, sounds: false, updates: None }
+        Prefs { text: 100, reduced_motion: false, sounds: false, updates: None, vr: false }
     }
 }
 
@@ -927,8 +933,10 @@ impl Prefs {
             Some(on) => format!("updates {}\n", if on { "on" } else { "off" }),
             None => String::new(),
         };
+        // Written only when on, so a file that never had VR is unchanged.
+        let vr = if self.vr { "vr on\n" } else { "" };
         format!(
-            "# The launcher's own preferences.\ntext_size {}\nmotion {}\nsounds {}\n{updates}",
+            "# The launcher's own preferences.\ntext_size {}\nmotion {}\nsounds {}\n{updates}{vr}",
             self.text,
             if self.reduced_motion { "reduced" } else { "full" },
             if self.sounds { "on" } else { "off" }
@@ -945,6 +953,7 @@ impl Prefs {
                 Some(("motion", v)) => p.reduced_motion = v.trim() == "reduced",
                 Some(("sounds", v)) => p.sounds = v.trim() == "on",
                 Some(("updates", v)) => p.updates = Some(v.trim() == "on"),
+                Some(("vr", v)) => p.vr = v.trim() == "on",
                 _ => {}
             }
         }
@@ -1414,6 +1423,10 @@ pub trait Env {
     fn copy_text(&self, text: &str) -> Result<(), String> {
         crate::launcher::crash_report::copy_text(text)
     }
+    /// The clipboard's text, if the system's tool gives it.
+    fn paste_text(&self) -> Option<String> {
+        ob_menus::diag::clipboard::paste_text()
+    }
     /// Shows a written file in the system's file manager.
     fn reveal(&self, path: &Path) {
         ob_menus::diag::support::reveal(path)
@@ -1552,6 +1565,18 @@ pub trait Env {
     }
     fn save_prefs(&self, _p: &Prefs) -> Result<(), String> {
         Ok(())
+    }
+    /// The Online page's choices (`online.txt`).
+    fn online(&self) -> super::online::OnlinePrefs {
+        super::online::OnlinePrefs::default()
+    }
+    fn save_online(&self, _p: &super::online::OnlinePrefs) -> Result<(), String> {
+        Ok(())
+    }
+    /// The join code a hosted game gets with these choices.
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+        let ip = p.address.trim().parse().unwrap_or(std::net::IpAddr::from([192, 168, 1, 20]));
+        Ok(ob_net::JoinCode::new(std::net::SocketAddr::new(ip, super::online::PORT), [0x5A; ob_net::FINGERPRINT_LEN]).to_text())
     }
     /// Support files are written on a worker (the window's); else at once.
     fn background_support(&self) -> bool {
@@ -1712,6 +1737,26 @@ pub fn read_packages(dir: &Path) -> Vec<DirEntry> {
         .collect();
     v.sort_by_key(|e| e.name.to_lowercase());
     v
+}
+
+/// Whether `p` is a mod pack file (`.obpk`): given among texture packages (dropped, or on the command line) it is
+/// added as a mod pack, as the Mods page's "Add map mod…" adds one, not read as a texture package.
+pub fn is_mod_pack_file(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ob_asset_format::modpack::EXTENSION))
+}
+
+/// Mod pack files added (see [`is_mod_pack_file`]): per file whether it was added and its result line.
+pub fn add_mod_packs(env: &dyn Env, paths: &[PathBuf]) -> Vec<(bool, String)> {
+    paths
+        .iter()
+        .map(|p| {
+            let name = p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned());
+            match env.import_pack(p) {
+                Ok(id) => (true, format!("{name}: mod pack added ({id}); turn it on in the Mods page")),
+                Err(e) => (false, format!("{name}: not added: {e}")),
+            }
+        })
+        .collect()
 }
 
 /// Paths given as packages (dropped, or on the command line) with each
@@ -2109,6 +2154,8 @@ impl Env for RealEnv {
             start_unfinished: false,
             set_aside: None,
             prefs: self.prefs(),
+            online: self.online(),
+            online_code: None,
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
             support_busy: false,
@@ -2371,6 +2418,20 @@ impl Env for RealEnv {
     fn save_prefs(&self, p: &Prefs) -> Result<(), String> {
         let f = super::dirs::data_dir().join(Prefs::FILE);
         ob_core::platform::fs::write_atomic(&f, p.text().as_bytes(), false).map_err(|e| e.to_string())
+    }
+
+    fn online(&self) -> super::online::OnlinePrefs {
+        let f = super::dirs::data_dir().join(super::online::OnlinePrefs::FILE);
+        std::fs::read_to_string(f).map(|t| super::online::OnlinePrefs::parse(&t)).unwrap_or_default()
+    }
+
+    fn save_online(&self, p: &super::online::OnlinePrefs) -> Result<(), String> {
+        let f = super::dirs::data_dir().join(super::online::OnlinePrefs::FILE);
+        ob_core::platform::fs::write_atomic(&f, p.text().as_bytes(), false).map_err(|e| e.to_string())
+    }
+
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+        super::online::host_code(p, &super::online::identity_file(&super::dirs::data_dir()))
     }
 
     fn background_support(&self) -> bool {
@@ -2876,6 +2937,8 @@ impl Env for FakeEnv {
             start_unfinished: false,
             set_aside: None,
             prefs: self.prefs(),
+            online: self.online(),
+            online_code: None,
             update: Default::default(),
             just_found: false,
             support_busy: false,
@@ -3012,6 +3075,10 @@ impl Env for FakeEnv {
     fn copy_text(&self, text: &str) -> Result<(), String> {
         COPIED.with(|c| *c.borrow_mut() = Some(text.to_string()));
         Ok(())
+    }
+
+    fn paste_text(&self) -> Option<String> {
+        COPIED.with(|c| c.borrow().clone())
     }
 
     fn reveal(&self, _path: &Path) {}

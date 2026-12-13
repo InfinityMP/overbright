@@ -243,6 +243,27 @@ pub fn load_world(root: &std::path::Path, region: &str) -> anyhow::Result<crate:
     Ok(world)
 }
 
+/// A race preset an enabled mod or pack supplies (`ob.race`, `races/<id>.toml`; a map mod's `[race]`).
+#[derive(Clone, Debug)]
+pub struct SavedRace {
+    /// The pack or map mod's folder.
+    pub folder: String,
+    pub race: CustomRace,
+}
+
+impl SavedRace {
+    /// The name shown in lists: the race's name, else its id.
+    pub fn title(&self) -> &str {
+        if self.race.name.trim().is_empty() { &self.race.id } else { &self.race.name }
+    }
+}
+
+/// Every race preset of the enabled mods and packs, the weakest layer first, in each mod's order. Empty with no
+/// mod enabled: nothing in the game changes then.
+pub fn saved_races() -> Vec<SavedRace> {
+    active().iter().flat_map(|(f, m)| m.races.iter().map(|r| SavedRace { folder: f.clone(), race: r.clone() })).collect()
+}
+
 /// The custom race `id` of the mod in `folder` among the enabled mods.
 pub fn find_race(folder: &str, id: &str) -> Option<CustomRace> {
     active().iter().find(|m| m.0 == folder)?.1.races.iter().find(|r| r.id == id).cloned()

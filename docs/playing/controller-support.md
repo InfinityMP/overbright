@@ -97,10 +97,19 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
   modern pads); it gives force feedback only to DirectInput devices that report force-feedback actuators. On
   Windows it uses XInput's motors for pads read through XInput (Xbox pads, Steam Input's virtual pad) and
   Windows.Gaming.Input's for the others; a controller both list gets the rumble once, on its XInput slot, and a
-  copy that is left out is stopped. On Linux it uses gilrs's force feedback, and for a pad whose driver offers
+  copy that is left out is stopped. Windows.Gaming.Input has no motors for a PlayStation pad (DualShock 4
+  054c:05c4 / 054c:09cc, DualSense 054c:0ce6, DualSense Edge 054c:0df2), so there the rumble is written to the pad's
+  HID output report (USB or Bluetooth, told from the report's length), the same way other games drive these
+  pads; the log says so once (`pads: rumble for "…" (054c:09cc) goes through its HID output report
+  (USB, 32 bytes)`). The report selects the motors only, so the lightbar and every other state of the pad stay as
+  they are; nothing is written while Rumble is Off or no motor is asked for, the motors are stopped when the
+  pad is unplugged or the game ends, and a running motor is refreshed once a second. With two pads of the same
+  model the first device Windows lists gets the report of the first pad. Other pads without motors (Switch
+  Pro, which needs its own start-up exchange) are not covered. On Linux the kernel's PlayStation drivers
+  (hid-playstation, hid-sony) offer FF_RUMBLE on the pad's event node, which the path below uses. On Linux it uses gilrs's force feedback, and for a pad whose driver offers
   rumble but not the wave forms gilrs asks for (some virtual pads) the device node's own FF_RUMBLE effect; the
   node must be writable by the player. It is **Off by default** as the original has nothing here: turn it on
-  under Enhancements, Controller, Rumble. Not yet tried on a real pad.
+  under Enhancements, Controller, Rumble. Not yet tried on a real pad; the PlayStation report layouts follow SDL's public HIDAPI driver descriptions (zlib license; the code is Overbright's own).
 - **Keyboard Steering** ramps the steering keys and the d-pad in instead of full lock at once, so a short tap
   gives a small correction and a held key a gentler line. In the original a held steer key (and the d-pad,
   which uses the same digital input) is full lock in one step, and the car's own steering model (response
@@ -122,12 +131,12 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
   that screen: sticks already held when the main menu appears do nothing, and one stick alone does
   nothing. The original has no pad shortcut for quitting: its default pad maps bind no button to the
   quit question, which the Q key, the help bar's Quit Game button and closing the window reach.
-- **Controls in Pause Menu**: in a race, Pause → Options lists **Controls** after Player. It opens the same
+- **Controls in Pause Menu**: in a race or in Explore Mode (free roam), Pause → Options lists **Controls** after Player. It opens the same
   Controls page as the main menu's Options (keyboard, every pad and wheel, Reset Keys To Default), drawn over
   the paused race. A key or button you bind there works as soon as you resume, and it is saved with your
   settings as the main menu's page saves it. Back returns to the pause's options. It is offered in every
-  race mode's pause, an outrun in free roam included; not in plain free roam and not in the dyno's test run
-  (a shop). Keyboard, pad and mouse work on it as on the main menu's page.
+  race mode's pause and in Explore Mode's; not in the dyno's test run (a shop). In free roam nothing
+  (traffic, police, the clock) moves while the page is open. Keyboard, pad and mouse work on it as on the main menu's page.
 - **Right Stick Shifting**: with a manual transmission, push the right stick up to shift up and pull it
   down to shift down, as in drag races on consoles. Your Shift Up / Shift Down keys and buttons keep
   working. One push is one shift: the stick shifts once it passes half its travel and must come back
@@ -398,6 +407,10 @@ uploads one rumble-style periodic effect (magnitude 0) on such a device.
 - Which axes and buttons gilrs gives a real wheel (`Layout::Wheel` reads gilrs's left stick, LeftZ, right
   stick and RightZ, which is how gilrs names unmapped ABS_X / Y / Z / RX / RY / RZ).
 
+- The PlayStation pads' HID rumble on Windows is tested with a fake HID device only (report bytes, CRC, routing).
+  To check on a real pad: USB and Bluetooth DualShock 4 and DualSense shake with Rumble Low / Medium / High,
+  stop when it is Off or the pad is unplugged, and keep their lightbar colour; the log shows the HID line with the
+  report size (32 or 63 bytes USB, 78 Bluetooth).
 - Rumble on a real pad (the uinput pad has no force feedback; gilrs's force feedback needs write access to the
   event node).
 - PlayStation, Switch and Steam Deck on real hardware (the mapping comes from gilrs's SDL database; checked

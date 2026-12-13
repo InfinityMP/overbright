@@ -16,15 +16,10 @@ impl Game {
 
     /// Controller extra (Controls in Pause Menu, off = native): whether the
     /// pause's options (`race`: over a paused race) list Controls. Every
-    /// race mode's pause, an outrun's in free roam among them; not the
-    /// dyno's test run (a shop) nor plain free roam.
+    /// race mode's pause and the Explore Mode (free roam) pause; not the
+    /// dyno's test run (a shop).
     pub(crate) fn pause_controls_offered(&self, race: bool) -> bool {
-        self.settings.enh.pad.pause_controls
-            && if race {
-                !self.pause_context(true).test_run
-            } else {
-                self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some())
-            }
+        self.settings.enh.pad.pause_controls && (!race || !self.pause_context(true).test_run)
     }
 
     pub(crate) fn icon_menu(&self, kind: MenuKind) -> Mode {
@@ -63,7 +58,15 @@ impl Game {
                 return Mode::Menu(Menu::Icons(m, kind));
             }
             MenuKind::CustomizeCategory => (None, screens::CUSTOMIZE_MENU.to_vec()),
-            MenuKind::QrMode => (None, screens::QR_MODE_MENU.to_vec()),
+            MenuKind::QrMode => {
+                let mut options = screens::QR_MODE_MENU.to_vec();
+                // Clone extra: with no mod supplying a preset the strip is the original's seven.
+                if !self.saved_races().is_empty() {
+                    options.push(screens::SAVED_RACES_OPTION);
+                }
+                (None, options)
+            }
+            MenuKind::SavedRaces => return self.saved_races_menu(),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
             // 0x4C3000 also sets Header_text "PAUSE OPTIONS", Back_button
             // and Select_button.
@@ -156,7 +159,11 @@ impl Game {
             // when the clone's writer sets the byte (**inferred** setter).
             MenuKind::ExplorePause => {
                 let garage = self.profile.as_ref().is_some_and(|p| p.won(&self.game_data.career, career::DDAY_EVENT_B));
-                (None, screens::explore_pause_menu(self.profile.is_some() && !self.race_flow.quick_free_run, garage))
+                (None, screens::explore_pause_menu_online(
+                        self.profile.is_some() && !self.race_flow.quick_free_run,
+                        garage,
+                        self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
+                    ))
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY
             // (the first is taken on the green light's frame).

@@ -57,11 +57,14 @@ pub use native::world::pipelines::{
 pub(crate) use native::world::pipelines::{DepthKey, DepthPrepass, ENV_VIEWS, LF_ML_CHAR, ScenePipelines, WorldShared, car_shadow_keys, depth_prepass, depth_prepass_env, in_depth_prepass, make_anim_mask_pipeline, make_wet_mask_hidden_pipeline, make_wet_mask_pipeline, mask_road_depth_layout, overlay_draws, wet_uniform};
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use native::world::pipelines::{LF_LAMPS, LF_ML_LOW, LF_SHADOW_Q_SHIFT, LF_SHADOWS, WET_MIN, depth_prepass_keys, make_pipeline};
-pub(crate) use native::world::layouts::{array_layout, bind_texture, bind_world_texture, frame_layout, frame_layout_with, make_texture_layout, make_texture_layout_plain};
+pub(crate) use native::world::layouts::{array_layout, bind_reflection, bind_texture, bind_world_texture, frame_layout, frame_layout_with, make_reflection_layout, make_texture_layout, make_texture_layout_plain};
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use self::core::shader::registry::{subgroup_clusters, world_module_source, world_module_source_for, world_module_source_modern, world_source, world_source_modern};
 pub mod debug;
 pub mod enh;
+/// VR through OpenXR (opt-in: the `vr` feature and `--vr`).
+#[cfg(feature = "vr")]
+pub mod xr;
 pub use self::debug::pop_meter::*;
 use self::enh::geometry::lod_fade::*;
 use self::native::world::plan::*;

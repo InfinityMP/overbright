@@ -125,7 +125,11 @@ impl State {
             self.run = list.first().map(|e| e.name.clone());
         }
         let real_mods = env.mods_dir.clone();
-        let work = std::env::temp_dir().join(format!("overbright-find-{}", std::process::id()));
+        // A folder of this search alone: two searches in one process (or a cancelled one still cleaning up) must not
+        // build, replace and remove each other's stack.
+        static SEARCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = SEARCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let work = std::env::temp_dir().join(format!("overbright-find-{}-{n}", std::process::id()));
         let probe: Box<dyn bisect::Probe + Send> = match self.problem {
             Problem::Check => Box::new(Check { real_mods, work: work.join("stack") }),
             p => {

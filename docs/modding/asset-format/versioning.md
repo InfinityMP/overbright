@@ -91,6 +91,12 @@ code for every major ever released (`assets::migrate::<kind>::v<N>_to_v<N+1>`), 
 When an update raises the importer's epoch (a kind graduates from stage 0, a new decoder, a new encoder, a fixed
 decoder; [import.md](import.md) §4.1):
 
+The epoch is `import::EPOCH` (now 3: the graduation machinery, then the meshes kind); a kind names the epoch that introduced it
+(`Kind::since_epoch`, never above `EPOCH`: a test), and a unit's `version` is raised when its decoder or item layout
+changes. `overbright-import plan` lists per unit whether it will graduate, regraduate, is current, unknown to this
+build or stays kept; `graduate` applies the plan crash-safely (journal and lock, recovered by the next run, never
+mounted half done).
+
 Units still at stage 0 graduate from their kept bytes in the base set, never from the game folder
 ([import.md](import.md) §4.1); the steps below apply to units already decoded.
 

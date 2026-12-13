@@ -1,0 +1,87 @@
+use super::*;
+
+fn base() -> Vec<String> {
+    ["PEUGOT", "TAXI", "350Z"].iter().map(|s| s.to_string()).collect()
+}
+
+fn stub(mine: Added) -> StubRegistry {
+    StubRegistry::new(base(), mine)
+}
+
+#[test]
+fn a_copy_is_named_and_listed() {
+    let reg = stub(Added::default());
+    let now = add_copy(&reg, &Added::default(), "HARBOUR_TAXI", "TAXI").unwrap();
+    assert_eq!(now.cars.len(), 1);
+    let text = now.write().unwrap();
+    assert_eq!(read(Some(&text)).unwrap(), now);
+    assert_eq!(rows(&now)[0].key, "car:HARBOUR_TAXI");
+    assert!(rows(&now)[0].added);
+}
+
+#[test]
+fn names_follow_the_games_rules() {
+    assert!(name_problem("HARBOUR_TAXI").is_none());
+    assert!(name_problem("").is_some());
+    assert!(name_problem("taxi").is_some());
+    assert!(name_problem("1TAXI").is_some());
+    assert!(name_problem("TAXI 2").is_some());
+    assert!(name_problem(&"A".repeat(NAME_MAX + 1)).is_some());
+    assert!(name_problem(&"A".repeat(NAME_MAX)).is_none());
+    assert_eq!(tidy("  harbour taxi-2 "), "HARBOUR_TAXI_2");
+}
+
+#[test]
+fn a_clash_or_a_missing_source_is_refused_with_every_reason() {
+    let mine = add_copy(&stub(Added::default()), &Added::default(), "MINE", "TAXI").unwrap();
+    let mut reg = stub(mine.clone());
+    reg.others.push(AddedCar { name: "THEIRS".into(), copy_of: "TAXI".into(), pack: Some("big-pack".into()) });
+    let e = add_copy(&reg, &mine, "TAXI", "NOPE").unwrap_err();
+    assert_eq!(e.len(), 2, "{e:?}");
+    assert!(e[0].contains("game has"));
+    assert!(add_copy(&reg, &mine, "THEIRS", "TAXI").unwrap_err()[0].contains("big-pack"));
+    assert!(add_copy(&reg, &mine, "MINE", "TAXI").unwrap_err()[0].contains("this mod"));
+    // A copy of an added car is fine.
+    assert!(add_copy(&reg, &mine, "MINE_2", "MINE").is_ok());
+}
+
+#[test]
+fn removing_a_car_takes_its_copies_too() {
+    let a = add_copy(&stub(Added::default()), &Added::default(), "A", "TAXI").unwrap();
+    let b = add_copy(&stub(a.clone()), &a, "B", "A").unwrap();
+    let c = add_copy(&stub(b.clone()), &b, "C", "PEUGOT").unwrap();
+    let (left, gone) = remove(&c, "A").unwrap();
+    assert_eq!(gone, ["A", "B"]);
+    assert_eq!(left.cars.len(), 1);
+    assert!(remove(&c, "TAXI").is_none());
+}
+
+#[test]
+fn checks_name_what_is_wrong_and_the_stub_says_what_it_cannot_know() {
+    let ok = add_copy(&stub(Added::default()), &Added::default(), "A", "TAXI").unwrap();
+    let c = stub(ok).checks("A");
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].level, Level::Info);
+    // A hand-edited file: a copy of a car this game lacks.
+    let bad = read(Some("[[added]]\nname = \"X\"\ncopy_of = \"GONE\"\n")).unwrap();
+    let c = stub(bad).checks("X");
+    assert_eq!(c[0].level, Level::Error);
+    assert!(c[0].text.contains("GONE"));
+}
+
+#[test]
+fn the_preview_follows_a_chain_to_a_game_car_and_never_loops() {
+    let a = add_copy(&stub(Added::default()), &Added::default(), "A", "TAXI").unwrap();
+    let b = add_copy(&stub(a.clone()), &a, "B", "A").unwrap();
+    assert_eq!(stub(b).preview_source("B").as_deref(), Some("TAXI"));
+    let looped = read(Some("[[added]]\nname=\"P\"\ncopy_of=\"Q\"\n[[added]]\nname=\"Q\"\ncopy_of=\"P\"\n")).unwrap();
+    assert_eq!(stub(looped).preview_source("P"), None);
+    assert_eq!(stub(Added::default()).preview_source("TAXI"), None);
+}
+
+#[test]
+fn no_file_adds_nothing() {
+    assert_eq!(read(None).unwrap(), Added::default());
+    assert!(Added::default().write().is_none());
+    assert!(read(Some("added = 3")).is_err());
+}

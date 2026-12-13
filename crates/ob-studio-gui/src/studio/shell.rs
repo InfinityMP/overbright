@@ -22,6 +22,7 @@ use super::home::{self, ModSummary, Saved};
 use super::inside::{FindItem, PLACES_SHOWN};
 use super::bench;
 use super::bench_stage;
+use super::career;
 use super::hud;
 use super::looks;
 use super::layout::{self, Dock, Layout, Memory, Want};
@@ -39,7 +40,7 @@ use ob_studio::create::Template;
 /// The menus, left to right (Test and Mod fold into Go and File on narrow windows).
 const MENUS: [&str; 7] = [words::FILE, words::EDIT, words::VIEW, words::GO, words::TEST, words::MOD, words::HELP];
 /// Home's "what each place does" rows, in rail order.
-pub(super) const PLACES: [Workspace; 13] = [
+pub(super) const PLACES: [Workspace; 16] = [
     Workspace::World,
     Workspace::Races,
     Workspace::Looks,
@@ -47,6 +48,9 @@ pub(super) const PLACES: [Workspace; 13] = [
     Workspace::Runs,
     Workspace::Hud,
     Workspace::Bench,
+    Workspace::Cars,
+    Workspace::Career,
+    Workspace::Saves,
     Workspace::Data,
     Workspace::Changes,
     Workspace::Agents,
@@ -54,6 +58,8 @@ pub(super) const PLACES: [Workspace; 13] = [
     Workspace::Mod,
     Workspace::Settings,
 ];
+/// What the car registry was built for: the game folder, the mod's list of added cars, the mod's folder.
+type CarsKey = (Option<std::path::PathBuf>, Option<String>, Option<std::path::PathBuf>);
 /// The height of Home's "N more…" row under the mod rows.
 pub const MORE_H: f32 = 34.0;
 
@@ -145,6 +151,8 @@ pub struct Studio {
     pub extensions: super::lists::Page,
     /// The Saves page.
     pub saves: super::lists::Page,
+    /// The Cars workspace ([`super::cars`], on the same rows-and-chips page).
+    pub cars: super::lists::Page,
     /// The Automation page.
     pub automation: super::automation::Page,
     /// The Browser workspace.
@@ -165,7 +173,13 @@ pub struct Studio {
     pub(super) ghost: Option<(Option<(String, String)>, u64, Option<std::sync::Arc<super::preview::Preview>>)>,
     /// The Looks workspace.
     pub looks: looks::Page,
+    /// The model file being watched while it is edited in an outside program (Browser, Watch edits).
+    pub model_watch: Option<ob_studio::browser::model_loop::Watcher>,
+    model_watch_seen: (usize, Option<String>),
     pub hud: hud::Page,
+    /// The Career board.
+    pub career: career::Page,
+    pub(super) career_tried: bool,
     /// The Bench workspace: a car on a turntable, its launch test, the dyno, two cars side by side.
     pub bench: bench::Page,
     /// The game's car models for the Bench's pictures.
@@ -174,6 +188,8 @@ pub struct Studio {
     pub(super) game: Option<Option<std::path::PathBuf>>,
     /// The game's records of each record kind (the Data page's Cars, Parts and Preset cars), read once per game
     /// folder.
+    /// The car registry over the game's data for the open mod's list: what it was built for, and it.
+    cars_registry: Option<(CarsKey, Option<std::sync::Arc<ob_studio::cars::PackRegistry>>)>,
     record_originals: Vec<(std::path::PathBuf, &'static str, std::sync::Arc<Vec<Vec<u8>>>)>,
     /// The game's strings of the language in use (read once per game folder and language).
     pub(crate) text_originals: Option<(std::path::PathBuf, String, std::sync::Arc<Vec<ob_studio::strings::Original>>)>,
@@ -183,8 +199,14 @@ pub struct Studio {
     pub runs: super::runs::Page,
     /// The New mod dialog, while it is open.
     pub new_mod: Option<new_mod::Dialog>,
+    /// The Import dialog, when it is open.
+    pub import: Option<super::import_dialog::Dialog>,
+    /// The first row of Find's list shown (the list is cut to the window around the focused row).
+    pub find_first: usize,
     /// The Strings tab's Add language / Add string dialog, while it is open.
     pub strings_form: Option<super::strings_form::Dialog>,
+    /// The Engine sounds dialogs (Use for a car, Add a recording).
+    pub engine_form: Option<super::engine_form::Dialog>,
     /// Home's focused control (keyboard and pad): an index into [`Studio::home_targets`].
     pub home_focus: usize,
     /// How many of Home's mod rows the last frame had room for.
@@ -280,22 +302,31 @@ impl Studio {
             conflicts: super::lists::Page::new(maps.clone(), super::lists::Which::Conflicts),
             extensions: super::lists::Page::new(maps.clone(), super::lists::Which::Extensions),
             saves: super::lists::Page::new(maps.clone(), super::lists::Which::Saves),
+            cars: super::lists::Page::new(maps.clone(), super::lists::Which::Cars),
             automation: super::automation::Page::new(maps.clone()),
             browser: browser::Page::new(),
             kept_target: None,
             stack: Default::default(),
             stack_from: None,
             looks: looks::Page::new(),
+            model_watch: None,
+            model_watch_seen: (0, None),
             hud: hud::Page::new(),
+            career: career::Page::new(),
+            career_tried: false,
             bench: bench::Page::new(),
             bench_stage: Default::default(),
             game: None,
+            cars_registry: None,
             record_originals: Vec::new(),
             text_originals: None,
             player: None,
             runs: Default::default(),
             new_mod: None,
+            import: None,
+            find_first: 0,
             strings_form: None,
+            engine_form: None,
             home_focus: 0,
             home_rows: 6,
             home_more: false,
@@ -373,6 +404,11 @@ impl Studio {
         }
         if self.nav.workspace == Workspace::Hud
             && let Some(n) = self.hud.crumb()
+        {
+            v.push(n);
+        }
+        if self.nav.workspace == Workspace::Career
+            && let Some(n) = self.career.crumb()
         {
             v.push(n);
         }
@@ -490,6 +526,12 @@ impl Studio {
             let f = self.open_mod().map(|m| m.folder.clone());
             self.agents.load(f.as_deref());
         }
+        if w == Workspace::Cars {
+            self.cars_feed();
+        }
+        if w == Workspace::Career {
+            self.career_feed();
+        }
         if w == Workspace::Saves {
             // Only here: the game's profile folder is read when the page is opened, not before.
             self.saves.load(None);
@@ -528,6 +570,7 @@ impl Studio {
             drawer_open: self.nav.drawer_open,
             reading: self.nav.workspace == Workspace::Runs,
             page_dock: self.nav.workspace == Workspace::Mod,
+            wide: self.nav.workspace.wide(),
             ..Want::new(self.nav.workspace.kind())
         }
     }
@@ -594,6 +637,11 @@ impl Studio {
             Command::NewMod => {
                 self.nav.run(c, pad, &l);
                 self.open_new_mod();
+                return;
+            }
+            Command::ImportFile => {
+                self.nav.run(c, pad, &l);
+                self.open_import();
                 return;
             }
             Command::Tutorial => {
@@ -689,6 +737,30 @@ impl Studio {
                 Pad::Right => self.strings_form_key(egui::Key::ArrowRight, false),
                 Pad::A => self.strings_form_key(egui::Key::Enter, false),
                 Pad::B => self.strings_form_key(egui::Key::Escape, false),
+                _ => {}
+            }
+            return;
+        }
+        if self.engine_form.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Up => self.engine_form_key(egui::Key::ArrowUp, false),
+                Pad::Down => self.engine_form_key(egui::Key::ArrowDown, false),
+                Pad::Left => self.engine_form_key(egui::Key::ArrowLeft, false),
+                Pad::Right => self.engine_form_key(egui::Key::ArrowRight, false),
+                Pad::A => self.engine_form_key(egui::Key::Enter, false),
+                Pad::B => self.engine_form_key(egui::Key::Escape, false),
+                _ => {}
+            }
+            return;
+        }
+        if self.import.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Up => self.import_key(egui::Key::ArrowUp, false),
+                Pad::Down => self.import_key(egui::Key::ArrowDown, false),
+                Pad::A => self.import_key(egui::Key::Enter, false),
+                Pad::B => self.import_key(egui::Key::Escape, false),
                 _ => {}
             }
             return;
@@ -852,6 +924,37 @@ impl Studio {
                 self.nav.level = Level::Row;
                 if let Some(a) = act {
                     self.bench_ask(a);
+                }
+                return;
+            }
+        }
+        if self.on_career_rows() {
+            let act = match b {
+                Pad::Up => {
+                    self.career.vertical(-1);
+                    Some(None)
+                }
+                Pad::Down => {
+                    self.career.vertical(1);
+                    Some(None)
+                }
+                Pad::Left => {
+                    self.career.horizontal(-1);
+                    Some(None)
+                }
+                Pad::Right => {
+                    self.career.horizontal(1);
+                    Some(None)
+                }
+                Pad::A => Some(self.career.activate()),
+                Pad::B if self.career.back() => Some(None),
+                _ => None,
+            };
+            if let Some(act) = act {
+                self.nav.input = kind;
+                self.nav.level = Level::Row;
+                if let Some(a) = act {
+                    self.career_ask(a);
                 }
                 return;
             }
@@ -1030,6 +1133,15 @@ impl Studio {
                 Some(a) => self.browser_act(a),
                 None => self.verdict = Some(words::t(words::CHOOSE_A_MODEL_TO_BRING_BACK).into()),
             },
+            "browser.engine_use" => match self.browser.engine_use_act() {
+                Some(a) => self.browser_act(a),
+                None => self.verdict = Some(words::t(words::CHOOSE_AN_ENGINE_RECORDING).into()),
+            },
+            "browser.engine_add" => self.browser_act(browser::Act::AddEngine),
+            "browser.watch" => match self.browser.watch_act() {
+                Some(a) => self.browser_act(a),
+                None => self.verdict = Some(words::t(words::CHOOSE_A_MODEL_TO_WATCH).into()),
+            },
             "looks.blank" => {
                 if let Some(a) = self.looks.blank_act() {
                     self.looks_act(a);
@@ -1058,6 +1170,194 @@ impl Studio {
         self.verdict = None;
         if self.new_mod.is_none() {
             self.new_mod = Some(new_mod::Dialog::new());
+        }
+    }
+
+    /// Whether a dialog of the shell's own is up (it has the keys and the pad).
+    pub fn dialog_up(&self) -> bool {
+        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.engine_form.is_some()
+    }
+
+    /// Open the Import dialog (the Mod page's Import row, File ▸ Import…, Ctrl+Shift+I): a file goes into the open
+    /// mod, so without one the window says so.
+    pub fn open_import(&mut self) {
+        self.nav.find_open = false;
+        self.nav.address_text = false;
+        self.verdict = None;
+        if self.open_mod().is_none() {
+            self.verdict = Some(words::t(words::IMPORT_OPEN_A_MOD_FIRST).to_string());
+            return;
+        }
+        if self.import.is_none() {
+            self.import = Some(super::import_dialog::Dialog::new());
+        }
+    }
+
+    /// File ▸ Export as mod pack… with no editor on screen: the open mod's pack in the exports folder, under its
+    /// own file name; a mod whose textures come from the game's pixels is refused with the reason, as the editor's
+    /// dialog asks first.
+    fn export_pack_here(&mut self) {
+        let Some(m) = self.open_mod() else { return };
+        let (dir, folder) = (m.dir.clone(), m.folder.clone());
+        let opts = ob_studio::share::PackOpts::default();
+        let to = ob_core::platform::dirs::exports().join(ob_studio::share::pack_file_name(&folder, &opts));
+        self.verdict = Some(match ob_studio::share::export_pack(&dir, &folder, &to, &opts) {
+            Ok(e) => format!("Exported {folder} as a mod pack to {}", e.to.display()),
+            Err(e) => format!("Could not export: {e}"),
+        });
+    }
+
+    fn import_key(&mut self, key: egui::Key, shift: bool) {
+        use super::import_dialog::Ask;
+        let Some(dir) = self.open_mod().map(|m| m.dir.clone()) else {
+            self.import = None;
+            return;
+        };
+        let Some(d) = self.import.as_mut() else { return };
+        let ask = match key {
+            egui::Key::Tab => {
+                d.step(if shift { -1 } else { 1 });
+                None
+            }
+            egui::Key::ArrowDown => {
+                d.step(1);
+                None
+            }
+            egui::Key::ArrowUp => {
+                d.step(-1);
+                None
+            }
+            egui::Key::Enter => d.activate(&dir),
+            egui::Key::Escape => Some(Ask::Cancel),
+            _ => None,
+        };
+        if let Some(a) = ask {
+            self.import_ask(a);
+        }
+    }
+
+    fn import_ask(&mut self, a: super::import_dialog::Ask) {
+        use super::import_dialog::Ask;
+        match a {
+            Ask::Cancel => self.import = None,
+            Ask::Import(file) => {
+                let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else {
+                    self.import = None;
+                    return;
+                };
+                match ob_studio::import::import(&file, &dir) {
+                    Ok(written) => {
+                        self.import = None;
+                        self.mod_page.load(Some(&folder));
+                        self.mod_page.note = Some((
+                            ob_look::lamp::Mark::Ok,
+                            format!("{} {}", words::t(words::IMPORT_DONE), written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")),
+                        ));
+                    }
+                    Err(e) => {
+                        if let Some(d) = self.import.as_mut() {
+                            d.forget();
+                            d.failed = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Use for a car on the engine recording `name`: the car starts on the Bench's.
+    pub fn engine_form_use(&mut self, name: String) {
+        self.verdict = None;
+        if self.open_mod().is_none() {
+            self.verdict = Some(words::t(words::IMPORT_OPEN_A_MOD_FIRST).to_string());
+            return;
+        }
+        let Some(game) = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone() else {
+            self.verdict = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
+            return;
+        };
+        let cars = ob_studio::engine_sounds::car_types(&game);
+        self.engine_form = Some(super::engine_form::Dialog::use_for_car(name, cars, self.bench.car.as_deref()));
+    }
+
+    /// Add a recording: a GIN file into the open mod.
+    pub fn engine_form_add(&mut self) {
+        self.verdict = None;
+        if self.open_mod().is_none() {
+            self.verdict = Some(words::t(words::IMPORT_OPEN_A_MOD_FIRST).to_string());
+            return;
+        }
+        self.engine_form = Some(super::engine_form::Dialog::add_recording());
+    }
+
+    fn engine_form_key(&mut self, key: egui::Key, shift: bool) {
+        use super::engine_form::Ask;
+        let Some(d) = self.engine_form.as_mut() else { return };
+        let ask = match key {
+            egui::Key::Tab => {
+                d.step(if shift { -1 } else { 1 });
+                None
+            }
+            egui::Key::ArrowDown => {
+                d.step(1);
+                None
+            }
+            egui::Key::ArrowUp => {
+                d.step(-1);
+                None
+            }
+            egui::Key::ArrowLeft => {
+                d.pick(-1);
+                None
+            }
+            egui::Key::ArrowRight => {
+                d.pick(1);
+                None
+            }
+            egui::Key::Enter => d.activate(),
+            egui::Key::Escape => Some(Ask::Cancel),
+            _ => None,
+        };
+        if let Some(a) = ask {
+            self.engine_form_ask(a);
+        }
+    }
+
+    fn engine_form_ask(&mut self, a: super::engine_form::Ask) {
+        use super::engine_form::Ask;
+        let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else {
+            self.engine_form = None;
+            return;
+        };
+        let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
+        let all = ob_studio::engine_sounds::list(game.as_deref(), Some(&dir));
+        let done: Result<String, String> = match a {
+            Ask::Cancel => {
+                self.engine_form = None;
+                return;
+            }
+            Ask::Use { recording, car, levels } => {
+                ob_studio::engine_sounds::assign_named(&dir, game.as_deref(), &all, &car, &levels, Some(&recording), None)
+                    .map(|a| words::engine_use_done(&a.car, a.recording.as_deref().unwrap_or_default()))
+                    .map_err(|e| e.why)
+            }
+            Ask::Add { file, name } => {
+                ob_studio::engine_sounds::add_file(&dir, &all, &file, Some(&name)).map(|a| words::engine_added(&a.name, a.replaces)).map_err(|e| e.why)
+            }
+        };
+        match done {
+            Ok(line) => {
+                self.engine_form = None;
+                self.browser.reload_engines();
+                self.mod_page.load(Some(&folder));
+                self.verdict = Some(line);
+            }
+            Err(e) => {
+                if let Some(d) = self.engine_form.as_mut() {
+                    d.forget();
+                    d.failed = Some(e);
+                }
+            }
         }
     }
 
@@ -1225,7 +1525,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The Browser's lines have the keys (↑ ↓, Enter / A, ← → on its chips), the search field the typed letters.
@@ -1235,7 +1535,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The keys and the pad are in the right dock's Browser tab.
@@ -1269,7 +1569,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// Do what the Looks page asks: open a texture in the paint program (and watch it), or wait in World for a
@@ -1282,7 +1582,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The mod's car overlay file as its history holds it now (the editor's, when it has the mod open).
@@ -1341,6 +1641,17 @@ impl Studio {
         }
     }
 
+    /// The Career board has the keys (↑ ↓ ← →, Enter / A, Esc / B).
+    pub(super) fn on_career_rows(&self) -> bool {
+        self.nav.workspace == Workspace::Career
+            && self.nav.area == Area::View
+            && self.nav.level != Level::Menu
+            && !self.nav.find_open
+            && !self.nav.address_text
+            && self.verdict.is_none()
+            && !self.dialog_up()
+    }
+
     /// The HUD rows have the keys (↑ ↓ ← →, Enter / A, Esc / B).
     pub(super) fn on_hud_rows(&self) -> bool {
         self.nav.workspace == Workspace::Hud
@@ -1349,11 +1660,16 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The mod's HUD layout file as its history holds it now (the editor's, when it has the mod open).
     fn hud_text(&self) -> Option<String> {
+        self.doc_text(ob_studio::hud::FILE)
+    }
+
+    /// A document of the open mod as its history holds it now (the editor's, when it has the mod open).
+    pub(super) fn doc_text(&self, doc: &str) -> Option<String> {
         let folder = self.open_mod()?.folder.clone();
         let hosted = self
             .editor
@@ -1362,12 +1678,187 @@ impl Studio {
             .filter(|s| s.session.folder == folder)
             .and_then(|s| s.session.history.as_ref());
         match hosted {
-            Some(h) => h.doc(ob_studio::hud::FILE).map(str::to_string),
-            None => std::fs::read_to_string(self.maps.join(&folder).join(ob_studio::hud::FILE)).ok(),
+            Some(h) => h.doc(doc).map(str::to_string),
+            None => std::fs::read_to_string(self.maps.join(&folder).join(doc)).ok(),
         }
     }
 
-    /// An edit of the HUD layout, or its start from the native layout: one step of the mod's history.
+    /// The Cars workspace is given what the window knows: the game's car names and the mod's list of added cars.
+    pub(super) fn cars_feed(&mut self) {
+        let bases: Vec<String> = self
+            .records_of(ob_studio::records::CAR)
+            .map(|o| o.iter().map(|r| ob_asset_format::records::record_name(ob_studio::records::CAR, r)).collect())
+            .unwrap_or_default();
+        let text = self.doc_text(ob_studio::cars::FILE);
+        let has_mod = self.open_mod().is_some();
+        self.cars.cars.feed(bases, text.as_deref(), has_mod);
+        // The add-on parts file is read as it is: the history keeps no copy of it.
+        let parts = self.doc_text(ob_assets::car::addon_parts::FILE).or_else(|| {
+            let folder = self.open_mod()?.folder.clone();
+            std::fs::read_to_string(self.maps.join(folder).join(ob_assets::car::addon_parts::FILE)).ok()
+        });
+        self.cars.cars.feed_parts(parts.as_deref());
+        let reg = self.pack_registry(text.clone());
+        self.cars.cars.set_registry(reg);
+        let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
+        self.cars.cars.set_others(others);
+        self.builds_feed();
+    }
+
+    /// The registry over the game's data for the open mod's list of added cars (`text`), made again only when the game,
+    /// the list or the mod changes; None without the game or a mod. The Cars workspace and the car builds both ask
+    /// their questions of it.
+    fn pack_registry(&mut self, text: Option<String>) -> Option<std::sync::Arc<ob_studio::cars::PackRegistry>> {
+        let has_mod = self.open_mod().is_some();
+        let game = self.game.clone().flatten();
+        let dir = self.open_mod().map(|m| m.dir.clone());
+        let key: CarsKey = (game.clone(), text.clone(), dir.clone());
+        if self.cars_registry.as_ref().is_none_or(|(k, _)| *k != key) {
+            let reg = game
+                .as_deref()
+                .filter(|_| has_mod)
+                .and_then(|g| ob_studio::cars::PackRegistry::open(g, text.as_deref(), dir.as_deref()).ok())
+                .map(std::sync::Arc::new);
+            self.cars_registry = Some((key, reg));
+        }
+        self.cars_registry.as_ref().and_then(|(_, r)| r.clone())
+    }
+
+    /// The car builds of the open mod go to the Cars workspace and the Saves page, with the cars the mod packs
+    /// switched on add (what a build of an added car needs).
+    pub(super) fn builds_feed(&mut self) {
+        let dir = self.open_mod().map(|m| self.maps.join(&m.folder));
+        let list = dir.as_deref().map(ob_studio::builds::list).unwrap_or_default();
+        let others: Vec<(String, std::path::PathBuf)> = ob_assets::mod_packs::roots();
+        let packs = ob_studio::builds::installed_cars(&others);
+        let reg = self.pack_registry(self.doc_text(ob_studio::cars::FILE));
+        self.cars.cars.feed_builds(list.clone());
+        self.saves.saves.feed_builds(dir.is_some(), list, packs, reg);
+    }
+
+    /// The first build of an added car, kept in the mod (needs the game's part tables).
+    pub(super) fn cars_stock_build(&mut self, car: &str) {
+        use ob_look::lamp::Mark;
+        let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) else { return };
+        let note = (|| -> anyhow::Result<String> {
+            let Some(game) = ob_assets::qol::setup::game_root() else { anyhow::bail!("the game folder is not set") };
+            let cat = ob_studio::saves::parts::Catalogue::load(&game)?;
+            let text = self.doc_text(ob_studio::cars::FILE);
+            let added = ob_studio::cars::read(text.as_deref()).map_err(anyhow::Error::msg)?;
+            let bases: Vec<String> = self
+                .records_of(ob_studio::records::CAR)
+                .map(|o| o.iter().map(|r| ob_asset_format::records::record_name(ob_studio::records::CAR, r)).collect())
+                .unwrap_or_default();
+            // The game's registry; the stand-in only when it does not read.
+            let b = match self.pack_registry(text) {
+                Some(real) => ob_studio::builds::stock(&cat, &*real, car, &format!("{car} stock"))?,
+                None => {
+                    let mut reg = ob_studio::cars::StubRegistry::new(bases, added);
+                    reg.others = ob_studio::builds::installed_cars(&ob_assets::mod_packs::roots());
+                    ob_studio::builds::stock(&cat, &reg, car, &format!("{car} stock"))?
+                }
+            };
+            ob_studio::builds::save(&dir, &b)?;
+            Ok(words::build_kept(&b.name))
+        })();
+        self.cars.note = Some(match note {
+            Ok(m) => (Mark::Ok, m),
+            Err(e) => (Mark::Error, format!("{e:#}")),
+        });
+        self.builds_feed();
+    }
+
+    /// A car build the Saves page keeps (one file of the mod's `builds/`, not a step of its history).
+    pub(super) fn builds_keep(&mut self) {
+        let Some(b) = self.saves.saves.keep.take() else { return };
+        let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) else { return };
+        if let Err(e) = ob_studio::builds::save(&dir, &b) {
+            self.cars.note = Some((ob_look::lamp::Mark::Error, format!("{e:#}")));
+        }
+        self.builds_feed();
+    }
+
+    /// The Career board reads the game's career data once, when the page is first shown.
+    pub(super) fn career_feed(&mut self) {
+        use ob_studio::career_board::{CareerSource, GameCareer};
+        if self.career.has_board() || self.career_tried {
+            return;
+        }
+        self.career_tried = true;
+        let board = match self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone() {
+            Some(root) => GameCareer::load(&root).map(|g| (g.board(), g.report())).map_err(|e| format!("{e:#}")),
+            None => Err(words::t(words::CAREER_NO_GAME).to_string()),
+        };
+        match board {
+            Ok((b, report)) => {
+                self.career.feed(Ok(b));
+                self.career.feed_report(&report);
+            }
+            Err(e) => self.career.feed(Err(e)),
+        }
+    }
+
+    /// What the Career board asked for: its event's rows in the Data grid.
+    pub(super) fn career_ask(&mut self, a: career::Ask) {
+        let career::Ask::Data { kind, row } = a;
+        match ob_studio::data::all_kinds().into_iter().find(|k| *k == kind) {
+            Some(k) => {
+                let rows = self.data_rows(k);
+                self.data.set_kind(k, &rows);
+                self.open_on(Workspace::Data);
+                self.data.focus_key(&row);
+            }
+            None => self.career.note = Some(words::t(words::CAREER_NO_KIND).into()),
+        }
+    }
+
+    /// What the Cars workspace asked for: a step of the mod's history, the Bench on a car, or the Data page.
+    pub(super) fn cars_asks(&mut self) {
+        use super::cars::Ask;
+        let Some(ask) = self.cars.cars.ask.take() else { return };
+        match ask {
+            Ask::Commit { label, text } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let docs = std::collections::BTreeMap::from([(ob_studio::cars::FILE.to_string(), text)]);
+                let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
+                if let Err(e) = self.changes.edit_docs(session, &folder, &docs, &label) {
+                    let note = format!("{}: {e}", words::t(words::NOT_CHANGED));
+                    self.cars.note = Some((ob_look::lamp::Mark::Error, note));
+                }
+                self.changes.load(&folder);
+                self.cars_feed();
+            }
+            Ask::CommitParts { label, text } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let docs = std::collections::BTreeMap::from([(ob_studio::cars::parts::FILE.to_string(), text)]);
+                let session = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).map(|s| &mut s.session);
+                if let Err(e) = self.changes.edit_docs(session, &folder, &docs, &label) {
+                    let note = format!("{}: {e}", words::t(words::NOT_CHANGED));
+                    self.cars.note = Some((ob_look::lamp::Mark::Error, note));
+                }
+                self.changes.load(&folder);
+                self.cars_feed();
+            }
+            Ask::Bench(car) => {
+                self.bench.car = Some(car);
+                self.open_on(Workspace::Bench);
+            }
+            Ask::StockBuild(car) => self.cars_stock_build(&car),
+            Ask::RemoveBuild(id) => {
+                if let Some(dir) = self.open_mod().map(|m| self.maps.join(&m.folder)) {
+                    let _ = ob_studio::builds::remove(&dir, &id);
+                }
+                self.builds_feed();
+            }
+            Ask::Data => {
+                let rows = self.data_rows(ob_studio::records::CAR);
+                self.data.set_kind(ob_studio::records::CAR, &rows);
+                self.open_on(Workspace::Data);
+            }
+        }
+    }
+
+    /// An edit of the HUD from the native layout: one step of the mod's history.
     pub(super) fn hud_act(&mut self, a: hud::Act) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
         let mut layout = ob_studio::hud::read(self.hud_text().as_deref()).unwrap_or_default();
@@ -1506,7 +1997,7 @@ impl Studio {
                 let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
                 let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
                 let game = ob_assets::qol::setup::game_root();
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 self.verdict = Some(match st.session.world.solids.get(solid) {
                     None => format!("{name} is not in the loaded region"),
                     Some(s) => {
@@ -1549,7 +2040,7 @@ impl Studio {
                     return;
                 };
                 let m = ob_studio::browser::media::GameMedia::new(&game);
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 let sound = ob_studio::browser::media::Sound {
                     bank,
                     name: name.clone(),
@@ -1653,11 +2144,13 @@ impl Studio {
                     Err(e) => format!("{name} was not given to {car}: {e}"),
                 });
             }
+            browser::Act::UseEngine { name } => self.engine_form_use(name),
+            browser::Act::AddEngine => self.engine_form_add(),
             browser::Act::ExportArea => {
                 let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
                 let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
                 let game = ob_assets::qol::setup::game_root();
-                let dir = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder));
+                let dir = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder);
                 let w = &st.session.world;
                 let radius = ob_studio::browser::gltf::AREA_RADIUS;
                 self.verdict = Some(
@@ -1688,7 +2181,7 @@ impl Studio {
                 self.verdict = Some(match world.solids.get(solid) {
                     None => format!("{name} is not in the loaded region"),
                     Some(orig) => {
-                        let file = ob_studio::browser::gltf::reference_dir(std::path::Path::new(&folder))
+                        let file = ob_studio::browser::gltf::reference_dir_in(&self.maps, &folder)
                             .join(format!("{}.gltf", ob_studio::browser::gltf::file_stem(&orig.name)));
                         if !file.is_file() {
                             format!("{name} has no exported file to bring back: Export glTF (Ctrl+E) first, edit it, then Bring back")
@@ -1698,7 +2191,7 @@ impl Studio {
                                 .map_err(|r| r.to_string())
                                 .and_then(|imp| {
                                     ob_studio::browser::import::write_model(
-                                        std::path::Path::new(&folder),
+                                        &self.maps.join(&folder),
                                         &imp,
                                         &world.textures,
                                         &st.session.region,
@@ -1717,6 +2210,62 @@ impl Studio {
                         }
                     }
                 });
+            }
+            browser::Act::WatchModel { solid, name } => {
+                let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
+                let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
+                let game = ob_assets::qol::setup::game_root();
+                let dir = self.maps.join(&folder);
+                let edir = ob_map::tools::map::store::editor_dir(&self.maps, &folder);
+                let world = &st.session.world;
+                let verdict = match world.solids.get(solid) {
+                    None => format!("{name} is not in the loaded region"),
+                    Some(orig) => {
+                        let file = ob_studio::browser::gltf::reference_dir(&dir)
+                            .join(format!("{}.gltf", ob_studio::browser::gltf::file_stem(&orig.name)));
+                        // Not exported yet: the export is the file to edit.
+                        let made = if file.is_file() {
+                            Ok(())
+                        } else {
+                            ob_studio::browser::gltf::write_reference(
+                                &ob_studio::browser::gltf::reference_dir(&dir),
+                                game.as_deref(),
+                                orig,
+                                &world.textures,
+                                &st.session.region,
+                            )
+                            .map(|_| ())
+                        };
+                        match made {
+                            Err(e) => format!("{name} was not exported: {e}"),
+                            Ok(()) => {
+                                let used = orig
+                                    .textures
+                                    .iter()
+                                    .filter_map(|h| world.textures.get(h).map(|t| (*h, t.clone())))
+                                    .collect();
+                                if let Some(mut old) = self.model_watch.take() {
+                                    old.stop();
+                                }
+                                self.model_watch = Some(ob_studio::browser::model_loop::Watcher::start(
+                                    &dir,
+                                    &edir,
+                                    &file,
+                                    orig.clone(),
+                                    used,
+                                    &st.session.region,
+                                ));
+                                self.model_watch_seen = (0, None);
+                                format!(
+                                    "Watching {}: open {} in your 3D program; each save is one undo step, new objects are marked as your own",
+                                    name,
+                                    file.display()
+                                )
+                            }
+                        }
+                    }
+                };
+                self.verdict = Some(verdict);
             }
             browser::Act::OpenTexture { hash, name: _ } => {
                 // Looks: the texture is the focused row, with Open in paint program there (painted or not yet).
@@ -1755,6 +2304,7 @@ impl Studio {
         match a {
             Act::Repair => self.repair_open(),
             Act::Convert => self.mod_page.convert(),
+            Act::Import => self.open_import(),
             Act::Vcs => {
                 let dir = self.maps.join(&folder).display().to_string();
                 let (code, lines) = ob_studio::cli::run_for_window(&["vcs", "init", "--mod", &dir]);
@@ -1865,6 +2415,7 @@ impl Studio {
             Workspace::Conflicts => self.conflicts.typing(),
             Workspace::Extensions => self.extensions.typing(),
             Workspace::Saves => self.saves.typing(),
+            Workspace::Cars => self.cars.typing(),
             _ => false,
         }
     }
@@ -1881,13 +2432,14 @@ impl Studio {
             Workspace::Conflicts => Some(&mut self.conflicts),
             Workspace::Extensions => Some(&mut self.extensions),
             Workspace::Saves => Some(&mut self.saves),
+            Workspace::Cars => Some(&mut self.cars),
             _ => None,
         }
     }
 
     /// The Conflicts or Extensions page has the keys: its view has focus and nothing else is typed.
     pub(super) fn on_lists_rows(&self) -> bool {
-        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves)
+        matches!(self.nav.workspace, Workspace::Conflicts | Workspace::Extensions | Workspace::Saves | Workspace::Cars)
             && self.nav.area == Area::View
             && self.nav.level != Level::Menu
             && !self.nav.find_open
@@ -1969,7 +2521,7 @@ impl Studio {
     /// The Dyno view's inputs: the game's car records and this mod's overlay.
     fn dyno_feed(&mut self) {
         let kind = ob_studio::records::CAR;
-        let originals = self.records_of(kind);
+        let originals = self.records_for_mod(kind);
         let mine = self
             .open_mod()
             .map(|m| m.folder.clone())
@@ -1982,7 +2534,7 @@ impl Studio {
     /// The Dyno's edits of one car as one undo step, held to the game's own range unless the mod opted in.
     fn dyno_edits(&mut self, edits: &[ob_studio::data::CellEdit], label: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
-        let Some(originals) = self.records_of(ob_studio::records::CAR) else {
+        let Some(originals) = self.records_for_mod(ob_studio::records::CAR) else {
             self.data.note = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
             return;
         };
@@ -2027,7 +2579,7 @@ impl Studio {
         let Some(kind) = ob_studio::records::kind(kind) else {
             return self.changes.data().map(|d| d.rows.clone()).unwrap_or_default();
         };
-        let (Some(folder), Some(originals)) = (self.open_mod().map(|m| m.folder.clone()), self.records_of(kind)) else {
+        let (Some(folder), Some(originals)) = (self.open_mod().map(|m| m.folder.clone()), self.records_for_mod(kind)) else {
             return Vec::new();
         };
         let path = self.maps.join(&folder).join(ob_studio::records::file_of(kind));
@@ -2067,6 +2619,20 @@ impl Studio {
         self.data_reload();
     }
 
+    /// The game's records of `kind` and, for cars, the open mod's added cars (each a copy of the car it names): the
+    /// records the Data page and the Dyno show and the mod's overlay may name.
+    fn records_for_mod(&mut self, kind: &'static str) -> Option<std::sync::Arc<Vec<Vec<u8>>>> {
+        let base = self.records_of(kind)?;
+        if kind != ob_studio::records::CAR {
+            return Some(base);
+        }
+        let text = self.open_mod().and_then(|m| std::fs::read_to_string(self.maps.join(&m.folder).join(ob_studio::cars::FILE)).ok());
+        if text.is_none() {
+            return Some(base);
+        }
+        Some(std::sync::Arc::new(ob_studio::records::with_added_cars(kind, &base, text.as_deref())))
+    }
+
     /// The game's records of `kind` as its files store them (read once per game folder).
     fn records_of(&mut self, kind: &'static str) -> Option<std::sync::Arc<Vec<Vec<u8>>>> {
         let root = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone()?;
@@ -2082,7 +2648,7 @@ impl Studio {
     /// Record cells written in the mod's history as one undo step.
     fn data_records(&mut self, kind: &'static str, edits: &[ob_studio::data::CellEdit], label: &str, refused: &str) {
         let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
-        let Some(originals) = self.records_of(kind) else {
+        let Some(originals) = self.records_for_mod(kind) else {
             self.data.note = Some(format!("{refused}: {}", words::t(words::GAME_FOLDER_NOT_SET)));
             return;
         };
@@ -2448,6 +3014,91 @@ impl Studio {
             }
             return;
         }
+        if self.engine_form.is_some() {
+            // The dialog has the keys: Tab, the arrows up and down (left and right on the levels), Enter and Esc
+            // are its own; the rest types.
+            let on_levels = self.engine_form.as_ref().is_some_and(|d| {
+                matches!(d.mode, super::engine_form::Mode::Use { .. }) && d.part() == super::engine_form::Part::Second
+            });
+            let mut keys = vec![];
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if !modifiers.command
+                        && !modifiers.alt
+                        && (matches!(
+                            key,
+                            egui::Key::Tab
+                                | egui::Key::ArrowUp
+                                | egui::Key::ArrowDown
+                                | egui::Key::Enter
+                                | egui::Key::Escape
+                        ) || on_levels && matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight)) =>
+                {
+                    keys.push((*key, modifiers.shift));
+                    false
+                }
+                egui::Event::Key { modifiers, key, .. }
+                    if modifiers.command
+                        && !matches!(
+                            key,
+                            egui::Key::A | egui::Key::C | egui::Key::V | egui::Key::X | egui::Key::Z | egui::Key::Y
+                        ) =>
+                {
+                    false
+                }
+                egui::Event::PointerButton { pressed: true, .. } => {
+                    self.nav.mouse();
+                    true
+                }
+                _ => true,
+            });
+            for (key, shift) in keys {
+                self.nav.input = InputKind::Keyboard;
+                self.engine_form_key(key, shift);
+            }
+            return;
+        }
+        if self.import.is_some() {
+            // The dialog has the keys: Tab, the arrows up and down, Enter and Esc are its own; the rest types.
+            let mut keys = vec![];
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if !modifiers.command
+                        && !modifiers.alt
+                        && matches!(
+                            key,
+                            egui::Key::Tab
+                                | egui::Key::ArrowUp
+                                | egui::Key::ArrowDown
+                                | egui::Key::Enter
+                                | egui::Key::Escape
+                        ) =>
+                {
+                    keys.push((*key, modifiers.shift));
+                    false
+                }
+                // Shortcuts never reach the window under the dialog (the map editor's own keys among them).
+                egui::Event::Key { modifiers, key, .. }
+                    if modifiers.command
+                        && !matches!(
+                            key,
+                            egui::Key::A | egui::Key::C | egui::Key::V | egui::Key::X | egui::Key::Z | egui::Key::Y
+                        ) =>
+                {
+                    false
+                }
+                egui::Event::PointerButton { pressed: true, .. } => {
+                    self.nav.mouse();
+                    true
+                }
+                _ => true,
+            });
+            for (key, shift) in keys {
+                self.nav.input = InputKind::Keyboard;
+                self.import_key(key, shift);
+            }
+            return;
+        }
         if self.new_mod.is_some() {
             // The dialog has the keys: Tab, the arrows up and down, Enter and Esc are its own; the rest types.
             let mut keys = vec![];
@@ -2496,6 +3147,7 @@ impl Studio {
             || self.conflicts.typing() && self.nav.workspace == Workspace::Conflicts
             || self.extensions.typing() && self.nav.workspace == Workspace::Extensions
             || self.saves.typing() && self.nav.workspace == Workspace::Saves
+            || self.cars.typing() && self.nav.workspace == Workspace::Cars
             || (self.nav.workspace == Workspace::Automation && self.automation.is_typing())
             || (self.nav.workspace == Workspace::Data && self.data.typing())
             || (self.nav.workspace == Workspace::Bench && self.bench.typing());
@@ -2512,13 +3164,14 @@ impl Studio {
             || self.on_browser_rows()
             || self.on_looks_rows()
             || self.on_hud_rows()
+            || self.on_career_rows()
             || (self.on_bench_rows() && !self.bench.typing())
             || self.on_settings_rows();
         let settings_rows = self.on_settings_rows();
         let data_rows = self.on_data_rows() && !self.data.typing();
         let agents_rows = self.on_agents_rows() || (self.on_automation_rows() && !self.automation.is_typing());
         let browser_rows = self.on_browser_rows();
-        let hud_rows = self.on_hud_rows() || (self.on_bench_rows() && !self.bench.typing());
+        let hud_rows = self.on_hud_rows() || self.on_career_rows() || (self.on_bench_rows() && !self.bench.typing());
         let bench_keys = self.on_bench_rows() && !self.bench.typing();
         let mut bench_run_key = false;
         let mut stream_key = false;
@@ -2529,6 +3182,9 @@ impl Studio {
         let mut export_key = false;
         let mut area_key = false;
         let mut import_key = false;
+        let mut watch_key = false;
+        let mut engine_use_key = false;
+        let mut engine_add_key = false;
         let looks_rows = self.on_looks_rows();
         let pick_armed = self.pick_armed();
         let mut pick_cancel = false;
@@ -2685,6 +3341,21 @@ impl Studio {
                 area_key = true;
                 false
             }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.watch", *key, modifiers) =>
+            {
+                watch_key = true;
+                false
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.engine_use", *key, modifiers) =>
+            {
+                engine_use_key = true;
+                false
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.engine_add", *key, modifiers) =>
+            {
+                engine_add_key = true;
+                false
+            }
             egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.import", *key, modifiers) =>
             {
                 import_key = true;
@@ -2827,6 +3498,9 @@ impl Studio {
             (blank_key, "looks.blank"),
             (pick_key, "looks.pick"),
             (import_key, "browser.import"),
+            (watch_key, "browser.watch"),
+            (engine_use_key, "browser.engine_use"),
+            (engine_add_key, "browser.engine_add"),
         ] {
             if on {
                 self.nav.input = InputKind::Keyboard;
@@ -2927,6 +3601,31 @@ impl Studio {
                 };
                 if let Some(a) = act {
                     self.bench_ask(a);
+                }
+                continue;
+            }
+            if self.nav.workspace == Workspace::Career {
+                let act = match key {
+                    egui::Key::ArrowUp => {
+                        self.career.vertical(-1);
+                        None
+                    }
+                    egui::Key::ArrowDown => {
+                        self.career.vertical(1);
+                        None
+                    }
+                    egui::Key::ArrowLeft => {
+                        self.career.horizontal(-1);
+                        None
+                    }
+                    egui::Key::ArrowRight => {
+                        self.career.horizontal(1);
+                        None
+                    }
+                    _ => self.career.activate(),
+                };
+                if let Some(a) = act {
+                    self.career_ask(a);
                 }
                 continue;
             }
@@ -3038,6 +3737,9 @@ impl Studio {
             if self.nav.workspace == Workspace::Hud && c == Command::Back && self.on_hud_rows() && self.hud.back() {
                 continue;
             }
+            if self.nav.workspace == Workspace::Career && c == Command::Back && self.on_career_rows() && self.career.back() {
+                continue;
+            }
             if self.nav.workspace == Workspace::Bench && self.on_bench_rows() {
                 if c == Command::Back && self.bench.back() {
                     continue;
@@ -3128,8 +3830,25 @@ impl Studio {
         }
     }
 
+    /// The model watcher's news (a save taken in, or why one was not) go to the verdict line.
+    fn poll_model_watch(&mut self) {
+        let Some(w) = self.model_watch.as_ref() else { return };
+        let s = w.state();
+        let now = (s.takes, s.error.clone());
+        if now == self.model_watch_seen {
+            return;
+        }
+        self.model_watch_seen = now;
+        self.verdict = match (s.error, s.last) {
+            (Some(e), _) => Some(format!("{}: not taken in: {e}", w.model)),
+            (None, Some(l)) => Some(format!("Watching {}: last save taken in: {l}", w.model)),
+            _ => None,
+        };
+    }
+
     /// One frame. Its texture changes are kept for the next paint (the output's `textures_delta` is left empty).
     pub fn frame(&mut self, mut raw: egui::RawInput) -> egui::FullOutput {
+        self.poll_model_watch();
         self.sync_editor();
         self.apply_shade();
         if self.browser_dock_in && !self.in_browser_dock() {
@@ -3224,7 +3943,7 @@ impl Studio {
             self.background_editor(ui);
         }
         self.guide_rect = None;
-        if self.nav.workspace != Workspace::Home && self.new_mod.is_none() {
+        if self.nav.workspace != Workspace::Home && !self.dialog_up() {
             self.guide_card(ui, &l);
         }
         if let Some(r) = l.legend {
@@ -3262,6 +3981,21 @@ impl Studio {
                 self.new_mod_ask(a);
             }
         }
+        if self.engine_form.is_some() {
+            let focused = self.nav.legend();
+            let ask = self.engine_form.as_mut().and_then(|d| d.draw(ui, screen, focused));
+            if let Some(a) = ask {
+                self.engine_form_ask(a);
+            }
+        }
+        if self.import.is_some() {
+            let dir = self.open_mod().map(|m| m.dir.clone()).unwrap_or_default();
+            let focused = self.nav.legend();
+            let ask = self.import.as_mut().and_then(|d| d.draw(ui, screen, &dir, focused));
+            if let Some(a) = ask {
+                self.import_ask(a);
+            }
+        }
         if editing && let Some(app) = self.editor_app() {
             app.end_frame(ui.ctx());
             // The editor's own Quit (Ctrl+Q) closes the window.
@@ -3288,6 +4022,9 @@ impl Studio {
                     if ui.add(egui::Button::new(words::t(words::NEW_MOD)).shortcut_text(bindings::label("new_mod"))).clicked() {
                         self.open_new_mod();
                     }
+                    if ui.add(egui::Button::new(words::t(words::IMPORT)).shortcut_text(bindings::label("import_file"))).clicked() {
+                        self.open_import();
+                    }
                     ui.separator();
                     if short {
                         ui.label(RichText::new(words::t(words::MOD)).color(rgb(t.dim)));
@@ -3296,6 +4033,13 @@ impl Studio {
                     }
                     if let Some(app) = self.editor_app() {
                         app.menu_items(ui, menu::mod_file_items);
+                        ui.separator();
+                    } else if self.open_mod().is_some() {
+                        // Off the editor's pages the mod is still open: its pack exports from here.
+                        if ui.button(words::t(words::EXPORT_AS_MOD_PACK)).clicked() {
+                            self.export_pack_here();
+                            ui.close();
+                        }
                         ui.separator();
                     }
                     if ui.button(words::t(words::QUIT)).clicked() && self.close_requested() {
@@ -3309,6 +4053,23 @@ impl Studio {
                     } else {
                         let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::UNDO)).shortcut_text(bindings::label("undo")));
                         let _ = ui.add_enabled(false, egui::Button::new(ob_look::words::t(ob_look::words::REDO)).shortcut_text(bindings::label("redo")));
+                    }
+                    if (self.nav.workspace == Workspace::Browser || self.in_browser_dock()) && self.browser.engine_use_act().is_some() {
+                        ui.separator();
+                        let has = true;
+                        if ui
+                            .add_enabled(has, egui::Button::new(words::t(words::ENGINE_USE_FOR_CAR)).shortcut_text(bindings::label("browser.engine_use")))
+                            .clicked()
+                        {
+                            self.run_local("browser.engine_use");
+                        }
+                        if ui
+                            .add(egui::Button::new(words::t(words::ENGINE_ADD)).shortcut_text(bindings::label("browser.engine_add")))
+                            .clicked()
+                        {
+                            self.run_local("browser.engine_add");
+                        }
+                        ui.separator();
                     }
                     if self.nav.workspace == Workspace::Data && self.data.kind == ob_studio::strings::KIND {
                         ui.separator();
@@ -3595,7 +4356,7 @@ impl Studio {
             p.text(at, Align2::CENTER_CENTER, word, font("body", 11.0), rgb(t.dim));
         }
         for (w, slot) in slots {
-            let current = w == self.nav.workspace.on_rail();
+            let current = Some(w) == self.nav.workspace.rail_lit();
             let resp = super::draw::named(ui.interact(slot, egui::Id::unique(("rail", w.name())), egui::Sense::click()), w.name());
             let focused = self.spot(&p, Area::Rail, Spot::Rail(w), slot, !current);
             if current {
@@ -3609,20 +4370,21 @@ impl Studio {
                 p.rect_filled(slot, 6.0, theme::over(t.hover, t.page));
             }
             let col = if current { rgb(t.lime) } else { rgb(t.ink) };
-            // A slot under its full 74 points (ten entries on a short rail) pulls its lines up together.
-            let up = (slot.height() - 74.0).min(0.0);
-            let icon_c = if names { pos2(slot.center().x, slot.top() + 22.0 + up) } else { slot.center() };
+            // A slot under its full 74 points (twelve entries on a short rail) keeps the three lines in the same
+            // proportions: the icon, the name and the key.
+            let k = (slot.height() / 74.0).min(1.0);
+            let icon_c = if names { pos2(slot.center().x, slot.top() + 22.0 * k) } else { slot.center() };
             draw::rail_icon(&p, w, icon_c, col);
             if names {
                 p.text(
-                    pos2(slot.center().x, slot.top() + 48.0 + up),
+                    pos2(slot.center().x, slot.top() + 48.0 * k),
                     Align2::CENTER_CENTER,
                     w.name(),
                     draw::label_font(14.0),
                     col,
                 );
                 p.text(
-                    pos2(slot.center().x, slot.top() + 67.0 + up),
+                    pos2(slot.center().x, slot.top() + 67.0 * k),
                     Align2::CENTER_CENTER,
                     bindings::workspace_label(w),
                     font("body", 11.0),
@@ -3775,9 +4537,28 @@ impl Studio {
                     self.refresh_mod(&f);
                 }
             }
+            Workspace::Career => {
+                let inner = slab.shrink2(vec2(20.0, 14.0));
+                let focused = self.nav.area == Area::View && self.nav.legend();
+                self.career_feed();
+                let time = self.time();
+                if let Some(a) = self.career.draw(ui, inner, focused, time) {
+                    self.career_ask(a);
+                }
+            }
+            Workspace::Cars => {
+                let focused = self.nav.area == Area::View && self.nav.legend();
+                let time = self.time();
+                self.cars_feed();
+                self.cars.draw(ui, inner, focused, time);
+                self.cars_asks();
+            }
             w @ (Workspace::Conflicts | Workspace::Extensions | Workspace::Saves) => {
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 let time = self.time();
+                if w == Workspace::Saves {
+                    self.builds_feed();
+                }
                 let page = match w {
                     Workspace::Conflicts => &mut self.conflicts,
                     Workspace::Saves => &mut self.saves,
@@ -3788,6 +4569,9 @@ impl Studio {
                     && let Some(f) = self.open_mod().map(|m| m.folder.clone())
                 {
                     self.refresh_mod(&f);
+                }
+                if w == Workspace::Saves {
+                    self.builds_keep();
                 }
             }
             Workspace::Automation => {
@@ -3819,7 +4603,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none();
+            && !self.dialog_up();
         let has_mod = self.open_mod().is_some();
         let a = {
             let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
@@ -3951,7 +4735,7 @@ impl Studio {
         };
         // Home's controls (keyboard and pad focus): the ring on the focused one while a key or a pad is used.
         let targets = self.home_targets();
-        let ring = self.nav.legend() && self.nav.area == Area::View && self.new_mod.is_none();
+        let ring = self.nav.legend() && self.nav.area == Area::View && !self.dialog_up();
         let focus = targets.get(self.home_focus).copied();
         let mut target = 0usize;
         let mut acted = None;
@@ -4908,10 +5692,31 @@ impl Studio {
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(w - 16.0);
-                    // One row per place and command: tight enough that the whole list fits a 800-point window.
+                    // One row per place and command, tight. A list taller than the window shows the stretch around the
+                    // focused row (the window moves with it), so every entry stays reachable at any window size.
                     ui.spacing_mut().interact_size.y = 22.0;
+                    let room = (l.size.y - at.y - 40.0).max(120.0);
+                    let kind = |i: &FindItem| std::mem::discriminant(i);
+                    let (row_h, head_h) = (ui.spacing().interact_size.y + ui.spacing().item_spacing.y, 18.0);
+                    let span = |a: usize, b: usize| {
+                        // The height of items a..=b with the heading above each kind.
+                        (a..=b).map(|k| row_h + if k == a || kind(&items[k]) != kind(&items[k - 1]) { head_h } else { 0.0 }).sum::<f32>()
+                    };
+                    let last = items.len().saturating_sub(1);
+                    let mut first = self.find_first.min(last);
+                    if self.find_focus < first {
+                        first = self.find_focus;
+                    }
+                    while first < self.find_focus.min(last) && span(first, self.find_focus.min(last)) > room {
+                        first += 1;
+                    }
+                    self.find_first = first;
+                    let mut end = first;
+                    while end < last && span(first, end + 1) <= room {
+                        end += 1;
+                    }
                     let mut head = None;
-                    for (k, item) in items.iter().enumerate() {
+                    for (k, item) in items.iter().enumerate().take(end + 1).skip(first) {
                         let h = match item {
                             FindItem::Go(_) => words::t(words::FIND_GO_TO),
                             FindItem::Mod(_) => words::t(words::FIND_MODS),
@@ -4988,6 +5793,7 @@ impl Studio {
         let mut pick_runs = None;
         let mut pick_stack: Option<super::stack::Key> = None;
         let mut pick_form: Option<super::strings_form::Mode> = None;
+        let mut pick_engine: Option<bool> = None;
         egui::Area::new(egui::Id::unique("focus-menu"))
             .fixed_pos(at)
             .fade_in(false)
@@ -5048,6 +5854,23 @@ impl Studio {
                             pick_stack = stack;
                         }
                     }
+                    if (self.nav.workspace == Workspace::Browser || self.in_browser_dock()) && self.browser.engine_use_act().is_some() {
+                        ui.separator();
+                        let has = true;
+                        if ui
+                            .add_enabled(has, egui::Button::new(words::t(words::ENGINE_USE_FOR_CAR)).shortcut_text(bindings::label("browser.engine_use")))
+                            .clicked()
+                        {
+                            pick_engine = Some(true);
+                        }
+                        if ui
+                            .add(egui::Button::new(words::t(words::ENGINE_ADD)).shortcut_text(bindings::label("browser.engine_add")))
+                            .clicked()
+                        {
+                            pick_engine = Some(false);
+                        }
+                        ui.separator();
+                    }
                     if self.nav.workspace == Workspace::Data && self.data.kind == ob_studio::strings::KIND {
                         ui.separator();
                         if ui
@@ -5073,6 +5896,10 @@ impl Studio {
         if let Some(c) = pick {
             self.command(c, None);
             self.nav.level = Level::Row;
+        }
+        if let Some(use_it) = pick_engine {
+            self.nav.level = Level::Row;
+            self.run_local(if use_it { "browser.engine_use" } else { "browser.engine_add" });
         }
         if let Some(m) = pick_form {
             self.nav.level = Level::Row;

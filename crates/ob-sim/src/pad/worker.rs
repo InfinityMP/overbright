@@ -269,7 +269,7 @@ pub fn platform() -> Option<Box<dyn Backend>> {
     #[cfg(windows)]
     {
         match super::xinput::dll::Dll::load() {
-            Some(d) => return Some(Box::new(super::xinput::Merged::new(g, Box::new(d)))),
+            Some(d) => return Some(Box::new(super::xinput::Merged::new(g, Box::new(d)).with_hid(super::hid_rumble::system_opener()))),
             None => log::warn!("pads: XInput is not available; every pad is read through Windows.Gaming.Input"),
         }
     }

@@ -60,6 +60,18 @@ The Windows force-feedback output (`src/pad/ff_out/dinput.rs`) calls DirectInput
 `windows` crate 0.62 (https://github.com/microsoft/windows-rs), used as a Rust crate, unmodified:
 MIT OR Apache-2.0, by Microsoft. Its licence texts are in THIRD-PARTY-LICENSES.txt of a release.
 
+## QUIC transport, TLS and message encoding (online play)
+
+The online crates (`crates/ob-net-proto`, `crates/ob-net`, `crates/ob-server`) use, as Rust crates, unmodified:
+`quinn`, `quinn-proto` and `quinn-udp` (QUIC; MIT OR Apache-2.0, by the quinn contributors,
+https://github.com/quinn-rs/quinn), `rustls` and `rustls-webpki` (TLS 1.3 with the `ring` provider; Apache-2.0 OR ISC OR MIT,
+https://github.com/rustls/rustls), `rcgen` (the server's self-signed certificate; MIT OR Apache-2.0,
+https://github.com/rustls/rcgen), `postcard` (message encoding; MIT OR Apache-2.0, https://github.com/jamesmunns/postcard),
+and `tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), with the crates they bring in (`x509-parser`,
+`asn1-rs`, `der-parser`, `yasna`, `socket2`, `time` and others, all MIT, Apache-2.0, BSD or ISC). All are
+GPL-3-compatible. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release, which
+`scripts/release/crate_licenses.py` writes for the programs that link them.
+
 ## Symphonia (MP3, Ogg Vorbis and FLAC decoding)
 
 The player's own music (`crates/ob-audio/src/audio/trax/own.rs`) and FLAC engine recordings of mod packs
@@ -70,6 +82,17 @@ used as Rust crates, unmodified, with only the MP3, Ogg, Vorbis and FLAC feature
 Mozilla Public License 2.0 is compatible with the GPL-3.0 (its section 3.3); the source of these crates is
 https://crates.io/crates/symphonia. They bring `encoding_rs` ((Apache-2.0 OR MIT) AND BSD-3-Clause) and
 `multiversion_no_op` (Apache-2.0 OR MIT). Their licence texts are in THIRD-PARTY-LICENSES.txt of a release.
+
+## openxr, openxr-sys and the OpenXR loader (VR, opt-in)
+
+In every release build (the `vr` feature is compiled in; VR stays off until the game is started with `--vr`; `crates/ob-render/src/render/xr/`): the `openxr` crate 0.22 and
+`openxr-sys` 0.14 (https://github.com/Ralith/openxrs), used as Rust crates, unmodified: MIT OR Apache-2.0, by
+Benjamin Saunders and the openxrs contributors. With their `static` feature they compile the Khronos OpenXR
+loader from the OpenXR-SDK sources bundled in `openxr-sys` (https://github.com/KhronosGroup/OpenXR-SDK):
+Apache-2.0, Copyright The Khronos Group Inc.; the loader compiles in JsonCpp (bundled in the same sources,
+`src/external/jsoncpp`): MIT or public domain, by Baptiste Lepilleur and the JsonCpp authors. `ash` 0.38
+(MIT OR Apache-2.0), already in the tree through wgpu, is named directly for the Vulkan handles. The released
+builds include the feature and carry these licence texts in THIRD-PARTY-LICENSES.txt.
 
 ## FFmpeg (VP6 and MPEG audio tables)
 
@@ -134,6 +157,12 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+## SDL (PlayStation pad output reports)
+
+`src/pad/hid_rumble.rs` writes the DualShock 4 and DualSense rumble output reports. The report layouts (ids,
+lengths, flag bits, motor offsets, the Bluetooth CRC) follow the public descriptions in SDL 3's HIDAPI drivers
+(`SDL_hidapi_ps4.c`, `SDL_hidapi_ps5.c`, https://github.com/libsdl-org/SDL, zlib license). No SDL code is copied.
+
 ## SDL (racing wheel product list)
 
 Used in `src/pad/host.rs` (`WHEELS`): the vendor and product ids of the racing wheels SDL 2 lists in
@@ -170,3 +199,21 @@ sources named here; nothing of them is copied into the tree:
 * retex by Depth118 (https://github.com/Depth118/retex, MIT OR Apache-2.0):
   its notes on TexMod's `.tpf` container, `docs/texmod-format.md`. Read by
   `src/formats/tpf.rs` (docs/modding/texmod-import.md).
+* Darius by nlgxzef (https://github.com/nlgxzef/Darius, MIT; copyright (c) 2020 MaxHwoy): the names, offsets and
+  sizes of the car type fields (`CarTypeInfo`, `EngineInfo`, `RigidBodyInfo`, `TireInfo`) that the community's script
+  language uses, read in the public source. Overbright's script importer (`crates/ob-studio/src/import/script.rs`)
+  keeps a name only when its offset and size equal a field of Overbright's own car record; no code is copied. The
+  MIT notice of the library follows, as a courtesy for the names taken from it.
+
+  > Copyright (c) 2020 MaxHwoy
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+  > the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+  > to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+  > copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  > Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+  > LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+  > SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+  > OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  > DEALINGS IN THE SOFTWARE.

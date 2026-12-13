@@ -392,7 +392,7 @@ pub fn map_onto(f: &Foreign, orig: &Solid, textures: &HashMap<u32, Texture>) -> 
     // The original's parts, in order of first appearance.
     let mut parts: Vec<(String, Material)> = vec![];
     for m in &orig.materials {
-        if m.index_count == 0 || m.first_index as usize + m.index_count as usize > orig.indices.len() {
+        if gltf::drawn_range(orig, m).is_none() {
             continue;
         }
         let name = gltf::part_name(orig, textures, m.texture_slot);
@@ -540,32 +540,24 @@ pub fn check_own(f: &Foreign, imported: &Imported, orig: &Solid) -> Res<()> {
     Ok(())
 }
 
-/// Keep `imp` in the mod in `mod_folder`: `<stem>.gltf` + `.bin` (+ the pictures as PNG unless `own`) and
-/// `<stem>.model.toml`, the record of what it was made from and whether it may be shared.
-pub fn write_model(
-    mod_folder: &Path,
+/// The files a kept model is: (file name, bytes) for the glTF, its `.bin`, the pictures its materials name (PNG,
+/// unless `own`), the note that says they stay on this computer, and the record of what it was made from.
+pub fn model_files(
     imp: &Imported,
     textures: &HashMap<u32, Texture>,
     region: &str,
     own: bool,
-) -> std::result::Result<Kept, String> {
-    let dir = models_dir(mod_folder, own);
+) -> std::result::Result<Vec<(String, Vec<u8>)>, String> {
     let s = &imp.solid;
     let stem = gltf::file_stem(&s.name);
     let (mut doc, buf, wanted) = gltf::build(s, textures, &stem, region)?;
-    let put = |name: &str, bytes: &[u8]| -> std::result::Result<PathBuf, String> {
-        let p = dir.join(name);
-        ob_core::platform::fs::write_atomic(&p, bytes, false)
-            .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
-        Ok(p)
-    };
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     let (origin, share) = if own { ("own", "shareable") } else { ("from-game-files", "local-only") };
     doc["asset"]["extras"] = serde_json::json!({
         "origin": origin, "share": share, "region": region, "model": s.name,
         "hash": format!("0x{:08X}", s.hash),
         "note": if own { "A model made by its author onto the parts of a game model." } else { "Made from the player's own game files; do not share." },
     });
+    let mut files: Vec<(String, Vec<u8>)> = vec![];
     if own {
         // Part names stay; the game's pictures are not part of an own model.
         if let Some(o) = doc.as_object_mut() {
@@ -583,12 +575,12 @@ pub fn write_model(
                 .ok_or_else(|| format!("texture {} has a bad size", t.name))?;
             let mut png = std::io::Cursor::new(vec![]);
             img.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-            put(file, png.get_ref())?;
+            files.push((file.clone(), png.into_inner()));
         }
-        put(gltf::NOTE_FILE, b"Made from your own copy of the game, for use on this computer.\norigin = \"from-game-files\"\nshare = \"local-only\"\nDo not share or publish these files: they hold the game's models and textures.\n")?;
+        files.push((gltf::NOTE_FILE.into(), b"Made from your own copy of the game, for use on this computer.\norigin = \"from-game-files\"\nshare = \"local-only\"\nDo not share or publish these files: they hold the game's models and textures.\n".to_vec()));
     }
-    put(&format!("{stem}.bin"), &buf)?;
-    let gltf = put(&format!("{stem}.gltf"), serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?.as_bytes())?;
+    files.push((format!("{stem}.bin"), buf));
+    files.push((format!("{stem}.gltf"), serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?.into_bytes()));
     let parts: Vec<String> = imp.parts.iter().map(|(n, t)| format!("{{ name = {n:?}, triangles = {t} }}")).collect();
     let record_text = format!(
         "format = 1\nmodel = {:?}\nhash = \"0x{:08X}\"\nregion = {region:?}\norigin = \"{origin}\"\nshare = \"{share}\"\nvertices = {}\ntriangles = {}\nparts = [{}]\n",
@@ -598,8 +590,83 @@ pub fn write_model(
         s.indices.len() / 3,
         parts.join(", "),
     );
-    let record = put(&format!("{stem}.model.toml"), record_text.as_bytes())?;
-    Ok(Kept { dir, gltf, record, shared: own })
+    files.push((format!("{stem}.model.toml"), record_text.into_bytes()));
+    Ok(files)
+}
+
+/// Keep `imp` in the mod in `mod_folder`: `<stem>.gltf` + `.bin` (+ the pictures as PNG unless `own`) and
+/// `<stem>.model.toml`, the record of what it was made from and whether it may be shared.
+pub fn write_model(
+    mod_folder: &Path,
+    imp: &Imported,
+    textures: &HashMap<u32, Texture>,
+    region: &str,
+    own: bool,
+) -> std::result::Result<Kept, String> {
+    let dir = models_dir(mod_folder, own);
+    let stem = gltf::file_stem(&imp.solid.name);
+    let files = model_files(imp, textures, region, own)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    for (name, bytes) in &files {
+        let p = dir.join(name);
+        ob_core::platform::fs::write_atomic(&p, bytes, false)
+            .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
+    }
+    Ok(Kept { gltf: dir.join(format!("{stem}.gltf")), record: dir.join(format!("{stem}.model.toml")), dir, shared: own })
+}
+
+/// A file mapped onto a model's parts, and what the file has besides: the primitives whose material is not one
+/// of the model's parts, which are the author's own new objects.
+#[derive(Clone, Debug)]
+pub struct Mapped {
+    pub imported: Imported,
+    /// The new objects, with the vertex sets they draw from (each primitive's `set` indexes `sets`).
+    pub objects: Foreign,
+}
+
+/// [`map_onto`] for a file that may hold new objects: every primitive whose material is not a part of `orig` is
+/// set aside as an object of the author's own (named by its material), the rest is mapped as `map_onto` does.
+/// An object needs whole triangles, valid indices, finite positions and at most [`MAX_VERTICES`] vertices.
+pub fn map_with_objects(f: &Foreign, orig: &Solid, textures: &HashMap<u32, Texture>) -> Res<Mapped> {
+    let names: Vec<String> = {
+        let mut v = vec![];
+        for m in &orig.materials {
+            if gltf::drawn_range(orig, m).is_some() {
+                let n = gltf::part_name(orig, textures, m.texture_slot);
+                if !v.contains(&n) {
+                    v.push(n);
+                }
+            }
+        }
+        v
+    };
+    let (parts, objs): (Vec<&Primitive>, Vec<&Primitive>) = f.prims.iter().partition(|p| names.contains(&p.material));
+    let mut why = vec![];
+    for p in &objs {
+        let Some(set) = f.sets.get(p.set) else { continue };
+        if p.indices.is_empty() || p.indices.len() % 3 != 0 {
+            why.push(format!("the new object `{}` does not hold whole triangles ({} indices)", p.material, p.indices.len()));
+        } else if p.indices.iter().any(|&i| i as usize >= set.positions.len()) {
+            why.push(format!("the new object `{}` has an index past its last vertex", p.material));
+        } else if set.positions.len() > MAX_VERTICES {
+            why.push(format!("the new object `{}` has {} vertices: at most {MAX_VERTICES}", p.material, set.positions.len()));
+        } else if set.positions.iter().flatten().any(|v| !v.is_finite()) {
+            why.push(format!("the new object `{}` has a position that is not a number", p.material));
+        }
+    }
+    if !why.is_empty() {
+        return Err(Refusal(why));
+    }
+    let only_parts = Foreign {
+        sets: f.sets.clone(),
+        prims: parts.into_iter().cloned().collect(),
+        model: f.model.clone(),
+        hash: f.hash,
+        origin: f.origin.clone(),
+    };
+    let imported = map_onto(&only_parts, orig, textures)?;
+    let objects = Foreign { sets: f.sets.clone(), prims: objs.into_iter().cloned().collect(), ..Default::default() };
+    Ok(Mapped { imported, objects })
 }
 
 #[cfg(test)]

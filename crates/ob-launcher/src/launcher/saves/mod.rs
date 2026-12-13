@@ -202,7 +202,7 @@ fn group(all: Vec<FileCopy>) -> (Vec<Files>, Vec<FileCopy>) {
                     c.clone()
                 })
                 .collect();
-            Files { profile: p, covers: mine }
+            Files { profile: p, covers: mine, sidecar: None }
         })
         .collect();
     sets.sort_by_key(|f| f.profile.name.to_ascii_uppercase());

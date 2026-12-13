@@ -168,13 +168,15 @@ impl SupportJob {
 
 fn run_support(exe: &Path, root: &Path, out: &Path, limit: Duration) -> Result<PathBuf, String> {
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let mut child = Command::new(exe)
-        .arg("--support-file")
+    let mut cmd = Command::new(exe);
+    cmd.arg("--support-file")
         .arg(out)
         .env("NFSU2_ROOT", root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    ob_core::cache::pass_to_child(&mut cmd);
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("{}: {e}", exe.display()))?;
     let mut stdout = child.stdout.take();

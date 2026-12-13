@@ -21,8 +21,13 @@
 //!   <NAME>.20261119-101500             the game's own Save Backups (files)
 //!   launcher-20261119-101500[-n]/      a launcher snapshot (a folder)
 //!     NAME/NAME, NAME DVD 1/NAME DVD 1  byte copies, the original layout
+//!     mods.toml                         the profile's mod pack record (save sidecar), when it has one
 //!     backup.txt                        why, from which name, when, sha256 size path
+//!   mods/<NAME>.20261119-101500        the record taken with the game's own backup of that name
 //! ```
+//! A profile's mod pack record (`<data home>/NFS Underground 2 Mods/<name>.toml`, the added cars' slots and
+//! add-on parts it keeps beside the native file) goes with it: snapshots and the game's backups hold it, restore,
+//! rename and duplicate write it under the profile's name, delete removes it (after the snapshot).
 //! The game's pruning (`qol::saves::backup`, keep N) lists files only, so
 //! it never touches a snapshot; snapshots are kept until the player
 //! deletes them.
@@ -150,9 +155,27 @@ pub fn write_new(path: &Path, bytes: &[u8], mtime: Option<SystemTime>) -> std::i
 pub struct Undoer {
     files: Vec<PathBuf>,
     dirs: Vec<PathBuf>,
+    /// Files moved aside (from, to), moved back.
+    moved: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Undoer {
+    /// Moves the file `path` aside (renamed, never removed), when there is one.
+    fn set_aside(&mut self, path: &Path) -> Result<(), String> {
+        if !path.is_file() {
+            return Ok(());
+        }
+        let mut to = PathBuf::from(format!("{}.{}.old", path.display(), stamp_now()));
+        let mut n = 1;
+        while to.exists() {
+            n += 1;
+            to = PathBuf::from(format!("{}.{}-{n}.old", path.display(), stamp_now()));
+        }
+        std::fs::rename(path, &to).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.moved.push((path.to_path_buf(), to));
+        Ok(())
+    }
+
     pub fn write(&mut self, path: &Path, bytes: &[u8], mtime: Option<SystemTime>) -> Result<(), String> {
         if let Some(d) = path.parent()
             && !d.exists()
@@ -172,8 +195,24 @@ impl Undoer {
         for d in self.dirs.iter().rev() {
             let _ = std::fs::remove_dir(d);
         }
+        for (from, to) in self.moved.iter().rev() {
+            let _ = std::fs::rename(to, from);
+        }
     }
 }
+
+/// The folder of the profiles' mod pack records (save sidecars) beside the profiles folder `profiles`.
+pub fn mods_of(profiles: &Path) -> PathBuf {
+    profiles.parent().unwrap_or(profiles).join(ob_assets::mod_packs::sidecar::FOLDER)
+}
+
+/// The mod pack record of profile `name` beside the profiles folder `profiles`.
+fn sidecar_path(profiles: &Path, name: &str) -> PathBuf {
+    ob_assets::mod_packs::sidecar::path_in(&mods_of(profiles), name)
+}
+
+/// A snapshot's copy of the profile's mod pack record.
+const SNAPSHOT_SIDECAR: &str = "mods.toml";
 
 /// The time a file was last changed.
 pub fn mtime(p: &Path) -> Option<SystemTime> {
@@ -186,6 +225,8 @@ pub fn mtime(p: &Path) -> Option<SystemTime> {
 pub struct Files {
     pub profile: FileCopy,
     pub covers: Vec<FileCopy>,
+    /// The profile's mod pack record (save sidecar), when it has one.
+    pub sidecar: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,7 +244,9 @@ impl Files {
         let file = ob_menus::frontend::profiles::find_in(root, name);
         let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let dir = ob_menus::frontend::profiles::resolve_in(root, name);
-        let mut out = Files { profile: FileCopy { name: dir.clone(), bytes, mtime: mtime(&file) }, covers: Vec::new() };
+        let sidecar = std::fs::read(sidecar_path(root, &dir)).ok();
+        let mut out =
+            Files { profile: FileCopy { name: dir.clone(), bytes, mtime: mtime(&file) }, covers: Vec::new(), sidecar };
         if covers {
             let dirs = dirs_in(root);
             for c in covers_of(&dir, &dirs) {
@@ -231,6 +274,7 @@ impl Files {
                 .iter()
                 .map(|c| FileCopy { name: format!("{to}{}", &c.name[from.len()..]), ..c.clone() })
                 .collect(),
+            sidecar: self.sidecar.clone(),
         })
     }
 
@@ -238,6 +282,15 @@ impl Files {
     /// failure nothing of them is left.
     pub fn write_all(&self, root: &Path) -> Result<(), String> {
         let mut u = Undoer::default();
+        // The mod pack record before the profile, as the game writes them; a record of that name left without its
+        // profile is moved aside, never overwritten.
+        if let Some(b) = &self.sidecar {
+            let path = sidecar_path(root, &self.profile.name);
+            if let Err(e) = u.set_aside(&path).and_then(|()| u.write(&path, b, None)) {
+                u.roll_back();
+                return Err(e);
+            }
+        }
         // The covers first and the profile last: until the profile file is
         // there, nothing shows as a profile.
         for f in self.covers.iter().chain(std::iter::once(&self.profile)) {
@@ -350,6 +403,11 @@ fn snapshot_files(p: &Paths, files: &Files, why: Why) -> Result<PathBuf, String>
                 .map_err(|e| format!("the backup could not be written: {e}"))?;
             manifest += &format!("{} {} {rel}\n", sha256(&f.bytes), f.bytes.len());
         }
+        if let Some(b) = &files.sidecar {
+            write_new(&part.join(SNAPSHOT_SIDECAR), b, None)
+                .map_err(|e| format!("the backup could not be written: {e}"))?;
+            manifest += &format!("{} {} {SNAPSHOT_SIDECAR}\n", sha256(b), b.len());
+        }
         write_new(&part.join("backup.txt"), manifest.as_bytes(), None)
             .map_err(|e| format!("the backup could not be written: {e}"))?;
         std::fs::rename(&part, &to).map_err(|e| format!("the backup could not be written: {e}"))
@@ -390,10 +448,12 @@ impl Backup {
             return Ok(Files {
                 profile: FileCopy { name: self.name.clone(), bytes, mtime: mtime(&self.path) },
                 covers: Vec::new(),
+                sidecar: std::fs::read(ob_settings::qol::saves::sidecar_of(&self.path)).ok(),
             });
         }
         let mut f = Files::read(&self.path, &self.name, true)?;
         f.profile.name = self.name.clone();
+        f.sidecar = std::fs::read(self.path.join(SNAPSHOT_SIDECAR)).ok();
         Ok(f)
     }
 }
@@ -487,7 +547,12 @@ fn remove(p: &Paths, name: &str, covers: bool) -> Result<(), String> {
         std::fs::remove_file(&f).map_err(|e| format!("{}: {e}", f.display()))?;
         let _ = std::fs::remove_dir(&d);
     }
-    Ok(())
+    // Its mod pack record goes with it (every caller took a snapshot holding it first).
+    let side = sidecar_path(&p.profiles, &dir);
+    match std::fs::remove_file(&side) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", side.display())),
+        _ => Ok(()),
+    }
 }
 
 fn exists(p: &Paths, name: &str) -> bool {
@@ -620,7 +685,17 @@ pub fn delete_backup(p: &Paths, b: &Backup) -> Result<(), String> {
         return Err("not one of Overbright's backups".into());
     }
     let r = if b.path.is_dir() { std::fs::remove_dir_all(&b.path) } else { std::fs::remove_file(&b.path) };
-    r.map_err(|e| format!("{}: {e}", b.path.display()))
+    r.map_err(|e| format!("{}: {e}", b.path.display()))?;
+    // A game backup's copy of the mod pack record goes with it.
+    if b.why.is_none() {
+        let side = ob_settings::qol::saves::sidecar_of(&b.path);
+        if let Err(e) = std::fs::remove_file(&side)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(format!("{}: {e}", side.display()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -693,6 +768,61 @@ pub(crate) mod tests {
         let t = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         write_new(&d.join("B/B"), b"x", Some(t)).unwrap();
         assert_eq!(mtime(&d.join("B/B")), Some(t), "the source's time kept");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A profile's mod pack record (its save sidecar) goes with it: in a
+    /// snapshot and in the game's own backup, back with a restore (the
+    /// record the profile has now taken into the snapshot before a Replace),
+    /// under the new name with a rename or a duplicate, and gone with a
+    /// delete until its undo. A record left without its profile is moved
+    /// aside, never overwritten.
+    #[test]
+    fn the_mod_pack_record_goes_with_its_profile() {
+        let d = base("sidecar");
+        let p = Paths::under(&d);
+        let side = |n: &str| sidecar_path(&p.profiles, n);
+        put(&p.profiles, "KIMMY", &profile("KIMMY", 500));
+        std::fs::create_dir_all(mods_of(&p.profiles)).unwrap();
+        std::fs::write(side("KIMMY"), b"record 1").unwrap();
+        assert_eq!(mods_of(&p.profiles), d.join(ob_assets::mod_packs::sidecar::FOLDER));
+
+        // Delete and undo.
+        let u = delete(&p, "KIMMY", true).unwrap();
+        assert!(!side("KIMMY").exists(), "deleted with its profile");
+        undo(&p, &u).unwrap();
+        assert_eq!(std::fs::read(side("KIMMY")).unwrap(), b"record 1");
+        // Rename, duplicate.
+        let u = rename(&p, "KIMMY", "RAY").unwrap();
+        assert_eq!((std::fs::read(side("RAY")).unwrap(), side("KIMMY").exists()), (b"record 1".to_vec(), false));
+        undo(&p, &u).unwrap();
+        assert!(!side("RAY").exists());
+        let (copy, _) = duplicate(&p, "KIMMY").unwrap();
+        assert_eq!(std::fs::read(side(&copy)).unwrap(), b"record 1");
+
+        // The game's own backup holds the record; Replace brings both back, and the snapshot taken first holds the
+        // record of the profile as it was.
+        let game = p.backups.join("KIMMY");
+        let path = p.profiles.join("KIMMY/KIMMY");
+        ob_settings::qol::saves::backup_with(&path, &game, 3, Some(&side("KIMMY"))).unwrap().unwrap();
+        std::fs::write(&path, profile("KIMMY", 900)).unwrap();
+        std::fs::write(side("KIMMY"), b"record 2").unwrap();
+        let b = backups(&p, "KIMMY").into_iter().find(|b| b.why.is_none()).unwrap();
+        assert_eq!(b.files().unwrap().sidecar.as_deref(), Some(&b"record 1"[..]));
+        restore(&p, &b, How::Replace).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), profile("KIMMY", 500));
+        assert_eq!(std::fs::read(side("KIMMY")).unwrap(), b"record 1");
+        let before = backups(&p, "KIMMY").into_iter().find(|b| b.why == Some(Why::BeforeReplace)).unwrap();
+        assert_eq!(std::fs::read(before.path.join(SNAPSHOT_SIDECAR)).unwrap(), b"record 2");
+
+        // Back under its own name over a record left behind: that one is set aside, not overwritten.
+        remove(&p, "KIMMY", true).unwrap();
+        std::fs::write(side("KIMMY"), b"left behind").unwrap();
+        restore(&p, &before, How::Back).unwrap();
+        assert_eq!(std::fs::read(side("KIMMY")).unwrap(), b"record 2");
+        let aside: Vec<_> = tree(&mods_of(&p.profiles)).into_iter().filter(|f| f.1 == b"left behind").collect();
+        assert_eq!(aside.len(), 1, "kept beside");
+        assert!(aside[0].0.to_string_lossy().ends_with(".old"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -814,7 +944,7 @@ pub(crate) mod tests {
         for f in ["career_start.sav", "garage.sav", "career_complete.sav", "options.sav"] {
             let b = crate::testkit::private(&format!("tests/fixtures/native_saves/{f}"));
             let files =
-                Files { profile: FileCopy { name: "NAME".into(), bytes: b.clone(), mtime: None }, covers: vec![] };
+                Files { profile: FileCopy { name: "NAME".into(), bytes: b.clone(), mtime: None }, covers: vec![], sidecar: None };
             let r = files.renamed("MIKE2").unwrap().profile.bytes;
             let s = NativeSave::parse(&r).unwrap();
             assert_eq!(s.name(), "MIKE2");
@@ -822,7 +952,7 @@ pub(crate) mod tests {
             let diff: Vec<usize> = (0..b.len()).filter(|&i| b[i] != r[i]).collect();
             assert!(diff.iter().all(|&i| i < 0x1C || (name_at..name_at + ns::NAME_LEN).contains(&i)), "{f}: {diff:?}");
             // Renamed back: the original file, byte for byte.
-            let back = Files { profile: FileCopy { name: "MIKE2".into(), bytes: r, mtime: None }, covers: vec![] };
+            let back = Files { profile: FileCopy { name: "MIKE2".into(), bytes: r, mtime: None }, covers: vec![], sidecar: None };
             let orig = NativeSave::parse(&b).unwrap().name();
             assert_eq!(back.renamed(&orig).unwrap().profile.bytes, b, "{f}");
         }

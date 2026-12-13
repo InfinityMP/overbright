@@ -30,8 +30,19 @@ fn reflect_colour(in: VertexOut, alpha_test: bool) -> vec4<f32> {
     let ndotv = clamp(abs(dot(n, to_eye)) * inverseSqrt(max(dot(n, n) * dot(to_eye, to_eye), 1e-20)), 0.0, 1.0);
     let texel = sample_tex(in.uv);
     // oT1 = ((x + w) / 2, (w - y) / 2, z, w), divided per pixel.
-    let screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
+    var screen = vec2<f32>(in.screen.x, -in.screen.y) / in.screen.w * 0.5 + 0.5;
     var reflected = textureSample(reflected_tex, reflected_samp, screen).rgb;
+    // Enhanced Reflections' plane: the pixel the receiver's own reflection takes. Compiled in
+    // only by the pipelines made with Enhanced Reflections on (`PLANAR_RECEIVERS`), so the
+    // native pipelines' code is the lookup above alone; then a uniform branch on the frame's
+    // clip.x. The capture has one level, so the explicit level samples what the implicit one
+    // would.
+    if PLANAR_RECEIVERS {
+        if frame.clip.x > 1.5 {
+            screen = planar_screen(in.world_position, n, screen);
+            reflected = textureSampleLevel(reflected_tex, reflected_samp, screen, 0.0).rgb;
+        }
+    }
     let r0 = texel * in.color;
     // Wet Roads (clone deviation): a uniform branch; the native path below
     // is unchanged.

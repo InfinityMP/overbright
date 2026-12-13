@@ -241,6 +241,8 @@ pub struct Granular {
     aim: i32,
     steps: i32,
     left: i32,
+    /// The fractional cycle at the read position as the last block began (+0x40, stored by 0x466D30 on entry).
+    cycle: f32,
 }
 
 impl Granular {
@@ -256,6 +258,7 @@ impl Granular {
             aim: start,
             steps: 1,
             left: 0,
+            cycle: gin.cycle_at(start),
             gin,
         }
     }
@@ -273,6 +276,15 @@ impl Granular {
         (self.pos, self.aim)
     }
 
+    /// The rpm the recording plays at (0x473FD8, the single-voice engine's readback into Engine +0x104): the rate
+    /// over the cycle length at the last block's cycle + 0.5, × 120 (one cycle is two revolutions), × `ratio`.
+    pub fn played_rpm(&self, ratio: f32) -> f32 {
+        if self.gin.rate == 0 {
+            return 0.0;
+        }
+        self.gin.rate as f32 / self.gin.cycle_length(self.cycle + 0.5) * ratio * 120.0
+    }
+
     /// Aim at an rpm over `ms` milliseconds (0x467230): the new position
     /// from the rpm table, reached over ms / 11 + 1 blocks.
     pub fn set_rpm(&mut self, rpm: f32, ms: f32) {
@@ -287,6 +299,7 @@ impl Granular {
     pub fn fill(&mut self, out: &mut [i16]) {
         let block = self.block;
         let g = &mut self.gin;
+        self.cycle = g.cycle_at(self.pos);
         let want = g.cycle_at(self.target);
         let step = (self.aim - self.target) as f32 / self.steps as f32;
         let mut jump = 0i32;
@@ -388,6 +401,24 @@ mod tests {
         assert_eq!(g.cycle_at(75), 1.5);
         assert_eq!(g.cycle_position(2.5), 125);
         assert_eq!(g.cycle_length(1.0), 50.0);
+    }
+
+    #[test]
+    fn played_rpm_is_the_last_blocks_cycle_rate() {
+        // 0x473FD8: rate / cycle length at (+0x40 + 0.5) × ratio × 120; +0x40 = the cycle at the read position as
+        // the last block began (0x466D4D).
+        let mut g = tiny();
+        g.cycles = vec![0, 40, 100, 180, 256];
+        let mut p = Granular::new(g);
+        // Cycle 0 + 0.5: the first cycle's length 40 and the next two's mean 50, halfway.
+        assert_eq!(p.played_rpm(1.0), 36000.0 / 45.0 * 120.0);
+        assert_eq!(p.played_rpm(0.5), 36000.0 / 45.0 * 60.0);
+        p.pos = 120;
+        assert_eq!(p.played_rpm(1.0), 36000.0 / 45.0 * 120.0, "the readback waits for the next block");
+        let mut out = vec![0i16; p.block()];
+        p.fill(&mut out);
+        let c = p.gin.cycle_at(120) + 0.5;
+        assert_eq!(p.played_rpm(1.0), 36000.0 / p.gin.cycle_length(c) * 120.0);
     }
 
     #[test]

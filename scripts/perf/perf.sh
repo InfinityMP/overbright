@@ -585,6 +585,20 @@ sim_gates() {
   done
 }
 
+# rate_keep_evidence OUT FLOW REF SCHEDS: copy FLOW's state tables and WAVs of every schedule (REF's included) from OUT to
+# $RATE_FLOW_EVIDENCE_DIR/FLOW/ (default: rate-evidence next to OUT); never fails the gate.
+rate_keep_evidence() {
+  local out=$1 f=$2 ref=$3 scheds=$4 d s lab
+  d=${RATE_FLOW_EVIDENCE_DIR:-$(dirname "$out")/rate-evidence}/$f
+  mkdir -p "$d" 2> /dev/null || { echo "rate: cannot make $d" >&2; return 0; }
+  for s in $scheds; do
+    lab=${s//:/-}
+    cp -f "$out/$f-$lab.tsv" "$out/$f-$lab.wav" "$d/" 2> /dev/null
+  done
+  echo "rate $f: differing flow kept in $d (tables and WAVs of every schedule; reference $ref)" | tee -a "$out/rate.txt"
+  return 0
+}
+
 # ---- rate gate ---------------------------------------------------------------
 # rate_gates OUT BIN (rate gate v2; docs/developing/checks.md "Rate gate"): the project rule "gameplay and look identical
 # at 30, 60, 120, 200 fps". NEW against itself across display schedules, never base vs new. Each flow of
@@ -667,6 +681,11 @@ rate_gates() {
     local line; line=$(python3 "$HERE/ratediff.py" ${RATE_POLICY:+--policy "$RATE_POLICY"} --flow "$f" --json "$out/$f.json" "$ref" "${tabs[@]}"); local rc=$?
     jsons+=("$out/$f.json")
     local wl; wl=$(python3 "$HERE/ratewav.py" "$ref" "${wavs[@]}"); local wrc=$?
+    # A flow that differs (state table, audio, or a failed run): keep its tables and WAVs (the reference's too) so the next
+    # occurrence can be compared directly; the folder is never pruned (RATE_FLOW_EVIDENCE_DIR, default next to the rate folder).
+    if [ -n "$RRUN_WHY" ] || [ $rc != 0 ] || [ $wrc != 0 ] || grep -q 'columns identical; first' <<< "$line"; then
+      rate_keep_evidence "$out" "$f" "$ref" "$scheds"
+    fi
     if [ -n "$RRUN_WHY" ] || [ $rc != 0 ]; then hard=$((hard + 1)); say_rate "FAIL: rate $f: $line${RRUN_WHY:+; RUN FAILED:$RRUN_WHY}"
     elif grep -q 'columns identical; first' <<< "$line"; then soft=$((soft + 1)); say_rate "rate $f: $line"
     else say_rate "rate $f: $line"; fi

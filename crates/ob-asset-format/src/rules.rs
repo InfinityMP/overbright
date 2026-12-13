@@ -88,6 +88,8 @@ rules! {
     Crr10 "CRR.10" "career.md" r#"`magazines`: a list longer than its slots."#;
     Crr11 "CRR.11" "career.md" r#"(warning) A track whose `region` has no `world/<REGION>/` unit in the stack: its races cannot run and it is not offered."#;
     Crr12 "CRR.12" "career.md" r#"Two files of one pack set the same field of one item (§2)."#;
+    Crr13 "CRR.13" "career.md" r#"A career item file with a field its record does not have, a field twice, a value of the wrong type or range, or an `area` that is not `opponents` or `goals` (events only)."#;
+    Crr14 "CRR.14" "career.md" r#"A name in a pooled table that is no string of `pool.toml`, a pooled table without `pool.toml`, or a pool with a string twice, outside printable ASCII, or whose first string is not empty."#;
     Crs1 "CRS.1" "cars.md" r#"`index.toml` missing in a base set, a name in it without `types/<NAME>.toml`, or a type file not in it."#;
     Crs2 "CRS.2" "cars.md" r#"A text field longer than its record field allows (N − 1 bytes) or with characters outside printable ASCII; a `raw_text` value whose bytes up to the first NUL differ from the text field, or `raw_text` in a mod pack."#;
     Crs3 "CRS.3" "cars.md" r#"A merged car type that cannot run: NaN or infinite values, mass, wheel radius or rpm span not above 0, `forward_gears` outside 1–6, a camera count above 6 (packs and community sets)."#;

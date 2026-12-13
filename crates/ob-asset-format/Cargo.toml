@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Overbright's asset format core: exact values, names, digests, bundles, the pack manifest and layering."
 license.workspace = true
 publish = false
+build = "build.rs"
 
 # Above ob-formats (its name hash and ZIP checksum); no window, GPU or audio crate, and it builds for the web
 # (scripts/checks/crate_layers.sh). The game mounts imported base sets through it (src/mount.rs).
@@ -14,6 +15,9 @@ ob-formats = { path = "../ob-formats" }
 ob-core = { path = "../ob-core" }
 memmap2.workspace = true
 miniz_oxide.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+glam.workspace = true
 semver.workspace = true
 sha2.workspace = true
 toml.workspace = true

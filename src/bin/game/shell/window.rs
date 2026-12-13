@@ -413,6 +413,13 @@ impl Game {
             None => pollster::block_on(Gpu::new(Some(&surface), instance))?,
         };
         drop(t);
+        // A headset session (`--vr`) takes the desktop's focus from the window: the game keeps running in the
+        // background, as for the map editor's test game, or it would pause while the player wears the headset.
+        #[cfg(feature = "vr")]
+        if ob_render::render::xr::active() {
+            ob_settings::extras::force_keep_running(true);
+            log::info!("in the background: keep running (VR)");
+        }
         let info = gpu.adapter.get_info();
         self.card = (info.vendor, info.device);
         self.platform.perf_overlay.pci = Some(self.card);
@@ -459,6 +466,16 @@ impl Game {
         // alpha back to 1 (`ui::Alpha::opaque`).
         if surface.get_capabilities(&gpu.adapter).alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
             config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+        }
+        // VR cinema (`--vr`): the frame is copied from the window's image to the headset's screen
+        // (`ob_render::render::xr::copy_frame`), which needs COPY_SRC on it; the flat game's usage is unchanged.
+        #[cfg(feature = "vr")]
+        if ob_render::render::xr::active() {
+            if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+                config.usage |= wgpu::TextureUsages::COPY_SRC;
+            } else {
+                log::warn!("VR: the window's images cannot be copied; the headset gets no picture");
+            }
         }
         let t = ob_core::prof::span("window: configure");
         configure_surface(&surface, &gpu.device, &config);

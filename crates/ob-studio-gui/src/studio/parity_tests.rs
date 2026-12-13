@@ -31,19 +31,21 @@ const WINDOW_STATE: &str =
 fn workspace(w: Workspace) -> Cli {
     match w {
         Workspace::Home => Has(&["pack create", "pack repair", "game find"]),
-        Workspace::World => Has(&["props move", "props add", "props swap", "props tint", "props look reset", "collision show", "collision wall", "checks run"]),
+        Workspace::World => Has(&["props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "checks run"]),
         Workspace::Races => Has(&["race create", "race set", "race point add", "race tracks", "checks run"]),
-        Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "props solids", "looks find"]),
+        Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
         Workspace::Looks => Has(&["looks open", "looks watch", "looks import", "looks list", "looks find"]),
-        Workspace::Bench => Has(&["bench launch", "bench compare", "dyno show", "dyno set", "dyno beyond"]),
+        Workspace::Bench => Has(&["bench launch", "bench compare", "bench runs", "bench find", "dyno show", "dyno set", "dyno beyond"]),
+        Workspace::Cars => Has(&["cars show", "cars add", "cars remove", "cars part add", "cars part remove"]),
+        Workspace::Career => Has(&["career show", "career check"]),
         Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud set", "hud start", "hud export"]),
         Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),
-        Workspace::Mod => Has(&["pack details", "pack repair", "pack export", "modpack export", "modpack convert", "modpack report", "hud export", "history show", "vcs init", "vcs status"]),
+        Workspace::Mod => Has(&["pack details", "pack repair", "pack export", "modpack export", "modpack convert", "modpack report", "hud export", "history show", "vcs init", "vcs status", "import check", "import run"]),
         Workspace::Automation => Has(&["tools list", "tools run", "templates list", "templates show", "templates apply", "forms list", "forms show", "forms check", "forms apply", "rules list", "checks run", "history show", "script run"]),
         Workspace::Agents => Has(&["agents show", "agents stop", "agents resume", "agents mode", "suggestions accept", "suggestions reject"]),
         Workspace::Conflicts => Has(&["vcs conflicts", "vcs resolve", "vcs merge"]),
         Workspace::Extensions => Has(&["ext show", "ext install", "ext list", "ext on", "ext off", "ext remove"]),
-        Workspace::Saves => Has(&["saves list", "saves show", "saves copy", "saves set", "saves undo", "saves fields", "saves compare", "saves duplicate", "saves rename", "saves remove", "saves restore", "saves export", "saves sets"]),
+        Workspace::Saves => Has(&["saves list", "saves show", "saves parts", "saves cars", "saves copy", "saves set", "saves undo", "saves fields", "saves compare", "saves duplicate", "saves rename", "saves remove", "saves restore", "saves export", "saves sets"]),
         Workspace::Settings => WindowOnly("Studio's own settings: layout, units and the look of the window"),
         Workspace::Changes => Has(&["data show", "history show"]),
         Workspace::Data => Has(&["data kinds", "data show", "data set", "data export", "data import", "strings languages", "strings addlanguage", "strings export", "strings import", "dyno show", "dyno set", "dyno beyond"]),
@@ -58,6 +60,7 @@ fn nav_command(c: nav::Command) -> Cli {
             "walks the open window's history; each command is one step of the same history (`history show`), and an edit is taken back by the edit that reverses it",
         ),
         C::NewMod => Has(&["pack create"]),
+        C::ImportFile => Has(&["import check", "import run"]),
         C::Test => WindowOnly("starts the game on the open mod and shows it; the command line has no game window"),
         C::Select
         | C::Back
@@ -212,4 +215,49 @@ fn every_window_command_has_a_command_line_counterpart_or_a_reason() {
     for a in samples {
         check(&format!("menu action {a:?}"), action(&a));
     }
+}
+
+/// Commands of the registry that only a script or another program gives, with the reason: a player never needs them.
+const CLI_ONLY: &[(&str, &str)] = &[
+    ("schema.export", "writes the command line's own JSON schema for tools that call it"),
+    ("edit.group", "several edits sent together as one undo step by a script; the window groups its own edits itself"),
+    ("ops.apply", "applies an operations file of edits written by a script; the window edits one thing at a time"),
+    ("pack.put", "replaces the whole map from a file for a script; the window opens and saves mods"),
+    ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
+];
+
+/// Every command of the registry is reached from the window (it is in a workspace's list above) or is listed
+/// as one only a script needs.
+#[test]
+fn every_registry_command_is_in_the_window_or_is_script_only() {
+    let mut named: Vec<String> = vec![];
+    for w in Workspace::ALL.into_iter().chain(Workspace::PAGES) {
+        if let Has(words) = workspace(w) {
+            named.extend(words.iter().map(|w| w.replace(' ', ".")));
+        }
+    }
+    let mut more = vec![];
+    for c in Command::ALL {
+        more.push(menu_command(c));
+    }
+    for a in [Action::Draw(Draw::Wall { first: None }), Action::Draw(Draw::Ground { points: Vec::new() })]
+        .into_iter()
+        .chain(Tool::ALL.map(Action::Tool))
+    {
+        more.push(action(&a));
+    }
+    for c in more {
+        if let Has(words) = c {
+            named.extend(words.iter().map(|w| w.replace(' ', ".")));
+        }
+    }
+    for (name, why) in CLI_ONLY {
+        assert!(why.len() >= 20 && registry::command(name).is_some(), "{name}");
+    }
+    let missing: Vec<&str> = registry::COMMANDS
+        .iter()
+        .map(|c| c.name)
+        .filter(|n| !named.iter().any(|x| x == n) && !CLI_ONLY.iter().any(|(c, _)| c == n))
+        .collect();
+    assert!(missing.is_empty(), "commands with no place in the window and no reason: {missing:?}");
 }

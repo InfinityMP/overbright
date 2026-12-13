@@ -117,3 +117,38 @@ fn a_flac_recording_lists_decodes_and_sweeps() {
     let e = ob_assets::engine_sounds::decode_flac(&wrong, &dir.join("Tone_V1.flac")).unwrap_err();
     assert!(e.contains("AUD.3"), "{e}");
 }
+
+#[test]
+fn the_windows_helpers_agree_with_the_command_line() {
+    assert_eq!(parse_levels("").unwrap(), [0, 1, 2, 3]);
+    assert_eq!(parse_levels("2, 3").unwrap(), [2, 3]);
+    assert!(parse_levels("4").is_err() && parse_levels("x").is_err());
+    let s = ob_testkit::Scratch::new("studio-engine-add-file");
+    let file = s.path().join("MyEngine.gin");
+    std::fs::write(&file, gin(640)).unwrap();
+    let line = check_file(&file, None).unwrap();
+    assert!(line.starts_with("MyEngine: 1000–7000 rpm"), "{line}");
+    assert!(check_file(&file, Some("bad name")).is_err());
+    assert!(check_file(&s.path().join("none.gin"), None).is_err());
+    let m = s.path().join("mod");
+    let a = add_file(&m, &[], &file, None).unwrap();
+    assert_eq!((a.name.as_str(), a.replaces, a.files.len()), ("MyEngine", false, 2));
+    let r = add_file(&m, &[], &s.path().join("none.gin"), None).unwrap_err();
+    assert!(!r.usage);
+}
+
+#[test]
+fn a_failed_toml_takes_its_gin_back_and_an_existing_gin_is_never_overwritten() {
+    let s = ob_testkit::Scratch::new("studio-engine-orphan");
+    let m = s.path();
+    let dir = m.join(es::RECORDINGS_DIR);
+    std::fs::create_dir_all(dir.join("Fail.toml")).unwrap(); // a folder where the TOML goes: its write fails
+    assert!(add(m, "Fail", &gin(640), es::Op::Add).is_err());
+    assert!(!dir.join("Fail.gin").exists(), "no GIN is left without its TOML");
+    // A GIN that is there (a file of the author's, with no TOML) is refused and kept.
+    std::fs::write(dir.join("Mine.gin"), b"authors").unwrap();
+    let e = add(m, "Mine", &gin(640), es::Op::Add).unwrap_err();
+    assert!(e.contains("already"), "{e}");
+    assert_eq!(std::fs::read(dir.join("Mine.gin")).unwrap(), b"authors");
+    assert!(!dir.join("Mine.toml").exists());
+}

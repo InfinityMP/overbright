@@ -191,7 +191,7 @@ address	kind	name	description	confidence	doc_ref
 0x5005A0	function	Career_StageSponsorWins	stage sponsor wins	verified	formats.md:6105
 0x500670	function	Career_SponsorsEarned	sponsors earned	verified	formats.md:6193
 0x500B60	function	Career_IsFreeRoam	career offline free roam test (game mode 1, no race)	verified	formats.md:5877
-0x500B80	function	Career_GetWonEvents	won-events helper for part lists	inferred	formats.md:6597
+0x500B80	function	Career_EventWon	event won: its visit entry (first with the hash) has +6 = 1	verified	formats.md (Career progression)
 0x500BD0	function	Career_SetCurrentCarSlot	sets current car slot (career +0x873D)	verified	formats.md:10045
 0x500C00	function	Career_StageUnlocked	stage unlocked	verified	formats.md:6523
 0x500CB0	function	Outrun_Gate	outrun gate	verified	formats.md:8098
@@ -2075,7 +2075,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x5035C0	function	Garage_FindCar	a My Cars record or career slot by id	verified	formats.md (My Cars)
 0x521110	function	Customize_FreeUnchangedCar	frees a session-made My Cars record still all stock and names the stock car player 0's	verified	formats.md (My Cars)
 0x55BE00	function	Customize_Back	the customize front end's Back	verified	formats.md (My Cars)
-0x50E900	function	Customize_CarChanged	whether the session car differs from the list's in any of the 0xAA slots	verified	formats.md (My Cars)
+0x50E900	function	Customize_CarChanged	whether the session car differs from the list's: the handling blocks first (0x5B5360 → 0x4FDD90, so performance parts count), then the 0xAA slots	verified	formats.md (My Cars)
 0x516360	function	Garage_IsStockCar	whether an id is one of the stock entries	verified	formats.md (My Cars)
 0x502A40	function	RaceRecord_SetPlayerCar	race record +4 + 4·player = a car id	verified	formats.md (My Cars)
 0x5264B0	function	Race_AssignGridSlots	number racer info +0x03 (grid slot) by order 1/2/3	verified	formats.md:10152
@@ -2122,7 +2122,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x4AE930	function	Gps_IsOff	GPS state (0x501100) not 0-3	verified	formats.md:12500
 0x502420	function	DDay_Running	D-Day script state not 0 or 9	verified	formats.md:12500
 0x5024D0	function	DDay_ShowsCarLot	D-Day script state above 6 (not 9)	verified	formats.md:12500
-0x512870	function	Event_RequirementMet	event / shop requirement by +0x9C kind and +0x74 value	verified	formats.md:12500
+0x512870	function	Shop_ConditionMet	shop +0x9C kind: 0 always, 1 event +0x74 won, 2/3/4 URL/normal/sponsor wins of the stage record >= +0x74	verified	formats.md (Career progression)
 0x5054D0	function	Color_PackARGB	four clamped ints to ARGB	verified	formats.md:12500
 0x5C5030	function	FE_DrawQuad	FE polygon to clip space, half-texel UV inset, Matrox stencil path	verified	formats.md:12500
 0x5EEF70	function	RaceStatus_RecordOf	car's racer record (+0x1C)	verified	formats.md:12500
@@ -2581,7 +2581,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x55EBB0	function	UI_PartsBrowser_StepPart	part list step, UP / DOWN unless at an end	verified	formats.md (Sound round 8)
 0x54FA00	function	UI_PartsBrowser_StepCategory	category strip step, LEFT / RIGHT unless at an end	verified	formats.md (Sound round 8)
 0x553BF0	function	UI_MagazineView_Ctor	vtable 0x79ACF0, +0x2C kept	verified	formats.md (Sound round 8)
-0x5410A0	function	StageRecord_FileCover	files a shot milestone's hash in the stage record's six covers (+0xC4), then the stage end 0x532C70	verified	formats.md (Career audit round 5)
+0x5410A0	function	StageRecord_FileCover	files a shot milestone's hash in the current stage record's six-entry list (+0xC4; none past six; nothing reads the list), then the stage end 0x532C70	verified	formats/career-2.md (Career progression, limit 14)
 0x541220	function	Career_PhotoShootReward	bank += milestone +0x26 + ftol(stage def +4 x visual rating + 0.005); HUD popup; 0x5410A0	verified	formats.md (Career audit round 5)
 0x541940	function	Milestone_PayReward	pays a photo shoot's reward (Bank Reward for Magazine / DVD): 0x541220, then the cover 0x837FD8 = milestone +0x28	verified	formats.md (Menus round 10; Career audit round 5)
 0x528720	function	Tourn_WinnerId	racer id with the most summed points (0x513EB0); a tie goes to racer id 0	verified	formats.md (Career audit round 5)
@@ -4036,3 +4036,29 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x57A5B8	label	TrackLoad_PoolSize	pool size = 0x79DC5C[i] << 10, i = 1 two-player (0x89E7C0 = 2), 2 region L4RG, else 0; → 0x5E4E80 on 0x88EB00	verified	original/streaming.md (Memory)
 0x79DC5C	const	TrackStreamPoolKB	60000, 43000, 36000 (KB): one player, two players, L4RG	verified	original/streaming.md (Memory)
 0x88EB00	global	g_TrackStreamerCore	the streamer object the pool belongs to (+0x69C base, +0x6A0 size, +0x6A4 pool, +0x6A8 borrowed blocks)	verified	original/streaming.md (Memory)
+0x5137C0	function	Career_SponsorSlotCap	signed sponsor race codes +4..+7 naming the type, less filed sponsor wins of the slot	verified	formats.md (Career progression)
+0x5007A0	function	Career_OpenEventsAdd	add to the open list (64, dropped when full) and count its kind	verified	formats.md (Career progression)
+0x500880	function	Career_CountOpenAlways	open events with +0x7F set	verified	formats.md (Career progression)
+0x513510	function	Event_UrlRequirementMet	+0x0C 3: normal wins >= +0x10>>16; 4: milestones done and normal/URL/sponsor >= bytes +0x11/+0x13/+0x12	verified	formats.md (Career progression)
+0x512C00	function	Career_LoadChunk	first 0x80034A10 only; binds the career tables by chunk id and record size	verified	formats.md (Career progression)
+0x512A70	function	Career_LoadStageDefs	0x34A18 stage definitions, sponsor hashes to pointers	verified	formats.md (Career progression)
+0x4FFC90	function	Career_FindEvent	event record by hash, 0 when missing	verified	formats.md (Career progression)
+0x513C50	function	CarLot_BuildUnlocked	0x2E flags by car index (+0x840); a car is locked while its trigger event (by region) is not won	verified	formats.md (Career progression)
+0x8383E0	global	g_CareerEvents	0x34A11 event records (0x88)	verified	formats.md (Career progression)
+0x8383E4	global	g_CareerEventCount	0x34A11 size / 0x88	verified	formats.md (Career progression)
+0x8383F0	global	g_CareerShops	0x34A12 shop records (0xA0)	verified	formats.md (Career progression)
+0x8383F4	global	g_CareerShopCount	0x34A12 size / 0xA0	verified	formats.md (Career progression)
+0x83840C	global	g_Milestones	0x34A16 milestone records (0x40)	verified	formats.md (Career progression)
+0x838408	global	g_MilestoneCount	0x34A16 size / 0x40	verified	formats.md (Career progression)
+0x838424	global	g_WorldChallenges	0x34A1B records (0x18)	verified	formats.md (Career progression)
+0x838420	global	g_WorldChallengeCount	0x34A1B size / 0x18	verified	formats.md (Career progression)
+0x83845C	global	g_CostTable	0x34A1C records (0x28); the unlock test bounds categories by the constant 0x56	verified	formats.md (Career progression)
+0x838460	global	g_CostTableCount	0x34A1C size / 0x28	verified	formats.md (Career progression)
+0x838428	global	g_CareerStrings	0x34A1D string pool	verified	formats.md (Career progression)
+0x838438	global	g_CarUnlocks	0x34A1F records (0x0C: car hash, trigger +4, trigger +8)	verified	formats.md (Career progression)
+0x83843C	global	g_CarUnlockCount	0x34A1F size / 0x0C	verified	formats.md (Career progression)
+0x838440	global	g_DebugCashMillion	when set, the career cash becomes 1,000,000 once (0x551358); no writer in the code	verified	formats.md (Career progression)
+0x838441	global	g_DebugAllShopsOpen	makes Shop_IsOpen true; no writer in the code, 0 in the image	verified	formats.md (Career progression)
+0x863661	global	g_HintStage	last stage whose 60 s Rachel hint was queued (0x528330)	verified	formats.md (Career progression)
+0x8641FC	global	g_LastRaceEvent	cached event 0x04CCE3E1 (S5_CIRCUIT_36)	verified	formats.md (Career progression)
+0x8641F4	global	g_CareerChunkLoaded	0x512C00 binds the tables once	verified	formats.md (Career progression)

@@ -257,7 +257,8 @@ fn a_new_mod_from_home_by_keyboard_opens_ready() {
     let mut s = Studio::new(dir.clone(), None);
     frames(&mut s, size, 1.0, 2);
     // Home with no mod open: Open a mod, New mod…, the places, the tutorials, the two mods, Empty map mod, the
-    // templates.
+    // templates. (The first key press shows the legend line, which takes room from the places list: let it settle.)
+    press(&mut s, size, vec![key(egui::Key::ArrowUp, false, false)]);
     let targets = s.home_targets();
     let empty = targets.iter().rposition(|a| *a == super::shell::HomeAct::NewMod).unwrap();
     assert!(targets[empty + 1..].iter().all(|a| matches!(a, super::shell::HomeAct::Template(_))), "{targets:?}");
@@ -477,5 +478,156 @@ fn a_window_asked_for_a_workspace_opens_on_it_and_keeps_it() {
     s.open_on(Workspace::World);
     frames(&mut s, size, 1.0, 6);
     assert_eq!(s.nav.workspace, Workspace::World);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn stub_file(name: &str, body: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ob-studio-import-files-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join(name);
+    std::fs::write(&f, body).unwrap();
+    f
+}
+
+#[test]
+fn the_import_dialog_opens_from_the_file_menu_the_key_and_the_mod_page_and_imports_a_stub() {
+    let dir = maps("import-menu");
+    let size = (1536, 864);
+    let file = stub_file("lap.obstub", "OBSTUB 1\nhello\n");
+    let mut s = Studio::new(dir.clone(), Some("drift-park"));
+    let (out, _) = frames(&mut s, size, 1.0, 2);
+    // File ▸ Import…
+    let menu = text_at(&out, "File").expect("the File menu");
+    let out = click(&mut s, size, menu);
+    let item = text_at(&out, super::words::IMPORT).expect("File ▸ Import…");
+    click(&mut s, size, item);
+    assert!(s.import.is_some(), "File ▸ Import… opens the dialog");
+    // Esc closes it; Ctrl+Shift+I opens it again.
+    press(&mut s, size, vec![key(egui::Key::Escape, false, false)]);
+    assert!(s.import.is_none());
+    press(&mut s, size, vec![key(egui::Key::I, true, true)]);
+    assert!(s.import.is_some(), "Ctrl+Shift+I opens the dialog");
+    // A file nothing knows: an error verdict and Import stays off.
+    s.import.as_mut().unwrap().path = stub_file("x.txt", "x").display().to_string();
+    let (out, _) = frames(&mut s, size, 1.0, 1);
+    assert!(shapes_text(&out).iter().any(|t| t.contains("No importer knows")), "{:?}", shapes_text(&out));
+    s.pad(Pad::A, InputKind::Xbox);
+    assert!(s.import.is_some(), "refused: the dialog stays");
+    // The stub: a verdict list, then Import by mouse.
+    s.import.as_mut().unwrap().path = file.display().to_string();
+    let (out, _) = frames(&mut s, size, 1.0, 1);
+    assert!(shapes_text(&out).iter().any(|t| t.contains("Stub file, version 1")), "{:?}", shapes_text(&out));
+    assert!(shapes_text(&out).iter().any(|t| t == "Read as Stub file"));
+    let go = text_at(&out, super::words::IMPORT_TITLE).and_then(|_| {
+        // The button is the Import text drawn after the title: take the lowest one.
+        fn walk(s: &egui::Shape, v: &mut Vec<egui::Pos2>) {
+            match s {
+                egui::Shape::Text(t) if t.galley.text() == "Import" => v.push(t.pos + t.galley.rect.center().to_vec2()),
+                egui::Shape::Vec(l) => l.iter().for_each(|s| walk(s, v)),
+                _ => {}
+            }
+        }
+        let mut v = vec![];
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut v));
+        v.into_iter().max_by(|a, b| a.y.total_cmp(&b.y))
+    });
+    click(&mut s, size, go.expect("the Import button"));
+    assert!(s.import.is_none(), "imported and closed");
+    assert!(dir.join("drift-park/imports/lap.obstub").is_file());
+    // The same file again: the verdicts refuse it.
+    s.open_import();
+    s.import.as_mut().unwrap().path = file.display().to_string();
+    let (out, _) = frames(&mut s, size, 1.0, 1);
+    assert!(shapes_text(&out).iter().any(|t| t.contains("has a file of this name already")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_import_dialog_needs_an_open_mod_and_the_mod_page_row_opens_it_by_keyboard_and_pad() {
+    let dir = maps("import-page");
+    let size = (1280, 800);
+    let mut s = Studio::new(dir.clone(), None);
+    frames(&mut s, size, 1.0, 1);
+    s.open_import();
+    assert!(s.import.is_none());
+    assert_eq!(s.verdict.as_deref(), Some(super::words::IMPORT_OPEN_A_MOD_FIRST));
+    let mut s = Studio::new(dir.clone(), Some("drift-park"));
+    s.nav.workspace = Workspace::Mod;
+    frames(&mut s, size, 1.0, 2);
+    s.mod_page.focus = super::mod_page::LINES.iter().position(|l| *l == super::mod_page::Line::Import).unwrap();
+    if let Some(a) = s.mod_page.activate() {
+        s.mod_act(a);
+    }
+    assert!(s.import.is_some(), "Enter on the Import row opens the dialog");
+    // The pad: D-pad down to Cancel, A.
+    s.pad(Pad::Down, InputKind::Xbox);
+    s.pad(Pad::Down, InputKind::Xbox);
+    assert_eq!(s.import.as_ref().unwrap().part(), super::import_dialog::Part::Cancel);
+    s.pad(Pad::A, InputKind::Xbox);
+    assert!(s.import.is_none());
+    // Import by the pad (A in the file field), then the page says what came in.
+    s.open_import();
+    s.import.as_mut().unwrap().path = stub_file("pad.obstub", "OBSTUB 1\nx\n").display().to_string();
+    s.pad(Pad::A, InputKind::Xbox);
+    assert!(s.import.is_none());
+    assert!(dir.join("drift-park/imports/pad.obstub").is_file());
+    assert!(s.mod_page.note.as_ref().is_some_and(|(_, t)| t.contains("pad.obstub")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_import_dialog_draws_at_every_size() {
+    let dir = maps("import-sizes");
+    let file = stub_file("size.obstub", "OBSTUB 1\n\n");
+    for (w, h, sys) in SIZES {
+        let scale = sys * layout::ui_scale((w as f32 / sys) as u32, (h as f32 / sys) as u32);
+        for input in [InputKind::Mouse, InputKind::Keyboard, InputKind::Deck] {
+            let mut s = Studio::new(dir.clone(), Some("drift-park"));
+            s.nav.input = input;
+            s.open_import();
+            s.import.as_mut().unwrap().path = file.display().to_string();
+            let (_, l) = frames(&mut s, (w, h), scale, 2);
+            assert!(l.problems().is_empty(), "{w}x{h}@{sys}: {:?}", l.problems());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A community car folder made from our own placeholder geometry (no art of anyone).
+fn car_folder(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ob-studio-import-cars-{}", std::process::id())).join(name);
+    ob_assets::car::sample_unit::write(&d, name).unwrap();
+    d
+}
+
+#[test]
+fn a_car_folder_is_imported_through_the_dialog_and_a_second_pack_with_the_car_shows_in_the_cars_checks() {
+    let dir = maps("import-car");
+    let size = (1536, 864);
+    let car = car_folder("OBFIX");
+    // Another enabled pack adds the same car.
+    std::fs::create_dir_all(dir.join("harbour-edits/cars")).unwrap();
+    std::fs::write(dir.join("harbour-edits/cars/added.toml"), "[[added]]\nname = \"OBFIX\"\ncopy_of = \"TAXI\"\n").unwrap();
+    std::fs::write(dir.join("enabled.txt"), "harbour-edits\ndrift-park\n").unwrap();
+    let mut s = Studio::new(dir.clone(), Some("drift-park"));
+    frames(&mut s, size, 1.0, 2);
+    s.open_import();
+    s.import.as_mut().unwrap().path = car.display().to_string();
+    let (out, _) = frames(&mut s, size, 1.0, 2);
+    let t = shapes_text(&out);
+    assert!(s.import.is_some(), "the dialog is open");
+    assert!(t.iter().any(|t| t == "Read as Car folder"), "{:?}", &t[t.len().saturating_sub(40)..]);
+    assert!(t.iter().any(|t| t.contains("harbour-edits adds a car named OBFIX too")), "{t:?}");
+    // Enter on the File field imports; the dialog closes and the mod holds the unit and its declaration.
+    press(&mut s, size, vec![key(egui::Key::Enter, false, false)]);
+    assert!(s.import.is_none(), "imported and closed");
+    assert!(dir.join("drift-park/cars/OBFIX/GEOMETRY.BIN").is_file() && dir.join("drift-park/cars/OBFIX/TEXTURES.BIN").is_file());
+    assert!(std::fs::read_to_string(dir.join("drift-park/cars/added.toml")).unwrap().contains("OBFIX"));
+    // The Cars workspace lists it, and its checks name the other pack.
+    s.nav.workspace = Workspace::Cars;
+    s.cars_feed();
+    let (out, _) = frames(&mut s, size, 1.0, 2);
+    let t = shapes_text(&out);
+    assert!(t.iter().any(|t| t.contains("OBFIX: harbour-edits adds a car with the same name")), "{t:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

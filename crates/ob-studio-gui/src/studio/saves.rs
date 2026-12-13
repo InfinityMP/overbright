@@ -64,6 +64,8 @@ pub enum Id {
     Against,
     /// The other profile or copy the Compare part uses (chips: Previous, Next).
     CompareWith,
+    /// The car builds of the mod for a car (chips: Previous, Next, Put in the draft, Save as a build).
+    Build(Place),
     /// Keep the copies as a set (typed name).
     SetMake,
     /// A profile set (chips: Bring back, Export, Remove).
@@ -171,6 +173,16 @@ pub struct State {
     pub section: Section,
     /// A row the page should put the focus on after the last action.
     pub want: Option<Id>,
+    /// The open mod's car builds (id, the build or why it does not read) and the cars the installed packs add.
+    builds: Vec<ob_studio::builds::Listed>,
+    packs_cars: Vec<ob_studio::cars::AddedCar>,
+    /// The registry over the game's data, which the builds are checked against (None: the stand-in answers).
+    build_reg: Option<std::sync::Arc<ob_studio::cars::PackRegistry>>,
+    has_mod: bool,
+    /// The build each car's row shows (place among [`State::builds`]).
+    build_pick: HashMap<Place, usize>,
+    /// A build to keep in the mod (taken by the window each frame).
+    pub keep: Option<ob_studio::builds::CarBuild>,
 }
 
 fn tag() -> Option<String> {
@@ -188,6 +200,7 @@ pub fn label(f: Field) -> String {
         Field::Locked(n) => format!("{} · {}", words::saves_slot(n), t(words::SAVES_LOCKED)),
         Field::Car(n) => format!("{} · {}", words::saves_slot(n), t(words::SAVES_CAR)),
         Field::Spent(n) => format!("{} · {}", words::saves_slot(n), t(words::SAVES_SPENT)),
+        Field::Upgrade(p, k) => format!("{} · {} {k}", place_name(p), t(words::BUILD_UPGRADE)),
         Field::Part(p, k) => format!("{} · {}", place_name(p), parts::slot_name(k)),
         Field::Owned(n, at, mask) => format!("{} · {} · {at:#X}.{mask:#04X}", words::saves_slot(n), t(words::SAVES_OWNED)),
         Field::RacesEntered => t(words::SAVES_RACES_ENTERED).into(),
@@ -322,6 +335,12 @@ impl State {
             open: None,
             section: Section::Career,
             want: None,
+            builds: vec![],
+            packs_cars: vec![],
+            build_reg: None,
+            has_mod: false,
+            build_pick: HashMap::new(),
+            keep: None,
         }
     }
 
@@ -617,6 +636,9 @@ impl State {
                         v.push(Id::PickPart(c.place));
                     }
                     v.push(Id::Part(c.place));
+                    if self.has_mod {
+                        v.push(Id::Build(c.place));
+                    }
                 }
             }
             Section::Unlocks => v.extend((0..8).map(|n| Id::Edit(Field::Completed(n)))),
@@ -667,6 +689,7 @@ impl State {
                 }
                 v
             }
+            Id::Build(_) => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT), t(words::BUILD_PUT), t(words::BUILD_SAVE)],
             Id::Edit(_) | Id::Part(_) | Id::Locked(_) => vec![],
         }
     }
@@ -676,7 +699,7 @@ impl State {
             Id::Section => Section::ALL.get(k) == Some(&self.section),
             Id::Against => k == self.against as usize,
             Id::Draft | Id::Undo => k == 0,
-            Id::PickSlot(_) | Id::PickPart(_) | Id::PickCar(_) | Id::CompareWith => false,
+            Id::PickSlot(_) | Id::PickPart(_) | Id::PickCar(_) | Id::CompareWith | Id::Build(_) => false,
             Id::PartsShown => k == self.parts_shown as usize,
             _ => k == 0,
         }
@@ -888,6 +911,7 @@ impl State {
                 None => note(None),
             },
             Id::Part(_) => Act::Text(String::new()),
+            Id::Build(p) => note(self.build_act(p, chip)),
             Id::Locked(k) => match locked::find(k) {
                 Some(l) => note(Some((Mark::Info, format!("{}: {}: {}", words::t(l.what), words::t(l.why.label()), words::t(l.text))))),
                 None => note(None),
@@ -1004,6 +1028,113 @@ impl State {
         };
         self.reload();
         r
+    }
+
+    /// The window gives the page the open mod's car builds, and the cars the installed packs add.
+    pub fn feed_builds(
+        &mut self,
+        has_mod: bool, builds: Vec<ob_studio::builds::Listed>,
+        packs_cars: Vec<ob_studio::cars::AddedCar>,
+        reg: Option<std::sync::Arc<ob_studio::cars::PackRegistry>>,
+    ) {
+        self.has_mod = has_mod;
+        self.build_reg = reg;
+        self.builds = builds;
+        self.packs_cars = packs_cars;
+        let n = self.builds.len().max(1);
+        for v in self.build_pick.values_mut() {
+            *v = (*v).min(n - 1);
+        }
+    }
+
+    pub fn builds(&self) -> &[ob_studio::builds::Listed] {
+        &self.builds
+    }
+
+    /// The registry the builds are checked against: the game's own (the one the add-on loader reads, with the mod's
+    /// cars and the packs switched on), or the stand-in with the installed packs' cars when the game's does not read.
+    fn build_registry(&self) -> Box<dyn ob_studio::cars::CarRegistry> {
+        if let Some(real) = &self.build_reg {
+            return Box::new(super::cars::RcReg(real.clone(), vec![]));
+        }
+        let names = self.parts.as_ref().and_then(Option::as_ref).map(Catalogue::type_names).unwrap_or_default();
+        let mut r = ob_studio::cars::StubRegistry::new(names, ob_studio::cars::Added::default());
+        r.others = self.packs_cars.clone();
+        Box::new(r)
+    }
+
+    /// A build row's chip: step through the mod's builds, put the shown one in the draft, or keep the car as a build.
+    fn build_act(&mut self, p: Place, chip: usize) -> Option<(Mark, String)> {
+        use ob_studio::builds as b;
+        let len = self.builds.len();
+        let at = self.build_pick.get(&p).copied().unwrap_or(0).min(len.saturating_sub(1));
+        match chip {
+            0 | 1 => {
+                if len > 0 {
+                    self.build_pick.insert(p, if chip == 0 { (at + len - 1) % len } else { (at + 1) % len });
+                }
+                None
+            }
+            2 => {
+                let Some((_, shown)) = self.builds.get(at).cloned() else { return Some((Mark::Warn, words::t(words::BUILD_NONE).into())) };
+                let build = match shown {
+                    Ok(x) => x,
+                    Err(e) => return Some((Mark::Error, e)),
+                };
+                self.part_tables();
+                let reg = self.build_registry();
+                let st = b::status(&build, &*reg);
+                if !st.is_ready() {
+                    return Some((Mark::Error, format!("{}: {}", build.name, st.text())));
+                }
+                let cat = self.parts.as_ref().and_then(Option::as_ref)?;
+                let open = self.open.as_mut()?;
+                let plan = match b::plan(&open.save, p, &build, cat, &*reg) {
+                    Ok(x) => x,
+                    Err(e) => return Some((Mark::Error, e.to_string())),
+                };
+                let n = plan.draft.changes.len();
+                // The build replaces what the draft already says about this car's parts and upgrade state.
+                if !plan.second_step {
+                    open.draft.changes.retain(|c| !matches!(c.field, Field::Part(q, _) | Field::Upgrade(q, _) if q == p));
+                    open.draft.added.retain(|a| Place::Career(a.slot) != p);
+                }
+                for c in plan.draft.changes.iter() {
+                    if let Err(e) = open.draft.set_checked(&open.save, *c, Some(cat)) {
+                        return Some((Mark::Error, e.to_string()));
+                    }
+                }
+                for a in &plan.draft.added {
+                    open.draft.added.retain(|x| x.slot != a.slot);
+                    open.draft.added.push(a.clone());
+                }
+                let mut msg = words::build_put(&build.name, n);
+                if plan.second_step {
+                    msg = format!("{msg} · {}", words::t(words::BUILD_SECOND_STEP));
+                }
+                if !plan.draft.added.is_empty() {
+                    msg = format!("{msg} · {}", words::t(words::BUILD_ADDED));
+                }
+                if !plan.skipped.is_empty() {
+                    msg = format!("{msg} · {}", plan.skipped.join("; "));
+                }
+                Some((if plan.skipped.is_empty() { Mark::Ok } else { Mark::Warn }, msg))
+            }
+            _ => {
+                self.part_tables();
+                let cat = self.parts.as_ref().and_then(Option::as_ref)?;
+                let open = self.open.as_ref()?;
+                let car = cat.car(self.car_type(p)).unwrap_or("car").to_string();
+                let name = format!("{car} {}", place_name(p));
+                match b::capture(&open.save, p, cat, &name) {
+                    Ok(x) => {
+                        self.keep = Some(x);
+                        Some((Mark::Ok, words::build_kept(&name)))
+                    }
+                    Err(e) => Some((Mark::Error, e.to_string())),
+                }
+            }
+        }
     }
 
     fn close(&mut self, force: bool) -> bool {
@@ -1313,6 +1444,23 @@ impl State {
                 if pending > 0 { words::saves_draft_count(pending) } else { t(words::SAVES_SET_PART_HINT).into() },
                 None,
             ));
+            if self.has_mod {
+                let at = self.build_pick.get(&c.place).copied().unwrap_or(0).min(self.builds.len().saturating_sub(1));
+                // The row's value stays short; what is wrong with the build is a line of its own that wraps.
+                let (value, why) = match self.builds.get(at) {
+                    None => (t(words::BUILD_NONE).to_string(), None),
+                    Some((_, Err(e))) => (self.builds[at].0.to_string(), Some(e.to_string())),
+                    Some((_, Ok(b))) => {
+                        let st = ob_studio::builds::status(b, &*self.build_registry());
+                        (format!("{} · {} · {}/{}", b.name, b.car, at + 1, self.builds.len()), (!st.is_ready()).then(|| st.text()))
+                    }
+                };
+                v.push(self.row(Id::Build(c.place), Mark::Info, t(words::BUILD_ROW).into(), value, tag()));
+                if let Some(why) = why {
+                    v.push(Self::text(why, true, Some(Mark::Warn)));
+                }
+                v.push(Item::Chips(Line::Save(Id::Build(c.place))));
+            }
         }
         self.locked(Self::locked_keys(Section::Cars), v);
     }

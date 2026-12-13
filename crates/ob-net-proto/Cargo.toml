@@ -1,0 +1,11 @@
+[package]
+name = "ob-net-proto"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's online wire protocol: versioned messages (postcard), framing, size caps and validation. No game, window or network code."
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+postcard = { version = "1", default-features = false, features = ["use-std"] }

@@ -42,6 +42,9 @@ impl Game {
     /// (called from `update_world`).
     pub(crate) fn finish_race(&mut self, end: RaceEnd) -> Flow {
         let RaceEnd { time } = end;
+        if let Some(flow) = self.online_race_finished(time) {
+            return flow;
+        }
         let Mode::Race(race) = &mut self.mode else { unreachable!("finish_race outside a race") };
         race.end_unfinished();
         // The race's ending scene (see `play_race_ending`): its
@@ -120,7 +123,7 @@ impl Game {
         // downhill track too).
         let scores = race.score();
         let (rows, player_row) = result_rows(race, &runs, &order, &board, place_of, &name, scores);
-        track_record(race, &event, &self.game_data.career, self.profile.as_mut(), player_row, scores);
+        track_record(race, &event, &self.game_data.career, self.profile.as_mut(), player_row, scores, self.sim.map_race.is_some());
         if race.round + 1 < rounds {
             let mut field = race.field.clone();
             field.points = points;
@@ -361,6 +364,7 @@ fn track_record(
     profile: Option<&mut Profile>,
     player_row: Option<usize>,
     scores: Option<i32>,
+    saved_route: bool,
 ) {
     // 0x551440 → 0x515990 → 0x502DF0: the race's record
     // (track, laps flag, backward) — the player's best lap
@@ -369,7 +373,9 @@ fn track_record(
     // the track's +0x94 bits). **Inferred**: the laps flag
     // 0x89E7BC is the route's loop.
     let track_no = event.round_track(race.round);
+    // A saved race's own route is not the base track's: its times are no record of that track.
     if race.replay.playback.is_none()
+        && !saved_route
         && let (Some(t), Some(p)) = (data.tracks.get(&track_no), profile)
     {
         // 0x515990's totals (profile +0xA00…): the place

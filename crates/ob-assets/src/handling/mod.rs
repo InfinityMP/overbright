@@ -504,6 +504,8 @@ pub fn launch_run(h: &Handling, type_index: usize, mut visit: impl FnMut(&Launch
     let final_drive = split * g.final_drive_rear + (1.0 - split) * g.final_drive_front;
     let radius = (1.0 - split) * h.wheel_radii[0] + split * h.wheel_radii[1];
     let (up, _) = shift_points(h);
+    // An added car reads its base car's factors (crate::car::added::table_index).
+    let type_index = crate::car::added::table_index(type_index);
     let f60 = ZERO_60_FACTOR.get(type_index).copied().unwrap_or(0.0);
     let f100 = ZERO_100_FACTOR.get(type_index).copied().unwrap_or(0.0);
     let mut out = LaunchTimes::default();

@@ -15,7 +15,14 @@ impl Game {
                 self.icon_menu(MenuKind::Career)
             }
             // Quick Race → UI_QRModeSelect (0x4FC050).
-            Action::QuickRace => self.icon_menu(MenuKind::QrMode),
+            Action::QuickRace => {
+                self.leave_saved_races()
+            }
+            Action::SavedRaces => self.icon_menu(MenuKind::SavedRaces),
+            Action::SavedRace(i) => match self.pick_saved_race(i) {
+                Some(event) => self.quick_car_select(Some(event)),
+                None => return Ok(None),
+            },
             // Online (0x4AECB0 → UI_Main's 0xD05FC3A3, 0x4F98B0): game
             // mode 8 and the online flow's first screen, UI_OLISPConnect.
             Action::Online => {
