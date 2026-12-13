@@ -128,6 +128,9 @@ pub struct Want {
     /// A page with the right dock beside its slab (the Mod page's Browser tab): open at 1400 and wider, a drawer
     /// under that, as a tool workspace's right dock is.
     pub page_dock: bool,
+    /// A page that is a table or a board (Data, Changes, Career): its slab takes the whole width, not the reading
+    /// width of a page of text.
+    pub wide: bool,
 }
 
 impl Want {
@@ -141,6 +144,7 @@ impl Want {
             mod_name_w: 140.0,
             reading: false,
             page_dock: false,
+            wide: false,
         }
     }
 }
@@ -238,7 +242,7 @@ pub fn layout(w: f32, h: f32, want: &Want) -> Layout {
                     out.drawer = Some(r(area.right() - dw, content.top(), dw, content.height()));
                 }
             }
-            let slab_w = (area.width() - 2.0 * PAGE_MARGIN).min(PAGE_MAX_W);
+            let slab_w = (area.width() - 2.0 * PAGE_MARGIN).min(if want.wide { f32::MAX } else { PAGE_MAX_W });
             out.view = r(
                 area.left() + PAGE_MARGIN,
                 area.top() + PAGE_MARGIN,
@@ -507,7 +511,7 @@ mod tests {
             for ws in Workspace::ALL {
                 for legend in [false, true] {
                     for (drawer_open, page_dock) in [(false, false), (true, false), (false, true), (true, true)] {
-                        let want = Want { legend, drawer_open, page_dock, ..Want::new(ws.kind()) };
+                        let want = Want { legend, drawer_open, page_dock, wide: ws.wide(), ..Want::new(ws.kind()) };
                         let l = layout(lw, lh, &want);
                         let small = w < 960 || h < 600;
                         assert_eq!(l.too_small, small, "{w}x{h}");
@@ -550,6 +554,10 @@ mod tests {
         assert!((wide.view.width() - narrow.view.width() - 512.0).abs() < 0.5);
         let page = layout(2048.0, 864.0, &Want::new(Kind::Page));
         assert_eq!(page.view.width(), PAGE_MAX_W);
+        // A table or a board takes the whole width.
+        let table = layout(2048.0, 864.0, &Want { wide: true, ..Want::new(Kind::Page) });
+        assert_eq!(table.view.width(), table.content.width() - 2.0 * PAGE_MARGIN);
+        assert!(table.view.width() > PAGE_MAX_W);
     }
 
     #[test]
