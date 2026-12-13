@@ -46,3 +46,7 @@ state	crates/ob-render/src/render/native/world/plan.rs	pub static FORCE_MASK_FRO
 state	crates/ob-render/src/render/native/world/plan.rs	pub static MASK_FROM_MAIN_DEVICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);	tests: the counter they read back
 qol	crates/ob-render/src/render/native/frame_settings.rs	pub use ob_settings::qol::RenderOptions;	the type's re-export: RenderOptions lives with the settings store that fills it
 state	crates/ob-render/src/render/native/ui/geom_dump.rs	static MOUSE: OnceLock<MouseHooks> = OnceLock::new();	dev-harness only: the menus layer hands over the mouse hooks once (set-once, no state changes after)
+state	crates/ob-render/src/render/core/meta_guard.rs	static LOCK: Mutex<()> = Mutex::new(());	the Mesa meta guard: driver entry points and its lock are process-wide by nature (hooked C function pointers)
+state	crates/ob-render/src/render/core/meta_guard.rs	pub static GUARDED_CALLS: AtomicUsize = AtomicUsize::new(0);	the Mesa meta guard: driver entry points and its lock are process-wide by nature (hooked C function pointers)
+state	crates/ob-render/src/render/core/meta_guard.rs	pub static REAL: [AtomicPtr<c_void>; SETS] =	the Mesa meta guard: driver entry points and its lock are process-wide by nature (hooked C function pointers)
+state	crates/ob-render/src/render/core/meta_guard.rs	static REGISTRY: Mutex<Registry> =	the Mesa meta guard: driver entry points and its lock are process-wide by nature (hooked C function pointers)
