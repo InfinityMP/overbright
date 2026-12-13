@@ -216,6 +216,62 @@ pub fn compare(before: &Added, after: &Added) -> Vec<Row> {
     out
 }
 
+/// The car registry of the game's data (`ob_assets::car::registry_view`), as the mod being edited sees it: the game's
+/// cars, this mod's list as its history holds it and the cars other packs add.
+pub struct PackRegistry(pub ob_assets::car::registry_view::View);
+
+impl PackRegistry {
+    /// Built over the game folder's GLOBALB, the mod's list (`mine`: its text, and its folder for the car units) and
+    /// the packs switched on, the edited mod itself left out of them.
+    pub fn open(game: &std::path::Path, mine: Option<&str>, mod_dir: Option<&std::path::Path>) -> Result<PackRegistry, String> {
+        let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(game, "GLOBAL/GLOBALB.BUN"))
+            .map_err(|e| format!("GLOBALB.BUN: {e}"))?;
+        let others: Vec<(String, std::path::PathBuf)> =
+            ob_assets::mod_packs::roots().into_iter().filter(|(_, d)| Some(d.as_path()) != mod_dir).collect();
+        ob_assets::car::registry_view::View::new(&globalb, (mine, mod_dir), &others).map(PackRegistry)
+    }
+}
+
+impl CarRegistry for PackRegistry {
+    fn base_cars(&self) -> Vec<String> {
+        self.0.base_cars()
+    }
+
+    fn added_cars(&self) -> Vec<AddedCar> {
+        self.0.added_cars().into_iter().map(|c| AddedCar { name: c.name, copy_of: c.copy_of, pack: c.pack }).collect()
+    }
+
+    fn clash(&self, name: &str) -> Option<Clash> {
+        use ob_assets::car::registry_view::Taken;
+        self.0.clash(name).map(|t| match t {
+            Taken::Base => Clash::Base,
+            Taken::Pack(p) => Clash::Pack(p),
+            Taken::Mine => Clash::Mine,
+        })
+    }
+
+    fn checks(&self, name: &str) -> Vec<Check> {
+        use ob_assets::car::registry_view::Level as L;
+        self.0
+            .checks(name)
+            .into_iter()
+            .map(|(l, text)| Check {
+                level: match l {
+                    L::Info => Level::Info,
+                    L::Warning => Level::Warning,
+                    L::Error => Level::Error,
+                },
+                car: name.into(),
+                text,
+            })
+            .collect()
+    }
+
+    fn preview_source(&self, name: &str) -> Option<String> {
+        self.0.preview_source(name)
+    }
+}
+
 /// The registry as the file alone can answer: the game's car names, this mod's list and (for the clash test) the
 /// cars other packs add. Replaced by the loader's registry in #594.
 pub struct StubRegistry {

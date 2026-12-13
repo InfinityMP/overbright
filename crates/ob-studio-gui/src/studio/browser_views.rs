@@ -202,6 +202,21 @@ impl Page {
                     }
                     drawn.buttons.push(ar);
                 }
+                // The second row: any car, and a recording of your own.
+                let ur = Rect::from_min_size(br.left_top() - vec2(0.0, 30.0), vec2(150.0, 24.0));
+                if ur.top() > r.top() + 120.0 {
+                    if ui.put(ur, small_button(words::t(words::ENGINE_USE_FOR_CAR), false)).clicked() {
+                        *act = Some(Act::UseEngine { name: e.name.clone() });
+                    }
+                    drawn.buttons.push(ur);
+                    let nr = Rect::from_min_size(ur.right_top() + vec2(8.0, 0.0), vec2(150.0, 24.0));
+                    if nr.right() <= r.right() - 4.0 {
+                        if ui.put(nr, small_button(words::t(words::ENGINE_ADD), false)).clicked() {
+                            *act = Some(Act::AddEngine);
+                        }
+                        drawn.buttons.push(nr);
+                    }
+                }
             }
             _ => {}
         }

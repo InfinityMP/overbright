@@ -437,10 +437,10 @@ how an edit moves between mods or branches without a merge ([Studio automation](
 ## Same as the window
 
 The window's commands and the command line's are the same functions (the Automation page runs `tools run`, `templates apply`, `forms apply` and `script run` themselves): the Runs list, Data grid, Browser index and
-collision layer the window draws are read from the code the commands call (`ob_studio::runs`, `data`, `browser`,
+collision layer the window draws are read from the code the commands call (the Engine sounds dialogs write through `engine add` and `engine assign`'s own functions) (`ob_studio::runs`, `data`, `browser`,
 `collision_view`). A test (`crates/ob-studio-gui/src/studio/parity_tests.rs`) lists the window's workspaces, menu
 actions, menu commands and key table and fails when one has neither a counterpart here nor a reason to be
-window-only. The window's Repair, Convert and Edit report buttons run `pack repair`, `modpack convert` and
+window-only. The same test also fails when a command of the registry is in no workspace's list and not in its short list of script-only commands (`schema export`, `edit group`, `ops apply`, `pack put`, `race put`). The window's Repair, Convert and Edit report buttons run `pack repair`, `modpack convert` and
 `modpack report` themselves (`ob_studio::cli::run_for_window`), so their words are the command line's. What stays in the window only: the camera, layout and what is drawn (View, Frame, Reset camera), focus,
 areas, places and dialogs, the Test and Drive here buttons that start the game on the open mod (the tool has no
 game window), Undo and Redo (a command is one step of the same history, `history show`; an edit is taken back by

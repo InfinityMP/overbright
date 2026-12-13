@@ -8,13 +8,14 @@
 //! * **This mod's cars**: each added car with Preview on the Bench (the Bench shows the car it is a copy of until the
 //!   add-on loader gives it its own), Values in Data (the Cars table of the Data page) and Remove.
 //! * **Checks**: what is wrong with each added car, worst first, from the car registry. The registry here is the
-//!   stand-in [`ob_studio::cars::StubRegistry`]; the add-on loader's takes its place (#594).
+//!   registry of the game's data ([`ob_studio::cars::PackRegistry`], the one the add-on loader reads); without the game's
+//!   data the stand-in [`ob_studio::cars::StubRegistry`] answers from the mod's file alone.
 //!
 //! The page never writes itself: what it asks for is an [`Ask`] the window carries out, so the history step is made
 //! where every other Studio edit is made.
 
 use ob_look::lamp::Mark;
-use ob_studio::cars::{self, Added, AddedCar, CarRegistry, StubRegistry};
+use ob_studio::cars::{self, Added, AddedCar, CarRegistry, PackRegistry, StubRegistry};
 use ob_studio::session::Level;
 
 use super::lists::{Item, Line};
@@ -65,13 +66,15 @@ pub struct State {
     /// The car to copy (index into [`State::sources`]) and the typed name.
     source: usize,
     name: String,
+    /// The registry over the game's data, for the list this state holds (None: the stand-in answers).
+    pack: Option<std::sync::Arc<PackRegistry>>,
     /// What the window should do (taken each frame).
     pub ask: Option<Ask>,
 }
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), ask: None }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, others: vec![], source: 0, name: String::new(), pack: None, ask: None }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -85,15 +88,27 @@ impl State {
         self.source = self.source.min(self.sources().len().saturating_sub(1));
     }
 
-    /// The cars the game's other packs add, so a name two packs add shows in the checks.
+    /// The registry over the game's data this list was checked with; None when it is not read.
+    pub fn set_registry(&mut self, r: Option<std::sync::Arc<PackRegistry>>) {
+        self.pack = r;
+    }
+
+    /// The cars the game's other packs add, so a name two packs add shows in the checks when the game's registry is
+    /// not read (the game's registry has them already).
     pub fn set_others(&mut self, others: Vec<AddedCar>) {
         self.others = others;
     }
 
-    fn registry(&self) -> StubRegistry {
-        let mut r = StubRegistry::new(self.bases.clone(), self.added.clone());
-        r.others = self.others.clone();
-        r
+    /// The registry the page answers from: the game's, or the stand-in with the other packs' cars.
+    fn registry(&self) -> Box<dyn CarRegistry> {
+        match &self.pack {
+            Some(p) => Box::new(RcReg(p.clone(), self.others.clone())),
+            None => {
+                let mut r = StubRegistry::new(self.bases.clone(), self.added.clone());
+                r.others = self.others.clone();
+                Box::new(r)
+            }
+        }
     }
 
     /// The cars that can be copied: the game's, then this mod's.
@@ -148,8 +163,8 @@ impl State {
             Id::Car(i) => {
                 let Some(c) = self.added.cars.get(i).cloned() else { return Act::Note(None) };
                 match chip {
-                    0 => match self.registry().preview_source(&c.name) {
-                        Some(src) => self.ask = Some(Ask::Bench(src)),
+                    0 => match self.registry().preview_source(&c.name).as_ref() {
+                        Some(src) => self.ask = Some(Ask::Bench(src.clone())),
                         None => return Act::Note(Some((Mark::Error, words::cars_no_preview(&c.name)))),
                     },
                     1 => self.ask = Some(Ask::Data),
@@ -176,7 +191,8 @@ impl State {
         if self.name.is_empty() {
             return Act::Note(Some((Mark::Warn, words::t(words::CARS_TYPE_A_NAME).into())));
         }
-        match cars::add_copy(&self.registry(), &self.added, &self.name, &src) {
+        let made = cars::add_copy(&*self.registry(), &self.added, &self.name, &src);
+        match made {
             Ok(now) => {
                 let made = words::cars_made(&self.name, &src);
                 self.ask = Some(Ask::Commit { label: words::cars_step_add(&self.name), text: now.write() });
@@ -246,7 +262,7 @@ impl State {
         }
         if !self.added.cars.is_empty() {
             v.push(Item::Head(t(words::CARS_CHECKS).into()));
-            let all = cars::all_checks(&reg);
+            let all = cars::all_checks(&*reg);
             if !all.iter().any(|k| k.level >= Level::Warning) {
                 v.push(Self::text(t(words::NO_PROBLEMS), false, Some(Mark::Ok)));
             }
@@ -266,5 +282,39 @@ impl State {
 impl Default for State {
     fn default() -> State {
         State::new()
+    }
+}
+
+/// A shared registry as a [`CarRegistry`].
+/// The game's registry plus the cars the mod folder's other enabled packs add (the game's registry reads the game's
+/// own pack list; the mod folder's `enabled.txt` can name more).
+struct RcReg(std::sync::Arc<PackRegistry>, Vec<AddedCar>);
+
+impl CarRegistry for RcReg {
+    fn base_cars(&self) -> Vec<String> {
+        self.0.base_cars()
+    }
+    fn added_cars(&self) -> Vec<cars::AddedCar> {
+        self.0.added_cars()
+    }
+    fn clash(&self, name: &str) -> Option<cars::Clash> {
+        self.0.clash(name).or_else(|| {
+            self.1.iter().find(|o| o.name == name).map(|o| cars::Clash::Pack(o.pack.clone().unwrap_or_else(|| "another pack".into())))
+        })
+    }
+    fn checks(&self, name: &str) -> Vec<cars::Check> {
+        let mut out = self.0.checks(name);
+        if self.0.added_cars().iter().any(|c| c.name == name && c.pack.is_none()) {
+            for o in self.1.iter().filter(|o| o.name == name) {
+                let pack = o.pack.as_deref().unwrap_or("another pack");
+                if !out.iter().any(|c| c.text.contains(pack)) {
+                    out.push(cars::Check { level: ob_studio::session::Level::Error, car: name.into(), text: format!("{pack} adds a car with the same name") });
+                }
+            }
+        }
+        out
+    }
+    fn preview_source(&self, name: &str) -> Option<String> {
+        self.0.preview_source(name)
     }
 }

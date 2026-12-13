@@ -24,6 +24,8 @@ pub enum Workspace {
     Bench,
     /// A new car made from a copy of one the game has: its name, its checks, its preview on the Bench.
     Cars,
+    /// The save editor (Ctrl+F): a profile's career, cars and unlocks, edited on a copy. A player's tool, not a mod's.
+    Saves,
     Mod,
     Settings,
     /// The Changes page (Ctrl+D): not on the rail; it opens over World and goes back to where it was opened.
@@ -38,8 +40,6 @@ pub enum Workspace {
     Extensions,
     /// The Automation page (Ctrl+U): tools, templates, forms, check rules and script lines; not on the rail either.
     Automation,
-    /// The Saves page (Ctrl+F): a profile's career, cars and unlocks, edited on a copy; not on the rail either.
-    Saves,
 }
 
 /// Where a workspace sits on the rail.
@@ -66,7 +66,7 @@ pub enum Kind {
 
 impl Workspace {
     /// Every workspace in rail order (top to bottom).
-    pub const ALL: [Workspace; 11] = [
+    pub const ALL: [Workspace; 12] = [
         Workspace::Home,
         Workspace::World,
         Workspace::Races,
@@ -76,6 +76,7 @@ impl Workspace {
         Workspace::Hud,
         Workspace::Bench,
         Workspace::Cars,
+        Workspace::Saves,
         Workspace::Mod,
         Workspace::Settings,
     ];
@@ -163,10 +164,10 @@ impl Workspace {
             | Workspace::Hud
             | Workspace::Bench
             | Workspace::Cars
+            | Workspace::Saves
             | Workspace::Changes
             | Workspace::Data => Section::Make,
-            Workspace::Mod | Workspace::Agents | Workspace::Conflicts | Workspace::Extensions => Section::Share,
-            Workspace::Mod | Workspace::Agents | Workspace::Automation | Workspace::Saves => Section::Share,
+            Workspace::Mod | Workspace::Agents | Workspace::Conflicts | Workspace::Extensions | Workspace::Automation => Section::Share,
             Workspace::Settings => Section::Bottom,
         }
     }
@@ -207,22 +208,20 @@ impl Workspace {
     }
 
     /// The pages that are not on the rail (opened by key, address or a button).
-    pub const PAGES: [Workspace; 7] = [
+    pub const PAGES: [Workspace; 6] = [
         Workspace::Changes,
         Workspace::Data,
         Workspace::Agents,
         Workspace::Automation,
         Workspace::Conflicts,
         Workspace::Extensions,
-        Workspace::Saves,
     ];
 
     /// The rail's entry that shows as current while this is open (Changes: World).
     pub fn on_rail(self) -> Workspace {
         match self {
             Workspace::Changes | Workspace::Data => Workspace::World,
-            Workspace::Agents | Workspace::Conflicts | Workspace::Extensions => Workspace::Mod,
-            Workspace::Agents | Workspace::Automation | Workspace::Saves => Workspace::Mod,
+            Workspace::Agents | Workspace::Conflicts | Workspace::Extensions | Workspace::Automation => Workspace::Mod,
             w => w,
         }
     }
@@ -251,6 +250,7 @@ mod tests {
             sections,
             [
                 Section::Top,
+                Section::Make,
                 Section::Make,
                 Section::Make,
                 Section::Make,
