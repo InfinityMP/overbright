@@ -9,6 +9,42 @@ game's own records with the original's value as a guard ([records.md](records.md
 overlays take the place of the merges of §4.2 for the fields records.md lists. A car's engine curve, gears and shift points are edited as curves on Studio's Dyno ([studio.md](../studio.md#dyno)); the values stay inside the range the game's own cars use unless the mod sets `beyond_limits` ([records.md](records.md)). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
+## Implemented: the `cars` kind (graduation of unit `global`, #600)
+
+`overbright-import graduate --kind cars` moves the car data of `GLOBAL/GLOBALB.BUN` into open files of the base set's
+`global` bundle (`crates/ob-asset-format/src/cars.rs`). This is the first graduated kind: it uses the machinery of
+[import.md](import.md) §4.2 and passes Eq1 (the model hash of the original's bytes equals that of the items), the
+rebuild invariant (`bytes` proof: every claimed chunk is written back byte for byte) and the load-speed gate
+([performance.md](performance.md) §6, scene `unit`). **What is implemented differs from the full design below**:
+
+| Chunk of `GLOBALB.BUN` | Items | Form |
+|---|---|---|
+| 0x34600 car types | `global/cars/index.toml`, `global/cars/types/<NAME>.toml` | text, one record each |
+| 0x30220 preset rides | `global/cars/presets.toml` | text, `[[preset]]` per record |
+| 0x34A15 performance packages (both career copies) | `global/cars/performance.toml` | text, `[[package]]` per record; a second copy that differs is `performance-2.toml` |
+| 0x34603..0x3460C part database, 0x34607 slot groups, 0x34A1A tuning unlocks, 0x34A1C costs, 0x34A31 AI presets, 0x34A32, 0x34A33 | `global/parts/*.bin`, `global/cars/*.bin` | stored, the chunk body as it is (layouts: §3.4–§3.6) |
+
+- A record file writes every byte of the record. The named fields are the keys of the record overlays
+  ([records.md](records.md): `mass`, `wheel.fl.x`, `tyre.front.grip`, `slot` lists as `slots = [...]`), text fields
+  (`name`, `skin_name`, `geometry_path`, `geometry_lzc_path`, `manufacturer`, a preset's `car`) are strings, and every
+  run of bytes that no named field covers is one open field `u_0x<offset> = "hex:…"`. Zero cells are left out. The
+  names of §3.2 (`chassis.mass_tonne`, …) and its derived defaults are the design's; an item written today keeps the
+  overlay names, and a rename entry ([versioning.md](versioning.md) §4.3) would map one to the other. Open fields stay hex
+  until a field is traced.
+  A text field that is not clean text (bytes after the NUL) is written as `raw_<key> = "hex:…"`.
+- The part database, slot groups, costs, tuning unlocks and AI presets are stored chunk bodies: `.bin` items with the
+  record layouts of §3.4–§3.6, as [performance.md](performance.md) §7 chooses for large numeric data. Their TOML
+  forms (§3.4, §3.5, §3.6) are the design only.
+- `GlobalB.lzc` (the compressed copy; no compressor exists) and every other file of unit `global` are kept whole,
+  byte for byte, as stage-0 copies; the mount serves them as mapped slices of the bundle, never rebuilt into memory.
+  The game's readers (including the career's read of `GlobalB.lzc`) therefore see the original bytes; `GLOBALB.BUN` is
+  rebuilt from the items on first use, so an edit of an item reaches the game through the same parsers. The kind
+  claims only unit `global`; the `cars-*` units (geometry and textures) belong to the meshes kind, and `cars/<NAME>/unit.toml`
+  (§3.7) is the design only.
+- A chunk the kind cannot take (names that are no file names, sizes that are no multiple of the record) stays a residual
+  node and its items are absent; the model leaves it out on both sides.
+- Reading: a line-by-line reader for the writer's own shape; any other spelling goes through the TOML parser.
+
 Rule prefix: `CRS`. Field meanings and their tags (**verified**, **inferred**, **open**) come from
 docs/formats/cars-1.md ("Cars (in progress)", "Handling", "Data and parts"), docs/formats/cars-2.md and the
 parsers cited; the addresses are the reference executable's.

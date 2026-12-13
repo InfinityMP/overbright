@@ -2,7 +2,7 @@
 
 Status: **draft 1 — stage 0 and the graduation machinery implemented** (`crates/ob-asset-format/src/import.rs`,
 `graduate.rs`, `residual.rs`, the console program `overbright-import`; §13), the kinds that use it are the rest of
-#97 (cars: §4.3). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
+#97 (the `cars` kind, unit `global`, is the first: [cars.md](cars.md)). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
 apply. Schema of the import record: [`schemas/import.schema.json`](schemas/import.schema.json).
 
 The importer turns the player's own installed copy of the game into a base set, once. It is the only part of
