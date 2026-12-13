@@ -658,6 +658,15 @@ impl Mix {
         })
     }
 
+    /// Samples held by the unpaused tracks' buffers (decoder progress for [`Mix::tracks_ready`]'s waiter).
+    pub(super) fn track_samples(&self) -> usize {
+        self.tracks
+            .iter()
+            .filter(|t| !t.paused)
+            .map(|t| t.buf.lock().unwrap_or_else(std::sync::PoisonError::into_inner).samples.len())
+            .sum()
+    }
+
     fn render_tracks(
         &mut self,
         lib: &mut [[f32; crate::audio::reverb::BLOCK]; 2],
