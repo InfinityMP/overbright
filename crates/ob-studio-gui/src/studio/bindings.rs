@@ -663,6 +663,7 @@ pub fn keys_now(command: Command, written: &'static str) -> String {
         Command::Undo => vec!["undo"],
         Command::Redo => vec!["redo"],
         Command::NewMod => vec!["new_mod"],
+        Command::ImportFile => vec!["import_file"],
         Command::Tutorial => vec!["tutorial"],
         Command::Shading => vec!["shading"],
         Command::PopOut => vec!["pop_out"],

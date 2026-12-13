@@ -73,6 +73,7 @@ pub const SHELL: &[ShellCmd] = &[
     sc("undo", words::UNDO, Command::Undo, ctrl(K::Z), Some(Pad::L4)),
     sc("redo", words::REDO, Command::Redo, ctrl(K::Y), Some(Pad::R4)),
     sc("new_mod", words::NEW_MOD_TITLE, Command::NewMod, ctrl(K::N), None),
+    sc("import_file", words::IMPORT_TITLE, Command::ImportFile, ctrl_shift(K::I), None),
     sc("tutorial", words::TUTORIAL, Command::Tutorial, plain(K::F1), None),
     sc("shading", words::SHADING, Command::Shading, plain(K::F8), None),
     sc("pop_out", words::POP_OUT, Command::PopOut, ctrl_shift(K::P), None),

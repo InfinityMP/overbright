@@ -594,6 +594,18 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "import.check",
+        kind: CommandKind::Read,
+        summary: "What the importer that reads a file from another tool finds in it, before anything is written: the verdict list of Studio's Import dialog (an error stops the import)",
+        args: &[f("file", TEXT, Req::Yes, "The file from the other tool")],
+    },
+    Command {
+        name: "import.run",
+        kind: CommandKind::Run,
+        summary: "Bring a file from another tool into the mod, when its verdicts have no error; nothing is written over a file the mod has",
+        args: &[f("file", TEXT, Req::Yes, "The file from the other tool")],
+    },
+    Command {
         name: "ext.show",
         kind: CommandKind::Run,
         summary: "What an extension adds and exactly what it may read and write: the install dialog's list, for a folder or .zip (--from) or an installed one (--name); nothing is copied",

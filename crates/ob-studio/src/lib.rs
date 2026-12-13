@@ -26,6 +26,7 @@ pub mod extensions;
 pub mod dyno;
 pub mod engine_sounds;
 pub mod history;
+pub mod import;
 pub mod keys;
 pub mod looks;
 pub mod mcp;

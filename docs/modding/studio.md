@@ -12,7 +12,7 @@ overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--ma
                   [--workspace home|world|races|looks|browser|runs|hud|bench|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--add-language NAME] [--add-string LABEL] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -24,7 +24,7 @@ overbright-studio --version
 `studio layout: clipped: …`; in World and Races it also prints `editor layout: toolbar fits …` or `editor layout: toolbar clipped: …` for the map editor's toolbar. The mods are the map editor's (`--maps`, default the map mods folder); `--mod` takes a
 mod's folder name there or the path of any mod's folder ([Getting started](studio-start.md#starting-it)). `--region <code>` opens the mod on that region (the one on the map mod's own settings when it is left out). `--select N`
 selects placement N in World (on Changes: focuses value row N); `--preview N` shows Changes row N in World or Races with its
-change drawn against the original; `--new-mod NAME` shows the New mod dialog with NAME
+change drawn against the original; `--import FILE` shows the Import dialog with FILE typed; `--new-mod NAME` shows the New mod dialog with NAME
 typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
 `--tutorial N` shows *Your first mod* at step N (1 to 5; 6 is the last card), `--race-tutorial N` *Make your first
 race* at step N (1 to 6; 7 is the last card). `--row N` focuses the focused
@@ -843,6 +843,13 @@ Ctrl+0 (SHARE ▸ Mod, `ob://<mod id>/@mod`) shows the open mod as you share it:
   Convert makes a mod pack (`.obpk`) in the `exports` folder, as `overbright-studio-cli modpack convert` does. It
   refuses the game's own folder, as the old mod and as where the pack goes. Textures made from the original game's
   pixels need a second Convert as the yes. What the pack format has no place for is listed in the note.
+- **Import**: Enter opens the Import dialog (also File ▸ Import… and Ctrl+Shift+I, with a mod open): type the path
+  of a file from another tool and the dialog says which importer reads it and lists its verdicts, a lamp and a
+  sentence each as in the Problems tab (info, warning, error). Import is on while no verdict is an error; nothing is
+  written before it, and nothing is ever written over a file the mod has. Tab and the arrows (the D-pad) move
+  between File, Import and Cancel, Enter (A) takes the focused one, Esc (B) cancels; the Mod page then says what
+  came in. Only the stub importer exists so far (`.obstub` text files, copied to the mod's `imports` folder); the
+  car, sound and script importers use the same dialog. The command line has `import check` and `import run`.
 - **Edit report**: Enter shows what the open mod changes compared with the game, in words (its props, races,
   textures, credits), as `modpack report` prints it. It is made from a scratch pack in the mod's `.editor` folder,
   removed after; nothing is shared or written elsewhere.
@@ -956,6 +963,7 @@ letters are the tools' keys and typing here (the launcher keeps Q E, Space and R
 | – | Ctrl+N | New mod |
 | – (Home's card) | F1 | The tutorial's step; starts the tutorial |
 | – | F8 | Shading: the next mode of the 3D view |
+| – | Ctrl+Shift+I | Import: a file from another tool into the open mod |
 | – | Ctrl+Shift+P | Pop the focused dock out into its own window; in a pop-out, dock it back |
 
 Every button is one press; a chord is never the only way. Help ▸ Controls lists the same table, made from the key

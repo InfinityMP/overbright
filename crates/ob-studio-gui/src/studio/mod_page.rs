@@ -49,13 +49,15 @@ pub enum Line {
     /// Bring in an old map mod or texture pack (`modpack convert`): where from, then the button.
     ConvertFrom,
     Convert,
+    /// Bring in a file from another tool (the Import dialog).
+    Import,
     /// The edit report of the open mod (`modpack report`).
     Report,
     ExportTo,
     Export,
 }
 
-pub const LINES: [Line; 12] = [
+pub const LINES: [Line; 13] = [
     Line::Name,
     Line::Author,
     Line::Description,
@@ -65,6 +67,7 @@ pub const LINES: [Line; 12] = [
     Line::Agents,
     Line::ConvertFrom,
     Line::Convert,
+    Line::Import,
     Line::Report,
     Line::ExportTo,
     Line::Export,
@@ -82,6 +85,7 @@ impl Line {
             Line::Agents => words::t(words::AGENTS),
             Line::ConvertFrom => words::t(words::CONVERT_FROM),
             Line::Convert => words::t(words::CONVERT_A_PACK),
+            Line::Import => words::t(words::IMPORT_TITLE),
             Line::Report => words::t(words::EDIT_REPORT),
             Line::ExportTo => words::t(words::EXPORT_TO),
             Line::Export => words::t(words::EXPORT),
@@ -450,6 +454,7 @@ impl Page {
             }
 
             Line::Convert => Some(Act::Convert),
+            Line::Import => Some(Act::Import),
             Line::Report => {
                 self.report_open = !self.report_open;
                 self.report_open.then_some(Act::Report)
@@ -769,6 +774,9 @@ impl Page {
         if row(ui, &mut y, left, Some(Line::Convert), Mark::Info, Line::Convert.label(), words::t(words::CONVERT_OLD_MOD), self, drawn) {
             clicked = Some(Line::Convert);
         }
+        if row(ui, &mut y, left, Some(Line::Import), Mark::Info, Line::Import.label(), words::t(words::IMPORT_ROW_VALUE), self, drawn) {
+            clicked = Some(Line::Import);
+        }
         let shown = if self.report_open { words::t(words::HIDE) } else { words::t(words::SHOW) };
         if row(ui, &mut y, left, Some(Line::Report), Mark::Info, Line::Report.label(), shown, self, drawn) {
             clicked = Some(Line::Report);
@@ -884,6 +892,8 @@ impl Page {
 /// What the shell does for the page.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
+    /// Open the Import dialog.
+    Import,
     /// Convert the old mod named in the Convert from row, and make the edit report.
     Convert,
     /// Make the folder ready for git: the command line's `vcs init`.

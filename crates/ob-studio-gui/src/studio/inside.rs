@@ -35,6 +35,7 @@ pub fn runs_from_find(c: Command) -> bool {
             | Command::EditAddress
             | Command::CopyAddress
             | Command::NewMod
+            | Command::ImportFile
             | Command::Workspace(Workspace::Changes)
             | Command::Workspace(Workspace::Data)
             | Command::Workspace(Workspace::Agents)
@@ -67,7 +68,7 @@ impl Studio {
         !self.nav.find_open
             && !self.nav.address_text
             && !self.places_menu
-            && self.new_mod.is_none()
+            && !self.dialog_up()
             && self.nav.level != Level::Menu
             && !self.in_browser_dock()
             && !self.in_agents_dock()
@@ -392,7 +393,7 @@ impl Studio {
             _ => true,
         });
         for c in run {
-            if self.new_mod.is_none() && !self.nav.address_text {
+            if !self.dialog_up() && !self.nav.address_text {
                 self.nav.mouse();
                 self.command(c, None);
                 self.nav.mouse();

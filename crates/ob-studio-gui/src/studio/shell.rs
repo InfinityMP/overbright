@@ -183,6 +183,10 @@ pub struct Studio {
     pub runs: super::runs::Page,
     /// The New mod dialog, while it is open.
     pub new_mod: Option<new_mod::Dialog>,
+    /// The Import dialog, when it is open.
+    pub import: Option<super::import_dialog::Dialog>,
+    /// The first row of Find's list shown (the list is cut to the window around the focused row).
+    pub find_first: usize,
     /// The Strings tab's Add language / Add string dialog, while it is open.
     pub strings_form: Option<super::strings_form::Dialog>,
     /// Home's focused control (keyboard and pad): an index into [`Studio::home_targets`].
@@ -295,6 +299,8 @@ impl Studio {
             player: None,
             runs: Default::default(),
             new_mod: None,
+            import: None,
+            find_first: 0,
             strings_form: None,
             home_focus: 0,
             home_rows: 6,
@@ -596,6 +602,11 @@ impl Studio {
                 self.open_new_mod();
                 return;
             }
+            Command::ImportFile => {
+                self.nav.run(c, pad, &l);
+                self.open_import();
+                return;
+            }
             Command::Tutorial => {
                 self.nav.run(c, pad, &l);
                 if self.guide.is_some() {
@@ -689,6 +700,17 @@ impl Studio {
                 Pad::Right => self.strings_form_key(egui::Key::ArrowRight, false),
                 Pad::A => self.strings_form_key(egui::Key::Enter, false),
                 Pad::B => self.strings_form_key(egui::Key::Escape, false),
+                _ => {}
+            }
+            return;
+        }
+        if self.import.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Up => self.import_key(egui::Key::ArrowUp, false),
+                Pad::Down => self.import_key(egui::Key::ArrowDown, false),
+                Pad::A => self.import_key(egui::Key::Enter, false),
+                Pad::B => self.import_key(egui::Key::Escape, false),
                 _ => {}
             }
             return;
@@ -1061,6 +1083,84 @@ impl Studio {
         }
     }
 
+    /// Whether a dialog of the shell's own is up (it has the keys and the pad).
+    pub fn dialog_up(&self) -> bool {
+        self.new_mod.is_some() || self.import.is_some()
+    }
+
+    /// Open the Import dialog (the Mod page's Import row, File ▸ Import…, Ctrl+Shift+I): a file goes into the open
+    /// mod, so without one the window says so.
+    pub fn open_import(&mut self) {
+        self.nav.find_open = false;
+        self.nav.address_text = false;
+        self.verdict = None;
+        if self.open_mod().is_none() {
+            self.verdict = Some(words::t(words::IMPORT_OPEN_A_MOD_FIRST).to_string());
+            return;
+        }
+        if self.import.is_none() {
+            self.import = Some(super::import_dialog::Dialog::new());
+        }
+    }
+
+    fn import_key(&mut self, key: egui::Key, shift: bool) {
+        use super::import_dialog::Ask;
+        let Some(dir) = self.open_mod().map(|m| m.dir.clone()) else {
+            self.import = None;
+            return;
+        };
+        let Some(d) = self.import.as_mut() else { return };
+        let ask = match key {
+            egui::Key::Tab => {
+                d.step(if shift { -1 } else { 1 });
+                None
+            }
+            egui::Key::ArrowDown => {
+                d.step(1);
+                None
+            }
+            egui::Key::ArrowUp => {
+                d.step(-1);
+                None
+            }
+            egui::Key::Enter => d.activate(&dir),
+            egui::Key::Escape => Some(Ask::Cancel),
+            _ => None,
+        };
+        if let Some(a) = ask {
+            self.import_ask(a);
+        }
+    }
+
+    fn import_ask(&mut self, a: super::import_dialog::Ask) {
+        use super::import_dialog::Ask;
+        match a {
+            Ask::Cancel => self.import = None,
+            Ask::Import(file) => {
+                let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else {
+                    self.import = None;
+                    return;
+                };
+                match ob_studio::import::import(&file, &dir) {
+                    Ok(written) => {
+                        self.import = None;
+                        self.mod_page.load(Some(&folder));
+                        self.mod_page.note = Some((
+                            ob_look::lamp::Mark::Ok,
+                            format!("{} {}", words::t(words::IMPORT_DONE), written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")),
+                        ));
+                    }
+                    Err(e) => {
+                        if let Some(d) = self.import.as_mut() {
+                            d.forget();
+                            d.failed = Some(e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Home's templates: the New mod dialog, the mod to start from `t`; the sample: opened (made the first time).
     pub fn open_template(&mut self, t: Template) {
         if t == Template::Sample {
@@ -1225,7 +1325,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The Browser's lines have the keys (↑ ↓, Enter / A, ← → on its chips), the search field the typed letters.
@@ -1235,7 +1335,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The keys and the pad are in the right dock's Browser tab.
@@ -1269,7 +1369,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// Do what the Looks page asks: open a texture in the paint program (and watch it), or wait in World for a
@@ -1282,7 +1382,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The mod's car overlay file as its history holds it now (the editor's, when it has the mod open).
@@ -1349,7 +1449,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none()
+            && !self.dialog_up()
     }
 
     /// The mod's HUD layout file as its history holds it now (the editor's, when it has the mod open).
@@ -1755,6 +1855,7 @@ impl Studio {
         match a {
             Act::Repair => self.repair_open(),
             Act::Convert => self.mod_page.convert(),
+            Act::Import => self.open_import(),
             Act::Vcs => {
                 let dir = self.maps.join(&folder).display().to_string();
                 let (code, lines) = ob_studio::cli::run_for_window(&["vcs", "init", "--mod", &dir]);
@@ -2445,6 +2546,47 @@ impl Studio {
             for (key, shift) in keys {
                 self.nav.input = InputKind::Keyboard;
                 self.strings_form_key(key, shift);
+            }
+            return;
+        }
+        if self.import.is_some() {
+            // The dialog has the keys: Tab, the arrows up and down, Enter and Esc are its own; the rest types.
+            let mut keys = vec![];
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if !modifiers.command
+                        && !modifiers.alt
+                        && matches!(
+                            key,
+                            egui::Key::Tab
+                                | egui::Key::ArrowUp
+                                | egui::Key::ArrowDown
+                                | egui::Key::Enter
+                                | egui::Key::Escape
+                        ) =>
+                {
+                    keys.push((*key, modifiers.shift));
+                    false
+                }
+                // Shortcuts never reach the window under the dialog (the map editor's own keys among them).
+                egui::Event::Key { modifiers, key, .. }
+                    if modifiers.command
+                        && !matches!(
+                            key,
+                            egui::Key::A | egui::Key::C | egui::Key::V | egui::Key::X | egui::Key::Z | egui::Key::Y
+                        ) =>
+                {
+                    false
+                }
+                egui::Event::PointerButton { pressed: true, .. } => {
+                    self.nav.mouse();
+                    true
+                }
+                _ => true,
+            });
+            for (key, shift) in keys {
+                self.nav.input = InputKind::Keyboard;
+                self.import_key(key, shift);
             }
             return;
         }
@@ -3224,7 +3366,7 @@ impl Studio {
             self.background_editor(ui);
         }
         self.guide_rect = None;
-        if self.nav.workspace != Workspace::Home && self.new_mod.is_none() {
+        if self.nav.workspace != Workspace::Home && !self.dialog_up() {
             self.guide_card(ui, &l);
         }
         if let Some(r) = l.legend {
@@ -3262,6 +3404,14 @@ impl Studio {
                 self.new_mod_ask(a);
             }
         }
+        if self.import.is_some() {
+            let dir = self.open_mod().map(|m| m.dir.clone()).unwrap_or_default();
+            let focused = self.nav.legend();
+            let ask = self.import.as_mut().and_then(|d| d.draw(ui, screen, &dir, focused));
+            if let Some(a) = ask {
+                self.import_ask(a);
+            }
+        }
         if editing && let Some(app) = self.editor_app() {
             app.end_frame(ui.ctx());
             // The editor's own Quit (Ctrl+Q) closes the window.
@@ -3287,6 +3437,9 @@ impl Studio {
                 ui.menu_button(words::t(words::FILE), |ui| {
                     if ui.add(egui::Button::new(words::t(words::NEW_MOD)).shortcut_text(bindings::label("new_mod"))).clicked() {
                         self.open_new_mod();
+                    }
+                    if ui.add(egui::Button::new(words::t(words::IMPORT)).shortcut_text(bindings::label("import_file"))).clicked() {
+                        self.open_import();
                     }
                     ui.separator();
                     if short {
@@ -3819,7 +3972,7 @@ impl Studio {
             && !self.nav.find_open
             && !self.nav.address_text
             && self.verdict.is_none()
-            && self.new_mod.is_none();
+            && !self.dialog_up();
         let has_mod = self.open_mod().is_some();
         let a = {
             let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
@@ -3951,7 +4104,7 @@ impl Studio {
         };
         // Home's controls (keyboard and pad focus): the ring on the focused one while a key or a pad is used.
         let targets = self.home_targets();
-        let ring = self.nav.legend() && self.nav.area == Area::View && self.new_mod.is_none();
+        let ring = self.nav.legend() && self.nav.area == Area::View && !self.dialog_up();
         let focus = targets.get(self.home_focus).copied();
         let mut target = 0usize;
         let mut acted = None;
@@ -4908,10 +5061,31 @@ impl Studio {
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_width(w - 16.0);
-                    // One row per place and command: tight enough that the whole list fits a 800-point window.
+                    // One row per place and command, tight. A list taller than the window shows the stretch around the
+                    // focused row (the window moves with it), so every entry stays reachable at any window size.
                     ui.spacing_mut().interact_size.y = 22.0;
+                    let room = (l.size.y - at.y - 40.0).max(120.0);
+                    let kind = |i: &FindItem| std::mem::discriminant(i);
+                    let (row_h, head_h) = (ui.spacing().interact_size.y + ui.spacing().item_spacing.y, 18.0);
+                    let span = |a: usize, b: usize| {
+                        // The height of items a..=b with the heading above each kind.
+                        (a..=b).map(|k| row_h + if k == a || kind(&items[k]) != kind(&items[k - 1]) { head_h } else { 0.0 }).sum::<f32>()
+                    };
+                    let last = items.len().saturating_sub(1);
+                    let mut first = self.find_first.min(last);
+                    if self.find_focus < first {
+                        first = self.find_focus;
+                    }
+                    while first < self.find_focus.min(last) && span(first, self.find_focus.min(last)) > room {
+                        first += 1;
+                    }
+                    self.find_first = first;
+                    let mut end = first;
+                    while end < last && span(first, end + 1) <= room {
+                        end += 1;
+                    }
                     let mut head = None;
-                    for (k, item) in items.iter().enumerate() {
+                    for (k, item) in items.iter().enumerate().take(end + 1).skip(first) {
                         let h = match item {
                             FindItem::Go(_) => words::t(words::FIND_GO_TO),
                             FindItem::Mod(_) => words::t(words::FIND_MODS),

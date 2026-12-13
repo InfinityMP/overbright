@@ -98,6 +98,7 @@ pub enum Command {
     Redo,
     /// Ctrl+N: the New mod dialog.
     NewMod,
+    ImportFile,
     /// F1: the tutorial's step (starts the tutorial when it is not running).
     Tutorial,
     /// F8: the next shading mode of the 3D view.
@@ -120,7 +121,7 @@ pub struct KeyRow {
 }
 
 /// The key table: Help ▸ Controls and the legend row are made from it.
-pub const KEYS: [KeyRow; 28] = [
+pub const KEYS: [KeyRow; 29] = [
     KeyRow {
         command: Command::Select,
         keys: words::ENTER,
@@ -268,6 +269,13 @@ pub const KEYS: [KeyRow; 28] = [
         pad: None,
         word: words::NEW_MOD_TITLE,
         help: words::MAKE_A_NEW_MAP_MOD_HOME,
+    },
+    KeyRow {
+        command: Command::ImportFile,
+        keys: words::CTRL_SHIFT_I,
+        pad: None,
+        word: words::IMPORT_TITLE,
+        help: words::IMPORT_WHAT,
     },
     KeyRow {
         command: Command::Tutorial,
