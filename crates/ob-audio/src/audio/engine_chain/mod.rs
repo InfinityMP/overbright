@@ -205,6 +205,34 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn abk_rpm_follows_the_recording_on_the_single_voice_path() {
+        // 0x474310 puts HM +0xF8 into Engine +0x104; the single-voice path 0x473E60 then writes the rpm its
+        // recording plays at over it (0x473FD8), and the abk block's p1 (+0x08) reads +0x104 (0x4743FF). The
+        // hybrid path 0x474030 has no readback. Read live under Wine (a Car Sound Tuner record with UseDualGinsu
+        // 0, standing in neutral): +0x104 = 8993..9009 at the limiter (+0xF8 8930..8997) and 0.72..0.87 × +0xF8
+        // while the revs rise or fall through the middle of the range.
+        let mut single = settled(9);
+        drive(&mut single, 0.0, 4000.0, 60);
+        assert!(!single.rec80().hybrid);
+        let f8 = single.rpm_map;
+        assert!(f8 > 2000.0, "{f8}");
+        single.set_played_rpm(Some(1500.0), 1000.0);
+        assert_eq!(single.abk_block_fx(18257, 5186, 0x7FFF)[1], 1500);
+        // Below the recording's lowest rpm the readback takes +0xF8 / +0xDC, as the voice's pitch does.
+        single.set_played_rpm(Some(1500.0), f8 * 2.0);
+        assert_eq!(single.abk_block_fx(18257, 5186, 0x7FFF)[1], 750);
+        // Without the voice +0x104 stays +0xF8.
+        single.set_played_rpm(None, 1000.0);
+        assert_eq!(single.abk_block_fx(18257, 5186, 0x7FFF)[1], f8 as i32);
+        let k = (0..ENGINES.len()).find(|&k| ENGINES[k].hybrid).unwrap();
+        let mut hybrid = settled(k);
+        drive(&mut hybrid, 0.0, 4000.0, 60);
+        hybrid.set_played_rpm(Some(1500.0), 1000.0);
+        assert_eq!(hybrid.abk_block_fx(18257, 5186, 0x7FFF)[1], hybrid.rpm_map as i32);
+    }
+
+    #[test]
     fn interp_shapes() {
         let mut i = Interp::at(0.0);
         i.set(0.0, 1.0, 100, 2);

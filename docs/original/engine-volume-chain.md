@@ -146,14 +146,15 @@ Idle-sweetener gate that moves HM+0x4 toward 0x7FFF or 0 by at most +0x3D7 / −
   - **Pitch:** 0x723D9B gets trunc(min(F8 / +0xDC, 1) × +0xBC (= 1) × 4096).
   - **Cutoff:** 0x72403E gets trunc(HM.+0xBC): voice parameter kind 6 (0x817F30[6] = 0x720992, clamp 0..0xFFFF) → the voice type's +0x78 handler 0x729EA3, f = c / (0x8B44C6 · 0.5) → 0x72D3EC per channel: f ≥ 1 frees the channel's filter module, below it a one-pole low-pass (0x72AA98, a = 2·c / 44100, y = (1 − a)·y₁ + a·x, 0x72AABE / 0x72D8B0). Clone: `HybridMotor::gin_cutoff` → `Mixer::engine_cutoff` (`voice_low_pass`).
   - Master and aux are as you had them.
-  - The trailing +0x104 = obj.24 / 0x4669D0(obj.40 + 0.5) · ratio · 120 is a readback that the next update overwrites (consumers **open**).
-- **0x474030 (hybrid):**
+  - The trailing +0x104 = obj.24 / 0x4669D0(obj.40 + 0.5) · ratio · 120 (0x473FD8) is the rpm the recording plays at: obj.24 is the voice's sample rate, obj.40 the cycle at the read position as the last block began (0x466D4D), one cycle is two revolutions. Its consumer is the +0xB0 abk block's +0x08 (0x4743FF), written right after in 0x474310, so on this path the bank's rpm follows the recording, not +0xF8. A recording whose cycles run slower than its rpm table (Car Sound Tuner packs; GIN_B16A2_Street plays at 0.72–0.87 × +0xF8 through the middle of the range) therefore pulls the bank down with it. Read live under Wine: +0x104 = 8993–9009 at the limiter (+0xF8 8930–8997), 1661 at idle (+0xF8 1645). Clone: `Granular::played_rpm` → `HybridMotor::set_played_rpm` → abk p1.
+  - The early exit when the voice is off (+0xC8 = 0, 0x473E6E) skips the readback: +0x104 stays +0xF8.
+- **0x474030 (hybrid):** no readback: the abk block's +0x08 gets +0xF8.
   - Voice +0xE0 gets HM.+0x80; voice +0xFC gets clamp(((HM.+0x84 × level0) >> 15) >> 8), stored at +0x10C.
   - Both voices get the same pitch, cutoff, master and aux. Both SetRPM calls (0x4741A3, 0x4742F5) use the same rpm, max(F8, slot-0 minimum rpm).
 - **+0xB0 block (the abk EE/SPU engine, created in 0x47D920):**
   - +0x14 and +0x18 = clamp(((HM.7C × level0) >> 15) − 0x7FFF, −32767, 0)
   - +0x68 = clamp((HM.B8 × level0) >> 15, 0, 0x7FFF)
-  - +0x08 = clamp(trunc(+0x104), 0, 10000)
+  - +0x08 = clamp(trunc(+0x104), 0, 10000) (+0xF8, or the single-voice path's readback)
   - +0x10 = clamp(trunc(throttle × 10.24), 0, 0x400)
   - +0x44 = clamp(−16383 − trunc(+0xBC × −16383), ±0x3FFF)
   - +0x48 = Engine.134 (0..0x400)
