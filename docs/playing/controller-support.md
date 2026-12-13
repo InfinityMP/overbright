@@ -122,12 +122,12 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
   that screen: sticks already held when the main menu appears do nothing, and one stick alone does
   nothing. The original has no pad shortcut for quitting: its default pad maps bind no button to the
   quit question, which the Q key, the help bar's Quit Game button and closing the window reach.
-- **Controls in Pause Menu**: in a race, Pause → Options lists **Controls** after Player. It opens the same
+- **Controls in Pause Menu**: in a race or in Explore Mode (free roam), Pause → Options lists **Controls** after Player. It opens the same
   Controls page as the main menu's Options (keyboard, every pad and wheel, Reset Keys To Default), drawn over
   the paused race. A key or button you bind there works as soon as you resume, and it is saved with your
   settings as the main menu's page saves it. Back returns to the pause's options. It is offered in every
-  race mode's pause, an outrun in free roam included; not in plain free roam and not in the dyno's test run
-  (a shop). Keyboard, pad and mouse work on it as on the main menu's page.
+  race mode's pause and in Explore Mode's; not in the dyno's test run (a shop). In free roam nothing
+  (traffic, police, the clock) moves while the page is open. Keyboard, pad and mouse work on it as on the main menu's page.
 - **Right Stick Shifting**: with a manual transmission, push the right stick up to shift up and pull it
   down to shift down, as in drag races on consoles. Your Shift Up / Shift Down keys and buttons keep
   working. One push is one shift: the stick shifts once it passes half its travel and must come back
