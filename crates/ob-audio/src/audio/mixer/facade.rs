@@ -112,6 +112,11 @@ impl Mixer {
         self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).engine(slot, rpm, volume);
     }
 
+    /// See [`Mix::engine_played_rpm`].
+    pub fn engine_played_rpm(&self, slot: usize, ratio: f32) -> Option<f32> {
+        self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).engine_played_rpm(slot, ratio)
+    }
+
     /// See [`Mix::engine_cutoff`].
     pub fn engine_cutoff(&self, slot: usize, cutoff: i32) {
         self.mix.lock().unwrap_or_else(std::sync::PoisonError::into_inner).engine_cutoff(slot, cutoff);

@@ -95,6 +95,11 @@ pub struct HybridMotor {
     idle: bool,
     /// The last update's 0x5ECD80 ([`EngineInput::shifting`]).
     pub(super) shifting: bool,
+    /// Engine +0x104 as the abk block reads it: the single-voice path (0x473E60, not hybrid) ends by writing the
+    /// rpm its recording plays at (0x473FD8, [`crate::audio::gin::Granular::played_rpm`]) over the +0xF8 that
+    /// 0x474310 put there, so the block's rpm (p1) follows the recording; the hybrid path (0x474030) leaves +0xF8.
+    /// Set by the caller each frame ([`HybridMotor::set_played_rpm`]); None = +0xF8.
+    pub played_rpm: Option<f32>,
 }
 
 impl HybridMotor {
@@ -128,7 +133,22 @@ impl HybridMotor {
             phases: [0; 3],
             idle: false,
             shifting: false,
+            played_rpm: None,
         }
+    }
+
+    /// The single-voice path's readback (0x473E60 → Engine +0x104): `played` is the accel voice's
+    /// [`crate::audio::gin::Granular::played_rpm`] at ratio 1 (None without the voice), `gin_min_rpm` the
+    /// recording's lowest rpm (+0xDC). Below it the ratio is +0xF8 / +0xDC (0x473EB4), as the voice's pitch.
+    /// The hybrid path (0x474030) has no readback: +0x104 stays +0xF8.
+    pub fn set_played_rpm(&mut self, played: Option<f32>, gin_min_rpm: f32) {
+        self.played_rpm = if self.rec80().hybrid {
+            None
+        } else {
+            let low = self.rpm_map < gin_min_rpm && gin_min_rpm > 0.0;
+            let ratio = if low { self.rpm_map / gin_min_rpm } else { 1.0 };
+            played.map(|r| r * ratio)
+        };
     }
 
     pub fn rec80(&self) -> &'static Rec80 {
@@ -500,7 +520,8 @@ impl HybridMotor {
     }
 
     /// The per-frame block (0x474310 → 0x735580), parameters from +4:
-    /// p1 (+0x08) = clamp(trunc(+0xF8), 0, 10000); p3 (+0x10) =
+    /// p1 (+0x08) = clamp(trunc(+0x104), 0, 10000) (+0xF8, or on the single-voice path the rpm its recording
+    /// plays at: [`HybridMotor::played_rpm`]); p3 (+0x10) =
     /// clamp(trunc(v · 10.24), 0, 0x400); p4 / p5 (+0x14 / +0x18) =
     /// clamp(((HM +0x7C · level0) >> 15) − 0x7FFF, −32767, 0) (the main
     /// layers' attenuation); p13 (+0x38) = clamp([0x82B880] − 0x7FFF,
@@ -524,7 +545,7 @@ impl HybridMotor {
     pub fn abk_block_fx(&self, level0: i32, wet_b: i32, dry_b: i32) -> [i32; 26] {
         let mut b = self.abk_first_block();
         let lv = |x: i32| ((x as i64 * level0 as i64) >> 15) as i32;
-        b[1] = t(self.rpm_map).clamp(0, 10000);
+        b[1] = t(self.played_rpm.unwrap_or(self.rpm_map)).clamp(0, 10000);
         b[3] = t(self.eng_throttle * 10.24).clamp(0, 0x400);
         b[4] = (lv(self.out[0]) - 0x7FFF).clamp(-32767, 0);
         b[5] = b[4];

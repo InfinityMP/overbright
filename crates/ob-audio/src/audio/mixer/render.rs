@@ -285,6 +285,11 @@ impl Mix {
         }
     }
 
+    /// The rpm engine voice `slot`'s recording plays at ([`Granular::played_rpm`]); None without a voice.
+    pub fn engine_played_rpm(&self, slot: usize, ratio: f32) -> Option<f32> {
+        self.engines.get(slot).and_then(|e| e.as_ref()).map(|e| e.player.played_rpm(ratio))
+    }
+
     /// Engine voice `slot`'s cutoff (0x473F9A / 0x47416F: trunc(HM +0xBC) to 0x72403E, voice parameter kind 6;
     /// [`Engine::low_pass`]).
     pub fn engine_cutoff(&mut self, slot: usize, cutoff: i32) {
