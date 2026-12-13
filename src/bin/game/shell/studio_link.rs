@@ -25,6 +25,8 @@ pub(crate) struct Link {
     /// The mod as the world was last made with it (an edit is applied in
     /// place against it).
     known: Option<ob_map::tools::map::format::MapMod>,
+    /// The mod's record and table files as the run has them (an edit is taken in when they differ).
+    records: Vec<(String, Vec<u8>)>,
     /// What the last command did, one line (the state file says it).
     done: String,
     /// `--map-mem-cap`: the resident memory (bytes) at which the run stops itself, and when it looked last.
@@ -84,7 +86,7 @@ impl Link {
 
     pub(crate) fn new(dir: std::path::PathBuf) -> Link {
         log::info!("map test: Studio link {}", dir.display());
-        let mut l = Link { dir, seen: 0, polled: std::time::Instant::now(), beat: std::time::Instant::now(), ok: true, note: String::new(), turns: 0, known: current_mod().map(|m| m.1), done: String::new(), cap: None };
+        let mut l = Link { dir, seen: 0, polled: std::time::Instant::now(), beat: std::time::Instant::now(), ok: true, note: String::new(), turns: 0, known: current_mod().map(|m| m.1), records: crate::flow::live_apply::record_files(), done: String::new(), cap: None };
         l.write();
         l
     }
@@ -146,7 +148,7 @@ impl Link {
             }
             Op::Apply | Op::Restart => {}
         }
-        let r = apply(game, test, &c, &mut self.known, &mut self.done);
+        let r = apply(game, test, &c, &mut self.known, &mut self.records, &mut self.done);
         let restarted = r == Ok(true);
         self.finish(r.map(|_| ()), c.seq);
         // The run began again: the end watch starts over with it.
@@ -208,6 +210,7 @@ pub(crate) fn apply(
     test: &mut super::cli::MapTest,
     c: &link::Command,
     known: &mut Option<ob_map::tools::map::format::MapMod>,
+    records: &mut Vec<(String, Vec<u8>)>,
     done: &mut String,
 ) -> Result<bool, String> {
     // An edit alone (no new aim, no new car or clock) goes into the running
@@ -219,11 +222,14 @@ pub(crate) fn apply(
                 .map_err(|e| format!("the mod: {e:#}"))?;
         }
         ob_assets::tools::map::reload_active();
+        // Cars, parts, presets and engine tables go in first: a car the run is started over with (below) is then
+        // made from the new values as well.
+        let values = game.apply_records_live(records)?;
         match (known.as_ref(), current_mod()) {
             (Some(old), Some((folder, new))) => match game.apply_map_live(old, &new, &folder, test.race.as_deref()) {
                 Ok(what) => {
                     *known = Some(new);
-                    *done = what.to_string();
+                    *done = if values && what == "nothing changed in the world" { "applied live" } else { what }.to_string();
                     return Ok(false);
                 }
                 Err(e) => why = Some(e),

@@ -104,14 +104,19 @@ pub fn parse_camera_views(r: &[u8]) -> Vec<CameraView> {
         .collect()
 }
 
+type OverlayCache = Vec<(String, Vec<(String, std::path::PathBuf)>, std::sync::Arc<ob_asset_format::records::Stack>)>;
+
+fn overlay_cache() -> &'static std::sync::Mutex<OverlayCache> {
+    static CACHE: std::sync::Mutex<OverlayCache> = std::sync::Mutex::new(Vec::new());
+    &CACHE
+}
+
 /// The mod packs' record overlays of `kind` (`records/<kind>.toml`, docs/modding/asset-format/records.md), read
 /// again whenever the mounted packs change. With no pack mounted it is empty and every record is the original's.
 fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> {
-    use std::sync::{Arc, Mutex};
-    type Cache = Vec<(String, Vec<(String, std::path::PathBuf)>, Arc<ob_asset_format::records::Stack>)>;
-    static CACHE: Mutex<Cache> = Mutex::new(Vec::new());
-    let roots = crate::mod_packs::roots();
-    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    use std::sync::Arc;
+    let roots = crate::mod_packs::overlay_roots();
+    let mut c = overlay_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, s)) = c.iter().find(|(k, r, _)| k == kind && *r == roots) {
         return s.clone();
     }
@@ -123,6 +128,12 @@ fn overlay_stack(kind: &str) -> std::sync::Arc<ob_asset_format::records::Stack> 
     c.retain(|(k, _, _)| k != kind);
     c.push((kind.to_string(), roots, stack.clone()));
     stack
+}
+
+/// Forgets the overlays read so far: the next record read looks at the files again (a Studio test run whose mod's
+/// `records/*.toml` changed). Without this the overlays are read again only when the mounted packs change.
+pub fn reload_overlays() {
+    overlay_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Applies the packs' overlays of `kind` to one record as the game reads it (before upgrades or tuning). An entry
@@ -407,6 +418,43 @@ pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
 #[cfg(test)]
 mod tests {
     use super::parse_car_types;
+
+    /// The test run's mod counts as the strongest pack, and its overlay is read again when asked: an edit, a new
+    /// file and a removed file all show; with no test mod nothing is read.
+    #[test]
+    fn the_test_mods_overlay_follows_its_file() {
+        let _l = crate::mod_packs::test_lock();
+        let dir = std::env::temp_dir().join(format!("ob-test-mod-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("records")).unwrap();
+        let file = dir.join("records/car.toml");
+        let record = || {
+            let mut r = vec![0u8; super::CAR_TYPE_SIZE];
+            r[..7].copy_from_slice(b"TESTCAR");
+            r
+        };
+        let mass = |r: &[u8]| f32::from_le_bytes(r[0x220..0x224].try_into().unwrap());
+        let overlay = |v: f32| {
+            format!("schema = \"ob.record-overlay/1.0\"\nkind = \"car\"\n[[set]]\nrecord = \"TESTCAR\"\nfield = \"mass\"\nvalue = {v}\n")
+        };
+        let read = || {
+            let mut r = record();
+            super::apply_overlays(&mut r);
+            mass(&r)
+        };
+        std::fs::write(&file, overlay(2.0)).unwrap();
+        assert_eq!(read(), 0.0, "no test mod: the file is not read");
+        crate::mod_packs::set_test_mod(Some(("mine".into(), dir.clone())));
+        assert_eq!(read(), 2.0);
+        std::fs::write(&file, overlay(3.0)).unwrap();
+        assert_eq!(read(), 2.0, "kept until it is asked to look again");
+        super::reload_overlays();
+        assert_eq!(read(), 3.0);
+        std::fs::remove_file(&file).unwrap();
+        super::reload_overlays();
+        assert_eq!(read(), 0.0);
+        crate::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// With no pack mounted a record comes back byte for byte.
     #[test]

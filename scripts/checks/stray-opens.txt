@@ -89,3 +89,4 @@ src/bin/game/enh/ghost.rs	1	the run file named on the command line (--ghost): th
 src/bin/game/enh/replay.rs	2	the run file named on the command line (--replay): the player's own recording, not a game file
 crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
+src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link

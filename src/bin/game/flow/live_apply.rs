@@ -46,7 +46,90 @@ pub(crate) fn needs_restart(old: &MapMod, new: &MapMod, race: Option<&str>) -> O
     (old.races != new.races && of(old) != of(new)).then_some("the race under test changed")
 }
 
+/// The test mod's files that hold record values and engine tables, by name, with their bytes as they are now. A
+/// file that is not there is not listed, so a removed file differs from a present one.
+pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
+    let Some((_, root)) = ob_assets::mod_packs::test_mod() else { return Vec::new() };
+    let mut names: Vec<String> = ob_asset_format::records::KINDS
+        .iter()
+        .map(|k| format!("{}/{k}.toml", ob_asset_format::records::DIR))
+        .collect();
+    if let Ok(rd) = std::fs::read_dir(root.join("tables")) {
+        let mut tables: Vec<String> =
+            rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with(".toml")).collect();
+        tables.sort();
+        names.extend(tables.into_iter().map(|n| format!("tables/{n}")));
+    }
+    names.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b))).collect()
+}
+
+/// Why the record and table files `files` cannot be used (None: they read). A file that does not read would be
+/// left out of the run as if the mod had no such values, so the run keeps what it has instead.
+fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
+    for (name, bytes) in files {
+        if let Some(kind) = name.strip_prefix("records/").and_then(|n| n.strip_suffix(".toml"))
+            && let Err(r) = ob_asset_format::records::parse(kind, bytes)
+        {
+            return Some(format!("{name}: {r}"));
+        }
+    }
+    let root = ob_assets::mod_packs::test_mod()?;
+    let (_, refused) = ob_asset_format::engine_tables::load(&[root]);
+    refused.first().map(|r| r.to_string())
+}
+
 impl Game {
+    /// The test mod's car, part, preset and engine table values (`records/*.toml`, `tables/*.toml`) taken into the
+    /// running game when they differ from `seen` (what the run has): the overlays are read again, the game's car
+    /// types, car records, preset rides and performance packages follow, the engine tables are put in use, and the
+    /// drive's own car takes its new values at the tick after (its position, speed and state stay). Ok(true): the
+    /// values changed and are in use; Ok(false): nothing differs; Err: a file does not read, and nothing changed.
+    pub(crate) fn apply_records_live(&mut self, seen: &mut Vec<(String, Vec<u8>)>) -> Result<bool, String> {
+        let now = record_files();
+        if now == *seen {
+            return Ok(false);
+        }
+        if let Some(why) = record_files_refused(&now) {
+            return Err(why);
+        }
+        ob_assets::car::reload_overlays();
+        ob_assets::mod_packs::remount_tables();
+        let root = self.game_data.root.clone();
+        let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))
+            .map_err(|e| format!("GLOBALB.BUN: {e}"))?;
+        let (car_types, car_records) = (
+            ob_assets::car::parse_car_types(&globalb).map_err(|e| format!("the car types: {e:#}"))?,
+            ob_assets::car::car_type_records(&globalb).map_err(|e| format!("the car records: {e:#}"))?,
+        );
+        self.game_data.career.reload_packages(&root).map_err(|e| format!("the performance packages: {e:#}"))?;
+        (self.game_data.car_types, self.game_data.car_records) = (car_types, car_records);
+        self.game_data.presets = ob_assets::car::parse_presets(&globalb);
+        // The drive's car: the record read again with the parts and tuning the drive was made with. What the
+        // race set up on the handling since (the difficulty, the drag shift window) stays.
+        let (_, _, perf) = self.player_car();
+        let perf = self.with_uniques(&perf);
+        let settings = self.profile.as_ref().map(|p| p.tuning[0]).unwrap_or_default();
+        let name = self.sim.drive.as_ref().map(|d| d.car.name.clone());
+        if let Some(name) = name {
+            let data = &self.game_data.career;
+            let mut ty = ob_assets::car::parse_car_type_tuned(
+                &globalb,
+                &name,
+                &data.packages,
+                &|id| perf.contains(&id),
+                Some((&data.tuning, &settings)),
+            )
+            .map_err(|e| format!("the car {name}: {e:#}"))?;
+            if let Some(d) = self.sim.drive.as_mut() {
+                let old = &d.car.car_type.handling;
+                (ty.handling.difficulty, ty.handling.shift_window_scale) = (old.difficulty, old.shift_window_scale);
+                d.car.car_type = ty;
+            }
+        }
+        *seen = now;
+        Ok(true)
+    }
+
     /// Apply `new` (the mod as Studio now has it; `old` the mod the world
     /// was last made with) to the running drive in place. Ok: what was done
     /// (a short phrase); Err: why it cannot be done in place, with nothing
@@ -427,17 +510,17 @@ mod tests {
         let mut other2 = other.clone();
         other2.name = "Edited".into();
         save(&MapMod { races: vec![race.clone(), other2], ..base.clone() });
-        assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut done), Ok(false), "another race: in place");
+        assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut Vec::new(), &mut done), Ok(false), "another race: in place");
         assert!(done.starts_with("applied live") || done.starts_with("nothing changed"), "{done}");
         let mut own = race.clone();
         own.name = "Edited".into();
         let edited = MapMod { races: vec![own, other.clone()], ..base.clone() };
         save(&edited);
-        assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut done), Ok(true), "the run's own race: start over");
+        assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut Vec::new(), &mut done), Ok(true), "the run's own race: start over");
         assert_eq!(done, "reloaded: the race under test changed");
         // A clock: start over, and say so.
         let clock = Some(Focus { car: None, clock: Some(600.0) });
-        assert_eq!(apply(&mut game, &mut t, &cmd(clock), &mut known, &mut done), Ok(true));
+        assert_eq!(apply(&mut game, &mut t, &cmd(clock), &mut known, &mut Vec::new(), &mut done), Ok(true));
         assert_eq!(done, "reloaded: the car or clock changed");
         // The run after the start over is the fresh start's, at every frame rate.
         for fps in [30.0f32, 60.0, 120.0, 200.0] {
@@ -450,7 +533,7 @@ mod tests {
                 save(&edited);
                 if over_link {
                     let (mut known, mut done) = (Some(base.clone()), String::new());
-                    assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut done), Ok(true));
+                    assert_eq!(apply(&mut game, &mut t, &cmd(None), &mut known, &mut Vec::new(), &mut done), Ok(true));
                 } else {
                     game.restart_map_test(&t).unwrap();
                 }
@@ -463,5 +546,59 @@ mod tests {
             assert!(drive(true) == drive(false), "{fps} fps: after the start over the run differs");
         }
         ob_assets::tools::map::set_live(false);
+    }
+
+    /// A car value edited in the test mod's `records/car.toml` reaches the running car without a start over: the
+    /// car type is the one a fresh read makes, the car stays where it is, and taking the file away brings back the
+    /// original's value. A file that does not read changes nothing.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod)"
+    )]
+    fn a_car_value_edit_reaches_the_running_car() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let _packs = ob_assets::mod_packs::test_lock();
+        ob_assets::tools::map::set_live(true);
+        let mut game = Game::new().unwrap();
+        let (_, route) = sprint_mod(&game, FOLDER);
+        game.profile = None;
+        let mod_dir = std::env::temp_dir().join(format!("ob-live-values-{}", std::process::id()));
+        std::fs::create_dir_all(mod_dir.join("records")).unwrap();
+        ob_assets::mod_packs::set_test_mod(Some((FOLDER.into(), mod_dir.clone())));
+        let at = route.grid.first().map(|g| g.0).unwrap_or(route.checkpoints[0].extend(0.0));
+        let t = crate::shell::cli::MapTest { folder: FOLDER.into(), at: Some((at, 90.0)), ..Default::default() };
+        game.start_map_test(&t).unwrap();
+        let (name, position, stock) = {
+            let d = game.sim.drive.as_ref().unwrap();
+            (d.car.name.clone(), d.state.position, d.car.car_type.handling.mass)
+        };
+        let write = |text: &str| std::fs::write(mod_dir.join("records/car.toml"), text).unwrap();
+        let overlay = |mass: f32| {
+            format!("schema = \"ob.record-overlay/1.0\"\nkind = \"car\"\n[[set]]\nrecord = \"{name}\"\nfield = \"mass\"\nvalue = {mass}\n")
+        };
+        let mut seen = record_files();
+        assert!(seen.is_empty() && !game.apply_records_live(&mut seen).unwrap(), "no file, nothing to do");
+        // Edited: the running car has it, and so has what a fresh read makes.
+        write(&overlay(stock * 1.5));
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        let d = game.sim.drive.as_ref().unwrap();
+        assert_eq!(d.car.car_type.handling.mass, stock * 1.5);
+        assert_eq!(d.state.position, position, "the car stays where it is");
+        let fresh = ob_assets::car::parse_car_types(&ob_assets::car::shared_file(&ob_core::game_fs::path(&game.game_data.root, "GLOBAL/GLOBALB.BUN")).unwrap()).unwrap();
+        let mass = |types: &[ob_assets::car::CarType]| types.iter().find(|c| c.name == name).unwrap().handling.mass;
+        assert_eq!(mass(&game.game_data.car_types), mass(&fresh), "the game's car list is the fresh read");
+        assert!(!game.apply_records_live(&mut seen).unwrap(), "the same file again does nothing");
+        // A file that does not read leaves the run as it was.
+        write("not toml [");
+        assert!(game.apply_records_live(&mut seen).is_err());
+        assert_eq!(game.sim.drive.as_ref().unwrap().car.car_type.handling.mass, stock * 1.5);
+        // Taken away: the original's value.
+        std::fs::remove_file(mod_dir.join("records/car.toml")).unwrap();
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        assert_eq!(game.sim.drive.as_ref().unwrap().car.car_type.handling.mass, stock);
+        ob_assets::mod_packs::set_test_mod(None);
+        ob_assets::car::reload_overlays();
+        let _ = std::fs::remove_dir_all(&mod_dir);
     }
 }

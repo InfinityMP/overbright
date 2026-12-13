@@ -93,6 +93,17 @@ pub fn folder_of_file(path: &Path) -> String {
     folder.filter(|f| valid_id(f)).unwrap_or_else(|| "map-file".into())
 }
 
+/// The folder of the mod whose file is `path`: for the editor's run copy (`<folder>/.editor/run/map.obmap`) the mod's
+/// folder, else the folder holding the file (the same rule as [`folder_of_file`]).
+pub fn root_of_file(path: &Path) -> std::path::PathBuf {
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).and_then(|n| n.to_str()).map(str::to_string);
+    let parent = path.parent();
+    let run = name(parent).as_deref() == Some(RUN_DIR)
+        && name(parent.and_then(Path::parent)).as_deref() == Some(EDITOR_DIR);
+    let root = if run { parent.and_then(Path::parent).and_then(Path::parent) } else { parent };
+    root.map(Path::to_path_buf).unwrap_or_default()
+}
+
 /// Move the editor files an older editor left beside `map.obmap` into
 /// `.editor/` (once: a file already there is newer and stays; the old one
 /// is then left alone). Returns how many moved.

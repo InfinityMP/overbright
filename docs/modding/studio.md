@@ -542,8 +542,8 @@ changed"). Nothing happens without the link: a game started without the flag nev
 | Mod name, author, description | Nothing to do: they are not part of play. | "Game: nothing changed in the world" |
 | Packs of the player (texture packs, the HUD mod) | Not part of the mod. With Reload Packs When Changed on they apply live ([Reload Packs When Changed](pack-hot-reload.md)); with it off they are read when the world or the car loads. | none |
 | Sounds | A mod cannot hold them yet (their asset layers are not built, see the [asset format](asset-format/README.md)), so there is nothing to reload. | none |
-| Cars, parts and presets (`records/car.toml`, `part.toml`, `preset.toml`) | Not sent over the link: an edit to them alone changes nothing in the running game. The game reads these overlays with its mounted packs when it starts; a reload does not read them again, so a new value shows once the game starts again. | none |
-| Engine tables (a pack's `tables/*.toml`) | Read when the game starts and fixed while it runs: a changed table needs a new game start. | none |
+| Cars, parts and presets (`records/car.toml`, `part.toml`, `preset.toml`) | Applied live: the test run counts the mod's own `records/*.toml` as its strongest pack from the start, and when one of them changes (a Data cell, the Dyno, an outside editor) the game reads the overlays again within about a second. The car list, the car records, the preset rides and the shops' performance packages follow, and the car being driven takes its new values at the next tick: it stays where it is, with its speed. Cars made after the edit (traffic, rivals, the next start) are made from the new values. A file that does not read leaves the run as it was and the status bar says why. | "Game: applied live" |
+| Engine tables (the mod's `tables/*.toml`) | Applied live the same way: the tables are read again and put in use; what reads a table at each tick has the new values at the next one, what copied a table when the run was made keeps its copy until the run starts again. | "Game: applied live" |
 
 A change the game cannot take (a file that does not read, a car it does not have) leaves the run as it was and the
 status bar says why.
@@ -572,7 +572,17 @@ until it changes again, and a removed file removes its entry. The step reaches t
 goes over the link, the texture files are seen by the pack watcher. Undo writes the earlier texture back. A mod open in
 another program of Studio is read-only here and follows that program's steps.
 
-**How the link is checked.** `live_apply` (a linked headless run: an edit applied in place is the fresh load of the
+**Values.** The link carries the mod's car, part, preset and engine table files as files: Studio looks at `records/` and
+`tables/` of the open mod a few times a second while a test runs and, when one differs from what the game was last
+given, sends the same apply an edit of the map sends; the game reads the files itself, so an edit made outside Studio
+reaches it too. This is only so in a linked run (`--studio-link`); every other run reads the packs that are mounted, as
+before. Not covered: the career's car and part name lists and cars already driving in the world keep the values they
+were made with until they are made again.
+
+**How the link is checked.** `live_apply` (a linked headless run: a car value edited in `records/car.toml` reaches the
+running car, which stays where it is, matches a fresh read, and is the original's again when the file goes; a file that
+does not read changes nothing; `car::record::tests` for the overlay cache; the editor's
+`a_value_file_written_while_testing_goes_to_the_game_as_an_apply`; an edit applied in place is the fresh load of the
 edited mod; the races apply in place or start the run over with the reason; after a start over the run is the fresh
 start's at 30, 60, 120 and 200 fps), `history::tests` and `looks::tests` (each outside file one step, undone alone) and
 the editor's `an_outside_write_is_an_undoable_step` and `an_outside_texture_file_is_an_undoable_step`.

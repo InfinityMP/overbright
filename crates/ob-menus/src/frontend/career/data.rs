@@ -245,6 +245,16 @@ impl Milestone {
 }
 
 impl CareerData {
+    /// Reads the performance packages again (the packs' `records/part.toml` overlays changed under a running game).
+    /// Nothing else of the career data is touched.
+    pub fn reload_packages(&mut self, root: &Path) -> Result<()> {
+        let file = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
+        let data = ob_formats::formats::jdlz::decompress(&file)?;
+        let career = chunks(&data, 0).find(|c| c.id == 0x8003_4A10).context("no career chunk")?;
+        self.packages = career.child(0x34A15).map(|c| ob_assets::performance::parse(c.body)).unwrap_or_default();
+        Ok(())
+    }
+
     /// The career data of `root`; also sets the game's region from its
     /// CARS folder ([`ob_core::region::init`]), which the car lists follow.
     pub fn load(root: &Path) -> Result<CareerData> {

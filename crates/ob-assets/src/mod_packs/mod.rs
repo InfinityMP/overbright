@@ -158,6 +158,42 @@ pub fn roots() -> Vec<(String, PathBuf)> {
     ROOTS.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The folder of the mod a Studio test run is testing (`--studio-link`), with the name it goes by: its record
+/// overlays (`records/*.toml`) and engine tables (`tables/*.toml`) count as the strongest pack of that run. None
+/// (every other run): nothing here is read.
+static TEST_MOD: RwLock<Option<(String, PathBuf)>> = RwLock::new(None);
+
+/// Makes `mod_folder` (named `id`) the test run's mod: see [`TEST_MOD`]. Set once at the run's start, before the
+/// game reads its records.
+pub fn set_test_mod(test: Option<(String, PathBuf)>) {
+    *TEST_MOD.write().unwrap_or_else(|e| e.into_inner()) = test;
+}
+
+/// The mod [`set_test_mod`] named: its name and folder.
+pub fn test_mod() -> Option<(String, PathBuf)> {
+    TEST_MOD.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The folders record overlays and engine tables are read from, weakest first: the mounted packs, then a Studio test
+/// run's mod.
+pub fn overlay_roots() -> Vec<(String, PathBuf)> {
+    with_test_mod(roots())
+}
+
+fn with_test_mod(mut roots: Vec<(String, PathBuf)>) -> Vec<(String, PathBuf)> {
+    if let Some(t) = TEST_MOD.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        roots.retain(|r| r.0 != t.0);
+        roots.push(t);
+    }
+    roots
+}
+
+/// Reads the engine tables again from the folders [`overlay_roots`] names (a table file of the test run's mod
+/// changed). The tables in use change only when the files' content did.
+pub fn remount_tables() {
+    crate::engine_tables::mount(&overlay_roots());
+}
+
 /// The texture folders of the mounted packs (the world's, or the cars' with `car`), the strongest pack first. None
 /// mounted: empty.
 pub fn texture_dirs(car: bool) -> Vec<PathBuf> {
@@ -240,7 +276,7 @@ pub fn mount(taken: &[String]) -> Mounted {
         crate::hud_layout::mount(&[]);
         ui_art::mount(&[]);
         strings::mount(&[]);
-        crate::engine_tables::mount(&[]);
+        crate::engine_tables::mount(&with_test_mod(Vec::new()));
         crate::engine_sounds::mount(&[]);
         ROOTS.write().unwrap_or_else(|e| e.into_inner()).clear();
         ACTIVE.write().unwrap_or_else(|e| e.into_inner()).clear();
@@ -280,7 +316,7 @@ pub fn mount(taken: &[String]) -> Mounted {
     crate::hud_layout::mount(&roots);
     ui_art::mount(&roots);
     strings::mount(&roots);
-    crate::engine_tables::mount(&roots);
+    crate::engine_tables::mount(&with_test_mod(roots.clone()));
     crate::engine_sounds::mount(&roots);
     *ROOTS.write().unwrap_or_else(|e| e.into_inner()) = roots;
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = out.packs.clone();
