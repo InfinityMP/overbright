@@ -442,7 +442,15 @@ fn world_text_is_the_old_file() {
     // Re-pinned for the road kept dry under the cover zones (`wet_cover` in `wet_road_world.wgsl`; its readers in
     // `world_wet.wgsl`, `world_masks.wgsl` and `modern.wgsl`, all inside wet branches; the native entry points
     // unchanged): was 142_987, 0xabe3_d30d_c789_ea72.
-    assert_old_text(ShaderId::World, 144_425, 0x66e0_5a8a_d8a8_df6b);
+    // Re-pinned for Enhanced Reflections' plane followed per receiver (`planar_screen` in
+    // `world_reflect_enh.wgsl`, the capture's depth in group 2; its callers return the receiver's own pixel
+    // unless the frame's clip.x says the plane is on, so the native entry points sample as before): was
+    // 144_425, 0x66e0_5a8a_d8a8_df6b. Then for the road's colour function taking the plane only in the
+    // pipelines made with Enhanced Reflections on (`PLANAR_RECEIVERS`; with it off the native lookup alone,
+    // the native pipelines' code as before): was 149_138, 0x9019_f7e8_5f43_59c6. Then for the SSR mask's
+    // entries (`wet_mask`, `reflect_mrt`) taking it the same way, so the mask from the main view keeps the
+    // mask pass's frames: was 149_961, 0xefc3_ad2e_1e23_fdde.
+    assert_old_text(ShaderId::World, 150_351, 0x0a71_4515_5862_bd8c);
 }
 
 #[test]

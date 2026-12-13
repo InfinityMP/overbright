@@ -159,6 +159,62 @@ pub(crate) fn make_texture_layout(device: &wgpu::Device, label: &str, with_scrol
     crate::render::core::device_cache::uncached_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })
 }
 
+/// Group 2 of the world's draws: the road reflection's capture (texture + sampler) and its depth
+/// (binding 2, read by Enhanced Reflections' plane: `planar_screen` in world_reflect_enh.wgsl).
+pub(crate) fn make_reflection_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let plain = [
+        wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
+    ];
+    crate::render::core::device_cache::uncached_bind_group_layout(
+        device,
+        &wgpu::BindGroupLayoutDescriptor { label: Some("reflection"), entries: &plain },
+    )
+}
+
+/// Group 2 ([`make_reflection_layout`]) for a capture and its depth.
+pub(crate) fn bind_reflection(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("reflection"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(color) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
+        ],
+    })
+}
+
 pub(crate) fn bind_texture(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,

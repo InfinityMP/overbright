@@ -386,7 +386,7 @@ impl DropProbe {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        let group = bind_texture(&gpu.device, layout, &view, sampler);
+        let group = bind_reflection(&gpu.device, layout, &view, &create_depth(gpu, 1, 1), sampler);
         let vertices = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rain drop probe"),
             size: (MAX_PARTICLE_QUADS * 4 * std::mem::size_of::<Vertex>()) as u64,
