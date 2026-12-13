@@ -44,6 +44,11 @@ value = 2500
 guard = 1500
 ```
 
+The **Career board** (Ctrl+W) shows the same career as one column per stage, one card per event; the **Check** column
+(below) lists the events a player cannot reach.
+
+![Studio's Career board: a column per stage, a card per event with its type, track and purse](../screenshots/studio-career.png)
+
 ## The open files
 
 An imported base set that was graduated by this version holds the career as text files under `global/career/`
