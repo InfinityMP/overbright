@@ -211,3 +211,23 @@ fn an_imported_car_loads_in_the_game_as_an_added_car() {
     assert!(ob_core::game_fs::added_names().is_empty());
     assert!(ob_core::game_fs::read(&game, rel).is_err());
 }
+
+#[test]
+fn a_folder_left_by_a_removed_car_is_taken_over_again() {
+    let (_maps, m, car) = scratch("orphan", "OBFIX");
+    let c = importer();
+    c.import(&car, &m).unwrap();
+    // The car is removed from the list; Studio keeps its files.
+    std::fs::remove_file(m.join(cars::FILE)).unwrap();
+    std::fs::write(m.join("cars/OBFIX/MINE.TXT"), "keep").unwrap();
+    std::fs::write(m.join("cars/OBFIX/GEOMETRY.BIN"), "old").unwrap();
+    let v = c.verdicts(&car, &m);
+    assert!(importable(&v), "{}", texts(&v));
+    assert!(texts(&v).contains("left from a car that was removed"), "{}", texts(&v));
+    c.import(&car, &m).unwrap();
+    assert_eq!(std::fs::read(m.join("cars/OBFIX/GEOMETRY.BIN")).unwrap(), std::fs::read(car.join("GEOMETRY.BIN")).unwrap());
+    assert_eq!(std::fs::read(m.join("cars/OBFIX/MINE.TXT")).unwrap(), b"keep", "files the import does not write stay");
+    // Listed again: a third import is refused as before.
+    assert!(!importable(&c.verdicts(&car, &m)));
+    assert!(c.import(&car, &m).is_err());
+}

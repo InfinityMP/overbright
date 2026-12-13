@@ -136,3 +136,19 @@ fn the_windows_helpers_agree_with_the_command_line() {
     let r = add_file(&m, &[], &s.path().join("none.gin"), None).unwrap_err();
     assert!(!r.usage);
 }
+
+#[test]
+fn a_failed_toml_takes_its_gin_back_and_an_existing_gin_is_never_overwritten() {
+    let s = ob_testkit::Scratch::new("studio-engine-orphan");
+    let m = s.path();
+    let dir = m.join(es::RECORDINGS_DIR);
+    std::fs::create_dir_all(dir.join("Fail.toml")).unwrap(); // a folder where the TOML goes: its write fails
+    assert!(add(m, "Fail", &gin(640), es::Op::Add).is_err());
+    assert!(!dir.join("Fail.gin").exists(), "no GIN is left without its TOML");
+    // A GIN that is there (a file of the author's, with no TOML) is refused and kept.
+    std::fs::write(dir.join("Mine.gin"), b"authors").unwrap();
+    let e = add(m, "Mine", &gin(640), es::Op::Add).unwrap_err();
+    assert!(e.contains("already"), "{e}");
+    assert_eq!(std::fs::read(dir.join("Mine.gin")).unwrap(), b"authors");
+    assert!(!dir.join("Mine.toml").exists());
+}

@@ -1007,6 +1007,8 @@ pub struct App {
     /// The open mod's texture list (`looks.toml`) as its pack data (`textures/`) was last written from.
     looks_written: Option<String>,
     models_written: Option<String>,
+    /// The models list's text that did not follow into the folders: told once, tried again when the text changes.
+    models_failed: Failed,
     /// The open mod's texture files, watched for another program's writes.
     pack_watch: ob_studio::looks::work::PackWatch,
     /// The window should close.
@@ -1121,6 +1123,7 @@ impl App {
             save_note: String::new(),
             looks_written: None,
             models_written: None,
+            models_failed: Failed::default(),
             pack_watch: Default::default(),
             quit: false,
             frame_ms: 0.0,
@@ -1450,12 +1453,18 @@ impl App {
         let dir = s.maps.join(&s.session.folder);
         let now = h.doc(ob_studio::looks::FILE).map(str::to_string);
         let models = h.doc(ob_studio::browser::model_loop::FILE).map(str::to_string);
-        match ob_studio::browser::model_loop::follow(&dir, h.editor_dir(), self.models_written.as_deref(), models.as_deref()) {
-            Ok(_) => self.models_written = models,
-            Err(e) => {
-                let note = format!("Models not written: {e}");
-                log::warn!("editor: {note}");
-                self.save_note = note;
+        if self.models_failed.is_new(models.as_deref()) {
+            match ob_studio::browser::model_loop::follow(&dir, h.editor_dir(), self.models_written.as_deref(), models.as_deref()) {
+                Ok(_) => {
+                    self.models_failed = Failed::default();
+                    self.models_written = models;
+                }
+                Err(e) => {
+                    let note = format!("Models not written: {e}");
+                    log::warn!("editor: {note}");
+                    self.save_note = note;
+                    self.models_failed.remember(models.as_deref());
+                }
             }
         }
         match ob_studio::looks::work::follow(&dir, h.editor_dir(), self.looks_written.as_deref(), now.as_deref()) {
@@ -3624,4 +3633,37 @@ pub fn parse_focus(car: &str, clock: &str) -> Result<ob_map::tools::map::link::F
         return Err(format!("The clock is 1 to {} seconds", ob_map::tools::map::link::MAX_CLOCK));
     }
     Ok(f)
+}
+
+/// The text of a list that could not be followed, so the failure is told once and not at every tick.
+#[derive(Default)]
+struct Failed(Option<Option<String>>);
+
+impl Failed {
+    /// Whether `text` is not the one that failed (it is tried, and told when it fails again).
+    fn is_new(&self, text: Option<&str>) -> bool {
+        self.0.as_ref().is_none_or(|f| f.as_deref() != text)
+    }
+    fn remember(&mut self, text: Option<&str>) {
+        self.0 = Some(text.map(str::to_string));
+    }
+}
+
+#[cfg(test)]
+mod failed_tests {
+    use super::Failed;
+
+    #[test]
+    fn a_failed_text_is_told_once_and_a_changed_text_is_tried_again() {
+        let mut f = Failed::default();
+        assert!(f.is_new(Some("bad")));
+        f.remember(Some("bad"));
+        for _ in 0..3 {
+            assert!(!f.is_new(Some("bad")), "the same text is not tried and told again");
+        }
+        assert!(f.is_new(Some("fixed")));
+        assert!(f.is_new(None));
+        f.remember(None);
+        assert!(!f.is_new(None));
+    }
 }

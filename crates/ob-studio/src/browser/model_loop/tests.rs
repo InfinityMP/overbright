@@ -233,3 +233,49 @@ fn a_file_that_cannot_be_mapped_is_refused_and_makes_no_step() {
     assert!(r[0].as_ref().unwrap_err().contains("exported from OTHER"), "{r:?}");
     assert_eq!(h.steps().len(), steps);
 }
+
+fn list_with(name: &str, blob: &str) -> String {
+    format!(
+        "format = 1\n\n[[model]]\nmodel = \"M\"\nhash = \"0x1\"\nregion = \"r\"\nvertices = 0\ntriangles = 0\nfiles = [{{ name = {name:?}, blob = {blob:?} }}]\nparts = []\nobjects = []\nobject_files = []\n"
+    )
+}
+
+#[test]
+fn a_list_that_names_a_file_outside_the_models_folder_is_refused() {
+    let good = "0123456789abcdef";
+    assert!(Models::parse(&list_with("a.gltf", good)).is_ok());
+    for name in ["../x", "/abs", "a/b", "a\\b", "..", ".", "", "C:x"] {
+        assert!(Models::parse(&list_with(name, good)).is_err(), "{name:?} must be refused");
+    }
+    for blob in ["../../../x", "/abs/path/xxxxx", "0123", "0123456789abcdeg", "0123456789ABCDEF", ""] {
+        assert!(Models::parse(&list_with("a.gltf", blob)).is_err(), "{blob:?} must be refused");
+    }
+}
+
+#[test]
+fn materialize_and_removal_stay_under_their_folders() {
+    let dir = mod_dir("escape");
+    let edir = dir.join(".editor");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, b"keep").unwrap();
+    let mut bad = Models::default();
+    let entry = |name: &str, blob: &str| Entry {
+        model: "M".into(),
+        hash: "0x1".into(),
+        region: "r".into(),
+        files: vec![Kept { name: name.into(), blob: blob.into() }],
+        vertices: 0,
+        triangles: 0,
+        parts: vec![],
+        objects: vec![],
+        object_files: vec![],
+    };
+    for (i, (n, b)) in [("../../victim.txt", "0123456789abcdef"), ("/abs", "0123456789abcdef"), ("a/b", "0123456789abcdef"), ("a", "../x")].iter().enumerate() {
+        bad.entries.insert(format!("{i}"), entry(n, b));
+    }
+    assert!(wanted(&dir, &bad).is_err());
+    assert!(materialize(&dir, &edir, &Models::default(), &bad).is_err());
+    // As the list `before`, the same entries remove nothing.
+    assert!(materialize(&dir, &edir, &bad, &Models::default()).is_ok());
+    assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+}
