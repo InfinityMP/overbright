@@ -93,7 +93,9 @@ pub(crate) struct GameData {
     pub(crate) career: CareerData,
     /// The part database (GLOBALB 0x80034602).
     pub(crate) parts: ob_formats::formats::parts::PartDb,
-    /// The car types (GLOBALB).
+    /// The car types: GLOBALB's 46 in type-index order, then the added cars of the mounted packs (positions from
+    /// `ob_assets::car::NATIVE_CAR_TYPES` on; each one's type index is its `handling.type_index`, from 47). Native
+    /// tables and the native save read only the first 46.
     pub(crate) car_types: Vec<ob_assets::car::CarType>,
     /// The car-type records as stored, for the shops' ratings.
     pub(crate) car_records: Vec<(String, Vec<u8>)>,
@@ -105,6 +107,19 @@ pub(crate) struct GameData {
     pub(crate) magazines: Option<ob_formats::formats::magazines::Magazines>,
     /// G35: the run's caches of what the game files give.
     pub(crate) caches: std::sync::Arc<Caches>,
+}
+
+impl GameData {
+    /// The type index the program's index-keyed tables (engine sound and the like) are read at for the car type
+    /// `name`: its place for a base type, its base car's for an added one (`ob_assets::car::added::table_index`);
+    /// 0 for a name the game does not have.
+    pub(crate) fn table_index(&self, name: &str) -> usize {
+        match self.car_types.iter().position(|t| t.name == name) {
+            Some(i) if i < ob_assets::car::NATIVE_CAR_TYPES => i,
+            Some(i) => ob_assets::car::added::table_index(self.car_types[i].handling.type_index),
+            None => 0,
+        }
+    }
 }
 
 impl Game {
@@ -161,8 +176,8 @@ impl Game {
         let (assets, data) = (assets?, data?);
         let route_triggers = career::RouteTriggers::load(&root);
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))?;
-        let parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
-        let car_types = ob_assets::car::parse_car_types(&globalb)?;
+        let mut parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
+        let mut car_types = ob_assets::car::parse_car_types(&globalb)?;
         // Opt-in (`enh.car_sound_tuner`): a Car Sound Tuner install's car sound records (scripts/CarSoundData), read
         // the way its plugin reads them; off, the executable's.
         ob_audio::audio::car::tuner::install(
@@ -182,6 +197,14 @@ impl Game {
         // The native profiles (`profiles`): one profile on disk is loaded at
         // once, several wait for the boot's list.
         career::NativeContext::init_with(&data, &parts, &car_types);
+        // Added cars (mod packs, docs/modding/add-on-cars.md): their types after the 46 and their part groups after
+        // the last, for the lists that offer them and the car loads. The native save's context above holds the base
+        // set's alone; with no added car nothing changes.
+        let added = ob_assets::car::added::registry();
+        if !added.added().is_empty() {
+            added.extend_part_db(&mut parts);
+            car_types.extend(ob_assets::car::added::added_car_types());
+        }
         let boot_profiles = profiles::boot();
         if let profiles::Boot::One(name) = &boot_profiles
             && let Err(e) = profiles::load(name)

@@ -779,3 +779,128 @@ fn an_added_car_unit_is_read_by_the_car_load() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// A pack folder `id` in the mods folder that adds the test car unit `unit` (when given) and declares `added`.
+fn car_pack(id: &str, unit: Option<&str>, added: &str) -> PathBuf {
+    let dir = mods_dir().join(id);
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(
+        dir.join("pack.toml"),
+        format!(
+            "format = 2\nkind = \"mod\"\nid = \"{id}\"\nname = \"Test car\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n"
+        ),
+    )
+    .unwrap();
+    if let Some(u) = unit {
+        crate::car::sample_unit::write(&dir.join("cars").join(u), u).unwrap();
+    }
+    std::fs::write(dir.join(crate::car::added::FILE), added).unwrap();
+    dir
+}
+
+/// The registry over the game's data, through two packs: each declares OBTEST (a copy of PEUGOT in one, FOCUS in the
+/// other) and brings its unit. The stronger pack's car is kept with type slot 47, the other is in the clash list. The
+/// added car loads through the game's own car load with PEUGOT's values and its own copied parts; the 46 base types,
+/// every base car's part walks and the presets the game has stay as they were. Switched off, nothing is left.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn added_cars_go_through_the_one_registry() {
+    use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types, parse_presets};
+    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    let _serial = serial();
+    let home = scratch("registry-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("registry-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let game = ob_core::game_root();
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&game, "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base_types = parse_car_types(&globalb).unwrap();
+    let base_presets = parse_presets(&globalb);
+    let base_db = PartDb::load(&globalb).unwrap();
+    assert_eq!(base_types.len(), NATIVE_CAR_TYPES);
+    let preset_src = base_presets[0].name.clone();
+
+    car_pack(
+        "obtest-a",
+        Some("OBTEST"),
+        &format!("[[added]]\nname = \"OBTEST\"\ncopy_of = \"PEUGOT\"\n\n[[added.preset]]\nname = \"OBTEST_STREET\"\ncopy_of = \"{preset_src}\"\n"),
+    );
+    car_pack("obtest-b", Some("OBTEST"), "[[added]]\nname = \"OBTEST\"\ncopy_of = \"FOCUS\"\n");
+    // Off: the registry is empty and reads nothing.
+    mount(&[]);
+    assert!(added::registry().is_empty());
+    assert!(added::added_car_types().is_empty());
+    assert!(crate::car::parse_car_type_tuned(&globalb, "OBTEST", &[], &|_| false, None).is_err());
+
+    modpack::set_enabled(&mods_dir(), "obtest-a", true).unwrap();
+    modpack::set_enabled(&mods_dir(), "obtest-b", true).unwrap();
+    mount(&[]);
+    let reg = added::registry();
+    assert_eq!(reg.added().len(), 1);
+    let a = &reg.added()[0];
+    assert_eq!((a.name.as_str(), a.slot), ("OBTEST", 47));
+    assert_eq!(reg.clashes().len(), 1, "two packs add OBTEST");
+    let clash = &reg.clashes()[0];
+    assert_eq!(clash.name, "OBTEST");
+    assert_eq!(clash.kept, a.source);
+    assert_eq!(clash.left_out.len(), 1);
+    assert_ne!(clash.left_out[0], clash.kept);
+    let (kept_copy, other_copy) = if a.copy_of == "PEUGOT" { ("PEUGOT", "FOCUS") } else { ("FOCUS", "PEUGOT") };
+    assert_eq!(a.copy_of, kept_copy);
+    assert_ne!(kept_copy, other_copy);
+
+    // The base lists are the original's; the added car is a list of its own.
+    assert_eq!(parse_car_types(&globalb).unwrap().len(), NATIVE_CAR_TYPES);
+    let types = added::added_car_types();
+    assert_eq!(types.len(), 1);
+    assert_eq!((types[0].name.as_str(), types[0].handling.type_index), ("OBTEST", 47));
+    assert_eq!(added::table_index(47), base_types.iter().position(|t| t.name == kept_copy).unwrap());
+    assert_eq!(added::table_index(3), 3);
+    let src = base_types.iter().find(|t| t.name == kept_copy).unwrap();
+    assert_eq!(types[0].stock_car, src.stock_car);
+    assert_eq!(format!("{:?}", types[0].wheels), format!("{:?}", src.wheels), "the copy's values");
+
+    // Parts: every base car's walk of every slot is the same part list; the added car walks its source's parts.
+    let db = added::part_db(&globalb).unwrap();
+    assert_eq!(db.groups.len(), base_db.groups.len() + 1);
+    let hashes = |db: &PartDb, car: &str, slot: usize| db.slot_parts(car, slot).iter().map(|p| p.hash).collect::<Vec<_>>();
+    for t in &base_types {
+        for slot in 0..SLOT_TYPES.len() {
+            assert_eq!(hashes(&db, &t.name, slot), hashes(&base_db, &t.name, slot), "{} slot {slot}", t.name);
+        }
+    }
+    for slot in 0..SLOT_TYPES.len() {
+        assert_eq!(hashes(&db, "OBTEST", slot), hashes(&base_db, kept_copy, slot), "OBTEST slot {slot}");
+    }
+
+    // Presets: the base ones in their places, the added car's after them (only when its pack is the kept one).
+    let presets = parse_presets(&globalb);
+    for (x, y) in presets.iter().zip(&base_presets) {
+        assert_eq!((&x.name, &x.car), (&y.name, &y.car));
+    }
+    if kept_copy == "PEUGOT" {
+        assert_eq!(presets.len(), base_presets.len() + 1);
+        assert_eq!((presets.last().unwrap().name.as_str(), presets.last().unwrap().car.as_str()), ("OBTEST_STREET", "OBTEST"));
+    }
+
+    // The game's car load: the record, the unit's files and the copied stock parts (the unit's OBTEST_KIT00_BODY_A
+    // and OBTEST_BASE_A, drawn through the copied stock body and base parts).
+    let car = crate::car::Car::load(&game, "OBTEST").unwrap();
+    assert_eq!(car.car_type.handling.type_index, 47);
+    assert!(car.parts.len() >= 2, "the stock body and base parts draw the unit's solids: {}", car.parts.len());
+
+    // Off: nothing is left.
+    modpack::set_enabled(&mods_dir(), "obtest-a", false).unwrap();
+    modpack::set_enabled(&mods_dir(), "obtest-b", false).unwrap();
+    mount(&[]);
+    assert!(added::registry().is_empty());
+    assert!(added::part_db(&globalb).unwrap().groups.len() == base_db.groups.len());
+    assert_eq!(parse_presets(&globalb).len(), base_presets.len());
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

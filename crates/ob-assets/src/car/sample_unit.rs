@@ -132,9 +132,11 @@ fn box_faces(lo: [f32; 3], hi: [f32; 3]) -> Vec<([[f32; 3]; 4], [f32; 3])> {
     ]
 }
 
-/// The names of the sample unit's solids for the car type `name`.
+/// The names of the sample unit's solids for the car type `name`: the models of a car's stock body part (slot 5,
+/// `<NAME>_KIT00_BODY_A`) and of its base part (slot 0, `<NAME>_BASE_A`), so the stock parts an added car copies
+/// from a base car (docs/modding/add-on-cars.md) draw them.
 pub fn solid_names(name: &str) -> [String; 2] {
-    [format!("{name}_BODY_A"), format!("{name}_CHASSIS_A")]
+    [format!("{name}_KIT00_BODY_A"), format!("{name}_BASE_A")]
 }
 
 /// The name of the sample unit's one texture.

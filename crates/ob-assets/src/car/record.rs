@@ -198,6 +198,13 @@ pub fn car_type_records_original(globalb: &[u8]) -> Result<Vec<(String, Vec<u8>)
     Ok(chunk.payload().chunks_exact(CAR_TYPE_SIZE).map(|r| (read_cstr(r, 0, 0x20), r.to_vec())).collect())
 }
 
+/// The record of the car type `name` (a base type, or an added car whose unit is mounted) and its type index, the
+/// packs' overlays applied ([`super::added::find_record`]).
+fn record_of(globalb: &[u8], name: &str) -> Result<(usize, Vec<u8>)> {
+    bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
+    super::added::find_record(globalb, name).with_context(|| format!("no car type {name}"))
+}
+
 /// One car type with performance parts fitted (0x5AC500): `fitted` says
 /// which part ids (0–0x43) the car has.
 pub fn parse_car_type_upgraded(
@@ -206,15 +213,7 @@ pub fn parse_car_type_upgraded(
     packages: &[crate::performance::Package],
     fitted: &dyn Fn(u8) -> bool,
 ) -> Result<CarType> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let (index, r) = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .enumerate()
-        .find(|(_, r)| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut r = r.to_vec();
-    apply_overlays(&mut r);
+    let (index, mut r) = record_of(globalb, name)?;
     crate::performance::upgrade(&mut r, packages, fitted);
     let mut c = car_type(&r, index);
     // The race tunes blend by the upgrade state (0x5A7540).
@@ -236,15 +235,7 @@ pub fn parse_car_type_tuned(
     fitted: &dyn Fn(u8) -> bool,
     tune: Tune,
 ) -> Result<CarType> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let (index, stock) = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .enumerate()
-        .find(|(_, r)| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut stock = stock.to_vec();
-    apply_overlays(&mut stock);
+    let (index, stock) = record_of(globalb, name)?;
     let mut r = stock.clone();
     crate::performance::upgrade(&mut r, packages, fitted);
     let tuned = tune.map(|(_, settings)| settings.0);
@@ -279,14 +270,7 @@ pub fn tuned_record(
     packages: &[crate::performance::Package],
     fitted: &dyn Fn(u8) -> bool,
 ) -> Result<Vec<u8>> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let stock = chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
-        .find(|r| read_cstr(r, 0, 0x20) == name)
-        .with_context(|| format!("no car type {name}"))?;
-    let mut r = stock.to_vec();
-    apply_overlays(&mut r);
+    let (_, mut r) = record_of(globalb, name)?;
     crate::performance::upgrade(&mut r, packages, fitted);
     Ok(r)
 }
@@ -393,7 +377,9 @@ impl Preset {
     }
 }
 
+/// The preset rides: GLOBALB's, then the added cars' ([`super::added`]; none without a pack that adds one).
 pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
+    let added = super::added::registry();
     bundle::chunks(globalb, 0)
         .find(|c| c.id == 0x30220)
         .map(|c| {
@@ -401,6 +387,7 @@ pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
             let over = has_overlays(ob_asset_format::records::PRESET);
             c.body
                 .chunks_exact(0x338)
+                .chain(added.preset_records().iter().map(Vec::as_slice))
                 .map(|r| {
                     let mut r = r.to_vec();
                     if over {

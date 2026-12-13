@@ -30,7 +30,7 @@ art; every pack is one you add yourself.
 
 | Page | What it covers |
 |---|---|
-| [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files, how the game reads them, and why original cars and native saves are never touched. |
+| [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files and declares it (`cars/added.toml`), the one registry that gives it a record, a type slot, parts and presets, the clash list, and why original cars and native saves are never touched. |
 
 ## Tools
 

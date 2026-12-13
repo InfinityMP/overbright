@@ -65,7 +65,7 @@ impl Game {
         // keeps the reverb's dry level at 0x7FFF; docs/notes/parity/engine-level.md):
         // no shot, neutral, no throttle, as `engine_sound` takes it.
         let t = d.state.drivetrain.as_ref();
-        let car_type = self.game_data.car_types.iter().position(|t| t.name == d.car.car_type.name).unwrap_or(0);
+        let car_type = self.game_data.table_index(&d.car.car_type.name);
         let perf = self.driven_perf();
         let level = |category: u8| {
             self.game_data.career
@@ -394,7 +394,7 @@ impl Game {
             Self::ending_racers(&self.scenes.shop, &self.sim.replay)
                 .into_iter()
                 .map(|(k, car, st)| {
-                    let car_type = self.game_data.car_types.iter().position(|t| t.name == car.car_type.name).unwrap_or(0);
+                    let car_type = self.game_data.table_index(&car.car_type.name);
                     (
                         k,
                         ob_audio::audio::traffic::AiInput {
@@ -434,7 +434,7 @@ impl Game {
                 .iter()
                 .take(others.0.len())
                 .map(|x| {
-                    let car_type = self.game_data.car_types.iter().position(|t| t.name == x.car.car_type.name).unwrap_or(0);
+                    let car_type = self.game_data.table_index(&x.car.car_type.name);
                     ob_audio::audio::carfx::AiSkidInput {
                         skid: skid_input(&x.state),
                         sound_index: ob_audio::audio::engine::sound_index(car_type),
@@ -769,7 +769,7 @@ impl Game {
                 .as_ref()
                 .is_some_and(|run| matches!(run.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_)));
             for (k, x) in r.racers.rivals.iter().enumerate() {
-                let car_type = self.game_data.car_types.iter().position(|t| t.name == x.car.car_type.name).unwrap_or(0);
+                let car_type = self.game_data.table_index(&x.car.car_type.name);
                 let e = &x.car.car_type.handling.engine;
                 let pattern = self.audio.as_ref().and_then(|a| a.ai_patterns.get(k)).filter(|_| scripted);
                 let ctx_rpm = pattern.map_or(

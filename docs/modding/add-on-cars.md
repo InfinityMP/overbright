@@ -1,8 +1,9 @@
 # Add-on cars (in progress)
 
-A mod pack will be able to add new cars next to the original 46 (#94). This page describes the part that exists now:
-**the loader for an added car's files**. The car's record, its place in the car lists, its parts and its save
-handling come in later steps (#599, #94) (see "What is not there yet").
+A mod pack can add new cars next to the original 46 (#94). This page describes the parts that exist now: **the loader
+for an added car's files** and **the one registry** that gives an added car its record, its type slot, its own
+parts and preset rides, and lists the names two packs both add. The garage, the car lot and the save handling come
+in later steps (#94) (see "What is not there yet").
 
 ## Where an added car's files go
 
@@ -49,25 +50,74 @@ names a type it does not have loads, and then crashes on first use: Career → R
 where Career_LoadRide 0x503880 reads the record that the name lookup 0x610140 did not find. So the writer of a new
 profile's stock list (0x516500's rules) takes only the first 46 types, whatever comes after them.
 
+## The registry: record, slot, parts, presets, clashes
+
+A pack declares each car it adds in `cars/added.toml` (the file Studio's Cars workspace writes):
+
+```toml
+[[added]]
+name = "OBTEST"            # the new car type (the name of its unit folder, cars/OBTEST/)
+copy_of = "PEUGOT"         # the car it starts from: a car the game has, or one added before it
+
+[[added.preset]]           # optional: preset rides of the new car
+name = "OBTEST_STREET"     # a new preset name
+copy_of = "<a preset ride>"  # the preset it is a copy of
+```
+
+Every pack, importer and converter writes into one registry (`crates/ob-assets/src/car/registry.rs`); its write API
+is `Registry::new` (over the game's records, part database and presets) and `Registry::add` (one car). For each
+added car it keeps:
+
+- **A car type record**: the record of `copy_of` as the game file holds it, with the new name (+0x00, +0x20), its
+  file paths (+0x40, +0x60; the field holds 31 bytes, so a long name's path is cut; the game finds a car's files by
+  its name), its name hash (+0xD0) and its type slot (+0x840). The pack's `records/car.toml` overlay then changes
+  its values under the new name, as for any car. An importer may give a whole record instead of the copy.
+- **A type slot after the original 46**: the first added car is type 47, the next 48, in the packs' order (the
+  strongest pack's first). Slot 46 (0x2E) is never given: the original uses it for "no car" in the owned-part walk
+  (0x503B2B). The original's types keep their indices 0–45.
+- **Its own parts in a new group, after the last**: a car's own parts are those of the part group
+  `bin_hash(NAME)` (0x6101F0). The added car's group is a copy of `copy_of`'s own parts (its exclusions applied),
+  appended after the last group, with its parts after the last part and a copy of `copy_of`'s slot overrides. An
+  original car's slot walk never meets them, so no owned-part bit of a native save moves (the bit is the part's
+  position in its slot's walk, 0x503B10). A part's model is `<NAME><middle><part>_<LOD>`, so the unit holds its
+  models under its own name (`OBTEST_KIT00_BODY_A`, `OBTEST_BASE_A`).
+- **Preset rides** after the original's, each a copy of a preset ride with the new car and name.
+- **The clash list**: of two packs adding one name, the stronger pack's car is used (the same pack whose unit is
+  read) and the clash list names the others. A name of an original car, a name that is not a car type name, a
+  `copy_of` the game does not have or a full part database (256 groups) leaves the car out with a log line.
+
+The program's tables keyed by type index (engine sound, 0–60 factors; cars.md §5) are read at the index of the car
+an added car's copy chain starts from, so a copy of the 206 sounds as the 206.
+
+What the game does with them:
+
+- The car loads (`Car::load*`) find an added car's record and slot in the registry, and draw it with the part
+  database that holds its group. A car is in force only with its declaration *and* its unit; a declaration without
+  a unit, or a unit without a declaration, adds nothing to the lists.
+- **Quick Race** offers the added cars after the original's (a Quick Race car is not saved). Customize is not
+  offered for one: a customized car becomes a My Cars record of the native save.
+- The **career car lot**, the traffic and every native table read only the original 46; the native save's owned
+  bits are computed on the game's own part database.
+
 ## The test car
 
 `crates/ob-assets/src/car/sample_unit.rs` writes a small car unit made from placeholder geometry of our own: a
-box body and a chassis plate (`<NAME>_BODY_A`, `<NAME>_CHASSIS_A`, lit vertices with the car effect's flags) and
-one 8 × 8 check texture (`<NAME>_SKIN1`). It holds no original art. The tests mount it from a pack and load it
-through the car load's own reader (`UnitFiles::load`): the solids, the texture pack and the collision hull (the
-default box, as the original gives a car without a `_CV` volume; traced at 0x5AED76).
+box body and a base plate (`<NAME>_KIT00_BODY_A`, `<NAME>_BASE_A`, the models of the stock body and base parts,
+lit vertices with the car effect's flags) and one 8 × 8 check texture (`<NAME>_SKIN1`). It holds no original art.
+The tests mount it from a pack and load it through the car load's own reader (`UnitFiles::load`): the solids, the
+texture pack and the collision hull (the default box, as the original gives a car without a `_CV` volume; traced at 0x5AED76). The
+developer probe `added_car_pack <mods folder> [NAME] [COPY_OF] [pack id]` writes it as a pack with its
+declaration; `NFSU2_TRY_PACK=<pack id>` turns it on for one run.
 
 ## What is not there yet (#94, #599)
 
 The record, the registry and loading an added car in a race come with #599; the rest is tracked in #94.
 
-- **The car's record and the registry.** The game finds a car's handling, wheels and cameras in its car type
-  record (GLOBALB), and an added car has none yet. Until the registry exists, an added unit is read but no list
-  offers the car.
-- **Parts.** A car's body is assembled from the part database (the car's own group, `bin_hash(NAME)`). The parts
-  of an added car come with add-on parts.
-- **Car lists, garage and saves.** The car lot, Quick Race and the garage, the save sidecar that holds an added
-  car, and the fall-back to a native car when the pack is gone.
+- **Parts of its own.** An added car's parts are a copy of its source car's; parts made for it (and for any car)
+  come with add-on parts.
+- **Garage, car lot and saves.** The car lot and the garage, the save sidecar that holds an added car, and the
+  fall-back to a native car when the pack is gone.
+- **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's.
 - **Cars in the open format** (glTF meshes, texture folders): these need the mesh loader of the open asset format.
   For now, a unit is in the original's encoding.
 
@@ -77,5 +127,12 @@ The record, the registry and loading an added car in a race come with #599; the 
   through the asset cache's reader), base names and folders refused, taken down again.
 - `crates/ob-assets/src/mod_packs/tests.rs` `an_added_car_unit_is_read_by_the_car_load`: a pack folder with the
   test car, switched on and off; with the game's data, a unit named PEUGOT is refused and the original file is read.
+- `crates/ob-assets/src/car/registry/tests.rs`: slots from 47, the record's identity fields over the copy, an
+  importer's record, copies of copies, clashes (the first source kept, the others listed), refusals, presets, part
+  groups appended after the last and a full database.
+- `crates/ob-assets/src/mod_packs/tests.rs` `added_cars_go_through_the_one_registry`: with the game's data, two
+  packs adding OBTEST: one kept at type 47, one in the clash list; the 46 base types, every base car's walk of every
+  slot and the base presets unchanged; the added car walks its source's parts and loads through `Car::load`; all
+  gone when the packs are off.
 - `crates/ob-menus/src/frontend/career/native_map/fresh.rs` `the_written_profile_is_the_originals`: the new
   profile is the original's byte for byte, also with an added type after the 46.
