@@ -152,9 +152,10 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 
 **Not in the game**
 
-- **Online and LAN:** the menus are there, as in the original. Online shows the original's offline message;
-  LAN's "Looking for LAN servers" search finds no games. There is no multiplayer of any kind. (Split
-  screen has no menu entry in the original PC game either.)
+- **The original's Online and LAN modes:** the menus are there, as in the original. Online shows the original's
+  offline message; LAN's "Looking for LAN servers" search finds no games. (Split screen has no menu entry in the
+  original PC game either.) Overbright has its own experimental online play instead, off by default: free roam
+  together and sprint races, one player hosts ([docs/playing/online.md](docs/playing/online.md)).
 
 **Deliberate changes you will notice**
 
@@ -190,7 +191,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 - Integrated GPUs run the original look well; the heavier upgrades want a dedicated GPU (each option shows
   its cost on the settings page).
 
-**Studio (preview, open work in #98, #414 and #419)**
+**Studio (preview, open work in #98 and #419)**
 
 - **Not there yet:** sharing a mod through a shared mod index (#98). Export is on the Mod page
   ([Studio](docs/modding/studio.md#the-mod-page)).

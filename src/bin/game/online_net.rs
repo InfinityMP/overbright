@@ -1,0 +1,627 @@
+//! Online play's transport adapter (experimental; off unless the launcher or the environment asks for it).
+//!
+//! [`Net`] holds the connection to a server (`ob_net::Client`), the in-process server when this player hosts
+//! (`ob_server`), and translates between them and the game's own pieces: the server's join / car / pose / gone
+//! messages become [`ob_presence::Feed`] values (the remote cars of `online_presence`), the local car becomes
+//! [`ob_net_proto::Pose`]s sent at the server's rate, and the room's race messages become [`NetEvent`]s for the
+//! sprint flow (`online_sprint`). It has no game state in it, so the end-to-end test drives it on its own.
+//!
+//! Nothing here runs unless a [`Net`] was made: the game holds `None` by default and `Game::online_net_tick` returns
+//! at once. A `Net` is made only from [`OnlineConfig::from_env`], which reads variables the launcher sets with its
+//! Online page switched on.
+//!
+//! Timing: [`Net::tick`] is called once per simulation tick (the fixed 1/60 s cadence), not per drawn frame; poses
+//! go out every second tick (30 Hz, the server's cap) and arrive stamped with the server clock, so the interpolators
+//! show every remote car smoothly at any frame rate.
+
+use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, ServerIdentity};
+use ob_net_proto::{
+    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RefuseReason, RoomState,
+    ServerMsg,
+};
+use ob_presence::{Feed, FeedSender, Lights, PoseSample};
+use ob_server::{Server, ServerConfig, ServerHandle};
+use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+
+/// The default UDP port a hosted game listens on.
+pub(crate) const DEFAULT_PORT: u16 = 27020;
+/// The room everybody joins (one room per server for now).
+pub(crate) const ROOM: &str = "lobby";
+
+/// The environment variables the launcher sets (and a player may set by hand).
+pub(crate) mod env {
+    /// The player's name in the room.
+    pub(crate) const NAME: &str = "OVERBRIGHT_ONLINE_NAME";
+    /// A join code: connect to that server.
+    pub(crate) const JOIN: &str = "OVERBRIGHT_ONLINE_JOIN";
+    /// A file holding the server's identity: host a game (the in-process server), keeping that join code.
+    pub(crate) const HOST: &str = "OVERBRIGHT_ONLINE_HOST";
+    /// The address the join code names for a hosted game (default: this machine's LAN address).
+    pub(crate) const ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
+    /// The UDP port a hosted game listens on.
+    pub(crate) const PORT: &str = "OVERBRIGHT_ONLINE_PORT";
+}
+
+/// How this run takes part.
+#[derive(Clone, Debug)]
+pub(crate) enum Role {
+    /// Run the server in this process and play on it.
+    Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16 },
+    /// Join the server a join code names.
+    Join(JoinCode),
+}
+
+/// What an online run needs.
+#[derive(Clone, Debug)]
+pub(crate) struct OnlineConfig {
+    pub(crate) name: String,
+    pub(crate) role: Role,
+}
+
+impl OnlineConfig {
+    /// The run's online request from the environment: `None` when none was made (the default: no network code
+    /// runs), `Some(Err)` for a request that cannot be followed.
+    pub(crate) fn from_env() -> Option<Result<OnlineConfig, String>> {
+        Self::from_vars(|k| std::env::var(k).ok())
+    }
+
+    pub(crate) fn from_vars(get: impl Fn(&str) -> Option<String>) -> Option<Result<OnlineConfig, String>> {
+        let join = get(env::JOIN).filter(|s| !s.trim().is_empty());
+        let host = get(env::HOST).filter(|s| !s.trim().is_empty());
+        if join.is_none() && host.is_none() {
+            return None;
+        }
+        Some((|| {
+            let name = get(env::NAME).unwrap_or_default().trim().to_string();
+            if name.is_empty() || name.chars().count() > 24 {
+                return Err("online: the player name is empty or longer than 24 characters".to_string());
+            }
+            let role = match (join, host) {
+                (Some(_), Some(_)) => return Err("online: host and join together".to_string()),
+                (Some(code), None) => Role::Join(JoinCode::parse(&code).map_err(|e| format!("online: {e}"))?),
+                (None, Some(identity)) => {
+                    let advertise = match get(env::ADVERTISE).filter(|s| !s.trim().is_empty()) {
+                        Some(a) => {
+                            Some(a.trim().parse::<IpAddr>().map_err(|_| format!("online: `{a}` is not an address"))?)
+                        }
+                        None => None,
+                    };
+                    let port = match get(env::PORT).filter(|s| !s.trim().is_empty()) {
+                        Some(p) => p.trim().parse::<u16>().map_err(|_| format!("online: `{p}` is not a port"))?,
+                        None => DEFAULT_PORT,
+                    };
+                    Role::Host { identity: PathBuf::from(identity), advertise, port }
+                }
+                (None, None) => unreachable!(),
+            };
+            Ok(OnlineConfig { name, role })
+        })())
+    }
+}
+
+/// Where the connection is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Link {
+    Connecting,
+    /// Joined the room.
+    Online,
+    /// Over; the text says why.
+    Closed(String),
+}
+
+/// One line of a finished race's results.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ResultLine {
+    pub(crate) name: String,
+    pub(crate) place: u8,
+    pub(crate) status: FinishStatus,
+    pub(crate) time_ms: Option<u32>,
+}
+
+/// What the game must act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NetEvent {
+    /// Load this sprint (the track number the host picked), then answer [`Net::race_ready`].
+    Load {
+        sprint: u32,
+    },
+    /// The green light is at this server time.
+    Go {
+        go_at_us: u64,
+    },
+    Results {
+        sprint: u32,
+        lines: Vec<ResultLine>,
+    },
+    Aborted,
+    /// The server turned a request down (words for the player).
+    Notice(String),
+    Closed(String),
+}
+
+/// The local car as the game hands it over: plain numbers in the game's world axes.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LocalCar {
+    pub(crate) position: [f32; 3],
+    pub(crate) orientation: [f32; 4],
+    pub(crate) velocity: [f32; 3],
+    pub(crate) spin: [f32; 3],
+    /// The game's steering sign (positive left) over its lock: -1..1.
+    pub(crate) steer: f32,
+    pub(crate) throttle: f32,
+    pub(crate) brake: f32,
+    pub(crate) rpm: f32,
+    pub(crate) speed: f32,
+    pub(crate) gear: i8,
+    pub(crate) lights: u8,
+    pub(crate) activity: Activity,
+}
+
+/// A sender's 32-bit microsecond clock made into a steady one (it wraps every 71 minutes).
+#[derive(Default)]
+struct ClockUnwrap {
+    last: Option<u32>,
+    wraps: u64,
+}
+
+impl ClockUnwrap {
+    fn seconds(&mut self, raw: u32) -> f64 {
+        const HALF: u32 = 1 << 31;
+        if let Some(l) = self.last {
+            let back = l.wrapping_sub(raw);
+            if raw < l && back > HALF {
+                // Forward over the wrap.
+                self.wraps += 1;
+            } else if raw > l && raw.wrapping_sub(l) > HALF {
+                // An old pose from before a wrap that has already been passed.
+                let w = self.wraps.saturating_sub(1);
+                return (w * (1u64 << 32) + u64::from(raw)) as f64 / 1e6;
+            }
+        }
+        self.last = Some(raw);
+        (self.wraps * (1u64 << 32) + u64::from(raw)) as f64 / 1e6
+    }
+}
+
+/// The connection and what hangs off it.
+pub(crate) struct Net {
+    client: Client,
+    server: Option<ServerHandle>,
+    /// The join code of a hosted game, as text.
+    pub(crate) code: Option<String>,
+    feed: FeedSender,
+    car_names: Vec<String>,
+    profile: Profile,
+    pub(crate) link: Link,
+    pub(crate) me: Option<u32>,
+    pub(crate) room: Option<RoomState>,
+    /// The players the feed was told about, with the car it was told.
+    told: HashMap<u32, (String, u16)>,
+    clocks: HashMap<u32, ClockUnwrap>,
+    epoch: u8,
+    last_sent: Option<([f32; 3], Activity)>,
+    ticks: u32,
+    out: Vec<NetEvent>,
+    /// The last race phase the room reported (to tell a new one).
+    phase: RacePhase,
+}
+
+impl Net {
+    /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
+    /// receiving end for `RemotePlayers::attach`. `car` indexes `car_names` (the car the player drives).
+    pub(crate) fn start(
+        cfg: &OnlineConfig,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        let (server, code, join) = match &cfg.role {
+            Role::Host { identity, advertise, port } => {
+                let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
+                let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
+                s.identity = Some(id);
+                // The server's default countdown is long enough for the start scene to play out before the green.
+                s.config = ServerConfig::default();
+                let h = s.start().map_err(|e| format!("online: the server did not start: {e}"))?;
+                let ip = advertise.or_else(ob_net::local_address_guess).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                let text = h.join_code(ip).to_text();
+                let own = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                (Some(h), Some(text), own)
+            }
+            Role::Join(code) => (None, None, *code),
+        };
+        Self::connect(&cfg.name, join, car, color, car_names, server, code)
+    }
+
+    /// Connects to `code` (tests: a server they started).
+    pub(crate) fn connect(
+        name: &str,
+        code: JoinCode,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+        server: Option<ServerHandle>,
+        host_code: Option<String>,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        let (tx, rx) = ob_presence::feed();
+        let profile = Profile { name: name.into(), car, color };
+        let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
+        let opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        let client = Client::connect(&code, req, opts).map_err(|e| format!("online: {e}"))?;
+        let net = Net {
+            client,
+            server,
+            code: host_code,
+            feed: tx,
+            car_names,
+            profile,
+            link: Link::Connecting,
+            me: None,
+            room: None,
+            told: HashMap::new(),
+            clocks: HashMap::new(),
+            epoch: 0,
+            last_sent: None,
+            ticks: 0,
+            out: Vec::new(),
+            phase: RacePhase::Idle,
+        };
+        Ok((net, rx))
+    }
+
+    pub(crate) fn is_host(&self) -> bool {
+        matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+    }
+
+    /// The other players in the room (name, in the race).
+    pub(crate) fn others(&self) -> Vec<(u32, String)> {
+        let me = self.me;
+        self.room
+            .iter()
+            .flat_map(|r| r.players.iter())
+            .filter(|p| Some(p.id) != me)
+            .map(|p| (p.id, p.profile.name.clone()))
+            .collect()
+    }
+
+    pub(crate) fn name_of(&self, id: u32) -> String {
+        self.room
+            .as_ref()
+            .and_then(|r| r.players.iter().find(|p| p.id == id))
+            .map_or_else(|| format!("Player {id}"), |p| p.profile.name.clone())
+    }
+
+    /// The server's clock now, microseconds.
+    pub(crate) fn server_time_us(&self) -> u64 {
+        self.client.server_time_us()
+    }
+
+    pub(crate) fn rtt_ms(&self) -> f32 {
+        self.client.stats().rtt_ms
+    }
+
+    /// Players in the room, this one included.
+    pub(crate) fn player_count(&self) -> usize {
+        self.room.as_ref().map_or(0, |r| r.players.len())
+    }
+
+    /// The status line: shown only while online.
+    pub(crate) fn status_text(&self) -> String {
+        match &self.link {
+            Link::Connecting => "Online: connecting...".to_string(),
+            Link::Online => {
+                let n = self.player_count();
+                let rtt = self.rtt_ms();
+                let who = if self.is_host() { " (host)" } else { "" };
+                if rtt > 0.0 {
+                    format!("Online{who}: {n} player{} - ping {:.0} ms", if n == 1 { "" } else { "s" }, rtt)
+                } else {
+                    format!("Online{who}: {n} player{}", if n == 1 { "" } else { "s" })
+                }
+            }
+            Link::Closed(why) => format!("Online: disconnected ({why})"),
+        }
+    }
+
+    /// The car this player drives changed: the room is told (the others load its model).
+    pub(crate) fn set_car(&mut self, car: u16) {
+        if self.profile.car != car {
+            self.profile.car = car;
+            self.client.send(ClientMsg::SetProfile(self.profile.clone()));
+        }
+    }
+
+    /// The host picks the sprint everybody loads.
+    pub(crate) fn pick_sprint(&self, sprint: u32) {
+        self.client.pick_sprint(sprint);
+    }
+
+    /// This client has loaded the picked sprint.
+    pub(crate) fn race_ready(&self) {
+        self.client.race_ready();
+    }
+
+    /// This client crossed the line `time_ms` after the green.
+    pub(crate) fn finish(&self, time_ms: u32) {
+        self.client.finish(time_ms);
+    }
+
+    /// The next pose is a jump (the car was placed: a reset, a new race): the receivers do not blend across it.
+    pub(crate) fn bump_epoch(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    /// Everything the server told since the last call: the feed gets its values, the rest is returned.
+    pub(crate) fn poll(&mut self) -> Vec<NetEvent> {
+        for ev in self.client.poll_events() {
+            match ev {
+                ClientEvent::Connected => {}
+                ClientEvent::Msg(m) => self.on_msg(m),
+                ClientEvent::Pose { player, pose, .. } => self.on_pose(player, &pose),
+                ClientEvent::Closed(why) => {
+                    if !matches!(self.link, Link::Closed(_)) {
+                        self.link = Link::Closed(why.clone());
+                        self.forget_all();
+                        self.out.push(NetEvent::Closed(why));
+                    }
+                }
+            }
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    fn forget_all(&mut self) {
+        for (id, _) in self.told.drain() {
+            self.feed.send(Feed::Gone { id });
+        }
+        self.clocks.clear();
+    }
+
+    fn on_msg(&mut self, m: ServerMsg) {
+        match m {
+            ServerMsg::Hello { .. } => {}
+            ServerMsg::Joined { player, .. } => {
+                self.me = Some(player);
+                self.link = Link::Online;
+            }
+            ServerMsg::Refused(r) => {
+                let why = match r {
+                    RefuseReason::VersionMismatch { server } => {
+                        format!("the server speaks online version {server}; this game another")
+                    }
+                    RefuseReason::ServerFull | RefuseReason::RoomFull => "the server is full".to_string(),
+                    RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
+                    RefuseReason::BadName => "that name is not allowed".to_string(),
+                    RefuseReason::Protocol => "protocol error".to_string(),
+                    RefuseReason::Other(s) => s,
+                };
+                self.link = Link::Closed(why.clone());
+                self.out.push(NetEvent::Closed(why));
+            }
+            ServerMsg::Kicked(k) => {
+                let why = match k {
+                    KickReason::Malformed => "removed for bad messages".to_string(),
+                    KickReason::RateLimit => "removed for sending too much".to_string(),
+                    KickReason::Timeout => "timed out".to_string(),
+                    KickReason::Replaced => "joined again from elsewhere".to_string(),
+                    KickReason::ServerClosing => "the server stopped".to_string(),
+                    KickReason::Other(s) => s,
+                };
+                self.link = Link::Closed(why.clone());
+                self.forget_all();
+                self.out.push(NetEvent::Closed(why));
+            }
+            ServerMsg::Room(rs) => self.on_room(rs),
+            ServerMsg::Said { .. } => {}
+            ServerMsg::Race(ev) => self.on_race(ev),
+            ServerMsg::Error(code) => {
+                use ob_net_proto::ErrorCode as E;
+                let text = match code {
+                    E::NotHost => "Only the host can do that",
+                    E::RaceBusy => "A race is already running",
+                    E::NoRace => "There is no race",
+                    E::NotInRoom => "Not in a room",
+                    E::BadFinish => "The server did not accept the finish time",
+                    E::SayTooFast => "Too fast",
+                    E::NameTaken => "That name is taken",
+                };
+                self.out.push(NetEvent::Notice(text.to_string()));
+            }
+        }
+    }
+
+    fn on_room(&mut self, rs: RoomState) {
+        let me = self.me;
+        let mut seen: BTreeMap<u32, (&str, u16)> = BTreeMap::new();
+        for p in &rs.players {
+            if Some(p.id) != me {
+                seen.insert(p.id, (p.profile.name.as_str(), p.profile.car));
+            }
+        }
+        // Gone first, then new or changed ones.
+        let gone: Vec<u32> = self.told.keys().copied().filter(|id| !seen.contains_key(id)).collect();
+        for id in gone {
+            self.told.remove(&id);
+            self.clocks.remove(&id);
+            self.feed.send(Feed::Gone { id });
+        }
+        for (id, (name, car)) in seen {
+            let was = self.told.get(&id).cloned();
+            if was.as_ref().map(|w| (w.0.as_str(), w.1)) == Some((name, car)) {
+                continue;
+            }
+            self.feed.send(Feed::Join { id, name: name.to_string() });
+            if let Some(n) = self.car_names.get(car as usize) {
+                self.feed.send(Feed::Car { id, car: n.clone() });
+            }
+            self.told.insert(id, (name.to_string(), car));
+        }
+        self.phase = rs.race;
+        self.room = Some(rs);
+    }
+
+    fn on_race(&mut self, ev: RaceEvent) {
+        match ev {
+            RaceEvent::Load { sprint, .. } => self.out.push(NetEvent::Load { sprint }),
+            RaceEvent::Countdown { go_at_us } => self.out.push(NetEvent::Go { go_at_us }),
+            RaceEvent::Aborted => self.out.push(NetEvent::Aborted),
+            RaceEvent::Results { sprint, entries } => {
+                let lines = entries
+                    .iter()
+                    .map(|e| ResultLine {
+                        name: self.name_of(e.player),
+                        place: e.place,
+                        status: e.status,
+                        time_ms: e.time_ms,
+                    })
+                    .collect();
+                self.out.push(NetEvent::Results { sprint, lines });
+            }
+        }
+    }
+
+    fn on_pose(&mut self, player: u32, p: &Pose) {
+        if Some(player) == self.me || !self.told.contains_key(&player) {
+            return;
+        }
+        let time_s = self.clocks.entry(player).or_default().seconds(p.sent_us);
+        self.feed.send(Feed::Pose {
+            id: player,
+            sample: PoseSample {
+                time_s,
+                epoch: p.epoch,
+                position: p.position,
+                rotation: p.orientation,
+                velocity: p.velocity,
+                steer: p.steer,
+                throttle: p.throttle,
+                rpm: p.rpm,
+                speed: p.speed,
+                gear: p.gear,
+                lights: Lights(p.lights & (Lights::HEAD | Lights::BRAKE)),
+            },
+        });
+    }
+
+    /// Once per simulation tick: the local car (`None` while there is no car in the world) goes out every second
+    /// tick, the 30 Hz the server takes.
+    pub(crate) fn tick(&mut self, car: Option<&LocalCar>) {
+        self.ticks = self.ticks.wrapping_add(1);
+        if !matches!(self.link, Link::Online) || self.ticks % 2 != 0 {
+            return;
+        }
+        let Some(c) = car else { return };
+        // A jump (a reset, a new world) or a new activity: the receivers do not blend across it.
+        if let Some((last, act)) = self.last_sent {
+            let d = ((c.position[0] - last[0]).powi(2)
+                + (c.position[1] - last[1]).powi(2)
+                + (c.position[2] - last[2]).powi(2))
+            .sqrt();
+            let v = (c.velocity[0].powi(2) + c.velocity[1].powi(2) + c.velocity[2].powi(2)).sqrt();
+            if d > 20.0 + v * 0.2 || act != c.activity {
+                self.bump_epoch();
+            }
+        } else {
+            self.bump_epoch();
+        }
+        let pose = Pose {
+            seq: 0,
+            sent_us: 0,
+            epoch: self.epoch,
+            activity: c.activity,
+            position: c.position,
+            velocity: c.velocity,
+            orientation: c.orientation,
+            spin: c.spin,
+            steer: c.steer.clamp(-1.0, 1.0),
+            throttle: c.throttle.clamp(0.0, 1.0),
+            brake: c.brake.clamp(0.0, 1.0),
+            rpm: c.rpm.max(0.0),
+            speed: c.speed,
+            gear: c.gear,
+            lights: c.lights & ob_net_proto::lights::ALL,
+        };
+        if self.client.send_pose(pose) {
+            self.last_sent = Some((c.position, c.activity));
+        } else {
+            // Too soon for the server's cap: the next tick tries again.
+            self.ticks = self.ticks.wrapping_sub(1);
+        }
+    }
+
+    /// Leaves politely (the host's server stops with it).
+    pub(crate) fn close(self) {
+        self.client.close();
+        drop(self.client);
+        if let Some(s) = self.server {
+            s.stop();
+        }
+    }
+
+    /// Tests: the in-process server's handle.
+    #[cfg(test)]
+    pub(crate) fn server(&self) -> Option<&ServerHandle> {
+        self.server.as_ref()
+    }
+
+    /// Tests: the client's connection.
+    #[cfg(test)]
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn no_request_means_no_online() {
+        assert!(OnlineConfig::from_vars(vars(&[])).is_none());
+        assert!(OnlineConfig::from_vars(vars(&[(env::NAME, "Ann")])).is_none(), "a name alone asks for nothing");
+        assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, "  ")])).is_none());
+    }
+
+    #[test]
+    fn a_request_is_checked() {
+        let code = JoinCode::new("127.0.0.1:27020".parse().unwrap(), [7; ob_net::FINGERPRINT_LEN]).to_text();
+        let ok = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, &code)])).unwrap().unwrap();
+        assert!(matches!(ok.role, Role::Join(_)));
+        assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, &code)])).unwrap().is_err(), "no name");
+        assert!(OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, "zzz")])).unwrap().is_err(), "bad code");
+        let host = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::HOST, "/x/id"), (env::PORT, "30000")]))
+            .unwrap()
+            .unwrap();
+        assert!(matches!(host.role, Role::Host { port: 30000, .. }));
+        assert!(
+            OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::HOST, "/x/id"), (env::ADVERTISE, "nope")]))
+                .unwrap()
+                .is_err()
+        );
+        assert!(
+            OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::HOST, "/x/id"), (env::JOIN, &code)]))
+                .unwrap()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_sender_clock_is_made_steady_over_its_wrap() {
+        let mut c = ClockUnwrap::default();
+        let a = c.seconds(u32::MAX - 1_000_000);
+        let b = c.seconds(500_000); // over the wrap
+        assert!(b > a && (b - a - 1.5).abs() < 0.01, "{a} {b}");
+        let old = c.seconds(u32::MAX - 600_000); // an old one that overtook
+        assert!(old < b && old > a);
+        let c2 = c.seconds(900_000);
+        assert!(c2 > b);
+    }
+}

@@ -196,7 +196,11 @@ launcher ob-launcher
 # normal and build dependencies name only packages listed before it (the test kit is a dev-dependency only).
 # A package not in the workspace yet is skipped.
 package ob-testkit
+package ob-net-proto
+package ob-net
+package ob-server
 package ob-core
+package ob-presence
 package ob-look
 package ob-formats
 package ob-asset-format
@@ -228,6 +232,11 @@ forbid ob-menus egui
 # ob-menus; its own menu sounds use cpal directly).
 forbid ob-launcher egui
 forbid ob-look wgpu winit cpal egui
+# The online protocol, transport and server: no window, GPU, audio or game code.
+forbid ob-net-proto wgpu winit cpal egui
+forbid ob-net wgpu winit cpal egui
+forbid ob-server wgpu winit cpal egui
+forbid ob-presence wgpu winit cpal egui
 forbid nfsu2 egui
 forbid ob-studio egui nfsu2
 forbid ob-studio-gui nfsu2

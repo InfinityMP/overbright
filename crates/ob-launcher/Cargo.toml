@@ -26,6 +26,8 @@ ob-render = { path = "../ob-render" }
 ob-menus = { path = "../ob-menus" }
 # The look shared with the game, the editor and Studio (colour tokens, type, lamps, legends).
 ob-look = { path = "../ob-look" }
+# Online play (experimental): join codes and the host key only; the launcher opens no socket.
+ob-net = { path = "../ob-net" }
 log.workspace = true
 env_logger.workspace = true
 image.workspace = true

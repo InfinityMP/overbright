@@ -74,6 +74,8 @@ pub(crate) struct RenderState {
     pub(crate) cars: Keyed<CarRenderer>,
     /// The ghost's car renderer (`enh::ghost`; built on its first frame).
     pub(crate) ghost: Option<CarRenderer>,
+    /// The other players' car renderers by player id and model (online play; `render::frame::online`).
+    pub(crate) online_cars: std::collections::BTreeMap<u32, (String, CarRenderer)>,
     /// The race start scene's characters' renderer (was
     /// `SceneCrowd.renderer`), by the crowd's id.
     pub(crate) crowds: Keyed<ob_render::render::characters::CharacterRenderer>,

@@ -4,6 +4,7 @@ pub(crate) mod common;
 pub(crate) mod engine;
 pub(crate) mod intro_nag;
 pub(crate) mod lift;
+pub(crate) mod online;
 pub(crate) mod outrun;
 pub(crate) mod rain;
 pub(crate) mod rate_flows;
@@ -23,6 +24,9 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
         Ok(())
     }
     use common::flow_tap as tap;
+    if what == "online" {
+        return online::flow_online(game);
+    }
     if what == "parity" {
         let plan = std::env::args().nth(3).context("--flow parity <plan> (tools/parity/parity.py writes it)")?;
         return parity::flow_parity(game, &plan);

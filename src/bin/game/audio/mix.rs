@@ -13,6 +13,7 @@ impl Game {
         // racer's CAR, FX_ROADNOISE, FX_WIND, … instances stay alive), heard
         // from the scene's camera.
         let ending = self.ending_scene();
+        let remote = self.remote_voices();
         let driving = matches!(self.mode, Mode::Explore | Mode::Race(_)) || ending || self.tuning_menu_over_world();
         let k = match &self.mode {
             Mode::Race(r) if r.drag => 2,
@@ -110,6 +111,7 @@ impl Game {
             ambience,
             speech,
         };
+        let remote: Vec<_> = remote.into_iter().map(|v| v.fields).collect();
         let (scene, scrape_points, impacts) = Self::mix_scene(
             a,
             d,
@@ -118,6 +120,7 @@ impl Game {
             &self.scenes.shop,
             &self.sim.replay,
             self.sim.traffic.as_ref(),
+            &remote,
             &m_in,
             dt,
         );
@@ -136,6 +139,7 @@ impl Game {
         shop_scene: &Option<ShopRun>,
         replay: &Option<Race>,
         free_traffic: Option<&Traffic>,
+        remote: &[ob_audio::audio::mixmap::CarFields],
         m_in: &MixIn,
         dt: f32,
     ) -> (ob_audio::audio::mixmap::Scene, Vec<(u64, [f32; 2])>, Vec<ob_audio::audio::collision::Impact>) {
@@ -177,6 +181,9 @@ impl Game {
         } else if ending {
             scene.ai =
                 Self::ending_racers(shop_scene, replay).iter().map(|x| car_fields(x.1, x.2, 0, 0)).collect();
+        } else if matches!(mode, Mode::Explore) {
+            // The other players' cars (online play; empty without it) are copies of the AI class.
+            scene.ai = remote.to_vec();
         }
         // The traffic: the race's, or free roam's (none for an ending: the
         // race's traffic is not kept, **inferred** silent).

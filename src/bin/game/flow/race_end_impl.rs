@@ -42,6 +42,9 @@ impl Game {
     /// (called from `update_world`).
     pub(crate) fn finish_race(&mut self, end: RaceEnd) -> Flow {
         let RaceEnd { time } = end;
+        if let Some(flow) = self.online_race_finished(time) {
+            return flow;
+        }
         let Mode::Race(race) = &mut self.mode else { unreachable!("finish_race outside a race") };
         race.end_unfinished();
         // The race's ending scene (see `play_race_ending`): its

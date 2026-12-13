@@ -242,4 +242,10 @@ pub(crate) use dyno::consts::*;
 mod effects_glue;
 #[path = "game/update/mod.rs"]
 mod update;
+#[path = "game/online_presence.rs"]
+mod online_presence;
+#[path = "game/online_net.rs"]
+mod online_net;
+#[path = "game/online_sprint.rs"]
+mod online_sprint;
 

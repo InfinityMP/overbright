@@ -44,7 +44,7 @@ crates/ob-assets/src/words_table.rs	2	the player's packs, mods and importers (us
 crates/ob-sim/src/latency.rs	6	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-launcher/src/launcher/crash_report.rs	3	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-launcher/src/launcher/game_data.rs	5	the program's own data: settings, saves, logs, launcher state, the player's folders
-crates/ob-launcher/src/launcher/model.rs	10	the program's own data: settings, saves, logs, launcher state, the player's folders
+crates/ob-launcher/src/launcher/model.rs	11	the program's own data: settings, saves, logs, launcher state, the Online page's choices, the player's folders
 crates/ob-launcher/src/launcher/platform_deck.rs	1	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-launcher/src/launcher/run.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders; /proc: the started game's resident memory for the opt-in memory cap
 crates/ob-launcher/src/launcher/saves/jobs.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
@@ -98,3 +98,4 @@ crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link
+crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only

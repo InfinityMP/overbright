@@ -17,7 +17,7 @@ folder.
 | `[Misc] SkipMovies` 1 | Skip Intro Movies on (0: nothing to change) |
 | `[Misc] EnableSound`, `EnableMusic` 0 | not brought over: the game's Audio page sets each volume, down to silent |
 | `[Hotkeys]` | not brought over: keys for the add-on's own switches |
-| `[OpponentControllers] MaximumLANPlayers`, `[Menu] ShowOnline` | not brought over: online and LAN play are not part of Overbright |
+| `[OpponentControllers] MaximumLANPlayers`, `[Menu] ShowOnline` | not brought over: the original's online and LAN modes are not there; Overbright's own online play is opt-in and experimental, one player hosts ([online.md](online.md)) |
 | every other key of `[LapControllers]`, `[OpponentControllers]`, `[Drift]`, `[Menu]`, `[Gameplay]`, `[Weather]`, `[Fixes]`, `[Misc]` | not brought over: each changes the game's code and Overbright has no setting for it |
 
 A key the add-on's file does not have is listed as "not a setting of Extra Options". The list of keys is the one

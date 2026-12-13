@@ -291,6 +291,8 @@ fn world_lights(
     if let Some(c) = game.shop_scene.and_then(|run| run.companion.as_ref()) {
         pools.push(HeadlightPool { transform: game.poses.car(&c.id, &c.state).transform(), color: c.car.headlight_pool_color });
     }
+    // The other players' cars throw the same headlight pools as the game's own cars (online play; none without it).
+    pools.extend(super::online::pools(game));
     if !inp.gate_glow || inp.stepped().switches.light_glow {
         fill_flare_pools(d, game.poses.vis.blink, cam, world_renderer, display.world_lod_b, drawn.as_deref(), &inp.settings.opts);
         if let (Mode::Race(_) | Mode::Menu(_), Some(c)) = (&*game.mode, game.scene_crowd) {
@@ -740,9 +742,12 @@ impl WorldScene<'_, '_> {
                 // The ghost of a test run (`--ghost`), after the race's cars.
                 let env = render.world.as_ref().map(|w| w.environment());
                 let ghost_on = super::ghost::queue(&c.game, &mut render.ghost, gpu, format, batch, &cam, aspect, &lights, settings, env, opts);
+                // The other players' cars (online play), render-only, after the ghost.
+                let online_on = super::online::queue(&c.game, &mut render.online_cars, gpu, format, batch, &cam, aspect, &lights, settings, env, opts);
                 // The queued cars in one pass, in the order queued above.
                 let mut cars = car_pass_set(&render.cars, render.cars.get(&d.car_id), &c.game);
                 cars.extend(render.ghost.as_ref().filter(|_| ghost_on));
+                cars.extend(render.online_cars.values().filter(|_| online_on).map(|(_, r)| r));
                 batch.upload(gpu, belt.as_mut(), encoder);
                 let mut pass = ob_render::render::car::begin_pass(encoder, color, depth);
                 for cr in &cars {
@@ -807,6 +812,8 @@ impl WorldScene<'_, '_> {
                         opts,
                     );
                 });
+                // The other players' cars (a bot feed in the dev shots; none without a feed).
+                super::online::render_still(&c.game, &mut render.online_cars, gpu, format, samples, encoder, color, depth, &cam, aspect, &d.world, settings, &env, opts);
             }
         }
     }
@@ -1091,8 +1098,10 @@ impl WorldScene<'_, '_> {
         let set = CarSet { paused_race: inp.paused_fallback, traffic: inp.glow_traffic };
         if !inp.gate_glow || (switches.light_glow && render.world.is_some()) {
             let cars = DrawnCars::of(game, set);
-            let quads =
+            let mut quads =
                 glow_quads(d, cam, cars.poses, cars.race, cars.encounters, cars.traffic, inp.aspect, inp.clocks.seconds, self.drawn.as_deref(), &inp.settings.opts, inp.stepped().wet_interaction, hidden);
+            // The other players' head and brake lights (online play; none without it).
+            quads.extend(super::online::glows(game, cam, inp.aspect));
             let r = render.world.as_mut().unwrap();
             r.upload_glows(gpu, &quads);
             if inp.gate_glow && !switches.streaks() && !late_on {

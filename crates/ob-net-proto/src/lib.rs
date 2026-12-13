@@ -1,0 +1,62 @@
+//! Overbright's online wire protocol, version 1.
+//!
+//! Two channels carry it (the transport, `ob-net`, is not this crate's business):
+//! - one reliable ordered stream for control: [`ClientMsg`] up, [`ServerMsg`] down, each as a frame (a `u16`
+//!   little-endian length, then the postcard bytes; [`codec::FrameReader`] cuts them out of the byte stream);
+//! - unreliable datagrams for what may be lost: [`DatagramUp`] and [`DatagramDown`] (poses, clock sync), one
+//!   postcard value per datagram, at most [`MAX_DATAGRAM`] bytes.
+//!
+//! Rules every message keeps:
+//! - every size is capped ([`MAX_CONTROL`], [`MAX_DATAGRAM`], the string and list limits in [`limits`]);
+//! - decoding never panics and never allocates more than the input holds: bytes in, a typed [`DecodeError`] out
+//!   (`tests/fuzz.rs` throws random and mutated bytes at every decoder);
+//! - a decoded message has passed [`Validate`] (finite numbers, bounded values, clean text), so the server and the
+//!   client can use it without checking again;
+//! - the variant order of the enums is the wire format: new variants are added at the end, and a changed layout
+//!   bumps [`PROTOCOL_VERSION`] (the golden bytes in `tests/vectors.rs` catch an accidental change).
+//!
+//! No game types and no simulation: positions are plain metres, the game maps them.
+
+pub mod codec;
+mod msg;
+mod validate;
+
+pub use codec::{DecodeError, FrameError, FrameReader};
+pub use msg::*;
+pub use validate::Validate;
+
+/// The protocol version both sides must speak. The server refuses another one in the first message.
+pub const PROTOCOL_VERSION: u16 = 1;
+
+/// The ALPN name of the QUIC connection (it carries the protocol version too).
+pub const ALPN: &[u8] = b"overbright/1";
+
+/// The most bytes of one control message (without its 2-byte frame header).
+pub const MAX_CONTROL: usize = 4096;
+
+/// The most bytes of one datagram (below the usual 1200-byte QUIC minimum payload).
+pub const MAX_DATAGRAM: usize = 512;
+
+/// The caps the validators check.
+pub mod limits {
+    /// Player names, characters.
+    pub const NAME_CHARS: usize = 24;
+    /// Room names, characters.
+    pub const ROOM_CHARS: usize = 24;
+    /// Free text (reasons, the client's build string), characters.
+    pub const TEXT_CHARS: usize = 120;
+    /// Players in one room (the server's own limit may be lower).
+    pub const MAX_PLAYERS: usize = 16;
+    /// The highest quick-chat phrase number.
+    pub const MAX_PHRASE: u16 = 1023;
+    /// The longest race a finish report may claim, milliseconds (one hour).
+    pub const MAX_RACE_MS: u32 = 3_600_000;
+    /// Largest accepted coordinate magnitude, metres.
+    pub const MAX_COORD: f32 = 100_000.0;
+    /// Largest accepted speed magnitude, metres per second.
+    pub const MAX_SPEED: f32 = 1_000.0;
+    /// Largest accepted angular speed, radians per second.
+    pub const MAX_SPIN: f32 = 1_000.0;
+    /// Largest accepted engine speed, revolutions per minute.
+    pub const MAX_RPM: f32 = 100_000.0;
+}

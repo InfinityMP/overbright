@@ -181,6 +181,17 @@ pub fn explore_pause_menu(career: bool, garage: bool) -> Vec<IconOption> {
     explore_pause_menu_with(career, garage, ob_settings::qol::photo_mode())
 }
 
+/// [`explore_pause_menu`] with the host's "Online Sprint" item before Quit when `online` (never otherwise: the native
+/// list is unchanged).
+pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool) -> Vec<IconOption> {
+    let mut v = explore_pause_menu(career, garage);
+    if online {
+        let at = v.len().saturating_sub(1);
+        v.insert(at, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::ONLINE_SPRINT, Action::OnlineSprint));
+    }
+    v
+}
+
 /// [`explore_pause_menu`] with the Photo Mode item listed or not.
 pub fn explore_pause_menu_with(career: bool, garage: bool, photo: bool) -> Vec<IconOption> {
     let mut v = Vec::new();

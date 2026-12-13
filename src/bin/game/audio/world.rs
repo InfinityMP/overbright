@@ -789,6 +789,8 @@ impl Game {
                 });
             }
         }
+        // The other players' engines (online play; none otherwise) take the AI racers' chain in free roam.
+        ai.extend(self.remote_voices().into_iter().map(|v| v.input));
         let cars = match &self.mode {
             Mode::Race(r) => r.racers.traffic.as_ref().filter(|t| !t.paused),
             _ => self.sim.traffic.as_ref(),

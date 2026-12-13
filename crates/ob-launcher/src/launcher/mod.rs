@@ -31,6 +31,7 @@ pub mod layout;
 pub mod legends;
 pub mod localtime;
 pub mod model;
+pub mod online;
 pub mod pad_filter;
 pub mod platform_deck;
 pub mod prepare;

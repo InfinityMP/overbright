@@ -294,6 +294,12 @@ fn bench_profile(game: &mut Game, env: &BenchEnv, width: u32, height: u32) -> Re
         p.skip_intro(&game.game_data.career, &game.game_data.root, &car, &mut game.rng);
         game.profile = Some(p);
     }
+    // NFSU2_BENCH_REMOTE=n: n synthetic remote cars (the presence feed's drawing, lights, sounds and minimap dots) with no
+    // session and no network, to time what other players cost.
+    if let Some(n) = std::env::var("NFSU2_BENCH_REMOTE").ok().and_then(|v| v.parse::<usize>().ok()).filter(|n| *n > 0) {
+        let models = game.game_data.car_types.iter().map(|t| t.name.clone()).take(6).collect();
+        game.online.start_bot(n, models);
+    }
     // NFSU2_NEON=<part name>: that underglow (slot 0x9A) fitted for the run
     // (as `--shot neon_car`; frame strips of the glow while driving,
     // docs/notes/graphics/neon-quality.md).

@@ -1,0 +1,16 @@
+[package]
+name = "ob-net"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's online transport: QUIC (quinn) with datagrams for poses and one reliable stream for control, a pinned self-signed certificate, join codes, clock sync and connection stats."
+license.workspace = true
+publish = false
+
+[dependencies]
+ob-net-proto = { path = "../ob-net-proto" }
+log.workspace = true
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "crypto"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util"] }
+sha2.workspace = true

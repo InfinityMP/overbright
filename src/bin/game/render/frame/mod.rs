@@ -2,6 +2,7 @@ use crate::*;
 
 pub(crate) mod cars;
 pub(crate) mod ghost;
+pub(crate) mod online;
 mod scene;
 mod view;
 pub(crate) use cars::*;
@@ -163,6 +164,10 @@ impl Game {
         // `*_update`s, the display mode. The menus' hit map, the garage's
         // request and scene, the dyno camera and photo mode's close step on
         // the tick (`Game::fe_tick`).
+        // The remote players' frame (nothing without a feed attached): their poses in, their cars' drawn states out.
+        if !probe {
+            self.online_frame();
+        }
         let mut prep = if probe { self.prepare_probe(span) } else { self.prepare_frame(now, span) };
         // The dyno's rollers as the frame draws them between the
         // ticks.
@@ -173,6 +178,22 @@ impl Game {
         // photo mode's is in for the frame (the dyno camera is the tick's
         // too, so it is in the snapshots).
         let camera = self.sim.drive.as_ref().map(|d| poses.camera_for(&d.camera, photo_camera));
+        // The other players' names over their cars (remote players; none without a feed or in photo mode).
+        if !probe
+            && !photo_camera
+            && let (Some(cam), Some((w, h))) =
+                (camera.as_ref(), self.platform.window.as_ref().map(|w| (w.config.width, w.config.height)))
+            && h > 0
+        {
+            self.online_labels(cam, (w, h), &mut prep.hud);
+        }
+        // Online status, notices and results (nothing without Online).
+        if !probe
+            && !photo_camera
+            && let Some((w, h)) = self.platform.window.as_ref().map(|w| (w.config.width, w.config.height))
+        {
+            self.online_hud((w, h), &mut prep.hud);
+        }
         // The ticks the enhancement effects step on this frame.
         // The frame's lag behind the newest tick, (1 − α)·dt (the snapshot
         // unit's former `water_lag`).
@@ -724,6 +745,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                     shop_scene: self.v.shop_scene,
                     scene_crowd: self.v.scene_crowd,
                     ghost: self.v.ghost,
+                    online: Some(self.v.online).filter(|o| o.active()),
                     settings: &self.v.settings,
                 },
                 encoder,

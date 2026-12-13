@@ -1,0 +1,212 @@
+//! `--flow online`: one player of an online sprint, headless, for the two-machine check
+//! (`scripts/checks/online_two_hosts.sh`). The game takes its online request from the environment as a launcher
+//! start does (`OVERBRIGHT_ONLINE_*`, `online_net.rs`), goes to free roam, and plays:
+//!
+//! - the host waits for `OB_ONLINE_PLAYERS` players (default 2) to be in the room, then picks a sprint
+//!   (`OB_ONLINE_TRACK`, default the first of Quick Race's sprint list);
+//! - every player loads it, is held for the server's go time, and the car is driven to the finish by the AI racer
+//!   controller that drives the player's car past the line (`Autopilot`);
+//! - the run ends when the results list arrives, and writes a report (`OB_ONLINE_REPORT`, key=value lines).
+//!
+//! Frames are paced like the window's frame loop at `OB_ONLINE_FPS` (default 60): each waits for its slot and steps
+//! by the time that really passed. `OB_ONLINE_TIMEOUT` (seconds, default 600) bounds the run.
+
+use crate::online_net::Link;
+use crate::online_sprint::Sprint;
+use crate::*;
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+fn var<T: std::str::FromStr>(name: &str, default: T) -> T {
+    std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+}
+
+#[derive(Default)]
+struct Seen {
+    go_at_us: Option<u64>,
+    arm_tick: Option<u64>,
+    need_s: f64,
+    run_tick: Option<u64>,
+    /// The green's moment on the server clock (the first tick the race clock read 0 or more, less that reading),
+    /// minus the go time (ms).
+    green_err_ms: Option<f64>,
+    /// Own finish: the race time reported (ms) and the server clock then, minus the go time (ms). The report goes out
+    /// after the race-over hold, so the server clock has moved on by that hold.
+    finish: Option<(u32, f64)>,
+    /// The line crossed: the race time (s) and the server clock at that tick, minus the go time (ms).
+    crossed: Option<(f32, f64)>,
+    longest_hold_frame_ms: f64,
+}
+
+pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
+    let fps: u32 = var("OB_ONLINE_FPS", 60u32).clamp(10, 1000);
+    let players: usize = var("OB_ONLINE_PLAYERS", 2usize).max(1);
+    let timeout = Duration::from_secs(var("OB_ONLINE_TIMEOUT", 600u64));
+    let track_wanted: Option<u16> = std::env::var("OB_ONLINE_TRACK").ok().and_then(|v| v.trim().parse().ok());
+    let report = std::env::var_os("OB_ONLINE_REPORT").map(std::path::PathBuf::from);
+    game.quick.car = Some(std::env::var("OB_ONLINE_CAR").unwrap_or_else(|_| "350Z".into()));
+    game.race_flow.quick_free_run = true;
+    game.explore(None)?;
+    game.online_net_start();
+    let net = game
+        .online_play
+        .net
+        .as_ref()
+        .context("no online request in the environment (OVERBRIGHT_ONLINE_HOST / _JOIN)")?;
+    println!("online: role {} fps {fps} players {players}", if net.code.is_some() { "host" } else { "join" });
+    if let Some(code) = net.code.as_deref() {
+        println!("online: join code {code}");
+    }
+
+    let frame = Duration::from_secs_f64(1.0 / f64::from(fps));
+    let began = Instant::now();
+    let mut last = Instant::now();
+    let mut seen = Seen::default();
+    let mut picked = false;
+    let mut all_in: Option<Instant> = None;
+    let mut online_logged = false;
+    let mut stuck = 0.0f32;
+    let results = loop {
+        anyhow::ensure!(began.elapsed() < timeout, "online: no results within {} s", timeout.as_secs());
+        if let Some(w) = (last + frame).checked_duration_since(Instant::now()) {
+            std::thread::sleep(w);
+        }
+        let now = Instant::now();
+        let elapsed = now - last;
+        last = now;
+        if seen.arm_tick.is_some() && seen.green_err_ms.is_none() {
+            seen.longest_hold_frame_ms = seen.longest_hold_frame_ms.max(elapsed.as_secs_f64() * 1000.0);
+        }
+        let dt = elapsed.as_secs_f32();
+        game.step_for_each(dt, |g, _| {
+            let tick = g.next_tick();
+            let server = g.online_tick_time_us();
+            match g.online_play.sprint {
+                Sprint::Armed { go_at_us, lead, arm_us, .. } if seen.arm_tick.is_none() => {
+                    seen.arm_tick = Some(tick);
+                    seen.go_at_us = Some(go_at_us);
+                    seen.need_s = (go_at_us as f64 - f64::from(lead) * 1.0e6 - arm_us as f64) / 1.0e6;
+                }
+                Sprint::Running if seen.run_tick.is_none() => seen.run_tick = Some(tick),
+                Sprint::Finished { time_ms } if seen.finish.is_none() => {
+                    let go = seen.go_at_us.unwrap_or(server) as f64;
+                    seen.finish = Some((time_ms, (server as f64 - go) / 1000.0));
+                }
+                _ => {}
+            }
+            if let (Mode::Race(r), Some(go)) = (&g.mode, seen.go_at_us)
+                && seen.run_tick.is_some()
+            {
+                if seen.green_err_ms.is_none() && r.timing.clock >= 0.0 {
+                    // The tick the race clock passed 0 on, less how far past 0 it is: the green's moment.
+                    seen.green_err_ms = Some((server as f64 - go as f64) / 1000.0 - f64::from(r.timing.clock) * 1000.0);
+                }
+                if seen.crossed.is_none()
+                    && let Some(t) = r.racers.me.finished
+                {
+                    seen.crossed = Some((t, (server as f64 - go as f64) / 1000.0));
+                }
+            }
+            Ok(())
+        })?;
+        let Some(net) = game.online_play.net.as_ref() else { anyhow::bail!("online: the connection was dropped") };
+        if let Link::Closed(why) = &net.link {
+            anyhow::bail!("online: connection closed: {why}");
+        }
+        if net.link == Link::Online && !online_logged {
+            online_logged = true;
+            println!("online: in the room after {:.1} s", began.elapsed().as_secs_f32());
+        }
+        // The host picks once everybody is in and drawn.
+        let (host, count) = (net.is_host(), net.player_count());
+        if count >= players {
+            all_in.get_or_insert_with(Instant::now);
+        }
+        // Two seconds after everybody is in, so each game has the others' cars too.
+        if !picked
+            && host
+            && all_in.is_some_and(|t| t.elapsed() >= Duration::from_secs(2))
+            && matches!(game.mode, Mode::Explore)
+        {
+            let list = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("the sprint list")?;
+            let t = track_wanted.unwrap_or(list.tracks[0].number);
+            println!("online: {count} players in; picking sprint {t}");
+            game.online_play.net.as_ref().unwrap().pick_sprint(u32::from(t));
+            picked = true;
+        }
+        // Racing: the AI racer controller drives the player's car from the green on; a car stuck for 8 s is put
+        // back on the road (the pause's Reset Car).
+        if let (Mode::Race(r), Some(d)) = (&mut game.mode, game.sim.drive.as_mut())
+            && game.online_play.sprint == Sprint::Running
+            && r.timing.clock >= 0.0
+        {
+            if r.autopilot.is_none()
+                && let Some(routes) = r.racers.ai_routes.as_ref()
+            {
+                r.autopilot = Some(Autopilot::new(d, routes, d.car.car_type.handling.race.drift()));
+            }
+            stuck = if d.state.speed().abs() < 2.0 { stuck + dt } else { 0.0 };
+            if stuck > 8.0 {
+                crate::sim::race::frame::reset_to_road(d, r);
+                stuck = 0.0;
+            }
+            anyhow::ensure!(r.timing.clock < 900.0, "online: no finish in 15 minutes");
+        }
+        // Done once the line is crossed and the results are in (the results may come in the very tick the own
+        // report went out, before a tick shows the reported state).
+        if seen.crossed.is_some()
+            && let Some((lines, _)) = game.online_play.results.as_ref()
+        {
+            break lines.clone();
+        }
+    };
+
+    // The host's game is the server: it stays a few seconds, so the others get the results before it goes.
+    if game.online_play.net.as_ref().is_some_and(|n| n.code.is_some()) {
+        let until = Instant::now() + Duration::from_secs(var("OB_ONLINE_LINGER", 5u64));
+        while Instant::now() < until {
+            std::thread::sleep(frame);
+            let now = Instant::now();
+            let dt = (now - last).as_secs_f32();
+            last = now;
+            game.step_for(dt)?;
+        }
+    }
+    let mut out = String::new();
+    let net = game.online_play.net.as_ref().unwrap();
+    let _ = writeln!(out, "role={}", if net.code.is_some() { "host" } else { "join" });
+    let _ = writeln!(out, "fps={fps}");
+    let _ = writeln!(out, "go_at_us={}", seen.go_at_us.unwrap_or(0));
+    let _ = writeln!(out, "need_s={:.3}", seen.need_s);
+    let _ = writeln!(out, "held_ticks={}", seen.run_tick.zip(seen.arm_tick).map_or(0, |(r, a)| r - a));
+    let _ = writeln!(out, "green_err_ms={:.1}", seen.green_err_ms.unwrap_or(f64::NAN));
+    let _ = writeln!(out, "longest_hold_frame_ms={:.1}", seen.longest_hold_frame_ms);
+    // The time this game reported: as its state said, else its own line of the results.
+    let me = std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default();
+    let time_ms =
+        seen.finish.map(|f| f.0).or_else(|| results.iter().find(|l| l.name == me.trim()).and_then(|l| l.time_ms));
+    let _ = writeln!(out, "finish_ms={}", time_ms.map_or_else(|| "-".to_string(), |t| t.to_string()));
+    if let Some((t, server_ms)) = seen.finish {
+        let _ = writeln!(out, "report_after_ms={:.0}", server_ms - f64::from(t));
+    }
+    let (cross_s, cross_server_ms) = seen.crossed.unwrap_or((f32::NAN, f64::NAN));
+    let _ = writeln!(out, "crossed_ms={:.0}", cross_s * 1000.0);
+    let _ = writeln!(out, "crossed_server_ms={cross_server_ms:.0}");
+    let _ = writeln!(out, "finish_drift_ms={:.0}", cross_server_ms - f64::from(cross_s) * 1000.0);
+    for l in &results {
+        let _ = writeln!(
+            out,
+            "result={}|{}|{:?}|{}",
+            l.place,
+            l.name,
+            l.status,
+            l.time_ms.map_or_else(|| "-".to_string(), |t| t.to_string())
+        );
+    }
+    let _ = writeln!(out, "seconds={:.1}", began.elapsed().as_secs_f32());
+    print!("{out}");
+    if let Some(p) = report {
+        std::fs::write(&p, &out).with_context(|| format!("writing {}", p.display()))?;
+    }
+    Ok(())
+}

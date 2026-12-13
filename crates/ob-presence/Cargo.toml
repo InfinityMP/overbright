@@ -1,0 +1,15 @@
+[package]
+name = "ob-presence"
+version.workspace = true
+edition.workspace = true
+description = "Protocol-independent presence of other players: pose samples in through a channel, smoothly interpolated remote cars out. No network code."
+license.workspace = true
+publish = false
+
+# No dependency at all: no socket, no window, no GPU, no audio. A transport (the server unit's ob-net-proto client, a
+# test's bot) only holds a `FeedSender` and sends `Feed` values; the game reads `RemotePlayers`.
+[dependencies]
+
+[features]
+# No hooks of its own; declared so a workspace build or test with `--features dev-harness` selects this package too.
+dev-harness = []
