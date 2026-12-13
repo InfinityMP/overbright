@@ -39,6 +39,16 @@ Rules:
 The log lists the cars that were added (`added cars: OBTEST (obtest-car)`) and every unit left out
 (`added car … of mod pack … is not used: …`).
 
+## Bringing a car in from the community's tools
+
+Studio's Import dialog reads a car folder of the community's tools (`GEOMETRY.BIN` and `TEXTURES.BIN`, the files
+NFS-CarToolkit writes; [community-formats.md](community-formats.md)), copies it unchanged to `cars/<NAME>/` of the mod and
+declares it in `cars/added.toml` as a copy of a car the game has, so the registry above gives it its record, slot and
+parts ([studio.md](studio.md), "Car importer"). It never touches a save. Observed with our own test unit
+(`crates/ob-studio/src/import/car/tests.rs`): the imported mod, mounted, serves `CARS/<NAME>/GEOMETRY.BIN` to the game's
+own car load, and unmounted, serves nothing. Whether a real community car looks right depends on its record, which
+is a copy; the database edits it comes with (endscripts) are not read by this importer (#91).
+
 ## Native stays native
 
 With no pack switched on, or none with a car unit, nothing of this runs: no file is read, no layer is mounted,

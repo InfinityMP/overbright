@@ -297,9 +297,32 @@ impl CarRegistry for StubRegistry {
     }
 }
 
+/// The cars the other packs next to the mod in `mod_dir` add: the mods its folder's `enabled.txt` lists (the ones the
+/// game reads), each one's `cars/added.toml`, with the pack's folder name as its pack. A file that does not read adds
+/// nothing here (that pack's own checks say so).
+pub fn others_of(mod_dir: &std::path::Path) -> Vec<AddedCar> {
+    let (Some(parent), Some(me)) = (mod_dir.parent(), mod_dir.file_name().and_then(|n| n.to_str())) else { return vec![] };
+    let Ok(list) = std::fs::read_to_string(parent.join("enabled.txt")) else { return vec![] };
+    let mut out = vec![];
+    for folder in list.lines().map(str::trim).filter(|l| !l.is_empty() && *l != me) {
+        let text = std::fs::read_to_string(parent.join(folder).join(FILE)).ok();
+        if let Ok(a) = read(text.as_deref()) {
+            out.extend(a.cars.into_iter().map(|c| AddedCar { pack: Some(folder.to_string()), ..c }));
+        }
+    }
+    out
+}
+
 /// Every check of every car of `reg`'s list, worst first.
 pub fn all_checks(reg: &dyn CarRegistry) -> Vec<Check> {
-    let mut v: Vec<Check> = reg.added_cars().iter().flat_map(|c| reg.checks(&c.name)).collect();
+    // A name two packs add is one car's checks, said once.
+    let mut names: Vec<String> = vec![];
+    for c in reg.added_cars() {
+        if !names.contains(&c.name) {
+            names.push(c.name);
+        }
+    }
+    let mut v: Vec<Check> = names.iter().flat_map(|n| reg.checks(n)).collect();
     v.sort_by(|a, b| b.level.cmp(&a.level));
     v
 }
