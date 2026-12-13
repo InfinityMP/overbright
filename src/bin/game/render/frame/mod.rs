@@ -426,6 +426,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                     shop_scene: self.v.shop_scene,
                     scene_crowd: self.v.scene_crowd,
                     ghost: self.v.ghost,
+                    online: Some(self.v.online).filter(|o| o.active()),
                     settings: &self.v.settings,
                 },
                 encoder: new_frame_encoder(&w.gpu),
