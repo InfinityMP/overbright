@@ -85,14 +85,16 @@ impl SimChild {
         slot: Option<ob_map::tools::map::link::Slot>,
         link: Option<std::path::PathBuf>,
     ) -> Result<SimChild, String> {
-        let mut child = Command::new(exe)
-            .args(args)
+        let mut cmd = Command::new(exe);
+        cmd.args(args)
             .env("NFSU2_ROOT", root)
             .env("NFSU2_HEADLESS_ONLY", "1")
             .env("NFSU2_AUDIO_HOST", "none")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        ob_core::cache::pass_to_child(&mut cmd);
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("The game could not start ({}): {e}", exe.display()))?;
         let out = child.stdout.take().ok_or("no stream from the game")?;

@@ -351,6 +351,7 @@ impl TestPlay {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+        ob_core::cache::pass_to_child(&mut cmd);
         // Profile test runs: the game writes its Chrome trace beside the run it keeps (the Performance view).
         if let (true, Some((_, name))) = (s.run_profile, recording.as_ref()) {
             cmd.env("NFSU2_TRACE", ob_studio::runs::library::trace_path(&super::sim::library::dir(&s.maps, &s.session.folder), name));
