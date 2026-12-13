@@ -15,6 +15,12 @@ A map mod (props, races and the textures it paints) leaves Studio as one file, i
 Both hold the same files: `map.obmap`, the mod's texture list and `textures/…`, and `provenance.toml`. Your
 editor's work files (`work/` and every name starting with a dot) are never in them.
 
+A mod that adds a car or changes record values carries them too. The `.zip` holds the mod's files as they are; the
+`.obpk` holds `cars/added.toml` with the unit files of each car it declares (`cars/<NAME>/`), and every
+`records/<kind>.toml` that reads (a file that does not read is left out, and Studio's checks name it). Such a pack is
+tagged **affects play**
+([Add-on cars](add-on-cars.md), [Career values](career.md); a worked pack is the [example](example-pack.md)).
+
 ## Before you export
 
 1. Open the mod in Studio and press Ctrl+0.

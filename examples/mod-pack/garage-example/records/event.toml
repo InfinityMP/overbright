@@ -1,0 +1,8 @@
+schema = "ob.record-overlay/1.0"
+kind = "event"
+
+[[set]]
+record = "S2_CIRCUIT_3"
+field = "purse"
+value = 450
+guard = 300

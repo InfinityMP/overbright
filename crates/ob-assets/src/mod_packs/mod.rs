@@ -401,7 +401,7 @@ pub fn materialize(p: &modpack::Installed) -> Result<PathBuf, String> {
     let tmp = cache.join("mod-packs").join(format!(".tmp-{}-{}", p.id, ob_core::unique_tag()));
     let _ = std::fs::remove_dir_all(&tmp);
     let wanted = |path: &str| {
-        path == store::FILE || ["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/"].iter().any(|d| path.starts_with(d))
+        path == store::FILE || ["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/"].iter().any(|d| path.starts_with(d))
     };
     let mut total = 0u64;
     let r = (|| -> Result<(), String> {

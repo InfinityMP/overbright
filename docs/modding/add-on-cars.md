@@ -49,6 +49,13 @@ parts ([studio.md](studio.md), "Car importer"). It never touches a save. Observe
 own car load, and unmounted, serves nothing. Whether a real community car looks right depends on its record, which
 is a copy; the database edits it comes with (endscripts) are read by the script importer ([studio.md](studio.md)), which changes values of existing cars and adds no car.
 
+## Sharing a pack with a car
+
+A mod made in Studio (the Cars workspace, `cars add`, the Import dialog) leaves as a `.zip` or a `.obpk` with its
+`cars/added.toml`, its unit files and its `records/` overlays inside, and an added car makes the pack **affects
+play** ([Share your mod as a pack](share-a-pack.md)). A worked pack is the [example](example-pack.md); the
+test `the_example_pack_exports_mounts_and_reads` exports it, mounts it and loads its unit through the car load.
+
 ## Native stays native
 
 With no pack switched on, or none with a car unit, nothing of this runs: no file is read, no layer is mounted,

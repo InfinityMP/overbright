@@ -1,0 +1,13 @@
+schema = "ob.record-overlay/1.0"
+kind = "car"
+
+# The added car starts as a copy of the PEUGOT; these two values give it more grip on every corner.
+[[set]]
+record = "OBGARAGE"
+field = "tyre.front.grip"
+value = 1.6
+
+[[set]]
+record = "OBGARAGE"
+field = "tyre.rear.grip"
+value = 1.6

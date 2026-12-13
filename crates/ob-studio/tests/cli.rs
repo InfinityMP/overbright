@@ -1588,6 +1588,23 @@ fn the_car_records_are_data_rows_whose_edits_are_overlay_steps() {
     assert_eq!(code, cli::NO_GAME);
 }
 
+#[test]
+fn an_added_cars_own_values_are_data_rows_and_edits_go_into_the_mods_car_overlay() {
+    let (_s, dir) = fixture("cli-added-car", false);
+    let e = car_env();
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBNEW\"\ncopy_of = \"ALPHA\"\n").unwrap();
+    let (code, out, err) = run(&["data", "show", "--mod", "<mod>", "--kind", "car", "--columns", "mass"], &dir, &e);
+    assert!(code == cli::OK && out.contains("car:OBNEW"), "{out}{err}");
+    let (code, out, err) = run(&["data", "set", "--mod", "<mod>", "--kind", "car", "--row", "car:OBNEW", "--field", "mass", "--value", "1.4"], &dir, &e);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    let file = std::fs::read_to_string(dir.join("records/car.toml")).unwrap();
+    assert!(file.contains("record = \"OBNEW\"") && file.contains("value = 1.4") && file.contains("guard = 1.25"), "{file}");
+    // A car neither the game nor the mod has is still refused.
+    let (code, ..) = run(&["data", "set", "--mod", "<mod>", "--kind", "car", "--row", "car:NOPE", "--field", "mass", "--value", "1.4"], &dir, &e);
+    assert_ne!(code, cli::OK);
+}
+
 /// Three of the game's strings (a label, its text), as `Labels.bin` and the language file give them.
 fn texts_env() -> Env {
     use ob_formats::formats::hash::bin_hash;
