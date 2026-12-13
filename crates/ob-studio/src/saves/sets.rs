@@ -52,6 +52,11 @@ pub fn make(dir: &Path, name: &str, members: &[Working]) -> Result<Set> {
         let bytes = std::fs::read(&m.file).with_context(|| m.file.display().to_string())?;
         NativeSave::parse(&bytes).with_context(|| format!("{} does not read", m.name))?;
         ob_core::platform::fs::write_atomic(&sd.join(&m.name).join(&m.name), &bytes, false)?;
+        // The member's save sidecar (its added cars) is kept with it.
+        if let Some(side) = copy::sidecar_of(&m.file, &m.name) {
+            let to = ob_assets::mod_packs::sidecar::path_in(&sd.join(&m.name), &m.name);
+            ob_core::platform::fs::write_atomic(&to, &std::fs::read(&side)?, false)?;
+        }
     }
     let mut names: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
     names.sort_by_key(|n| n.to_ascii_uppercase());

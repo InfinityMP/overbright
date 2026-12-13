@@ -737,3 +737,40 @@ fn a_car_build_is_kept_in_the_mod_and_put_in_the_draft() {
     let shown: Vec<String> = texts_rows(&s);
     assert!(shown.iter().any(|v| v.contains("PEUGOT") && v.contains("1/1")), "{shown:?}");
 }
+
+/// A build of a car the open mod itself adds is checked against the game's registry (which knows the mod's list),
+/// and puts the car in the draft as its stand-in with the added car noted for the copy's sidecar.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_build_of_an_added_car_goes_in_the_draft_through_the_real_registry() {
+    use ob_studio::saves::view::Place;
+    let fx = Fixture::new("builds-added");
+    with_a_206(&fx);
+    let maps = fx.base.join("maps");
+    let dir = maps.join("harbour");
+    std::fs::create_dir_all(dir.join("cars")).unwrap();
+    std::fs::write(dir.join("map.obmap"), "overbright-map 1\nname = Harbour\n").unwrap();
+    std::fs::write(dir.join("cars/added.toml"), "[[added]]\nname = \"OBTEST\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+    let mut s = Studio::new(maps, Some("harbour"));
+    s.game = Some(Some(crate::testkit::game_root()));
+    s.saves.saves.set_roots(fx.profiles.clone(), fx.work.clone());
+    s.saves.saves.set_game(Some(crate::testkit::game_root()));
+    s.nav.workspace = Workspace::Saves;
+    s.saves.load(None);
+    s.saves.saves.open_named("RACER").unwrap();
+    s.saves.saves.set_section_named("cars").unwrap();
+    // The first build of the added car (the Cars page's Save as a build), then it is listed and ready.
+    s.cars_stock_build("OBTEST");
+    let kept = ob_studio::builds::list(&dir);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let b = kept[0].1.as_ref().unwrap();
+    assert_eq!((b.car.as_str(), b.base.as_deref(), b.pack.as_deref()), ("OBTEST", Some("PEUGOT"), Some("this mod")));
+    s.builds_feed();
+    let act = s.saves.saves.activate(Id::Build(Place::Career(0)), 2);
+    if let super::saves::Act::Note(Some((m, t))) = &act {
+        assert!(!matches!(m, ob_look::lamp::Mark::Error), "{t}");
+    }
+    let open = s.saves.saves.open.as_ref().unwrap();
+    assert_eq!(open.draft.added.len(), 1, "the added car is in the draft");
+    assert_eq!((open.draft.added[0].car.as_str(), open.draft.added[0].native.as_str()), ("OBTEST", "PEUGOT"));
+}

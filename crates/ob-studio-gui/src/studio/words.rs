@@ -1343,6 +1343,7 @@ pub const BUILD_SAVE: &str = "Save as a build";
 pub const BUILD_NONE: &str = "No car builds in this mod yet: Save as a build keeps this car in it";
 pub const BUILD_UPGRADE: &str = "Upgrade level";
 pub const BUILD_SECOND_STEP: &str = "This slot takes the car first: Apply, then put the build in the draft again for its parts";
+pub const BUILD_ADDED: &str = "An added car: the copy holds its stand-in, an original car, and its sidecar keeps the added car (Apply writes both)";
 pub const BUILDS_HEAD: &str = "Car builds";
 pub const BUILDS_NOTE: &str = "A car build is a small file in the mod (builds/): the car, its parts, paint, vinyls and performance upgrades. It travels with the mod's export; load it from the Saves page, Cars, Car build.";
 /// "Put Harbour Peugot in the draft (12 changes)".
@@ -1468,6 +1469,7 @@ pub const ALL: &[&str] = &[
     BUILD_NONE,
     BUILD_UPGRADE,
     BUILD_SECOND_STEP,
+    BUILD_ADDED,
     BUILDS_HEAD,
     BUILDS_NOTE,
     SAVES_THE_PROFILE,

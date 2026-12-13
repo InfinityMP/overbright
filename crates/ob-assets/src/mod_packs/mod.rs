@@ -12,6 +12,7 @@
 //! log says why; clashes between packs are logged, never errors.
 
 pub mod added_cars;
+mod car_builds;
 mod content;
 mod credits;
 mod convert;

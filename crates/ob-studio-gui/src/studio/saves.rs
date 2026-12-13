@@ -176,6 +176,8 @@ pub struct State {
     /// The open mod's car builds (id, the build or why it does not read) and the cars the installed packs add.
     builds: Vec<ob_studio::builds::Listed>,
     packs_cars: Vec<ob_studio::cars::AddedCar>,
+    /// The registry over the game's data, which the builds are checked against (None: the stand-in answers).
+    build_reg: Option<std::sync::Arc<ob_studio::cars::PackRegistry>>,
     has_mod: bool,
     /// The build each car's row shows (place among [`State::builds`]).
     build_pick: HashMap<Place, usize>,
@@ -335,6 +337,7 @@ impl State {
             want: None,
             builds: vec![],
             packs_cars: vec![],
+            build_reg: None,
             has_mod: false,
             build_pick: HashMap::new(),
             keep: None,
@@ -1028,8 +1031,14 @@ impl State {
     }
 
     /// The window gives the page the open mod's car builds, and the cars the installed packs add.
-    pub fn feed_builds(&mut self, has_mod: bool, builds: Vec<ob_studio::builds::Listed>, packs_cars: Vec<ob_studio::cars::AddedCar>) {
+    pub fn feed_builds(
+        &mut self,
+        has_mod: bool, builds: Vec<ob_studio::builds::Listed>,
+        packs_cars: Vec<ob_studio::cars::AddedCar>,
+        reg: Option<std::sync::Arc<ob_studio::cars::PackRegistry>>,
+    ) {
         self.has_mod = has_mod;
+        self.build_reg = reg;
         self.builds = builds;
         self.packs_cars = packs_cars;
         let n = self.builds.len().max(1);
@@ -1042,12 +1051,16 @@ impl State {
         &self.builds
     }
 
-    /// The registry the builds are checked against: the game's cars and the cars the installed packs add.
-    fn build_registry(&self) -> ob_studio::cars::StubRegistry {
+    /// The registry the builds are checked against: the game's own (the one the add-on loader reads, with the mod's
+    /// cars and the packs switched on), or the stand-in with the installed packs' cars when the game's does not read.
+    fn build_registry(&self) -> Box<dyn ob_studio::cars::CarRegistry> {
+        if let Some(real) = &self.build_reg {
+            return Box::new(super::cars::RcReg(real.clone(), vec![]));
+        }
         let names = self.parts.as_ref().and_then(Option::as_ref).map(Catalogue::type_names).unwrap_or_default();
         let mut r = ob_studio::cars::StubRegistry::new(names, ob_studio::cars::Added::default());
         r.others = self.packs_cars.clone();
-        r
+        Box::new(r)
     }
 
     /// A build row's chip: step through the mod's builds, put the shown one in the draft, or keep the car as a build.
@@ -1070,13 +1083,13 @@ impl State {
                 };
                 self.part_tables();
                 let reg = self.build_registry();
-                let st = b::status(&build, &reg);
+                let st = b::status(&build, &*reg);
                 if !st.is_ready() {
                     return Some((Mark::Error, format!("{}: {}", build.name, st.text())));
                 }
                 let cat = self.parts.as_ref().and_then(Option::as_ref)?;
                 let open = self.open.as_mut()?;
-                let plan = match b::plan(&open.save, p, &build, cat, &reg) {
+                let plan = match b::plan(&open.save, p, &build, cat, &*reg) {
                     Ok(x) => x,
                     Err(e) => return Some((Mark::Error, e.to_string())),
                 };
@@ -1084,15 +1097,23 @@ impl State {
                 // The build replaces what the draft already says about this car's parts and upgrade state.
                 if !plan.second_step {
                     open.draft.changes.retain(|c| !matches!(c.field, Field::Part(q, _) | Field::Upgrade(q, _) if q == p));
+                    open.draft.added.retain(|a| Place::Career(a.slot) != p);
                 }
                 for c in plan.draft.changes.iter() {
                     if let Err(e) = open.draft.set_checked(&open.save, *c, Some(cat)) {
                         return Some((Mark::Error, e.to_string()));
                     }
                 }
+                for a in &plan.draft.added {
+                    open.draft.added.retain(|x| x.slot != a.slot);
+                    open.draft.added.push(a.clone());
+                }
                 let mut msg = words::build_put(&build.name, n);
                 if plan.second_step {
                     msg = format!("{msg} · {}", words::t(words::BUILD_SECOND_STEP));
+                }
+                if !plan.draft.added.is_empty() {
+                    msg = format!("{msg} · {}", words::t(words::BUILD_ADDED));
                 }
                 if !plan.skipped.is_empty() {
                     msg = format!("{msg} · {}", plan.skipped.join("; "));
@@ -1429,7 +1450,7 @@ impl State {
                     None => t(words::BUILD_NONE).to_string(),
                     Some((_, Err(e))) => format!("{} · {e}", self.builds[at].0),
                     Some((_, Ok(b))) => {
-                        let st = ob_studio::builds::status(b, &self.build_registry());
+                        let st = ob_studio::builds::status(b, &*self.build_registry());
                         format!("{} · {} · {}/{}{}", b.name, b.car, at + 1, self.builds.len(), if st.is_ready() { String::new() } else { format!(" · {}", st.text()) })
                     }
                 };

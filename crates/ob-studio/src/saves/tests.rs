@@ -383,6 +383,61 @@ fn a_profile_set_keeps_copies_together_and_comes_back_out_in_a_folder_of_its_own
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A profile's save sidecar (the added cars of its career slots) travels with its working copy: the copy takes it
+/// from beside the player's profiles' folder, a duplicate and a set member keep it, and an export writes it beside
+/// the folder it writes, where the game reads it for that folder. Never into the player's own sidecar folder.
+#[test]
+fn the_save_sidecar_goes_with_the_copy_and_back_out_beside_it() {
+    use ob_assets::mod_packs::sidecar;
+    use ob_core::platform::dirs::PROFILES_FOLDER;
+    let base = scratch("sidecar-back");
+    let home = base.join("home");
+    let (profiles, studio) = (home.join(PROFILES_FOLDER), base.join("studio"));
+    let origin = write_profile(&profiles, "RACER", &made_up("RACER"));
+    let theirs = sidecar::path_in(&home.join(sidecar::FOLDER), "RACER");
+    let text = "[[car]]\nslot = 0\nname = \"OBTEST\"\nnative = \"PEUGOT\"\ncheck = \"0x1\"\n";
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    std::fs::write(&theirs, text).unwrap();
+    let before = (tree(&profiles), tree(&home.join(sidecar::FOLDER)));
+    let c = copy::make(&studio, &profiles, &origin).unwrap();
+    let own = copy::sidecar_of(&c.file, "RACER").expect("the copy took the profile's sidecar");
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), text);
+    let d = copy::duplicate(&studio, &c, "RACER 2").unwrap();
+    assert_eq!(std::fs::read_to_string(copy::sidecar_of(&d.file, "RACER 2").unwrap()).unwrap(), text);
+    // Out as a test run's profile folder: the sidecar beside it.
+    let trial = base.join("trial");
+    copy::export(&c, &trial.join(PROFILES_FOLDER), &profiles).unwrap();
+    assert_eq!(std::fs::read_to_string(sidecar::path_in(&trial.join(sidecar::FOLDER), "RACER")).unwrap(), text);
+    // A set keeps it, and its export writes it beside too.
+    let set = sets::make(&studio, "Added", &[c.clone()]).unwrap();
+    let out = base.join("set-run").join(PROFILES_FOLDER);
+    sets::export(&set, &out, &profiles).unwrap();
+    assert!(sidecar::path_in(&base.join("set-run").join(sidecar::FOLDER), "RACER").is_file());
+    // A folder beside the player's profiles would put it among the player's sidecars: refused, nothing written.
+    let next = home.join("Elsewhere");
+    let e = copy::export(&c, &next, &profiles).unwrap_err().to_string();
+    assert!(e.contains("sidecar"), "{e}");
+    assert!(!next.exists());
+    // An apply rewrites the copy's sidecar: the profile's add-on parts are kept as they were.
+    let parts = "\n[[added_part]]\nat = \"career:0\"\ncar = \"PEUGOT\"\ninstalled = [[9, 77]]\nowned = [[9, 77]]\n";
+    std::fs::write(&own, format!("{text}{parts}")).unwrap();
+    let mut dr = Draft::default();
+    dr.set(&c.read().unwrap(), Change { field: Field::Cash, value: Value::U(5) }).unwrap();
+    copy::apply(&c, &dr).unwrap();
+    let after = std::fs::read_to_string(&own).unwrap();
+    let kept = ob_assets::car::addon_parts::parse_entries(&after);
+    assert_eq!(kept.len(), 1, "{after}");
+    assert_eq!((kept[0].at.as_str(), kept[0].installed.get(&9)), ("career:0", Some(&77)));
+    // A copy without a sidecar exports beside any folder, as before.
+    std::fs::remove_file(&theirs).unwrap();
+    let plain = copy::make(&studio, &profiles, &write_profile(&profiles, "PLAIN", &made_up("PLAIN"))).unwrap();
+    assert!(copy::export(&plain, &next, &profiles).is_ok());
+    std::fs::write(&theirs, text).unwrap();
+    assert_eq!(tree(&profiles).len(), before.0.len() + 1, "only the test's own second profile was added");
+    assert_eq!(tree(&home.join(sidecar::FOLDER)), before.1);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A part or an owned bit is checked against the game's part tables: without them the draft refuses it, so a
 /// value the game would not find never reaches a copy.
 #[test]
