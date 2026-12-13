@@ -147,6 +147,15 @@ pub(crate) fn main() -> Result<()> {
             ob_assets::tools::map::set_only(Some(only));
             // Studio's link: worlds keep their original placements for live edits.
             ob_assets::tools::map::set_live(t.link.is_some());
+            // Studio's link: the mod's own car, part, preset and engine table values count for this run (and are read
+            // again when they change, `flow::live_apply`). Other runs read the mounted packs' only.
+            if t.link.is_some() {
+                let root = match &t.file {
+                    Some(path) => ob_map::tools::map::store::root_of_file(path),
+                    None => ob_map::tools::map::store::maps_dir().join(&t.folder),
+                };
+                ob_assets::mod_packs::set_test_mod(Some((t.folder.clone(), root)));
+            }
             // Studio Looks: the mod's textures live in this run (opt-in).
             if let Some(dir) = &t.looks {
                 ob_render::render::pack_reload::set_live(Some(dir.clone()));
