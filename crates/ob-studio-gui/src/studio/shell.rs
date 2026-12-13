@@ -570,6 +570,7 @@ impl Studio {
             drawer_open: self.nav.drawer_open,
             reading: self.nav.workspace == Workspace::Runs,
             page_dock: self.nav.workspace == Workspace::Mod,
+            wide: self.nav.workspace.wide(),
             ..Want::new(self.nav.workspace.kind())
         }
     }
@@ -1190,6 +1191,20 @@ impl Studio {
         if self.import.is_none() {
             self.import = Some(super::import_dialog::Dialog::new());
         }
+    }
+
+    /// File ▸ Export as mod pack… with no editor on screen: the open mod's pack in the exports folder, under its
+    /// own file name; a mod whose textures come from the game's pixels is refused with the reason, as the editor's
+    /// dialog asks first.
+    fn export_pack_here(&mut self) {
+        let Some(m) = self.open_mod() else { return };
+        let (dir, folder) = (m.dir.clone(), m.folder.clone());
+        let opts = ob_studio::share::PackOpts::default();
+        let to = ob_core::platform::dirs::exports().join(ob_studio::share::pack_file_name(&folder, &opts));
+        self.verdict = Some(match ob_studio::share::export_pack(&dir, &folder, &to, &opts) {
+            Ok(e) => format!("Exported {folder} as a mod pack to {}", e.to.display()),
+            Err(e) => format!("Could not export: {e}"),
+        });
     }
 
     fn import_key(&mut self, key: egui::Key, shift: bool) {
@@ -4008,6 +4023,13 @@ impl Studio {
                     if let Some(app) = self.editor_app() {
                         app.menu_items(ui, menu::mod_file_items);
                         ui.separator();
+                    } else if self.open_mod().is_some() {
+                        // Off the editor's pages the mod is still open: its pack exports from here.
+                        if ui.button(words::t(words::EXPORT_AS_MOD_PACK)).clicked() {
+                            self.export_pack_here();
+                            ui.close();
+                        }
+                        ui.separator();
                     }
                     if ui.button(words::t(words::QUIT)).clicked() && self.close_requested() {
                         self.quit = true;
@@ -4323,7 +4345,7 @@ impl Studio {
             p.text(at, Align2::CENTER_CENTER, word, font("body", 11.0), rgb(t.dim));
         }
         for (w, slot) in slots {
-            let current = w == self.nav.workspace.on_rail();
+            let current = Some(w) == self.nav.workspace.rail_lit();
             let resp = super::draw::named(ui.interact(slot, egui::Id::unique(("rail", w.name())), egui::Sense::click()), w.name());
             let focused = self.spot(&p, Area::Rail, Spot::Rail(w), slot, !current);
             if current {

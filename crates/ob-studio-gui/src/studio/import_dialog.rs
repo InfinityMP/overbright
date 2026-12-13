@@ -46,8 +46,25 @@ pub fn mark(l: Level) -> Mark {
     }
 }
 
-/// How many verdicts the card shows (the rest are said in a count).
-pub const SHOWN: usize = 6;
+/// The most verdicts the card lists (the rest are said in a count); fewer when the window is short.
+pub const SHOWN: usize = 12;
+
+/// Height of one verdict row for `lines` wrapped text lines.
+fn row_height(lines: f32) -> f32 {
+    (lines * 19.0 + 9.0).max(28.0)
+}
+
+/// The verdicts in the order the card lists them: what stops the import, then what is taken, then what is not.
+pub fn listed(verdicts: &[Verdict], failed: Option<&Verdict>) -> Vec<Verdict> {
+    let mut v: Vec<Verdict> = failed.into_iter().chain(verdicts.iter()).cloned().collect();
+    v.sort_by_key(|x| match x.level {
+        Level::Error => 0,
+        Level::Info => 1,
+        Level::Warning if !x.text.starts_with(words::IMPORT_NOT_TAKEN) => 2,
+        Level::Warning => 3,
+    });
+    v
+}
 
 /// The open dialog.
 #[derive(Clone, Debug, Default)]
@@ -123,9 +140,31 @@ impl Dialog {
             let _ = draw::named(ui.interact(screen, egui::Id::unique("studio.import.scrim"), egui::Sense::click()), words::IMPORT_TITLE);
             let w = (screen.width() - 48.0).min(600.0);
             let field_w = w - 48.0;
-            let rows = verdicts.len().min(SHOWN) as f32 + if verdicts.len() > SHOWN { 1.0 } else { 0.0 };
-            // Title and line, the file, "Read as", the verdicts, the buttons.
-            let h = 62.0 + 24.0 + 64.0 + 30.0 + rows * 28.0 + 12.0 + 56.0;
+            let fail = self.failed.clone().map(|f| Verdict::new(Level::Error, f));
+            let shown = listed(&verdicts, fail.as_ref());
+            // Every verdict wraps at the card's width; rows are listed while the window has the height, the rest is counted.
+            let text_w = w - 24.0 - 28.0 - 24.0;
+            let galleys: Vec<_> = shown
+                .iter()
+                .map(|v| ui.painter().layout(v.text.clone(), font("body", 14.0), rgb(t.ink), text_w))
+                .collect();
+            // Title and line, the file, "Read as", the buttons.
+            let fixed = 62.0 + 24.0 + 64.0 + 30.0 + 12.0 + 56.0;
+            let room = screen.height() - 16.0 - fixed;
+            let mut heights = Vec::new();
+            let mut used = 0.0;
+            for g in galleys.iter().take(SHOWN) {
+                let hh = row_height(g.rows.len() as f32);
+                let more_row = if heights.len() + 1 < shown.len() { 28.0 } else { 0.0 };
+                if used + hh + more_row > room && !heights.is_empty() {
+                    break;
+                }
+                heights.push(hh);
+                used += hh;
+            }
+            let hidden = shown.len() - heights.len();
+            let rows_h = used + if hidden > 0 { 28.0 } else { 0.0 };
+            let h = fixed + rows_h;
             let card = Rect::from_center_size(screen.center(), vec2(w, h.min(screen.height() - 16.0)));
             let under = t.dialog;
             p.rect_filled(card, 8.0, rgb(under));
@@ -172,19 +211,18 @@ impl Dialog {
             let time = ui.input(|i| i.time) as f32;
             let mut clip = p.clone();
             clip.set_clip_rect(Rect::from_min_max(pos2(card.left() + 8.0, y), pos2(card.right() - 8.0, card.bottom())));
-            let fail = self.failed.clone().map(|f| Verdict::new(Level::Error, f));
-            let shown = verdicts.iter().chain(fail.iter()).collect::<Vec<_>>();
-            for (i, v) in shown.iter().take(SHOWN).enumerate() {
-                let cy = y + i as f32 * 28.0 + 14.0;
+            let mut ry = y;
+            for ((v, g), hh) in shown.iter().zip(galleys).zip(&heights) {
+                let cy = ry + 14.0;
                 draw::lamp(&clip, pos2(card.left() + 34.0, cy), 10.0, mark(v.level), time);
-                clip.text(pos2(card.left() + 52.0, cy), Align2::LEFT_CENTER, &v.text, font("body", 14.0), rgb(t.ink));
+                clip.galley(pos2(card.left() + 52.0, ry + 4.0), g, rgb(t.ink));
+                ry += hh;
             }
-            if shown.len() > SHOWN {
-                let cy = y + SHOWN as f32 * 28.0 + 14.0;
-                let more = format!("{} +{}", words::t(words::IMPORT_MORE), shown.len() - SHOWN);
-                clip.text(pos2(card.left() + 52.0, cy), Align2::LEFT_CENTER, more, font("body", 14.0), rgb(t.dim));
+            if hidden > 0 {
+                let more = format!("{} +{}", words::t(words::IMPORT_MORE), hidden);
+                clip.text(pos2(card.left() + 52.0, ry + 14.0), Align2::LEFT_CENTER, more, font("body", 14.0), rgb(t.dim));
             }
-            y += rows * 28.0 + 12.0;
+            y += rows_h + 12.0;
             let buttons = Rect::from_min_size(pos2(card.left() + 24.0, y), vec2(field_w, 40.0));
             ui.scope_builder(UiBuilder::new().max_rect(buttons), |ui| {
                 ui.horizontal(|ui| {
@@ -209,5 +247,25 @@ impl Dialog {
             });
         });
         ask
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_lists_errors_then_what_is_taken_then_what_is_not() {
+        let v = vec![
+            Verdict::new(Level::Warning, "Not taken: a"),
+            Verdict::new(Level::Info, "Takes 1"),
+            Verdict::new(Level::Warning, "Not taken: b"),
+            Verdict::new(Level::Info, "Reads 2"),
+            Verdict::new(Level::Warning, "A clash"),
+        ];
+        let failed = Verdict::new(Level::Error, "disk");
+        let l = listed(&v, Some(&failed));
+        let texts: Vec<&str> = l.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(texts, ["disk", "Takes 1", "Reads 2", "A clash", "Not taken: a", "Not taken: b"]);
     }
 }

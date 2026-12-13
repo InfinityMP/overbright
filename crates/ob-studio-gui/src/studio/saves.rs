@@ -1446,15 +1446,19 @@ impl State {
             ));
             if self.has_mod {
                 let at = self.build_pick.get(&c.place).copied().unwrap_or(0).min(self.builds.len().saturating_sub(1));
-                let value = match self.builds.get(at) {
-                    None => t(words::BUILD_NONE).to_string(),
-                    Some((_, Err(e))) => format!("{} · {e}", self.builds[at].0),
+                // The row's value stays short; what is wrong with the build is a line of its own that wraps.
+                let (value, why) = match self.builds.get(at) {
+                    None => (t(words::BUILD_NONE).to_string(), None),
+                    Some((_, Err(e))) => (self.builds[at].0.to_string(), Some(e.to_string())),
                     Some((_, Ok(b))) => {
                         let st = ob_studio::builds::status(b, &*self.build_registry());
-                        format!("{} · {} · {}/{}{}", b.name, b.car, at + 1, self.builds.len(), if st.is_ready() { String::new() } else { format!(" · {}", st.text()) })
+                        (format!("{} · {} · {}/{}", b.name, b.car, at + 1, self.builds.len()), (!st.is_ready()).then(|| st.text()))
                     }
                 };
                 v.push(self.row(Id::Build(c.place), Mark::Info, t(words::BUILD_ROW).into(), value, tag()));
+                if let Some(why) = why {
+                    v.push(Self::text(why, true, Some(Mark::Warn)));
+                }
                 v.push(Item::Chips(Line::Save(Id::Build(c.place))));
             }
         }

@@ -83,7 +83,9 @@ fn open(dir: &Path, size: (u32, u32)) -> Studio {
     frames(&mut s, size, 1.0, 1);
     s.frame(raw_input(size, 1.0, 0, vec![key(egui::Key::G, true)]));
     assert_eq!(s.nav.workspace, Workspace::Data);
+    // Data has no rail entry of its own: opened over World, it does not light World.
     assert_eq!(s.nav.workspace.on_rail(), Workspace::World);
+    assert_eq!(s.nav.workspace.rail_lit(), None);
     frames(&mut s, size, 1.0, 1);
     s
 }

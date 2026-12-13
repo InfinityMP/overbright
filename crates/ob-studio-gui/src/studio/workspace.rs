@@ -186,6 +186,11 @@ impl Workspace {
         }
     }
 
+    /// The pages that are tables or boards: they use the window's whole width.
+    pub fn wide(self) -> bool {
+        matches!(self, Workspace::Data | Workspace::Changes | Workspace::Career)
+    }
+
     /// Its view segment in an address (`ob://<mod>/@world`): always starts with `@`, which no kind name does.
     pub fn view(self) -> &'static str {
         match self {
@@ -225,7 +230,16 @@ impl Workspace {
         Workspace::Extensions,
     ];
 
-    /// The rail's entry that shows as current while this is open (Changes: World).
+    /// The rail's entry that shows lit while this is open: none for the pages that open over World (Changes, Data)
+    /// without a rail entry of their own, so the rail does not claim World while a table is open.
+    pub fn rail_lit(self) -> Option<Workspace> {
+        match self {
+            Workspace::Changes | Workspace::Data => None,
+            w => Some(w.on_rail()),
+        }
+    }
+
+    /// The rail's entry that Ctrl+PgDn / RB step from while this is open (Changes: World).
     pub fn on_rail(self) -> Workspace {
         match self {
             Workspace::Changes | Workspace::Data => Workspace::World,

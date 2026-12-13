@@ -343,6 +343,9 @@ pub const NOT_SET: &str = "Not set";
 /// Making a mod: Home's "Start something new", File ▸ New mod… and its dialog.
 pub const NEW_MOD: &str = "New mod…";
 pub const IMPORT: &str = "Import…";
+/// The words the importer begins a verdict with when it leaves something out.
+pub const IMPORT_NOT_TAKEN: &str = "Not taken";
+pub const EXPORT_AS_MOD_PACK: &str = "Export as mod pack…";
 pub const IMPORT_TITLE: &str = "Import";
 pub const IMPORT_LINE: &str = "Bring in a file or folder from another tool. Nothing is written until you take Import.";
 pub const IMPORT_FILE_HINT: &str = "The path of the file or folder";
@@ -1893,6 +1896,8 @@ pub const ALL: &[&str] = &[
     IN_GAME_ON_SHORT,
     READY_TO_SHARE,
     EXPORT,
+    EXPORT_AS_MOD_PACK,
+    IMPORT_NOT_TAKEN,
     EXPORT_ANYWAY,
     DERIVED_TITLE,
     SHOW,

@@ -9,7 +9,7 @@
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | placement|race|car|part|preset (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -377,6 +377,24 @@ fn main() -> ExitCode {
     }
 }
 
+/// The Data page's tab a `--kind` names: a kind (`event`), a tab as the page shows it (`Props`, `Preset cars`, `Stages`) or
+/// `career` (its first tab). Anything else is an error that lists what is taken.
+fn data_kind(k: &str) -> Result<&'static str> {
+    let want = k.trim().to_lowercase();
+    let kinds = ob_studio::data::all_kinds();
+    if want == "career" {
+        return Ok(ob_studio::records::CAREER_KINDS[0]);
+    }
+    kinds
+        .iter()
+        .copied()
+        .find(|x| *x == k || ob_studio_gui::studio::data::kind_name(x).to_lowercase() == want)
+        .ok_or_else(|| {
+            let tabs: Vec<String> = kinds.iter().map(|x| format!("{x} ({})", ob_studio_gui::studio::data::kind_name(x))).collect();
+            anyhow::anyhow!("--kind {k}: not a Data tab; one of career, {}", tabs.join(", "))
+        })
+}
+
 fn run_shot(cli: &Cli) -> Result<()> {
     let out = cli.shot.clone().context("--shot needs a path")?;
     let size = cli.size.unwrap_or((1920, 1080));
@@ -427,7 +445,7 @@ fn run_shot(cli: &Cli) -> Result<()> {
             s.changes.ensure(folder.as_deref());
             s.data_enter();
             // `--kind placement|race|car|part|preset`: the Data page's tab.
-            s.data.kind_pick = cli.kind.as_deref().and_then(|k| ob_studio::data::all_kinds().into_iter().find(|x| *x == k));
+            s.data.kind_pick = cli.kind.as_deref().map(data_kind).transpose()?;
             // `--dyno CAR` (with `--kind car`): the Cars table's Dyno view on that car.
             s.data.dyno_open = cli.dyno.clone();
         }
@@ -688,6 +706,15 @@ fn run_shot(cli: &Cli) -> Result<()> {
         shot::frames(&mut s, size, scale, 2);
         s.looks.focus = i.min(s.looks.lines().saturating_sub(1));
     } else if let Some(i) = cli.select
+        && s.nav.workspace == Workspace::Career
+    {
+        // Frames so the board is drawn, then N columns right.
+        shot::frames(&mut s, size, scale, 2);
+        s.career.horizontal(i as i32);
+        if cli.open_row {
+            let _ = s.career.activate();
+        }
+    } else if let Some(i) = cli.select
         && s.nav.workspace == Workspace::Changes
     {
         s.changes.focus = i.min(s.changes.lines().len().saturating_sub(1));
@@ -697,6 +724,12 @@ fn run_shot(cli: &Cli) -> Result<()> {
         if let Some(st) = s.editor.as_mut().and_then(|h| h.app.state.as_mut()) {
             st.selection = vec![i];
         }
+    }
+    if let (Some(k), Workspace::Data) = (cli.search.as_deref(), s.nav.workspace) {
+        // Frames so the grid loads, then the focus on the row named.
+        shot::frames(&mut s, size, scale, 2);
+        let _ = s.data.focus_key(k);
+        shot::frames(&mut s, size, scale, 1);
     }
     if let Some(c) = cli.collision {
         // One frame so World opens the mod, then the layer.
