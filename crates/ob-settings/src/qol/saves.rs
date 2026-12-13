@@ -17,6 +17,22 @@ pub fn backup_root() -> PathBuf {
 /// Returns the copy's path. The copy is the file's bytes unchanged, so
 /// it loads in the original once renamed back to `<NAME>`.
 pub fn backup(path: &Path, dir: &Path, keep: usize) -> std::io::Result<Option<PathBuf>> {
+    backup_with(path, dir, keep, None)
+}
+
+/// The folder in a profile's backups folder that holds the copies of its mod pack record (the save sidecar).
+pub const SIDECARS: &str = "mods";
+
+/// Where the copy of the profile's mod pack record taken with the backup `backup` is: `<dir>/mods/<backup's
+/// name>` (a folder of the backups folder, so the backups' list and pruning, which take files only, never see it).
+pub fn sidecar_of(backup: &Path) -> PathBuf {
+    let name = backup.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    backup.parent().map_or_else(|| PathBuf::from(SIDECARS), |d| d.join(SIDECARS)).join(name)
+}
+
+/// [`backup`], with the profile's mod pack record `sidecar` (when there is one) copied as it is beside the copy
+/// ([`sidecar_of`]); the record goes when its backup is pruned.
+pub fn backup_with(path: &Path, dir: &Path, keep: usize, sidecar: Option<&Path>) -> std::io::Result<Option<PathBuf>> {
     if keep == 0 || !path.is_file() {
         return Ok(None);
     }
@@ -32,6 +48,13 @@ pub fn backup(path: &Path, dir: &Path, keep: usize) -> std::io::Result<Option<Pa
     };
     let bytes = std::fs::read(path)?;
     write_atomic(&to, &bytes, false)?;
+    if let Some(side) = sidecar.filter(|s| s.is_file()) {
+        let into = sidecar_of(&to);
+        if let Some(d) = into.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        write_atomic(&into, &std::fs::read(side)?, false)?;
+    }
     prune(dir, &name, keep)?;
     Ok(Some(to))
 }
@@ -72,6 +95,10 @@ fn prune(dir: &Path, name: &str, keep: usize) -> std::io::Result<()> {
     let all = list(dir, name);
     for old in &all[..all.len().saturating_sub(keep)] {
         std::fs::remove_file(old)?;
+        match std::fs::remove_file(sidecar_of(old)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     Ok(())
 }

@@ -1011,7 +1011,7 @@ fn a_renamed_copy_loads_under_its_new_name() {
     let root = std::env::temp_dir().join(format!("ob-renamed-{}", ob_core::unique_tag()));
     for f in ["career_complete_resaved.sav", "garage.sav", "stage4_win1.sav"] {
         let b = common::private(&format!("tests/fixtures/native_saves/{f}"));
-        let files = Files { profile: FileCopy { name: "NAME".into(), bytes: b.clone(), mtime: None }, covers: Vec::new() };
+        let files = Files { profile: FileCopy { name: "NAME".into(), bytes: b.clone(), mtime: None }, covers: Vec::new(), sidecar: None };
         let renamed = files.renamed("MIKE2").unwrap();
         let _ = std::fs::remove_dir_all(&root);
         renamed.write_all(&root).unwrap();

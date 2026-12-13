@@ -174,9 +174,35 @@ fn the_sidecar_text_round_trips_and_keeps_parts_of_a_pack_that_is_off() {
     assert_eq!(parse_entries("not toml ["), vec![]);
     // A save while no pack declares 111 and 222 keeps them for the car still in its place, and drops the rest.
     let none = declared_in(&[]);
-    let kept = merged(&entries, vec![e("career:0", "PEUGOT", &[], &[])], &none);
+    let place = |at: &str, car: &str| (at.to_string(), car.to_string());
+    let places = [place("career:0", "PEUGOT"), place("mycar:0000002a", "FOCUS"), place("career:1", "X")];
+    let kept = merged(&entries, vec![e("career:0", "PEUGOT", &[], &[])], &none, &places);
     assert_eq!(kept.len(), 2);
     assert_eq!(kept[0].installed.get(&9), Some(&111));
     assert_eq!(kept[0].owned.len(), 2);
     assert_eq!(kept[1].at, "mycar:0000002a");
+}
+
+/// The parts kept for a car whose pack is off go with the car: a save after the car was sold (its place empty, or
+/// another car there) drops them, so the same car type bought again in that place starts without them.
+#[test]
+fn kept_parts_of_a_sold_car_do_not_come_back_with_a_new_one() {
+    let e = |at: &str, car: &str, installed: &[(u8, u32)], owned: &[(u8, u32)]| Entry {
+        at: at.into(),
+        car: car.into(),
+        installed: installed.iter().copied().collect(),
+        owned: owned.iter().copied().collect(),
+    };
+    let none = declared_in(&[]);
+    let place = |at: &str, car: &str| (at.to_string(), car.to_string());
+    let old = vec![e("career:2", "PEUGOT", &[(9, 111)], &[(9, 111)]), e("mycar:00000007", "FOCUS", &[(7, 333)], &[])];
+    // Both still in their places: kept.
+    let all = [place("career:2", "PEUGOT"), place("mycar:00000007", "FOCUS")];
+    assert_eq!(merged(&old, Vec::new(), &none, &all), old);
+    // The 206 sold (its slot empty) and the My Cars record holding another car: nothing kept.
+    assert!(merged(&old, Vec::new(), &none, &[place("mycar:00000007", "RX8")]).is_empty());
+    // Saved once without it: the sidecar no longer has the parts, so the 206 bought again there has none.
+    let after_sale = entries_text(&merged(&old, Vec::new(), &none, &[]));
+    let rebought = merged(&parse_entries(&after_sale), Vec::new(), &none, &[place("career:2", "PEUGOT")]);
+    assert!(rebought.is_empty(), "{rebought:?}");
 }

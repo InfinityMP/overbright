@@ -219,9 +219,8 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
             }
             out.regions = regions.into_iter().collect();
         }
-        out.affects_play = super::sidecar::affects_play(m, super::content::read(&root).ok().flatten().as_ref());
+        out.affects_play = root_affects_play(m, super::content::read(&root).ok().flatten().as_ref(), &root);
         (out.added_cars, out.overlays) = cars_and_overlays(&root);
-        out.affects_play |= !out.added_cars.is_empty() || !out.overlays.is_empty();
         let mut seen = BTreeSet::new();
         for car in [false, true] {
             for d in super::content::texture_dirs(&root, car) {
@@ -253,6 +252,24 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
         .collect();
     }
     out
+}
+
+/// Whether the pack in `root` (manifest `m`, map data `map`) changes something a saved game depends on: what its
+/// manifest or map data say ([`super::sidecar::affects_play`]), or the files it brings that change what a profile
+/// can own or how the game plays: add-on parts, added cars, record overlays and engine tables. The one check for the
+/// save sidecar and Look inside, so a pack without the manifest flag is still tagged by what it holds.
+pub(super) fn root_affects_play(
+    m: &ob_asset_format::manifest::Manifest,
+    map: Option<&ob_map::tools::map::format::MapMod>,
+    root: &std::path::Path,
+) -> bool {
+    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() {
+        return true;
+    }
+    let (cars, overlays) = cars_and_overlays(root);
+    !cars.is_empty()
+        || !overlays.is_empty()
+        || !ob_asset_format::engine_tables::load(&[(String::new(), root.to_path_buf())]).0.is_empty()
 }
 
 /// The cars a pack root adds and the record overlays it brings (those that read; a file that does not is left out).

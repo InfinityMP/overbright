@@ -211,6 +211,13 @@ impl PartDb {
         Some(index)
     }
 
+    /// Whether `part` is in a group only an added walk meets ([`Self::add_walk`]): a mod pack's add-on part. None in
+    /// the game's own database.
+    pub fn in_added_walk(&self, part: &Part) -> bool {
+        !self.extra_walk.is_empty()
+            && self.groups.get(part.group as usize).is_some_and(|g| self.extra_walk.iter().any(|w| w.2 == *g))
+    }
+
     /// Lets the walk of `slot` meet `group` after its own groups, on the car whose name hashes to `car` (0: every
     /// car). Rebuilds the search index on next use.
     pub fn add_walk(&mut self, car: u32, slot: u8, group: u32) {

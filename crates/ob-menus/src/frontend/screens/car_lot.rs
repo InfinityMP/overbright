@@ -292,11 +292,18 @@ impl CarLot {
                 }
             }
         }
+        // An added car (a mod pack's, docs/modding/add-on-cars.md) without a model badge of its own: its name as
+        // text where the badge goes, in place of the placeholder (`badge_text`). Every original car has its badge.
+        let mut named = None;
         if let Some(car) = self.cars.get(self.selected).filter(|c| c.placeholder.is_none()) {
             let placeholder = assets.texture_for("GENERICPLACEHOLDER");
             let (make, badge) = region_logos(&car.name, make);
             let logo = make.and_then(|m| assets.texture_for(&format!("CARSELECT_MANUFACTURER_{m}"))).or(placeholder);
-            let badge = assets.texture_for(&format!("SECONDARY_LOGO_{badge}")).or(placeholder);
+            let own = assets.texture_for(&format!("SECONDARY_LOGO_{badge}"));
+            if own.is_none() && placeholder.is_some() && ob_assets::car::added::is_added(&car.name) {
+                named = Some(if car.title.trim().is_empty() { car.name.clone() } else { car.title.clone() });
+            }
+            let badge = own.or(placeholder);
             for (object, texture) in [(car_lot::LOGO, logo), (car_lot::BADGE, badge)] {
                 if let Some(t) = texture {
                     state.image.insert(object, t);
@@ -354,7 +361,44 @@ impl CarLot {
                 lot_bar(&mut state, package, prefix, value);
             }
         }
-        layout(assets, package, &state, now - self.opened)
+        let mut quads = layout(assets, package, &state, now - self.opened);
+        if let (Some(text), Some(placeholder)) = (named, assets.texture_for("GENERICPLACEHOLDER")) {
+            badge_text(assets, &mut quads, placeholder, &text);
+        }
+        quads
+    }
+}
+
+/// The badge's placeholder quad (the rightmost one drawn with `placeholder`: the badge sits right of the maker's
+/// logo, which may show the placeholder too) replaced by `text` centred in its box, in the badge's place and fade.
+fn badge_text(assets: &Assets, quads: &mut Vec<Quad>, placeholder: u32, text: &str) {
+    let Some(i) = quads
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.texture == Some(placeholder))
+        .max_by(|a, b| (a.1.rect[0].x + a.1.rect[1].x).total_cmp(&(b.1.rect[0].x + b.1.rect[1].x)))
+        .map(|(i, _)| i)
+    else {
+        return;
+    };
+    let Some(font) = assets
+        .fonts
+        .get(&bin_hash("CONDUITMDITC_TT21I"))
+        .or_else(|| assets.fonts.values().next())
+    else {
+        return;
+    };
+    let q = quads.remove(i);
+    let (lo, hi) = (q.rect[0].min(q.rect[1]), q.rect[0].max(q.rect[1]));
+    let size = hi - lo;
+    let width = font.measure(text).max(1.0);
+    let scale = (size.y * 0.4 / font.line_height.max(1.0)).min(size.x * 0.9 / width);
+    // The badges' grey: the placeholder's own colour, darkened as the badge art is.
+    let color = [q.color[0] * 0.45, q.color[1] * 0.45, q.color[2] * 0.45, q.color[3]];
+    let start = quads.len();
+    crate::frontend::text_quads(assets, font, text, 1 | 4, Vec2::splat(scale), (lo + hi) * 0.5, color, q.z, quads);
+    for t in &mut quads[start..] {
+        t.place = q.place;
     }
 }
 
@@ -426,5 +470,79 @@ mod region_tests {
         for car in ["CORSA", "MIATA", "TIBURON", "CIVIC"] {
             assert_eq!(region_logos_in(0, car, Some("MAKE")), (Some("MAKE"), car));
         }
+    }
+}
+
+#[cfg(test)]
+mod badge_tests {
+    use super::*;
+
+    /// A car lot on the one car `name`, in `state`.
+    fn lot(assets: &Assets, name: &str, state: LotState) -> CarLot {
+        CarLot {
+            title: String::new(),
+            cars: vec![CarChoice::new(assets, name, None)],
+            selected: 0,
+            opened: 0.0,
+            state,
+            stock: None,
+            filter: 3,
+            arrows: Default::default(),
+        }
+    }
+
+    /// The car lot's model badge: an original car shows its own (SECONDARY_LOGO_<car>), drawn as before; an added
+    /// car, which has none, shows its name as text where the badge goes instead of the placeholder, beside the maker
+    /// logo of the car it copies. In the career lot and Quick Race's car select.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn an_added_car_shows_its_name_for_the_badge() {
+        let _packs = ob_assets::mod_packs::test_lock();
+        crate::frontend::profiles::sandbox::enter(
+            &std::env::temp_dir().join(format!("ob-lot-badge-{}", std::process::id())),
+        );
+        let root = crate::testkit::game_root();
+        let assets = Assets::load(&root).unwrap();
+        let placeholder = assets.texture_for("GENERICPLACEHOLDER").unwrap();
+        let peugeot = assets.texture_for("SECONDARY_LOGO_PEUGOT").unwrap();
+        let lion = assets.texture_for("CARSELECT_MANUFACTURER_PEUGEOT").unwrap();
+        // The test car's pack: a copy of the 206 with a unit of placeholder geometry of our own.
+        let mods = ob_assets::mod_packs::mods_dir();
+        let dir = mods.join("obtest-badge");
+        std::fs::create_dir_all(dir.join("cars")).unwrap();
+        std::fs::write(
+            dir.join("pack.toml"),
+            "format = 2\nkind = \"mod\"\nid = \"obtest-badge\"\nname = \"Test car\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n",
+        )
+        .unwrap();
+        ob_assets::car::sample_unit::write(&dir.join("cars/OBBADGE"), "OBBADGE").unwrap();
+        std::fs::write(dir.join(ob_assets::car::added::FILE), "[[added]]\nname = \"OBBADGE\"\ncopy_of = \"PEUGOT\"\n").unwrap();
+        ob_asset_format::modpack::set_enabled(&mods, "obtest-badge", true).unwrap();
+        ob_assets::mod_packs::mount(&[]);
+        assert!(ob_assets::car::added::is_added("OBBADGE"));
+        let font = |q: &&Quad| q.texture.is_some_and(|t| ![placeholder, peugeot, lion].contains(&t));
+        for state in [LotState::Take, LotState::QuickRace(None)] {
+            // The 206: its badge, no text in its place.
+            let quads = lot(&assets, "PEUGOT", state).quads(&assets, None, Some("PEUGEOT"), None, 100.0);
+            assert!(quads.iter().any(|q| q.texture == Some(peugeot)), "{state:?}");
+            assert!(quads.iter().any(|q| q.texture == Some(lion)), "{state:?}");
+            assert!(!quads.iter().any(|q| q.texture == Some(placeholder)), "{state:?}");
+            let badge = quads.iter().find(|q| q.texture == Some(peugeot)).unwrap().rect;
+            let inside = |q: &&Quad| {
+                let c = (q.rect[0] + q.rect[1]) * 0.5;
+                c.cmpge(badge[0].min(badge[1])).all() && c.cmple(badge[0].max(badge[1])).all()
+            };
+            let native = quads.iter().filter(inside).filter(font).count();
+            // The added car: the 206's maker logo, no placeholder, its name's glyphs in the badge's box.
+            let quads = lot(&assets, "OBBADGE", state).quads(&assets, None, Some("PEUGEOT"), None, 100.0);
+            assert!(quads.iter().any(|q| q.texture == Some(lion)), "{state:?}");
+            assert!(!quads.iter().any(|q| q.texture == Some(placeholder) || q.texture == Some(peugeot)), "{state:?}");
+            let glyphs = quads.iter().filter(inside).filter(font).count();
+            assert!(glyphs >= native + "OBBADGE".len(), "{state:?}: {glyphs} glyph quads, {native} without the text");
+        }
+        ob_asset_format::modpack::set_enabled(&mods, "obtest-badge", false).unwrap();
+        ob_assets::mod_packs::mount(&[]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

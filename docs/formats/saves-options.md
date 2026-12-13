@@ -1027,7 +1027,9 @@ is native; nothing was traced for it beyond the native facts cited.
   a failed rename removes the temporary file. Save Backups: before each
   write the existing file is copied unchanged to `<data home>/NFS
   Underground 2 Backups/<NAME>/<NAME>.<YYYYMMDD-HHMMSS UTC>[-n]` and the
-  newest N kept. The backups sit beside the profiles' folder, not in it:
+  newest N kept, each with the profile's mod pack record (its save sidecar,
+  when it has one) copied to `<NAME>/mods/<backup's name>` and pruned with
+  it. The backups sit beside the profiles' folder, not in it:
   the original lists every entry of its folder (FindFirstFileA "\*",
   0x6FC01E) as a profile. A backup loads in the original once copied back
   as `<NAME>/<NAME>`. **Open**: not re-checked under Wine this round (the

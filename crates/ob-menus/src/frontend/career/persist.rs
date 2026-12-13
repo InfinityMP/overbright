@@ -56,11 +56,11 @@ impl Profile {
         // stand-ins (`added`).
         let kept = crate::frontend::profiles::current_added(&name);
         let added = self.added_slots(&s, ctx, &kept);
+        // What the profile keeps of add-on parts is in memory with the payload (for the cars still in their places).
+        let side = self.added_side_text(&crate::frontend::profiles::side_text(&name), &added);
         if !(added.is_empty() && kept.is_empty()) {
             crate::frontend::profiles::set_current_added(&name, added);
         }
-        // What the profile keeps of add-on parts is in memory with the payload.
-        let side = self.added_side_text(&crate::frontend::profiles::side_text(&name));
         crate::frontend::profiles::set_side_text(&name, side);
         if write {
             crate::frontend::profiles::write(&name, &s)?;

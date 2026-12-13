@@ -121,6 +121,12 @@ What the game does with them:
 
 ## In the career: lot, garage and saves
 
+**The car lot's logo box** (the career lot, Quick Race's and Customize's car select) shows the maker logo of the
+record's manufacturer (+0xC0, copied from `copy_of`: a copy of the 206 shows Peugeot's lion) and, as the model
+badge, `SECONDARY_LOGO_<NAME>` when the game has one. An added car has none, so its shown name (its strings, else
+its type name) is drawn as text in the badge's place instead of the game's placeholder (`*`). Every original car
+has its badge, so nothing changes without a pack (test `an_added_car_shows_its_name_for_the_badge`).
+
 An added car is bought in the car lot, driven, and kept in a career slot like an original car: it shows in the
 garage's Car Select, the shops fit parts to it and it races. The profile file is the original's own format and the
 original game can load it, so it **never names an added car**:
@@ -133,7 +139,8 @@ original game can load it, so it **never names an added car**:
   asset-format/layering.md §8) holds one `[[car]]` entry per such slot: the slot, the added car, the stand-in,
   a digest of the stand-in slot's bytes as written, and the car's parts, upgrades, brands, spend and dyno settings.
 - A load puts the added car back in its slot when its pack is on (declared, with its unit) and the slot still holds
-  the bytes the entry recorded. With the pack off, the profile loads with the stand-in in that slot (nothing is
+  the bytes the entry recorded (or, after a save whose profile write failed, the bytes before it: `check_before`,
+  so one lost write does not drop the car). With the pack off, the profile loads with the stand-in in that slot (nothing is
   deleted: a save made then keeps the entry). If the slot was changed since (by the original game, or by a session
   without the pack), the slot keeps its change and the entry is dropped at the next save.
 

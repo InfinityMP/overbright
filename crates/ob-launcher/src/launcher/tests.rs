@@ -1958,6 +1958,28 @@ fn dropped_files_do_what_choosing_them_does() {
     assert_eq!(m.ui.pointer_at(1.0, 1.0, &m.st), super::ui::Pointer::Default);
 }
 
+/// A mod pack file (.obpk) given as a package, dropped or on the command line (`--add-packages`), is added as a mod
+/// pack, not read as a texture package; with texture packages beside it, those are still imported.
+#[test]
+fn a_mod_pack_file_given_as_a_package_is_added_as_a_mod_pack() {
+    use std::path::{Path, PathBuf};
+    assert!(super::model::is_mod_pack_file(Path::new("/d/garage-example-1.0.0.obpk")));
+    assert!(super::model::is_mod_pack_file(Path::new("/d/GARAGE.OBPK")));
+    for p in ["/d/roads-hd.tpf", "/d/pack.zip", "/d/obpk", "/d/folder"] {
+        assert!(!super::model::is_mod_pack_file(Path::new(p)), "{p}");
+    }
+    let env = FakeEnv;
+    let lines = super::model::add_mod_packs(&env, &[PathBuf::from("/d/docks-remix-1.0.0.obpk")]);
+    assert_eq!(lines, [(true, "docks-remix-1.0.0.obpk: mod pack added (docks-remix); turn it on in the Mods page".into())]);
+    let fonts = Fonts::new();
+    let mut m = app(&env, &fonts, Screen::Main, 1280, 720, 1.0);
+    m.input(&Input::Drop(vec![PathBuf::from("/data/player/packs/docks-remix-1.0.0.obpk")]), &fonts);
+    assert_eq!(m.screen, Screen::Mods);
+    assert_eq!(m.model.mods.results.len(), 1, "{:?}", m.model.mods.results);
+    assert!(m.model.mods.results[0].1.contains("mod pack added (docks-remix)"), "{:?}", m.model.mods.results);
+    assert!(m.model.mods.results[0].0 == super::ui::Mark::Ok);
+}
+
 /// winit's wheel deltas as the launcher's input: notches as lines, a
 /// touchpad's smooth scrolling as window pixels (winit gives those in
 /// physical pixels, the layout's own: X11, Wayland at any scale, Windows

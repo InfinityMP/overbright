@@ -71,6 +71,8 @@ pub fn digest_of(p: &modpack::Installed) -> Option<String> {
 /// A career car slot that holds an added car (a mod pack's). The profile file's slot holds `native`, a car the
 /// original has, written as a new stock car; `check` is the digest of that slot's bytes as written
 /// ([`slot_check`]), so a slot changed since (by the original, or by a session without the pack) is not taken over.
+/// `check_before` is the digest of the slot the profile file held for this car before the save that wrote `check`:
+/// the sidecar is written first, so should the profile's own write fail the file still matches one of the two.
 /// The rest is the added car's state, as the profile file would hold it for a native car.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Car {
@@ -81,6 +83,7 @@ pub struct Car {
     /// The car the profile file's slot holds in its place.
     pub native: String,
     pub check: u64,
+    pub check_before: Option<u64>,
     /// Fitted parts that are not the stock ones: (part slot, part hash).
     pub installed: Vec<(u8, u32)>,
     /// Parts bought: (part slot, part hash).
@@ -101,6 +104,21 @@ pub fn slot_check(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
+/// The [`slot_check`] of career slot `i` (0–4) of the profile file `save`.
+pub fn slot_check_of(save: &ob_formats::formats::native_save::NativeSave, i: usize) -> Option<u64> {
+    use ob_formats::formats::native_save::SLOT_LEN;
+    let o = (i < 5).then(|| save.slot(i))?;
+    save.payload.get(o..o + SLOT_LEN).map(slot_check)
+}
+
+impl Car {
+    /// Whether the profile file's slot with the digest `digest` is the one this record was written with (or, after
+    /// a save whose profile write failed, the one before it).
+    pub fn matches(&self, digest: u64) -> bool {
+        digest == self.check || self.check_before == Some(digest)
+    }
+}
+
 /// The sidecar's text.
 pub fn to_text(packs: &[Pack]) -> String {
     to_text_with(packs, &[])
@@ -118,6 +136,9 @@ pub fn to_text_with(packs: &[Pack], cars: &[Car]) -> String {
     let list = |v: &mut dyn Iterator<Item = String>| v.collect::<Vec<_>>().join(", ");
     for c in cars {
         t += &format!("\n[[car]]\nslot = {}\nname = {}\nnative = {}\ncheck = {}\n", c.slot, q(&c.name), q(&c.native), q(&format!("{:016x}", c.check)));
+        if let Some(b) = c.check_before {
+            t += &format!("check_before = {}\n", q(&format!("{b:016x}")));
+        }
         t += &format!("installed = [{}]\n", list(&mut c.installed.iter().map(|(s, h)| format!("[{s}, {h}]"))));
         t += &format!("owned = [{}]\n", list(&mut c.owned.iter().map(|(s, h)| format!("[{s}, {h}]"))));
         t += &format!("perf = [{}]\n", list(&mut c.perf.iter().map(u8::to_string)));
@@ -165,6 +186,10 @@ pub fn parse_cars(text: &str) -> Vec<Car> {
                 name: s("name")?.to_string(),
                 native: s("native")?.to_string(),
                 check: u64::from_str_radix(s("check")?, 16).ok()?,
+                check_before: match s("check_before") {
+                    None => None,
+                    Some(b) => Some(u64::from_str_radix(b, 16).ok()?),
+                },
                 installed: pairs(v.get("installed"))?,
                 owned: pairs(v.get("owned"))?,
                 perf: bytes(v.get("perf"))?,
@@ -235,13 +260,21 @@ pub fn root() -> PathBuf {
 /// Records `packs` for the profile `name` in `root`: a file when any pack is on, none when none is (and a file left
 /// from an earlier save is removed).
 pub fn write_in(root: &Path, name: &str, packs: &[Pack]) -> std::io::Result<()> {
-    write_with_in(root, name, packs, &[], "")
+    write_with_in(root, name, packs, &[], "", false)
 }
 
 /// [`write_in`] with what the profile keeps of pack content: the added cars' slots (`cars`) and `extra`, the text of
 /// its add-on parts ([`crate::car::addon_parts::entries_text`]), appended as it is. A file when a pack is on, a slot
-/// holds an added car or `extra` holds anything.
-pub fn write_with_in(root: &Path, name: &str, packs: &[Pack], cars: &[Car], extra: &str) -> std::io::Result<()> {
+/// holds an added car or `extra` holds anything. `durable`: the file and folder flushed to the disk (the Durable
+/// Saves option, as for the profile itself).
+pub fn write_with_in(
+    root: &Path,
+    name: &str,
+    packs: &[Pack],
+    cars: &[Car],
+    extra: &str,
+    durable: bool,
+) -> std::io::Result<()> {
     let path = path_in(root, name);
     if packs.is_empty() && cars.is_empty() && extra.is_empty() {
         return match std::fs::remove_file(&path) {
@@ -250,7 +283,7 @@ pub fn write_with_in(root: &Path, name: &str, packs: &[Pack], cars: &[Car], extr
         };
     }
     std::fs::create_dir_all(root)?;
-    ob_core::platform::fs::write_atomic(&path, (to_text_with(packs, cars) + extra).as_bytes(), false)
+    ob_core::platform::fs::write_atomic(&path, (to_text_with(packs, cars) + extra).as_bytes(), durable)
 }
 
 /// The sidecar's text for `name` in `root` (None when there is no sidecar).
@@ -268,17 +301,11 @@ pub fn check_in(root: &Path, name: &str, now: &[Pack]) -> Vec<Notice> {
     compare(&read_in(root, name), now)
 }
 
-/// After a profile save: records the packs that are on for `name`.
-pub fn record(name: &str) {
-    record_with(name, &[], "");
-}
-
-/// After a profile save: records the packs that are on, the slots that hold an added car and the profile's add-on
-/// parts (`extra`, see [`write_with_in`]) for `name`.
-pub fn record_with(name: &str, cars: &[Car], extra: &str) {
-    if let Err(e) = write_with_in(&root(), name, &super::active(), cars, extra) {
-        log::warn!("mod pack record for {name}: {e}");
-    }
+/// With a profile save (before its file is written): records the packs that are on, the slots that hold an added
+/// car and the profile's add-on parts (`extra`, see [`write_with_in`]) for `name` in `root`. A failed write is the
+/// save's error: the profile file is then not written either, so the two stay a pair.
+pub fn record_with_in(root: &Path, name: &str, cars: &[Car], extra: &str, durable: bool) -> std::io::Result<()> {
+    write_with_in(root, name, &super::active(), cars, extra, durable)
 }
 
 /// The added cars' slots recorded for `name` (none when there is no sidecar).
