@@ -157,6 +157,7 @@ fn catalog_cells(kind: &str) -> Vec<Cell> {
                 records::Ty::I8 => Ty::I8,
                 records::Ty::U32 | records::Ty::Bool32 => Ty::U32,
                 records::Ty::I32 => Ty::I32,
+                records::Ty::U16 | records::Ty::I16 => unreachable!("the car records have no 16-bit field"),
             },
         })
         .collect()
@@ -213,7 +214,7 @@ pub fn layout(rec: Rec) -> &'static RecLayout {
 
 // ---- writing a record -------------------------------------------------------------------------------------------
 
-fn well_formed_text(b: &[u8]) -> Option<&str> {
+pub(crate) fn well_formed_text(b: &[u8]) -> Option<&str> {
     let p = b.iter().position(|&x| x == 0)?;
     if b[..p].iter().all(|&x| (0x20..0x7F).contains(&x)) && b[p..].iter().all(|&x| x == 0) {
         std::str::from_utf8(&b[..p]).ok()
@@ -285,7 +286,7 @@ fn index_text(names: &[&str]) -> String {
 
 // ---- reading a record -------------------------------------------------------------------------------------------
 
-type Kvs = Vec<(String, toml::Value)>;
+pub(crate) type Kvs = Vec<(String, toml::Value)>;
 
 fn fast_value(s: &str) -> Option<toml::Value> {
     if let Some(r) = s.strip_prefix('"') {
@@ -304,7 +305,7 @@ fn fast_value(s: &str) -> Option<toml::Value> {
 
 /// The top-level lines and the `[[table]]` sections of a text, read by line when it is in the shape the writer
 /// makes, by the TOML parser otherwise.
-fn sections(text: &str, table: &str) -> Result<(Kvs, Vec<Kvs>), String> {
+pub(crate) fn sections(text: &str, table: &str) -> Result<(Kvs, Vec<Kvs>), String> {
     let fast = (|| {
         let mut top = Kvs::new();
         let mut secs: Vec<Kvs> = Vec::new();
@@ -363,7 +364,7 @@ fn sections(text: &str, table: &str) -> Result<(Kvs, Vec<Kvs>), String> {
     Ok((top, secs))
 }
 
-fn int_in(v: &toml::Value, lo: i64, hi: i64, key: &str) -> Result<i64, String> {
+pub(crate) fn int_in(v: &toml::Value, lo: i64, hi: i64, key: &str) -> Result<i64, String> {
     match v {
         toml::Value::Integer(i) if (lo..=hi).contains(i) => Ok(*i),
         _ => Err(format!("{key}: an integer from {lo} to {hi} is needed")),
@@ -494,7 +495,7 @@ fn nibble(c: u8) -> Option<u8> {
 }
 
 /// `hex:` text into `dst`, which must have exactly the decoded length.
-fn unhex_into(s: &[u8], dst: &mut [u8]) -> Option<()> {
+pub(crate) fn unhex_into(s: &[u8], dst: &mut [u8]) -> Option<()> {
     let h = s.strip_prefix(b"hex:")?;
     if h.len() != dst.len() * 2 {
         return None;
@@ -505,7 +506,7 @@ fn unhex_into(s: &[u8], dst: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     let h = s.strip_prefix("hex:")?;
     let mut v = vec![0u8; h.len() / 2];
     unhex_into(s.as_bytes(), &mut v)?;
@@ -745,6 +746,9 @@ fn payload_of(items: &dyn ItemSet, path: &str) -> Result<Vec<u8>, String> {
     let bytes = items.get(path).ok_or_else(|| format!("no item {path}"))?;
     let text = |what: &str| std::str::from_utf8(&bytes).map_err(|_| format!("{path}: {what} is not UTF-8 text"));
     let ctx = |e: String| format!("{path}: {e}");
+    if path.starts_with(crate::career::DIR) {
+        return crate::career::payload(items, path);
+    }
     if path == INDEX {
         Ok(parse_index(text("the index")?).map_err(ctx)?.join("\n").into_bytes())
     } else if let Some(name) = path.strip_prefix(TYPES).and_then(|n| n.strip_suffix(".toml")) {
@@ -777,6 +781,8 @@ fn id_of(component: &str) -> Option<u32> {
 /// walk serves the decoder and the reader of the original (one classification: Eq1 compares like with like).
 #[derive(Default)]
 struct Reg {
+    /// The career chunks the kind takes of this file (career.rs); None when it takes none.
+    career: Option<crate::career::Plan>,
     car_types: bool,
     presets: bool,
     ai: usize,
@@ -792,6 +798,18 @@ struct Claimed {
 }
 
 impl Reg {
+    fn new(globalb: &[u8], lzc: Option<&[u8]>) -> Reg {
+        Reg { career: crate::career::Plan::new(globalb, lzc), ..Reg::default() }
+    }
+
+    /// The bytes of item `path` for a claimed payload.
+    fn item_bytes(&self, path: &str, payload: &[u8]) -> Vec<u8> {
+        match &self.career {
+            Some(c) if path.starts_with(crate::career::DIR) => c.text(path, payload),
+            _ => item_bytes(path, payload),
+        }
+    }
+
     fn raw(&mut self, base: &str, ext: &str, body: &[u8], dedupe: bool) -> Claimed {
         let list = self.named.entry(base.to_string()).or_default();
         if dedupe && let Some((p, _)) = list.iter().find(|(_, b)| b == body) {
@@ -803,6 +821,11 @@ impl Reg {
     }
 
     fn classify(&mut self, path: &str, id: u32, container: bool, body: &[u8]) -> Option<Claimed> {
+        if let Some(c) = &self.career
+            && let Some(cl) = c.claim(path, id, body)
+        {
+            return Some(Claimed { items: cl.items, entries: cl.entries });
+        }
         if container || body.is_empty() {
             return None;
         }
@@ -864,7 +887,7 @@ impl Reg {
 
 /// The chunks of a chunk file as [`ChunkScaffold`] meets them: `f(path, id, is_container, body)` for each, depth
 /// first, the path with `#n` after the nth repeat of an id among its siblings.
-fn walk(data: &[u8], base: usize, end: usize, parent: &str, f: &mut dyn FnMut(&str, u32, bool, &[u8])) {
+pub(crate) fn walk(data: &[u8], base: usize, end: usize, parent: &str, f: &mut dyn FnMut(&str, u32, bool, &[u8])) {
     let mut at = base;
     let mut seen: HashMap<u32, u32> = HashMap::new();
     while at + 8 <= end {
@@ -909,6 +932,11 @@ fn is_globalb(path: &str) -> bool {
     path.eq_ignore_ascii_case(GLOBALB)
 }
 
+/// `GlobalB.lzc` of the unit, which the game's career reader unpacks.
+fn lzc_of<'a>(input: &'a UnitInput) -> Option<&'a [u8]> {
+    input.files.iter().find(|f| f.path.eq_ignore_ascii_case("GLOBAL/GlobalB.lzc")).map(|f| &f.bytes[..])
+}
+
 impl Kind for Cars {
     fn name(&self) -> &'static str {
         "cars"
@@ -919,7 +947,7 @@ impl Kind for Cars {
     }
 
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn claims(&self, unit: &str) -> bool {
@@ -931,8 +959,9 @@ impl Kind for Cars {
         for f in &input.files {
             let content_digest = Alg::Xxh3_128.of(&f.bytes);
             if is_globalb(f.path) {
-                let mut reg = Reg::default();
+                let reg = Reg::new(&f.bytes, lzc_of(input));
                 let items = &mut d.items;
+                let mut reg = reg;
                 let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| match reg.classify(
                     c.path,
                     c.id,
@@ -941,7 +970,7 @@ impl Kind for Cars {
                 ) {
                     Some(cl) => {
                         for (p, payload) in &cl.entries {
-                            items.push(Item { path: p.clone(), bytes: item_bytes(p, payload), stored: true });
+                            items.push(Item { path: p.clone(), bytes: reg.item_bytes(p, payload), stored: true });
                         }
                         Claim::Decode { count: 1, items: cl.items, proof: Proof::Bytes, patches: vec![] }
                     }
@@ -990,7 +1019,9 @@ impl Kind for Cars {
         let id = node.path.rsplit('/').next().and_then(id_of).ok_or("a node without a chunk id")?;
         let first = node.items.first().ok_or("a decoded node without items")?;
         let mut body = Vec::new();
-        if first == INDEX {
+        if first.starts_with(crate::career::DIR) {
+            body = crate::career::body(crate::career::payload(items, first)?, first);
+        } else if first == INDEX {
             body.resize(CAR_FILL, 0x11);
             for p in &node.items[1..] {
                 body.extend(payload_of(items, p)?);
@@ -1007,7 +1038,7 @@ impl Kind for Cars {
     fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String> {
         let mut m = BTreeMap::new();
         if let Some(f) = input.files.iter().find(|f| is_globalb(f.path)) {
-            let mut reg = Reg::default();
+            let mut reg = Reg::new(&f.bytes, lzc_of(input));
             walk(&f.bytes, 0, f.bytes.len(), "", &mut |path, id, container, body| {
                 if let Some(cl) = reg.classify(path, id, container, body) {
                     m.extend(cl.entries);
@@ -1021,7 +1052,9 @@ impl Kind for Cars {
         let paths: Vec<String> = items
             .paths()
             .into_iter()
-            .filter(|p| p.starts_with("global/cars/") || p.starts_with("global/parts/"))
+            .filter(|p| {
+                p.starts_with("global/cars/") || p.starts_with("global/parts/") || p.starts_with(crate::career::DIR)
+            })
             .collect();
         // The text files are the work: each is read on its own, so a few threads share them (the order of the
         // results does not matter: the model is keyed by path).

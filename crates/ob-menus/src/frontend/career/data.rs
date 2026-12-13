@@ -255,14 +255,26 @@ impl CareerData {
         Ok(())
     }
 
+    /// The bytes the career tables are read from: the unpacked `GlobalB.lzc`, or `GLOBALB.BUN` when the base set
+    /// holds the career as open files (the layer rebuilds it from them; the two are the same file otherwise).
+    fn source(root: &Path) -> Result<Vec<u8>> {
+        if ob_assets::car::career_open() {
+            return Ok(ob_core::game_fs::read(root, "GLOBAL/GLOBALB.BUN")?);
+        }
+        let file = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
+        Ok(ob_formats::formats::jdlz::decompress(&file)?)
+    }
+
     /// The career data of `root`; also sets the game's region from its
     /// CARS folder ([`ob_core::region::init`]), which the car lists follow.
     pub fn load(root: &Path) -> Result<CareerData> {
         ob_core::region::init(root);
-        let file = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
-        let data = ob_formats::formats::jdlz::decompress(&file)?;
+        let data = Self::source(root)?;
         let career = chunks(&data, 0).find(|c| c.id == 0x8003_4A10).context("no career chunk")?;
         let pool = career.child(0x34A1D).map_or(&[][..], |c| c.body);
+        // The packs' record overlays (docs/modding/asset-format/records.md) apply to each table's records.
+        use ob_assets::car::career_kinds as rk;
+        let overlaid = |kind: &str, body| ob_assets::car::overlay_career_body(kind, body, pool);
         let string = |at: u32| -> String {
             let at = at as usize;
             if at >= pool.len() {
@@ -272,8 +284,8 @@ impl CareerData {
             String::from_utf8_lossy(&pool[at..end]).into_owned()
         };
         let events_chunk = career.child(0x34A11).context("no events")?;
-        let events = events_chunk
-            .body
+        let events_body = overlaid(rk::EVENT, events_chunk.body);
+        let events = events_body
             .chunks_exact(0x88)
             .enumerate()
             .map(|(index, r)| Event {
@@ -325,8 +337,8 @@ impl CareerData {
             })
             .collect();
         let tracks_chunk = chunks(&data, 0).find(|c| c.id == 0x34201).context("no track table")?;
-        let mut tracks = tracks_chunk
-            .body
+        let tracks_body = overlaid(rk::TRACK, tracks_chunk.body);
+        let mut tracks = tracks_body
             .chunks_exact(0x128)
             .enumerate()
             .map(|(order, r)| Track {
@@ -371,8 +383,10 @@ impl CareerData {
         let makes = ob_assets::car::parse_car_types(&data)
             .map(|types| types.into_iter().map(|t| (t.name, t.manufacturer)).collect())
             .unwrap_or_default();
-        let stages =
-            career.child(0x34A18).map(|c| c.body.chunks_exact(0x50).map(StageDef::parse).collect()).unwrap_or_default();
+        let stages = career
+            .child(0x34A18)
+            .map(|c| overlaid(rk::STAGE, c.body).chunks_exact(0x50).map(StageDef::parse).collect())
+            .unwrap_or_default();
         let brands = career
             .child(0x34A14)
             .map(|c| {
@@ -389,7 +403,7 @@ impl CareerData {
         let sponsors = career
             .child(0x34A19)
             .map(|c| {
-                c.body
+                overlaid(rk::SPONSOR, c.body)
                     .chunks_exact(0x10)
                     .map(|r| Sponsor {
                         name: string(read_u16(r, 0) as u32),
@@ -406,7 +420,7 @@ impl CareerData {
         let milestones = career
             .child(0x34A16)
             .map(|c| {
-                c.body
+                overlaid(rk::MILESTONE, c.body)
                     .chunks_exact(0x40)
                     .map(|r| Milestone {
                         name: read_cstr(r, 0, 0x20),
@@ -457,8 +471,8 @@ impl CareerData {
         let tuning = career.child(0x34A1A).map(|c| ob_assets::tuning::parse(c.body)).unwrap_or_default();
         let messages = career.child(0x34A17).map(|c| crate::frontend::sms::parse(c.body, &string)).unwrap_or_default();
         let mag_triggers =
-            career.child(0x34A1B).map(|c| crate::frontend::sms::parse_triggers(c.body, &string)).unwrap_or_default();
-        let banks = career.child(0x34A1E).map(|c| Bank::parse(c.body)).unwrap_or_default();
+            career.child(0x34A1B).map(|c| crate::frontend::sms::parse_triggers(&overlaid(rk::CHALLENGE, c.body), &string)).unwrap_or_default();
+        let banks = career.child(0x34A1E).map(|c| Bank::parse(&overlaid(rk::PICKUP, c.body))).unwrap_or_default();
         Ok(CareerData {
             events,
             tracks,

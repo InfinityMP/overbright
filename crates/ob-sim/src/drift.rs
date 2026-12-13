@@ -53,23 +53,35 @@ pub fn parse_tricks(globalb: &[u8]) -> Vec<TrickDef> {
         let Some(body) = c.body.get(skip..) else { return };
         out = body
             .chunks_exact(0x30)
-            .map(|r| TrickDef {
-                name: read_u32(r, 0),
-                index: r[4],
-                continuous: r[6] != 0,
-                mask: r[7],
-                min_time: read_f32(r, 0x08),
-                timeout: read_f32(r, 0x0C),
-                threshold: read_f32(r, 0x10),
-                cap: read_f32(r, 0x14),
-                max_multiplier: read_f32(r, 0x18),
-                multiplier_step: read_f32(r, 0x1C),
-                points: read_f32(r, 0x28),
-                max_count: r[0x2C] as i8,
+            .map(|r| {
+                // The packs' record overlays (records.md, kind `trick`) change the values a mod may change.
+                if ob_assets::car::has_overlays(ob_assets::car::career_kinds::TRICK) {
+                    let mut r = r.to_vec();
+                    ob_assets::car::apply_overlays_of(ob_assets::car::career_kinds::TRICK, &mut r);
+                    return trick_def(&r);
+                }
+                trick_def(r)
             })
             .collect();
     });
     out
+}
+
+fn trick_def(r: &[u8]) -> TrickDef {
+    TrickDef {
+        name: read_u32(r, 0),
+        index: r[4],
+        continuous: r[6] != 0,
+        mask: r[7],
+        min_time: read_f32(r, 0x08),
+        timeout: read_f32(r, 0x0C),
+        threshold: read_f32(r, 0x10),
+        cap: read_f32(r, 0x14),
+        max_multiplier: read_f32(r, 0x18),
+        multiplier_step: read_f32(r, 0x1C),
+        points: read_f32(r, 0x28),
+        max_count: r[0x2C] as i8,
+    }
 }
 
 /// The style manager's mode mask for a race (0x56EBF0).

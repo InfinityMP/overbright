@@ -153,6 +153,50 @@ pub fn apply_overlays_of(kind: &str, record: &mut [u8]) {
     }
 }
 
+/// Whether the base set holds the career tables as open files (the game then reads them from `GLOBALB.BUN`, which
+/// the layer rebuilds from them).
+pub fn career_open() -> bool {
+    ob_core::game_fs::has_item(ob_asset_format::career::POOL_ITEM)
+}
+
+/// The record kinds of the career tables (`records/<kind>.toml`).
+pub mod career_kinds {
+    use ob_asset_format::records as r;
+    pub const EVENT: &str = r::EVENT;
+    pub const STAGE: &str = r::STAGE;
+    pub const SPONSOR: &str = r::SPONSOR;
+    pub const MILESTONE: &str = r::MILESTONE;
+    pub const PICKUP: &str = r::PICKUP;
+    pub const CHALLENGE: &str = r::CHALLENGE;
+    pub const TRICK: &str = r::TRICK;
+    pub const TRACK: &str = r::TRACK;
+}
+
+/// A career table's chunk body (`kind`: one of the career's record kinds, docs/modding/asset-format/career.md) with
+/// the packs' overlays applied to each record; `pool` is the career's string pool, which names the records of the
+/// pooled kinds. With no overlay of `kind` the body is returned as it is.
+pub fn overlay_career_body<'a>(kind: &str, body: &'a [u8], pool: &[u8]) -> std::borrow::Cow<'a, [u8]> {
+    let size = ob_asset_format::records::record_size(kind);
+    if size == 0 || !has_overlays(kind) {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let pooled = ob_asset_format::career::Table::of_kind(kind).is_some_and(|t| t.pooled());
+    let mut out = Vec::with_capacity(body.len());
+    for r in body.chunks(size) {
+        let mut rec = r.to_vec();
+        if rec.len() == size {
+            if pooled {
+                let at = usize::from(u16::from_le_bytes([rec[0], rec[1]]));
+                rec.extend_from_slice(ob_asset_format::career::pool_string(pool, at).as_bytes());
+            }
+            apply_overlays_of(kind, &mut rec);
+            rec.truncate(size);
+        }
+        out.extend_from_slice(&rec);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 /// Applies the packs' overlays to one car type record as the game reads it from GLOBALB (before upgrades or tuning).
 pub fn apply_overlays(record: &mut [u8]) {
     apply_overlays_of(ob_asset_format::records::CAR, record);

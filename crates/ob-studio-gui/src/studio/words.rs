@@ -481,6 +481,15 @@ pub const RACES: &str = "Races";
 pub const PROPS: &str = "Props";
 pub const CARS: &str = "Cars";
 pub const PRESET_CARS: &str = "Preset cars";
+/// The Data page's career tabs (the first tab "Career" is [`SAVES_CAREER`]).
+pub const CAREER_EVENTS: &str = "Events";
+pub const CAREER_STAGES: &str = "Stages";
+pub const CAREER_SPONSORS: &str = "Sponsors";
+pub const CAREER_MILESTONES: &str = "Milestones";
+pub const CAREER_PICKUPS: &str = "Cash pickups";
+pub const CAREER_CHALLENGES: &str = "Challenges";
+pub const CAREER_TRICKS: &str = "Tricks";
+pub const CAREER_TRACKS: &str = "Tracks";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -1920,6 +1929,14 @@ pub const ALL: &[&str] = &[
     PROPS,
     CARS,
     PRESET_CARS,
+    CAREER_EVENTS,
+    CAREER_STAGES,
+    CAREER_SPONSORS,
+    CAREER_MILESTONES,
+    CAREER_PICKUPS,
+    CAREER_CHALLENGES,
+    CAREER_TRICKS,
+    CAREER_TRACKS,
     DATA,
     SEARCH,
     NO_MOD_OPEN_OPEN_ONE_ON_3,

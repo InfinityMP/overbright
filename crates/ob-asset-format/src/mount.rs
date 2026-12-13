@@ -78,6 +78,8 @@ pub struct BaseSet {
     skipped: Vec<String>,
     /// The folders' entries (upper-case folder key, "" the root, to its (name, is a folder) pairs), made on the first listing.
     dirs: std::sync::OnceLock<HashMap<String, Vec<(String, bool)>>>,
+    /// The items of the graduated units (their logical paths, never the residual's).
+    items: std::collections::HashSet<String>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
     pub hashed: u64,
     /// Game files added to a content folder after the import, or changed there ([`BaseSet::follow_folder`]): read
@@ -251,6 +253,14 @@ impl BaseSet {
         // Index every kept file.
         let mut files = HashMap::new();
         let mut digests = HashMap::new();
+        let mut items = std::collections::HashSet::new();
+        for unit in rec.units.iter().filter(|(_, u)| u.decoded).map(|(n, _)| n) {
+            if let Some(b) = bundles.get(unit) {
+                items.extend(
+                    b.entries().iter().map(|e| e.path.as_str()).filter(|p| p.starts_with("global/career/")).map(str::to_string),
+                );
+            }
+        }
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
             let lay3 = |m: String| Refusal::new(Rule::Lay3, m).in_pack(&rec.id);
@@ -313,6 +323,7 @@ impl BaseSet {
             digests,
             skipped,
             dirs: std::sync::OnceLock::new(),
+            items,
             hashed,
             added: Default::default(),
             added_dirs: Default::default(),
@@ -432,6 +443,10 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn digest(&self, key: &str) -> Option<[u8; 32]> {
         self.digests.get(key).copied()
+    }
+    fn has_item(&self, item: &str) -> bool {
+        // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
+        self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN")
     }
     fn name(&self) -> &str {
         &self.id

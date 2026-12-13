@@ -27,7 +27,7 @@ pub const KINDS: [&str; 2] = [PLACEMENT, RACE];
 /// The kinds of the game's own records the grid also shows ([`crate::records`]): their rows are not a mod's map
 /// items but the game's records with the mod's overlay on top. The window's tabs list [`KINDS`]; the command line
 /// takes both.
-pub const RECORD_KINDS: [&str; 3] = crate::records::KINDS;
+pub const RECORD_KINDS: [&str; 11] = crate::records::KINDS;
 
 /// The game's strings: a row per string of one language ([`crate::strings`]); the command line takes it.
 pub const TEXT_KINDS: [&str; 1] = [crate::strings::KIND];
@@ -179,6 +179,12 @@ pub fn text_of(ty: Ty, v: &toml::Value) -> String {
 pub fn shown(ty: Ty, text: &str) -> String {
     if !matches!(ty, Ty::Float { .. }) || text.contains(['e', 'E']) {
         return text.to_string();
+    }
+    // A whole number written with its `.0` and a long run of digits (`100000.0`) shows without it.
+    if let Some(whole) = text.strip_suffix(".0")
+        && whole.chars().filter(char::is_ascii_digit).count() >= 6
+    {
+        return whole.to_string();
     }
     let digits = text.chars().filter(char::is_ascii_digit).collect::<String>();
     if digits.trim_start_matches('0').len() <= 6 {
