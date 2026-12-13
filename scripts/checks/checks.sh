@@ -476,6 +476,11 @@ if [ "$SET" = full ] || [ -n "${WINE_SMOKE:-}" ]; then
     grep -q '^WINE_SMOKE: FAIL (build)' "$O/wine_smoke/wine_smoke.txt" 2>/dev/null && fail wine_build
   fi
 fi
+# The release feature sets (`vr`, `dev-harness`; scripts/release/features.sh) still type-check: the release build uses
+# combinations the build step does not, so a break in only the VR code would pass here and fail the release.
+run release_features 1800 "$HERE/release_features.sh"
+say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
+[ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
 # The developer probes (devprobes/, not built by the build step) still compile: a failure fails the
 # full set, so a library change that breaks a probe is fixed in the same change instead of rotting.
 if [ "$SET" = full ] || [ -n "${DEVPROBES:-}" ]; then
