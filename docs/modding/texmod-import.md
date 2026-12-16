@@ -85,6 +85,14 @@ Code: `tpf_import::convert`, `match_tone`.
   opaque; `--alpha keep` keeps it). Cut-out alpha (alpha test or blend: palms, fences, the waterfall) stays as
   authored. Every tone-matched texture is encoded again with Overbright's encoder (lossy, like the
   generator).
+- **Additive textures stay as authored** (TPK byte +0x56 = 2, SRCALPHA / ONE, or 6, DESTALPHA / ONE: the
+  light glows and flares, HEADLIGHTGLOW, HEADLIGHTFLAREINNER / OUTER). The game adds their colour to the
+  screen, so black adds nothing whatever its alpha and is the sprite's edge; the stock glow is black-edged
+  with alpha 254 everywhere. TexMod swaps only the texture: the blend comes from the game's texture entry
+  (bound by 0x5BCC40), so in the original a pack's flare with an opaque black edge (DXT1 without alpha,
+  A8R8G8B8) shows only its glow. Moving such a texture's mean, as the tone match does, lifts that black and
+  draws the whole square; so these are neither tone-matched nor re-encoded, whatever the format (DXT1 with or
+  without its 1-bit alpha, DXT3/5, uncompressed).
 - `import-tpf.tsv`, beside the folders, lists per texture: the key, the matched name, hash and files, the
   original and output format and size, notes, luma and alpha before and after, correlation and flags.
 
