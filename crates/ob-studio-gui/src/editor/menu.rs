@@ -71,6 +71,8 @@ pub enum Action {
     CollisionWireframe,
     CollisionFullHeight,
     RaceBarriers,
+    /// View ▸ Places (P): the places layer over the view.
+    Places,
     /// Arm a drawing tool (Edit ▸ Draw wall / Draw ground).
     Draw(super::collision::Draw),
     /// A camera preset (View ▸ Top view / Isometric view).
@@ -460,6 +462,7 @@ pub const KEYS: &[Binding] = &[
     bi("View", "H", "Hide the selected props (this view only)", &[Key::H], &["editor.hide"]),
     bi("View", "Shift+H", "Show only the selected props", &[Key::H], &["editor.isolate"]),
     bi("View", "Alt+H", "Show every prop again", &[Key::H], &["editor.show_all"]),
+    bi("View", "P", "Places layer: shops, garage, car lots, event starts, cash pickups, tips (drag the shops, garage, car lots and event starts to move them; click one to open its Data row)", &[Key::P], &["editor.places"]),
     bi("View", "L", "Collision layer: off / invisible barriers / all collision", &[Key::L], &["editor.collision"]),
     b("Tools", "Esc", "Back to Select (a race tool armed); else clear the selection", &[Key::Escape]),
     b("Edit", "LMB / Ctrl+LMB", "Select / add to the selection", &[]),
@@ -562,6 +565,7 @@ pub fn shortcuts(app: &App, ctx: &egui::Context, out: &mut Vec<Action>) {
             ("editor.wall", Action::Draw(super::collision::Draw::Wall { first: None })),
             ("editor.hide", Action::HideSelected),
             ("editor.collision", Action::Collision(collision.next())),
+            ("editor.places", Action::Places),
             ("editor.snap", Action::Snap(snap.next())),
         ];
         commands.extend(Tool::ALL.map(|t| (t.id(), Action::Tool(t))));
@@ -759,6 +763,14 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         .clicked()
     {
         out.push(Action::Roads);
+    }
+    let places = app.state.as_ref().is_some_and(|s| s.places.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(places, "Places"))
+        .on_hover_text(format!("Shops, garage, car lots, event starts, cash pickups and tips ({})", bindings::label("editor.places")))
+        .clicked()
+    {
+        out.push(Action::Places);
     }
     let none = if open { None } else { Some("Open a map mod first") };
     if item_why(ui, "Show nearest road", "", none) {

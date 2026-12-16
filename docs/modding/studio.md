@@ -1067,7 +1067,7 @@ takes the next one, and a click takes the one clicked. A change is in force at o
 **Keys and pads.** Change… on the Keys and pads row opens a list of every command that can be given another key or pad
 button: the shell's (Test, Find, Undo, Redo, the workspaces' keys, the areas and the places), each page's own (Data,
 Browser, Looks, Runs, Bench, World's Streaming tab) and the map editor's (the tools, Frame the selection, the top view
-and its fit, Hide, Isolate and Show all, the collision layer, the snap mode, Draw wall and Draw ground, Drop to the
+and its fit, Hide, Isolate and Show all, the collision layer, the places layer, the snap mode, Draw wall and Draw ground, Drop to the
 ground, Delete, the previous and next checkpoint, and Play / pause), each with its key, its pad button, and a mark that
 clears each. ↑ ↓ move between commands, ← → between the cells of a row (Key, clear, Pad, clear, Reset), Enter (A) takes
 the cell: a key or pad cell then waits for the new key or button (Esc or B cancels the wait), a clear mark clears it,

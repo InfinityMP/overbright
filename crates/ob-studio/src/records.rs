@@ -63,6 +63,10 @@ pub fn file_of(kind: &str) -> &'static str {
 
 /// The kind whose overlay file `doc` is.
 pub fn kind_of_file(doc: &str) -> Option<&'static str> {
+    // The moved places are an overlay file of the history too (items per record and field), but no Data kind.
+    if doc == crate::places::FILE {
+        return Some(rec::PLACE);
+    }
     FILES.iter().position(|f| *f == doc).map(|i| KINDS[i])
 }
 

@@ -147,6 +147,7 @@ pub const EDITOR: &[EditorCmd] = &[
     EditorCmd { id: "editor.isolate", what: "Show only the selected props", key: shift(K::H) },
     EditorCmd { id: "editor.show_all", what: "Show every prop again", key: alt(K::H) },
     EditorCmd { id: "editor.collision", what: "Collision layer: off / invisible barriers / all collision", key: plain(K::L) },
+    EditorCmd { id: "editor.places", what: "Places layer: shops, garage, car lots, event starts, cash pickups, tips", key: plain(K::P) },
     EditorCmd { id: "editor.snap", what: "Snap mode: To surface / Keep height / Free", key: plain(K::K) },
     EditorCmd { id: "editor.prev_checkpoint", what: "Previous checkpoint", key: plain(K::OpenBracket) },
     EditorCmd { id: "editor.next_checkpoint", what: "Next checkpoint", key: plain(K::CloseBracket) },

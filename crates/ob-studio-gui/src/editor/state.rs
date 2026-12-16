@@ -140,6 +140,8 @@ pub struct EditorState {
     pub collision_look: super::collision::Look,
     /// World: the collision layer also draws the races' barriers (off: permanent walls and free roam's own).
     pub race_barriers: bool,
+    /// The places layer (View ▸ Places): shops, garage, car lots, event starts, cash pickups and tips, read only.
+    pub places: super::places::Layer,
     /// What the view leaves out (H, Shift+H, this mod's changes only): view state, never in the mod.
     pub filter: super::views::ViewFilter,
     /// Where the camera goes next (a preset, Go to, a saved view); the viewport takes it.
@@ -224,6 +226,7 @@ impl EditorState {
             collision_colour: super::collision::Colour::Kind,
             collision_look: super::collision::Look::default(),
             race_barriers: false,
+            places: Default::default(),
             filter: Default::default(),
             goal: None,
             views: Vec::new(),

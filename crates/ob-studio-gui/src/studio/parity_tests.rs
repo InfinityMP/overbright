@@ -146,6 +146,8 @@ fn action(a: &Action) -> Cli {
         | Action::CollisionFullHeight => WindowOnly(VIEWING),
         // Whether other races' barriers are drawn in World: a view setting, like the camera views.
         Action::RaceBarriers => WindowOnly(VIEWING),
+        // The places layer is a view of records Data already holds (events, cash pickups); the shops and tips have no editable fields.
+        Action::Places => WindowOnly(VIEWING),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)
         }

@@ -144,6 +144,17 @@ impl Studio {
             return;
         }
         self.open_in_editor();
+        // The places layer: the Career board's selected event lights its start; a place that was clicked opens its
+        // row in Data (the board's own jump).
+        let lit = self.career.card().map(|c| c.row.clone()).filter(|r| !r.is_empty());
+        let ask = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).and_then(|s| {
+            s.places.board_event = lit;
+            s.places.ask.take()
+        });
+        if let Some(crate::editor::places::Ask::Data(d)) = ask {
+            self.career_ask(super::career::Ask::Data { kind: d.kind, row: d.row });
+            return;
+        }
         let Some(h) = self.editor.as_mut() else { return };
         if let Some(s) = h.app.state.as_mut()
             && !matches!(ws, Workspace::Browser | Workspace::Looks)
