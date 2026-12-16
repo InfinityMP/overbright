@@ -1,6 +1,7 @@
 //! The window: its surface and swap chain (`WindowState`), creating it, the
 //! display mode, the performance overlay's display line and winit's
 //! `ApplicationHandler`.
+use ob_render::render::hdr_output::SignalGpu as _;
 use crate::*;
 
 /// `surface.configure` that survives another thread's submission (the

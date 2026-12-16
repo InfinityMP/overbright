@@ -14,8 +14,10 @@ pub fn dir() -> PathBuf {
     ob_core::platform::dirs::crashes()
 }
 
+use ob_core::adapter::AdapterFacts;
+
 /// The GPU adapter, once known (for the report).
-pub fn set_adapter(info: &wgpu::AdapterInfo) {
+pub fn set_adapter(info: &AdapterFacts) {
     let _ = ADAPTER.set(format!(
         "{} (vendor 0x{:04X}, device 0x{:04X}, {:?}, driver {} {})",
         info.name, info.vendor, info.device, info.backend, info.driver, info.driver_info

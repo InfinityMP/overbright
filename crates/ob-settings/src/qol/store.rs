@@ -1,4 +1,5 @@
 use super::*;
+use ob_core::adapter::DeviceKind;
 
 impl Enhancements {
     /// Put these values in force.
@@ -251,11 +252,11 @@ pub fn output_size_or(requested: (u32, u32)) -> (u32, u32) {
 }
 
 /// The adapter's limits the Graphics page's caps follow.
-pub fn set_gpu_caps(max_texture_dimension: u32, device_type: wgpu::DeviceType) {
+pub fn set_gpu_caps(max_texture_dimension: u32, device_type: DeviceKind) {
     change(|s| {
         s.max_dim = max_texture_dimension.max(1);
-        s.small_gpu = matches!(device_type, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu);
-        s.software_gpu = device_type == wgpu::DeviceType::Cpu;
+        s.small_gpu = matches!(device_type, DeviceKind::Integrated | DeviceKind::Cpu);
+        s.software_gpu = device_type == DeviceKind::Cpu;
     });
 }
 

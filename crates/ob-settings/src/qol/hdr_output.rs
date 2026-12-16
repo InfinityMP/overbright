@@ -11,20 +11,6 @@ pub enum Signal {
 }
 
 impl Signal {
-    pub fn format(self) -> wgpu::TextureFormat {
-        match self {
-            Signal::Pq => wgpu::TextureFormat::Rgb10a2Unorm,
-            Signal::ScRgb => wgpu::TextureFormat::Rgba16Float,
-        }
-    }
-
-    pub fn color_space(self) -> wgpu::SurfaceColorSpace {
-        match self {
-            Signal::Pq => wgpu::SurfaceColorSpace::Bt2100Pq,
-            Signal::ScRgb => wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Signal::Pq => "HDR10 PQ",

@@ -1,7 +1,7 @@
 //! HDR Output evidence: preview, readback, f16 decode (moved from hdr_output.rs).
 
 use crate::render::Gpu;
-use crate::render::hdr_output::{Calibration, Signal, pq_decode};
+use crate::render::hdr_output::{Calibration, Signal, SignalGpu, pq_decode};
 
 /// A tone-mapped SDR preview of HDR light (for the evidence images; not
 /// used in the game): light up to 0.8 × paper white as SDR shows it, the

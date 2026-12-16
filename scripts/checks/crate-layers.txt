@@ -230,8 +230,8 @@ forbid ob-core wgpu winit cpal egui
 forbid ob-formats wgpu winit cpal egui
 forbid ob-asset-format wgpu winit cpal egui
 forbid ob-map wgpu winit cpal egui
-forbid ob-settings winit cpal egui
-forbid ob-assets winit cpal egui
+forbid ob-settings winit cpal egui wgpu
+forbid ob-assets winit cpal egui wgpu
 forbid ob-sim winit cpal egui gilrs
 forbid ob-pad winit cpal egui
 forbid ob-audio winit egui

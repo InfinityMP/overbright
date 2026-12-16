@@ -1,5 +1,6 @@
 //! HDR Output in headless shots: the faked HDR surface and the HDR
 //! readback of a shot's frame.
+use ob_render::render::hdr_output::SignalGpu as _;
 use crate::*;
 
 /// `NFSU2_HDR_FAKE=pq|scrgb`: headless runs act as on a surface offering

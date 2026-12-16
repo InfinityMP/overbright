@@ -22,6 +22,29 @@
 pub use ob_settings::qol::hdr_output::{Calibration, DEFAULT_PAPER, DEFAULT_PEAK, Signal, Transfer};
 use crate::render::Gpu;
 
+/// The swap chain's texture format and colour space for a [`Signal`] (kept here: the settings crate has no
+/// graphics types).
+pub trait SignalGpu {
+    fn format(self) -> wgpu::TextureFormat;
+    fn color_space(self) -> wgpu::SurfaceColorSpace;
+}
+
+impl SignalGpu for Signal {
+    fn format(self) -> wgpu::TextureFormat {
+        match self {
+            Signal::Pq => wgpu::TextureFormat::Rgb10a2Unorm,
+            Signal::ScRgb => wgpu::TextureFormat::Rgba16Float,
+        }
+    }
+
+    fn color_space(self) -> wgpu::SurfaceColorSpace {
+        match self {
+            Signal::Pq => wgpu::SurfaceColorSpace::Bt2100Pq,
+            Signal::ScRgb => wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+        }
+    }
+}
+
 /// The signal a surface can carry: PQ first (every HDR display takes it;
 /// 10 bits are enough for its curve), else scRGB. `NFSU2_HDR_SIGNAL=scrgb`
 /// prefers scRGB where both are offered.
@@ -593,5 +616,27 @@ mod gpu_tests {
             }
             Signal::ScRgb => e.map(|v| v * 80.0),
         }
+    }
+}
+
+#[cfg(test)]
+mod signal_gpu_tests {
+    use super::*;
+
+    /// The swap chain's format and colour space per signal stay as they were before they moved out of the settings crate.
+    #[test]
+    fn signal_formats_unchanged() {
+        assert_eq!(Signal::Pq.format(), wgpu::TextureFormat::Rgb10a2Unorm);
+        assert_eq!(Signal::ScRgb.format(), wgpu::TextureFormat::Rgba16Float);
+        assert_eq!(Signal::Pq.color_space(), wgpu::SurfaceColorSpace::Bt2100Pq);
+        assert_eq!(Signal::ScRgb.color_space(), wgpu::SurfaceColorSpace::ExtendedSrgbLinear);
+    }
+
+    #[test]
+    fn device_kinds_convert() {
+        use ob_core::adapter::DeviceKind as K;
+        assert_eq!(crate::render::device_kind(wgpu::DeviceType::DiscreteGpu), K::Discrete);
+        assert_eq!(crate::render::device_kind(wgpu::DeviceType::IntegratedGpu), K::Integrated);
+        assert_eq!(crate::render::device_kind(wgpu::DeviceType::Cpu), K::Cpu);
     }
 }
