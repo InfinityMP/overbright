@@ -8,6 +8,7 @@
 pub mod build_info;
 pub mod cache;
 pub mod console;
+pub mod detmath;
 pub mod diag;
 pub mod draw;
 pub mod failed_load;

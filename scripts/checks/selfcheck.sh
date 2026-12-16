@@ -594,6 +594,11 @@ layering() {
 expect pass layering-good layering layering-good
 for w in harness test-mod settings enh qol state; do expect fail "layering-new-$w" layering "layering-new-$w" "$w"; done
 
+# ---- detmath.sh (the same-everywhere math lint) ----------------------------------------------------------------
+# The lint plants a standard call in a copy of the tree and must fail on it (and pass on the clean copy).
+detmath() { bash "$HERE/detmath.sh" --selfcheck "$(cd "$HERE/../.." && pwd)"; }
+expect pass detmath-planted-call-fails detmath
+
 # ---- stray_opens.sh (the stray-open lint) ----------------------------------------------------------------------
 # A small tree: a listed count passes; a new file with a direct open, one more open in a listed file, a list line
 # above the file's count, and test code (not counted) behave as the lint says.

@@ -2088,3 +2088,30 @@ their light from their four corners (a probe pass; the colour is linear in the t
 particles" in 4K rain at the play setup: 0.295 → 0.259 (exact step) → 0.032 (probe, "graphics: rain drop
 probe") + 0.029; frame 18.95 → 18.74. Integrated GPU (1080p, World Detail 3): High 0.68–0.70 → 0.05 + 0.24,
 Medium 0.60 → 0.05 + 0.27. Raw runs: `docs/evidence/perf-budget/rain-drops-lit.txt`.
+
+
+## Same-everywhere math (`ob_core::detmath`, issue #700, 2026-12-14)
+
+The simulation's sine, arc tangent, power and the rest come from the pure-Rust `libm` crate instead of the system's C
+library, so a run gives the same bits on every system. The cost, measured on the development machine (load under 3;
+quiet, a desktop CPU; `cargo test --release -p ob-core --test detmath cost -- --ignored --nocapture`, best of 5 over
+4 million calls, ns per call, std = glibc):
+
+| function | std | detmath | | function | std | detmath |
+|---|---|---|---|---|---|---|
+| sin | 2.95 | 2.95 | | atan2 | 5.34 | 8.15 |
+| cos | 2.94 | 2.91 | | hypot | 2.45 | 2.81 |
+| sin_cos | 5.58 | 4.24 | | exp | 2.87 | 4.18 |
+| tan | 3.61 | 2.99 | | exp2 | 2.82 | 3.04 |
+| asin / acos | 3.62 / 3.56 | 2.82 / 2.80 | | ln | 2.73 | 4.30 |
+| atan | 3.98 | 3.15 | | powf | 4.15 | 25.57 |
+| | | | | mul_add | 2.63 | 2.80 |
+
+How often the game calls them: an `LD_PRELOAD` counter on the C library's functions over the headless flows (the whole
+process, front end and rendering side included, per step of the state-hash file): `--flow firstrace` about 350 calls
+per step, `firstdrag` about 320, `postrace` about 400, mostly sincosf (about 50 %), atan2f, hypotf and sinf; `powf`, `ln`
+and `exp` are never called in them. Weighted by those counts the change is about -0.06 us per step (sincos gets faster,
+atan2 slower), and at the worst, every call at the slowest function's delta, under 0.5 us on a 16.7 ms tick: well under
+0.01 %, far below the 1 % bar. `powf` is the one slow function (+21 ns); it is not on any tick path today (a call on a
+hot path later is measured again, and a cheaper exact method is used for it, never a switch to turn the exact one off).
+Until #701 converts the call sites the tick runs the same code as before, so the tick cost today is zero.
