@@ -188,7 +188,7 @@ pub(super) fn run_race(game: &mut Game, label: &str, hz: f32, csv: Option<&std::
         // Skip the start scene (it is the race's other end).
         if !skipped
             && matches!(game.mode, Mode::Race(_))
-            && game.scenes.shop.is_some()
+            && game.sim.scene.is_some()
             && super::rate::keyed(mark) > 2
         {
             game.tap_next(KeyCode::Enter);
@@ -254,7 +254,7 @@ pub(super) fn run_race(game: &mut Game, label: &str, hz: f32, csv: Option<&std::
             };
             t += f64::from(dt);
             let (car, camera, cut) = drawn(game, alpha);
-            let scene_frame = game.scenes.shop.as_ref().map_or(-1.0, |s| s.frame);
+            let scene_frame = game.sim.scene.as_ref().map_or(-1.0, |s| s.frame);
             if phase == 2 && game.ending_scene() && scene_start.is_none() {
                 scene_start = Some(t);
             }

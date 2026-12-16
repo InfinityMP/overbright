@@ -449,7 +449,7 @@ fn load_scenario(game: &mut Game, what: &str, env: &BenchEnv) -> Result<()> {
                     r.grid_slot,
                     d.state.position,
                     d.state.heading().to_degrees(),
-                    game.scenes.shop.as_ref().map(|s| (s.scene.kind, s.scene.marks, s.scene.length))
+                    game.sim.scene.as_ref().map(|s| (s.scene.kind, s.scene.marks, s.scene.length))
                 );
             }
         }
@@ -591,9 +591,9 @@ fn warm_up(game: &mut Game, what: &str, frames: usize, env: &BenchEnv) -> Result
         // To the green light (past the start scene, or the countdown),
         // then the player's car on the AI racer controller.
         "racing" | "drive" | "replay" | "latency" => {
-            if game.scenes.shop.is_some() {
+            if game.sim.scene.is_some() {
                 for _ in 0..60 * 60 {
-                    if game.scenes.shop.is_none() || !matches!(game.mode, Mode::Race(_)) {
+                    if game.sim.scene.is_none() || !matches!(game.mode, Mode::Race(_)) {
                         break;
                     }
                     bench_step(game)?;
@@ -827,7 +827,7 @@ fn run_frames(
             for rv in &r.racers.rivals {
                 cars.push_str(&format!("\t{}:{:.2},{:.2}", rv.slot + 1, rv.state.position.x, rv.state.position.y));
             }
-            writeln!(f, "{i}\t{:.4}\t{}\t{cars}", r.timing.clock, game.scenes.shop.is_some())?;
+            writeln!(f, "{i}\t{:.4}\t{}\t{cars}", r.timing.clock, game.sim.scene.is_some())?;
         } else if let Some(dir) = &dump {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("clock.tsv"))?;
@@ -838,7 +838,7 @@ fn run_frames(
                 Mode::Menu(_) => "menu".into(),
                 _ => "other".into(),
             };
-            writeln!(f, "{i}\t-\t{}\t{mode}", game.scenes.shop.is_some())?;
+            writeln!(f, "{i}\t-\t{}\t{mode}", game.sim.scene.is_some())?;
         }
         Ok(())
     };

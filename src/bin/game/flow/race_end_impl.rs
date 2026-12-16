@@ -46,7 +46,8 @@ impl Game {
             return flow;
         }
         let Mode::Race(race) = &mut self.mode else { unreachable!("finish_race outside a race") };
-        race.end_unfinished();
+        // The world's side of the end (`Race::finish`): the racers still running ended, the places.
+        let outcome = race.finish(time);
         // The race's ending scene (see `play_race_ending`): its
         // marker, the start line on a circuit, else the finish
         // line (0x42FC60 with its flag clear).
@@ -72,19 +73,8 @@ impl Game {
         // Every racer, the player first, and the finishing order.
         let mut runs: Vec<(String, String, &Progress)> = vec![(name.clone(), car.clone(), &race.racers.me)];
         runs.extend(race.racers.rivals.iter().map(|r| (r.name.clone(), r.car.car_type.name.clone(), &r.progress)));
-        let mut order = finish_order(&runs);
-        // A drift race places by points (0x56DDA0 on the list
-        // 0x864630: the stats' place 0x5160F7, the event's win
-        // 0x528918 — rank 1 — and the race-over message
-        // 0x4AB4B0), whatever the finishing order.
-        let board = (!race.scoring.board.is_empty()).then(|| race.scoring.board.clone());
-        if let Some(b) = &board {
-            order.sort_by_key(|&i| ob_sim::drift::board_place(b, i).unwrap_or(usize::MAX));
-        }
-        let place_of = |i: usize| match board.as_ref().and_then(|b| ob_sim::drift::board_place(b, i)) {
-            Some(p) => p,
-            None => order.iter().position(|&o| o == i).unwrap_or(0) + 1,
-        };
+        let ob_world::race::RaceOutcome { order, places, board, .. } = outcome;
+        let place_of = |i: usize| places[i];
         let place = place_of(0);
         let ending = race_ending(ending, self.sim.drive.as_ref(), race, &order);
         // Each racer's points so far (the player first).
@@ -212,26 +202,6 @@ struct RaceEnding {
     winner: usize,
     handling: Option<ob_assets::handling::Handling>,
     companion: Option<SceneCar>,
-}
-
-/// The finishing order (indices into `runs`, the player first).
-pub(crate) fn finish_order(runs: &[Run<'_>]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..runs.len()).collect();
-    // A racer who dropped out takes the last place still
-    // free when it happens (0x6076E0), so after the
-    // finishers, the earliest drop-out last.
-    // Racers the race's end stopped (0x608CB0) follow the
-    // finishers in their race order then.
-    let key = |p: &Progress| match (p.dropped, p.finished, p.ended) {
-        (Some(_), Some(t), _) => (2, -t),
-        (_, _, Some(place)) => (1, place as f32),
-        (_, t, _) => (0, t.unwrap_or(f32::MAX)),
-    };
-    order.sort_by(|&a, &b| {
-        let (ka, kb) = (key(runs[a].2), key(runs[b].2));
-        ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
-    });
-    order
 }
 
 /// The ending scene's place and cars: the winner (0 the player), its

@@ -70,3 +70,154 @@ fn the_same_run_gives_the_same_bits() {
     let v: Vec3 = a.drive.state.velocity;
     assert!(v.is_finite());
 }
+
+/// The Test Run races (dyno `TEST_RUNS`): a track on region L4RG with no opponents, one per race kind.
+const TEST_RUNS: [(u16, ob_core::race_mode::RaceMode, u32); 4] = [
+    (4705, ob_core::race_mode::RaceMode::FreeRoam, 10),
+    (4709, ob_core::race_mode::RaceMode::Drag, 1),
+    (4708, ob_core::race_mode::RaceMode::Drift, 10),
+    (4708, ob_core::race_mode::RaceMode::StreetX, 10),
+];
+
+/// A career track record with only what a route's load reads: the number and the region.
+pub(crate) fn test_track(number: u16) -> ob_map::frontend::career::Track {
+    ob_map::frontend::career::Track {
+        number,
+        order: 0,
+        hidden: false,
+        icon: 0,
+        drift_kind: 0,
+        reversible: false,
+        name: String::new(),
+        path: String::new(),
+        region: "L4RG".into(),
+        flags: 0,
+        length: 0,
+        default_record: [0.0; 2],
+        map_left: 0.0,
+        map_top: 0.0,
+        map_size: 0.0,
+        map_zoom: 0.0,
+        map_window: [0.0; 3],
+        map_window_fixed: false,
+        traffic: [0; 8],
+        traffic_with: [0.0; 4],
+        start_kind: 0,
+        start_gap: [None; 2],
+        drag_fill: [0.0; 2],
+    }
+}
+
+/// One Test Run raced through `session::Session` with no window: the countdown, the green light and `secs` of
+/// throttle. The race clock and the car's state bits at the end.
+fn race_run(number: u16, mode: ob_core::race_mode::RaceMode, laps: u32, secs: f32) -> (f32, [u32; 7]) {
+    use crate::session::{Session, TickInput, WorldMode};
+    use crate::Race;
+    let root = testkit::game_root();
+    let track = test_track(number);
+    let route = ob_map::frontend::career::load_route(&root, &track, false).unwrap();
+    let (at, heading) = route.grid.first().copied().expect("the route has a grid");
+    let laps = if route.loops { laps } else { 1 };
+    let mut w = World::new(
+        WorldSetup {
+            region: "L4RG".into(),
+            world: Region::load(&root, "L4RG").unwrap(),
+            car: Car::load(&root, "240SX").unwrap(),
+            at,
+            heading,
+            camera_kind: VIEW_ORDER[0],
+            fov_offset: 0.0,
+            clock: None,
+            lens: None,
+        },
+        7,
+    );
+    let z = w.drive.world.grid_height(at);
+    w.drive.place(Vec3::new(at.x, at.y, z), heading);
+    w.drive.car.set_race(mode);
+    w.drive.state.start_race(mode);
+    w.drive.state.held = true;
+    let mut race = Race::new(route, laps, mode, true, None, None, false);
+    race.order = vec![0];
+    race.test = Some((number, mode));
+    race.racers.me.place_on_road(&race.route, at.truncate());
+    race.reference = race.lap_reference();
+    // The player's car follows the route itself (the autopilot past the line, driving from the grid as the map
+    // editor's simulation does), so a track with corners is run past its first one.
+    race.racers.ai_routes = ob_sim::ai::route::AiRoutes::load(&root, &track, false)
+        .ok()
+        .map(|r| ob_sim::ai::route::AiRoutes { race_coords: true, ..r });
+    if let Some(routes) = race.racers.ai_routes.as_ref() {
+        let mut a = crate::Autopilot::new(&w.drive, routes, mode.drift());
+        a.racing = true;
+        race.autopilot = Some(a);
+    }
+    let ai = crate::setup_tests::ai_data();
+    let triggers = ob_assets::frontend::career::triggers::RouteTriggers::load(&root);
+    let mut drive = Some(w.drive.into_inner());
+    let (mut scene, mut crowd, mut rng) = (None, None, ob_core::game_rng::GameRng::seeded(7));
+    let dt = 1.0 / 60.0;
+    let ticks = ((crate::race::COUNTDOWN + secs) * 60.0) as u32;
+    for _ in 0..ticks {
+        let mut s = Session { drive: &mut drive, race: Some(&mut race), scene: &mut scene, crowd: &mut crowd, rng: &mut rng };
+        let input = TickInput {
+            dt,
+            world: WorldMode::Race,
+            controls: Controls { throttle: 1.0, ..Default::default() },
+            lap_info: false,
+            camera: 0,
+            fov_offset: 0.0,
+            free_purge: false,
+            ai: Some(&ai),
+            route_triggers: &triggers,
+        };
+        s.step(&input);
+    }
+    let s = &drive.unwrap().state;
+    let (p, v) = (s.position, s.velocity);
+    (race.timing.clock, [p.x, p.y, p.z, v.x, v.y, v.z, s.orientation.w].map(f32::to_bits))
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn every_race_kind_runs_with_no_window() {
+    testkit::game();
+    for (number, mode, laps) in TEST_RUNS {
+        let (clock, bits) = race_run(number, mode, laps, 6.0);
+        assert!(clock > 4.0, "{mode:?}: the countdown ran out and the race clock started: {clock}");
+        let v = Vec3::new(f32::from_bits(bits[3]), f32::from_bits(bits[4]), f32::from_bits(bits[5]));
+        // Every kind's car drives off and is still going after the route's first corners.
+        assert!(v.length() > 2.0, "{mode:?}: the car left the grid: {v:?}");
+        // The same run gives the same bits.
+        assert_eq!(race_run(number, mode, laps, 6.0), (clock, bits), "{mode:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_free_roam_snapshot_restores_into_a_new_world_and_runs_on_identically() {
+    use crate::setup_tests::world_hash;
+    testkit::game();
+    let step = |w: &mut World, n: u32, controls: Controls| -> Vec<u64> {
+        let input = TickInputs { controls, dt: 1.0 / 60.0 };
+        (0..n)
+            .map(|_| {
+                w.step(&input);
+                world_hash(w)
+            })
+            .collect()
+    };
+    let drive = Controls { throttle: 1.0, steer: 0.1, ..Default::default() };
+    let mut a = world(7);
+    step(&mut a, 400, drive);
+    let snap = a.snapshot().expect("a snapshot of free roam");
+    let straight = step(&mut a, 400, drive);
+    // A new world in the same process, driven another way first.
+    let mut b = world(7);
+    step(&mut b, 150, Controls { brake: 1.0, steer: -0.7, ..Default::default() });
+    assert_ne!(world_hash(&b), world_hash(&a));
+    b.restore(&snap);
+    assert_eq!(step(&mut b, 400, drive), straight, "the restored run is the uninterrupted one");
+    a.restore(&snap);
+    assert_eq!(step(&mut a, 400, drive), straight, "restored in place");
+}

@@ -67,7 +67,7 @@ pub(super) fn dynoenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let &ShotCtx { gpu, format, screen, .. } = cx;
     game.dyno.tuning_mode = 0;
     game.mode = game.enter_dyno_scene();
-    anyhow::ensure!(game.scenes.shop.is_some(), "no DynoEnter scene");
+    anyhow::ensure!(game.sim.scene.is_some(), "no DynoEnter scene");
     let ms: f32 = if screen == "dynoenter_end" {
         12000.0
     } else {
@@ -76,7 +76,7 @@ pub(super) fn dynoenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     for _ in 0..(ms / 1000.0 * 30.0) as usize {
         game.advance_for(1.0 / 30.0)?;
     }
-    eprintln!("dynoenter: scene {:?}", game.scenes.shop.as_ref().map(|r| r.frame));
+    eprintln!("dynoenter: scene {:?}", game.sim.scene.as_ref().map(|r| r.frame));
     finish_scene(game, gpu, format);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }
@@ -430,10 +430,10 @@ pub(super) fn testrun_pause(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     anyhow::ensure!(game.sim.paused_race.is_none() && game.on_dyno_track(), "back on the dyno");
     // The session's reload plays DynoEnter again (Wine).
     anyhow::ensure!(
-        game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::DynoEnter),
+        game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::DynoEnter),
         "DynoEnter after Return to Dyno"
     );
-    while game.scenes.shop.is_some() {
+    while game.sim.scene.is_some() {
         game.advance_for(1.0 / 30.0)?;
     }
     let n = match &game.mode {

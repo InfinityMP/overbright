@@ -56,7 +56,7 @@ if [ ${#game[@]} -gt 0 ]; then
     fail=1
   fi
 fi
-# Rule 4: the simulation's session (src/bin/game/sim/session/**) must not reach the game, the renderer,
+# Rule 4: the simulation's session (src/bin/game/sim/session/** and crates/ob-world/src/session/**) must not reach the game, the renderer,
 # the audio, the window, the HUD or the front end. It names `Game`/`Mode`/`Menu` nowhere, does not glob-import the
 # crate root (`use crate::*` re-exports all of them), names no game-binary glue module (`crate::audio`,
 # `crate::render`, `crate::hud_glue`, `crate::menus`, `crate::shell`, `crate::input`, `crate::garage`, `crate::ui`,
@@ -65,7 +65,7 @@ fi
 # `Window`, `Hud`, `HudState`, `FeState`, no `wgpu::` / `winit::`, no `nfsu2::audio` and no
 # `nfsu2::frontend::{hud,screens}`, and of `nfsu2::render` only the camera value `nfsu2::render::Camera`.
 session=()
-[ -d src/bin/game/sim/session ] && while IFS= read -r f; do session+=("$f"); done < <(find src/bin/game/sim/session -name '*.rs' | sort)
+for sd in src/bin/game/sim/session crates/ob-world/src/session; do [ -d "$sd" ] && while IFS= read -r f; do session+=("$f"); done < <(find "$sd" -name "*.rs" | sort); done
 if [ ${#session[@]} -gt 0 ]; then
   hits=$( { grep -nE 'use[[:space:]]+crate::\*|(^|[^:A-Za-z0-9_])(Game|Mode|Menu|Audio|Mixer|RenderState|Platform|Window|Hud|HudState|FeState)\b|crate::(Game|Mode|Menu|Audio|Mixer|RenderState|Platform|Window|Hud|HudState|FeState|audio|render|hud_glue|menus|shell|input|garage|ui|dyno|shops|career_glue|flow|loads|dev|dev_hooks|effects_glue|update)\b|\b(wgpu|winit)::|nfsu2::(audio|frontend::(hud|screens))\b|(^|[^:A-Za-z0-9_])hud::' "${session[@]}" /dev/null
             grep -nP 'nfsu2::render::(?!Camera\b)' "${session[@]}" /dev/null; } | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | sort -u)

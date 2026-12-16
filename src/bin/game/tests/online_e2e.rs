@@ -1010,12 +1010,12 @@ fn a_guest_in_a_shop_scene_is_not_pulled_into_the_online_race() {
     game.explore(None).unwrap();
     let n = game.game_data.career.shops.len();
     assert!((0..n).any(|i| game.start_shop_scene(ob_sim::shop_scene::SceneKind::Enter, i)), "a shop scene starts");
-    assert!(game.scenes.shop.is_some() && !game.online_free_roam(), "busy while the scene plays");
+    assert!(game.sim.scene.is_some() && !game.online_free_roam(), "busy while the scene plays");
     let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
     let setup = RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 };
     game.online_event(NetEvent::Load { setup, racers: vec![1, 2] });
     assert_eq!(game.online_play.stage, Stage::None, "the load is not answered");
-    assert!(game.scenes.shop.is_some(), "the scene plays on");
+    assert!(game.sim.scene.is_some(), "the scene plays on");
 }
 
 /// The busy test: what counts as free roam.

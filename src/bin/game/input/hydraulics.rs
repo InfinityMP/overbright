@@ -75,7 +75,7 @@ impl Game {
     /// slot 0xA1 part's level, 0x61BE24), or the override 0x7E949C when 0
     /// or more (`NFSU2_HYDRAULICS`, a test aid standing for that global,
     /// −1 in the game).
-    fn hydraulics_level(&self) -> u8 {
+    pub(crate) fn hydraulics_level(&self) -> u8 {
         if let Some(v) = debug_env().hydraulics.as_deref().and_then(|v| v.parse::<i32>().ok()).filter(|&v| v >= 0) {
             return v.min(3) as u8;
         }
@@ -90,23 +90,11 @@ impl Game {
     /// key or d-pad ramps the digital steer in and out on the fixed tick
     /// (`ob_sim::pad::ramp`). A stick or a wheel steering, the original
     /// level or no drive: the value stays as the driving input made it.
-    pub(crate) fn kb_steer_controls(&mut self, mut controls: Controls, dt: f32) -> Controls {
+    pub(crate) fn kb_steer_controls(&mut self, controls: Controls, dt: f32) -> Controls {
         let times = self.settings.enh.pad.kb_steer_times();
         let held = self.feed_held().unwrap_or_else(|| self.held_actions());
         let Some(d) = self.sim.drive.as_mut() else { return controls };
-        let target = ob_sim::pad::ramp::digital_target(held);
-        let Some(times) = times.filter(|_| controls.wheel.is_none()) else {
-            d.steer_ramp.reset();
-            return controls;
-        };
-        // No digital key: the ramp lets go toward 0 unless a stick is off
-        // its rest (the analog rest reads 1/128), which then steers.
-        if target == 0.0 && (controls.steer.abs() > 0.02 || d.steer_ramp.value == 0.0) {
-            d.steer_ramp.reset();
-            return controls;
-        }
-        controls.steer = d.steer_ramp.step(target, times, dt);
-        controls
+        d.steer_ramp_controls(controls, times, held, dt)
     }
 
     /// The human input's hydraulics for the frame (0x4078A0's events, then
@@ -114,31 +102,12 @@ impl Game {
     /// axis, the steering keys left / right (live; the pads' sticks behind
     // prov: open game.hydraulics_controls
     /// the SELX / SELY events are **open**: their digital actions stand
-    /// in). A mode on drops the throttle, brake and steering.
-    pub(crate) fn hydraulics_controls(&mut self, mut controls: Controls, dt: f32) -> Controls {
-        use ob_sim::pad::act;
+    /// in). A mode on drops the throttle, brake and steering
+    /// (`Drive::hydraulics_controls`).
+    pub(crate) fn hydraulics_controls(&mut self, controls: Controls, dt: f32) -> Controls {
         let held = self.feed_held().unwrap_or_else(|| self.held_actions());
-        let on = |a: u8| held & (1u64 << a) != 0;
-        let keys = ob_sim::hydraulics::Keys {
-            bounce: on(act::HYD_BOUNCE),
-            pressure: on(act::HYD_PRESSURE),
-            ud: ob_sim::hydraulics::axis(on(act::THROTTLE), on(act::BRAKE)),
-            lr: ob_sim::hydraulics::axis(on(act::STEER_LEFT), on(act::STEER_RIGHT)),
-        };
         let level = self.hydraulics_level();
         let Some(d) = self.sim.drive.as_mut() else { return controls };
-        let race = d.car.car_type.handling.race;
-        let ctx = ob_sim::hydraulics::Context {
-            barred: race.drift() || race.street_x(),
-            mph: d.state.velocity.length() * 2.237,
-            states: d.state.hydraulics.state,
-        };
-        controls.hydraulics = d.hydro.update(level, keys, &ctx, dt);
-        if d.hydro.holds_driving() {
-            controls.throttle = 0.0;
-            controls.brake = 0.0;
-            controls.steer = 0.0;
-        }
-        controls
+        d.hydraulics_controls(controls, level, held, dt)
     }
 }

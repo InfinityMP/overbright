@@ -68,19 +68,21 @@ impl Game {
         let track = self.game_data.career.tracks.get(&number).context("test run track")?.clone();
         let (route, at, _) = self.drive_to_grid(&track, 0, mode, DYNO_SLIDERS, false)?;
         let laps = if route.loops { laps } else { 1 };
-        // Every local human racer has a style manager (0x5FC3A6), a drift
-        // race also the drift manager (0x5F7A10).
-        let style =
-            Some(ob_sim::drift::StyleManager::new(self.game_data.tricks.clone(), ob_sim::drift::mode_mask(mode, !route.loops)));
-        let drift = mode.drift().then(|| {
-            let class = self.sim.drive.as_ref().map_or(3, |d| d.car.car_type.handling.performance_class);
-            ob_sim::drift::DriftManager::new(class, 1.0)
-        });
+        // Every local human racer has a style manager (0x5FC3A6), a drift race also the drift manager (0x5F7A10).
+        let class = self.sim.drive.as_ref().map_or(3, |d| d.car.car_type.handling.performance_class);
         self.sim.roam_style = None;
         self.sim.roam_camera = None;
         self.sim.zone = (None, None, 0);
-        let mut race =
-            Race::new(route, laps, mode, true, style, drift, self.settings.jump_camera);
+        let mut race = ob_world::setup::new_race(
+            route,
+            laps,
+            mode,
+            true,
+            &self.game_data.tricks,
+            class,
+            self.settings.jump_camera,
+            at.truncate(),
+        );
         // The test run's world build, the in-game audio load around it and
         // the player car's render info (as a race's, **inferred**: not
         // measured for a test run).
@@ -92,7 +94,6 @@ impl Game {
         race.test = Some((number, mode));
         // Not a race Restart sets up again (`start_race_from`).
         self.race_flow.restart = None;
-        race.racers.me.place_on_road(&race.route, at.truncate());
         race.reference = race.lap_reference();
         self.mode = Mode::Race(race);
         self.hud_state.hud = Hud::default();
@@ -230,19 +231,21 @@ impl Game {
             d.car.car_type.handling.shift_window_scale = shift_scale;
         }
         self.car_difficulty();
-        // Every local human racer has a style manager (0x5FC3A6), a drift
-        // race also the drift manager (0x5F7A10).
-        let style =
-            Some(ob_sim::drift::StyleManager::new(self.game_data.tricks.clone(), ob_sim::drift::mode_mask(mode, !route.loops)));
-        let drift = mode.drift().then(|| {
-            let class = self.sim.drive.as_ref().map_or(3, |d| d.car.car_type.handling.performance_class);
-            ob_sim::drift::DriftManager::new(class, 1.0)
-        });
+        // Every local human racer has a style manager (0x5FC3A6), a drift race also the drift manager (0x5F7A10).
+        let class = self.sim.drive.as_ref().map_or(3, |d| d.car.car_type.handling.performance_class);
         self.sim.roam_style = None;
         self.sim.roam_camera = None;
         self.sim.zone = (None, None, 0);
-        let mut race =
-            Race::new(route, laps, mode, quick, style, drift, self.settings.jump_camera);
+        let mut race = ob_world::setup::new_race(
+            route,
+            laps,
+            mode,
+            quick,
+            &self.game_data.tricks,
+            class,
+            self.settings.jump_camera,
+            at.truncate(),
+        );
         race.event = index;
         race.reversed = variant & 1 != 0;
         race.from_map = from_map;
@@ -250,7 +253,6 @@ impl Game {
         race.field = field;
         race.start_gap = track.start_gap[usize::from(variant & 1 != 0)];
         race.start_kind = track.start_kind;
-        race.racers.me.place_on_road(&race.route, at.truncate());
         // The opponents (0x5260C0) and the grid order (0x5264B0).
         let t_routes = ob_core::prof::span("start_round: AiRoutes::load");
         race.racers.ai_routes = ob_sim::ai::route::AiRoutes::load(&self.game_data.root, &track, variant & 1 != 0)
@@ -324,83 +326,26 @@ impl Game {
             race.catch_up_difficulty = difficulty;
         }
         if level > 0 {
-            let files = (
-                format!("Routes{}{}.bin", track.number, if race.reversed { "B" } else { "F" }),
-                format!("Paths{}.bin", track.number),
-            );
-            // No seed of the traffic's own: its models draw on the
-            // shared generator (0x412C9A), its placements on the world's.
-            let _t = ob_core::prof::span("start_round: Traffic::load");
-            race.racers.traffic = Traffic::load(
+            ob_world::setup::load_traffic(
+                &mut race,
                 &self.game_data.root,
-                &track.region,
-                (&files.0, &files.1),
                 &self.game_data.car_types,
-                Some(&track),
-                self.sim.ai.as_ref().map(|a| &a.tuning),
-                self.sim.ai.as_ref().map(|a| &a.bounds),
+                &track,
+                self.sim.ai.as_ref(),
                 at,
-                level.min(3),
-                race.reversed,
-                0,
-            )
-            .map_err(|e| eprintln!("race traffic: {e:#}"))
-            .ok();
+                level,
+            );
         }
         self.race_world_cars(&mut race);
-        // The racing lines' speeds for the field (0x5E9E90): the field's
-        // class ([`ob_sim::ai::route::field_class`]), an AI SUV, the track's
-        // speed mode.
-        if let (Some(routes), Some(curves)) =
-            (race.racers.ai_routes.as_mut(), self.sim.ai.as_ref().and_then(|a| a.curves.as_ref()))
-        {
-            let class = ob_sim::ai::route::field_class(
-                !race.quick,
-                race.racers.rivals.iter().map(|r| r.car.car_type.handling.performance_class).min(),
-            );
-            let suv = race.racers.rivals.iter().any(|r| r.car.car_type.suv);
-            // The race road is built (0x88F2BE): its lap (0x88F2B0) and
-            // loop flag (0x88F2BC) feed the junction-type adjustment on a
-            // track without +0x94 bit 1 (0x5E9328).
-            let lap = (track.flags & 2 == 0)
-                .then_some(ob_sim::ai::route::RaceLap { length: race.route.road.length, wrap: race.route.loops });
-            let _t = ob_core::prof::span("start_round: racing_speeds");
-            routes.racing_speeds(curves, class, suv, ob_sim::ai::route::speed_mode(track.flags, track.number), lap);
-            // Bench aid: NFSU2_BENCH_ROUTEDUMP=file writes the processed
-            // network (each record's points' lane speeds, each junction's
-            // flags) for comparisons with the original's memory.
-            if let Some(path) = debug_env().bench_routedump.clone() {
-                let mut out = format!("class {class} suv {suv}\n");
-                for (i, r) in routes.file.records.iter().enumerate() {
-                    for (k, c) in r.points.iter().enumerate() {
-                        out +=
-                            &format!("p {i} {} {k} {:?} {:.1} {:.1}\n", r.id, c.lane_speed, c.position.x, c.position.y);
-                    }
-                }
-                for (k, j) in routes.file.junctions.iter().enumerate() {
-                    out += &format!("j {k} {:08x}\n", j.flags);
-                }
-                let _ = std::fs::write(path, out);
-            }
-        }
-        // The race's traffic reads the same route manager (0x88A320): the
-        // network as the race load left it, which in a race is the file
-        // itself — 0x5E9E90 prunes only with g_RouteCoordRace clear or
-        // 0x88A330 = 1, and 0x88A330 is never set (its one writer, the
-        // constructor 0x5E3FA0, clears it; observed 0 in a race, the
-        // junction table's live count equal to its length) — plus the
-        // racing speeds and junction types above.
-        if let (Some(t), Some(routes)) = (race.racers.traffic.as_mut(), race.racers.ai_routes.as_ref()) {
-            t.routes = routes.file.clone();
-        }
-        race.order = (0..=race.racers.rivals.len()).collect();
-        race.reference = race.lap_reference();
+        // The racing lines' speeds for the field and the traffic's routes (0x5E9E90).
+        ob_world::setup::racing_speeds(&mut race, self.sim.ai.as_ref(), &track);
+        ob_world::setup::finish_order(&mut race);
         let t_scene = ob_core::prof::span("start_round: race_start_scene");
-        self.scenes.shop = self.race_start_scene(&track, &mut race);
+        self.sim.scene = self.race_start_scene(&track, &mut race);
         drop(t_scene);
         let _t_warm = ob_core::prof::span("start_round: shadow textures");
-        race.scene_start = self.scenes.shop.is_some();
-        if let Some(run) = self.scenes.shop.as_ref() {
+        race.scene_start = self.sim.scene.is_some();
+        if let Some(run) = self.sim.scene.as_ref() {
             let [green, cut] = run.scene.marks.map(|m| m as f32);
             race.timing.countdown_step = (green - cut) / ob_assets::world::SCENE_FPS / 3.0;
             race.timing.countdown_start = None;
@@ -491,79 +436,31 @@ impl Game {
         }
     }
 
-    /// A drift race's standings at the start (0x56D860, from the first
-    /// 0x5F7A10 once the list is empty; verified): a node for the human
-    /// (flag set) and, off the downhill tracks (0x104E–0x1053), one per AI
-    /// racer (score 0, flag set). On a downhill track (offline, one human)
-    /// no AI racer is listed; instead three virtual rivals: names from
-    /// 0x4FE970 (4 drawn, 3 used), a RANDOM car each (0x4FEAF0 with racer
-    /// numbers 100–102 and the human's car record), the fixed scores of
-    /// [`ob_sim::drift::virtual_scores`] at the human's class and the
-    /// difficulty, flag clear.
-    pub(crate) fn drift_board(
-        &mut self,
-        race: &Race,
-        track: u16,
-        _event: &career::Event,
-    ) -> Vec<ob_sim::drift::BoardEntry> {
-        use ob_sim::drift::BoardEntry;
+    /// A drift race's standings at the start ([`ob_world::setup::drift_board`]).
+    pub(crate) fn drift_board(&mut self, race: &Race, track: u16, _event: &career::Event) -> Vec<ob_sim::drift::BoardEntry> {
         let name = self.profile.as_ref().map_or_else(|| "Player".to_string(), |p| p.name.clone());
-        let car = self.sim.drive.as_ref().map_or_else(String::new, |d| d.car.car_type.name.clone());
-        let mut board = vec![BoardEntry { racer: Some(0), name, car, score: 0.0, flag: true }];
-        if !ob_sim::drift::downhill(track) {
-            board.extend(race.racers.rivals.iter().enumerate().map(|(i, r)| BoardEntry {
-                racer: Some(i + 1),
-                name: r.name.clone(),
-                car: r.car.car_type.name.clone(),
-                score: 0.0,
-                flag: true,
-            }));
-            return board;
-        }
         let difficulty = self.difficulty();
-        let Some(d) = self.sim.drive.as_ref() else { return board };
-        let class = d.car.car_type.handling.performance_class;
-        let Some(scores) = ob_sim::drift::virtual_scores(track, class, difficulty) else { return board };
-        let player_car =
-            self.game_data.car_types.iter().position(|t| t.name.eq_ignore_ascii_case(&d.car.car_type.name)).unwrap_or(0);
-        let rating =
-            |c: usize| self.sim.ai.as_ref().map_or(0.0, |a| a.bounds.scale(self.game_data.car_types[c].handling.performance_rating));
-        let player_rating = rating(player_car);
-        let names = ob_menus::frontend::quick_race::draw_names(&mut self.rng, 4);
-        for (score, name) in scores.into_iter().zip(names) {
-            let pool = ob_sim::opponents::car_pool(d.car.car_type.suv);
-            let car = ob_sim::opponents::pick_car(&mut self.rng, pool, player_car, true, player_rating, &|c| {
-                if c < self.game_data.car_types.len() { rating(c) } else { 0.0 }
-            });
-            let car = car.and_then(|c| self.game_data.car_types.get(c as usize)).map_or_else(String::new, |t| t.name.clone());
-            board.push(BoardEntry { racer: None, name, car, score, flag: false });
-        }
-        // The list is sorted each frame (0x56DDE0); the virtual rivals'
-        // scores lead from the start.
-        ob_sim::drift::sort_board(&mut board);
-        board
+        let Some(d) = self.sim.drive.as_ref() else { return Vec::new() };
+        ob_world::setup::drift_board(
+            race,
+            track,
+            name,
+            d,
+            difficulty,
+            &self.game_data.car_types,
+            self.sim.ai.as_ref(),
+            &mut self.rng,
+            &ob_menus::frontend::quick_race::draw_names,
+        )
     }
 
-    /// The player's car as the line-up reads it: its car type's index and
-    /// its handling's performance rating.
-    pub(crate) fn lineup_player(&self, car: &Car) -> (usize, f32) {
-        let index =
-            self.game_data.car_types.iter().position(|t| t.name.eq_ignore_ascii_case(&car.car_type.name)).unwrap_or(0);
-        (index, car.car_type.handling.performance_rating)
-    }
-
-    /// The event's line-up (0x5260C0's first part,
-    /// [`ob_sim::opponents::line_up`]) for the player's car (`lineup_player`),
-    /// drawn from `rng`.
-    pub(crate) fn new_lineup(
-        &self,
-        event: &career::Event,
-        ai: &AiData,
-        (player_car, rating): (usize, f32),
-        rng: &mut ob_core::game_rng::GameRng,
-    ) -> Vec<ob_sim::opponents::Entrant> {
-        let ratings: Vec<f32> = self.game_data.car_types.iter().map(|t| ai.bounds.scale(t.handling.performance_rating)).collect();
-        let player_rating = ai.bounds.scale(rating);
+    /// What the line-up reads that is not game data, for a race of `mode` (the player's car, the Quick Race's
+    /// car, the career's stage and the race's globals).
+    pub(crate) fn lineup_extras(&self, mode: RaceMode) -> ob_world::setup::LineupExtras {
+        let player_perf = self.player_car().2;
+        let player_nitrous =
+            ob_assets::performance::state_float(&self.game_data.career.packages, &|id| player_perf.contains(&id), 2)
+                * 0.333_333_34;
         let stage = self.profile.as_ref().and_then(|p| {
             let def = self.game_data.career.stages.iter().find(|s| s.stage == p.stage)?;
             Some(ob_sim::opponents::StageSkill {
@@ -573,133 +470,15 @@ impl Game {
                 done: p.stage_win_count(&self.game_data.career),
             })
         });
-        // A named car is a preset (0x637280 by its name's hash), of
-        // the preset's car type.
-        let preset_car = |h: u32| {
-            let p = self.game_data.presets.iter().find(|p| ob_formats::formats::hash::bin_hash(&p.name) == h)?;
-            self.game_data.car_types.iter().position(|t| t.name.eq_ignore_ascii_case(&p.car))
-        };
-        ob_sim::opponents::line_up(event, rng, stage, player_car, player_rating, &ratings, &preset_car)
-    }
-
-    /// The event's line-up drawn and dressed as the race set-up 0x5260C0
-    /// does it, racer by racer: each entrant's car pick (0x4FEC15, or a
-    /// preset's car) and then its looks (0x6399E0(1, 1) → 0x6374C0 and
-    /// 0x632ED0), before the next entrant's pick (**measured**, the
-    /// sequence log: a circuit's, a sprint's and a drag's set-up). Only the
-    /// first `limit` entrants are dressed (the grid's room). A Quick Race
-    /// (`quick`) picks every racer first and then dresses them (0x53EEA0,
-    /// then 0x532020 for every AI racer, as free roam's encounter set-up,
-    /// which the log shows picking all before dressing; **inferred** for
-    /// Quick Race, not logged).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn lineup_dressed(
-        &self,
-        event: &career::Event,
-        ai: &AiData,
-        player: (usize, f32),
-        quick: bool,
-        mode: RaceMode,
-        limit: usize,
-        rng: &mut ob_core::game_rng::GameRng,
-    ) -> (Vec<ob_sim::opponents::Entrant>, Vec<RivalKey>) {
-        let (mut lineup, mut fits) = (Vec::new(), Vec::new());
-        let bench = debug_env().bench_rival_cars.clone();
-        for o in &event.opponents {
-            let mut one = event.clone();
-            one.opponents = vec![o.clone()];
-            for mut e in self.new_lineup(&one, ai, player, rng) {
-                // Bench aid (not native): NFSU2_BENCH_RIVAL_CARS=NAME,NAME
-                // forces the rivals' car types (for side-by-side runs with
-                // the original).
-                if let Some(name) = bench.as_deref().and_then(|v| v.split(',').nth(lineup.len()))
-                    && let Some(i) =
-                        name.trim().parse::<usize>().ok().filter(|&i| i < self.game_data.car_types.len()).or_else(
-                            || self.game_data.car_types.iter().position(|t| t.name.eq_ignore_ascii_case(name.trim())),
-                        )
-                {
-                    e.car = i;
-                }
-                if !quick && lineup.len() < limit {
-                    fits.push(self.rival_fit(&e, quick, mode, ai, player.0, rng));
-                }
-                lineup.push(e);
-            }
+        ob_world::setup::LineupExtras {
+            human: self.sim.ai.as_ref().and_then(|ai| self.human_perf_in(ai, mode)),
+            player_nitrous,
+            stage,
+            career: self.race_flow.game_mode == 1,
+            difficulty: self.difficulty(),
+            throttle: self.sim.race_globals.throttle_level,
+            stability_off: self.settings.players[0].stability_off,
         }
-        if quick {
-            let n = lineup.len().min(limit);
-            fits = self.rival_fits(&lineup[..n], quick, mode, ai, player.0, rng);
-        }
-        (lineup, fits)
-    }
-
-    /// The entries' cars as `line_up_rivals` loads them: their looks and
-    /// performance (the dressing draws from `rng`, in entry order).
-    pub(crate) fn rival_fits(
-        &self,
-        lineup: &[ob_sim::opponents::Entrant],
-        quick: bool,
-        mode: RaceMode,
-        ai: &AiData,
-        player_car: usize,
-        rng: &mut ob_core::game_rng::GameRng,
-    ) -> Vec<RivalKey> {
-        lineup.iter().map(|e| self.rival_fit(e, quick, mode, ai, player_car, rng)).collect()
-    }
-
-    /// One entrant's car: its performance and its looks (a preset's parts,
-    /// else dressed by that performance, drawing from `rng`).
-    pub(crate) fn rival_fit(
-        &self,
-        e: &ob_sim::opponents::Entrant,
-        quick: bool,
-        mode: RaceMode,
-        ai: &AiData,
-        player_car: usize,
-        rng: &mut ob_core::game_rng::GameRng,
-    ) -> RivalKey {
-        let human = self.human_perf_in(ai, mode);
-        let player_perf = self.player_car().2;
-        let player_nitrous =
-            ob_assets::performance::state_float(&self.game_data.career.packages, &|id| player_perf.contains(&id), 2)
-                * 0.333_333_34;
-        let preset =
-            e.preset.and_then(|h| self.game_data.presets.iter().find(|p| ob_formats::formats::hash::bin_hash(&p.name) == h));
-        let record = &self.game_data.car_records[e.car].1;
-        let packages = &self.game_data.career.packages;
-        // A preset's own performance (+0x48 / +0x2F4) first;
-        // **inferred** that the skill source's fit follows it.
-        let mut fitted = preset.map(|p| p.perf(packages)).unwrap_or_default();
-        match (quick, e.source, human.as_ref()) {
-            (true, _, Some(h)) | (false, 1, Some(h)) => {
-                fitted = ob_sim::ai::route::match_to_human(&ai.presets, &ai.bounds, e.car, h, record, packages, mode)
-            }
-            (false, 0 | 3, _) => {
-                fitted = ob_sim::ai::route::fit_performance(
-                    &ai.presets,
-                    &ai.bounds,
-                    e.car,
-                    player_car,
-                    e.skill,
-                    record,
-                    packages,
-                    mode,
-                );
-                ob_assets::performance::refit(&mut fitted, packages, player_nitrous, &[2]);
-                ob_assets::performance::ai_refit(&mut fitted, packages);
-            }
-            _ => ob_assets::performance::ai_refit(&mut fitted, packages),
-        }
-        let ty = &self.game_data.car_types[e.car];
-        let installed = match preset {
-            Some(p) => p.installed(),
-            None => {
-                let mut ride = ob_sim::ai_looks::Ride::stock(&self.game_data.parts, ty);
-                ride.dress(rng, ob_assets::performance::state_levels(packages, &|id| fitted.contains(&id)));
-                ride.installed
-            }
-        };
-        (ty.name.clone(), installed, fitted)
     }
 
     pub(crate) fn predict_encounters(&self, car: &Car) -> Option<Vec<RivalKey>> {
@@ -739,8 +518,9 @@ impl Game {
             return None;
         }
         let mut rng = ob_core::game_rng::GameRng(self.rng.0);
-        let player = self.lineup_player(&d.car);
-        Some(self.lineup_dressed(event, ai, player, false, event.race_mode(), usize::MAX, &mut rng).1)
+        let roster = roster(&self.game_data, ai, self.lineup_extras(event.race_mode()));
+        let player = roster.lineup_player(&d.car);
+        Some(roster.lineup_dressed(event, player, false, event.race_mode(), usize::MAX, &mut rng).1)
     }
 
     /// The rivals' cars of the Quick Race set up in event slot `index`
@@ -768,7 +548,8 @@ impl Game {
         let index = self.game_data.car_types.iter().position(|t| t.name.eq_ignore_ascii_case(&car)).unwrap_or(0);
         let player = (index, handling.performance_rating);
         let mut rng = ob_core::game_rng::GameRng(self.rng.0);
-        Some(self.lineup_dressed(&event, ai, player, true, mode, usize::MAX, &mut rng).1)
+        let roster = roster(&self.game_data, ai, self.lineup_extras(mode));
+        Some(roster.lineup_dressed(&event, player, true, mode, usize::MAX, &mut rng).1)
     }
 
     /// A race over (paused for a Restart, or ended): its rivals' cars, each
@@ -791,95 +572,28 @@ impl Game {
         mode: RaceMode,
         order: ob_sim::opponents::GridOrder,
     ) -> Result<()> {
-        let (Some(ai), Some(d)) = (self.sim.ai.as_ref(), self.sim.drive.as_ref()) else { return Ok(()) };
-        let Some(routes) = race.racers.ai_routes.as_ref() else { return Ok(()) };
-        let player = self.lineup_player(&d.car);
-        let player_car = player.0;
-        let difficulty = self.difficulty();
-        let throttle = self.sim.race_globals.throttle_level;
-        // A new field: each entrant picked and dressed in turn
-        // (`lineup_dressed`); a field kept from a race before is dressed
-        // below when its looks are not kept.
+        if self.sim.ai.is_none() || self.sim.drive.is_none() || race.racers.ai_routes.is_none() {
+            return Ok(());
+        }
         let quick = self.quick.event == Some(race.event);
-        let mut dressed = None;
-        if race.field.lineup.is_empty() {
-            let mut rng = ob_core::game_rng::GameRng(self.rng.0);
-            let limit = race.route.grid.len().saturating_sub(1);
-            let (lineup, fits) = self.lineup_dressed(event, ai, player, quick, mode, limit, &mut rng);
-            race.field.lineup = lineup;
-            dressed = Some(fits);
-            self.rng = rng;
-        }
-        // The cars load side by side (as the traffic's do); the rest goes
-        // in grid order, so the random draws keep their order.
-        let entries = race.field.lineup.len().min(race.route.grid.len().saturating_sub(1));
-        // Their looks (`ob_sim::ai_looks`): a preset's parts (0x637280), or a
-        // RANDOM car dressed by its performance (0x5260C0 → 0x6399E0(1, 1)
-        // → 0x6374C0; Quick Race's 0x53EEA0 → 0x532020 the same), in
-        // entry order from the shared random numbers.
-        // The performance: Quick Race matches every racer to the player
-        // (0x532020 → 0x5B7580); a career entry by its skill source
-        // (0x5260C0): 1 the same match, 0 and 3 the skill's preset
-        // (0x5B6AE0) with nitrous refitted to the player's (0x5A6890(the
-        // player's nitrous level / 3, {2})), 2 none; each then
-        // 0x6399E0(1, ·)'s category-9 refit.
-        // A field that has raced (Restart, Next Race) keeps its looks and
-        // grid slots (`Field::slots`): no draw.
-        let kept = race.field.looks.len() == entries
-            && race.field.slots.len() == entries + 1
-            && race.field.slots.iter().all(|&s| s < race.route.grid.len());
-        let (fits, slots) = if kept {
-            (race.field.looks.clone(), race.field.slots.clone())
-        } else {
-            let fits = match dressed {
-                Some(fits) => fits,
-                None => {
-                    let mut rng = ob_core::game_rng::GameRng(self.rng.0);
-                    let fits =
-                        self.rival_fits(&race.field.lineup[..entries], quick, mode, ai, player_car, &mut rng);
-                    self.rng = rng;
-                    fits
-                }
-            };
-            // The grid slots (0x5264B0, after the line-up's and looks'
-            // draws): the player moves off slot 0 when the order puts it
-            // elsewhere.
-            let mut slots = ob_sim::opponents::grid_slots(order, entries, &mut self.rng);
-            if let Some(at) = dev_hooks::parity_grid(self)
-                && let Some(want) = (0..race.route.grid.len().min(slots.len())).min_by(|&a, &b| {
-                    race.route.grid[a].0.truncate().distance(at).total_cmp(&race.route.grid[b].0.truncate().distance(at))
-                })
-                && let Some(k) = slots.iter().position(|&x| x == want)
-            {
-                // The racer that drew the original's player slot gives it up.
-                slots.swap(0, k);
-            }
-            race.field.looks = fits.clone();
-            race.field.slots = slots.clone();
-            (fits, slots)
+        let parity = dev_hooks::parity_grid(self);
+        let extras = self.lineup_extras(mode);
+        // The line-up, the looks and the grid (`ob_world::setup::plan_field`), drawn from the shared generator.
+        let plan = {
+            let (gd, ai) = (&self.game_data, self.sim.ai.as_ref().unwrap());
+            let roster = roster(gd, ai, extras);
+            let d = self.sim.drive.as_mut().unwrap();
+            ob_world::setup::plan_field(&roster, event, race, mode, order, quick, &mut self.rng, d, parity)
         };
-        race.grid_slot = slots[0];
-        if slots[0] != 0
-            && let Some(&(at, heading)) = race.route.grid.get(slots[0])
-            && let Some(d) = self.sim.drive.as_mut()
-        {
-            let z = d.world.grid_height(at);
-            d.place(Vec3::new(at.x, at.y, z), heading);
-            d.state.held = true;
-            race.racers.me = Progress::default();
-            race.racers.me.place_on_road(&race.route, at.truncate());
-        }
-        let Some(d) = self.sim.drive.as_ref() else { return Ok(()) };
+        let fits = plan.fits.clone();
         let (root, packages) = (&self.game_data.root, &self.game_data.career.packages);
-        // A load done ahead for the same arguments (`RivalsAhead`) is taken
-        // as it is; any other loads here.
+        // A load done ahead for the same arguments (`RivalsAhead`) is taken as it is; any other loads here.
         let mut ahead = self.loads.rivals_ahead.take().filter(|a| a.event == race.event).map(|a| a.loads).unwrap_or_default();
         let taken: Vec<_> =
             fits.iter().map(|key| ahead.iter().position(|(k, ..)| k == key).map(|i| ahead.swap_remove(i)).map(|(_, h, r)| (h, r))).collect();
-        // The cars of the race raced again (`keep_raced_rivals`) for the
-        // keys asked for again: the same load's result (the set-up below
-        // makes the race's handling again from the car's stock record:
-        // `set_race`, the difficulty, the drag shift set-up); the others go.
+        // The cars of the race raced again (`keep_raced_rivals`) for the keys asked for again: the same load's result
+        // (the set-up below makes the race's handling again from the car's stock record: `set_race`, the difficulty,
+        // the drag shift set-up); the others go.
         let mut raced = std::mem::take(&mut self.loads.raced_cars);
         let kept: Vec<Option<Car>> = fits
             .iter()
@@ -902,10 +616,10 @@ impl Game {
                 self.loads.rivals_kept
             );
         }
-        // Check aid (not native): NFSU2_DUMP_RIVAL_RECORDS=DIR writes each
-        // rival's upgraded car record (entry order) for the parity harness.
+        // Check aid (not native): NFSU2_DUMP_RIVAL_RECORDS=DIR writes each rival's upgraded car record (entry order)
+        // for the parity harness.
         if let Some(dir) = debug_env().dump_rival_records.clone()
-            && let Ok(globalb) = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN")
+            && let Ok(globalb) = ob_core::game_fs::read(root, "GLOBAL/GLOBALB.BUN")
         {
             for (i, (name, _, fitted)) in fits.iter().enumerate() {
                 if let Ok(r) = ob_assets::car::tuned_record(&globalb, name, packages, &|id| fitted.contains(&id)) {
@@ -920,11 +634,9 @@ impl Game {
                 .ok();
             }
         }
-        // Each car's renderer (`CarRenderer::new`, which the race's first
-        // frame made) built on the car's thread once it is loaded, for that
-        // frame to take (`render::cars_ahead`; it reads the car's parts,
-        // solids, textures and light materials, which nothing below
-        // changes); without a window or with the work ahead off, none.
+        // Each car's renderer (`CarRenderer::new`, which the race's first frame made) built on the car's thread once
+        // it is loaded, for that frame to take (`render::cars_ahead`; it reads the car's parts, solids, textures and
+        // light materials, which nothing below changes); without a window or with the work ahead off, none.
         let draw = self
             .platform
             .window
@@ -932,8 +644,7 @@ impl Game {
             .filter(|_| crate::render::cars_ahead::with_loads())
             .map(|w| (w.gpu.clone(), w.config.format, ob_render::render::RenderOptions::in_force()));
         let draw = draw.as_ref();
-        // A renderer built with a load ahead is taken when built for what
-        // this one would be built for.
+        // A renderer built with a load ahead is taken when built for what this one would be built for.
         let built = move |car: Result<Car>, ahead: Option<crate::loads::preload::CarRendererAhead>| {
             let r = match (&car, draw) {
                 (Ok(c), Some((gpu, format, opts))) => {
@@ -947,7 +658,9 @@ impl Game {
             };
             (car, r)
         };
-        let cars: Vec<(Result<Car>, _)> = std::thread::scope(|s| {
+        // The cars load side by side (as the traffic's do); the rest goes in grid order, so the random draws keep
+        // their order.
+        let loaded: Vec<(Result<Car>, _)> = std::thread::scope(|s| {
             let loads: Vec<_> = fits
                 .iter()
                 .zip(taken)
@@ -966,114 +679,12 @@ impl Game {
             loads.into_iter().map(|h| h.join().unwrap()).collect()
         });
         let first = race.racers.rivals.len();
-        let mut renderers = Vec::new();
-        for ((i, e), (car, renderer)) in race.field.lineup.iter().enumerate().zip(cars) {
-            renderers.push(renderer);
-            let &(at, heading) = &race.route.grid[slots[i + 1]];
-            let mut car = car?;
-            car.set_race(mode);
-            // The drift assist reads the race difficulty (0x5AC317).
-            car.car_type.handling.difficulty = difficulty;
-            // The racer set-up (0x5B6130) of an AI racer in a drag race:
-            // the clutch factor outside the career and the skill row's
-            // shift offset ranges (the row as below).
-            let skill_row = event.opponents.get(i).map_or(0, |o| o.difficulty[difficulty] as usize);
-            ob_assets::handling::drag_ai_shift_setup(
-                &mut car.car_type.handling,
-                self.race_flow.game_mode == 1,
-                ai.tuning.shift_ranges(skill_row),
-            );
-            // The grid slot's ground (0x5EB5E0), then the racer set-up's
-            // placement on the four wheels' ground (0x5F4A00).
-            let road = d.world.grid_height(at);
-            let mut state = CarState::placed(&car.car_type, &d.world, Vec3::new(at.x, at.y, road), heading);
-            // An AI racer (owner kind 2) takes the race's barrier groups
-            // too (0x604270 → 0x5F54B0).
-            state.ground.barriers = d.world.racer_barriers(&d.barriers);
-            // The race start (0x403C20) gives every AI racer player 1's
-            // Stability Control byte (car +0x464).
-            state.stability_off = self.settings.players[0].stability_off;
-            // Each racer's shift offsets (0x594720) from its own sequence
-            // (fixed per grid entry; no other random state is drawn).
-            state.drivetrain = Some(ob_assets::handling::Drivetrain::seeded(
-                &car.car_type.handling,
-                0x1234_5678 ^ (i as u32 + 1).wrapping_mul(0x9E37_79B9),
-            ));
-            let mut progress = Progress::default();
-            progress.place_on_road(&race.route, at.truncate());
-            let h = &car.car_type.handling;
-            // The driver tables' skill row: the entry's byte for the
-            // difficulty (+0x08 + 0x89E7F4).
-            let row = event.opponents.get(i).map_or(0, |o| o.difficulty[difficulty] as usize);
-            // Racer number 100 + i (car +0x0A): its start hold (0x5EF000),
-            // which returns 0 in a drag race (0x89E7D8 / 0x890108 at
-            // 0x5EF000..0x5EF014), so a drag rival holds no GetUnstuck,
-            // Block or junction for its first 12 s.
-            let route =
-                ob_sim::ai::route::RacerRoute::start_in(
-                    routes,
-                    state.position,
-                    Vec2::new(heading.cos(), heading.sin()),
-                    car.car_type.handling.race.drag(),
-                )
-                    .map(|mut r| {
-                        r.branch_hold =
-                            if race.drag { f32::NEG_INFINITY } else { ob_sim::ai::route::start_hold(100 + i as i32) };
-                        r.hold_spares_contacts = race.start_kind == 1;
-                        r
-                    });
-            let driver =
-                ob_sim::ai::driver::AiDriver::new(h, car.car_type.suv, ob_sim::ai::driver::THROTTLE_CAP[throttle]);
-            let accel: Box<dyn Fn(f32) -> f32> = Box::new(ob_assets::handling::acceleration(h));
-            // No draw: the racers draw on the world generator; this
-            // own generator is never read by a think.
-            let rng = ob_core::game_rng::GameRng::default();
-            // A drift race: the DriftDriver (0x4260B0) and the racer's own
-            // style and drift managers (0x5F7A10; 0x56D7E0: the AI's rate
-            // 0x79DAF0[0x89E7F4]).
-            let drifting = mode.drift();
-            let class = h.performance_class;
-            let style = drifting.then(|| {
-                ob_sim::drift::StyleManager::new(self.game_data.tricks.clone(), ob_sim::drift::mode_mask(mode, !race.route.loops))
-            });
-            let scorer =
-                drifting.then(|| ob_sim::drift::DriftManager::new(class, ob_sim::drift::AI_DIFFICULTY[difficulty]));
-            race.racers.rivals.push(Rival {
-                name: e.name.clone(),
-                car,
-                id: CarId::new(),
-                state,
-                progress,
-                block_row: event.opponents.get(i).map_or(1, |o| o.block.clamp(0, 2) as usize),
-                route,
-                speed: ob_sim::ai::route::SpeedTarget::new(row),
-                driver,
-                controls: Default::default(),
-                rng,
-                accel,
-                unstuck: Default::default(),
-                actions: Default::default(),
-                lane: Default::default(),
-                // Held from the race-state notices before the green
-                // (0x429B70: vt+0x1C(state ≠ 4) on the driver, the
-                // DriftDriver's +0x23C, 0x405B10: gas and brake 1, the
-                // wheels straight, neutral), so a drift rival stands from
-                // the scene's cut (state 3) to the green (state 4).
-                drift: drifting.then(|| {
-                    let mut d = ob_sim::ai::driver::DriftDriver::default();
-                    d.hold = true;
-                    d
-                }),
-                style,
-                scorer,
-                refill: (0.0, 0.0),
-                hold: HOLD_TICKS,
-                slot: slots[i + 1],
-                belt: BeltState::default(),
-                think: Default::default(),
-                retained: None,
-                view: Default::default(),
-            });
+        let (cars, renderers): (Vec<_>, Vec<_>) = loaded.into_iter().unzip();
+        {
+            let (gd, ai) = (&self.game_data, self.sim.ai.as_ref().unwrap());
+            let roster = roster(gd, ai, extras);
+            let d = self.sim.drive.as_ref().unwrap();
+            ob_world::setup::seat_rivals(&roster, event, race, mode, d, &plan, cars)?;
         }
         for (rival, renderer) in race.racers.rivals[first..].iter().zip(renderers) {
             if let Some((key, r)) = renderer {
@@ -1081,6 +692,25 @@ impl Game {
             }
         }
         Ok(())
+    }
+}
+
+/// The line-up's game data ([`ob_world::setup::Roster`]).
+pub(crate) fn roster<'a>(
+    gd: &'a crate::state::GameData,
+    ai: &'a AiData,
+    x: ob_world::setup::LineupExtras,
+) -> ob_world::setup::Roster<'a> {
+    ob_world::setup::Roster {
+        root: &gd.root,
+        car_types: &gd.car_types,
+        car_records: &gd.car_records,
+        parts: &gd.parts,
+        presets: &gd.presets,
+        packages: &gd.career.packages,
+        tricks: &gd.tricks,
+        ai,
+        x,
     }
 }
 

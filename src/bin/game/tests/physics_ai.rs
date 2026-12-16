@@ -374,7 +374,7 @@ fn drift_results_use_scores_despite_opposite_finish_order() {
         profile.filed.remove(&event_id);
         game.profile = Some(profile);
         game.start_race(event, false, false).unwrap();
-        game.scenes.shop = None;
+        game.sim.scene = None;
         let expected_rows = {
             let Mode::Race(race) = &mut game.mode else { panic!("drift race") };
             assert!(!race.quick && race.test.is_none());

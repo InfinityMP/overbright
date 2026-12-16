@@ -184,11 +184,7 @@ impl Game {
         {
             return;
         }
-        let runs: Vec<crate::flow::race_end_impl::Run<'_>> = std::iter::once(&race.racers.me)
-            .chain(race.racers.rivals.iter().map(|r| &r.progress))
-            .map(|p| (String::new(), String::new(), p))
-            .collect();
-        let winner = crate::flow::race_end_impl::finish_order(&runs).first().copied().unwrap_or(0);
+        let winner = ob_world::race::finish_order(&race.runs()).first().copied().unwrap_or(0);
         let Some(rival) = winner.checked_sub(1) else { return };
         let decided = &race.racers.rivals[rival].progress;
         if decided.finished.is_none() || decided.dropped.is_some() || decided.ended.is_some() {

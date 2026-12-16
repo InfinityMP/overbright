@@ -10,6 +10,7 @@ pub mod build_info;
 pub mod cache;
 pub mod console;
 pub mod detmath;
+pub mod debug_env;
 pub mod diag;
 pub mod dir_order;
 pub mod draw;

@@ -46,7 +46,7 @@ impl Game {
         // nor the world counter). The front end
         // without a world sets 0x865150 = 0x865194 (0x581469): it runs.
         let world_loaded = self.sim.drive.is_some();
-        let world_ran = !(world_loaded && matches!(self.mode, Mode::Menu(_)) && self.scenes.shop.is_none());
+        let world_ran = !(world_loaded && matches!(self.mode, Mode::Menu(_)) && self.sim.scene.is_none());
         self.pacing.clocks.begin();
         // The audio's tick clock: the lines' "over" reads it.
         self.audio_tick_begin(dt);
@@ -88,14 +88,14 @@ impl Game {
         // and the mouse in `tick_input`. An option changed by any of them
         // is in force in this same tick.
         self.pacing.tick_settings = crate::sim::TickSettings::take(&self.settings.custom);
-        // Free Nitrous Purge is never in force in an online session.
+        // Free Nitrous Purge and Outrun Road Gap are never in force in an online session.
         if self.online_play.net.is_some() || self.online.active() {
             self.pacing.tick_settings.free_purge = false;
+            self.pacing.tick_settings.outrun_road_gap = false;
         }
         self.tick_fe_lines();
         self.tick_showcase(dt, &input);
         // The simulation's tick (`sim::Session::step`): the world's
-            self.pacing.tick_settings.outrun_road_gap = false;
         // animations, the camera director's draw (in the world update
         // before the frame's rain: 0x5FB060 in the world's update, 0x61F130
         // in the draw) and a race's update; its events handed on
@@ -169,18 +169,20 @@ impl Game {
             roam: Some(&roam),
         };
         let mut session = sim::session::Session {
-            drive: &mut self.sim.drive,
-            race: match &mut self.mode {
+            world: ob_world::session::Session {
+                drive: &mut self.sim.drive,
+                race: match &mut self.mode {
                 Mode::Race(race) => Some(race),
                 _ => None,
             },
-            scene: &mut self.scenes.shop,
-            crowd: &mut self.scenes.crowd,
+                scene: &mut self.sim.scene,
+                crowd: &mut self.sim.crowd,
+                rng: &mut self.rng,
+            },
             encounters: &mut self.sim.encounters,
             traffic: &mut self.sim.traffic,
             roam_style: &mut self.sim.roam_style,
             roam_camera: &mut self.sim.roam_camera,
-            rng: &mut self.rng,
         };
         session.step(&input)
     }
@@ -209,15 +211,17 @@ impl Game {
             roam: Some(&roam),
         };
         let mut session = sim::session::Session {
-            drive: &mut self.sim.drive,
-            race: None,
-            scene: &mut self.scenes.shop,
-            crowd: &mut self.scenes.crowd,
+            world: ob_world::session::Session {
+                drive: &mut self.sim.drive,
+                race: None,
+                scene: &mut self.sim.scene,
+                crowd: &mut self.sim.crowd,
+                rng: &mut self.rng,
+            },
             encounters: &mut self.sim.encounters,
             traffic: &mut self.sim.traffic,
             roam_style: &mut self.sim.roam_style,
             roam_camera: &mut self.sim.roam_camera,
-            rng: &mut self.rng,
         };
         let events = session.step_roam(&input, result_bank);
         self.sim.contact_sounds.append(events.contacts);
@@ -229,18 +233,20 @@ impl Game {
     /// disjoint fields.
     pub(crate) fn sim_session(&mut self) -> sim::session::Session<'_> {
         sim::session::Session {
-            drive: &mut self.sim.drive,
-            race: match &mut self.mode {
+            world: ob_world::session::Session {
+                drive: &mut self.sim.drive,
+                race: match &mut self.mode {
                 Mode::Race(race) => Some(race),
                 _ => None,
             },
-            scene: &mut self.scenes.shop,
-            crowd: &mut self.scenes.crowd,
+                scene: &mut self.sim.scene,
+                crowd: &mut self.sim.crowd,
+                rng: &mut self.rng,
+            },
             encounters: &mut self.sim.encounters,
             traffic: &mut self.sim.traffic,
             roam_style: &mut self.sim.roam_style,
             roam_camera: &mut self.sim.roam_camera,
-            rng: &mut self.rng,
         }
     }
 

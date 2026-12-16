@@ -45,7 +45,7 @@ impl Game {
         };
         let mut cars: HashMap<u64, glam::Mat4> = HashMap::with_capacity(16);
         cars.insert(0, d.state.transform());
-        if let Some(c) = self.scenes.shop.as_ref().and_then(|run| run.companion.as_ref()) {
+        if let Some(c) = self.sim.scene.as_ref().and_then(|run| run.companion.as_ref()) {
             cars.insert(1, c.state.transform());
         }
         // The slots `temporal_cars` gives the frame's cars (a car the frame
@@ -72,7 +72,7 @@ impl Game {
                 t.cars.iter().enumerate().filter(|(_, c)| crate::render::frame::traffic_drawn(c)).map(|(i, c)| (1000 + i as u64, c.state.transform())),
             );
         }
-        let key = render::enh::post::temporal_key(&self.mode, self.view_history_key(), self.scenes.shop.is_some());
+        let key = render::enh::post::temporal_key(&self.mode, self.view_history_key(), self.sim.scene.is_some());
         let at = Last { key, camera: d.camera.unjittered(), aspect: 0.0, cars, time };
         let ring = &mut self.interp.blur;
         let before = ring.back().filter(|b| b.tick + 1 == tick);

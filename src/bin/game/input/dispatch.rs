@@ -176,10 +176,10 @@ impl Game {
             // A controller's Engage button skips as Enter does (the original's
             // skip is the Engage action, 0x5FA890).
             Mode::Explore
-                if self.scenes.shop.is_some()
+                if self.sim.scene.is_some()
                     && (bound.engage || matches!(code, Some(KeyCode::Enter | KeyCode::NumpadEnter))) =>
             {
-                if let Some(run) = self.scenes.shop.as_mut() {
+                if let Some(run) = self.sim.scene.as_mut() {
                     run.frame = run.scene.length;
                 }
                 if let Some(a) = self.audio.as_mut() {
@@ -228,9 +228,9 @@ impl Game {
             // (0x45AD40(7), "Button THrough NIS Playing").
             Mode::Race(_)
                 if (bound.engage || matches!(code, Some(KeyCode::Enter | KeyCode::NumpadEnter)))
-                    && self.scenes.shop.as_ref().is_some_and(|r| r.frame < r.scene.marks[1] as f32) =>
+                    && self.sim.scene.as_ref().is_some_and(|r| r.frame < r.scene.marks[1] as f32) =>
             {
-                if let Some(run) = self.scenes.shop.as_mut() {
+                if let Some(run) = self.sim.scene.as_mut() {
                     let cut = run.scene.marks[1] as f32;
                     let skipped = cut - run.frame;
                     // Native seek 43AFDF places the scene cars at the target
@@ -242,7 +242,7 @@ impl Game {
                         scene_cars(d, race, &run.scene, run.origin, cut, cut, &phases);
                     }
                     run.frame = cut - 1e-3;
-                    if let Some(c) = self.scenes.crowd.as_mut() {
+                    if let Some(c) = self.sim.crowd.as_mut() {
                         c.frame += skipped;
                     }
                 }
@@ -272,7 +272,7 @@ impl Game {
         // camera, then the pause opens as usual. Enter's skip (the agreed
         // deviation) is the `dispatch` arm before this one.
         let career_scene =
-            self.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career);
+            self.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career);
         if pause && career_scene {
         } else if pause {
             self.mode = self.icon_menu(MenuKind::ExplorePause);
@@ -303,7 +303,7 @@ impl Game {
             && self.profile.is_some()
             && !self.race_flow.quick_free_run
             && self.sim.encounters.as_ref().is_none_or(|e| e.outrun.is_none())
-            && self.scenes.shop.is_none()
+            && self.sim.scene.is_none()
         {
             // 0x602BE0, code 0xC2: in a career's free roam (0x500B60)
             // → 0x501480 (the new flag +0x140C cleared) → state 0xD.
@@ -313,7 +313,7 @@ impl Game {
         } else if camera {
             self.cycle_camera();
             self.note_act(ACT_CAMERA);
-        } else if (up || down) && self.scenes.shop.is_none() {
+        } else if (up || down) && self.sim.scene.is_none() {
             // The human input's shift handlers (0x407FC0 / 0x4080B0) are
             // registered by its constructor (0x41E19F…0x41E1F2) on the
             // player car's own event map, so free roam shifts as a race

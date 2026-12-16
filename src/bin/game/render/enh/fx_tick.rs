@@ -50,11 +50,11 @@ impl Game {
             _ => self.sim.paused_race.as_ref(),
         };
         let mut drawn: Vec<(&DrawId, &CarState)> = Vec::new();
-        let hidden = view_leaves_out_player(&self.mode, d, self.scenes.shop.as_ref(), self.photo.is_some());
+        let hidden = view_leaves_out_player(&self.mode, d, self.sim.scene.as_ref(), self.photo.is_some());
         if !hidden {
             drawn.push((&d.car_id, &d.state));
         }
-        if let Some(c) = self.scenes.shop.as_ref().and_then(|run| run.companion.as_ref()) {
+        if let Some(c) = self.sim.scene.as_ref().and_then(|run| run.companion.as_ref()) {
             drawn.push((&c.id, &c.state));
         }
         if let Some(r) = race {

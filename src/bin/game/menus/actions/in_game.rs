@@ -159,7 +159,7 @@ impl Game {
                         let d = self.sim.drive.as_mut().unwrap();
                         let rec = race.replay.recording.as_ref().unwrap();
                         let markers = rec.markers();
-                        let present = pause.then(|| Box::new(Snapshot::take(d, &race)));
+                        let present = pause.then(|| Box::new(RaceSnapshot::take(d, &race)));
                         let to = if pause { markers.last() } else { markers.first() };
                         let skip = to.map(|&m| (SkipTo::Lap(m), 0.0));
                         if skip.is_none() {

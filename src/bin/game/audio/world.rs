@@ -158,7 +158,7 @@ impl Game {
         // +0x14; None outside a race.
         let race_status = match &self.mode {
             Mode::Race(r) => {
-                Some(r.status(self.scenes.shop.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32)))
+                Some(r.status(self.sim.scene.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32)))
             }
             _ => None,
         };
@@ -395,7 +395,7 @@ impl Game {
         let ending_ai: Vec<(usize, ob_audio::audio::traffic::AiInput)> = if driving {
             Vec::new()
         } else {
-            Self::ending_racers(&self.scenes.shop, &self.sim.replay)
+            Self::ending_racers(&self.sim.scene, &self.sim.replay)
                 .into_iter()
                 .map(|(k, car, st)| {
                     let car_type = self.game_data.table_index(&car.car_type.name);
@@ -423,7 +423,7 @@ impl Game {
         // for the player's objects whatever the screen (0x4735E0 tests
         // only the owner kind, **verified**).
         let ending_car = !driving
-            && self.scenes.shop.as_ref().is_some_and(|r| {
+            && self.sim.scene.as_ref().is_some_and(|r| {
                 matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)) && r.frame < r.scene.length
             });
         let ending_input = if ending_car { self.car_sfx_input() } else { None };
@@ -769,7 +769,7 @@ impl Game {
             // During a race start scene the racers' contexts are scripted
             // (0x47C490 → 0x46FA30): rpm / throttle are their patterns'.
             let scripted = self
-                .scenes.shop
+                .sim.scene
                 .as_ref()
                 .is_some_and(|run| matches!(run.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_)));
             for (k, x) in r.racers.rivals.iter().enumerate() {

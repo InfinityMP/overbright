@@ -130,7 +130,7 @@ pub(super) fn start_scene(game: &mut Game) -> Result<()> {
     // over the airport with no HUD while the car stands at the start, and
     // the script waits for it.
     let car_before = game.here().context("the car")?.0;
-    let scene = game.scenes.shop.as_ref().map(|r| (r.scene.kind, r.scene.length, r.camera.is_some()));
+    let scene = game.sim.scene.as_ref().map(|r| (r.scene.kind, r.scene.length, r.camera.is_some()));
     anyhow::ensure!(
         scene == Some((ob_sim::shop_scene::SceneKind::Career, 405.0, true)),
         "the career's start scene: {scene:?}"
@@ -745,7 +745,7 @@ pub(super) fn gps_to_garage(game: &mut Game) -> Result<()> {
     // The GPS must find its route once the lot's drive-out is over (it
     // once stayed at "no signal" right after leaving the car dealer).
     for _ in 0..600 {
-        if game.scenes.shop.is_none() {
+        if game.sim.scene.is_none() {
             break;
         }
         game.advance_for(1.0 / 60.0)?;
@@ -847,10 +847,10 @@ pub(super) fn garage_first_visit(game: &mut Game) -> Result<()> {
     // Out of the garage: the drive-out (scene type 4), the door open at
     // once and shut from frame 40.
     anyhow::ensure!(
-        game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Exit),
+        game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Exit),
         "the garage's drive-out"
     );
-    let door = game.scenes.shop.as_ref().map(|r| r.origin).context("the drive-out's frame")?;
+    let door = game.sim.scene.as_ref().map(|r| r.origin).context("the drive-out's frame")?;
     play_shop_scene(game)?;
     // The new chase view after it stands outside the shut door (scene y
     // 0; the car ends at y −4.8): its world push (0x444530).
@@ -936,14 +936,14 @@ pub(super) fn body_shop_and_rims(game: &mut Game) -> Result<()> {
     game.menu_key(Key::Accept)?;
     // The drive-in first (0x499470): the car on the scene's path, the
     // shop's door opening from frame 21; its end opens the shop.
-    anyhow::ensure!(matches!(game.mode, Mode::Explore) && game.scenes.shop.is_some(), "the body shop's drive-in");
+    anyhow::ensure!(matches!(game.mode, Mode::Explore) && game.sim.scene.is_some(), "the body shop's drive-in");
     let key = game.game_data.career.shops[shop].trigger;
     let door = |g: &Game| {
         g.sim.drive.as_ref().and_then(|d| d.world.doors.iter().find(|x| x.keys.contains(&key)).map(|x| x.state.frame))
     };
     anyhow::ensure!(door(game) == Some(0.0), "the body shop's door shut");
     let mut frames = 0;
-    while game.scenes.shop.is_some() && frames < 200 {
+    while game.sim.scene.is_some() && frames < 200 {
         game.advance_for(1.0 / 30.0)?;
         frames += 1;
     }

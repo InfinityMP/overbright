@@ -1,4 +1,4 @@
-use super::{Session, SimSound, TickEvents, TickInput};
+use super::{Session, SimSound, TickEvents, TickInput, EncounterTick};
 use crate::{
     CareerData, Profile, ShotRoad, crash_route, event_shot, jump_flight, road_car, roam_style_frame, step_explore,
 };
@@ -22,19 +22,6 @@ pub(crate) struct RoamInput<'a> {
     pub(crate) challenge: bool,
 }
 
-/// The encounter manager's frame in free roam: what the career's
-/// rules act on between the session's two free-roam phases.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub(crate) struct EncounterTick {
-    /// The frame ran (encounters, a drive and the AI data): the outrun
-    /// timer it left (the profile's `outrun_timer`).
-    pub(crate) timer: Option<f32>,
-    /// An outrun started this frame (0x607190 → 0x532E40).
-    pub(crate) started: bool,
-    /// An outrun ended this frame: whether the player won (0x5F84A0).
-    pub(crate) ended: Option<bool>,
-}
-
 impl Session<'_> {
     /// Free roam's first phase (the step's part of the old
     /// `Game::explore_encounters`): the race status's frame in free roam
@@ -46,7 +33,7 @@ impl Session<'_> {
         let Some(roam) = input.roam else { return EncounterTick::default() };
         let had_outrun = self.encounters.as_ref().is_some_and(|e| e.outrun.is_some());
         let mut timer = None;
-        let ended = match (self.encounters.as_mut(), self.drive.as_ref(), input.ai) {
+        let ended = match (self.encounters.as_mut(), self.world.drive.as_ref(), input.ai) {
             (Some(e), Some(d), Some(ai)) => {
                 let traffic: Vec<_> = self.traffic.as_ref().filter(|t| t.region == d.region).map_or(Vec::new(), |t| {
                     t.cars
@@ -106,12 +93,12 @@ impl Session<'_> {
         }
         let Some(roam) = input.roam else { return events };
         let mut before = Vec3::ZERO;
-        if let Some(d) = self.drive.as_mut() {
+        if let Some(d) = self.world.drive.as_mut() {
             let traffic = self.traffic.as_mut().filter(|t| t.region == d.region);
             let tank_before = d.state.nitrous.map(|t| t.running.is_some());
             // The car's velocity before the update (`event_shot`).
             before = d.state.velocity;
-            step_explore(d, traffic, self.encounters.as_mut(), controls, dt, &mut self.rng, &mut events.contacts);
+            step_explore(d, traffic, self.encounters.as_mut(), controls, dt, &mut self.world.rng, &mut events.contacts);
             let roam_style = self.roam_style.get_or_insert_with(|| {
                 (ob_sim::drift::StyleManager::new(roam.tricks.to_vec(), 1), 0.0, 0.0, Default::default())
             });
@@ -138,7 +125,7 @@ impl Session<'_> {
         if expired {
             cam.events.end();
         }
-        if let Some(d) = self.drive.as_mut() {
+        if let Some(d) = self.world.drive.as_mut() {
             d.impact.follow(&cam.events);
         }
         dt
@@ -154,7 +141,7 @@ impl Session<'_> {
     /// Observed under Wine: a head-on hit on traffic in career free roam
     /// started kind 6 (slow motion 0.4 for 8 s, mover 0x0F, the HUD gone).
     fn roam_events(&mut self, dt: f32, before: Vec3, events: &mut TickEvents) {
-        let (Some(d), Some(cam)) = (self.drive.as_mut(), self.roam_camera.as_mut()) else { return };
+        let (Some(d), Some(cam)) = (self.world.drive.as_mut(), self.roam_camera.as_mut()) else { return };
         let routes = self.encounters.as_ref().map(|e| &e.routes);
         let centre = d.state.position + d.state.orientation * Vec3::from(d.car.car_type.handling.centre_of_mass);
         let s = ob_sim::event_camera::RaceState {

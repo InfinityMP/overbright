@@ -345,7 +345,7 @@ impl Game {
                 each(c.id.key(), &c.state);
             }
         }
-        if let Some(c) = self.scenes.shop.as_ref().and_then(|run| run.companion.as_ref()) {
+        if let Some(c) = self.sim.scene.as_ref().and_then(|run| run.companion.as_ref()) {
             each(c.id.key(), &c.state);
         }
     }
@@ -366,7 +366,7 @@ impl Game {
         });
         s.camera = self.sim.drive.as_ref().map(|d| d.camera);
         s.mover = self.view_history_key();
-        s.crowd = self.scenes.crowd.as_ref().map(|c| c.frame);
+        s.crowd = self.sim.crowd.as_ref().map(|c| c.frame);
         s.dt = dt;
         s.cut = s.mover != ring.prev.mover;
         s.clocks = self.tick_clocks();
@@ -437,7 +437,7 @@ impl Game {
                 (None, None) => true,
                 _ => false,
             }
-            && cur.crowd.map(f32::to_bits) == self.scenes.crowd.as_ref().map(|c| c.frame.to_bits());
+            && cur.crowd.map(f32::to_bits) == self.sim.crowd.as_ref().map(|c| c.frame.to_bits());
         // The same drive as S_n's (read before the copy below renews it).
         let same_drive = cur.drive_key == self.sim.drive.as_ref().map_or(0, |d| d.car_id.key());
         same &= same_drive || cur.mover == self.view_history_key();
@@ -468,7 +468,7 @@ impl Game {
         if !same_drive {
             s.mover = self.view_history_key();
         }
-        s.crowd = self.scenes.crowd.as_ref().map(|c| c.frame);
+        s.crowd = self.sim.crowd.as_ref().map(|c| c.frame);
         self.interp = ring;
     }
 
@@ -576,7 +576,7 @@ impl Game {
         }
         // A scene's characters (stepped with the world, 30 frames a
         // second) at the same point between the ticks.
-        if let (Some(c), Some(a), Some(n)) = (self.scenes.crowd.as_ref(), prev.crowd, cur.crowd)
+        if let (Some(c), Some(a), Some(n)) = (self.sim.crowd.as_ref(), prev.crowd, cur.crowd)
             && !cut
             && n.to_bits() == c.frame.to_bits()
             && n >= a

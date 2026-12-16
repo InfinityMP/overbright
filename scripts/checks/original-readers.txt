@@ -21,18 +21,18 @@ depends ob-world
 depends ob-studio
 depends ob-studio-gui
 uses examples ai_routes bundle jdlz texture tpf
-uses nfsu2 ai_routes bundle camera_tracks huff jdlz lights magazines parts roads solid texture viv
+uses nfsu2 ai_routes bundle camera_tracks huff jdlz lights magazines parts solid texture viv
 # the roads kind's Eq1 model runs today's parsers on the original (graduate::Kind::load_original), as the meshes kind does with solid
 uses ob-asset-format ai_routes bundle roads scenery solid texture track tpf
 uses ob-assets bundle collision eagl huff jdlz lights parameter_map parts scenery smackable solid texture texture_anim tpf track visibility viv vp6 world_anim zam
 uses ob-audio bundle viv
 uses ob-launcher bundle jdlz texture
 uses ob-map bundle collision roads tpf
-# ob-world carries the simulation code moved out of the game, which read roads before
-uses ob-world roads
 uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
 uses ob-render ai_routes bundle lights solid texture
 uses ob-sim ai_routes bundle camera_tracks eagl jdlz parts roads texture
 # ob-studio collision: the car importer checks an imported car folder for its collision volume (an importer reads the original encoding by design).
 uses ob-studio bundle collision jdlz magazines parts roads solid texture visibility viv
 uses ob-studio-gui roads visibility
+# ob-world carries the simulation code moved out of the game, which reads the road, AI-route and camera-track data directly until those kinds graduate
+uses ob-world ai_routes bundle camera_tracks parts roads

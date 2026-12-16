@@ -95,3 +95,26 @@ fn a_chaser_off_the_path_keeps_the_straight_line() {
         assert_eq!(e.outrun.as_ref().unwrap().player, native, "frame {i}");
     }
 }
+
+/// The option reaches the street racers through a real update (`TickSettings` → `Session::roam`): on when set
+/// offline, off when unset; the online guard alone forces it off.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_road_gap_option_reaches_free_roam_through_an_update() {
+    super::test_isolation::exclusive();
+    for option in [false, true] {
+        let mut game = Game::new().unwrap();
+        let mut profile = Profile::new("ROAD_GAP_TEST");
+        profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+        game.profile = Some(profile);
+        game.explore(None).unwrap();
+        assert!(game.settings.enh.parse("enh.outrun_road_gap", if option { "1" } else { "0" }));
+        game.settings.apply_enhancements();
+        game.step_for(1.0 / 60.0).unwrap();
+        assert_eq!(game.pacing.tick_settings.outrun_road_gap, option, "the tick's settings");
+        assert_eq!(game.sim.encounters.as_ref().unwrap().road_gap, option, "the street racers' flag");
+        // The store is the process's: back to native for the tests after.
+        assert!(game.settings.enh.parse("enh.outrun_road_gap", "0"));
+        game.settings.apply_enhancements();
+    }
+}

@@ -25,7 +25,7 @@ impl Game {
         // game clock runs; flow event 1 starts the script while the
         // player has no car of their own (0x513BC0); while it runs
         // it steps (0x5342A0) in place of the driving time.
-        let career_roam = !outrun && !self.race_flow.quick_free_run && self.profile.is_some() && self.scenes.shop.is_none();
+        let career_roam = !outrun && !self.race_flow.quick_free_run && self.profile.is_some() && self.sim.scene.is_none();
         if career_roam {
             self.explore_career_clock(dt);
         }

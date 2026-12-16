@@ -12,7 +12,7 @@ fn quick_circuit() -> Game {
     let event = game.quick_event(mode);
     game.quick.car = Some("350Z".into());
     game.start_race(event, true, false).unwrap();
-    assert!(game.scenes.shop.is_some(), "the race has its start scene");
+    assert!(game.sim.scene.is_some(), "the race has its start scene");
     game
 }
 

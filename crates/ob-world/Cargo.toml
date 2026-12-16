@@ -17,6 +17,8 @@ ob-map = { path = "../ob-map" }
 ob-assets = { path = "../ob-assets" }
 ob-sim = { path = "../ob-sim" }
 glam.workspace = true
+anyhow.workspace = true
+ob-settings = { path = "../ob-settings" }
 
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
@@ -30,4 +32,4 @@ ob-settings = { path = "../ob-settings", features = ["dev-harness"] }
 
 [features]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-settings/dev-harness"]

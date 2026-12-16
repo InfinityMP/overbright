@@ -609,7 +609,7 @@ fn global_value(game: &Game, accessor: &str) -> f64 {
 fn race_status(game: &Game, r: &Race) -> i32 {
     if r.timing.clock >= 0.0 {
         4
-    } else if game.scenes.shop.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32) {
+    } else if game.sim.scene.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32) {
         2
     } else {
         3
@@ -846,7 +846,7 @@ const ENC_HEADER: &str = "wall\tclock\tworld_n\trace_type\tslot\tcar\tname\tmove
 /// state and the action's speed; the player's centre of mass, velocity
 /// and forward.
 fn enc_rows(game: &Game, out: &mut String) {
-    use crate::sim::encounters::ai::belt_car_position;
+    use crate::belt_car_position;
     let (Some(e), Some(d)) = (game.sim.encounters.as_ref(), game.sim.drive.as_ref()) else { return };
     let f3 = |v: Vec3| format!("{:.3},{:.3},{:.3}", v.x, v.y, v.z);
     let player = (f3(belt_car_position(&d.car, &d.state)), f3(d.state.velocity), f3(d.state.forward()));

@@ -68,7 +68,7 @@ fn wrong_way_run(
         e.races.clear();
     }
     game.start_race(event, true, false).unwrap();
-    while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
         game.advance_for(1.0 / 30.0).unwrap();
     }
     for _ in 0..(COUNTDOWN * 30.0) as u32 + 2 {
@@ -259,7 +259,7 @@ fn wrong_way_street_x_on_keys() {
                 }
                 let st = &game.sim.drive.as_ref().unwrap().state;
                 let pos = st.position.truncate();
-                let live = race.timing.clock >= 0.0 && game.scenes.shop.is_none();
+                let live = race.timing.clock >= 0.0 && game.sim.scene.is_none();
                 let truth = race.route.road.direction(race.route.road.project(pos, Some(race.racers.me.along), 40.0));
                 let v = st.velocity.truncate();
                 // A U-turn after the car really ran backwards (a
@@ -441,7 +441,7 @@ fn rivals_run(game: &mut Game, kind: career::EventKind, track: u16, variant: u8,
         e.races.clear();
     }
     game.start_race(event, true, false).unwrap();
-    while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
         game.advance_for(1.0 / 30.0).unwrap();
     }
     for _ in 0..(COUNTDOWN * 30.0) as u32 + 2 {

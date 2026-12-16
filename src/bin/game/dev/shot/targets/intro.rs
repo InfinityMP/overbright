@@ -156,7 +156,7 @@ pub(super) fn intro_nis(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     for _ in 0..(ms / 1000.0 * 30.0) as usize {
         game.advance_for(1.0 / 30.0)?;
     }
-    anyhow::ensure!(game.scenes.shop.is_some(), "the scene still playing");
+    anyhow::ensure!(game.sim.scene.is_some(), "the scene still playing");
     finish_scene(game, gpu, format);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }

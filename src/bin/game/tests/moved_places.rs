@@ -37,7 +37,7 @@ fn garage(pack: Option<&std::path::Path>) -> Garage {
     let world_map =
         game.map_icons().iter().find(|i| i.target.is_some_and(|x| x.0 == hash)).expect("garage on the World Map").at;
     assert!(game.start_shop_scene(ob_sim::shop_scene::SceneKind::Enter, shop));
-    let origin = game.scenes.shop.as_ref().unwrap().origin.w_axis.truncate();
+    let origin = game.sim.scene.as_ref().unwrap().origin.w_axis.truncate();
     for _ in 0..4 {
         game.advance_for(1.0 / 30.0).unwrap();
     }
