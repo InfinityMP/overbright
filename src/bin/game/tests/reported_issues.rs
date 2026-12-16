@@ -309,16 +309,16 @@ fn flame_pixels_at(game: &mut Game, width: u32, height: u32, alpha: f32) -> usiz
         let _ = w.gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), width, height)
     };
-    let motion = game.sim.drive.as_ref().unwrap().motion;
+    let motion = game.sim.view.as_ref().unwrap().motion;
     game.draw_between(alpha).unwrap();
     let with = grab(game);
-    let d = game.sim.drive.as_mut().unwrap();
-    d.motion = motion;
-    let kept = d.effects.system.particles.clone();
-    d.effects.system.particles.retain(|p| p.key != FLAME_KEY);
+    let v = game.sim.view.as_mut().unwrap();
+    v.motion = motion;
+    let kept = v.effects.system.particles.clone();
+    v.effects.system.particles.retain(|p| p.key != FLAME_KEY);
     game.draw_between(alpha).unwrap();
     let without = grab(game);
-    game.sim.drive.as_mut().unwrap().effects.system.particles = kept;
+    game.sim.view.as_mut().unwrap().effects.system.particles = kept;
     with.chunks_exact(4)
         .zip(without.chunks_exact(4))
         .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
@@ -611,7 +611,7 @@ fn player_nitro_flames_visible_on_window_path() {
                                 continue;
                             }
                             active += 1;
-                            let mut flames = d.effects.system.clone();
+                            let mut flames = game.sim.view.as_ref().unwrap().effects.system.clone();
                             flames.particles.retain(|p| p.key == FLAME_KEY);
                             let axes = CameraAxes::look(d.camera.forward(), d.camera.up);
                             let quads = flames.quads(
@@ -766,7 +766,7 @@ fn quick_drag_standing_rival_statuses() {
 /// window's draw), set again around each update: a drive the update
 /// rebuilds starts on `EffectsOrder::NATIVE`.
 fn set_effects_order(game: &mut Game, order: EffectsOrder) {
-    if let Some(d) = game.sim.drive.as_mut() {
+    if let Some(d) = game.sim.view.as_mut() {
         d.effects.order = order;
     }
 }
@@ -1072,7 +1072,7 @@ fn start_scene_flames_visible() {
     while game.scenes.shop.is_some() && frames < 400 {
         game.step_for(1.0 / 30.0).unwrap();
         frames += 1;
-        let d = game.sim.drive.as_ref().unwrap();
+        let d = game.sim.view.as_ref().unwrap();
         let n = d.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY && p.key < FLAME_KEY + 8).count();
         if n == 0 {
             game.draw().unwrap();
@@ -1086,16 +1086,16 @@ fn start_scene_flames_visible() {
             let _ = w.gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
             ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), width, height)
         };
-        let motion = game.sim.drive.as_ref().unwrap().motion;
+        let motion = game.sim.view.as_ref().unwrap().motion;
         game.draw().unwrap();
         let a = grab(&mut game);
-        let d = game.sim.drive.as_mut().unwrap();
+        let d = game.sim.view.as_mut().unwrap();
         d.motion = motion;
         let kept = d.effects.system.particles.clone();
         d.effects.system.particles.retain(|p| !(p.key >= FLAME_KEY && p.key < FLAME_KEY + 8));
         game.draw().unwrap();
         let b = grab(&mut game);
-        game.sim.drive.as_mut().unwrap().effects.system.particles = kept;
+        game.sim.view.as_mut().unwrap().effects.system.particles = kept;
         let px = a
             .chunks_exact(4)
             .zip(b.chunks_exact(4))
@@ -1202,9 +1202,9 @@ fn race_on_the_free_roam_drive_hides_the_markers() {
         d.state.position = (t.position.truncate() + glam::Vec2::new(30.0, 0.0)).extend(d.state.position.z);
         g.marker_effects();
     };
-    let lit = |g: &Game| g.sim.drive.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
+    let lit = |g: &Game| g.sim.view.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
     near(&mut game);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam: the tip's marker");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam: the tip's marker");
     let event = game
         .game_data
         .career
@@ -1225,7 +1225,7 @@ fn race_on_the_free_roam_drive_hides_the_markers() {
     assert_eq!(lit(&game), 0, "nor later");
     game.mode = Mode::Explore;
     near(&mut game);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the tip's marker back");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the tip's marker back");
 }
 
 /// A magazine / DVD photo shoot's showcase hides the map markers: the
@@ -1261,13 +1261,13 @@ fn showcase_hides_the_markers() {
         d.camera.position = d.state.position + Vec3::Z * 3.0;
         g.marker_effects();
     };
-    let lit = |g: &Game| g.sim.drive.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
+    let lit = |g: &Game| g.sim.view.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
     let keyed = |g: &Game| {
-        let s = &g.sim.drive.as_ref().unwrap().effects.system;
+        let s = &g.sim.view.as_ref().unwrap().effects.system;
         s.particles.iter().filter(|p| (MARKER_KEY..MARKER_KEY + 12).contains(&p.key)).count()
     };
     near(&mut game, spot.position);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[camera].is_some(), "free roam: the camera icon");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[camera].is_some(), "free roam: the camera icon");
     let settings = crate::sim::TickSettings::take(&game.settings.custom);
     for _ in 0..30 {
         game.particle_effects(1.0 / 60.0, &settings);
@@ -1287,7 +1287,7 @@ fn showcase_hides_the_markers() {
         *game.sim.route_triggers.tips().find(|t| p.tip_pending(&game.game_data.career, t.name)).expect("an unsent engage tip")
     };
     near(&mut game, t.position);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the markers back");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the markers back");
 }
 
 /// The first intro race (stage 0's first circuit in Rachel's 350Z,
@@ -1446,7 +1446,7 @@ fn collected_world_icons_go_at_once() {
     let alive = |g: &Game, name: &str| {
         let d = g.sim.drive.as_ref().unwrap();
         let group = d.world.emitters.group(ob_formats::formats::hash::bin_hash(name));
-        d.effects.system.particles.iter().filter(|p| group.contains(&(p.description as usize))).count()
+        g.sim.view.as_ref().unwrap().effects.system.particles.iter().filter(|p| group.contains(&(p.description as usize))).count()
     };
     let (t, b) = {
         let p = game.profile.as_ref().unwrap();
@@ -2012,7 +2012,7 @@ fn bumper_view_draws_no_neon_tubes_of_the_players_car_in_every_mode() {
         }
         let d = game.sim.drive.as_ref().unwrap();
         let hidden = view_leaves_out_player(&game.mode, d, game.scenes.shop.as_ref(), false);
-        let poses = crate::render::snapshot::FramePoses::live(Some(d));
+        let poses = crate::render::snapshot::FramePoses::live(Some(d), game.sim.view.as_ref());
         let cars = DrawnCars::of_parts(
             &game.mode,
             game.sim.paused_race.as_ref(),
@@ -2025,7 +2025,7 @@ fn bumper_view_draws_no_neon_tubes_of_the_players_car_in_every_mode() {
         let opts = ob_render::render::RenderOptions::default();
         let with = |hide: bool| {
             crate::render::native::glows::glow_quads(
-                d, &d.camera, cars.poses, cars.race, cars.encounters, cars.traffic, 16.0 / 9.0, 1.0, None, &opts, 0, hide,
+                d, game.sim.view.as_ref().unwrap(), &d.camera, cars.poses, cars.race, cars.encounters, cars.traffic, 16.0 / 9.0, 1.0, None, &opts, 0, hide,
             )
             .len()
         };

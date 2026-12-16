@@ -15,7 +15,8 @@ use crate::*;
 /// `drawn`: the frame's drawn sections (`World::drawn_sections_at` at the
 /// camera); `camera`: the frame's.
 pub(crate) fn fill_flare_pools(
-    d: &mut Drive,
+    d: &Drive,
+    v: &mut DriveView,
     blink: bool,
     camera: &Camera,
     world_renderer: Option<&WorldRenderer>,
@@ -23,13 +24,13 @@ pub(crate) fn fill_flare_pools(
     drawn: Option<&[u32]>,
     opts: &ob_render::render::RenderOptions,
 ) {
-    d.flare_pools.clear();
-    d.flare_pools.blink = blink;
+    v.flare_pools.clear();
+    v.flare_pools.blink = blink;
     let world = &d.world;
     let Some(visible) = drawn else { return };
     // The light placements in the drawn sections, in the world's order
     // (as testing each one's section against the list).
-    let mut lights = std::mem::take(&mut d.flare_lights);
+    let mut lights = std::mem::take(&mut v.flare_lights);
     world.light_placements_in(visible, &mut lights);
     let eye = camera.position;
     let forward = camera.forward();
@@ -59,17 +60,17 @@ pub(crate) fn fill_flare_pools(
         }
         let solid = if lod_b { p.mid_solid } else { Some(p.solid) };
         let Some(solid) = solid else { continue };
-        d.flare_pools.add_markers_faded(p.transform, &world.solids[solid].light_markers, fade.unwrap_or(1.0));
+        v.flare_pools.add_markers_faded(p.transform, &world.solids[solid].light_markers, fade.unwrap_or(1.0));
     }
-    d.flare_lights = lights;
+    v.flare_lights = lights;
 }
 
 /// The flag girl's flare glows this frame (0x436050 → 0x4335C0 →
 /// 0x433090, into pool 1 with mask 3) while the race start scene's
 /// characters play; `frame`: the crowd's frame as drawn.
-pub(crate) fn flag_girl_flares(d: &mut Drive, c: &SceneCrowd, frame: f32) {
+pub(crate) fn flag_girl_flares(v: &mut DriveView, c: &SceneCrowd, frame: f32) {
     for p in c.set.flare_glows(frame / ob_assets::world::SCENE_FPS, c.origin, &c.lifts) {
-        d.flare_pools.add_flag_girl_flare(p);
+        v.flare_pools.add_flag_girl_flare(p);
     }
 }
 

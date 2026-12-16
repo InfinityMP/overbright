@@ -170,6 +170,7 @@ pub(crate) use shops::{graphics::*, performance::*};
 pub(crate) use loads::{loading_screen::*, preload::*};
 #[path = "game/sim/mod.rs"]
 mod sim;
+pub(crate) use render::drive_view::DriveView;
 pub(crate) use render::state::RenderState;
 pub(crate) use sim::car_id::{CarId, DrawId};
 pub(crate) use sim::drive::*;

@@ -165,7 +165,7 @@ fn player_nitro_car_frame_coverage() {
                 let stage = d.state.drivetrain.as_ref().unwrap().nitrous;
                 if stage != 0 && !ob_audio::audio::carfx::purging(stage, d.state.speed(), d.state.gas()) {
                     active += 1;
-                    let mut fx = d.effects.system.clone();
+                    let mut fx = game.sim.view.as_ref().unwrap().effects.system.clone();
                     fx.particles.retain(|p| p.key == FLAME_KEY);
                     let axes = CameraAxes::look(d.camera.forward(), d.camera.up);
                     let q = fx.quads(
@@ -370,7 +370,7 @@ fn player_nitro_live_step_variable_frames() {
             let stage = d.state.drivetrain.as_ref().map_or(0, |t| t.nitrous);
             if stage != 0 && !ob_audio::audio::carfx::purging(stage, d.state.speed(), d.state.gas()) {
                 active += 1;
-                let mut flames = d.effects.system.clone();
+                let mut flames = game.sim.view.as_ref().unwrap().effects.system.clone();
                 flames.particles.retain(|p| p.key == FLAME_KEY);
                 no_particles += usize::from(flames.particles.is_empty());
                 let axes = CameraAxes::look(d.camera.forward(), d.camera.up);

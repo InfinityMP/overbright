@@ -5,7 +5,7 @@ impl Game {
     /// game's 0x492E10 runs in the world update).
     /// `settings`: the tick's (`Pacing::tick_settings`, docs/developing/frame-settings.md).
     pub(crate) fn particle_effects(&mut self, dt: f32, settings: &crate::sim::TickSettings) {
-        let Some(d) = self.sim.drive.as_mut() else { return };
+        let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) else { return };
         let mut cars = vec![Some((&d.car, &d.state))];
         match &self.mode {
             Mode::Race(r) => cars.extend(r.racers.rivals.iter().map(|r| Some((&r.car, &r.state)))),
@@ -36,7 +36,7 @@ impl Game {
             }
         }
         // Particle System (custom value 10, 0x870CEC).
-        d.effects.system.particles_off = self.settings.custom[10] == 0;
+        v.effects.system.particles_off = self.settings.custom[10] == 0;
         // The marker effects' race gate (0x605790, every world update):
         // with a race on (race type 0x89E7B0 non-zero, but for type 1
         // with no laps) all 12 slots go off (0x605C37 → 0x602230): the
@@ -44,7 +44,7 @@ impl Game {
         // free-roam drive would keep the last placement; back in free roam
         // `marker_effects` places them again.
         if matches!(self.mode, Mode::Race(_)) {
-            d.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
+            v.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
         }
         // The start scene's flag girl (0x436050 → 0x4335C0 → 0x433090).
         // prov: inferred game.particle_effects
@@ -52,8 +52,8 @@ impl Game {
         // (0x492E10) in the frame.
         if let (Mode::Race(_), Some(c)) = (&self.mode, self.scenes.crowd.as_ref()) {
             let flares = c.set.flares(c.frame / ob_assets::world::SCENE_FPS, c.origin, &c.lifts);
-            d.effects.system.views = vec![d.camera.position];
-            d.effects.flag_girl(&d.world.emitters, &flares);
+            v.effects.system.views = vec![d.camera.position];
+            v.effects.flag_girl(&d.world.emitters, &flares);
         }
         // The race start scene's car effects (`shop_scene::effects`): the
         // player on its grid slot's car, each rival on its own (the
@@ -74,9 +74,9 @@ impl Game {
             }
             _ => Vec::new(),
         };
-        let order = d.effects.order;
-        d.effects.rain = d.weather.amount;
-        d.effects.knocked = d.props.knocked_poses(&d.world);
-        d.effects.step_in_order(&d.world, d.camera.position, &cars, &scene_flames, order, dt, settings);
+        let order = v.effects.order;
+        v.effects.rain = d.weather.amount;
+        v.effects.knocked = d.props.knocked_poses(&d.world);
+        v.effects.step_in_order(&d.world, d.camera.position, &cars, &scene_flames, order, dt, settings);
     }
 }

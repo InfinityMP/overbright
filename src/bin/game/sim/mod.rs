@@ -21,6 +21,9 @@ pub(crate) use tick_settings::TickSettings;
 /// (were `Game` fields).
 pub(crate) struct SimSession {
     pub(crate) drive: Option<Drive>,
+    /// What only the drawing reads of the drive (`Some` exactly when
+    /// `drive` is).
+    pub(crate) view: Option<DriveView>,
     /// A race paused by the pause menu.
     pub(crate) paused_race: Option<Race>,
     /// The last finished race with its recording, for the post-race
@@ -82,6 +85,7 @@ impl SimSession {
     pub(crate) fn new(route_triggers: career::RouteTriggers, ai: Option<AiData>) -> SimSession {
         SimSession {
             drive: None,
+            view: None,
             paused_race: None,
             replay: None,
             race_globals: Default::default(),

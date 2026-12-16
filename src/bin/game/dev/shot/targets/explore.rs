@@ -883,9 +883,9 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             }
             Ok(())
         })?;
-        if fx_shot && let Some(d) = game.sim.drive.as_ref() {
-            let fx = &d.effects.sparks_fire.sim;
-            let flames = d.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY).count();
+        if fx_shot && let (Some(d), Some(v)) = (game.sim.drive.as_ref(), game.sim.view.as_ref()) {
+            let fx = &v.effects.sparks_fire.sim;
+            let flames = v.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY).count();
             if env.fx.dump {
                 for s in fx.sparks.iter().take(6) {
                     eprintln!(
@@ -903,13 +903,14 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 d.state.speed() * 3.6,
                 d.state.drivetrain.as_ref().map_or(0, |t| t.gear),
                 fx.sparks.len(),
-                d.effects.system.particles.len(),
+                v.effects.system.particles.len(),
                 d.car.car_type.turbo_level,
                 d.state.position
             );
         }
         if std::env::var_os("NOS_SHOT").is_some() && i % 15 == 0 {
             let d = game.sim.drive.as_ref().unwrap();
+            let v = game.sim.view.as_ref().unwrap();
             eprintln!("compression {:?}", d.state.wheel_poses(&d.car).map(|w| w.lift));
             eprintln!(
                 "t {:.1} speed {:.1} km/h nitrous {:?} capacity {} shots {} stage {} particles {}",
@@ -919,10 +920,10 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 d.car.car_type.handling.nitrous_capacity,
                 d.car.car_type.handling.nitrous_shots,
                 d.state.drivetrain.as_ref().map_or(0, |t| t.nitrous),
-                d.effects.system.particles.len()
+                v.effects.system.particles.len()
             );
             // The purge's share (NOS_PURGE: car effect kinds 13 / 14).
-            let purge = d.effects.system.particles.iter().filter(|p| p.palette != 0).count();
+            let purge = v.effects.system.particles.iter().filter(|p| p.palette != 0).count();
             eprintln!("purge particles {purge} groups {:08X?}", d.car.purge.as_ref().map(|f| f.groups));
         }
     }

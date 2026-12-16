@@ -156,9 +156,10 @@ impl Game {
                 // Resume, its first after the load is the city start's
                 // 0x527D40 (**measured**, the sequence log, docs/original/rng.md).
                 p.start_career(&self.game_data.career);
-                if let Some(mut d) = self.sim.drive.take() {
+                let mut view = self.sim.view.take().unwrap_or_default();
+                if let Some(d) = self.sim.drive.take() {
                     let device = self.platform.window.as_ref().map(|w| w.gpu.device.clone());
-                    self.render.resident_water = Some(std::mem::take(&mut d.effects.water).for_new_drive());
+                    self.render.resident_water = Some(std::mem::take(&mut view.effects.water).for_new_drive());
                     self.loads.resident = Some((d.region, d.world));
                     self.loads.kept_ahead = None;
                     self.render.resident = device.zip(self.render.world.take());

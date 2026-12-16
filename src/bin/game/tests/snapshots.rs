@@ -114,8 +114,9 @@ fn carried_particles_follow_the_drawn_car_in_a_copy() {
     testkit::game();
     let mut game = moving_explore();
     let d = game.sim.drive.as_mut().unwrap();
+    let v = game.sim.view.as_mut().unwrap();
     let at = d.state.position + Vec3::Z;
-    let mut p = d.effects.system.particles.first().copied().unwrap_or(ob_assets::particles::Particle {
+    let mut p = v.effects.system.particles.first().copied().unwrap_or(ob_assets::particles::Particle {
         description: 0,
         palette: 0,
         key: 0,
@@ -132,10 +133,10 @@ fn carried_particles_follow_the_drawn_car_in_a_copy() {
     // A particle born in the newest tick (an id S_{n−1} has not).
     p.id = u32::MAX;
     p.position = at;
-    d.effects.system.particles.push(p);
-    let i = d.effects.system.particles.len() - 1;
+    v.effects.system.particles.push(p);
+    let i = v.effects.system.particles.len() - 1;
     let f = game.frame_poses(0.5);
-    let live = game.sim.drive.as_ref().unwrap().effects.system.particles.clone();
+    let live = game.sim.view.as_ref().unwrap().effects.system.particles.clone();
     let drawn = f.particles(&live);
     let now = glam::Mat4::from_rotation_translation(live_state(&game).orientation, live_state(&game).position);
     let moved = glam::Mat4::from_rotation_translation(f.player().orientation, f.player().position);
@@ -196,7 +197,7 @@ fn a_draw_between_ticks_writes_no_simulation_state() {
         // column counts drawn frames; hud / fe / vis / envf hold what
         // the draw stepped then: the HUD, the front end, the visuals, the env cube).
         let d = game.sim.drive.as_ref().unwrap();
-        (a[1..].to_vec(), [b[0], b[1], b[2], b[5]], CarPose::of(&d.state), bits(d.camera.position), d.effects.system.particles.len())
+        (a[1..].to_vec(), [b[0], b[1], b[2], b[5]], CarPose::of(&d.state), bits(d.camera.position), game.sim.view.as_ref().unwrap().effects.system.particles.len())
     };
     let before = sim(&game);
     let values = |game: &Game| {
@@ -257,7 +258,7 @@ fn drawn_objects(game: &Game, f: &crate::render::snapshot::FramePoses) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     let Some(d) = game.sim.drive.as_ref() else { return 0 };
-    for p in f.particles(&d.effects.system.particles) {
+    for p in f.particles(&game.sim.view.as_ref().unwrap().effects.system.particles) {
         (p.id, bits(p.position), p.life, p.frame).hash(&mut h);
     }
     for s in f.particle_scale() {
@@ -320,7 +321,7 @@ fn drawn_objects_are_the_ticks_at_the_ends_and_between_inside() {
         keep_moving_in_rain(&mut game);
         game.advance(1.0 / 60.0).unwrap();
         let (prev, d) = (&game.interp.prev, game.sim.drive.as_ref().unwrap());
-        let live = &d.effects.system.particles;
+        let live = &game.sim.view.as_ref().unwrap().effects.system.particles;
         // α = 0: S_{n−1}.
         let f = game.frame_poses(0.0);
         let drawn = f.particles(live);

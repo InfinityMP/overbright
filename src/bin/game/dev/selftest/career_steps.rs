@@ -886,7 +886,7 @@ pub(super) fn free_roam_checks(game: &mut Game) -> Result<()> {
         matches!(game.mode, Mode::Explore) && game.career_world.marker == Some(MarkerTarget::Event(event)),
         "the event's marker current, no dialog yet"
     );
-    let lit: Vec<_> = game.sim.drive.as_ref().map_or_else(Vec::new, |d| {
+    let lit: Vec<_> = game.sim.view.as_ref().map_or_else(Vec::new, |d| {
         d.effects
             .markers
             .iter()

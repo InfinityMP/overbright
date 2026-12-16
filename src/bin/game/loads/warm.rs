@@ -258,7 +258,7 @@ impl Game {
         if self.render.warmed.as_ref() == Some(&target) {
             return;
         }
-        let (Some(w), Some(d)) = (self.platform.window.as_mut(), self.sim.drive.as_mut()) else { return };
+        let (Some(w), Some(d), Some(v)) = (self.platform.window.as_mut(), self.sim.drive.as_ref(), self.sim.view.as_mut()) else { return };
         let _t = ob_core::prof::span("warm for the settings");
         // The last frame's end first: its render threads read the renderers'
         // sets this replaces.
@@ -273,7 +273,7 @@ impl Game {
             w.post.as_mut(),
             &d.world,
             &d.region,
-            &mut d.effects,
+            &mut v.effects,
         );
         self.render.warmed = Some(target);
     }

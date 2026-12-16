@@ -286,8 +286,8 @@ impl Game {
     /// The camera's velocity, at the update's end.
     fn tick_camera_motion(&mut self, dt: f32) {
         // The camera's velocity (camera +0x1E0, 0x4474A4).
-        if let Some(d) = self.sim.drive.as_mut() {
-            d.motion.camera(d.camera.position, dt);
+        if let (Some(d), Some(v)) = (self.sim.drive.as_ref(), self.sim.view.as_mut()) {
+            v.motion.camera(d.camera.position, dt);
         }
     }
 }

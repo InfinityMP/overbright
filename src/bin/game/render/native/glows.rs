@@ -88,6 +88,7 @@ pub(crate) fn tube_view(camera: &ob_render::render::Camera, aspect: f32) -> ob_a
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn glow_quads(
     d: &Drive,
+    v: &DriveView,
     camera: &Camera,
     poses: &render::snapshot::FramePoses,
     race: Option<&Race>,
@@ -165,7 +166,7 @@ pub(crate) fn glow_quads(
     let t = poses.player().transform();
     ob_assets::glow::pool_sprites(
         &view,
-        &d.flare_pools,
+        &v.flare_pools,
         Some((t.w_axis.truncate(), t.x_axis.truncate().normalize_or_zero())),
         &mut quads,
     );
@@ -189,7 +190,8 @@ pub(crate) fn glow_quads(
 /// 0x490920's mode 2, mirrored below the road and streaked by the
 /// wetness, from view 1's camera (view 4 shares it).
 pub(crate) fn reflection_glows(
-    d: &mut Drive,
+    d: &Drive,
+    v: &mut DriveView,
     camera: &Camera,
     aspect: f32,
     drawn: Option<&[u32]>,
@@ -212,11 +214,11 @@ pub(crate) fn reflection_glows(
         &world.flare_packs,
         drawn,
         d.weather.wet,
-        &mut d.flare_mirrors,
+        &mut v.flare_mirrors,
         &mut ground,
         &mut quads,
     );
     // 0x5CACB5: then the pooled flares (pool 1), after 0x61ACF0's list.
-    ob_assets::glow::pool_reflection_sprites(&view, &d.flare_pools, d.weather.wet, &mut ground, &mut quads);
+    ob_assets::glow::pool_reflection_sprites(&view, &v.flare_pools, d.weather.wet, &mut ground, &mut quads);
     quads
 }

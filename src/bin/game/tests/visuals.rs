@@ -23,13 +23,14 @@ fn explore() -> Game {
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(profile);
     game.explore(None).unwrap();
-    let d = game.sim.drive.as_mut().unwrap();
-    d.fog = FogState::default();
-    d.tint = ScreenTintState::default();
-    d.horizon_fog = HorizonFog::default();
-    d.motion = MotionBlur::default();
-    d.vis = Default::default();
-    d.flare_pools_clock = d.clock;
+    let d = game.sim.drive.as_ref().unwrap();
+    let v = game.sim.view.as_mut().unwrap();
+    v.fog = FogState::default();
+    v.tint = ScreenTintState::default();
+    v.horizon_fog = HorizonFog::default();
+    v.motion = MotionBlur::default();
+    v.vis = Default::default();
+    v.flare_pools_clock = d.clock;
     game.visuals = Default::default();
     game.platform.keys.insert(KeyCode::KeyW);
     game
