@@ -31,6 +31,8 @@ pub enum Why {
     EarlierRelease,
     /// Recorded with the player's garage car: its parts and tuning are not in the run.
     Garage,
+    /// The garage field is of a version this game does not read.
+    GarageUnreadable(String),
     /// Another simulation build.
     Build { run: String },
     /// Another math version.
@@ -39,6 +41,50 @@ pub enum Why {
     Data,
     /// Other gameplay settings.
     Settings { run: String, here: String },
+}
+
+/// The player's car as a run was raced with it: the car, its fitted parts (slot, part hash) and its performance
+/// upgrades. The run's header carries it (`garage=1;CAR;slot.hash,...;id,...`) when the run did not name its car, so a
+/// replay starts that car instead of the local profile's. A recorded run has the profile let go (tuning at its
+/// defaults, no hydraulics), so these three are all the build there is.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Garage {
+    pub car: String,
+    pub parts: Vec<(u8, u32)>,
+    pub perf: Vec<u8>,
+}
+
+impl Garage {
+    /// The header's version of the field.
+    pub const VERSION: u8 = 1;
+
+    pub fn encode(&self) -> String {
+        let parts: Vec<String> = self.parts.iter().map(|(s, h)| format!("{s:x}.{h:x}")).collect();
+        let perf: Vec<String> = self.perf.iter().map(|p| p.to_string()).collect();
+        format!("{};{};{};{}", Self::VERSION, self.car, parts.join(","), perf.join(","))
+    }
+
+    /// Err: in words, a version this game does not know or a field that does not read.
+    pub fn decode(s: &str) -> Result<Garage, String> {
+        let f: Vec<&str> = s.split(';').collect();
+        let [v, car, parts, perf] = f[..] else { return Err("the garage field is not four parts".into()) };
+        if v.parse::<u8>().ok() != Some(Self::VERSION) {
+            return Err(format!("the garage field is version {v}, this game reads version {}", Self::VERSION));
+        }
+        let bad = || "the garage field does not read".to_string();
+        let mut g = Garage { car: car.to_string(), ..Default::default() };
+        if g.car.is_empty() {
+            return Err(bad());
+        }
+        for p in parts.split(',').filter(|p| !p.is_empty()) {
+            let (a, b) = p.split_once('.').ok_or_else(bad)?;
+            g.parts.push((u8::from_str_radix(a, 16).map_err(|_| bad())?, u32::from_str_radix(b, 16).map_err(|_| bad())?));
+        }
+        for p in perf.split(',').filter(|p| !p.is_empty()) {
+            g.perf.push(p.parse().map_err(|_| bad())?);
+        }
+        Ok(g)
+    }
 }
 
 /// How a run plays on any PC.
@@ -57,8 +103,10 @@ pub fn portability(h: &Header) -> Portability {
         Portability::GhostOnly(Why::NoInputs)
     } else if h.math < MATH || h.build.is_empty() {
         Portability::GhostOnly(Why::EarlierRelease)
-    } else if h.car.is_empty() {
+    } else if h.car.is_empty() && h.garage.is_empty() {
         Portability::GhostOnly(Why::Garage)
+    } else if let Some(e) = (h.car.is_empty()).then(|| Garage::decode(&h.garage).err()).flatten() {
+        Portability::GhostOnly(Why::GarageUnreadable(e))
     } else {
         Portability::Any { data: h.data != 0 }
     }
@@ -105,6 +153,7 @@ impl Why {
             Why::NoInputs => "the run has no recorded inputs, so it cannot be re-simulated; it plays as a ghost".into(),
             Why::EarlierRelease => "the run was recorded by an earlier release, before runs could be re-simulated on another PC; it plays as a ghost".into(),
             Why::Garage => "the run was recorded with your garage's car; its parts and tuning are not in the run, so it cannot be re-simulated; it plays as a ghost".into(),
+            Why::GarageUnreadable(e) => format!("the run's garage car cannot be read ({e}), so it is not re-simulated; it plays as a ghost"),
             Why::Build { run } => format!(
                 "the run was recorded by Overbright {run}, this is {}: the simulation may differ between releases, so it is not re-simulated; it plays as a ghost",
                 build()
@@ -128,6 +177,21 @@ mod tests {
 
     fn run() -> Header {
         Header { math: MATH, build: build().into(), inputs: true, car: "RX8".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_garage_round_trips_and_a_run_that_carries_one_re_simulates() {
+        let g = Garage { car: "PEUGOT".into(), parts: vec![(9, 0xE643_0012), (0xA1, 7)], perf: vec![3, 12] };
+        assert_eq!(Garage::decode(&g.encode()).unwrap(), g);
+        assert_eq!(g.encode(), "1;PEUGOT;9.e6430012,a1.7;3,12");
+        let bare = Garage { car: "240SX".into(), ..Default::default() };
+        assert_eq!(Garage::decode(&bare.encode()).unwrap(), bare);
+        let h = Header { car: String::new(), garage: g.encode(), ..run() };
+        assert_eq!(check(&h, &Here::default()), Ok(()));
+        let newer = Header { garage: "2;PEUGOT;;".into(), ..h.clone() };
+        let e = check(&newer, &Here::default()).unwrap_err();
+        assert!(e.words().contains("version 2") && e.words().contains("ghost"), "{}", e.words());
+        assert!(Garage::decode("1;;;").is_err() && Garage::decode("1;A;zz;").is_err());
     }
 
     #[test]

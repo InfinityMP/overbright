@@ -737,6 +737,14 @@ impl Game {
         match self.profile.take() {
             // The focus's car (the save let go, as for the default).
             _ if t.car.is_some() => {}
+            // The car the replayed run was raced with, as its header has it (not the profile's).
+            _ if t.garage.is_some() => {
+                let g = t.garage.as_ref().expect("checked");
+                let car = self.game_data.car_types.iter().find(|c| c.name.eq_ignore_ascii_case(&g.car)).with_context(|| format!("no car {}", g.car))?;
+                self.quick.car = Some(car.name.clone());
+                self.quick.parts = (!g.parts.is_empty() || !g.perf.is_empty())
+                    .then(|| (g.parts.iter().copied().collect(), g.perf.iter().copied().collect()));
+            }
             Some(p) if !p.car.is_empty() => {
                 let installed = ob_assets::car::with_derived_slots(&p.installed, &self.game_data.parts, &p.car);
                 self.quick.parts = Some((installed, p.perf.clone()));

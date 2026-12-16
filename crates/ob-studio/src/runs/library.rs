@@ -277,12 +277,15 @@ mod portable_tests {
         // A run of the garage's car (no `car=`): its parts and tuning are not in the file.
         let garage = "OBSIM 1 schema=ob.run/1.4 mode=race seed=1 race=r track=1 laps=1 checkpoints=1 hash=1 math=1 build=0.11.0 inputs=1";
         std::fs::write(d.join("garage.obrun"), format!("{garage}\nEND finish\n")).unwrap();
+        // The same run carrying its garage car re-simulates.
+        std::fs::write(d.join("carried.obrun"), format!("{garage} garage=1;PEUGOT;;\nEND finish\n")).unwrap();
         std::fs::write(d.join("old.obrun"), "OBSIM 1 mode=race seed=1 race=r track=1 laps=1 checkpoints=1\nEND finish\n").unwrap();
         let p = |n: &str| list(&d).into_iter().find(|e| e.name == n).unwrap().portability.unwrap();
         assert_eq!(p("plain"), Portability::Any { data: false });
         assert_eq!(p("mod"), Portability::Any { data: true });
         assert_eq!(p("noin"), Portability::GhostOnly(Why::NoInputs));
         assert_eq!(p("garage"), Portability::GhostOnly(Why::Garage));
+        assert_eq!(p("carried"), Portability::Any { data: false });
         assert_eq!(p("old"), Portability::GhostOnly(Why::NoInputs));
     }
 }

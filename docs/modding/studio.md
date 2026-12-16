@@ -452,7 +452,7 @@ leaves room for.
   toolbar) is kept there by itself as `sim-<race>-seed<n>`; a run file put in that folder shows up too. Enter (A)
   opens the row in the view, paused at the start: scrub, play, step, change the speed and ride with a car as for any
   run, at any display rate. Under the row the cursor is on: Open, Compare, Replay check, Take over here, Race against it, Make a race, Rename and Delete (Enter, C, R, T, G, M, F2, Delete). Rename
-  never replaces another run; each row's last line says "Re-simulates on any PC" (with "(mods)" after it when the run was recorded with gameplay mods) or "Ghost only" (no recorded inputs, recorded before 0.11, or recorded with your garage's car, whose parts and tuning are not in the run); the game re-simulates a run only with the same build, gameplay data and gameplay settings and shows it as a ghost otherwise (asset-format/runs.md, 3.9). Delete asks first (Enter deletes, Esc keeps). The pad's D-pad moves over the rows, A
+  never replaces another run; each row's last line says "Re-simulates on any PC" (with "(mods)" after it when the run was recorded with gameplay mods) or "Ghost only" (no recorded inputs, or recorded before 0.11); the game re-simulates a run only with the same build, gameplay data and gameplay settings and shows it as a ghost otherwise (asset-format/runs.md, 3.9). Delete asks first (Enter deletes, Esc keeps). The pad's D-pad moves over the rows, A
   opens, X's menu has the rest.
 - Telemetry. For the car chosen (the one followed, else the first racer): its speed over the run's time, and how
   far it is from the racing line, left of its way positive (the race's start, checkpoints and finish in the open

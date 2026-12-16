@@ -162,13 +162,42 @@ impl Game {
 
     /// Why the run at `path` is not re-simulated here, in words (None: it is, or the file does not read: the replay
     /// says that itself). The window's take-over shows such a run as a ghost instead.
-    pub(crate) fn replay_refusal(path: &std::path::Path, kb_steer: u8) -> Option<String> {
+    pub(crate) fn replay_refusal(&self, path: &std::path::Path) -> Option<String> {
         let text = std::fs::read_to_string(path).ok()?;
         let (_, header) = match Feed::read(&text, None) {
             Ok(r) => r,
             Err(e) => return Some(e),
         };
-        ob_map::tools::map::sim::portable::check(&header, &crate::enh::sim_stream::portable_here(kb_steer)).err().map(|w| w.words())
+        let kb_steer = self.settings.enh.pad.kb_steer;
+        if let Err(why) = ob_map::tools::map::sim::portable::check(&header, &crate::enh::sim_stream::portable_here(kb_steer)) {
+            return Some(why.words());
+        }
+        self.garage_refusal(&header)
+    }
+
+    /// Why the garage car the run carries (`garage=`) cannot be started here: a car or a part this game does not
+    /// have (a part of a pack or mod this PC lacks). None: no garage, or it starts.
+    pub(crate) fn garage_refusal(&self, header: &ob_map::tools::map::sim::format::Header) -> Option<String> {
+        if !header.car.is_empty() || header.garage.is_empty() {
+            return None;
+        }
+        let g = ob_map::tools::map::sim::portable::Garage::decode(&header.garage).ok()?;
+        if !self.game_data.car_types.iter().any(|c| c.name.eq_ignore_ascii_case(&g.car)) {
+            return Some(format!("the run's car {} is not in this game (a car of a pack or mod this PC lacks), so it is not re-simulated; it plays as a ghost", g.car));
+        }
+        let missing: Vec<String> = g
+            .parts
+            .iter()
+            .filter(|&&(slot, hash)| self.game_data.parts.find(&g.car, usize::from(slot), Some(hash), None).is_none())
+            .map(|&(slot, hash)| format!("slot {slot:#x} part {hash:#010x}"))
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "the run's {} is fitted with parts this game does not have ({}): a part of a pack or mod this PC lacks, so it is not re-simulated; it plays as a ghost",
+                g.car,
+                missing.join(", ")
+            )
+        })
     }
 
     /// `--replay <run>`: the feed of the run (`take_over`: the window's run; none: a headless replay), and the
@@ -240,6 +269,9 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
             path.display()
         );
     }
+    if let Some(why) = game.garage_refusal(&header) {
+        anyhow::bail!("--replay {}: the run is not re-simulated: {why} (show it as a ghost with --ghost {})", path.display(), path.display());
+    }
     if header.rules {
         game.session_rules = ob_world::SessionRules::VERIFIED;
     }
@@ -248,6 +280,9 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
     // The run's own car (`car=`): the replay does not take another from the command line or the profile.
     if t.car.is_none() && !header.car.is_empty() {
         t.car = Some(header.car.clone());
+    } else if t.car.is_none() && t.garage.is_none() && !header.garage.is_empty() {
+        // No car named: the car it was raced with, not the local profile's.
+        t.garage = ob_map::tools::map::sim::portable::Garage::decode(&header.garage).ok();
     }
     t.channels = crate::enh::sim_stream::Channels { drive: true, hash: true, inputs: true, ai: false };
     let t = &t;

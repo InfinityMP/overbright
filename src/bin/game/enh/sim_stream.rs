@@ -137,6 +137,16 @@ impl Game {
         // What a replay starts the same run with (the inputs channel's; a file without it is as it was).
         if channels.inputs {
             header.car = t.car.clone().unwrap_or_default();
+            // No car named: the car it is raced with (the profile's, or the first Quick Race car), so a replay on
+            // another PC starts it (a recorded run has the profile let go: its tuning and hydraulics are the defaults).
+            if t.car.is_none()
+                && let Some(car) = &self.quick.car
+            {
+                let (parts, perf) = self.quick.parts.as_ref().map_or_else(Default::default, |(p, f)| {
+                    (p.iter().map(|(&s, &h)| (s, h)).collect(), f.iter().copied().collect())
+                });
+                header.garage = ob_map::tools::map::sim::portable::Garage { car: car.clone(), parts, perf }.encode();
+            }
             header.clock = t.clock;
             header.at = t.at;
         }
@@ -891,8 +901,15 @@ mod tests {
         let mut game = Game::new().unwrap();
         game.profile = None;
         game.settings.enh.pad.kb_steer = KB_STEER.with(|k| k.get());
+        game.profile = garage_profile(&mut game);
         game.session_rules = rules;
-        let t = crate::shell::cli::MapTest { folder: folder.into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest {
+            folder: folder.into(),
+            race: Some("short".into()),
+            car: if GARAGE.with(|g| g.borrow().is_some()) { None } else { Some("240SX".into()) },
+            channels: c,
+            ..Default::default()
+        };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -999,9 +1016,10 @@ mod tests {
         let mut game = Game::new().unwrap();
         game.profile = None;
         game.settings.enh.pad.kb_steer = KB_STEER.with(|k| k.get());
+        game.profile = garage_profile(&mut game);
         let t = crate::shell::cli::MapTest {
             folder: folder.into(),
-            race: Some("short".into()), car: Some("240SX".into()),
+            race: Some("short".into()),
             replay: Some(src.clone()),
             replay_fps: Some(fps),
             replay_stream: Some(out.display().to_string()),
@@ -1086,7 +1104,7 @@ mod tests {
         assert!(refused.contains("not re-simulated") && refused.contains("gameplay data") && refused.contains("ghost"), "{refused}");
         let src = std::env::temp_dir().join(format!("ob-portable-ghost-{}.obrun", std::process::id()));
         std::fs::write(&src, &run).unwrap();
-        let why = Game::replay_refusal(&src, 0).expect("the window's take-over shows it as a ghost instead");
+        let why = Game::new().unwrap().replay_refusal(&src).expect("the window's take-over shows it as a ghost instead");
         let _ = std::fs::remove_file(&src);
         eprintln!("take-over: {why}");
         assert!(why.contains("gameplay"), "{why}");
@@ -1101,6 +1119,63 @@ mod tests {
         let e = replay_result_in("portable-run", &other, 60.0).unwrap_err();
         eprintln!("refused: {e}");
         assert!(e.contains("gameplay settings") && e.contains("free-purge"), "{e}");
+    }
+
+    thread_local! {
+        /// The garage the test's recording and replay games have: a profile with this car and these performance
+        /// parts (none: the run names its car, 240SX).
+        static GARAGE: std::cell::RefCell<Option<(&'static str, Vec<u8>)>> = const { std::cell::RefCell::new(None) };
+    }
+
+    fn hashes(run: &str) -> Vec<String> {
+        run.lines().filter(|l| l.starts_with("H ")).map(str::to_string).collect()
+    }
+
+    fn garage_profile(game: &mut Game) -> Option<Profile> {
+        let (car, perf) = GARAGE.with(|g| g.borrow().clone())?;
+        let mut p = Profile::new("GARAGE_TEST");
+        p.skip_intro(&game.game_data.career, &game.game_data.root, car, &mut game.rng);
+        p.perf = perf.into_iter().collect();
+        Some(p)
+    }
+
+    /// A run recorded with the player's garage car (no `car=`) carries that car: replayed on a PC with another garage
+    /// it starts the recorded car, not the local profile's, and re-simulates identically; a part this game lacks
+    /// refuses in words.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_run_of_the_garage_car_replays_the_recorded_car_in_another_garage() {
+        use ob_map::tools::map::sim::portable::Garage;
+        GARAGE.with(|g| *g.borrow_mut() = Some(("PEUGOT", vec![1, 2, 3])));
+        let run = driven_record(4.0);
+        let head = run.lines().next().unwrap();
+        eprintln!("recorded: {head}");
+        let Some(Line::Header(h)) = Line::parse(head).unwrap() else { panic!("no header") };
+        assert!(h.car.is_empty() && h.garage.starts_with("1;PEUGOT;"), "{head}");
+        assert!(ob_map::tools::map::sim::portable::label(&h).starts_with("Re-simulates on any PC"));
+        ob_asset_format::kinds::run::check_run(&run).unwrap();
+        let first = hashes(&replay_result(&run, 60.0).unwrap());
+        // Another garage here: another car with other upgrades. The replay still starts the recorded one.
+        GARAGE.with(|g| *g.borrow_mut() = Some(("240SX", vec![])));
+        let again = hashes(&replay_result(&run, 60.0).unwrap());
+        assert_eq!(first, again, "the replay took the run's car, not this garage's");
+        GARAGE.with(|g| *g.borrow_mut() = None);
+        assert_eq!(first, hashes(&replay_result(&run, 120.0).unwrap()));
+        // A different recorded car is a different drive (the replay would differ if it took the profile's).
+        GARAGE.with(|g| *g.borrow_mut() = Some(("240SX", vec![])));
+        let other = driven_record(4.0);
+        assert_ne!(hashes(&other), first);
+        GARAGE.with(|g| *g.borrow_mut() = None);
+        // A part this game lacks refuses in words.
+        let g = Garage { car: "PEUGOT".into(), parts: vec![(9, 0xDEAD_BEEF)], perf: vec![] };
+        let lacking = run.replacen(&h.garage, &g.encode(), 1);
+        let e = replay_result(&lacking, 60.0).unwrap_err();
+        eprintln!("refused: {e}");
+        assert!(e.contains("parts this game does not have") && e.contains("ghost"), "{e}");
+        let src = std::env::temp_dir().join(format!("ob-garage-parts-{}.obrun", std::process::id()));
+        std::fs::write(&src, &lacking).unwrap();
+        assert!(Game::new().unwrap().replay_refusal(&src).unwrap().contains("parts this game does not have"));
+        let _ = std::fs::remove_file(&src);
     }
 
     thread_local! {
@@ -1154,7 +1229,7 @@ mod tests {
         assert!(e.contains("your garage's car") && e.contains("parts and tuning are not in the run"), "{e}");
         let src = std::env::temp_dir().join(format!("ob-garage-{}.obrun", std::process::id()));
         std::fs::write(&src, &garage).unwrap();
-        let why = Game::replay_refusal(&src, 0).expect("the take-over shows it as a ghost instead");
+        let why = Game::new().unwrap().replay_refusal(&src).expect("the take-over shows it as a ghost instead");
         let _ = std::fs::remove_file(&src);
         assert!(why.contains("your garage's car"), "{why}");
     }
