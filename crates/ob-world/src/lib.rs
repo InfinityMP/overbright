@@ -15,6 +15,7 @@ pub mod player;
 pub mod progress;
 pub mod race;
 pub mod replay;
+pub mod rules;
 pub mod session;
 pub mod setup;
 pub mod sim_world;
@@ -59,6 +60,7 @@ pub(crate) use player::{lift_car, world_steps};
 pub(crate) use drive_style::*;
 
 pub use player::Drive;
+pub use rules::{CATCH_UP_CAP, SessionRules, Verdict};
 pub use replay::snapshot::{DriveSnapshot, RaceExtra, RaceSnapshot, WorldSnapshot};
 pub use sim_world::{DriveSlot, RaceEnv, RaceSettings, TickInputs, TickReport, World, WorldSetup, step_drive};
 

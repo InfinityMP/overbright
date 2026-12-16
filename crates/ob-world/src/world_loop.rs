@@ -4,7 +4,7 @@
 //! race, the race-over hold and the race's end) and a frame of the run file ([`Streamer`]) after each drawn frame.
 //! The map editor's `--simulate` of a race is a caller of [`run`]: it sets the race up, hands its world over and
 //! writes what comes back.
-use crate::World;
+use crate::{SessionRules, Verdict, World};
 use crate::stream::Streamer;
 use anyhow::Result;
 use ob_core::frame_clock::{RACE, SCENE, TickClock};
@@ -65,13 +65,27 @@ impl World {
     /// One drawn frame of `ns` nanoseconds: its ticks on `clock` (at most the rate's cap), each with its input phase
     /// and the world's step. Returns the frame's world time (the sum of its ticks' dt).
     pub fn advance_frame(&mut self, clock: &mut TickClock, ns: u64, input: &LoopInput) -> f32 {
+        self.advance_frame_under(clock, ns, input, &SessionRules::OFF, &mut Verdict::default())
+    }
+
+    /// [`World::advance_frame`] under `rules` (verified play: the catch-up cap of [`SessionRules::cap_of`]; a frame
+    /// that passes it is noted in `verdict`). With [`SessionRules::OFF`] it is the offline frame exactly.
+    pub fn advance_frame_under(
+        &mut self,
+        clock: &mut TickClock,
+        ns: u64,
+        input: &LoopInput,
+        rules: &SessionRules,
+        verdict: &mut Verdict,
+    ) -> f32 {
         let units = clock.units_of_ns(ns);
         let mut frame = clock.begin(units);
         let mut world = 0.0f32;
-        while let Some(dt) = clock.tick(&mut frame, self.tick_rate()) {
+        while let Some(dt) = clock.tick(&mut frame, rules.cap_of(self.tick_rate())) {
             world += dt;
             self.loop_tick(dt, input);
         }
+        verdict.note_frame(rules, frame.dropped);
         world
     }
 
@@ -100,6 +114,22 @@ pub fn run<W: std::io::Write>(
     limit: f32,
     quit: &dyn Fn() -> bool,
 ) -> Result<End> {
+    run_under(world, clock, input, out, frame_ns, limit, quit, &SessionRules::OFF, &mut Verdict::default())
+}
+
+/// [`run`] under `rules`: the verified session's catch-up, its verdict in `verdict`.
+#[allow(clippy::too_many_arguments)]
+pub fn run_under<W: std::io::Write>(
+    world: &mut World,
+    clock: &mut TickClock,
+    input: &LoopInput,
+    out: &mut Streamer<W>,
+    frame_ns: u64,
+    limit: f32,
+    quit: &dyn Fn() -> bool,
+    rules: &SessionRules,
+    verdict: &mut Verdict,
+) -> Result<End> {
     let mut time = 0.0f32;
     loop {
         if quit() {
@@ -108,7 +138,7 @@ pub fn run<W: std::io::Write>(
         if time >= limit {
             return Ok("limit");
         }
-        let dt = world.advance_frame(clock, frame_ns, input);
+        let dt = world.advance_frame_under(clock, frame_ns, input, rules, verdict);
         time += dt.max(1.0 / 120.0);
         if let Some(why) = out.step(&world.stream_in(), SimMode::Race, dt)? {
             return Ok(why);

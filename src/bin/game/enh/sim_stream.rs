@@ -118,12 +118,14 @@ impl Game {
     /// `--record <file>`: the window's test run writes its run file as it is driven, a frame per update
     /// (`record_tick`; the same file as a simulation's, the player's slot driven by its player).
     pub(crate) fn start_recording(&mut self, t: &crate::shell::cli::MapTest, path: &std::path::Path, seed: u64) -> Result<()> {
+        // A verified session's runs always carry their inputs.
+        let channels = self.session_rules.channels(t.channels);
         let file = std::fs::File::create(path).with_context(|| format!("--record {}", path.display()))?;
-        let mut s = Streamer::with_channels(Box::new(std::io::LineWriter::new(file)) as Box<dyn std::io::Write>, t.channels)
+        let mut s = Streamer::with_channels(Box::new(std::io::LineWriter::new(file)) as Box<dyn std::io::Write>, channels)
             .with_telemetry(t.telemetry)?;
         s.windowed = true;
         let mode = if t.race.is_some() { SimMode::Race } else { SimMode::World };
-        s.header(self.run_header(t, mode, seed, t.channels))?;
+        s.header(self.run_header(t, mode, seed, channels))?;
         self.recorder = Some(Recorder { out: s, mode });
         Ok(())
     }
@@ -134,7 +136,8 @@ impl Game {
         if t.telemetry.is_none() || self.recorder.is_some() {
             return Ok(());
         }
-        let mut s = Streamer::with_channels(Box::new(std::io::sink()) as Box<dyn std::io::Write>, t.channels)
+        let channels = self.session_rules.channels(t.channels);
+        let mut s = Streamer::with_channels(Box::new(std::io::sink()) as Box<dyn std::io::Write>, channels)
             .with_telemetry(t.telemetry)?;
         s.windowed = true;
         let mode = if t.race.is_some() { SimMode::Race } else { SimMode::World };
@@ -821,10 +824,21 @@ mod tests {
     /// A recorded drive with the inputs channel: `seconds` at 60 fps, the player driving (the throttle on, the
     /// steering swinging, the camera changed now and then) and a problem mark dropped; its run file's text.
     fn driven_record(seconds: f32) -> String {
+        driven_record_with(seconds, ob_world::SessionRules::OFF, true)
+    }
+
+    /// [`driven_record`] under `rules`, with a mixer open (`sound`: the window's sound, here with no device) or none
+    /// (sound off, or no output device).
+    fn driven_record_with(seconds: f32, rules: ob_world::SessionRules, sound: bool) -> String {
+        driven_record_channels(seconds, rules, sound, Channels { drive: true, hash: true, inputs: true, ai: false })
+    }
+
+    /// [`driven_record_with`] asked for `c`'s channels.
+    fn driven_record_channels(seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels) -> String {
         sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
         let mut game = Game::new().unwrap();
         game.profile = None;
-        let c = Channels { drive: true, hash: true, inputs: true, ai: false };
+        game.session_rules = rules;
         let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
@@ -837,7 +851,10 @@ mod tests {
         game.start_recording(&t, &path, 5).unwrap();
         // The window opens its sound after the recording starts: the tick's sounds draw on the game's random
         // numbers (a mixer with no device here, nothing heard).
-        game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
+        if sound {
+            game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
+        }
+        game.ensure_session_audio();
         for f in 0..(seconds * 60.0) as usize {
             let s = f as f32 / 60.0;
             game.dev.replay_controls = Some(Controls {
@@ -862,6 +879,43 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         text
+    }
+
+    /// The hash lines of a run file (tick and root hash).
+    fn root_hashes(run: &str) -> Vec<&str> {
+        run.lines().filter(|l| l.starts_with("H ")).collect()
+    }
+
+    /// A verified session's rule: a run with sound on, sound off and no device has the same hash every tick (the
+    /// sound part's draws always happen, on a silent mixer where none is open); with the rules off the offline
+    /// game is as it was (sound off draws less than sound on).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_verified_run_has_the_same_hashes_with_sound_on_off_or_no_device() {
+        let on = ob_world::SessionRules::VERIFIED;
+        let with_sound = driven_record_with(8.0, on, true);
+        let sound_off = driven_record_with(8.0, on, false);
+        assert!(!root_hashes(&with_sound).is_empty(), "{}", with_sound.lines().take(3).collect::<Vec<_>>().join("\n"));
+        assert_eq!(root_hashes(&with_sound), root_hashes(&sound_off));
+        assert!(with_sound == sound_off, "the whole run file is the same");
+        assert!(sound_off.lines().next().unwrap().ends_with(" sound=1"), "the run says it had sound");
+        // Offline: no mixer, no draws; the run is not the one with sound.
+        let offline = driven_record_with(8.0, ob_world::SessionRules::OFF, false);
+        assert!(!offline.lines().next().unwrap().contains("sound=1"));
+        assert_ne!(root_hashes(&with_sound), root_hashes(&offline), "offline sound off is as before: fewer draws");
+        // Offline stays byte-identical to the unruled recording.
+        assert_eq!(driven_record_with(8.0, ob_world::SessionRules::OFF, true), driven_record(8.0));
+    }
+
+    /// A run recorded under the rules carries its inputs even when only the hash was asked for; offline it does not.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_verified_recording_always_carries_its_inputs() {
+        let asked = Channels { drive: false, hash: true, inputs: false, ai: false };
+        let verified = driven_record_channels(3.0, ob_world::SessionRules::VERIFIED, true, asked);
+        assert!(ob_map::tools::map::sim::complete::check_complete(&verified).unwrap().inputs);
+        let offline = driven_record_channels(3.0, ob_world::SessionRules::OFF, true, asked);
+        assert!(!ob_map::tools::map::sim::complete::check_complete(&offline).unwrap().inputs);
     }
 
     /// `run`'s file replayed headless at `fps` (`--replay … --replay-fps`): the replay's run file.
