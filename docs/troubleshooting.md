@@ -233,6 +233,15 @@ reply then says how to start the game with it.
 Whatever helped, please send a support file (above): it names the driver version and the settings, which is
 what a fix needs.
 
+## An antivirus program stops the game or removes its files
+
+Overbright's programs are new and not signed, and some antivirus programs (behaviour checks such as Bitdefender's
+Advanced Threat Defense) stop them while they start or play and then remove files they wrote: logs, crash reports
+and the converted textures in the `data` folder. The game's log then ends normally with no crash in it, and the
+antivirus program's own history names `game.exe` or `overbright.exe`. This is a false positive: add an exception
+for the Overbright folder in the antivirus program, then start the game again. The removed caches are made again on
+the next start ([#681](https://github.com/j0braun/overbright/issues/681)).
+
 ## For maintainers: reading a report
 
 1. `summary` and `what happened`: who wrote the file and why.

@@ -5262,7 +5262,7 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.message(
         Mark::Warn,
         "Experimental",
-        "Online play is new and unfinished: free roam with other players and a sprint race between you. Off by default; \
+        "Online play is new and unfinished: free roam with other players and races between you (Sprint, Circuit, URL, Street X). Off by default; \
          with it off the game never touches the network.",
     );
     if !o.on {

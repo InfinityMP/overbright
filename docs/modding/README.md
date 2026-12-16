@@ -10,7 +10,7 @@ art; every pack is one you add yourself.
 | [From install to a shared mod](getting-started.md) | The whole path: open Studio, the tutorials, a race, Changes, a test, the checks and the export. |
 | [Share your mod as a pack](share-a-pack.md) | The `.zip` and `.obpk` files, what they hold, and how a friend adds one. |
 | [Example mod pack](example-pack.md) | A small pack made for this documentation (`examples/mod-pack/garage-example/`): an added car, its values, a preset ride and a career change, built, exported and loaded end to end. |
-| [Open files for the game's data](open-files.md) | What the open asset format gives a mod: overlays for every player, the kinds that are open files now (cars, meshes, career) and the tools around them. |
+| [Open files for the game's data](open-files.md) | What the open asset format gives a mod: overlays for every player, the kinds that are open files now (cars, meshes, world, roads, collision, textures, career) and the tools around them. |
 
 ## Texture mods
 
@@ -71,7 +71,7 @@ art; every pack is one you add yourself.
 [asset-format/](asset-format/README.md): the format for base sets and mod packs. It is mostly a design: its core
 library (`crates/ob-asset-format`) exists and tests the examples and schemas, Studio and its command-line tool
 use it for a mod's changes and checks, and the map editor's run files ([runs.md](asset-format/runs.md)) are one
-of its kinds. The game reads the career and the car data from it when a base set holds them as open files
+of its kinds. The game reads the career, the car data, the world, roads, collision and textures from it when a base set holds them as open files
 ([Open files for the game's data](open-files.md)); the rest of its data comes from the original's files.
 
 ## Reference
