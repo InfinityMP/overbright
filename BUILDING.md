@@ -60,6 +60,7 @@ cargo test --release --features dev-harness
 ```
 
 - **Pure tests** need nothing and always run.
+- **The public determinism check** needs no game files either: `scripts/checks/public_check.sh` (or `cargo test --release -p ob-core --test detmath` and `-p ob-world --test public_check`) runs the same-everywhere math vectors and a synthetic car on a flat world, with the same hashes on Linux and Windows (docs/developing/checks.md).
 - **Data tests** read your game files through `NFSU2_ROOT`; without it they are reported as *ignored*, with
   the reason `needs NFSU2_ROOT (…)`, never as passed.
 - **Private tests** replay recordings of the original that cannot be regenerated from the game files; they

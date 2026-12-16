@@ -24,6 +24,7 @@ scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upwa
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
 scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
 scripts/checks/detmath_windows.sh [outdir]      # the detmath bit-pattern vectors (crates/ob-core/tests/detmath.rs) built for x86_64-pc-windows-gnu in the release image and run under Wine: the digests must match the Linux ones (needs podman and wine; exit 77 = skipped; not in the gate, run on a change to detmath or `libm`)
+scripts/checks/public_check.sh [--linux-only] [outdir]   # the public determinism check (#705; no game files): the detmath vectors plus a synthetic car on a generated flat world, a hash per tick, on Linux with the game and home out of reach and, when podman, wine and the release image are here, the same two tests built for Windows and run under Wine, files compared; the tests run in the gate's test step too
 scripts/checks/reexports.sh [repo]                # no re-export at an old path of the crate split: no `use ob_*::…` at a crate root and no `pub use ob_*::…` anywhere (src/, crates/, build_support/) beyond reexports-allow.txt (each with its reason); a fixed one is taken off the list; in fast and full
 scripts/checks/snapshot.sh OUTDIR [repo]               # the snapshot gate (#697, state-file.md "The snapshot gate"): every world flow of the rate gate at 30/60/120/200 fps and a jittered schedule, a state file written in one process and restored in a new one runs on bit for bit (every tick's hash, the state at the end); step snapshot in fast (when ob-world is in scope) and full; last line SNAPSHOT: PASS / FAIL
 scripts/checks/determinism.sh clock|dirs|pin|maps|all [repo]   # the environment checks of the simulation (#702, determinism.md): no wall-clock read in the simulation, no direct directory listing in code that loads data, the release toolchain pinned, no unaudited hash-map iteration (clippy); steps det_clock, det_dirs, det_pin, det_maps in fast and full; checks.sh and gate.sh also set NFSU2_FLOAT_ENV_CHECK=1 so every tick checks the floating-point control state
@@ -202,6 +203,36 @@ Not standalone (left out of the list: `UNLISTED` in src/bin/game/dev/shot/target
 `specials_hydro3`, `specials_purge` (need the finished career: run as
 `finished_career_…`), `vinyl_ask` (fails on a fresh profile, "the vinyl question" not
 reached; open, predates the check harness).
+
+## The public determinism check (`public_check.sh`, #705)
+
+A check of the simulation that runs from a clean clone with no game files, so anyone can run it and a hosted runner can.
+It has two parts, each a test that pins its digests in its own source:
+
+* the `detmath` vectors (`crates/ob-core/tests/detmath.rs`): two million inputs per function of the same-everywhere math;
+* the synthetic car (`crates/ob-world/src/public_check.rs`, `crates/ob-world/tests/public_check.rs`): a car whose handling
+  record is written in the test (made-up values of a light front-drive coupe, nothing of the original's), put on a
+  generated flat world (`World::flat`, a 10 km square floor) and driven for 20 s at 60 Hz by a fixed script (settle,
+  full throttle, a steering sweep from `detmath::sin`, brakes, the handbrake in a turn, part throttle). One hash per
+  tick (the car's position, orientation, velocity, spin, shown rpm, the clocks and the generator) and one digest of
+  the 1200; the test also checks the car really drove (above 20 m/s, over 100 m away, on the floor). The car is
+  `Car::bare` (a physics record and nothing drawn). The collision stamp counters are process-wide, so the check runs
+  one world per process: the test binary holds this one test.
+
+`PUBLIC_CHECK_OUT=<file>` writes the hashes (`<tick>\t<hash>` lines and the digest); `DETMATH_PRINT=1` prints the
+vectors' digests. After a deliberate change of the simulation or of `libm` the pinned digest is re-blessed with a
+reason, like any other output (`PUBLIC_CHECK_PRINT=1` prints it).
+
+`scripts/checks/public_check.sh [outdir]` builds both tests with `NFSU2_ROOT` unset, runs them with an empty home, a
+bare environment and, with bubblewrap, the real home hidden and no network, writes `linux-detmath.txt` and
+`linux-ticks.txt`, then (podman, wine and the release image here) builds the same tests for x86_64-pc-windows-gnu in the
+release image, runs them under Wine in a private prefix and compares the files byte for byte. The crates for the
+container come from `outdir/cargo-home` (first run: `FETCH_NETWORK=default`, or copy a release build's `cargo-home`).
+Last line `PUBLIC_CHECK: ok (...)` or `FAIL (...)`; `--linux-only` skips the Windows part. On the development machine the 1200
+tick hashes and the detmath digests are identical on Linux and under Wine.
+
+`.github/workflows/public-check.yml` runs the same two tests on a hosted Linux and a hosted Windows runner (by hand
+only: hosted runners are not turned on, #691). The hosted Windows run is the real Windows proof; Wine is the stand-in.
 
 ## Memory soak (`memsoak.sh`; in full)
 
