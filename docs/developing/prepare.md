@@ -43,13 +43,15 @@ Output: `key=value` lines on stdout (`launch::prepare` in the library defines th
 
 ```
 prepare=1
-step=1/5 graphics device        (each step as it starts)
+step=1/6 graphics device        (each step as it starts)
 adapter=<name> (<backend>)
 pipeline_cache=1                (0: the backend keeps none on disk)
-step=2/5 shader programs
-step=3/5 the city
-step=4/5 the first race's track
-step=5/5 saving
+step=2/6 shader programs
+step=3/6 the city
+step=4/6 the first race's track
+step=5/6 the base set's other tracks   (with a base set mounted: the other graduated regions' track caches are filled;
+                                        one `cooked=<region> <seconds>` line each, instant when already cooked)
+step=6/6 saving
 pipelines=<made in this run>
 ok=1                            (error=<why>, ok=0 and exit code 1 otherwise)
 ```

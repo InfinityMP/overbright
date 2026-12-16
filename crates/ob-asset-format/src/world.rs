@@ -629,6 +629,9 @@ pub struct SectionFile {
 pub fn read_section(items: &dyn ItemSet, path: &str, region: &str) -> Result<SectionFile, String> {
     let bytes = items.get(path).ok_or_else(|| format!("no item {path}"))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path} is not UTF-8"))?;
+    if let Some(fast) = fast::section(text) {
+        return read_fast(items, path, region, fast);
+    }
     let doc = parse_doc(text).map_err(|e| format!("{path}: {e}"))?;
     let at = |e: String| format!("{path}: {e}");
     schema_of(&doc, "ob.section/1.").map_err(at)?;
@@ -694,27 +697,94 @@ pub fn read_section(items: &dyn ItemSet, path: &str, region: &str) -> Result<Sec
                 ));
             }
         };
-        if instances.len() / INSTANCE > 65_535 {
-            return Err(at("more than 65,535 instances".into()));
-        }
-        for r in instances.chunks_exact(INSTANCE) {
-            if usize::from(le16(r, 0x18)) >= infos.len() {
-                return Err(format!(
-                    "WLD.5 {path}: an instance of scenery section {number} names info {} of {}",
-                    le16(r, 0x18),
-                    infos.len()
-                ));
-            }
-            if le16(r, 0x3E) != 0 {
-                return Err(format!("WLD.6 {path}: an instance's pad is not zero"));
-            }
-            if (0..3).any(|k| !f32_at(r, 0x20 + 4 * k).is_finite()) {
-                return Err(format!("WLD.7 {path}: a position is not finite"));
-            }
-        }
+        check_instances(path, number, infos.len(), &instances)?;
         out.scenery.push(Scenery { number, infos, instances });
     }
     Ok(out)
+}
+
+/// [`read_section`] for a section the fast reader took (the writer's own external-array form): the same rules.
+fn read_fast(items: &dyn ItemSet, path: &str, region: &str, f: fast::Section) -> Result<SectionFile, String> {
+    let at = |e: String| format!("{path}: {e}");
+    let number = f.number;
+    let stem = path.rsplit('/').next().and_then(|n| n.strip_suffix(".toml")).and_then(|n| n.parse::<u32>().ok());
+    if stem != Some(number) || !path.starts_with(&format!("world/{region}/sections/")) {
+        return Err(format!("WLD.1 {path} holds stream section {number}"));
+    }
+    let dir = &path[..path.rfind('/').map_or(0, |i| i + 1)];
+    if f.scenery.len() > 2 {
+        return Err(format!("WLD.3 {path}: {} scenery sections in one stream section", f.scenery.len()));
+    }
+    let mut out = SectionFile { number, scenery: Vec::new() };
+    for s in f.scenery {
+        let number = s.number;
+        for i in &s.infos {
+            if i.name.len() > 31 || !i.name.bytes().all(|c| (0x20..0x7F).contains(&c)) {
+                return Err(at(format!("an info name {:?} is not printable ASCII of at most 31 characters", i.name)));
+            }
+        }
+        if s.infos.len() > 65_535 {
+            return Err(at("more than 65,535 infos".into()));
+        }
+        let d = &s.instances;
+        let instances =
+            array_bytes(items, dir, &d.file, d.offset, d.count, Some(&d.digest), number, items.verified()).map_err(at)?;
+        check_instances(path, number, s.infos.len(), &instances)?;
+        out.scenery.push(Scenery { number, infos: s.infos, instances });
+    }
+    Ok(out)
+}
+
+/// An instance table's rules (`WLD.5` to `WLD.7`, the count).
+fn check_instances(path: &str, number: u32, infos: usize, instances: &[u8]) -> Result<(), String> {
+    if instances.len() / INSTANCE > 65_535 {
+        return Err(format!("{path}: more than 65,535 instances"));
+    }
+    for r in instances.chunks_exact(INSTANCE) {
+        if usize::from(le16(r, 0x18)) >= infos {
+            return Err(format!(
+                "WLD.5 {path}: an instance of scenery section {number} names info {} of {infos}",
+                le16(r, 0x18)
+            ));
+        }
+        if le16(r, 0x3E) != 0 {
+            return Err(format!("WLD.6 {path}: an instance's pad is not zero"));
+        }
+        if (0..3).any(|k| !f32_at(r, 0x20 + 4 * k).is_finite()) {
+            return Err(format!("WLD.7 {path}: a position is not finite"));
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn array_bytes(
+    items: &dyn ItemSet,
+    dir: &str,
+    file: &str,
+    offset: usize,
+    count: usize,
+    digest: Option<&str>,
+    number: u32,
+    verified: bool,
+) -> Result<Vec<u8>, String> {
+    if !file.ends_with(".bin") || file.split('/').any(|p| p.is_empty() || p == "..") {
+        return Err(format!("the array file {file:?} is not a relative .bin path"));
+    }
+    if offset % 16 != 0 {
+        return Err("an array offset is not a multiple of 16".into());
+    }
+    let bin = items.get(&format!("{dir}{file}")).ok_or_else(|| format!("no item {dir}{file}"))?;
+    let end = count.checked_mul(INSTANCE).and_then(|n| n.checked_add(offset)).filter(|&e| e <= bin.len());
+    let end = end.ok_or_else(|| format!("the array of scenery section {number} lies outside {file}"))?;
+    let bytes = bin[offset..end].to_vec();
+    if !verified && let Some(dg) = digest {
+        let want = Digest::parse(dg).map_err(|r| r.to_string())?;
+        if want.alg().of(&bytes) != want {
+            return Err(format!("the instances of scenery section {number} do not match their digest"));
+        }
+    }
+    Ok(bytes)
 }
 
 fn descriptor_bytes(
@@ -734,20 +804,11 @@ fn descriptor_bytes(
     }
     let offset = d.get("offset").and_then(|v| v.as_integer()).and_then(|i| usize::try_from(i).ok()).ok_or("offset")?;
     let count = d.get("count").and_then(|v| v.as_integer()).and_then(|i| usize::try_from(i).ok()).ok_or("count")?;
-    if offset % 16 != 0 {
-        return Err("an array offset is not a multiple of 16".into());
-    }
-    let bin = items.get(&format!("{dir}{file}")).ok_or_else(|| format!("no item {dir}{file}"))?;
-    let end = count.checked_mul(INSTANCE).and_then(|n| n.checked_add(offset)).filter(|&e| e <= bin.len());
-    let end = end.ok_or_else(|| format!("the array of scenery section {number} lies outside {file}"))?;
-    let bytes = bin[offset..end].to_vec();
-    if !verified && let Some(dg) = d.get("digest") {
-        let want = Digest::parse(dg.as_str().ok_or("digest")?).map_err(|r| r.to_string())?;
-        if want.alg().of(&bytes) != want {
-            return Err(format!("the instances of scenery section {number} do not match their digest"));
-        }
-    }
-    Ok(bytes)
+    let digest = match d.get("digest") {
+        Some(dg) => Some(dg.as_str().ok_or("digest")?),
+        None => None,
+    };
+    array_bytes(items, dir, &file, offset, count, digest, number, verified)
 }
 
 // ---- the model (Eq1) --------------------------------------------------------------------------------------------
@@ -926,12 +987,23 @@ pub fn read_region(region: &str, items: &dyn ItemSet) -> Result<(Region, Vec<Sec
     let reg = Region::from_toml(std::str::from_utf8(&bytes).map_err(|_| format!("{path} is not UTF-8"))?, region)?;
     let mut files = Vec::new();
     let mut numbers = HashSet::new();
-    for s in reg.sections.iter().filter(|s| s.number != 0) {
-        let p = section_item(region, s.number);
-        if items.get(&p).is_none() {
-            continue;
-        }
-        let f = read_section(items, &p, region)?;
+    // The section files are read side by side (each is its own small document), then checked in table order.
+    let read: Vec<Result<Option<SectionFile>, String>> = {
+        use rayon::prelude::*;
+        let listed: Vec<u32> = reg.sections.iter().filter(|s| s.number != 0).map(|s| s.number).collect();
+        listed
+            .par_iter()
+            .map(|&n| {
+                let p = section_item(region, n);
+                if items.get(&p).is_none() {
+                    return Ok(None);
+                }
+                read_section(items, &p, region).map(Some)
+            })
+            .collect()
+    };
+    for f in read {
+        let Some(f) = f? else { continue };
         for sc in &f.scenery {
             if !numbers.insert(sc.number) {
                 return Err(format!("WLD.3 scenery section {} is used twice in {region}", sc.number));
@@ -996,7 +1068,7 @@ fn plan(region: &str, track: Option<&[u8]>, stream: Option<&[u8]>) -> Plan {
     let (Some(t), Some(d)) = (table_at, detail_at) else { return p };
     p.track.insert(t, vec![item.clone()]);
     p.track.insert(d, vec![item.clone()]);
-    p.items.push(Item { path: item, bytes: toml.into_bytes(), stored: false });
+    p.items.push(Item { path: item, bytes: toml.into_bytes(), stored: true });
     let Some(stream) = stream else { return p };
     // The scenery sections, grouped by the stream section that holds them.
     let mut groups: BTreeMap<u32, Vec<Parsed>> = BTreeMap::new();
@@ -1027,7 +1099,7 @@ fn plan(region: &str, track: Option<&[u8]>, stream: Option<&[u8]>) -> Plan {
             let _ = s.data;
             p.taken.insert(s.scenery.number);
         }
-        p.items.push(Item { path: tp, bytes: toml.into_bytes(), stored: false });
+        p.items.push(Item { path: tp, bytes: toml.into_bytes(), stored: true });
         p.items.push(Item { path: bp, bytes: bin, stored: true });
     }
     p
@@ -1043,7 +1115,13 @@ impl Kind for World {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: the region and section files and the big file maps are stored, so the game maps them in place (the loader
+        // of the open files).
+        2
+    }
+
+    fn stores_big_maps(&self) -> bool {
+        true
     }
 
     fn scope(&self) -> Scope {
@@ -1164,6 +1242,36 @@ impl Session for WorldSession {
     }
 }
 
+thread_local! {
+    /// The section file the encoder read last: the three chunks of a scenery section are rebuilt one after the
+    /// other from the same file.
+    static LAST_SECTION: std::cell::RefCell<Option<(String, Digest, std::sync::Arc<SectionFile>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// [`read_section`] for a rebuild: the last file read is reused when its path and the digest of its text are the same (the three chunks of one scenery section follow each other).
+fn read_section_cached(
+    items: &dyn ItemSet,
+    path: &str,
+    region: &str,
+) -> Result<std::sync::Arc<SectionFile>, String> {
+    let _g = ob_core::prof::span("world encode: get");
+    let bytes = items.get(path).ok_or_else(|| format!("no item {path}"))?;
+    drop(_g);
+    let tag = Alg::Xxh3_128.of(&bytes);
+    let hit = LAST_SECTION.with(|c| {
+        c.borrow().as_ref().filter(|(p, t, _)| p == path && *t == tag).map(|(_, _, f)| f.clone())
+    });
+    if let Some(f) = hit {
+        return Ok(f);
+    }
+    let _r = ob_core::prof::span("world encode: read section");
+    let f = std::sync::Arc::new(read_section(items, path, region)?);
+    drop(_r);
+    LAST_SECTION.with(|c| *c.borrow_mut() = Some((path.to_string(), tag, f.clone())));
+    Ok(f)
+}
+
 impl World {
     fn encode_with(&self, region: &str, items: &dyn ItemSet, node: &Node, out: &mut Vec<u8>) -> Result<(), String> {
         let id = id_of(&node.path).ok_or("a node without a chunk id")?;
@@ -1182,7 +1290,7 @@ impl World {
                     .find_map(|s| s.strip_prefix('#'))
                     .and_then(|s| s.parse().ok())
                     .ok_or("a scenery node without its section number")?;
-                let file = read_section(items, first, region)?;
+                let file = read_section_cached(items, first, region)?;
                 let s = file
                     .scenery
                     .iter()
@@ -1199,6 +1307,82 @@ impl World {
         Ok(())
     }
 }
+
+// ---- the game's reader of the open files -------------------------------------------------------------------------
+
+/// The items of a region as the mounted layer holds them, by their logical path.
+struct MappedItems(HashMap<String, ob_core::game_fs::Mapped>);
+
+impl ItemSet for MappedItems {
+    fn get(&self, path: &str) -> Option<std::borrow::Cow<'_, [u8]>> {
+        self.0.get(path).map(|m| std::borrow::Cow::Borrowed(&m[..]))
+    }
+    fn paths(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.0.keys().cloned().collect();
+        v.sort();
+        v
+    }
+    fn verified(&self) -> bool {
+        true
+    }
+}
+
+/// `L4RA` of `TRACKS/L4RA.BUN`.
+fn region_of_track_file(path: &std::path::Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_suffix(".BUN").or_else(|| name.strip_suffix(".bun"))?;
+    (!stem.is_empty() && !stem.to_ascii_uppercase().starts_with("STREAM")).then(|| stem.to_ascii_uppercase())
+}
+
+/// A scenery section as the engine's parser gives it ([`engine_scenery::parse_scenery_section`]).
+fn engine_section(s: &Scenery) -> engine_scenery::ScenerySection {
+    engine_scenery::ScenerySection {
+        section_number: s.number,
+        infos: s
+            .infos
+            .iter()
+            .map(|i| engine_scenery::SceneryInfo { name: i.name.clone(), lod_solids: i.lod, radius: i.radius_m })
+            .collect(),
+        instances: s
+            .instances
+            .chunks_exact(INSTANCE)
+            .map(|r| {
+                let m: [f32; 9] = std::array::from_fn(|k| f32::from(i16::from_le_bytes([r[0x2C + 2 * k], r[0x2D + 2 * k]])) / 8192.0);
+                engine_scenery::SceneryInstance {
+                    bbox_min: [f32_at(r, 0), f32_at(r, 4), f32_at(r, 8)],
+                    bbox_max: [f32_at(r, 12), f32_at(r, 16), f32_at(r, 20)],
+                    info: le16(r, 0x18),
+                    flags: le16(r, 0x1A),
+                    position: glam::Vec3::new(f32_at(r, 0x20), f32_at(r, 0x24), f32_at(r, 0x28)),
+                    rotation: glam::Mat3::from_cols_array(&m),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// The scenery sections of the region of the track file at `path` (`TRACKS/<R>.BUN`) as the engine's parser gives
+/// them from the stream file, each with the stream section that holds it, in the engine's order (stream sections in
+/// table order, scenery sections in file order), when the mounted base set holds every scenery chunk of the region as
+/// items; None otherwise (no set, a region the set has not graduated or not whole, a file replaced in the game
+/// folder): the game then reads the original file. The files are checked as at import (`WLD.1` to `WLD.7`).
+pub fn open_scenery(path: &std::path::Path) -> Option<Result<Vec<(u32, engine_scenery::ScenerySection)>, String>> {
+    let region = region_of_track_file(path)?;
+    let found = ob_core::game_fs::items_of(path, "world");
+    if found.is_empty() {
+        return None;
+    }
+    let items = MappedItems(found.into_iter().map(|(rest, m)| (format!("world/{region}/{rest}"), m)).collect());
+    Some(read_region(&region, &items).map(|(_, files)| {
+        files.iter().flat_map(|f| f.scenery.iter().map(|s| (f.number, engine_section(s)))).collect()
+    }))
+}
+
+/// The chunk ids of the scenery chunks the loader of the open files does not read from the stream file: pass them to
+/// [`ob_core::game_fs::sparse`] once [`open_scenery`] answered.
+pub const OPEN_SCENERY_CHUNKS: [u32; 3] = [HEADER, INFOS, INSTANCES];
+
+mod fast;
 
 #[cfg(test)]
 mod tests;

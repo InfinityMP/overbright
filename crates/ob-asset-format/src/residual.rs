@@ -354,6 +354,9 @@ impl FileMap {
 
     /// Reads a map; every refusal is `RES.1` or `RES.2` with the field named.
     pub fn parse(text: &str) -> Result<FileMap, Refusal> {
+        if let Some(m) = fast::parse(text) {
+            return Ok(m);
+        }
         let doc: toml::Table = text.parse().map_err(|e| res(Rule::Res1, format!("not TOML: {e}")))?;
         let bad = |field: &str, what: &str| res(Rule::Res1, what.to_string()).in_field(field);
         if doc.get("schema").and_then(|v| v.as_str()) != Some(MAP_SCHEMA) {
@@ -787,7 +790,7 @@ pub fn rebuild(map: &FileMap, src: &dyn Source) -> Result<Vec<u8>, Refusal> {
 }
 
 /// The id in the last component of a chunk path: `0x80034A10/0x00034A11#3` → `0x00034A11`.
-fn last_id(path: &str) -> Option<u32> {
+pub(crate) fn last_id(path: &str) -> Option<u32> {
     let last = path.rsplit('/').next()?;
     let hex = last.split('#').next()?.strip_prefix("0x")?;
     u32::from_str_radix(hex, 16).ok()
@@ -1023,6 +1026,8 @@ impl ChunkScaffold {
         Ok(())
     }
 }
+
+mod fast;
 
 #[cfg(test)]
 mod tests;

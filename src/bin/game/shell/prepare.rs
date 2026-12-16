@@ -13,6 +13,8 @@
 //!   renderer's data (the texture arrays as uploaded) beside it, the
 //!   renderer's own programs and the world's effect objects' made once;
 //! * the first career race's region the same way, when it is another;
+//! * with a base set mounted (docs/modding/asset-format/world.md §6), every other region the set holds as open
+//!   files, parsed into the asset cache (the cook of a graduated world: a first load of any track is then a hit);
 //! * the current profile's car (with a profile).
 //!
 //! Progress goes to stdout as `key=value` lines (`ob_menus::launch::prepare`
@@ -26,7 +28,8 @@
 use crate::*;
 
 /// The steps, in order.
-const STEPS: [&str; 5] = ["graphics device", "shader programs", "the city", "the first race's track", "saving"];
+const STEPS: [&str; 6] =
+    ["graphics device", "shader programs", "the city", "the first race's track", "the base set's other tracks", "saving"];
 
 fn step(n: usize) {
     use std::io::Write;
@@ -94,11 +97,31 @@ pub(crate) fn run(game: &mut Game) -> Result<()> {
         .first()
         .and_then(|e| game.game_data.career.tracks.get(&e.races.first().map_or(e.track, |r| r.0)))
         .map(|t| t.region.clone());
-    if let Some(region) = first.filter(|r| r != EXPLORE_REGION) {
+    if let Some(region) = first.clone().filter(|r| r != EXPLORE_REGION) {
         world(&region)?;
     }
 
     step(4);
+    // The cook of the graduated regions: each parsed (from the open items) into the asset cache, one after the other
+    // so the memory stays that of one load. Without a mounted set there is nothing to cook.
+    if ob_core::game_fs::mounted().is_some() {
+        let mut regions: Vec<String> = game.game_data.career.tracks.values().map(|t| t.region.clone()).collect();
+        regions.sort();
+        regions.dedup();
+        for region in regions.iter().filter(|r| r.as_str() != EXPLORE_REGION && Some(*r) != first.as_ref()) {
+            let track = ob_core::game_fs::path(&root, &format!("TRACKS/{region}.BUN"));
+            if ob_core::game_fs::items_of(&track, "world").is_empty() {
+                continue;
+            }
+            let t = std::time::Instant::now();
+            let loaded = ob_assets::tools::map::load_world(&root, region).map(|_| ());
+            ob_core::cache::flush();
+            println!("cooked={region} {:.2}s", t.elapsed().as_secs_f64());
+            loaded.map_err(|e| anyhow::anyhow!("cooking {region}: {e:#}"))?;
+        }
+    }
+
+    step(5);
     let index = gpu.queue.submit([]);
     let _ = gpu.device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: None });
     gpu.save_pipeline_cache();

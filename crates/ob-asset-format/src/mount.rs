@@ -16,6 +16,8 @@ use crate::digest::Digest;
 use crate::import::{self, kept_path, unit_of};
 use crate::{Refusal, Rule};
 
+mod world_open;
+
 /// How the set holds a game file: kept (stage 0: a slice of the bundle) or rebuilt on first use from a graduated
 /// unit's maps, residual and items (the original's bytes, byte for byte).
 enum Held {
@@ -68,6 +70,20 @@ impl Rebuilt {
     }
 }
 
+impl Rebuilt {
+    /// The file without the bodies of the whole chunks of the ids `skip` (not kept: each call rebuilds).
+    fn sparse(&self, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
+        if !self.kind.serves_original_file(&self.original) {
+            return None;
+        }
+        let bytes = crate::graduate::rebuild_sparse(self.kind, &self.unit, &self.bundle, &self.original, skip).ok()?;
+        let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
+        m[..bytes.len()].copy_from_slice(&bytes);
+        let m = std::sync::Arc::new(m.make_read_only().ok()?);
+        ob_core::game_fs::Mapped::new(m, 0..bytes.len())
+    }
+}
+
 /// A mounted base set: every game file by its upper-case game path.
 pub struct BaseSet {
     id: String,
@@ -83,6 +99,8 @@ pub struct BaseSet {
     /// The mesh items of the graduated car units by their upper-case logical path
     /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
     mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
+    /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
+    world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
     pub hashed: u64,
     /// Game files added to a content folder after the import, or changed there ([`BaseSet::follow_folder`]): read
@@ -258,6 +276,7 @@ impl BaseSet {
         let mut digests = HashMap::new();
         let mut items = std::collections::HashSet::new();
         let mut mesh_items = std::collections::BTreeMap::new();
+        let mut world_files = HashMap::new();
         for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
                 if ur.has_kind(crate::graduate::Kind::name(&crate::meshes::MESHES))
@@ -270,6 +289,14 @@ impl BaseSet {
                             mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
                         }
                     }
+                }
+                if ur.has_kind(crate::graduate::Kind::name(&crate::world::WORLD))
+                    && let Some(region) = unit.strip_prefix("world-")
+                {
+                    let stream = format!("TRACKS/STREAM{region}.BUN");
+                    let w = std::sync::Arc::new(world_open::WorldOpen::new(b.clone(), region, stream.clone()));
+                    world_files.insert(format!("TRACKS/{region}.BUN"), w.clone());
+                    world_files.insert(stream, w);
                 }
                 items.extend(
                     b.entries().iter().map(|e| e.path.as_str()).filter(|p| p.starts_with("global/career/")).map(str::to_string),
@@ -344,6 +371,7 @@ impl BaseSet {
             dirs: std::sync::OnceLock::new(),
             items,
             mesh_items,
+            world_files,
             hashed,
             added: Default::default(),
             added_dirs: Default::default(),
@@ -461,6 +489,12 @@ impl ob_core::game_fs::Layer for BaseSet {
     fn get(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
         self.files.get(key).and_then(Held::get)
     }
+    fn size(&self, key: &str) -> Option<u64> {
+        match self.files.get(key)? {
+            Held::Rebuilt(r) if !r.kind.serves_original_file(&r.original) => None,
+            h => Some(h.len() as u64),
+        }
+    }
     fn digest(&self, key: &str) -> Option<[u8; 32]> {
         self.digests.get(key).copied()
     }
@@ -471,6 +505,17 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
         let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        if folder.eq_ignore_ascii_case("world") {
+            // The region's table and scenery files, served with the track file when the kind took every scenery
+            // chunk of the stream file (the loader never mixes items with the original's bytes).
+            let Some(w) = self.world_files.get(key).filter(|w| key != format!("TRACKS/STREAM{}.BUN", w.region).as_str())
+            else {
+                return Vec::new();
+            };
+            let stream = format!("TRACKS/STREAM{}.BUN", w.region);
+            let held = |k: &str| self.files.contains_key(k) && !self.added.contains(k);
+            return if held(key) && held(&stream) && w.whole() { w.items() } else { Vec::new() };
+        }
         // A copy in the game folder that replaced the file wins.
         if self.mesh_items.is_empty() || !self.files.contains_key(key) {
             return Vec::new();
@@ -481,6 +526,21 @@ impl ob_core::game_fs::Layer for BaseSet {
             .take_while(|(k, _)| k.starts_with(&prefix))
             .map(|(k, m)| (k[prefix.len()..].to_string(), m.clone()))
             .collect()
+    }
+    fn sparse(&self, key: &str, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
+        // Only the scenery chunks, and only when the items hold all of the file's scenery.
+        let w = self.world_files.get(key).filter(|w| key == format!("TRACKS/STREAM{}.BUN", w.region))?;
+        if skip.is_empty() || skip.iter().any(|id| !world_open::SCENERY_CHUNKS.contains(id)) || self.added.contains(key) {
+            return None;
+        }
+        let track = format!("TRACKS/{}.BUN", w.region);
+        if self.added.contains(&track) || !w.whole() {
+            return None;
+        }
+        match self.files.get(key)? {
+            Held::Rebuilt(r) => r.sparse(skip),
+            Held::Kept(_) => None,
+        }
     }
     fn name(&self) -> &str {
         &self.id

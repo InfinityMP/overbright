@@ -1,6 +1,6 @@
 # stray_opens.py's list: per file, how many direct std::fs opens production code may hold and why (the file's header).
 # file	count	reason
-crates/ob-asset-format/src/bundle.rs	2	the import and the base set itself (the game folder is the import's source)
+crates/ob-asset-format/src/bundle.rs	3	the base set's own bundles (open, open_shared for the asset layer, open_index for the game's directory read); the game folder is only the import's source
 crates/ob-asset-format/src/docs.rs	1	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/engine_sounds.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/engine_tables.rs	1	the player's packs, mods and importers (user-chosen paths)
