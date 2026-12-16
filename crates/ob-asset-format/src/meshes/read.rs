@@ -190,6 +190,8 @@ struct SolidNode {
     header: [u32; HEADER_WORDS],
     words: [u32; MESH_HEADER_WORDS],
     layout: Layout,
+    /// `layout = "none"`: a solid with no geometry (meshes.md §3.4).
+    placeholder: bool,
     name_truncated: bool,
     textures: Vec<u32>,
     light_materials: Option<Vec<u32>>,
@@ -294,6 +296,7 @@ fn parse_solid_ext(p: &mut P) -> Option<SolidNode> {
         w[i] = d;
     }
     let (mut layout, mut name_truncated, mut have_hash, mut have_tc) = (None, false, false, false);
+    let mut placeholder = false;
     let mut mesh_tc = None;
     let (mut textures, mut light_materials, mut ranges, mut extras) = (None, None, None, Vec::new());
     let mut first = true;
@@ -304,7 +307,15 @@ fn parse_solid_ext(p: &mut P) -> Option<SolidNode> {
                 h[4] = p.hash()?;
                 have_hash = true;
             }
-            "layout" => layout = Layout::parse(&p.string()?),
+            "layout" => {
+                let l = p.string()?;
+                if &*l == "none" {
+                    placeholder = true;
+                    layout = Some(Layout::World24);
+                } else {
+                    layout = Layout::parse(&l);
+                }
+            }
             "name_truncated" => name_truncated = p.peek()? == b't' && p.skip().is_some(),
             "bbox_min" => h[8..11].copy_from_slice(&p.floats::<3>()?),
             "bbox_max" => h[12..15].copy_from_slice(&p.floats::<3>()?),
@@ -384,6 +395,7 @@ fn parse_solid_ext(p: &mut P) -> Option<SolidNode> {
         header: h,
         words: w,
         layout: layout?,
+        placeholder,
         name_truncated,
         textures: textures?,
         light_materials,
@@ -512,9 +524,16 @@ pub fn read_list<'a>(json: &[u8], bin: &'a [u8]) -> Result<Vec<Solid<'a>>, Strin
         let Some(Some(Node::Solid(s))) = parsed.get_mut(t as usize).map(Option::take) else {
             return Err(bad("a solid node"));
         };
-        let (vv, iv) =
-            (view(next_view).ok_or_else(|| bad("vertex view"))?, view(next_view + 1).ok_or_else(|| bad("index view"))?);
-        next_view += 2;
+        let (vv, iv): (&'a [u8], &'a [u8]) = if s.placeholder {
+            (&[], &[])
+        } else {
+            let v = (
+                view(next_view).ok_or_else(|| bad("vertex view"))?,
+                view(next_view + 1).ok_or_else(|| bad("index view"))?,
+            );
+            next_view += 2;
+            v
+        };
         if vv.len() % s.layout.stride() != 0 {
             return Err(bad("vertex view"));
         }

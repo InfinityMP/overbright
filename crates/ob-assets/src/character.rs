@@ -327,6 +327,53 @@ impl SkinnedModel {
         list.children().filter(|c| c.id == 0x8013_4010).filter_map(|s| SkinnedModel::parse(s).ok()).collect()
     }
 
+    /// The skinned solids of an open list (what [`SkinnedModel::parse_list`] gives for the same chunk).
+    fn from_open(list: &ob_asset_format::meshes::OpenList) -> Result<Vec<SkinnedModel>> {
+        use ob_asset_format::meshes::doc::Layout;
+        let docs = list.docs().map_err(anyhow::Error::msg)?;
+        Ok(docs.iter().filter_map(|d| SkinnedModel::from_doc(d).filter(|_| d.mesh.layout == Layout::Skinned60)).collect())
+    }
+
+    fn from_doc(d: &ob_asset_format::meshes::doc::Solid<'_>) -> Option<SkinnedModel> {
+        let m = &d.mesh;
+        if m.flags() & 1 == 0 || m.layout.stride() != 60 {
+            return None;
+        }
+        let f = |v: &[u8], o: usize| f32::from_le_bytes([v[o], v[o + 1], v[o + 2], v[o + 3]]);
+        let vertices: Vec<SkinVertex> = m
+            .vertices
+            .chunks_exact(60)
+            .map(|v| SkinVertex {
+                position: Vec3::new(f(v, 0), f(v, 4), f(v, 8)),
+                normal: Vec3::new(f(v, 12), f(v, 16), f(v, 20)),
+                color: [v[24], v[25], v[26], v[27]],
+                uv: [f(v, 28), f(v, 32)],
+                weights: [f(v, 36), f(v, 40), f(v, 44)],
+                bones: [f(v, 48) as u8, f(v, 52) as u8, f(v, 56) as u8],
+            })
+            .collect();
+        let word = |r: &[u8], o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
+        let ranges: Vec<SkinRange> = m
+            .ranges
+            .iter()
+            .map(|r| SkinRange {
+                texture_slot: r[0x1C],
+                index_count: word(r, 0x0C),
+                first_index: word(r, 0x34),
+                palette: r[0x21..0x34].try_into().unwrap(),
+            })
+            .collect();
+        let n = ranges.iter().map(|r| (r.first_index + r.index_count) as usize).max().unwrap_or(0);
+        if m.indices.len() < n * 2 {
+            return None;
+        }
+        let indices: Vec<u16> = (0..n).map(|i| u16::from_le_bytes([m.indices[i * 2], m.indices[i * 2 + 1]])).collect();
+        if !indices.iter().all(|&i| (i as usize) < vertices.len()) {
+            return None;
+        }
+        Some(SkinnedModel { hash: d.hash(), name: d.name.clone(), textures: d.textures.clone(), vertices, indices, ranges })
+    }
+
     fn parse(solid: Chunk<'_>) -> Result<SkinnedModel> {
         let h = solid.child(0x0013_4011).context("solid header")?.aligned(16);
         anyhow::ensure!(h.len() > 0xA4, "solid header");
@@ -507,6 +554,14 @@ pub struct SceneCharacters {
 
 impl SceneCharacters {
     pub fn parse(bun: &[u8]) -> Result<SceneCharacters> {
+        SceneCharacters::parse_at(None, bun)
+    }
+
+    /// [`SceneCharacters::parse`] of the scene bundle at `path`, whose models come from the base set's open files
+    /// when it holds them.
+    pub fn parse_at(path: Option<&std::path::Path>, bun: &[u8]) -> Result<SceneCharacters> {
+        let open = path.and_then(ob_asset_format::meshes::open_numbered);
+        let mut list = 0usize;
         let mut out = SceneCharacters::default();
         for c in chunks(bun, 0) {
             match c.id {
@@ -518,7 +573,14 @@ impl SceneCharacters {
                         }
                     }
                 }
-                0x8013_4000 => out.models.extend(SkinnedModel::parse_list(c)),
+                0x8013_4000 => {
+                    let n = list;
+                    list += 1;
+                    match open.as_ref().and_then(|o| o.get(&n)).map(|l| SkinnedModel::from_open(l)) {
+                        Some(Ok(m)) => out.models.extend(m),
+                        _ => out.models.extend(SkinnedModel::parse_list(c)),
+                    }
+                }
                 0xB330_0000 => out.textures.extend(parse_texture_pack(c).unwrap_or_default()),
                 0x8003_7020 => out.instances.extend(c.children().filter(|k| k.id == 0x0003_7040).filter_map(Instance::parse)),
                 _ => {}

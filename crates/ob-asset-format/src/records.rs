@@ -36,7 +36,31 @@ pub const PLACE_SIZE: usize = 0x40;
 /// Where a place's name stands in its built record.
 pub const PLACE_NAME_AT: usize = 0x20;
 /// Every kind an overlay may name.
-pub const KINDS: &[&str] = &[CAR, PART, PRESET, PLACE, EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
+pub const KINDS: &[&str] = &[
+    CAR,
+    PART,
+    PRESET,
+    PLACE,
+    EVENT,
+    STAGE,
+    SPONSOR,
+    MILESTONE,
+    PICKUP,
+    CHALLENGE,
+    TRICK,
+    TRACK,
+    MAGAZINE_CAMERA,
+    MAGAZINE_SETUP,
+    MAGAZINE_ENVMAP,
+    SHOWCASE_CAMERA,
+    SHOWCASE_LIGHT,
+    SHOWCASE_SETUP,
+];
+/// The magazine record kinds (`FRONTEND/MAGAZINES_*.BIN`, [`crate::magazines`]): the photo shoot's cameras, setups and
+/// environment maps, and the showcase's cameras, lights and setups; each slot is a record named by its hash.
+pub use crate::magazines::{
+    MAGAZINE_CAMERA, MAGAZINE_ENVMAP, MAGAZINE_SETUP, SHOWCASE_CAMERA, SHOWCASE_LIGHT, SHOWCASE_SETUP,
+};
 /// The career's record kinds (career.md): a name for each is its own record's (`event:S2_CIRCUIT_3`,
 /// `stage:2`, `sponsor:<NAME>`, `milestone:<NAME>`, `pickup:<flag>`, `challenge:<NAME>`, `trick:<index>`,
 /// `track:<number>`). Only the values a mod may change are fields.
@@ -279,8 +303,17 @@ pub fn catalog(kind: &str) -> &'static [Field] {
         PRESET => PRESET_FIELDS.get_or_init(preset_fields),
         PLACE => PLACE_FIELDS.get_or_init(place_fields),
         k if is_career(k) => career_fields(k),
+        k if crate::magazines::is_kind(k) => magazine_fields(k),
         _ => &[],
     }
+}
+
+fn magazine_fields(kind: &str) -> &'static [Field] {
+    static ALL: OnceLock<Vec<(&'static str, Vec<Field>)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        crate::magazines::RECORD_KINDS.iter().map(|k| (*k, crate::magazines::catalog(k))).collect()
+    });
+    all.iter().find(|(k, _)| *k == kind).map_or(&[][..], |(_, f)| &f[..])
 }
 
 fn career_fields(kind: &str) -> &'static [Field] {
@@ -303,6 +336,7 @@ pub fn record_size(kind: &str) -> usize {
         PART => PART_SIZE,
         PRESET => PRESET_SIZE,
         PLACE => PLACE_SIZE,
+        k if crate::magazines::is_kind(k) => crate::magazines::record_size(k),
         k => crate::career::Table::of_kind(k).map_or(0, |t| t.size()),
     }
 }
@@ -319,6 +353,7 @@ pub fn record_name(kind: &str, record: &[u8]) -> String {
         PRESET if record.len() >= 0x48 => name_of(&record[0x28..]),
         PLACE if record.len() >= PLACE_SIZE => name_of(&record[PLACE_NAME_AT..]),
         k if is_career(k) => crate::career::record_name(k, record),
+        k if crate::magazines::is_kind(k) => crate::magazines::record_name(k, record),
         _ => name_of(record),
     }
 }

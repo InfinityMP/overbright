@@ -62,3 +62,20 @@ fn the_record_kinds_read_back_as_the_games_own_values() {
         assert_eq!(rec::read(field(rec::PRESET, "perf.5"), r), f64::from(p.perf_parts[5] as i8));
     }
 }
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_magazines_read_the_same_with_no_overlay() {
+    use ob_formats::formats::magazines::{Magazines, Showcase};
+    let root = testkit::game_root();
+    let (a, b) = (ob_assets::magazines::load(&root), Magazines::load(&root));
+    assert!(a.is_some());
+    assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    let (a, b) = (ob_assets::magazines::load_showcase(&root), Showcase::load(&root));
+    assert!(a.is_some());
+    assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    // Each magazine kind has the slots the files' headers count.
+    for (kind, n) in [("magazine-camera", 37), ("magazine-envmap", 3), ("magazine-setup", 16), ("showcase-camera", 42), ("showcase-light", 1), ("showcase-setup", 14)] {
+        assert_eq!(ob_studio::records::originals(&root, kind).unwrap().len(), n, "{kind}");
+    }
+}

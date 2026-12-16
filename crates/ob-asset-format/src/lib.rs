@@ -48,6 +48,7 @@ pub mod import;
 pub mod json;
 pub mod kinds;
 pub mod layering;
+pub mod magazines;
 pub mod manifest;
 pub mod modpack;
 pub mod meshes;

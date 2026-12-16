@@ -38,6 +38,8 @@ pub mod qol {
     }
 }
 pub mod asset_layer;
+pub mod magazines;
+pub mod open_lists;
 pub mod world;
 pub mod car;
 pub mod part_anim;

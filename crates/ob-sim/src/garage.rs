@@ -763,8 +763,9 @@ impl Platform {
         let mut textures = HashMap::new();
         let mut faces: [Option<Texture>; 6] = Default::default();
         let mut error = None;
+        let mut open = ob_assets::open_lists::Lists::of(&path);
         walk(chunks(&data, 0), &mut |c| match c.id {
-            0x8013_4000 => match ob_formats::formats::solid::parse_solid_list(c) {
+            0x8013_4000 => match open.next(c) {
                 Ok(s) => solids.extend(s),
                 Err(e) => error = Some(e),
             },

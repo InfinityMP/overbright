@@ -166,6 +166,13 @@ fn whole_kept(b: &std::sync::Arc<Bundle>, path: &str, size: u64) -> Option<ob_co
 }
 
 impl BaseSet {
+    /// Whether the set holds solid-list items of the game file `key` (upper case).
+    fn has_mesh_items(&self, key: &str) -> bool {
+        let Some((dir, name)) = key.rsplit_once('/') else { return false };
+        let prefix = format!("{dir}/MESHES/{name}.");
+        self.mesh_items.range(prefix.clone()..).next().is_some_and(|(k, _)| k.starts_with(&prefix))
+    }
+
     /// Opens and verifies the finished base set in `set` (`<base>/<id>/`). `stamps`: the folder for the
     /// verification stamps (the cache folder); None verifies every bundle's digest at every mount.
     pub fn open(set: &Path, stamps: Option<&Path>) -> Result<BaseSet, Refusal> {
@@ -296,6 +303,32 @@ impl BaseSet {
                         let start = e.data_offset as usize;
                         if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
                             mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
+                        }
+                    }
+                }
+                // The solid lists of the other files: by the folder of the original file that holds them.
+                if crate::meshes::LIST_KINDS.iter().any(|k| ur.has_kind(k)) {
+                    let names: Vec<(String, String)> = rec
+                        .scan
+                        .files
+                        .iter()
+                        .filter(|f| unit_of(&f.path) == *unit)
+                        .filter_map(|f| {
+                            let p = f.path.replace('\\', "/");
+                            let (dir, name) = p.rsplit_once('/')?;
+                            Some((name.to_ascii_uppercase(), dir.to_string()))
+                        })
+                        .collect();
+                    if let Some(map) = b.shared_map() {
+                        for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                            let rest = e.path["meshes/".len()..].to_ascii_uppercase();
+                            let Some((_, dir)) = names.iter().find(|(n, _)| rest.starts_with(&format!("{n}."))) else {
+                                continue;
+                            };
+                            let start = e.data_offset as usize;
+                            if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                                mesh_items.insert(format!("{dir}/MESHES/{rest}").to_ascii_uppercase(), m);
+                            }
                         }
                     }
                 }
@@ -577,7 +610,7 @@ impl ob_core::game_fs::Layer for BaseSet {
             return if held(key) && held(&stream) && w.whole() { w.items() } else { Vec::new() };
         }
         // A copy in the game folder that replaced the file wins.
-        if self.mesh_items.is_empty() || !self.files.contains_key(key) {
+        if self.mesh_items.is_empty() || !self.files.contains_key(key) || self.added.contains(key) {
             return Vec::new();
         }
         let prefix = format!("{dir}/{}/{name}.", folder.to_ascii_uppercase());
@@ -588,13 +621,21 @@ impl ob_core::game_fs::Layer for BaseSet {
             .collect()
     }
     fn sparse(&self, key: &str, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
-        // Only the scenery chunks, and only when the items hold all of the file's scenery.
-        let w = self.world_files.get(key).filter(|w| key == format!("TRACKS/STREAM{}.BUN", w.region))?;
-        if skip.is_empty() || skip.iter().any(|id| !world_open::SCENERY_CHUNKS.contains(id)) || self.added.contains(key) {
+        const SOLID: u32 = 0x8013_4010;
+        if skip.is_empty() || self.added.contains(key) || skip.iter().any(|id| !world_open::SCENERY_CHUNKS.contains(id) && *id != SOLID)
+        {
             return None;
         }
-        let track = format!("TRACKS/{}.BUN", w.region);
-        if self.added.contains(&track) || !w.whole() {
+        // The scenery chunks, only when the items hold all of the file's scenery.
+        if skip.iter().any(|id| world_open::SCENERY_CHUNKS.contains(id)) {
+            let w = self.world_files.get(key).filter(|w| key == format!("TRACKS/STREAM{}.BUN", w.region))?;
+            let track = format!("TRACKS/{}.BUN", w.region);
+            if self.added.contains(&track) || !w.whole() {
+                return None;
+            }
+        }
+        // The solid runs, only when the set holds the file's lists as items (the others stay as they are).
+        if skip.contains(&SOLID) && !self.has_mesh_items(key) {
             return None;
         }
         match self.files.get(key)? {

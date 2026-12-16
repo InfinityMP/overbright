@@ -493,6 +493,13 @@ pub const CAREER_PICKUPS: &str = "Cash pickups";
 pub const CAREER_CHALLENGES: &str = "Challenges";
 pub const CAREER_TRICKS: &str = "Tricks";
 pub const CAREER_TRACKS: &str = "Tracks";
+/// The Data page's magazine tabs.
+pub const MAGAZINES_TAB: &str = "Magazines";
+pub const MAG_CAMERAS: &str = "Cover cameras";
+pub const MAG_SETUPS: &str = "Cover setups";
+pub const SHOW_CAMERAS: &str = "Showcase cameras";
+pub const SHOW_LIGHTS: &str = "Showcase lights";
+pub const SHOW_SETUPS: &str = "Showcase setups";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -2087,6 +2094,12 @@ pub const ALL: &[&str] = &[
     CAREER_CHALLENGES,
     CAREER_TRICKS,
     CAREER_TRACKS,
+    MAGAZINES_TAB,
+    MAG_CAMERAS,
+    MAG_SETUPS,
+    SHOW_CAMERAS,
+    SHOW_LIGHTS,
+    SHOW_SETUPS,
     DATA,
     SEARCH,
     NO_MOD_OPEN_OPEN_ONE_ON_3,

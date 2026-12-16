@@ -89,6 +89,8 @@ character ob-assets
 collision ob-assets
 ground ob-assets
 mod_packs ob-assets
+# The open mesh lists and magazines of the base set (U8): an asset module the world parser reads.
+open_lists ob-assets
 movie ob-assets
 particles ob-assets
 game_assets ob-assets
