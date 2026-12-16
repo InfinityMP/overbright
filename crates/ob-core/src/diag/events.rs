@@ -81,6 +81,9 @@ static TURNS: AtomicU64 = AtomicU64::new(0);
 /// Whether the window has the focus and is not hidden (the watchdog's
 /// "no frames while shown").
 static SHOWN: AtomicBool = AtomicBool::new(true);
+/// Whether the event loop sleeps until the next window event on purpose
+/// (the background's Pause, `ControlFlow::Wait`): no turn then is no hang.
+static WAITING: AtomicBool = AtomicBool::new(false);
 
 fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
@@ -133,6 +136,15 @@ pub fn frame_drawn() {
 /// The event loop turned (the watchdog's heartbeat for the main thread).
 pub fn loop_turned() {
     TURNS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The event loop is about to sleep until the next window event on purpose
+/// (`true`: the background's Pause) or keeps turning (`false`). Set on
+/// every turn; while it is true the watchdog tells no main-thread stall
+/// (report #681: a window left in the background logged "a hang" every
+/// 10 s).
+pub fn set_waiting_for_events(waiting: bool) {
+    WAITING.store(waiting, Ordering::Relaxed);
 }
 
 /// The window's focus and visibility changed.
@@ -193,8 +205,15 @@ pub fn watchdog() {
             std::thread::sleep(Duration::from_millis(500));
             let now = (TURNS.load(Ordering::Relaxed), DRAWN.load(Ordering::Relaxed));
             let t = Instant::now();
-            let (turn_stuck, frame_stuck) =
-                watch_step(&mut last, now, &mut since, t, &mut told, SHOWN.load(Ordering::Relaxed));
+            let (turn_stuck, frame_stuck) = watch_step(
+                &mut last,
+                now,
+                &mut since,
+                t,
+                &mut told,
+                SHOWN.load(Ordering::Relaxed),
+                WAITING.load(Ordering::Relaxed),
+            );
             if let Some(secs) = turn_stuck {
                 record(Kind::Stall, format!("the main thread has not turned for {secs:.0} s (a hang, or a long load)"));
                 dump_to_log("no event-loop turn for 10 s");
@@ -214,7 +233,8 @@ pub fn watchdog() {
 
 /// One watchdog look (pure but for the events of a recovery): the counters
 /// now against the last, when each last moved, and whether its stall was
-/// already told. Returns the stall lengths (s) to tell now.
+/// already told, and whether the loop sleeps on purpose (`waiting`: no
+/// turn is then no stall). Returns the stall lengths (s) to tell now.
 fn watch_step(
     last: &mut (u64, u64),
     now: (u64, u64),
@@ -222,9 +242,10 @@ fn watch_step(
     t: Instant,
     told: &mut (bool, bool),
     shown: bool,
+    waiting: bool,
 ) -> (Option<f32>, Option<f32>) {
     let mut out = (None, None);
-    if now.0 != last.0 {
+    if now.0 != last.0 || waiting {
         if told.0 {
             record(Kind::Stall, format!("the main thread turns again after {:.1} s", (t - since.0).as_secs_f32()));
         }
@@ -284,18 +305,35 @@ mod tests {
         let mut told = (false, false);
         let at = |s: u64| t0 + Duration::from_secs(s);
         // Turning but no frames, the window shown: a frame stall after 10 s, once.
-        assert_eq!(watch_step(&mut last, (2, 1), &mut since, at(5), &mut told, true), (None, None));
-        let (a, b) = watch_step(&mut last, (3, 1), &mut since, at(11), &mut told, true);
+        assert_eq!(watch_step(&mut last, (2, 1), &mut since, at(5), &mut told, true, false), (None, None));
+        let (a, b) = watch_step(&mut last, (3, 1), &mut since, at(11), &mut told, true, false);
         assert!(a.is_none() && b.is_some_and(|s| s >= 10.0));
-        assert_eq!(watch_step(&mut last, (4, 1), &mut since, at(30), &mut told, true), (None, None));
+        assert_eq!(watch_step(&mut last, (4, 1), &mut since, at(30), &mut told, true, false), (None, None));
         // Hidden: no frame stall.
         let mut told2 = (false, false);
         let mut since2 = (t0, t0);
         let mut last2 = (1, 1);
-        assert_eq!(watch_step(&mut last2, (2, 1), &mut since2, at(20), &mut told2, false), (None, None));
+        assert_eq!(watch_step(&mut last2, (2, 1), &mut since2, at(20), &mut told2, false, false), (None, None));
         // The main thread stuck: told once, not as a frame stall too.
-        let (a, b) = watch_step(&mut last2, (2, 1), &mut since2, at(31), &mut told2, true);
+        let (a, b) = watch_step(&mut last2, (2, 1), &mut since2, at(31), &mut told2, true, false);
         assert!(a.is_some() && b.is_none());
-        assert_eq!(watch_step(&mut last2, (2, 1), &mut since2, at(40), &mut told2, true), (None, None));
+        assert_eq!(watch_step(&mut last2, (2, 1), &mut since2, at(40), &mut told2, true, false), (None, None));
+    }
+
+    /// Report #681: the window in the background's Pause sleeps until the
+    /// next window event (no turns for minutes); that is no hang. A real
+    /// stall after the loop turns again is still told.
+    #[test]
+    fn the_background_pause_is_no_hang() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let (mut last, mut since, mut told) = ((1, 1), (t0, t0), (false, false));
+        for s in [5, 11, 30, 60, 300] {
+            assert_eq!(watch_step(&mut last, (1, 1), &mut since, at(s), &mut told, false, true), (None, None));
+        }
+        // Back in the foreground, the loop turns once and then sticks: told.
+        assert_eq!(watch_step(&mut last, (2, 1), &mut since, at(301), &mut told, true, false), (None, None));
+        let (a, _) = watch_step(&mut last, (2, 1), &mut since, at(312), &mut told, true, false);
+        assert!(a.is_some_and(|s| s >= 10.0));
     }
 }

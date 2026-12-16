@@ -786,7 +786,9 @@ impl ApplicationHandler for Game {
         }
         // In the background's Pause: the loop sleeps until the next window
         // event (SPEED2.EXE's pump 0x5BF1D0 waits in GetMessage).
-        if self.background_pause() {
+        let paused = self.background_pause();
+        ob_core::diag::events::set_waiting_for_events(paused);
+        if paused {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
             return;
         }
