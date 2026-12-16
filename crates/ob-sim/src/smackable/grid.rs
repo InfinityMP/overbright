@@ -16,6 +16,24 @@ pub(super) struct PropGrid {
     pub(super) cells: Option<Vec<Vec<u32>>>,
 }
 
+/// The grid in a world's state (`Props`' serde): only whether it was built. A grid read back is a stand-in
+/// that scans every prop ([`PropGrid::cells`] `None`, built from no list): its queries give the same props in the
+/// same order as the grid's (a superset, then the exact test), and the next car sweep builds the real one for the
+/// world it runs in. The grid itself is a function of the world's props, not state.
+pub(super) mod built {
+    use super::PropGrid;
+    use std::sync::Arc;
+
+    pub fn serialize<S: serde::Serializer>(g: &Option<Arc<PropGrid>>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_bool(g.is_some())
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Arc<PropGrid>>, D::Error> {
+        let built = <bool as serde::Deserialize>::deserialize(d)?;
+        Ok(built.then(|| Arc::new(PropGrid { of: (0, 0), origin: glam::Vec2::ZERO, w: 0, h: 0, cells: None })))
+    }
+}
+
 /// The grid's cell edge, metres.
 pub(super) const GRID_CELL: f32 = 32.0;
 /// Past this many cells the props scan without a grid.

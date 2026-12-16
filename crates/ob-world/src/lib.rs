@@ -61,7 +61,8 @@ pub(crate) use drive_style::*;
 
 pub use player::Drive;
 pub use rules::{CATCH_UP_CAP, SessionRules, Verdict};
-pub use replay::snapshot::{DriveSnapshot, RaceExtra, RaceSnapshot, WorldSnapshot};
+pub use replay::snapshot::{DriveSnapshot, RaceExtra, RaceKey, RaceSnapshot, SetupKey, TrafficExtra, WorldSnapshot};
+pub use replay::state_file::StateFile;
 pub use sim_world::{DriveSlot, RaceEnv, RaceSettings, TickInputs, TickReport, World, WorldSetup, step_drive};
 
 // The test kit (crates/ob-testkit, docs/developing/testing.md) for this crate's unit tests, bound to this crate.
@@ -75,3 +76,9 @@ mod tests;
 
 #[cfg(test)]
 mod setup_tests;
+
+#[cfg(test)]
+mod state_tests;
+
+#[cfg(test)]
+mod restore_tests;

@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Controls {
     pub throttle: f32,
     pub brake: f32,
@@ -24,7 +24,7 @@ pub struct Controls {
 /// mover reads in 0x5ABC00): the front-wheel angle it has worked out
 /// (+0x1E0), the pedals (+0x20C gas, +0x214 brake, +0x210 handbrake) and
 /// its gear request (+0x1E4).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct AiControls {
     /// Front-wheel angle, degrees, positive = left.
     pub steer_degrees: f32,
@@ -96,9 +96,11 @@ pub fn pedal_overlap(gas: f32, brake: f32, handbrake: f32) -> (f32, f32, f32) {
 /// samples a second, 0x783AD4: window × 120 slots). Each sample carries its
 /// time; samples older than the window drop out, and the mean (+0xC of the
 /// object) is the sum over the samples kept.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RunningAverage<const N: usize> {
+    #[serde(with = "ob_core::state_serde::array")]
     values: [f32; N],
+    #[serde(with = "ob_core::state_serde::array")]
     times: [f32; N],
     count: u8,
     next: usize,

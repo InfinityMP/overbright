@@ -5,12 +5,20 @@ use crate::*;
 /// its route, the DragDriver (0x427F20: the AI driver 0x421030 for the
 /// steering, the player's pedals over its own, 0x4220A0) and the lane
 /// change state.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct DragSteer {
     pub route: Option<ob_sim::ai::route::RacerRoute>,
     pub driver: ob_sim::ai::driver::AiDriver,
     pub lane: ob_sim::ai::drag::DragLane,
+    /// The car's acceleration curve: its handling's, not state; a controller read back from a state file has none
+    /// until [`DragSteer::bind`] gives it its car's.
+    #[serde(skip, default = "unbound")]
     pub accel: std::rc::Rc<dyn Fn(f32) -> f32>,
+}
+
+/// A curve for a controller not yet bound to its car (NaN: a missed bind shows at once).
+fn unbound() -> std::rc::Rc<dyn Fn(f32) -> f32> {
+    std::rc::Rc::new(|_| f32::NAN)
 }
 
 impl DragSteer {
@@ -30,6 +38,12 @@ impl DragSteer {
             lane: Default::default(),
             accel: std::rc::Rc::new(ob_assets::handling::acceleration(h)),
         }
+    }
+
+    /// The controller with `car`'s acceleration curve (as [`DragSteer::new`] gives it).
+    pub fn bind(mut self, car: &Car) -> DragSteer {
+        self.accel = std::rc::Rc::new(ob_assets::handling::acceleration(&car.car_type.handling));
+        self
     }
 
     /// One frame: the lane requests from the steering input (inferred

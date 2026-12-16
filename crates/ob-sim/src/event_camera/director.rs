@@ -125,7 +125,7 @@ pub fn predict_flight(
 }
 
 /// The player's camera director's event fields.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct EventCameras {
     /// +0x24 ≠ 0: the Jump Camera option at the race's start.
     pub enabled: bool,

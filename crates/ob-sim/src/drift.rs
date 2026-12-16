@@ -11,7 +11,7 @@
 use ob_formats::formats::bundle::{chunks, read_f32, read_u32, walk};
 
 /// One entry of the trick table (chunk 0x34A07).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrickDef {
     /// Its name, a language label ("DRIFT", "Good Drift!" …).
     pub name: u32,
@@ -97,7 +97,7 @@ pub fn mode_mask(race: ob_core::race_mode::RaceMode, point_to_point: bool) -> u8
 }
 
 /// A trick's state (+0x14).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TrickState {
     /// Scoring.
     Running,
@@ -111,7 +111,7 @@ pub enum TrickState {
 }
 
 /// One trick of a style manager.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Trick {
     pub def: usize,
     pub state: TrickState,
@@ -252,7 +252,7 @@ impl Trick {
 }
 
 /// A racer's style manager (0x56EBF0): its tricks and the total.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct StyleManager {
     pub defs: Vec<TrickDef>,
     /// One per table entry; `None` where the entry's mask misses the race.
@@ -269,7 +269,7 @@ pub struct StyleManager {
 /// order; trick +0x10 is 1 for every built trick, 0x56ECE4) that is
 /// running, banked or lost (+0x14 0, 3, 4) and not held (+0x30 = 0), the
 /// trick object itself linked into the list.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrickReport {
     /// Trick +0x0C, the table index (0x56ECC1).
     pub index: usize,
@@ -460,7 +460,7 @@ pub struct DriftInput {
 }
 
 /// A racer's drift manager (0x56C900 / 0x56D7E0).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DriftManager {
     /// +0x0C: the car's performance class (0x5B5340).
     pub class: usize,
@@ -710,7 +710,7 @@ impl DriftManager {
 /// score (f32), +0x14 a flag byte (1 for the local human and for every AI
 /// racer, 0 for a downhill track's virtual rivals), +0x18 the name, +0x1C
 /// the car record.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BoardEntry {
     /// The clone's racer: 0 the player, i + 1 rival i; `None` for a
     /// virtual rival of a downhill drift track.

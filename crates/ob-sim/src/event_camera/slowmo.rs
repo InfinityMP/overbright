@@ -1,5 +1,5 @@
 /// The world's slow motion (+0x108 rate, +0x10C seconds left).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SlowMotion {
     pub rate: f32,
     pub remaining: f32,

@@ -102,3 +102,4 @@ crates/ob-net/src/identity.rs	2	the server identity file named by the operator (
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)
 crates/ob-net/src/portmap.rs	1	system files (/proc/net/route, the default route's gateway for the NAT-PMP request)
+crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state file (ob.state) the player or a tester names

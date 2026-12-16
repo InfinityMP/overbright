@@ -43,6 +43,7 @@ platform ob-core
 platform::icon ob-render
 prof ob-core
 region ob-core
+state_serde ob-core
 
 exe_tables ob-formats
 formats ob-formats

@@ -15,7 +15,7 @@ pub const TRIGGER_POINTS: usize = 16;
 
 /// A trigger the player drives into: its name, position, the box it
 /// covers on the ground and, for a route trigger, the polygon inside it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     pub name: u32,
     pub position: Vec3,

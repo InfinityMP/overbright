@@ -1,6 +1,6 @@
 //! The race mode the handling and the car's paint read (the race type flags 0x89E7D8…).
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RaceMode {
     /// No race: every flag clear.
     #[default]

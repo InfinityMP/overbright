@@ -65,7 +65,7 @@ impl World {
     /// One drawn frame of `ns` nanoseconds: its ticks on `clock` (at most the rate's cap), each with its input phase
     /// and the world's step. Returns the frame's world time (the sum of its ticks' dt).
     pub fn advance_frame(&mut self, clock: &mut TickClock, ns: u64, input: &LoopInput) -> f32 {
-        self.advance_frame_under(clock, ns, input, &SessionRules::OFF, &mut Verdict::default())
+        self.advance_frame_full(clock, ns, input, &SessionRules::OFF, &mut Verdict::default(), |_| {})
     }
 
     /// [`World::advance_frame`] under `rules` (verified play: the catch-up cap of [`SessionRules::cap_of`]; a frame
@@ -78,12 +78,38 @@ impl World {
         rules: &SessionRules,
         verdict: &mut Verdict,
     ) -> f32 {
+        self.advance_frame_full(clock, ns, input, rules, verdict, |_| {})
+    }
+
+    /// [`World::advance_frame`], `each` called with the world after each of the frame's ticks (the snapshot gate's
+    /// per-tick hashes).
+    pub(crate) fn advance_frame_each(
+        &mut self,
+        clock: &mut TickClock,
+        ns: u64,
+        input: &LoopInput,
+        each: impl FnMut(&World),
+    ) -> f32 {
+        self.advance_frame_full(clock, ns, input, &SessionRules::OFF, &mut Verdict::default(), each)
+    }
+
+    /// The frame under `rules`, `each` called after each tick.
+    fn advance_frame_full(
+        &mut self,
+        clock: &mut TickClock,
+        ns: u64,
+        input: &LoopInput,
+        rules: &SessionRules,
+        verdict: &mut Verdict,
+        mut each: impl FnMut(&World),
+    ) -> f32 {
         let units = clock.units_of_ns(ns);
         let mut frame = clock.begin(units);
         let mut world = 0.0f32;
         while let Some(dt) = clock.tick(&mut frame, rules.cap_of(self.tick_rate())) {
             world += dt;
             self.loop_tick(dt, input);
+            each(self);
         }
         verdict.note_frame(rules, frame.dropped);
         world

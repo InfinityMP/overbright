@@ -1,6 +1,6 @@
 /// A mean of the last n samples (vtable 0x7A0610, constructor 0x579F30,
 /// push 0x576980).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RunningMean {
     pub(super) samples: Vec<f32>,
     pub(super) count: usize,
@@ -39,7 +39,7 @@ impl RunningMean {
 /// A mean over the samples of the last `window` seconds (vtable 0x7A0618,
 /// constructor 0x579F90: room for trunc(rate × window + 0.5) samples; push
 /// 0x576AB0). A slot holding 0 at time 0 is empty.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct WindowMean {
     pub(super) samples: Vec<f32>,
     pub(super) times: Vec<f32>,
@@ -96,7 +96,7 @@ impl WindowMean {
 
 /// An error and its running integral and rate (0x84 bytes, constructor
 /// 0x4016B0(n1, n2, k), update 0x576BC0).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Tracker {
     /// The frame times (n1), the trapezoid areas (n1), the rates (n2).
     pub(super) dts: RunningMean,
@@ -177,7 +177,7 @@ pub(super) fn pid_clock(tick: u32, period: f32) -> (usize, f32) {
 /// stepped by −q·rate·x, x being how far the controlled behaviour is from
 /// what it should be and q its sensitivity to that gain (0x4182C0,
 /// 0x411390, 0x409EA0).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct AdaptivePid {
     pub(super) period: f32,
     pub(super) term_limits: [(f32, f32); 3],

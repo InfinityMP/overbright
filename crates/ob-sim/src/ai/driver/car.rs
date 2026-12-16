@@ -22,7 +22,7 @@ pub struct DriverInputs<'a> {
 }
 
 /// One AI racer's driver (the 0x460-byte object 0x425AB0 builds).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AiDriver {
     /// +0x22C: the most gas it gives.
     throttle_cap: f32,

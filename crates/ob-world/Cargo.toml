@@ -19,6 +19,11 @@ ob-sim = { path = "../ob-sim" }
 glam.workspace = true
 anyhow.workspace = true
 ob-settings = { path = "../ob-settings" }
+# The state file (`replay::state_file`): the snapshot's types, its body and its field-by-field dump.
+serde.workspace = true
+serde_json.workspace = true
+postcard.workspace = true
+xxhash-rust.workspace = true
 
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).

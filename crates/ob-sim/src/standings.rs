@@ -42,7 +42,7 @@ pub fn round_centi(t: i32) -> i32 {
 
 /// The reference lap (0x804 bytes): +0 the lap's time, then 256 bins of
 /// the lap, each its rate (laps a second) and the time at its start.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LapReference {
     pub lap_time: f32,
     pub bins: Vec<(f32, f32)>,
@@ -367,7 +367,7 @@ impl RaceLines {
 /// A racer's laps (the racer status block, 0x1F0 bytes from race status
 /// +0x30): set up by 0x5FC2B0, started by the green light (0x5FC910 state
 /// 4), moved each frame by 0x5F7C40.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Laps {
     /// +0x08: the lap count, −1 from 0x5FC2B0 (a circuit's grid is behind
     /// the line, so its first crossing makes it 0); a point to point race

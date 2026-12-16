@@ -112,7 +112,7 @@ pub struct Race {
 
 /// The race's clocks: the race clock, its origin and countdown step, the
 /// drift time-out, the first finish and the player's hold.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RaceClock {
     /// Seconds since the green light (negative during the countdown).
     pub clock: f32,
@@ -220,7 +220,7 @@ pub struct RaceReplay {
 
 /// The race's event cameras: the director, the crash / jump shot and the
 /// parked chase camera.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RaceCamera {
     /// The player's camera director's event cameras and the slow motion
     /// (Jump Camera option copied at the start, 0x5F180B).

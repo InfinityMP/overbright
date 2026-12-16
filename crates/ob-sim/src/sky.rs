@@ -92,7 +92,7 @@ impl Default for SkyFrame {
 
 /// The state 0x60FAB0 keeps, as reset by 0x60F750 (on unloading a track,
 /// 0x5816A7) and enabled by 0x60F690 (on loading one).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TimeOfDay {
     /// 0x870D14: the detail switch that lets the cycle run.
     pub morph_detail: bool,

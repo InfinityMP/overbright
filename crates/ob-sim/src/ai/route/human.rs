@@ -41,7 +41,7 @@ pub struct HumanStep {
 }
 
 /// The human controller's road state.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct HumanRoad {
     /// +0x0C: the node (record, control point).
     pub node: Option<(usize, usize)>,

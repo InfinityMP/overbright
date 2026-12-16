@@ -16,7 +16,7 @@ pub struct ThinkInput {
     pub action_present: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ThinkSchedule {
     pub last_tick: u32,
     pub remaining: f32,
@@ -56,7 +56,7 @@ impl ThinkSchedule {
 
 /// 576D00 reset and 57A0F0 end-of-world-update clock. This advances once
 /// per simulated world update, outside the car loop and physics substeps.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WorldClock {
     pub tick: u32,
     pub update: i32,

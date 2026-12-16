@@ -117,7 +117,7 @@ pub const SUBSTEP: f32 = 0.014285714365541935;
 /// ([`ScenePace::drawn`]) and moves on every drawn frame.
 ///
 /// [`FrameClock::frame_limited`]: ob_core::frame_clock::FrameClock::frame_limited
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScenePace {
     /// The 1/30 s limiter's clock the steps' frame times come from.
     pub clock: ob_core::frame_clock::FrameClock,
@@ -181,7 +181,7 @@ impl ScenePace {
 /// Mover state kept between frames: mover +0x60..+0x94 and chassis +0x130,
 /// plus the body's force/torque accumulators (+0x110/+0x120) and the NIS
 /// suspension's loads/contact flags (chassis +0x50/+0x60).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct NisMover {
     /// Placement count, the scene slot's +0x0C (0x827BA4), stored at +0x60.
     pub count: i32,

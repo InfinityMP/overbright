@@ -69,7 +69,7 @@ const BUMP: f32 = 0.2;
 const FIRST_SHIFT: [f32; 3] = [1.0, 1.2, 1.1];
 
 /// The chassis' state (0x5B0040's object; offsets are the chassis').
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Melo {
     /// Wheel spins, rad/s (+0x20 + 4·i).
     pub spin: [f32; 4],

@@ -71,7 +71,7 @@ pub fn axis(plus: bool, minus: bool) -> f32 {
 }
 
 /// What the player holds this frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Keys {
     pub bounce: bool,
     pub pressure: bool,
@@ -81,7 +81,7 @@ pub struct Keys {
 }
 
 /// The input the mover reads (controls +0x1EC… bounce, +0x1FC… pressure).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Input {
     pub bounce: [f32; 4],
     pub pressure: [f32; 4],
@@ -94,7 +94,7 @@ impl Input {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Event {
     Bounce,
     Pressure,
@@ -112,7 +112,7 @@ pub struct Context {
 }
 
 /// The human input's hydraulics fields (+0x1EC…, +0x2F9…).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Controller {
     pub input: Input,
     /// +0x2F9.
@@ -264,7 +264,7 @@ impl Controller {
 /// The mover's side: the corner heights ([mover +0x58] +0x3B8 + 4i = car
 /// +0x3F8), their states (mover +0x74 + 4i) and this frame's kicks (car
 /// +0x408 + i), and the mounts' heights as the frame began (0x5AB9A0).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Suspension {
     pub height: [f32; 4],
     pub state: [u8; 4],

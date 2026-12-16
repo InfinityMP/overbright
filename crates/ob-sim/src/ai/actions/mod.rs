@@ -117,7 +117,7 @@ const REFUSE_FOR: f32 = 1.0;
 /// race goal ("Win road race", chooser 0x42D0F0) or AIGoalOffsetPursuit
 /// (type 9, chooser 0x42DA70; target +0x18, distance +0x1C, lateral offset
 /// +0x20), the encounter cars' goal before a challenge (`pursuit`).
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Goal {
     #[default]
     Race,
@@ -125,7 +125,7 @@ pub enum Goal {
 }
 
 /// The controller's running action (+0x6F8) and lane record.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Actions {
     /// The goal the chooser belongs to.
     pub goal: Goal,

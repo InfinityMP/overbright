@@ -6,7 +6,7 @@ pub mod rival;
 
 /// What an AI racer's last think planned, kept for the run file's `ai` channel (read only: nothing in the game
 /// looks at it): the target speed and the farthest point of the path it drives.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AiView {
     pub target_speed: f32,
     pub aim: Option<glam::Vec3>,

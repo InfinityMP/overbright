@@ -7,7 +7,7 @@ use glam::{Mat4, Vec2, Vec3};
 const GAME_FOV_X: f32 = 1.1;
 const GAME_FOV_Y: f32 = 1.1 / 0.869_565_2;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub position: Vec3,
     /// Heading around +Z, radians; 0 looks down +Y.
@@ -37,7 +37,7 @@ pub struct Camera {
 
 /// A headset eye's orientation (in world space) and field of view (OpenXR's four half-angles, radians: left and
 /// down negative), for [`Camera::eye`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EyeView {
     pub forward: Vec3,
     pub up: Vec3,

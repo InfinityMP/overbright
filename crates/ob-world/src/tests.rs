@@ -12,7 +12,7 @@ use ob_sim::drive::Controls;
 const START: Vec2 = Vec2::new(462.416, -46.1571);
 const HEADING: f32 = 3.0;
 
-fn world(seed: u32) -> World {
+pub(crate) fn world(seed: u32) -> World {
     let root = testkit::game_root();
     let region = Region::load(&root, "L4RA").unwrap();
     let car = Car::load(&root, "240SX").unwrap();
@@ -79,7 +79,8 @@ const TEST_RUNS: [(u16, ob_core::race_mode::RaceMode, u32); 4] = [
     (4708, ob_core::race_mode::RaceMode::StreetX, 10),
 ];
 
-/// A career track record with only what a route's load reads: the number and the region.
+/// A career track record with only what a route's load reads: the number and the region (the 40xx tracks are the
+/// city's, L4RA; the rest here are L4RG's).
 pub(crate) fn test_track(number: u16) -> ob_map::frontend::career::Track {
     ob_map::frontend::career::Track {
         number,
@@ -90,7 +91,7 @@ pub(crate) fn test_track(number: u16) -> ob_map::frontend::career::Track {
         reversible: false,
         name: String::new(),
         path: String::new(),
-        region: "L4RG".into(),
+        region: if number / 100 == 40 { "L4RA" } else { "L4RG" }.into(),
         flags: 0,
         length: 0,
         default_record: [0.0; 2],
@@ -216,9 +217,9 @@ fn a_free_roam_snapshot_restores_into_a_new_world_and_runs_on_identically() {
     let mut b = world(7);
     step(&mut b, 150, Controls { brake: 1.0, steer: -0.7, ..Default::default() });
     assert_ne!(world_hash(&b), world_hash(&a));
-    b.restore(&snap);
+    b.restore(&snap).unwrap();
     assert_eq!(step(&mut b, 400, drive), straight, "the restored run is the uninterrupted one");
-    a.restore(&snap);
+    a.restore(&snap).unwrap();
     assert_eq!(step(&mut a, 400, drive), straight, "restored in place");
 }
 

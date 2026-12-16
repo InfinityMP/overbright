@@ -109,7 +109,7 @@ pub struct World {
 }
 
 /// The options a race's tick reads (`TickInput`'s), constant over a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RaceSettings {
     /// The player's Lap Info option (the race's lap snapshots).
     pub lap_info: bool,
@@ -226,14 +226,29 @@ impl World {
         StreamIn { world, sound: false, root: None }
     }
 
-    /// The world's state now; None while a scene is playing.
+    /// The world's state now; None while a scene is playing or a replay is watched.
     pub fn snapshot(&self) -> Option<WorldSnapshot> {
-        WorldSnapshot::take(&self.drive, self.race.as_ref(), self.scene.is_some() || self.crowd.is_some(), &self.rng)
+        WorldSnapshot::take(
+            &self.drive,
+            self.race.as_ref(),
+            self.scene.is_some() || self.crowd.is_some(),
+            &self.rng,
+            self.settings,
+            self.outcome.as_ref(),
+        )
     }
 
-    /// The state of `snapshot` put back (a world built from the same setup, with the same race started).
-    pub fn restore(&mut self, snapshot: &WorldSnapshot) {
-        snapshot.restore(&mut self.drive, self.race.as_mut(), &mut self.rng);
+    /// The world's setup, as a snapshot names it (`WorldSnapshot::setup`).
+    pub fn setup_key(&self) -> crate::replay::snapshot::SetupKey {
+        crate::replay::snapshot::SetupKey::of(&self.drive, self.race.as_ref())
+    }
+
+    /// The state of `snapshot` put back (a world built from the same setup, with the same race started); refused,
+    /// with what differs, for a world of another setup.
+    pub fn restore(&mut self, snapshot: &WorldSnapshot) -> Result<(), String> {
+        snapshot.fits(&self.setup_key())?;
+        snapshot.restore(&mut self.drive, self.race.as_mut(), &mut self.rng, &mut self.settings, &mut self.outcome);
+        Ok(())
     }
 
     /// One tick of the player's car on its own: the step, the world clock and the saved places.

@@ -35,7 +35,7 @@ pub const DROP_LIMIT: f32 = 1.0;
 /// frame the value is not at its target (0x574BA0 restarts it) a cubic
 /// Hermite from (value, rate) to (target, 0) over the blend time is
 /// started and stepped by dt / blend time.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Blend {
     pub value: f32,
     pub rate: f32,
@@ -73,7 +73,7 @@ pub struct CarNow {
 }
 
 /// The belt (BeltMover +0x0C … +0x2C).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Belt {
     /// The resampled path, the spline's knots (+0x14 → +0x24).
     knots: Vec<Vec3>,

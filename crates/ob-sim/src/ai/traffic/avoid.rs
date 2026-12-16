@@ -40,7 +40,7 @@ impl Other {
 /// "Avoid Cars as a traffic car" (type 2, vtable 0x785950): the object it
 /// tracks (+0x218, by `Other::id`), the time to it when it took it
 /// (+0x21C) and its look (+0x220).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Avoid {
     pub(super) target: usize,
     pub(super) time: f32,

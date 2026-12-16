@@ -40,7 +40,7 @@ pub const RPM_PER_RAD_S: f32 = 9.549304;
 pub const NEUTRAL: usize = 1;
 
 /// The gearbox state machine of the drivetrain update (0x5A1410).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Shift {
     /// 0: clutch opening, engine power cut.
     Disengaging,
@@ -52,7 +52,7 @@ pub enum Shift {
     Locked,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Drivetrain {
     /// Engine speed, rad/s (engine +0x14).
     pub engine_w: f32,

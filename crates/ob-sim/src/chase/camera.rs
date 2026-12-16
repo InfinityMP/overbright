@@ -6,7 +6,7 @@ use crate::drive::CarState;
 use ob_core::draw::camera::Camera;
 
 /// The game's in-race camera for one car.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ChaseCamera {
     view: CameraView,
     tuning: Tuning,

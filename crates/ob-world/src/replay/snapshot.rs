@@ -4,7 +4,7 @@ use crate::*;
 /// run, the rivals' AI (route, speed target, driver, unstuck, random
 /// numbers), the shared collision state, the knock-over props and the
 /// drift scoring.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RaceSnapshot {
     /// The race's world-update count (the racers' think schedule).
     pub ai_frames: u64,
@@ -41,13 +41,14 @@ pub struct RaceSnapshot {
     /// velocities (they feed the next frame's catch-up and road entries).
     pub human_line: ob_sim::ai::driver::RunningMean,
     pub human_line_timer: f32,
+    #[serde(with = "ob_core::state_serde::entries")]
     pub road_prev: std::collections::HashMap<usize, Vec3>,
     /// The human controller's road (node and walk): the traffic placer
     /// starts from its node (0x42E9F0).
     pub human_road: ob_sim::ai::route::HumanRoad,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RivalSnapshot {
     pub think: ob_sim::ai::encounter_controller::ThinkSchedule,
     pub retained: Option<ob_sim::ai::actions::Steer>,
@@ -72,7 +73,7 @@ pub struct RivalSnapshot {
 
 /// A race's traffic in a replay snapshot: each car's state, lane, driver,
 /// mover, last plan and stop (+0x710), and the placer's and intersections' state.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct TrafficSnapshot {
     pub cars: Vec<(
         CarState,
@@ -260,7 +261,8 @@ impl RaceSnapshot {
         race.human_line_timer = self.human_line_timer;
         race.replay.road_prev = self.road_prev.clone();
         d.human_road = self.human_road.clone();
-        race.dragger = self.dragger.clone();
+        // Its acceleration curve is the car's (a controller read from a state file has none).
+        race.dragger = self.dragger.clone().map(|s| s.bind(&d.car));
         race.autopilot = self.autopilot.clone();
     }
 }
@@ -269,22 +271,83 @@ impl RaceSnapshot {
 /// setup ([`World::snapshot`](crate::World::snapshot) / [`World::restore`](crate::World::restore)). It is the race
 /// frame the replay and its lap markers keep ([`RaceSnapshot`]: native, DUMMY_SNAPSHOT's content, and what a race's
 /// replay restores) plus what continuing a run from a restore also needs and a native replay does not touch: the rest
-/// of the drive's state, the race's clocks, cameras and flags, and the world's random numbers.
+/// of the drive's state, the race's clocks, cameras, flags and recording, the traffic's whole car field, the race's
+/// end, the player's race options and the world's random numbers. It is what the world state file holds
+/// ([`super::state_file`], docs/developing/state-file.md).
 ///
-/// Not part of it: the replay's recording and playback (output and a viewer, not the world's state), the shop and
-/// start scenes with their crowd (a world with one running has no snapshot), the world animations' poses (they only
-/// move drawn objects), and the loaded assets (a restore needs the same setup).
-#[derive(Clone)]
+/// Not part of it: the shop and start scenes with their crowd and a replay being watched (a world with one running
+/// has no snapshot), the knocked props' drawn poses (they follow from the props), the world animations' poses (they
+/// only move drawn objects), and the loaded assets with what the set-up derives from them (the region, the cars and
+/// their curves, the routes, the AI's tables: a restore needs the same setup, which [`SetupKey`] names and checks).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct WorldSnapshot {
+    /// The setup the state belongs to: a restore into a world of another setup is refused.
+    pub setup: SetupKey,
     /// The race frame (None in free roam).
     pub race: Option<RaceSnapshot>,
     pub drive: DriveSnapshot,
     pub race_extra: Option<RaceExtra>,
     pub rng: ob_core::game_rng::GameRng,
+    /// The options a race's tick reads (`World::settings`).
+    pub settings: crate::RaceSettings,
+    /// The race is over: how it ended (`World::outcome`).
+    pub outcome: Option<crate::race::RaceOutcome>,
+    /// The collision stamp counters (`ob_sim::drive::collision_stamps`: the pair list's order, the contact records'
+    /// identities), process-wide: a restore raises them to these.
+    pub stamps: (u64, u64),
+}
+
+/// What names a world's setup: its region and the player's car, and in a race the event (or the test run), its laps
+/// and direction, the rivals' cars and the traffic's. A state restores only into a world with the same key.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SetupKey {
+    pub region: String,
+    pub car: String,
+    pub race: Option<RaceKey>,
+}
+
+/// A race's part of [`SetupKey`].
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RaceKey {
+    pub event: usize,
+    pub test: Option<(u16, ob_core::race_mode::RaceMode)>,
+    pub laps: u32,
+    pub reversed: bool,
+    /// The rivals' cars, in entry order.
+    pub rivals: Vec<String>,
+    /// The traffic's cars (their models), None without traffic.
+    pub traffic: Option<Vec<String>>,
+}
+
+impl SetupKey {
+    pub fn of(d: &Drive, race: Option<&Race>) -> SetupKey {
+        SetupKey {
+            region: d.region.clone(),
+            car: d.car.name.clone(),
+            race: race.map(|r| RaceKey {
+                event: r.event,
+                test: r.test,
+                laps: r.laps,
+                reversed: r.reversed,
+                rivals: r.racers.rivals.iter().map(|v| v.car.name.clone()).collect(),
+                traffic: r.racers.traffic.as_ref().map(|t| t.cars.iter().map(|c| c.car.name.clone()).collect()),
+            }),
+        }
+    }
+}
+
+/// The traffic's state a [`TrafficSnapshot`] leaves out: its whole car field (the race snapshot keeps only the
+/// generator), the placer's tries, whether the set-up's fill has run and the scene's pause.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct TrafficExtra {
+    pub field: ob_sim::drive::CarField,
+    pub tries: (u32, u32),
+    pub filled: bool,
+    pub paused: bool,
 }
 
 /// The drive's state: all the dynamic fields (a [`RaceSnapshot`] has only some of them).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct DriveSnapshot {
     pub state: CarState,
     pub chase: ChaseCamera,
@@ -307,7 +370,7 @@ pub struct DriveSnapshot {
 }
 
 /// The race's state a [`RaceSnapshot`] leaves out.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RaceExtra {
     pub timing: RaceClock,
     pub camera: RaceCamera,
@@ -317,20 +380,32 @@ pub struct RaceExtra {
     pub field: Field,
     pub scene_start: bool,
     pub scene_camera: bool,
+    /// The traffic's state the race frame leaves out (None without traffic).
+    pub traffic: Option<TrafficExtra>,
+    /// Each rival's last think's target speed and aim (the run file's `AiView`), in entry order.
+    pub rival_views: Vec<crate::ai::AiView>,
+    /// The replay's recording so far (None before the green light).
+    pub recording: Option<super::record::Recording>,
 }
 
 impl WorldSnapshot {
-    /// The world's state; None while a scene is playing (a scene's state is not kept).
+    /// The world's state; None while a scene is playing or a replay is watched (their state is not kept).
     pub fn take(
         d: &Drive,
         race: Option<&Race>,
         scene_running: bool,
         rng: &ob_core::game_rng::GameRng,
+        settings: crate::RaceSettings,
+        outcome: Option<&crate::race::RaceOutcome>,
     ) -> Option<WorldSnapshot> {
-        if scene_running {
+        if scene_running || race.is_some_and(|r| r.replay.playback.is_some()) {
             return None;
         }
         Some(WorldSnapshot {
+            setup: SetupKey::of(d, race),
+            stamps: ob_sim::drive::collision_stamps(),
+            settings,
+            outcome: outcome.cloned(),
             race: race.map(|r| RaceSnapshot::take(d, r)),
             drive: DriveSnapshot {
                 state: d.state.clone(),
@@ -361,13 +436,76 @@ impl WorldSnapshot {
                 field: r.field.clone(),
                 scene_start: r.scene_start,
                 scene_camera: r.scene_camera,
+                traffic: r.racers.traffic.as_ref().map(|t| TrafficExtra {
+                    field: t.field.clone(),
+                    tries: t.tries,
+                    filled: t.filled,
+                    paused: t.paused,
+                }),
+                rival_views: r.racers.rivals.iter().map(|v| v.view.clone()).collect(),
+                recording: r.replay.recording.clone(),
             }),
             rng: rng.clone(),
         })
     }
 
-    /// Put the state back: the drive, the race (when the snapshot has one) and the generator.
-    pub fn restore(&self, d: &mut Drive, race: Option<&mut Race>, rng: &mut ob_core::game_rng::GameRng) {
+    /// Whether this state can go into a world of `setup`: Err says what differs.
+    pub fn fits(&self, setup: &SetupKey) -> Result<(), String> {
+        if self.setup == *setup {
+            return Ok(());
+        }
+        let (a, b) = (&self.setup, setup);
+        let what = if a.region != b.region {
+            format!("region {} (the world's: {})", a.region, b.region)
+        } else if a.car != b.car {
+            format!("car {} (the world's: {})", a.car, b.car)
+        } else {
+            match (&a.race, &b.race) {
+                (Some(_), None) => "a race (the world is in free roam)".to_string(),
+                (None, Some(_)) => "free roam (the world runs a race)".to_string(),
+                (x, y) => format!("race {x:?} (the world's: {y:?})"),
+            }
+        };
+        Err(format!("the state belongs to another setup: {what}"))
+    }
+
+    /// Put the state back: the drive, the race (when the snapshot has one), the generator, the race options and the
+    /// race's end. The world must be built from the same setup ([`WorldSnapshot::fits`]).
+    pub fn restore(
+        &self,
+        d: &mut Drive,
+        race: Option<&mut Race>,
+        rng: &mut ob_core::game_rng::GameRng,
+        settings: &mut crate::RaceSettings,
+        outcome: &mut Option<crate::race::RaceOutcome>,
+    ) {
+        *settings = self.settings;
+        *outcome = self.outcome.clone();
+        ob_sim::drive::raise_collision_stamps(self.stamps);
+        // The race first: its frame's restore (a replay skip's) steps the chase view once for the view it shows;
+        // the drive's own fields then put back the chase camera, the camera and the impact as they were.
+        let in_race = race.is_some() && self.race.is_some();
+        if let (Some(r), Some(snap), Some(x)) = (race, self.race.as_ref(), self.race_extra.as_ref()) {
+            snap.restore(d, r);
+            r.timing = x.timing.clone();
+            r.camera = x.camera.clone();
+            r.scoring.knockout = x.knockout;
+            r.scoring.ko_seen = x.ko_seen.clone();
+            r.reference = x.reference.clone();
+            r.field = x.field.clone();
+            r.scene_start = x.scene_start;
+            r.scene_camera = x.scene_camera;
+            if let (Some(t), Some(tx)) = (r.racers.traffic.as_mut(), x.traffic.as_ref()) {
+                t.field = tx.field.clone();
+                t.tries = tx.tries;
+                t.filled = tx.filled;
+                t.paused = tx.paused;
+            }
+            for (v, view) in r.racers.rivals.iter_mut().zip(&x.rival_views) {
+                v.view = view.clone();
+            }
+            r.replay.recording = x.recording.clone();
+        }
         let s = &self.drive;
         d.state = s.state.clone();
         d.chase = s.chase.clone();
@@ -388,7 +526,7 @@ impl WorldSnapshot {
         d.placed_stamp = s.placed_stamp;
         d.roam = s.roam.clone();
         d.impact = s.impact;
-        if race.is_none() || self.race.is_none() {
+        if !in_race {
             // The props as they were, and every one drawn so (a prop knocked later goes back to its rest pose).
             let posed = std::mem::take(&mut d.posed);
             d.posed = d
@@ -398,17 +536,6 @@ impl WorldSnapshot {
                 .filter(|&(p, _, woken)| woken || posed.contains_key(&p))
                 .map(|(p, t, _)| (p, t))
                 .collect();
-        }
-        if let (Some(r), Some(snap), Some(x)) = (race, self.race.as_ref(), self.race_extra.as_ref()) {
-            snap.restore(d, r);
-            r.timing = x.timing.clone();
-            r.camera = x.camera.clone();
-            r.scoring.knockout = x.knockout;
-            r.scoring.ko_seen = x.ko_seen.clone();
-            r.reference = x.reference.clone();
-            r.field = x.field.clone();
-            r.scene_start = x.scene_start;
-            r.scene_camera = x.scene_camera;
         }
         *rng = self.rng.clone();
     }

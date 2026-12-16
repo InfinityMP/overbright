@@ -15,22 +15,22 @@ use ob_sim::opponents::GridOrder;
 use std::path::PathBuf;
 
 /// The game's data the set-up reads, from GLOBALB (as the game reads it at its start).
-struct Data {
-    root: PathBuf,
-    car_types: Vec<CarType>,
+pub(crate) struct Data {
+    pub(crate) root: PathBuf,
+    pub(crate) car_types: Vec<CarType>,
     car_records: Vec<(String, Vec<u8>)>,
     parts: ob_formats::formats::parts::PartDb,
     presets: Vec<Preset>,
     packages: Vec<Package>,
-    tricks: Vec<ob_sim::drift::TrickDef>,
-    ai: AiData,
+    pub(crate) tricks: Vec<ob_sim::drift::TrickDef>,
+    pub(crate) ai: AiData,
 }
 
 pub(crate) fn ai_data() -> AiData {
     data().ai
 }
 
-fn data() -> Data {
+pub(crate) fn data() -> Data {
     let root = testkit::game_root();
     let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN")).unwrap();
     let lzc =
@@ -54,7 +54,7 @@ fn data() -> Data {
 }
 
 /// An event of `kind` with `rivals` opponents: RANDOM cars (a Quick Race's set-up) or skill-rowed career entries.
-fn event(kind: EventKind, track: u16, rivals: usize, career: bool) -> Event {
+pub(crate) fn event(kind: EventKind, track: u16, rivals: usize, career: bool) -> Event {
     let random = ob_formats::formats::hash::bin_hash("RANDOM");
     Event {
         index: 0,
@@ -136,7 +136,7 @@ fn bits(s: &ob_sim::drive::CarState) -> [u32; 7] {
 
 /// A world with a race of `mode` on the event's track through the set-up, at the grid with its countdown to run: the
 /// player's car, `rival_count` rivals. `field` carries a tournament's rivals over from the race before.
-fn race_world(
+pub(crate) fn race_world(
     d: &Data,
     event: &Event,
     mode: RaceMode,
@@ -151,8 +151,8 @@ fn race_world(
     let laps = if route.loops { 2 } else { 1 };
     let mut w = crate::World::new(
         crate::WorldSetup {
-            region: "L4RG".into(),
-            world: ob_assets::world::World::load(root, "L4RG").unwrap(),
+            region: track.region.clone(),
+            world: ob_assets::world::World::load(root, &track.region).unwrap(),
             car: Car::load(root, "240SX").unwrap(),
             at,
             heading,
@@ -375,10 +375,10 @@ fn a_race_snapshot_restores_into_a_new_world_and_runs_on_identically() {
             b.step(&input);
         }
         assert_ne!(world_hash(&b), snap_hash(&snap, &d, &ev, mode));
-        b.restore(&snap);
+        b.restore(&snap).unwrap();
         assert_eq!(hashes(&mut b, 300, dt), straight, "{kind:?}: the restored run is the uninterrupted one");
         // The same world restored in place (a rollback) gives the same run again.
-        a.restore(&snap);
+        a.restore(&snap).unwrap();
         assert_eq!(hashes(&mut a, 300, dt), straight, "{kind:?}: restored in place");
     }
 }
@@ -386,7 +386,7 @@ fn a_race_snapshot_restores_into_a_new_world_and_runs_on_identically() {
 /// The hash of the world a snapshot holds (a fresh world with it restored).
 fn snap_hash(snap: &crate::WorldSnapshot, d: &Data, ev: &Event, mode: RaceMode) -> u64 {
     let (mut w, _) = race_world(d, ev, mode, true, 3, None);
-    w.restore(snap);
+    w.restore(snap).unwrap();
     world_hash(&w)
 }
 

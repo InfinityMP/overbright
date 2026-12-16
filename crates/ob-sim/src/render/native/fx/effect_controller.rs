@@ -107,7 +107,7 @@ pub const STEPS_PER_FRAME: f32 = 2.0;
 /// Controller slot 0 as the flash drives it: its step (0x5D7A70's table
 /// index, fractional between drawn frames) since it last restarted, or None
 /// while off.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScreenFlash {
     age: Option<f32>,
 }

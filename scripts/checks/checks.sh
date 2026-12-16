@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check harness (docs/developing/checks.md). Repo-relative; everything goes to OUTDIR (never /tmp).
 #
-#   checks.sh fast    OUTDIR   merge set: build, cargo test, selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
+#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
 #   checks.sh full    OUTDIR   nightly set: + every --shot target (shot_targets.py), each twice (determinism),
 #                              intro GPS, rain flow, showcase, 1080p shot, drive bench, playthrough, combination matrix, resolution matrix,
 #                              Studio's World and Races shot matrix (STUDIO_SHOTS=1 runs it in fast too)
@@ -224,6 +224,20 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
   echo "$DT" | grep -v '^FAIL: ' | tee -a "$OUT"
   if [ $DRC != 0 ]; then while IFS= read -r l; do fail "${l#FAIL: }"; done < <(echo "$DT" | grep '^FAIL: '); fi
 fi
+
+# ---- snapshot gate (snapshot.sh, docs/developing/state-file.md "The snapshot gate") ----------------------------
+# A world state file restored in a new process runs on bit for bit: every world flow of the rate gate at 30, 60, 120,
+# 200 fps and a jittered schedule. With the tests, when they reach the world crate (scoped: ob-world among them).
+SNAP_ON=0
+if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
+  if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then SNAP_ON=1; else case " $SCOPE_TEST " in *" ob-world "*) SNAP_ON=1 ;; esac; fi
+fi
+if [ "$SNAP_ON" = 1 ]; then
+  run snapshot 1800 "$HERE/home_mask.sh" run "$HMD" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
+  say "snapshot rc=$RC ${STEP_S[snapshot]} s: $(grep -E '^SNAPSHOT: ' "$O/snapshot.log" | tail -1 | cut -c11-220)"
+  [ $RC = 0 ] || { grep -E '^FAIL: snapshot ' "$O/snapshot.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail snapshot; }
+  "$HERE/home_mask.sh" verify "$HMD" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
+else say "snapshot: not run (scope: the world crate is not affected)"; fi
 
 # ---- selftest ----------------------------------------------------------------
 if [ "$BIN_ON" = 1 ]; then

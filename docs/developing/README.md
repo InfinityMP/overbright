@@ -31,6 +31,7 @@ and the [developer guide](developer-guide.md).
 |---|---|
 | [Developer guide](developer-guide.md) | Tools, diagnostic switches, the early graphics rows, performance notes. |
 | [The simulation's boundary](sim-session.md) | One world update is one call to `sim::Session::step`. |
+| [The world state file](state-file.md) | `ob.state`: what a world snapshot holds, the file's layout and versions, the dump. |
 | [Settings per frame and per tick](frame-settings.md) | Which settings are read once per frame or per world update. |
 | [Settings model](settings-model.md) | Every setting's group, kind and rules; the conflict and redundancy audit. |
 | [The settings page](settings-page.md) | The Enhancements page, its group pages and how they are tested. |

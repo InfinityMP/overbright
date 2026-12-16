@@ -30,7 +30,7 @@ pub struct Wheel {
 }
 
 /// One camera position from the car's own table (record +0x720).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CameraView {
     /// 0 far chase, 1 near chase, 2 bumper, 3 driver, 4 hood, 5 high chase.
     pub kind: u16,

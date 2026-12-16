@@ -9,7 +9,7 @@ use super::*;
 /// (0x416120, vtable slot 1) holds a slip angle towards the look-ahead
 /// point with the steering, the pedals and the handbrake; see
 /// `docs/formats.md` (Drift driver).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DriftDriver {
     /// +0x224: the look-ahead point (vt+0x80, 0x405BC0).
     pub target: Vec2,
