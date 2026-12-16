@@ -5,7 +5,7 @@ use ob_settings::qol::Enhancements;
 
 #[test]
 fn ssaa_presets_render_more_pixels_and_restore_settings() {
-    qol::set_gpu_caps(8192, wgpu::DeviceType::DiscreteGpu);
+    qol::set_gpu_caps(8192, ob_core::adapter::DeviceKind::Discrete);
     let mut e = Enhancements { render_scale: 75, ..Default::default() };
     assert!(e.parse("enh.post_aa", "7"));
     e.apply();
@@ -24,15 +24,15 @@ fn ssaa_presets_render_more_pixels_and_restore_settings() {
     assert!(qol::aa_offered(6, (3840, 2160)));
     assert_eq!(qol::scene_size((3840, 2160), 1), (7680, 4320));
     assert!((qol::effective_scale(200, (3840, 2160), 1) - std::f64::consts::SQRT_2).abs() < 1e-9, "legacy Render Scale keeps its previous budget");
-    qol::set_gpu_caps(8192, wgpu::DeviceType::IntegratedGpu);
+    qol::set_gpu_caps(8192, ob_core::adapter::DeviceKind::Integrated);
     assert_eq!(qol::scene_size((3840, 2160), 1), (3840, 2160));
     assert!(!qol::aa_offered(7, (3840, 2160)));
-    qol::set_gpu_caps(1920, wgpu::DeviceType::DiscreteGpu);
+    qol::set_gpu_caps(1920, ob_core::adapter::DeviceKind::Discrete);
     assert_eq!(qol::scene_size((1920, 1080), 1), (1920, 1080));
     assert!(!qol::aa_offered(6, (1920, 1080)));
-    qol::set_gpu_caps(8192, wgpu::DeviceType::Cpu);
+    qol::set_gpu_caps(8192, ob_core::adapter::DeviceKind::Cpu);
     assert_eq!(qol::scene_size((1920, 1080), 1), (1920, 1080));
-    qol::set_gpu_caps(8192, wgpu::DeviceType::DiscreteGpu);
+    qol::set_gpu_caps(8192, ob_core::adapter::DeviceKind::Discrete);
     loaded.parse("enh.post_aa", "6");
     loaded.apply();
     assert_eq!(qol::scene_size((1920, 1080), 1), (2715, 1527));

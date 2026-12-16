@@ -2515,7 +2515,6 @@ dependencies = [
  "sha2",
  "symphonia",
  "toml",
- "wgpu",
  "xxhash-rust",
 ]
 
@@ -2737,7 +2736,6 @@ dependencies = [
  "ob-core",
  "ob-formats",
  "ob-testkit",
- "wgpu",
 ]
 
 [[package]]

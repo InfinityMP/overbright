@@ -83,13 +83,13 @@ mod tests {
     /// preset is recognised as that preset (`Enhancements::preset` re-applies it).
     #[test]
     fn presets_follow_the_gpu_class() {
-        use wgpu::DeviceType as D;
-        assert_eq!(classify_gpu(D::IntegratedGpu, 0), GpuClass::Integrated);
+        use ob_core::adapter::DeviceKind as D;
+        assert_eq!(classify_gpu(D::Integrated, 0), GpuClass::Integrated);
         assert_eq!(classify_gpu(D::Cpu, 64 << 30), GpuClass::Integrated);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 16 << 30), GpuClass::High);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 12 << 30), GpuClass::High);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 8 << 30), GpuClass::Mid);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 0), GpuClass::High, "unknown memory: as before");
+        assert_eq!(classify_gpu(D::Discrete, 16 << 30), GpuClass::High);
+        assert_eq!(classify_gpu(D::Discrete, 12 << 30), GpuClass::High);
+        assert_eq!(classify_gpu(D::Discrete, 8 << 30), GpuClass::Mid);
+        assert_eq!(classify_gpu(D::Discrete, 0), GpuClass::High, "unknown memory: as before");
         assert_eq!(gpu_class(), GpuClass::High, "the default until a GPU is made");
         let of = |p: Preset, c: GpuClass| {
             let mut e = Enhancements::default();

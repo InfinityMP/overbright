@@ -3,6 +3,35 @@
 use crate::render::*;
 use crate::render::core::backend;
 
+/// The plain device kind (ob-core) for an adapter's device type.
+pub fn device_kind(t: wgpu::DeviceType) -> ob_core::adapter::DeviceKind {
+    use ob_core::adapter::DeviceKind as K;
+    match t {
+        wgpu::DeviceType::Other => K::Other,
+        wgpu::DeviceType::IntegratedGpu => K::Integrated,
+        wgpu::DeviceType::DiscreteGpu => K::Discrete,
+        wgpu::DeviceType::VirtualGpu => K::Virtual,
+        wgpu::DeviceType::Cpu => K::Cpu,
+    }
+}
+
+/// The adapter facts a crash report names.
+pub fn adapter_facts(info: &wgpu::AdapterInfo) -> ob_core::adapter::AdapterFacts {
+    ob_core::adapter::AdapterFacts {
+        name: info.name.clone(),
+        vendor: info.vendor,
+        device: info.device,
+        backend: format!("{:?}", info.backend),
+        driver: info.driver.clone(),
+        driver_info: info.driver_info.clone(),
+    }
+}
+
+/// Tells the settings and asset crates which adapter this is (their classes and the pack choice follow it).
+pub fn publish_adapter(info: &wgpu::AdapterInfo) {
+    ob_assets::upscale_pack::set_adapter(device_kind(info.device_type), info.vendor, info.device);
+}
+
 /// Pipelines built so far (a measuring aid: the benches count the
 /// ones built after a load's first frame, each a first-use hitch). Counted
 /// where a pipeline is made: [`Gpu::pipeline_cache`] (asked once per
@@ -118,7 +147,7 @@ impl GpuAhead {
             log::info!("gpu ahead: {} cannot show the window; another opened with it", gpu.adapter.get_info().name);
             return None;
         }
-        ob_settings::qol::crash::set_adapter(&gpu.adapter.get_info());
+        ob_settings::qol::crash::set_adapter(&adapter_facts(&gpu.adapter.get_info()));
         log_adapter(&gpu.adapter);
         gpu.publish();
         Some(gpu)
@@ -221,7 +250,7 @@ impl Gpu {
     /// The device and queue on `adapter`, with every optional feature it
     /// offers (each has a fallback, `backend::FALLBACKS`).
     async fn open(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<Gpu> {
-        ob_settings::qol::crash::set_adapter(&adapter.get_info());
+        ob_settings::qol::crash::set_adapter(&adapter_facts(&adapter.get_info()));
         log_adapter(&adapter);
         let gpu = Self::open_quiet(instance, adapter).await?;
         gpu.publish();
@@ -382,10 +411,10 @@ impl Gpu {
         });
         ob_settings::qol::set_rt_support(device.features().contains(rt::FEATURE));
         ob_settings::qol::set_rt_offered(rt::adapter_can(adapter));
-        ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, adapter.get_info().device_type);
-        ob_assets::upscale_pack::set_adapter(&adapter.get_info());
+        ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, device_kind(adapter.get_info().device_type));
+        publish_adapter(&adapter.get_info());
         ob_settings::qol::set_gpu_class(ob_settings::qol::classify_gpu(
-            adapter.get_info().device_type,
+            device_kind(adapter.get_info().device_type),
             ob_assets::upscale_pack::vram_bytes(),
         ));
         log::info!("GPU class: {} (the presets' effect tiers)", ob_settings::qol::gpu_class().name());

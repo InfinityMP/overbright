@@ -5,6 +5,7 @@
 //! Overbright crate and on no window, GPU or audio crate; the library
 //! (`nfsu2`) re-exports every module at its old path.
 
+pub mod adapter;
 pub mod build_info;
 pub mod cache;
 pub mod console;

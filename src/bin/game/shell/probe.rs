@@ -82,9 +82,9 @@ pub(crate) fn run() -> i32 {
     match pollster::block_on(instance.request_adapter(&ob_render::render::Gpu::adapter_options(None))) {
         Ok(adapter) => {
             let info = adapter.get_info();
-            ob_assets::upscale_pack::set_adapter(&info);
+            ob_render::render::publish_adapter(&info);
             let vram = ob_assets::upscale_pack::vram_bytes();
-            p.gpu_class = ob_settings::qol::classify_gpu(info.device_type, vram).name().into();
+            p.gpu_class = ob_settings::qol::classify_gpu(ob_render::render::device_kind(info.device_type), vram).name().into();
             // Prepared for this build, adapter and driver, and for the
             // settings' programs as options.txt has them; the stamp's key
             // too, for the launcher to compare after its Graphics row.
