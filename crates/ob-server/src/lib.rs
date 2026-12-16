@@ -1,6 +1,6 @@
 //! Overbright's own online server.
 //!
-//! - [`Hub`]: all the rules (rooms, host, pose relay, the sprint race flow, limits, kicks) as a plain state machine
+//! - [`Hub`]: all the rules (rooms, host, pose relay, the race flow (every mode), limits, kicks) as a plain state machine
 //!   that is fed events and a clock and returns what to send. No sockets, no threads: tests drive it directly.
 //! - [`Server`]: the Hub on QUIC (`ob-net`): an accept loop, one task per connection, one task for the Hub. It
 //!   runs in-process (the game's Host game) or as the `ob-server` program.
@@ -14,5 +14,5 @@ mod hub;
 mod race;
 mod server;
 
-pub use hub::{ConnId, Hub, Out, ServerConfig};
+pub use hub::{ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable};
 pub use server::{Server, ServerError, ServerHandle};

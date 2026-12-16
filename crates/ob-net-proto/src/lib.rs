@@ -1,5 +1,5 @@
-//! Overbright's online wire protocol, version 2 (the messages of version 1; version 2 changed the join exchange that
-//! comes before them, see ob-net's `pake`).
+//! Overbright's online wire protocol, version 2 (0.11: the race messages, and the room code's join exchange before them,
+//! see ob-net's `pake`).
 //!
 //! Two channels carry it (the transport, `ob-net`, is not this crate's business):
 //! - one reliable ordered stream for control: [`ClientMsg`] up, [`ServerMsg`] down, each as a frame (a `u16`
@@ -29,12 +29,14 @@ pub use validate::Validate;
 /// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
 /// exchange carries it too), with the words to update.
 ///
-/// 1: 0.10.0. 2: 0.11, the room code (the join exchange covers the certificate and starts with this version).
+/// 1: 0.10.0. 2: 0.11 (the race messages, and the room code: the join exchange covers the certificate and starts with
+/// this version).
 pub const PROTOCOL_VERSION: u16 = 2;
 
-/// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It stays `/1` across
-/// protocol versions, so an older build still reaches the hello and is refused with words instead of a failed
-/// handshake.
+/// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It names the transport,
+/// not the message layout, and stays `overbright/1` across protocol versions: an older build then reaches the hello,
+/// where the server refuses it with a message ([`RefuseReason::VersionMismatch`]) instead of failing the handshake
+/// with no words.
 pub const ALPN: &[u8] = b"overbright/1";
 
 /// The most bytes of one control message (without its 2-byte frame header).
@@ -57,6 +59,10 @@ pub mod limits {
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).
     pub const MAX_RACE_MS: u32 = 3_600_000;
+    /// The most laps a race may have.
+    pub const MAX_LAPS: u8 = 50;
+    /// The highest score a finish report may claim.
+    pub const MAX_SCORE: u32 = 100_000_000;
     /// Largest accepted coordinate magnitude, metres.
     pub const MAX_COORD: f32 = 100_000.0;
     /// Largest accepted speed magnitude, metres per second.

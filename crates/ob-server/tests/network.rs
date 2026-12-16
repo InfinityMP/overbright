@@ -46,7 +46,7 @@ struct Bot {
     room: Option<RoomState>,
     rooms_seen: Vec<RoomState>,
     poses: HashMap<u32, Vec<(Pose, u64)>>,
-    load: Option<u32>,
+    load: Option<RaceSetup>,
     go_at: Option<u64>,
     results: Option<Vec<ResultEntry>>,
     errors: Vec<ErrorCode>,
@@ -92,7 +92,7 @@ impl Bot {
                         self.rooms_seen.push(r.clone());
                         self.room = Some(r);
                     }
-                    ServerMsg::Race(RaceEvent::Load { sprint, .. }) => self.load = Some(sprint),
+                    ServerMsg::Race(RaceEvent::Load { setup, .. }) => self.load = Some(setup),
                     ServerMsg::Race(RaceEvent::Countdown { go_at_us }) => self.go_at = Some(go_at_us),
                     ServerMsg::Race(RaceEvent::Results { entries, .. }) => self.results = Some(entries),
                     ServerMsg::Error(e) => self.errors.push(e),
@@ -326,14 +326,23 @@ fn join_pose_relay_and_clock_over_an_awful_link() {
 }
 
 fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
+    // bob 1100 ms, ann 1700 ms, cat 2400 ms: the lowest time wins.
+    let plan = [RaceValue::Time(1700), RaceValue::Time(1100), RaceValue::Time(2400)];
+    race_over(link, seed, RaceSetup::sprint(7), plan, [1, 0, 2]);
+}
+
+/// Three bots race `setup` over a link; `plan` is each one's report (ann, bob, cat), made when its own copy of the
+/// server clock reads that value (a time) or at the same moment after go plus 1100 + 600 * index ms (a score), and
+/// `order` is the indexes in the order the results must list them.
+fn race_over(link: fn(u64) -> LinkProfile, seed: u64, setup: RaceSetup, plan: [RaceValue; 3], order: [usize; 3]) {
     let (h, code) = start(Some(link(seed)), cfg());
     let (mut a, mut b, mut c) = three_bots(&code, seed * 10, link);
     wait(&mut [&mut a, &mut b, &mut c], 3, |x| x.iter().all(|b| b.c.clock_samples() >= 4));
     // Only the host may pick.
-    b.c.pick_sprint(9);
+    b.c.pick_race(RaceSetup::sprint(9));
     assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x[1].errors.contains(&ErrorCode::NotHost)));
-    a.c.pick_sprint(7);
-    assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x.iter().all(|b| b.load == Some(7))), "everybody got Load");
+    a.c.pick_race(setup);
+    assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x.iter().all(|b| b.load == Some(setup))), "everybody got Load");
     let t_load = Instant::now();
     for b in [&a, &b, &c] {
         b.c.race_ready();
@@ -349,14 +358,17 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
     assert!(ahead_ms < 900 && ahead_ms > -3000, "go is {ahead_ms} ms ahead");
     let _ = t_load;
     // Finish at their own pace after go, as each client's own copy of the server clock reads it: bob, ann, cat.
-    let plan: [(usize, u32); 3] = [(1, 1100), (0, 1700), (2, 2400)];
+    let at_ms = |i: usize| match plan[i] {
+        RaceValue::Time(ms) => u64::from(ms),
+        RaceValue::Score(_) => 1100 + 600 * i as u64,
+    };
     let mut done = [false; 3];
     let end = Instant::now() + Duration::from_secs(20);
     while done.iter().any(|d| !d) && Instant::now() < end {
-        for &(i, ms) in &plan {
+        for i in 0..3 {
             let bot = [&a, &b, &c][i];
-            if !done[i] && bot.c.server_time_us() >= go + ms as u64 * 1000 {
-                bot.c.finish(ms);
+            if !done[i] && bot.c.server_time_us() >= go + at_ms(i) * 1000 {
+                bot.c.finish(plan[i]);
                 done[i] = true;
             }
         }
@@ -367,10 +379,10 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
         wait(&mut [&mut a, &mut b, &mut c], 15, |x| x.iter().all(|b| b.results.is_some())),
         "everybody got the results"
     );
-    let (pa, pb, pc) = (a.player.unwrap(), b.player.unwrap(), c.player.unwrap());
-    let expect = vec![(pb, 1, Some(1100)), (pa, 2, Some(1700)), (pc, 3, Some(2400))];
+    let ids = [a.player.unwrap(), b.player.unwrap(), c.player.unwrap()];
+    let expect: Vec<_> = order.iter().enumerate().map(|(p, &i)| (ids[i], p as u8 + 1, Some(plan[i]))).collect();
     for bot in [&a, &b, &c] {
-        let got: Vec<_> = bot.results.as_ref().unwrap().iter().map(|e| (e.player, e.place, e.time_ms)).collect();
+        let got: Vec<_> = bot.results.as_ref().unwrap().iter().map(|e| (e.player, e.place, e.value)).collect();
         assert_eq!(got, expect, "{}", bot.name);
         assert!(bot.results.as_ref().unwrap().iter().all(|e| e.status == FinishStatus::Finished));
     }
@@ -379,6 +391,21 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
         .iter()
         .all(|b| b.room.as_ref().is_some_and(|r| r.race == RacePhase::Idle))));
     h.stop();
+}
+
+#[test]
+fn a_lapped_circuit_race_completes_in_time_order_over_lan() {
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
+    let plan = [RaceValue::Time(2300), RaceValue::Time(1500), RaceValue::Time(1900)];
+    race_over(LinkProfile::lan, 8, setup, plan, [1, 2, 0]);
+}
+
+#[test]
+fn a_drift_race_orders_by_score_highest_first_over_lan() {
+    let setup = RaceSetup { mode: RaceMode::Drift, track: 4300, laps: 1, options: 0 };
+    // ann reports first, bob second, cat third: cat has the best score.
+    let plan = [RaceValue::Score(5_000), RaceValue::Score(12_000), RaceValue::Score(40_000)];
+    race_over(LinkProfile::lan, 9, setup, plan, [2, 1, 0]);
 }
 
 #[test]

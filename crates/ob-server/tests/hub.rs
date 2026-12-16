@@ -1,7 +1,7 @@
 //! The Hub's rules with a fake clock: no sockets, no threads.
 
 use ob_net_proto::*;
-use ob_server::{Hub, Out, ServerConfig};
+use ob_server::{Hub, Out, ServerConfig, TrackRules, TrackTable};
 
 const MS: u64 = 1000;
 const S: u64 = 1_000_000;
@@ -234,15 +234,19 @@ fn say_is_relayed_and_limited() {
 }
 
 fn start_race(t: &mut T, names: &[&str]) {
+    start_race_with(t, names, RaceSetup::sprint(7));
+}
+
+fn start_race_with(t: &mut T, names: &[&str], setup: RaceSetup) {
     for (i, n) in names.iter().enumerate() {
         t.join(i as u64 + 1, n, "r");
     }
     t.log.clear();
-    t.ctl(1, ClientMsg::PickSprint { sprint: 7 });
+    t.ctl(1, ClientMsg::PickRace(setup));
     for i in 1..=names.len() as u64 {
         let m = t.take(i);
         assert!(m.iter().any(
-            |m| matches!(m, ServerMsg::Race(RaceEvent::Load { sprint: 7, racers }) if racers.len() == names.len())
+            |m| matches!(m, ServerMsg::Race(RaceEvent::Load { setup: s, racers }) if *s == setup && racers.len() == names.len())
         ));
         t.ctl(i, ClientMsg::RaceReady);
     }
@@ -271,12 +275,19 @@ fn race_orders_by_time_and_ties_by_arrival() {
     t.advance(go - t.now + 20 * S);
     // Finish reports: bob 61 s, ann 65 s, cat 61 s (later report, same time).
     t.take(1);
-    t.ctl(2, ClientMsg::FinishReport { time_ms: 21_000 });
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 22_500 });
-    t.ctl(3, ClientMsg::FinishReport { time_ms: 21_000 });
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time(21_000)));
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(22_500)));
+    t.ctl(3, ClientMsg::FinishReport(RaceValue::Time(21_000)));
     let r = results(&mut t, 1);
-    let order: Vec<(u32, u8, Option<u32>)> = r.iter().map(|e| (e.player, e.place, e.time_ms)).collect();
-    assert_eq!(order, vec![(2, 1, Some(21_000)), (3, 2, Some(21_000)), (1, 3, Some(22_500))]);
+    let order: Vec<(u32, u8, Option<RaceValue>)> = r.iter().map(|e| (e.player, e.place, e.value)).collect();
+    assert_eq!(
+        order,
+        vec![
+            (2, 1, Some(RaceValue::Time(21_000))),
+            (3, 2, Some(RaceValue::Time(21_000))),
+            (1, 3, Some(RaceValue::Time(22_500)))
+        ]
+    );
     assert!(r.iter().all(|e| e.status == FinishStatus::Finished));
     assert_eq!(t.last_room(2).race, RacePhase::Idle);
 }
@@ -288,7 +299,7 @@ fn stragglers_time_out_and_leavers_are_marked() {
     let go = go_at(&mut t, 1);
     t.advance(go - t.now + 15 * S);
     t.take(1);
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 12_000 });
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(12_000)));
     t.hub.disconnect(3, t.now); // cat drops
     t.collect();
     t.advance(7 * S);
@@ -308,15 +319,15 @@ fn impossible_finish_times_are_refused_and_counted() {
     t.take(2);
     t.advance(go - t.now + 5 * S);
     t.take(1);
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 300 }); // shorter than any sprint
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(300))); // shorter than any sprint
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 40_000 }); // longer than has passed since go
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(40_000))); // longer than has passed since go
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
     // A report before the go is refused as well.
     let mut t = T::new(cfg());
     start_race(&mut t, &["ann"]);
     t.take(1);
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 5000 });
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(5000)));
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::NoRace)));
 }
 
@@ -332,16 +343,16 @@ fn finish_check_allows_for_client_clock_drift_and_start_offset() {
     t.take(1);
     let elapsed = (t.now - go) / MS; // ms since go on the server
     // Ann's clock started her race 2 s early (clock sync error): 2 s past the elapsed time is believed.
-    t.ctl(1, ClientMsg::FinishReport { time_ms: (elapsed + 2000) as u32 });
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time((elapsed + 2000) as u32)));
     // Bob's clock runs 1.5 % fast over five minutes (4.5 s) on top of a small start offset.
-    t.ctl(2, ClientMsg::FinishReport { time_ms: (elapsed + elapsed * 15 / 1000) as u32 });
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time((elapsed + elapsed * 15 / 1000) as u32)));
     for c in [1, 2] {
         let m = t.take(c);
         assert!(!m.contains(&ServerMsg::Error(ErrorCode::BadFinish)), "client {c} is believed");
     }
     assert!(!t.closed(1) && !t.closed(2));
     // Cat reports 20 % more than has passed: no clock explains it.
-    t.ctl(3, ClientMsg::FinishReport { time_ms: (elapsed * 12 / 10) as u32 });
+    t.ctl(3, ClientMsg::FinishReport(RaceValue::Time((elapsed * 12 / 10) as u32)));
     assert!(t.take(3).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
     // The same duration is judged at the moment it arrives, by the server's clock alone: a report that was
     // believable a minute ago is not once it claims more than the server has seen go by.
@@ -350,9 +361,9 @@ fn finish_check_allows_for_client_clock_drift_and_start_offset() {
     let go = go_at(&mut t, 1);
     t.advance(go - t.now + 10 * S);
     t.take(1);
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 14_000 });
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(14_000)));
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)), "10 s since go cannot hold 14 s");
-    t.ctl(1, ClientMsg::FinishReport { time_ms: 11_000 });
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(11_000)));
     assert!(!t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
 }
 
@@ -362,10 +373,10 @@ fn host_rights_busy_race_abort_and_load_timeout() {
     t.join(1, "ann", "r");
     t.join(2, "bob", "r");
     t.log.clear();
-    t.ctl(2, ClientMsg::PickSprint { sprint: 1 });
+    t.ctl(2, ClientMsg::PickRace(RaceSetup::sprint(1)));
     assert!(t.take(2).contains(&ServerMsg::Error(ErrorCode::NotHost)));
-    t.ctl(1, ClientMsg::PickSprint { sprint: 1 });
-    t.ctl(1, ClientMsg::PickSprint { sprint: 2 });
+    t.ctl(1, ClientMsg::PickRace(RaceSetup::sprint(1)));
+    t.ctl(1, ClientMsg::PickRace(RaceSetup::sprint(2)));
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::RaceBusy)));
     // Only ann loads; bob's load times out and the race starts without him.
     t.ctl(1, ClientMsg::RaceReady);
@@ -375,7 +386,7 @@ fn host_rights_busy_race_abort_and_load_timeout() {
     let m = t.take(1);
     assert!(m.iter().any(|m| matches!(m, ServerMsg::Race(RaceEvent::Countdown { .. }))));
     let room = t.last_room(2);
-    assert!(matches!(room.race, RacePhase::Countdown { sprint: 1, .. }));
+    assert!(matches!(room.race, RacePhase::Countdown { setup: RaceSetup { track: 1, .. }, .. }));
     assert!(room.players.iter().find(|p| p.id == 1).unwrap().in_race);
     assert!(!room.players.iter().find(|p| p.id == 2).unwrap().in_race);
     t.ctl(2, ClientMsg::AbortRace);
@@ -449,4 +460,147 @@ fn clock_ping_is_answered_even_before_join() {
 #[test]
 fn the_default_countdown_has_room_for_the_start_scene() {
     assert!(ServerConfig::default().countdown_us >= 12_000_000, "{}", ServerConfig::default().countdown_us);
+}
+
+const MODES: [RaceMode; 6] =
+    [RaceMode::Sprint, RaceMode::Circuit, RaceMode::Url, RaceMode::StreetX, RaceMode::Drag, RaceMode::Drift];
+
+fn setup_for(mode: RaceMode) -> RaceSetup {
+    RaceSetup { mode, track: 4021, laps: if mode.lapped() { 2 } else { 1 }, options: 0 }
+}
+
+/// 3000 m laps: the shortest lap believed is 12.5 s.
+fn tracks() -> TrackTable {
+    TrackTable(
+        [
+            (4021, TrackRules { length_m: 3000, reversible: true }),
+            (4022, TrackRules { length_m: 900, reversible: false }),
+        ]
+        .into(),
+    )
+}
+
+/// Reports for three racers in the order ann, bob, cat; `Time` modes rank lowest first, `Score` highest first.
+fn reports(mode: RaceMode) -> [RaceValue; 3] {
+    match mode.scoring() {
+        Scoring::Time => [RaceValue::Time(40_000), RaceValue::Time(38_000), RaceValue::Time(39_000)],
+        Scoring::Score => [RaceValue::Score(3_000), RaceValue::Score(9_000), RaceValue::Score(6_000)],
+    }
+}
+
+fn run_every_mode(cfg: ServerConfig) {
+    for mode in MODES {
+        let mut t = T::new(cfg.clone());
+        let setup = setup_for(mode);
+        start_race_with(&mut t, &["ann", "bob", "cat"], setup);
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 60 * S);
+        t.take(1);
+        for (c, v) in reports(mode).into_iter().enumerate() {
+            t.ctl(c as u64 + 1, ClientMsg::FinishReport(v));
+        }
+        let r = results(&mut t, 1);
+        let order: Vec<u32> = r.iter().map(|e| e.player).collect();
+        assert_eq!(order, vec![2, 3, 1], "{mode:?}");
+        assert!(r.iter().all(|e| e.status == FinishStatus::Finished && !e.flagged), "{mode:?}");
+        assert_eq!(r[0].value, Some(reports(mode)[1]), "{mode:?}");
+        assert_eq!(t.last_room(2).race, RacePhase::Idle);
+    }
+}
+
+#[test]
+fn every_mode_runs_and_orders_without_track_data() {
+    run_every_mode(cfg());
+}
+
+#[test]
+fn every_mode_runs_and_orders_with_track_data() {
+    run_every_mode(ServerConfig { tracks: Some(tracks()), ..cfg() });
+}
+
+#[test]
+fn a_report_of_the_wrong_kind_for_the_mode_is_refused() {
+    for (mode, wrong) in [(RaceMode::Drift, RaceValue::Time(30_000)), (RaceMode::Circuit, RaceValue::Score(30_000))] {
+        let mut t = T::new(cfg());
+        start_race_with(&mut t, &["ann"], setup_for(mode));
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 60 * S);
+        t.take(1);
+        t.ctl(1, ClientMsg::FinishReport(wrong));
+        assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)), "{mode:?}");
+    }
+}
+
+#[test]
+fn track_data_adds_the_laps_times_minimum_lap_floor() {
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
+    // Three laps of 3000 m: 3 x 12.5 s = 37.5 s.
+    let mut t = T::new(ServerConfig { tracks: Some(tracks()), ..cfg() });
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    t.advance(go - t.now + 60 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(37_499)));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(37_500)));
+    assert!(!t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    // The same 30 s is believed by a server without the data (only the first check applies), as is any time over
+    // `min_race_ms`; the check against the time since go still holds.
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    t.advance(go - t.now + 60 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(30_000)));
+    assert!(!t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time(999)));
+    assert!(t.take(2).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    // A server with data believes a time since go only up to what has passed, the laps floor aside.
+    let mut t = T::new(ServerConfig { tracks: Some(tracks()), ..cfg() });
+    start_race_with(&mut t, &["ann"], setup);
+    let go = go_at(&mut t, 1);
+    t.advance(go - t.now + 40 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(60_000)));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+}
+
+#[test]
+fn a_race_the_server_cannot_run_is_turned_down() {
+    // True when the server turned the pick down (and started nothing); a pick that starts a race is aborted again.
+    let pick = |t: &mut T, setup: RaceSetup| {
+        t.log.clear();
+        t.ctl(1, ClientMsg::PickRace(setup));
+        let m = t.take(1);
+        let bad = m.contains(&ServerMsg::Error(ErrorCode::BadRace));
+        let loaded = m.iter().any(|m| matches!(m, ServerMsg::Race(RaceEvent::Load { .. })));
+        assert_ne!(bad, loaded, "{setup:?}");
+        if loaded {
+            t.ctl(1, ClientMsg::AbortRace);
+            t.take(1);
+        }
+        bad
+    };
+    let reverse = race_options::REVERSE;
+    // With data: an unknown track, reverse on a one-way track, laps on a mode that has none.
+    let mut t = T::new(ServerConfig { tracks: Some(tracks()), ..cfg() });
+    t.join(1, "ann", "r");
+    assert!(pick(&mut t, RaceSetup { track: 9999, ..setup_for(RaceMode::Sprint) }));
+    assert!(pick(&mut t, RaceSetup { track: 4022, options: reverse, ..setup_for(RaceMode::Sprint) }));
+    assert!(pick(&mut t, RaceSetup { laps: 2, ..setup_for(RaceMode::Drag) }));
+    assert!(pick(&mut t, RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) }));
+    assert!(!pick(&mut t, RaceSetup { track: 4021, options: reverse, ..setup_for(RaceMode::Url) }));
+    // Without data the track is not checked (any number goes), the laps rule still holds.
+    let mut t = T::new(cfg());
+    t.join(1, "ann", "r");
+    assert!(!pick(&mut t, RaceSetup { track: 9999, options: reverse, ..setup_for(RaceMode::Sprint) }));
+    assert!(pick(&mut t, RaceSetup { laps: 2, ..setup_for(RaceMode::Sprint) }));
+}
+
+#[test]
+fn an_older_build_is_refused_with_the_server_version() {
+    let mut t = T::new(cfg());
+    t.hub.connect(1, 0);
+    t.ctl(1, ClientMsg::Hello { version: 1, build: "ob 0.10".into() });
+    assert!(t.take(1).contains(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: PROTOCOL_VERSION })));
 }

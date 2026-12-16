@@ -9,6 +9,8 @@
 //! everybody's time (or the time-outs).
 
 use crate::online_net::{LocalCar, Net, NetEvent, OnlineConfig, ResultLine};
+use ob_net_proto::RaceMode;
+use ob_server::{TrackRules, TrackTable};
 use crate::*;
 use ob_net_proto::{Activity, FinishStatus};
 use ob_render::render::display::UiFrame;
@@ -91,7 +93,8 @@ impl Game {
     pub(crate) fn online_net_begin(&mut self, cfg: OnlineConfig) {
         let names: Vec<String> = self.game_data.car_types.iter().map(|t| t.name.clone()).collect();
         let car = self.local_car_index().unwrap_or(0);
-        match Net::start(&cfg, car, 0x336699, names) {
+        let tracks = self.online_track_table();
+        match Net::start(&cfg, car, 0x336699, names, Some(tracks)) {
             Ok((net, rx)) => {
                 log::info!(
                     "online: started{}",
@@ -204,9 +207,25 @@ impl Game {
         now.saturating_sub(since_frame_us).saturating_sub(behind_us)
     }
 
+    /// What this game's own copy of the game data says about each race track, for the server it hosts: the route
+    /// length (the shortest believable time) and whether the track runs both ways.
+    pub(crate) fn online_track_table(&self) -> TrackTable {
+        TrackTable(
+            self.game_data
+                .career
+                .tracks
+                .values()
+                .map(|t| (u32::from(t.number), TrackRules { length_m: t.length, reversible: t.reversible }))
+                .collect(),
+        )
+    }
+
     fn online_event(&mut self, e: NetEvent) {
         match e {
-            NetEvent::Load { sprint } => self.online_begin_sprint(sprint),
+            NetEvent::Load { setup } if setup.mode == RaceMode::Sprint => self.online_begin_sprint(setup.track),
+            // The other modes come with their own slices (#723, #725, #726): this game does not answer the load, so
+            // the server counts it out of that race.
+            NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),
             NetEvent::Go { go_at_us } => {
                 if let Sprint::Ready { lead } = self.online_play.sprint {
                     let arm_us = self.online_tick_time_us();

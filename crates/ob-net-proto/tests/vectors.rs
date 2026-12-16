@@ -1,6 +1,6 @@
-//! Golden bytes: the wire format of the messages since protocol version 1. If one of these fails, the layout changed:
-//! bump `PROTOCOL_VERSION` and write the new vectors, do not just edit them. Version 2 (0.11) kept the messages and
-//! changed the join exchange before them (the room code's proof, ob-net's pake.rs).
+//! Golden bytes: the wire format of protocol version 2 (0.11: the race messages; the room code's join exchange before
+//! them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
+//! vectors, do not just edit them.
 
 use ob_net_proto::*;
 
@@ -28,15 +28,40 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
     };
     let profile = Profile { name: "Ann".into(), car: 7, color: 0x00FF_0000 };
     vec![
-        ("hello", postcard::to_stdvec(&ClientMsg::Hello { version: 1, build: "ob".into() }).unwrap()),
+        ("hello", postcard::to_stdvec(&ClientMsg::Hello { version: 2, build: "ob".into() }).unwrap()),
         (
             "join",
             postcard::to_stdvec(&ClientMsg::Join { room: "r".into(), profile: profile.clone(), resume: None }).unwrap(),
         ),
-        ("finish", postcard::to_stdvec(&ClientMsg::FinishReport { time_ms: 61_234 }).unwrap()),
+        ("finish", postcard::to_stdvec(&ClientMsg::FinishReport(RaceValue::Time(61_234))).unwrap()),
+        ("finish-score", postcard::to_stdvec(&ClientMsg::FinishReport(RaceValue::Score(4_500))).unwrap()),
+        (
+            "pick",
+            postcard::to_stdvec(&ClientMsg::PickRace(RaceSetup {
+                mode: RaceMode::Circuit,
+                track: 4021,
+                laps: 3,
+                options: race_options::REVERSE,
+            }))
+            .unwrap(),
+        ),
+        (
+            "results",
+            postcard::to_stdvec(&ServerMsg::Race(RaceEvent::Results {
+                setup: RaceSetup::sprint(7),
+                entries: vec![ResultEntry {
+                    player: 1,
+                    place: 1,
+                    status: FinishStatus::Finished,
+                    value: Some(RaceValue::Time(1000)),
+                    flagged: false,
+                }],
+            }))
+            .unwrap(),
+        ),
         (
             "server-hello",
-            postcard::to_stdvec(&ServerMsg::Hello { version: 1, server_time_us: 5_000_000, pose_hz: 30 }).unwrap(),
+            postcard::to_stdvec(&ServerMsg::Hello { version: 2, server_time_us: 5_000_000, pose_hz: 30 }).unwrap(),
         ),
         (
             "room",
@@ -44,7 +69,7 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
                 room: "r".into(),
                 host: 1,
                 players: vec![PlayerInfo { id: 1, profile, in_race: true }],
-                race: RacePhase::Countdown { sprint: 3, go_at_us: 9_000_000 },
+                race: RacePhase::Countdown { setup: RaceSetup::sprint(3), go_at_us: 9_000_000 },
             }))
             .unwrap(),
         ),
@@ -55,11 +80,14 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 const GOLDEN: &[(&str, &str)] = &[
-    ("hello", "0001026f62"),
+    ("hello", "0002026f62"),
     ("join", "01017203416e6e078080fc0700"),
-    ("finish", "06b2de03"),
-    ("server-hello", "0001c096b1021e"),
-    ("room", "03017201010103416e6e078080fc07010203c0a8a504"),
+    ("finish", "0600b2de03"),
+    ("finish-score", "06019423"),
+    ("pick", "0401b51f0301"),
+    ("results", "050200070100010101000100e80700"),
+    ("server-hello", "0002c096b1021e"),
+    ("room", "03017201010103416e6e078080fc07010200030100c0a8a504"),
     (
         "pose-up",
         "00ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03",

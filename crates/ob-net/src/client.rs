@@ -135,7 +135,7 @@ impl Client {
         self.cmd.send(Cmd::Pose(pose)).is_ok()
     }
 
-    /// Sends a control message (`Say`, `PickSprint`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
+    /// Sends a control message (`Say`, `PickRace`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
     pub fn send(&self, msg: ClientMsg) {
         let _ = self.cmd.send(Cmd::Control(msg));
     }
@@ -144,19 +144,19 @@ impl Client {
         self.send(ClientMsg::Say { phrase });
     }
 
-    /// Host: pick the sprint everybody loads.
-    pub fn pick_sprint(&self, sprint: u32) {
-        self.send(ClientMsg::PickSprint { sprint });
+    /// Host: pick the race everybody loads.
+    pub fn pick_race(&self, setup: RaceSetup) {
+        self.send(ClientMsg::PickRace(setup));
     }
 
-    /// This client has loaded the picked sprint.
+    /// This client has loaded the picked race.
     pub fn race_ready(&self) {
         self.send(ClientMsg::RaceReady);
     }
 
-    /// This client crossed the line `time_ms` after the countdown's go.
-    pub fn finish(&self, time_ms: u32) {
-        self.send(ClientMsg::FinishReport { time_ms });
+    /// This client finished: its time from the countdown's go, or its score.
+    pub fn finish(&self, value: RaceValue) {
+        self.send(ClientMsg::FinishReport(value));
     }
 
     /// Closes the connection politely (the last event is `Closed`).
