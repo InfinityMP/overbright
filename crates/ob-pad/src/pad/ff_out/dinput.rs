@@ -23,7 +23,7 @@
 //!   device is opened (0x5CD3E7).
 
 use super::Call;
-use crate::pad::ff::{Command, Effect, JOLT_FADE_MS, JOLT_MS, JOLT_PERIOD_MS, Slot, Wave};
+use ob_sim::pad::ff::{Command, Effect, JOLT_FADE_MS, JOLT_MS, JOLT_PERIOD_MS, Slot, Wave};
 
 /// DIEFF_OBJECTOFFSETS | DIEFF_CARTESIAN, every effect's flags.
 pub const FLAGS: u32 = 0x12;
@@ -607,8 +607,8 @@ pub mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pad::DevType;
-    use crate::pad::ff::{Clock, Device, Feed, Options, Original};
+    use ob_sim::pad::DevType;
+    use ob_sim::pad::ff::{Clock, Device, Feed, Options, Original};
 
     #[test]
     fn conditions_as_0x5c04f0() {
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn create_update_recreate_start_stop() {
-        use crate::pad::ff::Command::*;
+        use ob_sim::pad::ff::Command::*;
         let mut plan = Plan::default();
         let log = std::cell::RefCell::new(Vec::new());
         let go = |plan: &mut Plan, c: Call, acquire_ok: bool| {

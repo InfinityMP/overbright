@@ -45,8 +45,8 @@ tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Gamepads and joysticks (the launcher's pad navigation and its #309 filter).
 gilrs = "0.11"
-# The XInput slot reader the game's pads share (`ob_sim::pad::xinput`; already in the tree through ob-render).
-ob-sim = { path = "../ob-sim" }
+# The XInput slot reader the game's pads share (`ob_pad::pad::xinput`).
+ob-pad = { path = "../ob-pad" }
 # The window's pixel buffer, MIT OR Apache-2.0 (no KMS backend). tiny-skia (BSD-3-Clause) and ab_glyph (Apache-2.0)
 # were already in the tree through winit's sctk-adwaita; the font is Go (BSD-3-Clause, crates/ob-look/fonts/).
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }

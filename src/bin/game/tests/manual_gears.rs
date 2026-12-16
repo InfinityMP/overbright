@@ -12,7 +12,7 @@ use super::*;
 mod testkit;
 
 use ob_assets::handling::NEUTRAL;
-use ob_sim::pad::host::Btn;
+use ob_pad::pad::host::Btn;
 
 const FIRST: usize = NEUTRAL + 1;
 
@@ -319,7 +319,7 @@ fn a_shift_back_during_a_change_counts() {
 fn free_roam_manual_shifts_on_a_controller() {
     testkit::game();
     let mut game = free_roam(true);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     ticks(&mut game, 30);
     assert_eq!(game.platform.pads.devices.len(), 1);
     assert_eq!(gear(&game), FIRST);
@@ -432,7 +432,7 @@ fn right_stick_shifting_is_opt_in() {
     for layout in [ob_settings::pad::extras::LAYOUT_ORIGINAL, ob_settings::pad::extras::LAYOUT_MODERN] {
         let mut game = free_roam(true);
         game.settings.enh.pad.layout = layout;
-        game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+        game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
         ticks(&mut game, 30);
         assert_eq!(gear(&game), FIRST);
         push_stick(&mut game, 1.0);
@@ -467,7 +467,7 @@ fn right_stick_shifting_is_the_same_at_every_frame_rate() {
     let run = |hz: f64| {
         let mut game = free_roam(true);
         game.settings.enh.pad.stick_shift = true;
-        game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+        game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
         ticks(&mut game, 30);
         let start = game.pacing.clocks.tick;
         // Up from tick start + 8 for 4 ticks, down from + 40 for 4 (even ticks:
@@ -519,7 +519,7 @@ fn one_press_on_a_pad_seen_twice_shifts_once() {
                 script += &format!("{t} button {pad} {b} 1\n{} button {pad} {b} 0\n", t + 0.1);
             }
         }
-        game.platform.pads = ob_sim::pad::host::Host::scripted(&script);
+        game.platform.pads = ob_pad::pad::host::Host::scripted(&script);
         for (k, want) in [FIRST + 1, FIRST + 2, FIRST + 1].into_iter().enumerate() {
             while game.seconds() < t0 + 1.1 + k as f32 {
                 game.advance(1.0 / fps).unwrap();

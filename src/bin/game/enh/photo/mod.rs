@@ -148,8 +148,8 @@ impl Game {
             turn.0 += dz(rx);
             turn.1 += dz(ry);
             // L1 / R1 (the FE map's [ / ]) as held buttons
-            dolly += f32::from(u8::from(d.inputs.buttons[ob_sim::pad::host::Btn::L1 as usize]))
-                - f32::from(u8::from(d.inputs.buttons[ob_sim::pad::host::Btn::R1 as usize]));
+            dolly += f32::from(u8::from(d.inputs.buttons[ob_pad::pad::host::Btn::L1 as usize]))
+                - f32::from(u8::from(d.inputs.buttons[ob_pad::pad::host::Btn::R1 as usize]));
         }
         // The mouse: a drag orbits (0.005 rad a pixel), the wheel dollies.
         let m = self.platform.mouse;

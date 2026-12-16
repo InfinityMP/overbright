@@ -11,7 +11,7 @@
 //! The force-feedback device lookup ([`lookup`]) runs on a short-lived
 //! thread of its own too, with a deadline ([`super::host::Host`]).
 
-use super::extras::PadInputs;
+use ob_settings::pad::extras::PadInputs;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};

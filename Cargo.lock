@@ -2322,7 +2322,6 @@ dependencies = [
  "bytemuck",
  "cpal",
  "env_logger",
- "gilrs",
  "glam",
  "image",
  "libc",
@@ -2342,6 +2341,7 @@ dependencies = [
  "ob-menus",
  "ob-net",
  "ob-net-proto",
+ "ob-pad",
  "ob-presence",
  "ob-render",
  "ob-server",
@@ -2358,7 +2358,6 @@ dependencies = [
  "sha2",
  "toml",
  "wgpu",
- "windows",
  "winit",
  "xxhash-rust",
 ]
@@ -2589,9 +2588,9 @@ dependencies = [
  "ob-map",
  "ob-menus",
  "ob-net",
+ "ob-pad",
  "ob-render",
  "ob-settings",
- "ob-sim",
  "ob-testkit",
  "rfd",
  "rustls",
@@ -2672,6 +2671,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-pad"
+version = "0.10.0"
+dependencies = [
+ "gilrs",
+ "libc",
+ "log",
+ "ob-core",
+ "ob-settings",
+ "ob-sim",
+ "ob-testkit",
+ "windows",
+]
+
+[[package]]
 name = "ob-presence"
 version = "0.10.0"
 
@@ -2733,7 +2746,6 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "env_logger",
- "gilrs",
  "glam",
  "libc",
  "log",
@@ -2748,7 +2760,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
- "windows",
  "xxhash-rust",
 ]
 

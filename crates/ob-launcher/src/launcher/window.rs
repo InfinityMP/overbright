@@ -36,9 +36,9 @@ struct Run<'e> {
     mods: ModifiersState,
     mouse: (f32, f32),
     pad: Option<gilrs::Gilrs>,
-    /// XInput's slots (Windows; `ob_sim::pad::xinput`): Xbox pads and
+    /// XInput's slots (Windows; `ob_pad::pad::xinput`): Xbox pads and
     /// Steam Input's virtual pads, which may send nothing through gilrs.
-    xinput: Option<ob_sim::pad::xinput::SlotReader>,
+    xinput: Option<ob_pad::pad::xinput::SlotReader>,
     /// The pads' events as keys (settling after a connect, a pad read
     /// wrongly ignored, the held direction's repeat).
     nav: super::pad_filter::PadNav,
@@ -1003,7 +1003,7 @@ impl Run<'_> {
                     .filter(|(_, p)| p.is_connected())
                     .map(|(id, p)| {
                         let (vid, pid) = (p.vendor_id().unwrap_or(0), p.product_id().unwrap_or(0));
-                        ob_sim::pad::xinput::OtherPad::new(usize::from(id), vid, pid, p.uuid())
+                        ob_pad::pad::xinput::OtherPad::new(usize::from(id), vid, pid, p.uuid())
                     })
                     .collect();
                 hidden = x.hidden(&others);
@@ -1479,7 +1479,7 @@ pub fn run_with_root(env: &dyn Env, start: Start) -> Result<Outcome, String> {
         None
     };
     log::info!("start: gamepads {}", if pad.is_some() { "on" } else { "off" });
-    let xinput = std::env::var_os("NFSU2_NO_PADS").is_none().then(ob_sim::pad::xinput::SlotReader::system).flatten();
+    let xinput = std::env::var_os("NFSU2_NO_PADS").is_none().then(ob_pad::pad::xinput::SlotReader::system).flatten();
     let probed_root = model_root.clone();
     let probe = start.probe.then(|| super::probe::spawn(start.game.exe.clone(), probed_root.clone()));
     let mut run = Run {

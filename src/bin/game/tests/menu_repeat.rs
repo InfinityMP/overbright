@@ -4,7 +4,7 @@
 //! and the d-pad alike, on the same ticks at any display rate.
 
 use super::*;
-use ob_sim::pad::host::Btn;
+use ob_pad::pad::host::Btn;
 
 /// How the direction is held.
 #[derive(Clone, Copy, Debug)]
@@ -21,7 +21,7 @@ fn moves(hz: f32, hold: Hold, held: u64) -> Vec<(u64, u64)> {
     crate::tests::testkit::game();
     let mut game = Game::new().unwrap();
     if matches!(hold, Hold::Pad) {
-        game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+        game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     }
     game.mode = game.icon_menu(MenuKind::Main);
     game.advance_for(0.5).unwrap();
@@ -126,7 +126,7 @@ fn one_tap_on_a_pad_seen_twice_moves_once() {
                 script += &format!("{t} {kind} {pad} {name} 1\n{} {kind} {pad} {name} 0\n", t + 0.1);
             }
         }
-        game.platform.pads = ob_sim::pad::host::Host::scripted(&script);
+        game.platform.pads = ob_pad::pad::host::Host::scripted(&script);
         let selected = |g: &Game| match &g.mode {
             Mode::Menu(Menu::Icons(m, MenuKind::Main)) => m.selected,
             _ => panic!("{fps} fps: the main menu"),

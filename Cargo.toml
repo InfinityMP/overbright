@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 exclude = ["fuzz"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -71,6 +71,8 @@ ob-settings = { path = "crates/ob-settings" }
 ob-assets = { path = "crates/ob-assets" }
 # The simulation layer (crates/ob-sim: the driving physics, the AI, contacts, weather, opponents, the scenes' per-tick rules).
 ob-sim = { path = "crates/ob-sim" }
+# The controller layer (crates/ob-pad: gamepad and wheel input, force feedback and rumble output).
+ob-pad = { path = "crates/ob-pad" }
 # The audio layer (crates/ob-audio: the sound banks, the engine and car voices, the music and speech, the mix map and the mixer).
 ob-audio = { path = "crates/ob-audio" }
 # The render layer (crates/ob-render: the GPU renderer and its shaders, the sky, the rear-view mirror, the GPU timing scopes, the monitor facts).
@@ -115,8 +117,6 @@ profiling.workspace = true
 # the system allocator on small machines; `--no-default-features` builds
 # with the system allocator only.
 mimalloc = { version = "0.1", optional = true, default-features = false }
-# Gamepads and joysticks (the DirectInput 8 path of the original, `pad`).
-gilrs = "0.11"
 # SHA-256 of the game's key files (`fingerprint`: --check-game, crash
 # reports). RustCrypto, MIT OR Apache-2.0.
 sha2.workspace = true
@@ -140,18 +140,6 @@ serde_json.workspace = true
 [target.'cfg(unix)'.dependencies]
 # The allocator's memory probe (/proc/meminfo, sysctl) before main.
 libc.workspace = true
-
-# Force feedback on Windows (`pad::ff_out::dinput`): the DirectInput 8 calls
-# of the original through Microsoft's `windows` bindings, MIT OR Apache-2.0,
-# already in the tree through cpal and gilrs (no new crate).
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
-features = [
-    "Win32_Devices_HumanInterfaceDevice",
-    "Win32_Foundation",
-    "Win32_System_LibraryLoader",
-    "Win32_UI_WindowsAndMessaging",
-]
 
 [dev-dependencies]
 # Property-based fuzzing of the file readers (tests/fuzz_readers.rs).

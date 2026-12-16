@@ -15,9 +15,9 @@
 //! L2 R2 Select Start L3 R3). Sticks read downwards positive (DirectInput's
 //! lY), ±1 → ±10000.
 
-pub use super::extras::{Family, PadInputs};
-use super::extras::{PadOptions, StickShift};
-use super::{Caps, DevType, DiState, FeRepeat, PadMap, Report, CHANNELS};
+use ob_settings::pad::extras::{Family, PadInputs};
+use ob_settings::pad::extras::{PadOptions, StickShift};
+use ob_sim::pad::{Caps, DevType, DiState, FeRepeat, PadMap, Report, CHANNELS};
 
 /// The standard buttons, in [`PadInputs::buttons`] order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ impl Layout {
             Layout::Wheel => (6, 12, [true, true, true, true, true, true, false, false]),
         };
         let reported = if self == Layout::Wheel { DevType::Driving } else { DevType::Gamepad };
-        Caps { dev_type: super::dev_type(vid, pid, reported), axes, buttons, povs: 1, ff: false, vid, pid, objects }
+        Caps { dev_type: ob_sim::pad::dev_type(vid, pid, reported), axes, buttons, povs: 1, ff: false, vid, pid, objects }
     }
 
     /// The DIJOYSTATE2 the pad's inputs give.
@@ -231,8 +231,8 @@ pub struct Device {
 
 /// A Controls cell's text under the Modern layout: the pad's own names
 /// (its family's face buttons) instead of DirectInput's object names.
-pub fn modern_binding_name(b: super::Binding, family: Family) -> String {
-    use super::{Binding, axis};
+pub fn modern_binding_name(b: ob_sim::pad::Binding, family: Family) -> String {
+    use ob_sim::pad::{Binding, axis};
     let [s, e, w, n, start] = family.names();
     match b {
         Binding::None => String::new(),
@@ -289,11 +289,11 @@ pub const WHEELS: &[(u16, u16)] = &[
 /// A product presented as a wheel: [`WHEELS`] or the original's own
 /// override (0x800588: 044F:04B2).
 pub fn is_wheel(vid: u16, pid: u16) -> bool {
-    WHEELS.contains(&(vid, pid)) || super::dev_type(vid, pid, DevType::Gamepad) == DevType::Driving
+    WHEELS.contains(&(vid, pid)) || ob_sim::pad::dev_type(vid, pid, DevType::Gamepad) == DevType::Driving
 }
 
 pub fn legacy_product(vid: u16, pid: u16) -> bool {
-    super::PRESETS.iter().any(|(p, ..)| *p == (vid, pid)) || super::TYPE_OVERRIDES.iter().any(|(p, _)| *p == (vid, pid)) || is_wheel(vid, pid)
+    ob_sim::pad::PRESETS.iter().any(|(p, ..)| *p == (vid, pid)) || ob_sim::pad::TYPE_OVERRIDES.iter().any(|(p, _)| *p == (vid, pid)) || is_wheel(vid, pid)
 }
 
 /// gilrs's view of a standard gamepad (**clone heuristic**): its mapping
@@ -439,7 +439,7 @@ struct Pending {
 pub struct Ff {
     pub source: Source,
     pub out: super::ff_out::Output,
-    pub model: super::ff::Original,
+    pub model: ob_sim::pad::ff::Original,
     /// The player's input object is up (driving): the gain was set at its
     /// start (0x41E28D).
     driving: bool,
@@ -490,7 +490,7 @@ pub struct Host {
     /// Scripted pads connected with `ff` (a recorder takes their effects).
     script_ff: Vec<u32>,
     /// The profile's controller blocks ([`Host::set_saved_blocks`]).
-    saved: Vec<[u8; super::BLOCK_LEN]>,
+    saved: Vec<[u8; ob_sim::pad::BLOCK_LEN]>,
     /// [`Host::both_sticks`]: both sticks were seen released on the
     /// current screen.
     sticks_armed: bool,
@@ -638,7 +638,7 @@ impl Host {
     /// the pads). A block with custom Original bindings for a pad Auto made
     /// Modern turns it back to Original (one way, so restoring its defaults
     /// does not flip it mid-session); true when a pad changed.
-    pub fn set_saved_blocks(&mut self, blocks: &[[u8; super::BLOCK_LEN]]) -> bool {
+    pub fn set_saved_blocks(&mut self, blocks: &[[u8; ob_sim::pad::BLOCK_LEN]]) -> bool {
         if self.saved.as_slice() == blocks {
             return false;
         }
@@ -666,7 +666,7 @@ impl Host {
     /// Whether a pad is presented as Modern under the options in force.
     fn wants_modern(&self, standard: bool, guid: &[u8; 16], legacy: Option<&[u8; 16]>, vid: u16, pid: u16) -> bool {
         let custom = self.native_custom(guid, vid, pid) || legacy.is_some_and(|g| !self.has_block(guid) && self.native_custom(g, vid, pid));
-        self.options.modern_for(standard, self.options.layout == super::extras::LAYOUT_AUTO && custom)
+        self.options.modern_for(standard, self.options.layout == ob_settings::pad::extras::LAYOUT_AUTO && custom)
     }
 
     /// The profile holds a block for this GUID.
@@ -715,10 +715,10 @@ impl Host {
     /// The hub's and the deviations list's view of what the pads resolved to.
     fn publish(&self) {
         #[cfg(not(test))]
-        super::extras::set_resolved(self.devices.iter().any(|d| d.layout != Layout::Modern), self.devices.iter().any(|d| d.layout == Layout::Modern));
+        ob_settings::pad::extras::set_resolved(self.devices.iter().any(|d| d.layout != Layout::Modern), self.devices.iter().any(|d| d.layout == Layout::Modern));
         // The tests run in parallel: each sees its own.
         #[cfg(test)]
-        super::extras::set_resolved_on_this_thread(self.devices.iter().any(|d| d.layout != Layout::Modern), self.devices.iter().any(|d| d.layout == Layout::Modern));
+        ob_settings::pad::extras::set_resolved_on_this_thread(self.devices.iter().any(|d| d.layout != Layout::Modern), self.devices.iter().any(|d| d.layout == Layout::Modern));
     }
 
     /// A pad is presented as Modern (the d-pad name entry, the footers).
@@ -784,7 +784,7 @@ impl Host {
     /// 0x5CD200 / 0x5CA6A0: a new device takes the first free channel
     /// (none past two); 0x5CEF10's skip list first.
     fn attach(&mut self, d: Device) -> bool {
-        if self.devices.iter().any(|e| e.source == d.source) || super::skipped(d.caps.vid, d.caps.pid, &d.name) {
+        if self.devices.iter().any(|e| e.source == d.source) || ob_sim::pad::skipped(d.caps.vid, d.caps.pid, &d.name) {
             return false;
         }
         if self.devices.len() >= CHANNELS {
@@ -823,7 +823,7 @@ impl Host {
     /// reports. `now` is the game clock (the script's time).
     pub fn poll(&mut self, now: f32) -> Changes {
         let mut ch = Changes::default();
-        let tick = super::tick_at(f64::from(now));
+        let tick = ob_sim::pad::tick_at(f64::from(now));
         self.ticked = tick != self.tick;
         self.tick = tick;
         // The reader's notes and inputs: taken, never waited on.
@@ -889,8 +889,8 @@ impl Host {
                     d.stick_shift.step(shaped.sticks[3]);
                 }
                 match d.stick_shift.held {
-                    1 => d.report.mask &= !(1u64 << super::act::SHIFT_UP),
-                    -1 => d.report.mask &= !(1u64 << super::act::SHIFT_DOWN),
+                    1 => d.report.mask &= !(1u64 << ob_sim::pad::act::SHIFT_UP),
+                    -1 => d.report.mask &= !(1u64 << ob_sim::pad::act::SHIFT_DOWN),
                     _ => {}
                 }
             } else {
@@ -1019,7 +1019,7 @@ impl Host {
             self.ff_skip(source, &format!("the device has no force-feedback actuators (looked up in {ms:.1} ms)"));
             return;
         };
-        let Some(model) = super::ff::Original::new(super::ff::Device { class, actuators }) else {
+        let Some(model) = ob_sim::pad::ff::Original::new(ob_sim::pad::ff::Device { class, actuators }) else {
             self.ff_skip(source, &format!("no force-feedback model for its {actuators} actuators"));
             return;
         };
@@ -1063,7 +1063,7 @@ impl Host {
     /// front-end path (0x5CFE40) otherwise; `strength` Overall Force
     /// Strength, set as the gain when driving starts (the input object's
     /// start, 0x41E28D → 0x5C9130). Nothing without an FF device.
-    pub fn ff_tick(&mut self, driving: Option<(super::ff::Feed, super::ff::Options)>, strength: f32, clock: super::ff::Clock) {
+    pub fn ff_tick(&mut self, driving: Option<(ob_sim::pad::ff::Feed, ob_sim::pad::ff::Options)>, strength: f32, clock: ob_sim::pad::ff::Clock) {
         let Some(f) = self.ff.as_mut() else { return };
         let tick = self.tick;
         let actuators = f.model.device().actuators;
@@ -1071,7 +1071,7 @@ impl Host {
             Some((feed, options)) => {
                 if !f.driving {
                     f.driving = true;
-                    f.out.call(tick, super::ff_out::Call::Gain(super::ff::gain(strength)), actuators);
+                    f.out.call(tick, super::ff_out::Call::Gain(ob_sim::pad::ff::gain(strength)), actuators);
                 }
                 f.model.driving(&feed, &options, clock)
             }
@@ -1265,7 +1265,7 @@ impl Host {
         for d in &mut self.devices {
             let tick = if d.layout == Layout::Modern { self.tick } else { 0 };
             let wheel = d.caps.dev_type == DevType::Driving;
-            let p = d.repeat.step(super::fe_stick(&d.report, wheel), tick);
+            let p = d.repeat.step(ob_sim::pad::fe_stick(&d.report, wheel), tick);
             let new = (0..4).fold(0, |m, i| m | u64::from(p[i]) << i);
             let (new, _) = self.stick_echo.step(self.tick, d.source, new);
             for i in 0..4 {
@@ -1357,7 +1357,7 @@ pub(crate) fn gilrs_inputs(p: &gilrs::Gamepad<'_>) -> PadInputs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pad::{act, axis, driving};
+    use ob_sim::pad::{act, axis, driving};
 
     /// A wheel the original's type override or the SDL list names is
     /// presented as DI8DEVTYPE_DRIVING with the wheel's raw axes (0x5C11B0
@@ -1366,7 +1366,7 @@ mod tests {
     /// tick, the gain from Overall Force Strength when driving starts.
     #[test]
     fn wheel_and_force_feedback() {
-        use crate::pad::ff::{Clock, Command, Effect, Feed, Options, Slot};
+        use ob_sim::pad::ff::{Clock, Command, Effect, Feed, Options, Slot};
         use crate::pad::ff_out::Call;
         assert!(is_wheel(0x046D, 0xC24F) && is_wheel(0x044F, 0x04B2) && !is_wheel(0x045E, 0x028E));
         let mut h = Host::scripted("0 connect 1 046d c24f ff\n0 axis 1 lx -0.5\n0 axis 1 rz 0.25\n");
@@ -1412,7 +1412,7 @@ mod tests {
         let d = h.devices.iter().find(|d| (d.caps.vid, d.caps.pid) == (0x046D, 0xC24F)).expect("the wheel");
         assert_eq!(d.layout, Layout::Wheel);
         assert!(h.wheel_drives() && h.force_feedback(), "{:?}", h.devices.iter().map(|d| &d.name).collect::<Vec<_>>());
-        h.ff_tick(None, 1.0, crate::pad::ff::Clock::default());
+        h.ff_tick(None, 1.0, ob_sim::pad::ff::Clock::default());
     }
 
     #[test]
@@ -1477,8 +1477,8 @@ mod tests {
     /// polls a second, with either layout.
     #[test]
     fn right_stick_shifting_is_opt_in_and_rate_independent() {
-        use crate::pad::act::{SHIFT_DOWN, SHIFT_UP};
-        use crate::pad::extras::{LAYOUT_MODERN, LAYOUT_ORIGINAL};
+        use ob_sim::pad::act::{SHIFT_DOWN, SHIFT_UP};
+        use ob_settings::pad::extras::{LAYOUT_MODERN, LAYOUT_ORIGINAL};
         // Up at 0.5 s, half back (inside the hysteresis: no new press) at
         // 0.7 s, centred at 0.9 s, down at 1.2 s, a small wobble past the
         // release line at 1.4 s, centred at 1.6 s.
@@ -1497,7 +1497,7 @@ mod tests {
                 let p = h.pressed();
                 for (bit, name) in [(SHIFT_UP, "up"), (SHIFT_DOWN, "down")] {
                     if p & (1u64 << bit) != 0 {
-                        presses.push((crate::pad::tick_at(f64::from(t as f32)), name));
+                        presses.push((ob_sim::pad::tick_at(f64::from(t as f32)), name));
                     }
                 }
                 assert!(on || h.devices[0].stick_shift == StickShift::default());
@@ -1529,7 +1529,7 @@ mod tests {
     /// Runs `script` for two seconds at `hz`: how often each was pressed
     /// (Shift Up, Menu Select, a stick step right).
     fn counted(script: &str, hz: f64, layout: u8) -> [u32; 3] {
-        use crate::pad::act::{MENU_SELECT, SHIFT_UP};
+        use ob_sim::pad::act::{MENU_SELECT, SHIFT_UP};
         let mut h = Host::scripted(script);
         h.set_options(PadOptions { layout, ..Default::default() });
         let mut n = [0; 3];
@@ -1654,7 +1654,7 @@ mod tests {
         let caps = Layout::Xbox.caps(0x045E, 0x028E);
         let defaults = PadMap::attach(&caps).to_block(&guid);
         let mut custom = PadMap::attach(&caps);
-        custom.begin_capture(super::super::act::PAUSE, 0);
+        custom.begin_capture(ob_sim::pad::act::PAUSE, 0);
         custom.bind_button(7);
         let custom = custom.to_block(&guid);
         let mut h = Host::scripted("0 connect 1\n");
@@ -2027,7 +2027,7 @@ mod tests {
         let new_guid = info.uuid;
         let caps = Layout::Xbox.caps(0x045E, 0x028E);
         let mut custom = PadMap::attach(&caps);
-        custom.begin_capture(super::super::act::PAUSE, 0);
+        custom.begin_capture(ob_sim::pad::act::PAUSE, 0);
         custom.bind_button(7);
         let old = custom.to_block(&[0; 16]);
         for (blocks, layout) in [(vec![old], Layout::Xbox), (vec![], Layout::Modern)] {

@@ -1667,7 +1667,7 @@ fn focus_loss_pauses_and_resumes() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn alt_tab_leaves_no_alt_held_for_enter() {
     testkit::game();
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = Game::new().unwrap();
     let mut p = Profile::new("ALT_TAB");
     p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
@@ -1692,7 +1692,7 @@ fn alt_tab_leaves_no_alt_held_for_enter() {
     // held on the keyboard: never the Screen Mode.
     game.mode = game.world_map();
     step(&mut game, &[InputEvent::press(KeyCode::AltLeft), InputEvent::Alt(true)]);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     step(&mut game, &[]);
     for b in [Btn::Start, Btn::Select, Btn::South] {
         game.platform.pads.devices[0].inputs.buttons[b as usize] = true;

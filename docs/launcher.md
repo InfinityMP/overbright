@@ -277,7 +277,7 @@ shows a busy line and greys the actions meanwhile; the page takes no input while
   without its driver): its input is ignored until they are let go, and the
   log says so (`launcher::pad_filter`). On Windows XInput's slots are
   read beside gilrs, through the game's own slot reader
-  (`ob_sim::pad::xinput::SlotReader`): Xbox pads and Steam Input's virtual
+  (`ob_pad::pad::xinput::SlotReader`): Xbox pads and Steam Input's virtual
   pads (which may send nothing through Windows.Gaming.Input) drive the menus
   through XInput, through the same filter, and the gilrs copy of such a pad
   is left out; the log names the path (`gamepad: … read through XInput
