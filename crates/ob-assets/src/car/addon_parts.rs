@@ -149,6 +149,8 @@ pub struct Refused {
 pub struct Applied {
     pub parts: Vec<AddedPart>,
     pub refused: Vec<Refused>,
+    /// The packs' vinyls ([`super::addon_vinyls`]).
+    pub vinyls: super::addon_vinyls::Applied,
 }
 
 /// Adds the declared parts to `db` (the game's database, with the added cars' groups): `decls` strongest pack
@@ -308,11 +310,18 @@ pub fn check(parts: &[NewPart], cars: &[String]) -> Vec<Option<String>> {
 /// The declarations of the mounted packs, strongest pack first, and the files that did not read.
 pub struct Declared {
     pub parts: Vec<NewPart>,
+    /// The packs' vinyls (`vinyls/vinyls.toml`).
+    pub vinyls: Vec<super::addon_vinyls::NewVinyl>,
     pub unread: Vec<(String, String)>,
     hashes: HashSet<u32>,
 }
 
 impl Declared {
+    /// Whether no mounted pack declares a part or a vinyl: then nothing here runs.
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty() && self.vinyls.is_empty()
+    }
+
     /// Whether `hash` is a part some pack declares (in force or not): what a native save must never name.
     pub fn is_declared(&self, hash: u32) -> bool {
         self.hashes.contains(&hash)
@@ -322,28 +331,43 @@ impl Declared {
 /// The declarations of `roots` (weakest first, as [`crate::mod_packs::roots`] gives them).
 pub fn declared_in(roots: &[(String, PathBuf)]) -> Declared {
     let mut parts = Vec::new();
+    let mut vinyls = Vec::new();
     let mut unread = Vec::new();
     for (id, root) in roots.iter().rev() {
-        let Ok(text) = std::fs::read_to_string(root.join(FILE)) else { continue };
-        match read_declarations(&text, id) {
-            Ok(mut p) => parts.append(&mut p),
-            Err(e) => {
-                log::warn!("mod pack {id}: {FILE} does not read: {e}");
-                unread.push((id.clone(), e));
+        if let Ok(text) = std::fs::read_to_string(root.join(FILE)) {
+            match read_declarations(&text, id) {
+                Ok(mut p) => parts.append(&mut p),
+                Err(e) => {
+                    log::warn!("mod pack {id}: {FILE} does not read: {e}");
+                    unread.push((id.clone(), e));
+                }
+            }
+        }
+        if let Ok(text) = std::fs::read_to_string(root.join(super::addon_vinyls::FILE)) {
+            match super::addon_vinyls::read_declarations(&text, id, root) {
+                Ok(mut v) => vinyls.append(&mut v),
+                Err(e) => {
+                    log::warn!("mod pack {id}: {} does not read: {e}", super::addon_vinyls::FILE);
+                    unread.push((id.clone(), e));
+                }
             }
         }
     }
-    let hashes = parts.iter().map(NewPart::hash).collect();
-    Declared { parts, unread, hashes }
+    let hashes = parts.iter().map(NewPart::hash).chain(vinyls.iter().map(|v| v.hash())).collect();
+    Declared { parts, vinyls, unread, hashes }
 }
 
 /// The declarations of the mounted packs, read again when a pack or its file changes. Empty with no pack
 /// declaring a part (and then nothing is read but the files' absence).
 pub fn declared() -> Arc<Declared> {
     type Key = (Vec<(String, PathBuf)>, Vec<Option<String>>);
+    let vinyl_file = super::addon_vinyls::FILE;
     static CACHE: Mutex<Option<(Key, Arc<Declared>)>> = Mutex::new(None);
     let roots = crate::mod_packs::roots();
-    let texts: Vec<Option<String>> = roots.iter().map(|(_, r)| std::fs::read_to_string(r.join(FILE)).ok()).collect();
+    let texts: Vec<Option<String>> = roots
+        .iter()
+        .flat_map(|(_, r)| [std::fs::read_to_string(r.join(FILE)).ok(), std::fs::read_to_string(r.join(vinyl_file)).ok()])
+        .collect();
     let key = (roots, texts);
     let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((k, d)) = c.as_ref()
@@ -365,10 +389,12 @@ pub fn is_added(hash: u32) -> bool {
 /// part nothing changes. The report is what is in force and what was left out.
 pub fn extend_part_db(db: &mut PartDb) -> Applied {
     let d = declared();
-    if d.parts.is_empty() {
+    if d.is_empty() {
         return Applied::default();
     }
-    apply(db, &d.parts)
+    let mut applied = apply(db, &d.parts);
+    applied.vinyls = super::addon_vinyls::apply(db, &d.vinyls);
+    applied
 }
 
 /// The parts a profile keeps in the sidecar for one car: fitted and owned (slot, hash).

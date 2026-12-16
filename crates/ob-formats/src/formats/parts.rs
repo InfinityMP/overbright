@@ -203,6 +203,21 @@ impl PartDb {
         Some(index)
     }
 
+    /// Adds an attribute list (key hash, value) and returns the offset a part's `attributes` takes; None when the
+    /// 16-bit indices are used up. The game's own attributes and lists keep their places.
+    pub fn add_attributes(&mut self, attrs: &[(u32, u32)]) -> Option<u16> {
+        let at = u16::try_from(self.lists.len()).ok().filter(|&a| a != 0xFFFF)?;
+        let first = self.attributes.len();
+        u16::try_from(first + attrs.len()).ok()?;
+        u16::try_from(self.lists.len() + 1 + attrs.len()).ok()?;
+        self.lists.push(attrs.len() as u16);
+        for (i, &a) in attrs.iter().enumerate() {
+            self.attributes.push(a);
+            self.lists.push((first + i) as u16);
+        }
+        Some(at)
+    }
+
     /// Adds a model of solid hashes (`names`: two groups of four LODs, 0xFFFFFFFF for none) and returns its index.
     /// A model of hashes does not depend on the part's group, so a part may move to a new group and keep its solids.
     pub fn add_model(&mut self, middle: u16, names: [[u32; 4]; 2]) -> Option<u16> {

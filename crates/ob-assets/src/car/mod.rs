@@ -29,12 +29,15 @@ mod parts;
 mod record;
 pub mod added;
 pub mod addon_parts;
+pub mod addon_vinyls;
 pub mod registry;
 pub mod registry_view;
 #[doc(hidden)]
 pub mod sample_unit;
 mod names;
 mod skin;
+#[cfg(test)]
+mod vinyl_data_tests;
 mod wheels;
 
 pub use self::assets::*;

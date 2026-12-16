@@ -754,7 +754,8 @@ are [textures.md](textures.md)'s. A reference from a part to a texture is by the
 | Lights | 0x0E, 0x0F | `0x10C98090` (texture base) | `<base>_OFF`, `<base>_GLASS_OFF`, `<CAR>_CENTRE_BRAKELIGHT_OFF` | the car unit's textures |
 
 A pack that wants a new vinyl adds its pixels under the car unit's textures (textures.md) and points an existing
-vinyl part at them through `TEXTURE` (§4.3); adding vinyl *parts* waits with add-on parts (§9).
+vinyl part at them through `TEXTURE` (§4.3); adding vinyl *parts* waits with add-on parts (§9). How the game finds a car's
+vinyl images and layers them, and the draft `vinyls/` pack layout: [textures.md](textures.md) §13.
 
 ### 3.9 Car lists and per-car numbers: data or engine constant
 

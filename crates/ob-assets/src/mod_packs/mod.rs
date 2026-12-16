@@ -394,11 +394,11 @@ pub fn stack_in(dir: &Path, base: Option<&BaseId>) -> (modpack::Plan, Vec<(Strin
 /// what an install unpacks. Changing either list changes what an unpacked folder holds: bump [`UNPACK_LAYOUT`] with it.
 pub const UNPACKED_FILES: &[&str] = &[store::FILE];
 /// The folders of [`UNPACKED_FILES`]: map data and images, cars and parts, front-end art, the HUD layout and fonts,
-/// strings, record overlays, engine tables, engine sounds and car builds.
+/// strings, record overlays, engine tables, engine sounds, car builds and add-on vinyls.
 pub const UNPACKED_DIRS: &[&str] =
-    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/"];
+    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/", "vinyls/"];
 /// The layout of an unpacked folder: part of its name, so a folder unpacked with another list is unpacked again.
-pub const UNPACK_LAYOUT: u32 = 3;
+pub const UNPACK_LAYOUT: u32 = 4;
 
 /// Whether a pack file's entry `path` is unpacked (see [`UNPACKED_FILES`]).
 pub fn is_unpacked(path: &str) -> bool {

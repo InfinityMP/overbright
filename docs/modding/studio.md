@@ -262,6 +262,7 @@ Ctrl+9 (MAKE ▸ Cars, `ob://<mod id>/@cars`) makes a new car from a copy of one
 
 * **Make a car**: *Copy of* steps (Previous, Next) through the game's cars and the ones this mod added; *Name* takes the new car's name (capital letters, digits and `_`, up to 31 characters; a typed name is tidied to that form); *Make the copy* writes it into the mod as one undo step. A name the game, another pack or this mod already uses is refused with the reason.
 * **This mod's cars**: each added car with *Preview on the Bench* (the Bench shows the car it is a copy of), *Values in Data* (opens the Cars table) and *Remove* (takes the car and the cars copied from it out, one undo step).
+* **This mod's vinyls**: a read-only list of the mod's add-on vinyls with the cars each has pictures for and the checks ([add-on vinyls](add-on-vinyls.md#in-studio)).
 * **This mod's parts**: the form of *Part for*, *Slot*, *Name*, *Starts from*, *Level* and *Add the part* writes a part into `cars/parts.toml` as one undo step, checked as the game's loader checks it; each added part has *Remove*. The command line has `cars part add` and `cars part remove` ([add-on parts](add-on-parts.md#in-studio)).
 * **Checks**: what is wrong with each added car, worst first, from the one car registry the game's add-on loader reads (the game's cars, this mod's list as its history holds it and the cars other packs add): a name clash, a missing car unit, the type slot and parts the car takes. Without the game folder a stand-in answers from the mod's file alone (naming rules only).
 

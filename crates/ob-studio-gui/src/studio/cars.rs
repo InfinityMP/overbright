@@ -85,6 +85,9 @@ pub struct State {
     has_mod: bool,
     /// The mod's add-on parts (`cars/parts.toml`), and the reason the file does not read.
     parts: Vec<ob_assets::car::addon_parts::NewPart>,
+    /// The mod's add-on vinyls (`vinyls/vinyls.toml`) and the reason the file does not read.
+    vinyls: Vec<ob_assets::car::addon_vinyls::NewVinyl>,
+    vinyls_broken: Option<String>,
     parts_broken: Option<String>,
     /// The parts file's text as it is now.
     parts_text: Option<String>,
@@ -109,7 +112,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, parts_text: None, part_car: 0, part_slot: None, part_name: String::new(), part_copy: String::new(), part_level: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, vinyls: vec![], vinyls_broken: None, parts_text: None, part_car: 0, part_slot: None, part_name: String::new(), part_copy: String::new(), part_level: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -131,6 +134,21 @@ impl State {
             Some(Ok(p)) => (self.parts, self.parts_broken) = (p, None),
             Some(Err(e)) => (self.parts, self.parts_broken) = (vec![], Some(e)),
         }
+    }
+
+    /// The mod's `vinyls/vinyls.toml` as it is now (None: the mod has none); `root` is the mod's folder, where the
+    /// pictures are.
+    pub fn feed_vinyls(&mut self, text: Option<&str>, root: &std::path::Path) {
+        match text.map(|t| ob_assets::car::addon_vinyls::read_declarations(t, "this mod", root)) {
+            None => (self.vinyls, self.vinyls_broken) = (vec![], None),
+            Some(Ok(v)) => (self.vinyls, self.vinyls_broken) = (v, None),
+            Some(Err(e)) => (self.vinyls, self.vinyls_broken) = (vec![], Some(e)),
+        }
+    }
+
+    /// The mod's add-on vinyls as declared.
+    pub fn vinyls(&self) -> &[ob_assets::car::addon_vinyls::NewVinyl] {
+        &self.vinyls
     }
 
     /// The mod's add-on parts as declared.
@@ -439,6 +457,33 @@ impl State {
             }
         }
         v.extend(self.part_items());
+        v.extend(self.vinyl_items());
+        v
+    }
+
+    /// The mod's add-on vinyls with their checks and the cars each is listed for (docs/modding/add-on-vinyls.md).
+    /// Read only: the list is the file `vinyls/vinyls.toml` and the pictures beside it.
+    fn vinyl_items(&self) -> Vec<Item> {
+        let t = words::t;
+        let mut v = vec![Item::Head(t(words::CARS_VINYLS_HEAD).into())];
+        if self.has_mod {
+            v.push(Self::text(t(words::CARS_VINYLS_NOTE), true, None));
+        }
+        if let Some(e) = &self.vinyls_broken {
+            v.push(Self::text(words::cars_vinyls_unreadable(e), false, Some(Mark::Error)));
+        }
+        if self.vinyls.is_empty() {
+            v.push(Self::text(t(words::CARS_VINYLS_NONE), true, None));
+            return v;
+        }
+        let problems = ob_assets::car::addon_vinyls::check(&self.vinyls, &self.sources());
+        for (n, bad) in self.vinyls.iter().zip(problems) {
+            let mark = if bad.is_some() { Mark::Error } else { Mark::Ok };
+            v.push(Item::Row { line: None, mark, name: n.label.clone(), value: words::cars_vinyl_line(n.kind, n.level, &n.art_cars()), tag: None });
+            if let Some(b) = bad {
+                v.push(Self::text(format!("{}: {b}", n.label), false, Some(Mark::Error)));
+            }
+        }
         v
     }
 

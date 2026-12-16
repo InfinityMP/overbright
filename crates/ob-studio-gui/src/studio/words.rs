@@ -1378,6 +1378,16 @@ pub fn cars_part_line(car: &str, slot: u8, level: Option<u8>) -> String {
 pub fn cars_parts_unreadable(why: &str) -> String {
     format!("The mod's list of added parts does not read: {why}")
 }
+pub const CARS_VINYLS_HEAD: &str = "This mod's vinyls";
+pub const CARS_VINYLS_NONE: &str = "No vinyls added yet";
+pub const CARS_VINYLS_NOTE: &str = "A vinyl is listed in the Graphics Shop only for the cars the mod has its picture for (vinyls/images/<ID>/<CAR>.png); the game's own vinyls stay on every car. The list is the mod's vinyls list file; edit that file and the pictures, this page shows how the game reads them.";
+/// "Flames · level 1 · PEUGOT, OBGARAGE".
+pub fn cars_vinyl_line(kind: u8, level: u8, cars: &[String]) -> String {
+    format!("{} · level {level} · {}", ob_assets::car::addon_vinyls::group_name(kind), if cars.is_empty() { "no picture".to_string() } else { cars.join(", ") })
+}
+pub fn cars_vinyls_unreadable(why: &str) -> String {
+    format!("The mod's list of added vinyls does not read: {why}")
+}
 pub const BUILD_ROW: &str = "Car build";
 pub const BUILD_PUT: &str = "Put in the draft";
 pub const BUILD_SAVE: &str = "Save as a build";
@@ -1503,6 +1513,9 @@ pub const ALL: &[&str] = &[
     CARS_ON_BENCH,
     CARS_IN_DATA,
     CARS_PARTS_HEAD,
+    CARS_VINYLS_HEAD,
+    CARS_VINYLS_NONE,
+    CARS_VINYLS_NOTE,
     CARS_PARTS_NONE,
     CARS_PARTS_NOTE,
     CARS_PART_FOR,

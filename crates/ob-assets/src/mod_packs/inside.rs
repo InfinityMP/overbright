@@ -263,7 +263,7 @@ pub(super) fn root_affects_play(
     map: Option<&ob_map::tools::map::format::MapMod>,
     root: &std::path::Path,
 ) -> bool {
-    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() {
+    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() || root.join(crate::car::addon_vinyls::FILE).is_file() {
         return true;
     }
     let (cars, overlays) = cars_and_overlays(root);

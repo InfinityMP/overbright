@@ -1701,6 +1701,13 @@ impl Studio {
             std::fs::read_to_string(self.maps.join(folder).join(ob_assets::car::addon_parts::FILE)).ok()
         });
         self.cars.cars.feed_parts(parts.as_deref());
+        // The add-on vinyls likewise, with the mod's folder for their pictures.
+        if let Some(folder) = self.open_mod().map(|m| self.maps.join(&m.folder)) {
+            let vinyls = std::fs::read_to_string(folder.join(ob_assets::car::addon_vinyls::FILE)).ok();
+            self.cars.cars.feed_vinyls(vinyls.as_deref(), &folder);
+        } else {
+            self.cars.cars.feed_vinyls(None, std::path::Path::new(""));
+        }
         let reg = self.pack_registry(text.clone());
         self.cars.cars.set_registry(reg);
         let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();

@@ -43,7 +43,7 @@ Where the original files go (the importer's mapping; set ids in §2.1):
 | `FRONTEND/ENVMAPS/<X>.bin` | sub-unit `frontend/envmaps/<X>/textures/<X>` |
 | `LANGUAGES/LanguageTextures.bin` (one file for every language) | `frontend/textures/LanguageTextures` (one set for every language; [layout.md](layout.md) §2) |
 | `CARS/<NAME>/TEXTURES.BIN` | `cars/<NAME>/textures/TEXTURES` (`cars/WHEELS/textures/TEXTURES` for the rims) |
-| `CARS/<NAME>/VINYLS.BIN` | `cars/<NAME>/textures/VINYLS`: pixel storage only; which part names which vinyl is [cars.md](cars.md) §3.8 |
+| `CARS/<NAME>/VINYLS.BIN` | `cars/<NAME>/textures/VINYLS`: pixel storage only; which part names which vinyl is [cars.md](cars.md) §3.8, how the game finds and layers them §13 |
 | `CARS/TEXTURES.BIN` | `cars/common/textures/TEXTURES` |
 | `NIS/Scene_<NAME>_BundleB.bun` | `scenes/<NAME>/textures/<pack path stem>` |
 
@@ -779,8 +779,9 @@ Size 0x10, alignment 4.
 - **Which `GLOBALB` the original loads** (both `GLOBAL\GLOBALB.BUN` and `GLOBAL\GLOBALB.LZC` are named in the
   executable): irrelevant for textures while their textures are identical; the importer checks that and keeps two
   sets when an edition differs.
-- **Overrides of P8 textures** (vinyls): whether an RGBA replacement must keep the palette semantics depends on how
-  vinyls are recoloured ([cars.md](cars.md)).
+- **Overrides of P8 textures** (vinyls): resolved by the trace in §13.4: the composite reads the decoded texel's red,
+  green and blue, never the palette index, so an RGBA replacement keeps the look as long as those channels carry the
+  same weights.
 
 ## 11. Sizes and timing
 
@@ -887,6 +888,134 @@ them. Observed on the reference install (270 files: every `.bin`, `.bun` and the
 - **Gate.** The load-speed gate's unit scene (`bench-unit`, stages `unit open` and `unit load`) times the original's
   parser against the loader of the items, both with the same model hash; its bundles are opened shared, as the game's
   mount holds them, so the slices are the game's.
+
+## 13. Vinyls (`VINYLS.BIN`): how the game finds, layers and recolours a car's vinyls
+
+Status: §13.1–§13.5 are a trace of SPEED2.EXE (addresses in docs/formats/cars-1.md "Vinyls: which file, which image,
+which colours", the shop screens in docs/formats/career-1.md "UI_ChooseVinylLayer" and "UI_Paint mode 1"); facts
+about the data are measured on the reference install and kept as tests (`car::vinyl_data_tests`, game files needed).
+§13.6 is the pack layout; the shop, the paint and the profile side are implemented (add-on-vinyls.md).
+
+### 13.1 Pieces
+
+| Piece | Where | What it holds |
+|---|---|---|
+| Vinyl parts | `GLOBALB` part database, slot 0x40 (part type of slots 0x40–0x43), group `VINYL` (0x03E871F1) | 899 parts; each names its image by `TEXTURE` and says how it is coloured |
+| Vinyl colour parts | slots 0x4D–0x5C, group `PAINT` (0x0377653B), brand `VINYL` | 60 swatches (`RED`, `GREEN`, `BLUE`, `GLOSS`) |
+| Layers on a ride | ride slots 0x40–0x43 (layer 1 bottom … 4 top); colours 0x4D + 4·layer + k, k = 0–3 | which vinyl on which layer, with which colours |
+| Images | `CARS/<NAME>/VINYLS.BIN`: one block-compressed texture pack (HUFF blocks), an image and a `_MASK` per vinyl | 512 × 512, 7 mip levels, P8 (palettised); 1,786–1,790 textures per racer |
+| Shop groups | 0x546040: 28 groups (Tear Set, Tear, Stripe Set, … Contest, Sponsor), one part kind (+5 & 0x1F) each | the Graphics Shop's vinyl categories |
+
+Vinyl part attributes (hash, name, use):
+
+| Attribute | Values in the base set | Read by |
+|---|---|---|
+| `TEXTURE` 0xFD35FE70 | a string-pool index (`TEAR_002A`) | the image name (§13.3) |
+| `REMAP` 0x039DD714 | 0 or 1 (794 of 899 are 1) | the composite recolours the image (§13.4); the shop opens the colour screen only with it (0x5664A0) |
+| `NUMREMAPCOLOURS` 0x6212682B | 0–3 | the colour screen: how many colour items its strip shows (0x53BD60); the composite ignores it |
+| `NUMCOLOURS` 0x564B8CB6 | 0x10, or 0x40 for the 68 unique vinyls | a unique vinyl clears the other layers (0x50EF10, 0x55C380); a vinyl without it stops the whole composite (0x61DD60) |
+| `TEXTURE_NAME` 0x10C98090 | the part's own hash | not traced for vinyls |
+| `BRAND_NAME` 0xEBB03E66 | 0x0019E1DB on every vinyl | not traced for vinyls |
+| `LANGUAGEHASH` 0x4732DA07 | on 94 vinyls | the name shown in the shop [inferred] |
+
+### 13.2 Which vinyls apply to which car
+
+There is no per-car vinyl list. Every car type's slot-0x40 search walks the same group `VINYL` (0x6101F0; no car has an
+override), so every car is offered the same 899 parts in the same order, and every car's colour slots the same 60
+swatches. What a car shows in the shop is that list filtered by the shop, not by the car: the part kind must belong to
+one of the 28 groups (kind 0x1C, the contest and debug vinyls, is in none: cheat only, 0x579DB0), the level and unlock
+rules of the shop (0x529D70, 0x545930), and `AD_BESTBUY` never (career-1.md). The only per-car piece is the **art**: a
+vinyl on a car draws that car's own image, from that car's own file (§13.3). Traffic types never load a vinyl file
+(car type +0x844 = 2) and are never composited (+0x88C = 0).
+
+Measured: every racer's `VINYLS.BIN` holds exactly the images of the listed vinyls and nothing else; only kind-0x1C
+vinyls lack images on some cars (STREETREAPER, AD_JAPANTUNNING, DAVIDCHOE, SNOOPDOGG, SNOOPDOGG2, THEDOORS: 4 to 6 per
+car). The car types CIVIC and RSX have no folder at all; the folders IMPREZA, LANCER, NEON, S2000, MIRRORS and SPINNER
+hold small vinyl files that no car type loads.
+
+### 13.3 How a vinyl's image is found for a car
+
+1. **Loading.** When a car is loaded (0x63AE80) the loader opens `CARS\<car type +0x00>\TEXTURES.BIN` and, for a type
+   that is not traffic and whose file opens, `CARS\<car type +0x00>\VINYLS.BIN`.
+2. **Naming.** For each layer with a vinyl, image = `bin_hash("<skin_name>_<TEXTURE>")`, mask = the same with
+   `_MASK` (0x61D630, 0x61D6E0). `skin_name` is car type +0x20, not the folder name; every shipped type has the two equal,
+   so an added car whose `skin_name` differs from its folder must name its vinyl images by `skin_name`. Pack records keep
+   names cut to their field (`HUMMER_UNIQUE_11_WEREWO`); the hash is always of the full name.
+3. **Requesting.** The car's texture remap (0x631E30 → 0x634040) puts the image and mask hashes of all four layers,
+   duplicates dropped, then the panel-line layer's, in the ride's second request list (at most 0x45 hashes). Requests are
+   by hash, not by file.
+4. **Lookup.** The compositor finds each image by hash in the global list of loaded textures (0x4901D0, §2.3), so the
+   name prefix is what keeps two cars' vinyls apart. A missing image or mask drops that layer; the others still draw.
+
+### 13.4 How the layers are stacked and recoloured
+
+The composite (0x61D7A0 → 0x611F20) fills the car's `DUMMY_SKIN<n>` (512², one of six; docs/formats/cars-1.md "Skin
+compositor") with the body paint, then blends layer 1 to layer 4, then the panel-line layer, then the part-paint
+markers:
+
+- **Order and repeats.** Layer i takes slot 0x40 + i − 1; a vinyl a lower layer already has is skipped. The shop's
+  reorder (0x561AE0) swaps two layers' vinyls and colour slots.
+- **Mask.** The mask's green channel `m`: `m ≥ 128` replaces the skin texel with the layer's (alpha included),
+  `0 < m < 128` blends by `m / 128`, `0` keeps the skin.
+- **Recolour (REMAP ≠ 0).** The image texel's red, green and blue, each as 0–1, weigh the layer's colours 1, 2 and 3
+  (slots 0x4D + 4·layer + 0/1/2, each read as RED, GREEN, BLUE, GLOSS): sum of colour × weight, truncated and clamped;
+  alpha is the largest weighted colour alpha (0x611B10). An empty colour slot k counts as 0xFF in byte k. The fourth
+  colour slot is read but carries no weight. The weights come from the decoded texel, not the palette index, so the
+  P8 storage is only storage.
+- **No recolour (REMAP = 0).** The image's own colours are blended as they are (sponsor logos, the unique art).
+- **Colours on a new ride.** The stock car (0x637050) fills every layer's four colour slots with `VINYL_L1_COLOR09`,
+  `VINYL_L1_COLOR02`, `VINYL_L2_COLOR11`, `VINYL_L1_COLOR01`, which a car keeps until a colour is bought.
+
+### 13.5 The shop flow, in short
+
+Layer screen (UI_ChooseVinylLayer, 0x555450): four layers, change / remove / reorder (no reorder while a unique vinyl
+is on; it clears the other layers). Vinyl browser (UI_GenericParts_Browser, 0x5664A0): the shop groups of §13.2. With
+`REMAP` on, the colour screen (UI_Paint mode 1, 0x53BD60): one strip item per `NUMREMAPCOLOURS`, each listing the
+slot's `VINYL` swatches (0x50F5B0); the picks go into the graphics setup and are installed on the ride's colour slots
+(0x5474E0). Details and addresses: docs/formats/career-1.md.
+
+### 13.6 `vinyls/` in a mod pack (implemented, #94: [add-on-vinyls.md](../add-on-vinyls.md))
+
+A pack adds vinyls that appear in the shop for the cars it has art for, layer and recolour exactly as
+the original's (§13.4), and travel with a build. Nothing here changes a base vinyl; changing a base vinyl's pixels stays
+an override (§3.5) on its hash in `cars/<NAME>`.
+
+```text
+<pack>/vinyls/
+  vinyls.toml                     one [[vinyl]] table per added vinyl
+  images/<ID>/<CAR>.png           the vinyl on car <CAR> (the car's skin_name), 512 x 512 in that car's skin layout
+  images/<ID>/<CAR>.mask.png      its mask (green channel, or grey); optional, see below
+  images/<ID>/icon.png            optional shop thumbnail
+```
+
+```toml
+[[vinyl]]
+id = "flames_pro"            # [A-Z0-9_]{1,24} after upper-casing; image names become <skin_name>_OB_<ID>
+group = "Flame"              # one of the 28 shop groups (§13.1); sets the part kind
+level = 1                    # 1–3, as the base vinyls: price and unlock by level
+remap = true                 # REMAP: recolour with the layer's colours
+colours = 3                  # NUMREMAPCOLOURS, 0–3 (only with remap)
+unique = false               # NUMCOLOURS 0x40: takes the whole car, as the unique vinyls
+label = "Pro Flames"         # shop name (text key or literal, as text.md)
+cars = "with-art"            # "with-art" (default) or a list of car names
+```
+
+- **Images.** PNG, 8-bit RGB(A). With `remap = true` the red, green and blue channels are the weights of colours 1–3
+  (pure red = colour 1, and so on); otherwise the PNG is the colour. The mask: a `.mask.png` (green channel, as the
+  original); without one, the image's alpha is the mask with `m = alpha / 2` (255 → replace). Size 512 × 512; other
+  sizes are scaled to it at load [proposal]. Stored as given; the loader builds the mip levels; no palette.
+- **Which cars.** A vinyl is listed for a car only when the pack has its image for that car's `skin_name`. This is a
+  deliberate difference from the base game (which lists every vinyl on every car and draws nothing where art is
+  missing); it applies only to pack vinyls, so native mode is unchanged.
+- **Keys.** Part hash `bin_hash("OB_<ID>")`, texture string `OB_<ID>`, images `bin_hash("<skin_name>_OB_<ID>")` and
+  `_MASK`: in the `cars/<NAME>` view, they must not exist in the base set (TEX.16); the `OB_` prefix keeps them apart
+  from the base names. The parts join the walk of slot 0x40 after the base group (as add-on parts,
+  docs/modding/add-on-parts.md), so no base vinyl's position, and with it no owned-part bit in a save, moves.
+- **Colours.** Pack vinyls use the base 60 swatches; adding swatches is out of scope for the first vinyl slices.
+- **As built.** With the pack off the layer comes back empty and the build keeps the hash; the shop icon is the group's;
+  unique pack vinyls are allowed (NUMCOLOURS 0x40). The mask without a file is the alpha: 255 replaces, below it
+  blends by alpha / 2 of 128. The hash is `bin_hash("OB_<ID>")`, the same in every session; two packs declaring one id:
+  the stronger one's stays.
 
 ### 12.2 Studio (#97)
 

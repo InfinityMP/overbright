@@ -65,7 +65,7 @@ pack's `global/textures/images/` folders are read by renderer (§7). The game re
 reports clashes between packs (§4) in its log and in the launcher's Mods page. A `.obpk` is unpacked once into the cache,
 keyed by its digest and the unpack layout (`mod-packs/<id>-<digest>-v<layout>`). What is unpacked is one list
 (`mod_packs::UNPACKED_FILES` and `UNPACKED_DIRS`: `map.obmap` and everything under `textures/`, `world/`, `races/`,
-`cars/`, `global/`, `frontend/`, `text/`, `records/`, `tables/` and `audio/`); the pack writers refuse a content file
+`cars/`, `global/`, `frontend/`, `text/`, `records/`, `tables/`, `audio/`, `builds/` and `vinyls/`); the pack writers refuse a content file
 outside it, so everything an export writes is read after an install, and the layout number changes with the list, so a
 folder unpacked with another list is unpacked again.
 
