@@ -125,7 +125,9 @@ closing written files has been measured at 1–10 ms each (https://gregoryszorc.
 the per-open read cost is not published. So a player's base set is **one bundle per load unit**, and a game start
 opens at most a few dozen files. Readers find entries by binary search on the sorted central directory, never by a
 linear scan, and compute each entry's data offset from the central directory alone (writers write identical local
-and central extra fields, [layout.md](layout.md) §4), so mounting never touches local headers.
+and central extra fields, [layout.md](layout.md) §4), so mounting never touches local headers (the reader's `open_index`/`open_shared` read the directory alone, one
+contiguous run of the map; `Bundle::verify` reads every local header and compares it with the directory). A
+world unit's 3,395 entries open in 0.7 ms this way, against 3.4 ms with a page touched per local header.
 
 ### 3.6 Verification costs nothing on a normal start
 

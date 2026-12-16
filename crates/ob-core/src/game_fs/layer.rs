@@ -44,6 +44,11 @@ pub trait Layer: Send + Sync {
     /// folder, upper case, `/` separated: `GLOBAL/GLOBALB.LZC`), when the
     /// layer holds it.
     fn get(&self, key: &str) -> Option<Mapped>;
+    /// The size of the game file `key`, when the layer holds it: as the bytes [`Layer::get`] answers, without making
+    /// them (a file the layer rebuilds on first use is not rebuilt to be measured).
+    fn size(&self, key: &str) -> Option<u64> {
+        self.get(key).map(|m| m.len() as u64)
+    }
     /// Whether the game file `key`, which [`Layer::get`] does not hold, was
     /// not there when the layer was made (a name in a folder it took whole):
     /// the read is answered "no such file" without asking the folder.
@@ -73,6 +78,13 @@ pub trait Layer: Send + Sync {
     /// folder after the import (the folder's copy wins).
     fn items_of(&self, _key: &str, _folder: &str) -> Vec<(String, Mapped)> {
         Vec::new()
+    }
+    /// The game file `key` with the bodies of its whole chunks of the ids `skip` left out (their headers stay, the
+    /// bodies are zero): for a reader that takes those chunks from the open items instead
+    /// ([`Layer::items_of`]). None when the layer cannot give it (the file is not graduated, a chunk of those ids
+    /// is not held whole as items, or the file was replaced in the game folder): read the whole file.
+    fn sparse(&self, _key: &str, _skip: &[u32]) -> Option<Mapped> {
+        None
     }
     /// A short name for log lines (the base set's id).
     fn name(&self) -> &str;
@@ -143,6 +155,21 @@ pub fn items_of(path: &Path, folder: &str) -> Vec<(String, Mapped)> {
     }
 }
 
+/// The game file at `path` without the bodies of its whole chunks of the ids `skip` ([`Layer::sparse`]); None
+/// without a layer, outside the game folder, or when the layer cannot give it.
+pub fn sparse(path: &Path, skip: &[u32]) -> Option<Mapped> {
+    if super::added::peek(path).is_some() {
+        return None;
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.as_ref()?;
+    let k = key_of_path(m, path)?;
+    let b = m.layer.sparse(&k, skip)?;
+    FROM_LAYER.fetch_add(1, Ordering::Relaxed);
+    LAYER_BYTES.fetch_add(b.len() as u64, Ordering::Relaxed);
+    Some(b)
+}
+
 /// Files and bytes served by the layer, and game files read from the folder
 /// while a layer was mounted (the exit log line; the gate's layer mode).
 pub fn counts() -> (u64, u64, u64) {
@@ -197,7 +224,7 @@ pub fn identity(path: &Path) -> Option<(u64, [u64; 2])> {
             let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             let m = g.as_ref()?;
             let k = key_of_path(m, path)?;
-            (m.layer.get(&k)?.len() as u64, m.layer.digest(&k)?)
+            (m.layer.size(&k)?, m.layer.digest(&k)?)
         }
     };
     let w = |i: usize| u64::from_le_bytes(d[i..i + 8].try_into().expect("8 bytes"));

@@ -37,6 +37,8 @@
 # repetition. IGPU=1: the integrated GPU (IGPU_DEVICE). LOADGATE_LOCK=FILE: each repetition holds flock FILE
 # (a machine's measuring lock). LOADGATE_MAXLOAD=N: each repetition waits (at most LOADGATE_MAXWAIT s, default 1800)
 # for a 1-minute load average under N.
+# FRESH_CACHE=1: the arm's asset cache is emptied before every run, so each load parses the track as the first load
+# does (without it the warm-up fills the cache and the runs time the cache hit).
 # NOISE_K (default 2): the limit's noise factor (loadstat.py).
 # OUT: on the big disk; the arms' caches and the copy are removed at the end unless LOADGATE_KEEP=1.
 set -u -o pipefail
@@ -75,6 +77,9 @@ run_one() {
     env+=(NFSU2_BASE="$set")
   fi
   rm -f "$base.json" "$base.trace.json"
+  # FRESH_CACHE=1: every run starts on an empty asset cache (the first load after an install or an update, the parse
+  # the cache normally spares); the driver's shader cache stays.
+  [ -n "${FRESH_CACHE:-}" ] && [ "$scene" != unit ] && rm -rf "$out/cache-$label"
   { echo "bin: $bin assets $src${SETDIRS[$label]:+ set ${SETDIRS[$label]}}"; echo "config: $mode $scene rep $rep"; echo "loadavg: $(cat /proc/loadavg)"; } > "$base.txt"
   if [ "$mode" = cold ]; then
     local -a drop=("$root" "$out/cache-$label" "$out/mesa-$label" "${BINS[$label]}")

@@ -231,3 +231,38 @@ fn a_mod_installed_after_the_import_is_read_from_the_folder() {
     let mut set = BaseSet::open(&dir, Some(&stamps)).unwrap();
     assert_eq!(set.follow_folder(&game, Some(&stamps)).changed, ["SOUND/MIXMAPS/MAPOUTPUT.MXB"]);
 }
+
+#[test]
+fn scenery_items_count_only_when_the_kind_took_every_scenery_chunk() {
+    use crate::residual::{Container, Fate, FileMap, Node};
+    let map = |nodes: Vec<Node>| FileMap {
+        original: "TRACKS/STREAML4RA.BUN".into(),
+        original_size: 0,
+        original_digest: crate::digest::Digest::Sha256([0; 32]),
+        container: Container::Chunks,
+        content_size: 0,
+        content_digest: crate::digest::Digest::Xxh3_128([0; 16]),
+        nodes,
+    };
+    let section = |at: &str, children: Fate| {
+        vec![
+            Node::new(at, 0, 8, Fate::Container),
+            Node::new(format!("{at}/0x00034101"), 0, 8, Fate::Decoded),
+            Node::new(format!("{at}/0x00034103"), 0, 8, Fate::Decoded),
+            Node::new(format!("{at}/0x00034102"), 0, 8, children),
+            Node::new(format!("{at}/0x00034104"), 0, 8, Fate::Kept),
+        ]
+    };
+    let mut ok = section("0x80034100", Fate::Decoded);
+    ok.extend(section("0x80034100#1", Fate::Decoded));
+    ok.push(Node::new("0x80134000", 0, 8, Fate::Kept));
+    assert!(world_open::scenery_whole(&map(ok.clone())));
+    // A chunk of one section kept, a section kept whole, none at all.
+    let mut bad = ok.clone();
+    bad.extend(section("0x80034100#2", Fate::Kept));
+    assert!(!world_open::scenery_whole(&map(bad)));
+    let mut bad = ok;
+    bad.push(Node::new("0x80034100#2", 0, 8, Fate::Kept));
+    assert!(!world_open::scenery_whole(&map(bad)));
+    assert!(!world_open::scenery_whole(&map(vec![Node::new("0x80134000", 0, 8, Fate::Kept)])));
+}

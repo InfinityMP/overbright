@@ -252,3 +252,62 @@ fn a_run_node_covers_siblings_with_their_padding() {
     assert_eq!((sc.nodes[0].count, sc.nodes[0].size), (3, 11 + 13 + 11));
     map_of(&f, &sc).validate().unwrap();
 }
+
+/// The fast reader and the general TOML reader give the same map for every shape the writer makes.
+#[test]
+fn fast_reader_equals_the_toml_reader() {
+    let digest = |b: u8| Digest::Sha256([b; 32]);
+    let mut nodes = Vec::new();
+    let mut at = 0;
+    let mut add = |mut n: Node| {
+        n.offset = at;
+        at += n.size;
+        nodes.push(n);
+    };
+    let mut a = Node::new("0x00000010#1", 0, 8, Fate::Container);
+    a.header = 8;
+    a.count = 3;
+    add(a);
+    let mut b = Node::new("0x00000011", 0, 40, Fate::Decoded);
+    b.items = vec!["car:X".into(), "tex y, z".into()];
+    b.proof = Some(Proof::Bytes);
+    add(b);
+    let mut c = Node::new("0x00000012", 0, 16, Fate::Decoded);
+    c.proof = Some(Proof::Patched);
+    c.patch = Some(KeptRef { file: "k.bin".into(), offset: 32, count: 2, layout: Layout::BytePatch });
+    add(c);
+    let mut d = Node::new("0x00000013", 0, 24, Fate::Kept);
+    d.kept = Some(KeptRef { file: "k.bin".into(), offset: 0, count: 24, layout: Layout::RawU8 });
+    d.reason = Some("not read".into());
+    add(d);
+    let mut e = Node::new("0x00000000", 0, 32, Fate::Fill);
+    e.fill = 0xAB;
+    e.chunk = true;
+    add(e);
+    let mut f = Node::new("0x00000014", 0, 12, Fate::Copy);
+    f.copy = Some(CopyRef { original: "A/B.BIN".into(), offset: 4, size: 12 });
+    add(f);
+    let mut g = Node::new("0x00000015", 0, 99, Fate::Kept);
+    g.wrap = Some(Wrap { kind: "jdlz".into(), size: 50, digest: digest(7) });
+    g.kept = Some(KeptRef { file: "k.bin".into(), offset: 0, count: 50, layout: Layout::RawU8 });
+    g.external = Some(External { path: "x".into(), size: 3, sha256: digest(9) });
+    add(g);
+    let m = FileMap {
+        original: "TRACKS/L4RA.BUN".into(),
+        original_size: at,
+        original_digest: digest(1),
+        container: Container::Chunks,
+        content_size: at,
+        content_digest: Digest::Xxh3_128([2; 16]),
+        nodes,
+    };
+    let text = m.render();
+    let fast = super::fast::parse(&text).expect("the writer's own text is read by the fast reader");
+    let toml: toml::Table = text.parse().unwrap();
+    assert!(toml.contains_key("node"));
+    assert_eq!(fast, m);
+    // A text the fast reader refuses falls back to the general reader.
+    let odd = text.replacen("\n[[node]]", "\n\n[[node]]", 1).replace("fate = \"fill\"", "fate = \"fill\" # note");
+    assert!(super::fast::parse(&odd).is_none());
+    assert_eq!(FileMap::parse(&odd).unwrap(), m);
+}

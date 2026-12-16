@@ -58,13 +58,29 @@ pub fn logical_path(path: &str, allow_studio: bool) -> Result<(), Refusal> {
 /// Checks that no two of `paths` differ only in ASCII case (`CONV.13`): they would clash on Windows and macOS.
 /// The refusal names both paths.
 pub fn case_unique<'a>(paths: impl IntoIterator<Item = &'a str>) -> Result<(), Refusal> {
-    let mut seen = std::collections::HashMap::new();
-    for p in paths {
-        if let Some(prev) = seen.insert(p.to_ascii_lowercase(), p)
-            && prev != p
-        {
-            return Err(Refusal::new(Rule::Conv13, format!("{prev:?} and {p:?} differ only in case")));
+    // Sort by a hash of the lower-cased bytes (no string per path), then compare neighbours with equal hashes.
+    let mut keyed: Vec<(u64, &str)> = paths
+        .into_iter()
+        .map(|p| {
+            let h = p.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, c| {
+                (h ^ u64::from(c.to_ascii_lowercase())).wrapping_mul(0x100_0000_01b3)
+            });
+            (h, p)
+        })
+        .collect();
+    keyed.sort_unstable_by_key(|k| k.0);
+    let mut start = 0;
+    while start < keyed.len() {
+        let end = start + keyed[start..].iter().take_while(|k| k.0 == keyed[start].0).count();
+        let group = &keyed[start..end];
+        for (i, a) in group.iter().enumerate() {
+            for b in &group[i + 1..] {
+                if a.1 != b.1 && a.1.eq_ignore_ascii_case(b.1) {
+                    return Err(Refusal::new(Rule::Conv13, format!("{:?} and {:?} differ only in case", a.1, b.1)));
+                }
+            }
         }
+        start = end;
     }
     Ok(())
 }

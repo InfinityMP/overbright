@@ -480,3 +480,54 @@ fn a_real_region_graduates_verifies_mounts_and_repacks_with_the_same_keys() {
     assert_eq!(keys(&set2), first);
     assert_eq!(read_record(&set2).unwrap().bundles["world-L4RH"], rec.bundles["world-L4RH"], "the same bundle");
 }
+
+/// The fast reader of a section's text and the general TOML reader give the same section for the writer's own text
+/// (every optional field, odd radii, a name the fast reader leaves to the general one).
+#[test]
+fn the_fast_section_reader_and_the_general_one_agree() {
+    let mk = |name: &str, radius: f32, u2c: u32, u40: u32| Info { name: name.into(), lod: [1, 0xDEAD_BEEF, 0], u_0x2c: u2c, radius_m: radius, u_0x40: u40 };
+    let infos = vec![
+        mk("A", 0.1, 0, 0),
+        mk("B_1", -0.0, 7, 9),
+        mk("C", 1.0e-7, 0, 1),
+        mk("D", 3.4e38, 2, 0),
+        mk("E", 12345.678, 0, 0),
+        mk("quote\"d", 5.0, 0, 0),
+        mk("", 0.0, 0, 0),
+    ];
+    let mut inst = vec![0u8; INSTANCE * 2];
+    for (k, r) in inst.chunks_exact_mut(INSTANCE).enumerate() {
+        r[0x18] = k as u8;
+        r[0x20..0x24].copy_from_slice(&(k as f32 * 3.5).to_bits().to_le_bytes());
+    }
+    let s1 = Scenery { number: 77, infos: infos.clone(), instances: inst.clone() };
+    let s2 = Scenery { number: 78, infos: infos[..2].to_vec(), instances: inst[..INSTANCE].to_vec() };
+    let (text, bin) = section_toml(5, &[&s1, &s2], "5.bin", false);
+    let items = |t: &str| {
+        MemItems(BTreeMap::from([
+            ("world/TEST/sections/5.toml".to_string(), t.as_bytes().to_vec()),
+            ("world/TEST/sections/5.bin".to_string(), bin.clone()),
+        ]))
+    };
+    // The quote in a name is an escape: the fast reader gives that text up, the general one reads it.
+    assert!(fast::section(&text).is_none());
+    let plain = text.replace("quote\\\"d", "quoted");
+    let fast_read = fast::section(&plain).expect("the fast reader takes the writer's text");
+    assert_eq!((fast_read.number, fast_read.scenery.len()), (5, 2));
+    let a = read_section(&items(&plain), "world/TEST/sections/5.toml", "TEST").unwrap();
+    let b = read_section(&items(&format!("{plain}# a comment\n")), "world/TEST/sections/5.toml", "TEST").unwrap();
+    assert_eq!(a, b);
+    assert_eq!(a.scenery[0].infos[1].radius_m.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(a.scenery[0].infos[3].radius_m, 3.4e38);
+    // The general reader on the escaped name.
+    let c = read_section(&items(&text), "world/TEST/sections/5.toml", "TEST").unwrap();
+    assert_eq!(c.scenery[0].infos[5].name, "quote\"d");
+    // A key twice, a missing info field, a number with a leading zero: the fast reader gives up.
+    for bad in [
+        plain.replacen("radius_m = 5.0\n", "radius_m = 5.0\nradius_m = 5.0\n", 1),
+        plain.replacen("number = 77", "number = 077", 1),
+        plain.replacen("lod = [", "u = [", 1),
+    ] {
+        assert!(fast::section(&bad).is_none(), "{bad}");
+    }
+}

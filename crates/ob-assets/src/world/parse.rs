@@ -118,7 +118,7 @@ fn loads(section: &StreamingSection) -> bool {
 }
 
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
@@ -139,7 +139,7 @@ impl SectionData {
                     d.placed_emitters.extend(crate::particles::parse_placed(chunk.aligned(16)))
                 }
                 smack::OBJECT_INSTANCES => d.objects.extend(smack::parse_instances(chunk)),
-                id::SCENERY_SECTION => d.scenery.push((
+                id::SCENERY_SECTION if scenery => d.scenery.push((
                     section.number,
                     parse_scenery_section(chunk).with_context(|| format!("section {}", section.name))?,
                 )),
@@ -200,20 +200,48 @@ impl World {
         // The two track files and the shared texture files are read side
         // by side (each its own allocation; the reads themselves are cheap,
         // the first touch of the pages is not).
-        let ((track_bun, stream), shared_files) = rayon::join(
+        // The scenery from the open files when the mounted base set holds every scenery chunk of the region as items
+        // (docs/modding/asset-format/world.md §6): the stream file is then read without those chunks' bodies, which
+        // are never rebuilt.
+        let track_path = ob_core::game_fs::path(game_root, &format!("TRACKS/{name}.BUN"));
+        let stream_path = ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN"));
+        // The scenery items are read beside the other files; the stream file is the layer's sparse one when the
+        // scenery comes from the items, else the whole file.
+        let (open_scenery, ((track_bun, stream), shared_files)) = rayon::join(
+            || {
+                let _t = ob_core::prof::span("World::load: scenery items");
+                ob_asset_format::world::open_scenery(&track_path)
+            },
             || {
                 rayon::join(
-                    || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
-                    || ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN"))),
+                    || {
+                        rayon::join(
+                            || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
+                            || match ob_core::game_fs::sparse(&stream_path, &ob_asset_format::world::OPEN_SCENERY_CHUNKS) {
+                                Some(m) => Ok((ob_core::cache::SourceBytes::Layer(m), true)),
+                                None => ob_core::cache::SourceBytes::open(&stream_path).map(|b| (b, false)),
+                            },
+                        )
+                    },
+                    || {
+                        use rayon::prelude::*;
+                        shared_texture_files().par_iter().map(|shared| ob_core::game_fs::read(game_root, shared)).collect::<Vec<_>>()
+                    },
                 )
             },
-            || {
-                use rayon::prelude::*;
-                shared_texture_files().par_iter().map(|shared| ob_core::game_fs::read(game_root, shared)).collect::<Vec<_>>()
-            },
         );
-        let track_bun = track_bun.with_context(|| format!("reading {name}.BUN"))?;
+        let open_scenery = open_scenery
+            .transpose()
+            .map_err(|m| anyhow::anyhow!("{name}: the base set's scenery files are refused: {m}"))?;
+        let (stream, is_sparse) = stream.with_context(|| format!("reading STREAM{name}.BUN"))?;
+        // Both or neither: items without the sparse file (or the sparse file without items) read the original's bytes.
+        let (open_scenery, stream) = match (open_scenery, is_sparse) {
+            (Some(o), true) => (Some(o), Ok(stream)),
+            (None, true) => (None, ob_core::cache::SourceBytes::open(&stream_path)),
+            (_, false) => (None, Ok(stream)),
+        };
         let stream = stream.with_context(|| format!("reading STREAM{name}.BUN"))?;
+        let track_bun = track_bun.with_context(|| format!("reading {name}.BUN"))?;
         drop(t_read);
         let t_head = ob_core::prof::span("World::load: track bundle");
         let sections = parse_streaming_sections(&track_bun)?;
@@ -233,9 +261,13 @@ impl World {
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section)).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none())).collect()
         };
         let mut scenery = Vec::new();
+        if let Some(open) = open_scenery {
+            log::info!("{name}: {} scenery sections read from the base set's open items", open.len());
+            scenery = open;
+        }
         let mut objects = Vec::new();
         for data in parsed {
             let data = data?;

@@ -7,7 +7,11 @@ with the scenery only (no `lights`, `flares`, `props`, `emitters`); every other 
 residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
 files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
 texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
-bytes (rebuilt from the items); the loader of the open files is the next slice. Exact round trip checked for all eight
+bytes (rebuilt from the items), and the rebuild of a first load is made cheap: the file map is read by a reader for the
+writer's own text (the general TOML reader remains the fallback), once per file, and the three chunks of a scenery section
+are rebuilt from one read of its file (L4RA's stream file, 118 MB: about 2.1 s before, about 0.4 s of CPU after, on the
+reference machine under load; docs/developing/checks.md "Load-speed gate"); the loader of the remaining open files
+(visibility, lights, props, world animations, fog) is the next slices. Exact round trip checked for all eight
 regions (122,178 placements, every key `placement:<REGION>/<scenery>/<index>` the original's). Differences from the draft
 below: the rest of `0x34151` after the detail limit (804 bytes, open meaning) is kept in `region.toml` as the bytes
 field `u_0x04` instead of the residual, so the chunk is rebuilt whole; the node of a scenery chunk names its section
@@ -1013,6 +1017,22 @@ loaded world gave 1,375 and 296 [to verify which placements it included].)
   `fill`. `0x8003B600` is decoded with proof `values` and kept as a shadow (residual.md §3.2).
 - Container chunks are rebuilt from their children (`fate = "container"`).
 
+### 5.1 The game's reader of the scenery items
+
+`World::parse` takes the scenery sections from the mounted base set's items (`world::open_scenery`: `region.toml` and
+`sections/*`, read with the checks of §3 and §8 and turned into the engine's `ScenerySection`s in its order: stream
+sections in table order, scenery sections in file order) in place of parsing the stream file's `0x80034100` chunks. The
+layer serves them only when the stream file's map shows **every** top-level scenery chunk of the file as a container
+whose `0x34101`–`0x34103` are decoded nodes of their own (a chunk kept whole, a chunk with a kept child, or a stream
+file replaced in the game folder reads the original as before: the loader never mixes items with the original's
+bytes). Then the stream file is read **without those chunks' bodies** (`Layer::sparse`: the header of each stays, the
+body is zero, the other chunks are rebuilt as before, the content check is left out, as nothing but `World::parse` asks
+for it), so the scenery is not encoded into 118 MB of L4RA's stream file and parsed again. The section and region
+files are stored (kind version 2) so they map in place. A change to the track cache's inputs is none: the cache is keyed
+on the files' identity, which the layer answers from its record without a rebuild.
+`game --prepare` cooks the track cache of every other region the set holds as open files (the step "the base set's
+other tracks"; the importer cannot call the loader), so a first load of any track is a cache hit.
+
 ## 6. Equality and verification
 
 ### 6.1 Levels
@@ -1172,3 +1192,5 @@ Instances per scenery section (L4RA): median 29, 90th percentile 229, maximum 61
 median 17, maximum 89. A whole-region load reads the external arrays as stored bundle entries; the TOML parts of
 L4RA (~2.5 MB) parse in ~0.05–0.1 s [guess] on the first cook only. Import of all eight regions' world data:
 ~2–4 s [guess], dominated by the residual's deflate.
+
+The section files (`sections/<n>.toml`) are read by a line reader for the writer's own text form (the general TOML reader is the fallback and the two are tested to agree), in parallel per region. A world unit stores its file maps over 1 MiB (the stream file's is about 19 MB of text) instead of deflating them, so a rebuild does not inflate them.

@@ -518,6 +518,10 @@ impl Kind for Composite {
         self.members.iter().flat_map(|k| k.cook_jobs(unit)).collect()
     }
 
+    fn stores_big_maps(&self) -> bool {
+        self.members.iter().any(|k| k.stores_big_maps())
+    }
+
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
         // The sessions of the chunk kinds, in the order they are asked.
         let restricted: Vec<(&'static dyn Kind, UnitInput)> = self
