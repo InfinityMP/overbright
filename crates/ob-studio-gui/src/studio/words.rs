@@ -659,6 +659,12 @@ pub const ENTER_OPEN_IT_C_COMPARE_WITH: &str = "Enter: open it · C: compare wit
 pub const REPLAY_CHECK: &str = "Replay check";
 pub const REPLAY_CHECK_HOVER: &str = "Replay this run from its inputs at 30, 60, 120 and 200 frames a second and compare it tick for tick (R)";
 pub const REPLAY_CHECKING: &str = "Replay check under way";
+/// A run's portability (Runs; docs/modding/asset-format/runs.md, "Portable runs").
+pub const RESIMULATES_ANY_PC: &str = "Re-simulates on any PC";
+pub const RESIMULATES_WITH_MODS: &str = "Re-simulates on any PC (mods)";
+pub const GHOST_ONLY: &str = "Ghost only";
+pub const GHOST_ONLY_HOVER: &str = "It has no recorded inputs, an earlier release made it, or it was recorded with your garage's car (its parts and tuning are not in the run): it plays as a ghost from its recorded positions but cannot be re-simulated";
+pub const RESIMULATES_HOVER: &str = "It carries its inputs: the game re-simulates it on a PC with the same build, gameplay data and gameplay settings, and shows it as a ghost where one differs";
 pub const REPLAY_PASSES: &str = "Passes the replay check";
 pub const REPLAY_DIFFERS: &str = "Replay check: differs";
 pub const REPLAY_STOPPED: &str = "Replay check: a replay stopped early";
@@ -2307,6 +2313,11 @@ pub const ALL: &[&str] = &[
     REPLAY_CHECK,
     REPLAY_CHECK_HOVER,
     REPLAY_CHECKING,
+    RESIMULATES_ANY_PC,
+    RESIMULATES_WITH_MODS,
+    GHOST_ONLY,
+    GHOST_ONLY_HOVER,
+    RESIMULATES_HOVER,
     REPLAY_PASSES,
     REPLAY_DIFFERS,
     REPLAY_STOPPED,

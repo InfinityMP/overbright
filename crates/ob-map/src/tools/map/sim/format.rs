@@ -102,6 +102,18 @@ pub struct Header {
     pub sound: Option<bool>,
     /// The simulation's math the run was recorded with (`math=`, [`MATH`]); 0: absent, an earlier release's run.
     pub math: u32,
+    /// The simulation build the run was recorded by (`build=`, [`crate::tools::map::sim::portable::build`]); empty:
+    /// absent, an earlier release's run.
+    pub build: String,
+    /// A hash of the gameplay data the run was recorded with (`data=`, hex; handling, collision, roads and the
+    /// gameplay mods, never a looks-only mod); 0: none, the game's own data.
+    pub data: u64,
+    /// The gameplay settings that were not native (`settings=`, words joined by `+`); empty: all native.
+    pub settings: String,
+    /// The run was recorded under a verified session's rules (`rules=1`).
+    pub rules: bool,
+    /// The run carries its inputs (`inputs=1`): it can be re-simulated, not only played as a ghost.
+    pub inputs: bool,
 }
 
 impl Header {
@@ -570,6 +582,21 @@ impl Line {
                 if h.math != 0 {
                     let _ = write!(o, " math={}", h.math);
                 }
+                if !h.build.is_empty() {
+                    let _ = write!(o, " build={}", h.build);
+                    if h.data != 0 {
+                        let _ = write!(o, " data={:016x}", h.data);
+                    }
+                    if !h.settings.is_empty() {
+                        let _ = write!(o, " settings={}", h.settings);
+                    }
+                    if h.rules {
+                        o.push_str(" rules=1");
+                    }
+                    if h.inputs {
+                        o.push_str(" inputs=1");
+                    }
+                }
             }
             Line::Car(c) => {
                 let _ = write!(o, "C {} {} {}", c.id, c.kind.letter(), clean(&c.name));
@@ -699,6 +726,11 @@ impl Line {
                         "car" => h.car = v.to_string(),
                         "sound" => h.sound = Some(v == "1"),
                         "math" => h.math = v.parse().map_err(|_| format!("OBSIM: bad math `{v}`"))?,
+                        "build" => h.build = v.to_string(),
+                        "data" => h.data = u64::from_str_radix(v, 16).map_err(|_| format!("OBSIM: bad data hash `{v}`"))?,
+                        "settings" => h.settings = v.to_string(),
+                        "rules" => h.rules = v == "1",
+                        "inputs" => h.inputs = v == "1",
                         "clock" => h.clock = Some(v.parse().map_err(|_| format!("OBSIM: bad clock `{v}`"))?),
                         "at" => {
                             let n: Vec<f32> = v.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| format!("OBSIM: bad spot `{v}`"))?;

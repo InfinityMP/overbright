@@ -52,6 +52,36 @@ fn quit_watch() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     });
     flag
 }
+/// The gameplay settings that are not native, as a run file's header words them (`settings=`; empty: all native):
+/// the ones the simulation reads and a player can set (Traffic Density, Free Nitrous Purge, Outrun Road Gap).
+pub(crate) fn gameplay_settings(kb_steer: u8) -> String {
+    let mut v: Vec<&str> = Vec::new();
+    match ob_settings::qol::traffic_density() {
+        0 => {}
+        1 => v.push("traffic-more"),
+        _ => v.push("traffic-dense"),
+    }
+    if ob_settings::qol::free_purge() {
+        v.push("free-purge");
+    }
+    if ob_settings::qol::outrun_road_gap() {
+        v.push("outrun-gap");
+    }
+    // Keyboard Steering ramps the steer after the run's inputs were taken (`Game::kb_steer_controls`), so a run
+    // driven with it steers differently without it (and the other way round).
+    match kb_steer {
+        0 => {}
+        1 => v.push("kb-steer-1"),
+        _ => v.push("kb-steer-2"),
+    }
+    v.join("+")
+}
+
+/// What this game has to compare with a run's header (`ob_map::tools::map::sim::portable::check`).
+pub(crate) fn portable_here(kb_steer: u8) -> ob_map::tools::map::sim::portable::Here {
+    ob_map::tools::map::sim::portable::Here { data: ob_assets::mod_packs::gameplay::data_hash(), settings: gameplay_settings(kb_steer) }
+}
+
 impl Game {
     /// What the stream reads of the game at the end of a tick (borrowed; nothing in it changes). With the hash
     /// channel on, the root hash over every part of the world as well (`dev_hooks::root_hash`: None in the
@@ -97,6 +127,11 @@ impl Game {
             seed,
             hash_every: if channels.hash { 1 } else { 0 },
             math: ob_map::tools::map::sim::format::MATH,
+            build: ob_map::tools::map::sim::portable::build().into(),
+            data: ob_assets::mod_packs::gameplay::data_hash(),
+            settings: gameplay_settings(self.settings.enh.pad.kb_steer),
+            rules: self.session_rules.is_on(),
+            inputs: channels.inputs,
             ..Default::default()
         };
         // What a replay starts the same run with (the inputs channel's; a file without it is as it was).
@@ -360,7 +395,7 @@ mod tests {
         sprint_mod_with(&Game::new().unwrap(), folder, props, collision);
         let mut game = Game::new().unwrap();
         game.profile = None;
-        let t = crate::shell::cli::MapTest { folder: folder.into(), race: Some("short".into()), ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: folder.into(), race: Some("short".into()), car: Some("240SX".into()), ..Default::default() };
         let run = SimRun { mode: SimMode::Race, stream: None, seed, seconds: Some(seconds) };
         let mut s = Streamer::new(Vec::new());
         let why = game.simulate(&t, &run, &mut s, &|| false).unwrap();
@@ -527,7 +562,7 @@ mod tests {
         sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
         let mut game = Game::new().unwrap();
         game.profile = None;
-        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
         let run = SimRun { mode: SimMode::Race, stream: None, seed, seconds: Some(seconds) };
         let mut s = Streamer::with_channels(Vec::new(), c);
         let why = game.simulate(&t, &run, &mut s, &|| false).unwrap();
@@ -558,7 +593,7 @@ mod tests {
         let off = simulate_channels(7, 30.0, Channels::default());
         let on = simulate_channels(7, 30.0, Channels { drive: true, hash: true, inputs: false, ai: false });
         assert!(off.starts_with("OBSIM 1 schema=ob.run/1.0 ") && !off.lines().next().unwrap().contains("hash="), "{}", off.lines().next().unwrap());
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().ends_with(" hash=1 math=1"));
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().contains(" hash=1 math=1 build="));
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
         assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
         // Every line but the header, the drive fields and the extra hashes is the same.
@@ -624,7 +659,7 @@ mod tests {
         let mut game = Game::new().unwrap();
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: false, ai: false };
-        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -677,7 +712,7 @@ mod tests {
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: false, ai: false };
         let telemetry = send.then(|| rx.local_addr().unwrap());
-        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, telemetry, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, telemetry, ..Default::default() };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -774,7 +809,7 @@ mod tests {
         for send in [None, Some(rx.local_addr().unwrap())] {
             let mut game = Game::new().unwrap();
             game.profile = None;
-            let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), telemetry: send, ..Default::default() };
+            let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), telemetry: send, ..Default::default() };
             game.rng = ob_core::game_rng::GameRng::boot(5);
             game.boot_draws();
             game.start_map_test(&t).unwrap();
@@ -803,7 +838,7 @@ mod tests {
         let mut game = Game::new().unwrap();
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: false, ai: false };
-        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -845,11 +880,19 @@ mod tests {
 
     /// [`driven_record_with`] asked for `c`'s channels.
     fn driven_record_channels(seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels) -> String {
-        sprint_mod_with(&Game::new().unwrap(), "rec-run", Vec::new(), Vec::new());
+        driven_record_in("rec-run", seconds, rules, sound, c)
+    }
+
+    /// [`driven_record_channels`] in the mod `folder`, with the data hash of that mod alone pinned (see
+    /// [`replay_result_in`]).
+    fn driven_record_in(folder: &str, seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels) -> String {
+        sprint_mod_with(&Game::new().unwrap(), folder, Vec::new(), Vec::new());
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash(folder)));
         let mut game = Game::new().unwrap();
         game.profile = None;
+        game.settings.enh.pad.kb_steer = KB_STEER.with(|k| k.get());
         game.session_rules = rules;
-        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: folder.into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
         game.rng = ob_core::game_rng::GameRng::boot(5);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -908,7 +951,7 @@ mod tests {
         assert!(!root_hashes(&with_sound).is_empty(), "{}", with_sound.lines().take(3).collect::<Vec<_>>().join("\n"));
         assert_eq!(root_hashes(&with_sound), root_hashes(&sound_off));
         assert!(with_sound == sound_off, "the whole run file is the same");
-        assert!(sound_off.lines().next().unwrap().ends_with(" sound=1 math=1"), "the run says it had sound");
+        assert!(sound_off.lines().next().unwrap().contains(" sound=1 math=1 build="), "the run says it had sound");
         // Offline: no mixer, no draws; the run is not the one with sound.
         let offline = driven_record_with(8.0, ob_world::SessionRules::OFF, false);
         assert!(!offline.lines().next().unwrap().contains("sound=1"));
@@ -930,21 +973,42 @@ mod tests {
 
     /// `run`'s file replayed headless at `fps` (`--replay … --replay-fps`): the replay's run file.
     fn replayed(run: &str, fps: f32) -> String {
+        replay_result(run, fps).unwrap()
+    }
+
+    /// [`replayed`], or why the game did not re-simulate the run.
+    fn replay_result(run: &str, fps: f32) -> Result<String, String> {
+        replay_result_in("rec-run", run, fps)
+    }
+
+    /// The hash of the gameplay data of the mod `folder` alone: what a real run of that mod (`--map-file`) has.
+    fn own_data_hash(folder: &str) -> u64 {
+        let m = store::read_file(&store::maps_dir().join(folder).join(store::FILE)).unwrap();
+        ob_assets::mod_packs::gameplay::data_hash_of(&[(folder.to_string(), m)], &[])
+    }
+
+    /// [`replay_result`] of a run recorded in mod `folder`. One file pair per call: tests replay at the same rates
+    /// in parallel.
+    fn replay_result_in(folder: &str, run: &str, fps: f32) -> Result<String, String> {
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir();
-        let (src, out) = (dir.join(format!("ob-replay-src-{}-{fps}.obrun", std::process::id())), dir.join(format!("ob-replay-out-{}-{fps}.obrun", std::process::id())));
+        let (src, out) = (dir.join(format!("ob-replay-src-{}-{n}.obrun", std::process::id())), dir.join(format!("ob-replay-out-{}-{n}.obrun", std::process::id())));
         std::fs::write(&src, run).unwrap();
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash(folder)));
         let mut game = Game::new().unwrap();
         game.profile = None;
+        game.settings.enh.pad.kb_steer = KB_STEER.with(|k| k.get());
         let t = crate::shell::cli::MapTest {
-            folder: "rec-run".into(),
-            race: Some("short".into()),
+            folder: folder.into(),
+            race: Some("short".into()), car: Some("240SX".into()),
             replay: Some(src.clone()),
             replay_fps: Some(fps),
             replay_stream: Some(out.display().to_string()),
             ..Default::default()
         };
-        crate::enh::replay::run(&mut game, &t).unwrap();
-        let text = std::fs::read_to_string(&out).unwrap();
+        let r = crate::enh::replay::run(&mut game, &t).map_err(|e| format!("{e:#}"));
+        let text = r.map(|()| std::fs::read_to_string(&out).unwrap());
         let _ = (std::fs::remove_file(&src), std::fs::remove_file(&out));
         text
     }
@@ -958,7 +1022,7 @@ mod tests {
         let run = driven_record(14.0);
         let info = ob_map::tools::map::sim::complete::check_complete(&run).unwrap();
         assert!(info.inputs && info.hash_every_tick, "the inputs channel in every tick");
-        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().ends_with(" sound=1 math=1"));
+        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().contains(" sound=1 math=1 build="));
         ob_asset_format::kinds::run::check_run(&run).unwrap();
         assert_eq!(run.lines().filter(|l| l.contains(" mark 0 ")).count(), 1, "the problem mark");
         assert!(run.lines().any(|l| l.starts_with("I ") && l.ends_with(" 8")), "a camera press noted");
@@ -979,6 +1043,139 @@ mod tests {
         }
     }
 
+    /// Portable runs, end to end with the real game (docs/modding/asset-format/runs.md, 3.9): a run records what the
+    /// simulation read; with a texture pack changed it re-simulates to the same hashes; without its gameplay data
+    /// (the mod's wall here) it is refused in words and stays a ghost; a run without inputs is ghost only.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_run_re_simulates_with_a_texture_pack_changed_and_is_refused_without_its_gameplay_mod() {
+        use ob_map::tools::map::sim::portable;
+        let hashes = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("H ")).map(str::to_string).collect() };
+        let run = driven_record_in("portable-run", 8.0, ob_world::SessionRules::OFF, true, Channels { drive: true, hash: true, inputs: true, ai: false });
+        let Some(Line::Header(h)) = Line::parse(run.lines().next().unwrap()).unwrap() else { panic!("no header") };
+        eprintln!("recorded: {}", run.lines().next().unwrap());
+        assert!(h.inputs && h.build == portable::build() && h.data != 0 && h.settings.is_empty(), "{h:?}");
+        assert_eq!(portable::label(&h), "Re-simulates on any PC (mods)");
+        ob_asset_format::kinds::run::check_run(&run).unwrap();
+        let first = hashes(&run);
+        eprintln!("{} state hashes", first.len());
+        assert!(first.len() > 50);
+        // The same data: the same hashes.
+        assert_eq!(hashes(&replay_result_in("portable-run", &run, 60.0).unwrap()), first, "the run re-simulates as recorded");
+        // A texture pack of the mod (looks only) changes nothing: the same data hash, the same hashes.
+        let tex = store::maps_dir().join("portable-run").join(store::TEXTURES).join("world");
+        std::fs::create_dir_all(&tex).unwrap();
+        std::fs::write(tex.join("stand_in.png"), b"not a picture: a looks-only file").unwrap();
+        ob_assets::tools::map::reload_active();
+        assert_eq!(own_data_hash("portable-run"), h.data, "a texture pack is not gameplay data");
+        let with_pack = replay_result_in("portable-run", &run, 120.0).unwrap();
+        assert_eq!(hashes(&with_pack), first, "with only a texture pack changed the run re-simulates identically");
+        // The gameplay data changed (a wall in the mod): refused, in words, and the run still reads as a ghost.
+        let wall = ob_map::tools::map::format::CollisionEdit::Wall {
+            id: "wall-1".into(),
+            region: "L4RA".into(),
+            from: Vec3::new(0.0, 0.0, 0.0),
+            to: Vec3::new(5.0, 0.0, 0.0),
+            height: 2.0,
+            surface: 16,
+        };
+        sprint_mod_with(&Game::new().unwrap(), "portable-run", Vec::new(), vec![wall]);
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("portable-run")));
+        let refused = replay_result_in("portable-run", &run, 60.0).unwrap_err();
+        eprintln!("refused: {refused}");
+        assert!(refused.contains("not re-simulated") && refused.contains("gameplay data") && refused.contains("ghost"), "{refused}");
+        let src = std::env::temp_dir().join(format!("ob-portable-ghost-{}.obrun", std::process::id()));
+        std::fs::write(&src, &run).unwrap();
+        let why = Game::replay_refusal(&src, 0).expect("the window's take-over shows it as a ghost instead");
+        let _ = std::fs::remove_file(&src);
+        eprintln!("take-over: {why}");
+        assert!(why.contains("gameplay"), "{why}");
+        assert!(ob_map::tools::map::sim::ghost::GhostRun::read(&run).is_ok(), "it plays as a ghost");
+        // Back as it was, it re-simulates again.
+        sprint_mod_with(&Game::new().unwrap(), "portable-run", Vec::new(), Vec::new());
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("portable-run")));
+        assert_eq!(hashes(&replay_result_in("portable-run", &run, 60.0).unwrap()), first);
+        // Another gameplay setting is refused too.
+        let mut other = run.clone();
+        other = other.replacen(" inputs=1", " settings=free-purge inputs=1", 1);
+        let e = replay_result_in("portable-run", &other, 60.0).unwrap_err();
+        eprintln!("refused: {e}");
+        assert!(e.contains("gameplay settings") && e.contains("free-purge"), "{e}");
+    }
+
+    thread_local! {
+        /// The Keyboard Steering level the test's recording and replay games are set to (0: the native level).
+        static KB_STEER: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Keyboard Steering shapes the steer after the run's inputs are taken, so a run driven with it must not claim to
+    /// re-simulate where it is off (and the other way round): the header says which, and the replay refuses with that.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_run_driven_with_keyboard_steering_is_refused_where_it_is_off() {
+        KB_STEER.with(|k| k.set(1));
+        let run = driven_record(3.0);
+        let head = run.lines().next().unwrap();
+        eprintln!("recorded: {head}");
+        assert!(head.contains(" settings=kb-steer-1 "), "{head}");
+        // Off here: refused, in words.
+        KB_STEER.with(|k| k.set(0));
+        let e = replay_result(&run, 60.0).unwrap_err();
+        eprintln!("refused: {e}");
+        assert!(e.contains("gameplay settings") && e.contains("kb-steer-1") && e.contains("ghost"), "{e}");
+        // On at the other level: refused too. On as recorded: it re-simulates.
+        KB_STEER.with(|k| k.set(2));
+        assert!(replay_result(&run, 60.0).unwrap_err().contains("kb-steer-1"));
+        KB_STEER.with(|k| k.set(1));
+        assert!(replay_result(&run, 60.0).is_ok());
+        // A native run is refused where it is on.
+        KB_STEER.with(|k| k.set(0));
+        let native = driven_record(3.0);
+        assert!(!native.lines().next().unwrap().contains("kb-steer"));
+        KB_STEER.with(|k| k.set(1));
+        assert!(replay_result(&native, 60.0).unwrap_err().contains("kb-steer-1"));
+        KB_STEER.with(|k| k.set(0));
+    }
+
+    /// A run of the player's garage car (no `car=`: its parts and tuning are not in the file) is ghost only and says
+    /// why, in the headless replay, the take-over and the run's label; a run with `car=` starts that car by itself.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_run_of_the_garage_car_is_ghost_only_and_one_with_a_car_replays_it() {
+        let run = driven_record(3.0);
+        let head = run.lines().next().unwrap();
+        assert!(head.contains(" car=240SX "), "{head}");
+        assert!(replay_result(&run, 60.0).is_ok(), "an explicit car re-simulates");
+        let garage = run.replacen(" car=240SX", "", 1);
+        let Some(Line::Header(h)) = Line::parse(garage.lines().next().unwrap()).unwrap() else { panic!("no header") };
+        assert_eq!(ob_map::tools::map::sim::portable::label(&h), "Ghost only");
+        let e = replay_result(&garage, 60.0).unwrap_err();
+        eprintln!("refused: {e}");
+        assert!(e.contains("your garage's car") && e.contains("parts and tuning are not in the run"), "{e}");
+        let src = std::env::temp_dir().join(format!("ob-garage-{}.obrun", std::process::id()));
+        std::fs::write(&src, &garage).unwrap();
+        let why = Game::replay_refusal(&src, 0).expect("the take-over shows it as a ghost instead");
+        let _ = std::fs::remove_file(&src);
+        assert!(why.contains("your garage's car"), "{why}");
+    }
+
+    /// A run recorded without the inputs channel is ghost only: Studio says so, the game does not re-simulate it.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_run_without_inputs_is_ghost_only() {
+        use ob_map::tools::map::sim::portable;
+        let c = Channels { drive: true, hash: true, inputs: false, ai: false };
+        let run = driven_record_channels(3.0, ob_world::SessionRules::OFF, true, c);
+        let Some(Line::Header(h)) = Line::parse(run.lines().next().unwrap()).unwrap() else { panic!("no header") };
+        eprintln!("recorded: {}", run.lines().next().unwrap());
+        assert!(!h.inputs && !h.build.is_empty());
+        assert_eq!(portable::label(&h), "Ghost only");
+        let e = replay_result(&run, 60.0).unwrap_err();
+        eprintln!("refused: {e}");
+        assert!(e.contains("no inputs"), "{e}");
+        assert!(ob_map::tools::map::sim::ghost::GhostRun::read(&run).is_ok(), "it plays as a ghost");
+    }
+
     /// Take over here: the run replayed to a tick, then the player's own input; the ticks before are the run's.
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
@@ -990,7 +1187,7 @@ mod tests {
         let mut game = Game::new().unwrap();
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: true, ai: false };
-        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), channels: c, ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
         let header = game.start_feed(&src, Some(500)).unwrap();
         game.rng = ob_core::game_rng::GameRng::boot(header.seed);
         game.boot_draws();
@@ -1061,7 +1258,7 @@ mod tests {
         sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
         let mut game = Game::new().unwrap();
         game.profile = None;
-        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), car: Some("240SX".into()), ..Default::default() };
         let mut out = Streamer::with_channels(Vec::new(), Channels { hash: true, drive: true, ..Default::default() });
         game.rng = ob_core::game_rng::GameRng::boot(seed);
         game.boot_draws();
@@ -1089,7 +1286,7 @@ mod tests {
         sprint_mod_with(&Game::new().unwrap(), "sim-run", Vec::new(), Vec::new());
         let mut game = Game::new().unwrap();
         game.profile = None;
-        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), ..Default::default() };
+        let t = crate::shell::cli::MapTest { folder: "sim-run".into(), race: Some("short".into()), car: Some("240SX".into()), ..Default::default() };
         let run = SimRun { mode: SimMode::Race, stream: None, seed, seconds: Some(seconds) };
         let mut s = Streamer::with_channels(Vec::new(), Channels { hash: true, drive: true, ..Default::default() });
         let why = game.simulate(&t, &run, &mut s, &|| false).unwrap();

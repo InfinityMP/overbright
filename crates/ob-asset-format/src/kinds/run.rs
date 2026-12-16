@@ -89,6 +89,18 @@ fn is_seed(s: &str) -> bool {
     digits(s, 1..=20) && s.parse::<u64>().is_ok()
 }
 
+fn is_build(s: &str) -> bool {
+    (1..=40).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-'))
+}
+
+fn is_hex16(s: &str) -> bool {
+    s.len() == 16 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_settings(s: &str) -> bool {
+    (1..=120).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'+' | b'-'))
+}
+
 fn is_race_or_none(s: &str) -> bool {
     s == "-" || super::is_race_id(s)
 }
@@ -164,7 +176,7 @@ const HEADER: &[Field] = &[
         text(pat(r"^[!-{}~]{1,64}$", is_car_name, Rule::Conv8)),
         Req::No,
         "name",
-        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car.",
+        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car, which makes the run ghost only (the car's parts and tuning are not in the run).",
     ),
     rf2("clock", F32, Req::No, "f32 s", "The world clock the run was asked to start at (`--map-clock`)."),
     rf2(
@@ -188,6 +200,44 @@ const HEADER: &[Field] = &[
         "u32",
         "1: recorded with the same-everywhere math (0.11 on); absent: an earlier release's run, which plays as a \
          ghost but no longer re-simulates.",
+    ),
+    rf(
+        "build",
+        text(pat(r"^[0-9A-Za-z.+-]{1,40}$", is_build, Rule::Conv6)),
+        Req::No,
+        "text",
+        "The simulation build (the release's version) that recorded the run; a run re-simulates only on the same \
+         build. Absent: an earlier release's run (ghost only).",
+    ),
+    rf(
+        "data",
+        text(pat("^[0-9a-f]{16}$", is_hex16, Rule::Conv6)),
+        Req::No,
+        "hex u64",
+        "A hash of the gameplay data the run was recorded with (handling, collision, roads and gameplay mods, never a \
+         looks-only mod such as a texture pack); absent: the game's own data. A run re-simulates only with the same.",
+    ),
+    rf(
+        "settings",
+        text(pat(r"^[a-z0-9+-]{1,120}$", is_settings, Rule::Conv6)),
+        Req::No,
+        "words (`+`)",
+        "The gameplay settings that were not native (`traffic-more`, `traffic-dense`, `free-purge`, `outrun-gap`, `kb-steer-1`, `kb-steer-2`); \
+         absent: all native. A run re-simulates only with the same.",
+    ),
+    rf(
+        "rules",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u8",
+        "1: recorded under a verified session's rules (a replay runs under them too).",
+    ),
+    rf(
+        "inputs",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u8",
+        "1: the run carries its inputs (`I` records), so it can be re-simulated; without it the run is ghost only.",
     ),
 ];
 
