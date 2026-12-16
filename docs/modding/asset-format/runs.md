@@ -291,8 +291,8 @@ replay then runs under them) and `inputs=1` (the run carries its inputs). `--rep
 runs in and, when one differs, does not re-simulate: a headless replay stops with a message that names it (the
 build, the math, the gameplay data or the settings), and `--take-over` opens the window's test run with the run
 shown as a ghost (3.5) and the same message in the log. A run without `inputs=`, or without `build=` (before 0.11),
-is ghost only on every PC, and so is a run with neither `car=` nor `garage=` (before 0.11, or recorded with the player's garage car: its
-parts and tuning are not in the run), shown with the message "recorded with your garage's car; its parts and tuning are not in the run".
+is ghost only on every PC, and so is a run with neither `car=` nor `garage=` (an earlier release's run, or a
+development build's from before `garage=`: the garage car's parts and tuning are not in the run), shown with the message "recorded with your garage's car; its parts and tuning are not in the run".
 A run that did not name its car carries the one it was raced with in `garage=` (`1;CAR;slot.hash,...;id,...`: the version, the car, its fitted parts
 as hexadecimal slot and part hash, its performance upgrades), and a replay or take-over starts that car, not the local profile's. A recorded
 run has the profile let go, so its tuning sliders and hydraulics are the defaults and there is nothing more to carry. A car or part this game does not have

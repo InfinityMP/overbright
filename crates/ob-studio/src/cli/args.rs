@@ -196,6 +196,23 @@ fn value_of(field: &Field, text: Option<&str>) -> Result<Value, String> {
             Value::Array(v.chunks(3).map(|r| Value::Array(r.iter().copied().map(num).collect())).collect())
         }
         "json" => json()?,
+        // A list: as JSON, or a list of numbers separated by commas (`--colour 255,190,110`).
+        l if l.starts_with("list of ") && t.trim_start().starts_with('[') => json()?,
+        "list of u8" | "list of u16" | "list of u32" | "list of int" => Value::Array(
+            t.split(',')
+                .map(|x| x.trim().parse::<u64>().map(Value::from))
+                .collect::<Result<_, _>>()
+                .map_err(|_| format!("{name}: expected whole numbers separated by commas, got `{t}`"))?,
+        ),
+        "list of f32" => Value::Array(
+            t.split(',')
+                .map(|x| x.trim().parse::<f64>().map(num))
+                .collect::<Result<_, _>>()
+                .map_err(|_| format!("{name}: expected numbers separated by commas, got `{t}`"))?,
+        ),
+        l if l.starts_with("list of ") && l != "list of text" => {
+            return Err(format!("{name}: expected a JSON list (`[[x, y, z], ...]`), got `{t}`"));
+        }
         // A prop: its key as JSON, or `added:<id>`.
         _ if field.key == "key" => {
             if t.trim_start().starts_with('{') {

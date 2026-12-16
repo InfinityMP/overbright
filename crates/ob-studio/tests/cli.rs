@@ -372,6 +372,26 @@ fn edits_dry_run_make_steps_and_refuse() {
 }
 
 #[test]
+fn a_list_flag_takes_numbers_separated_by_commas_or_json() {
+    // `lamps put --colour 255,190,110` as docs/modding/map-editor.md shows it (a list of u8 read as text was refused).
+    let (_s, dir) = fixture("cli-list-flags", false);
+    let e = env();
+    let put = ["lamps", "put", "--mod", "<mod>", "--id", "corner", "--position", "120,-40,6", "--colour", "255,190,110"];
+    let (code, out, err) = run(&put, &dir, &e);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(text(&dir).contains("colour = 255 190 110"), "{}", text(&dir));
+    let (code, out, err) = run(&["lamps", "put", "--mod", "<mod>", "--id", "corner", "--colour", "[120, 160, 255]"], &dir, &e);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(text(&dir).contains("colour = 120 160 255"), "{}", text(&dir));
+    let (code, _, err) = run(&["lamps", "put", "--mod", "<mod>", "--id", "corner", "--colour", "red"], &dir, &e);
+    assert_ne!(code, cli::OK);
+    assert!(err.contains("--colour: expected whole numbers separated by commas"), "{err}");
+    let (code, _, err) = run(&["collision", "ground", "--mod", "<mod>", "--outline", "1,2,3", "--surface", "16"], &dir, &e);
+    assert_ne!(code, cli::OK);
+    assert!(err.contains("--outline: expected a JSON list"), "{err}");
+}
+
+#[test]
 fn an_operations_file_is_one_step_and_its_lines_are_the_flags_requests() {
     let (s, dir) = fixture("cli-ops", false);
     let e = env();

@@ -38,8 +38,8 @@ A change to the simulation or to the world code makes the checks run the cross-b
 A run re-simulates on another PC only when everything the simulation reads is the same as when it was recorded. The
 run's header says what that was: the simulation build (the release's version), whether the same-everywhere math was
 used, a hash of the gameplay data (handling, collision, roads and gameplay mods; never a texture pack or other
-looks-only mod), the gameplay settings that were not native (more or denser traffic, free purge, the outrun gap) and
-whether the run carries its controls.
+looks-only mod), the gameplay settings that were not native (more or denser traffic, free purge, the outrun gap), the car it
+was driven with and whether the run carries its controls.
 
 When the game finds a difference it does not re-simulate, and the message names what differs: the build, the math,
 the gameplay data or the settings. A replay without a window stops with that message; a test run taken over in the
@@ -49,7 +49,8 @@ A run is **ghost only** when:
 
 - it was recorded without its controls (`inputs=` missing), so there is nothing to feed a simulation;
 - it was recorded by a release before 0.11 (no build in the header, and the older math);
-- it was driven with your garage's car: the run does not hold that car's parts and tuning, so another PC cannot rebuild it (a run of a test car named in its header re-simulates);
+- its car is not in it: a run records the car it was driven with (a test car by its name; your garage's car with its fitted parts and performance upgrades), and a replay starts that car, not the one in the garage of the PC playing it. Only runs from development builds before that have no car in them;
+- its car, or one of the car's parts, is not on the PC playing it (an added car or part from a pack that PC lacks): the game says which and shows the run as a ghost;
 - it was driven with Keyboard Steering at another level than the PC playing it uses;
 - the build, the gameplay data or the gameplay settings of the PC playing it differ from the recording's.
 
