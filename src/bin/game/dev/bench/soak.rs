@@ -296,6 +296,90 @@ pub(crate) fn bench_soak(game: &mut Game, step: impl Fn(&mut Game) -> Result<()>
     Ok(())
 }
 
+/// `game --bench shops [secs]`: the memory while a player stays in the
+/// shops (report #678: the game's memory grew by about 100 MB a second in
+/// the body and paint shops on one machine). `secs` seconds (default 20)
+/// each in the body shop's part list, the same list stepped through (a part
+/// change twice a second, four down and four up, each previewed car built on
+/// a thread as in the window), the paint shop and the doors' decals,
+/// the process's memory and the GPU allocator's report printed every second
+/// (`shops <s> <screen>: ...`); after the first seconds of each screen
+/// (its car built, its pipelines made) the growth is fitted.
+/// `NFSU2_SOAK_MAX_MB` (resident, MB a second) and `NFSU2_SOAK_MAX_GPU_MB`
+/// (GPU MB a second) fail the run when the growth is over either.
+pub(crate) fn bench_shops(game: &mut Game, step: impl Fn(&mut Game) -> Result<()>, secs: usize) -> Result<()> {
+    let secs = if secs == 600 { 20 } else { secs.max(6) };
+    ob_menus::frontend::career::UNLOCK_ALL.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(p) = game.profile.as_mut() {
+        p.cash = 9_000_000;
+    }
+    let shop_of = |g: &Game, kind: u8| g.game_data.career.shops.iter().find(|s| s.kind == kind).map(|s| s.hash);
+    let mut worst: (f64, f64, &str) = (f64::MIN, f64::MIN, "");
+    let mut presses = 0usize;
+    for screen in ["parts", "steps", "paint", "decals"] {
+        match screen {
+            "steps" => {}
+            "parts" => {
+                game.shop.visit = shop_of(game, 2);
+                game.mode = game.parts_browser(0, None);
+                if let Mode::Menu(Menu::Parts(b)) = &mut game.mode {
+                    b.category = b.categories.iter().position(|c| c.slot != 0xFF && c.parts.len() > 1).unwrap_or(0);
+                }
+                game.menu_key(Key::Accept)?;
+            }
+            "paint" => {
+                game.shop.visit = shop_of(game, 1);
+                game.mode = game.paint_shop(0, None, None);
+                game.menu_key(Key::Accept)?;
+            }
+            _ => {
+                game.shop.visit = shop_of(game, 1);
+                game.shop.decal_node = 0x10001;
+                game.mode = game.decal_shop(0x10001, 1, Some(1));
+            }
+        }
+        let mut samples = Vec::new();
+        let mut audio = Vec::new();
+        for s in 0..secs {
+            for f in 0..60 {
+                if screen == "steps" && f % 30 == 0 {
+                    game.menu_key(if (presses / 4) % 2 == 0 { Key::Down } else { Key::Up })?;
+                    presses += 1;
+                }
+                step(game)?;
+                game.draw()?;
+                // NFSU2_BENCH_AUDIO=1: the shop's sounds mixed too, a
+                // tick's 800 frames each, as the device would take them.
+                if let Some(a) = game.audio.as_ref() {
+                    audio.clear();
+                    a.mixer.pump(800, &mut audio);
+                }
+            }
+            let x = Sample::now(game);
+            println!("shops {s} {screen}: {}", x.line());
+            // The first seconds: the car built, the pipelines made.
+            if s >= 3 {
+                samples.push(x);
+            }
+        }
+        let rss = slope(samples.iter().map(|s| s.resident_mb).collect());
+        let private = slope(samples.iter().map(|s| s.private_mb).collect());
+        let gpu = slope(samples.iter().map(|s| s.gpu_mb).collect());
+        println!("SHOPS {screen}: resident {rss:+.2} MB/s, private {private:+.2} MB/s, GPU {gpu:+.2} MB/s");
+        if rss > worst.0 || gpu > worst.1 {
+            worst = (worst.0.max(rss), worst.1.max(gpu), screen);
+        }
+    }
+    let limit = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+    if let Some(max) = limit("NFSU2_SOAK_MAX_MB") {
+        anyhow::ensure!(worst.0 <= max, "SHOPS: resident memory grows {:.2} MB a second (at most {max})", worst.0);
+    }
+    if let Some(max) = limit("NFSU2_SOAK_MAX_GPU_MB") {
+        anyhow::ensure!(worst.1 <= max, "SHOPS: GPU memory grows {:.2} MB a second (at most {max})", worst.1);
+    }
+    Ok(())
+}
+
 /// The memory after a cycle, in MB.
 struct Sample {
     /// What the C allocator (glibc's malloc: the drivers', the C

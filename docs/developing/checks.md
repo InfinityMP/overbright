@@ -921,7 +921,10 @@ and our Xvfb (by PID) are stopped.
   career`: exit 0, a Vulkan `GPU adapter:` line, the image vs Linux's within the tolerance), `vk_fallback`
   (`explore` with `NFSU2_GPU_DROP=multiview,pipeline_cache`, the features DX12 lacks: the fallbacks' log line
   and the image vs Linux's with the same drop), `dx12_main` (`WGPU_BACKEND=dx12`, Wine's vkd3d; `WINE_DX12=0`
-  skips it). Every log is grepped for panic / validation-error lines.
+  skips it), `shops` (`--bench shops 12`: the body shop's list, the list stepped through with each previewed car
+  built on a thread as in the window, the paint shop and the doors' decals; no screen's resident memory may grow
+  over `WINE_SHOPS_MAX_MB`, default 4, MB a second: the Windows build's allocator once kept each ended thread's
+  heap, `src/allocator.rs` "thread_end"). Every log is grepped for panic / validation-error lines.
 - The private set: `OB_PRIVATE` (else the repository) is handed to every Wine run as Wine sees it (`Z:\…`); a
   Windows harness built in the container with the set otherwise looks for it under the container's `/src`
   and fails (the harness builds the path from its parts, so the message has one kind of separator).
