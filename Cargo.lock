@@ -2543,6 +2543,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "libc",
+ "libm",
  "log",
  "memmap2",
  "proptest",

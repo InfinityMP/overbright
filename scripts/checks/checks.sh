@@ -407,6 +407,11 @@ if [ "$SET" != shots ]; then
   run layering 120 "$HERE/layering.sh" "$REPO"
   say "layering rc=$RC: $(grep -E '^LAYERING: ok' "$O/layering.log" | cut -c11-160)"
   [ $RC = 0 ] || { grep -vE '^LAYERING: ok' "$O/layering.log" | head -20 | tee -a "$OUT"; fail layering; }
+  # The same-everywhere math (detmath.sh, issue #700): no standard sin/cos/atan2/powf/... in the simulation crates and
+  # the handling code beyond detmath-allow.txt (ob_core::detmath is used instead).
+  run detmath 60 "$HERE/detmath.sh" "$REPO"
+  say "detmath rc=$RC: $(grep -E '^DETMATH: ok' "$O/detmath.log" | cut -c10-160)"
+  [ $RC = 0 ] || { grep -vE '^DETMATH: ok' "$O/detmath.log" | head -20 | tee -a "$OUT"; fail detmath; }
   # No re-export at an old path of the crate split (reexports.sh, reexports-allow.txt): a layer crate's item is named at
   # the crate it lives in, not through a forwarding `pub use` in another crate or in the game package.
   run reexports 60 "$HERE/reexports.sh" "$REPO"
