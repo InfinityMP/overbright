@@ -34,12 +34,21 @@ const STRIP_H: f32 = 26.0;
 pub struct Source<'a> {
     pub region: &'a str,
     pub world: &'a World,
+    /// The game's car textures (open items or originals), for the car domain; None without a game folder.
+    pub cars: Option<&'a looks::cars::CarTextures>,
     pub mod_props: usize,
     /// The mod's folder and its editor folder (the work files and the images are in them).
     pub dir: &'a Path,
     pub edir: &'a Path,
     /// The mod's texture list (`looks.toml`) as the history holds it now.
     pub looks_text: Option<&'a str>,
+}
+
+impl Source<'_> {
+    /// The game's textures as Looks reads them: the region's world, the car files.
+    pub fn textures(&self) -> looks::cars::GameTextures<'_> {
+        looks::cars::GameTextures { world: self.world, cars: self.cars }
+    }
 }
 
 /// What the page asks the window to do.
@@ -156,6 +165,8 @@ pub struct Page {
     index: Option<(Signature, Index)>,
     rows: Vec<Row>,
     rows_for: Option<(Signature, String, String)>,
+    /// Whether the car textures' list was ready when the rows were made (the rows are made again when it is).
+    cars_seen: bool,
     looks: Looks,
     scroll: f32,
     pics: HashMap<String, Option<egui::TextureHandle>>,
@@ -192,6 +203,7 @@ impl Page {
             index: None,
             rows: vec![],
             rows_for: None,
+            cars_seen: false,
             looks: Looks::default(),
             scroll: 0.0,
             pics: HashMap::new(),
@@ -322,16 +334,22 @@ impl Page {
             self.bench = None;
         }
         let text = src.looks_text.unwrap_or_default().to_string();
+        // The car textures' list is read on a worker thread when a search first asks for it.
+        let cars_ready = !self.query.trim().is_empty() && src.cars.is_some_and(|c| c.list().is_some());
+        if cars_ready != self.cars_seen {
+            self.cars_seen = cars_ready;
+            self.rows_for = None;
+        }
         if self.rows_for.as_ref().is_none_or(|r| r.0 != sig || r.1 != text || r.2 != self.query) {
             self.looks = Looks::parse(&text).unwrap_or_default();
-            self.rows = self.make_rows();
+            self.rows = self.make_rows(src.cars);
             self.rows_for = Some((sig, text, self.query.clone()));
             self.scroll = 0.0;
         }
         self.focus = self.focus.min(self.rows.len().saturating_sub(1));
     }
 
-    fn make_rows(&self) -> Vec<Row> {
+    fn make_rows(&self, cars: Option<&looks::cars::CarTextures>) -> Vec<Row> {
         let Some(idx) = self.index() else { return vec![] };
         let words: Vec<String> = self.query.split_whitespace().map(str::to_ascii_lowercase).collect();
         let used = |hash: u32| words::models(idx.texture_of_hash(hash).map_or(0, |i| idx.textures[i].used_by.len()));
@@ -368,6 +386,21 @@ impl Page {
                 });
             }
         }
+        // The car textures the words match (the game's car files; none until their list is read).
+        if let Some(found) = cars.and_then(|c| c.find(&self.query, 200)).filter(|_| !self.query.trim().is_empty()) {
+            for t in found {
+                if self.looks.entries.contains_key(&t.id()) {
+                    continue;
+                }
+                rows.push(Row {
+                    id: t.id(),
+                    name: t.name.clone(),
+                    painted: None,
+                    size: (t.width, t.height),
+                    used: words::t(words::CAR_TEXTURE).to_string(),
+                });
+            }
+        }
         rows
     }
 
@@ -383,15 +416,15 @@ impl Page {
     }
 
     fn try_open(&mut self, src: &Source, id: TextureId, blank: bool) -> Result<String, String> {
-        if id.domain != Domain::World {
-            return Err(words::t(words::ONLY_WORLD_TEXTURES).into());
+        if id.domain == Domain::Car && src.cars.is_none() {
+            return Err(words::t(words::NO_GAME_FOR_CAR_TEXTURES).into());
         }
         let looks = Looks::parse(src.looks_text.unwrap_or_default())?;
         if self.bench.as_ref().is_none_or(|b| b.dir() != src.dir) {
             self.bench = Some(Bench::new(src.dir, src.edir));
         }
         let bench = self.bench.as_mut().ok_or("no work files")?;
-        let o = bench.open(&looks, id, src.world, blank, self.opener.as_ref())?;
+        let o = bench.open(&looks, id, &src.textures(), blank, self.opener.as_ref())?;
         let name = if o.name.is_empty() { id.to_string() } else { o.name };
         Ok(words::opened_line(&name, &o.work_file.display().to_string()))
     }
@@ -418,10 +451,11 @@ impl Page {
     }
 
     /// The game's own picture of texture `hash`, at most `px` a side.
-    fn original(&mut self, ctx: &egui::Context, src: &Source, hash: u32, px: u32, budget: &mut usize) -> Option<egui::TextureId> {
-        let key = format!("g{px}:{hash:08x}");
+    fn original(&mut self, ctx: &egui::Context, src: &Source, id: TextureId, px: u32, budget: &mut usize) -> Option<egui::TextureId> {
+        let key = format!("g{px}:{id}");
         self.pic(ctx, &key, budget, || {
-            src.world.textures.get(&hash).and_then(|t| thumb_image_at(t.width, t.height, &t.decode_rgba(), px))
+            let o = looks::Textures::original(&src.textures(), id)?;
+            thumb_image_at(o.width, o.height, &o.rgba, px)
         })
     }
 
@@ -574,7 +608,7 @@ impl Page {
                 Some(_) => self.mine(ui.ctx(), src, row.id, TEX_THUMB_PX, &mut budget),
                 None => None,
             }
-            .or_else(|| self.original(ui.ctx(), src, row.id.hash, TEX_THUMB_PX, &mut budget));
+            .or_else(|| self.original(ui.ctx(), src, row.id, TEX_THUMB_PX, &mut budget));
             frame_picture(&clip, pic, tid, false);
             let tag = match row.painted {
                 Some(o) if o.derived() => words::t(words::DERIVED),
@@ -663,13 +697,13 @@ impl Page {
         // The two pictures: the game's original and the mod's, as one picture with a divider (or side by side).
         let ctx = ui.ctx().clone();
         let mut budget = 2;
-        let orig = self.original(&ctx, src, row.id.hash, TEX_PREVIEW_PX, &mut budget);
+        let orig = self.original(&ctx, src, row.id, TEX_PREVIEW_PX, &mut budget);
         let mine = match row.painted {
             Some(_) => self.mine(&ctx, src, row.id, TEX_PREVIEW_PX, &mut budget),
             None => None,
         };
-        let (aw, ah) = match src.world.textures.get(&row.id.hash) {
-            Some(t) if t.width > 0 && t.height > 0 => (t.width as f32, t.height as f32),
+        let (aw, ah) = match (row.id.domain, src.world.textures.get(&row.id.hash)) {
+            (Domain::World, Some(t)) if t.width > 0 && t.height > 0 => (t.width as f32, t.height as f32),
             _ => (row.size.0.max(1) as f32, row.size.1.max(1) as f32),
         };
         let switches_h = 28.0;
@@ -687,12 +721,12 @@ impl Page {
             (p, p, p)
         };
         let guide = (row.painted == Some(Origin::Blank))
-            .then(|| src.world.textures.get(&row.id.hash))
+            .then(|| looks::Textures::original(&src.textures(), row.id))
             .flatten()
-            .and_then(|o| looks::guide::outline(o.width, o.height, &o.decode_rgba()).and_then(|g| thumb_image_at(o.width, o.height, &g, TEX_PREVIEW_PX)))
+            .and_then(|o| looks::guide::outline(o.width, o.height, &o.rgba).and_then(|g| thumb_image_at(o.width, o.height, &g, TEX_PREVIEW_PX)))
             .and_then(|img| {
                 // The blank canvas's faint guide over the mod's picture (made from the original's pixels, only ever drawn).
-                let key = format!("guide:{:08x}", row.id.hash);
+                let key = format!("guide:{}", row.id);
                 if !self.pics.contains_key(&key) {
                     let h = ctx.load_texture(format!("looks-{key}"), img, egui::TextureOptions::LINEAR);
                     self.pics.insert(key.clone(), Some(h));

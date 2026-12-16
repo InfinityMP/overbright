@@ -159,6 +159,9 @@ fn regions(root: &std::path::Path) -> Vec<String> {
 fn find_texture(line: &args::Line, env: &Env) -> Done {
     use crate::browser::{Hit, Index, Kind, Query};
     let search = text(line, "text");
+    if line.args.get("cars").and_then(Value::as_bool).unwrap_or(false) {
+        return find_car_texture(line, env, &search);
+    }
     let world = match world(line, env) {
         Ok(w) => w,
         Err(d) => return d,
@@ -210,6 +213,34 @@ fn find_texture(line: &args::Line, env: &Env) -> Done {
             doc["did_you_mean"] = json!(m);
         }
     }
+    Done { code: OK, text: lines, doc }
+}
+
+/// `looks find --cars`: the car textures by name or hash, from the car files as the game reads them.
+fn find_car_texture(line: &args::Line, env: &Env, search: &str) -> Done {
+    let root = match game_root(line, env) {
+        Ok(r) => r,
+        Err(d) => return d,
+    };
+    let cars = crate::looks::cars::CarTextures::new(&root);
+    let words: Vec<&str> = search.split_whitespace().collect();
+    let found = cars.find(&words.join(" "), usize::MAX).unwrap_or_else(|| {
+        cars.list_blocking();
+        cars.find(&words.join(" "), usize::MAX).unwrap_or_default()
+    });
+    let mut lines: Vec<String> =
+        found.iter().map(|t| format!("{:<28} {}  {}x{}", t.name, t.id(), t.width, t.height)).collect();
+    if found.is_empty() {
+        lines.push(format!("No car texture matches `{search}`"));
+    }
+    let doc = json!({
+        "text": search,
+        "count": found.len(),
+        "textures": found.iter().map(|t| json!({
+            "texture": t.id().to_string(), "name": t.name, "hash": format!("0x{:08X}", t.hash),
+            "width": t.width, "height": t.height,
+        })).collect::<Vec<_>>(),
+    });
     Done { code: OK, text: lines, doc }
 }
 

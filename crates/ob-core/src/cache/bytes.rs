@@ -115,6 +115,22 @@ impl Bytes {
         Bytes(BytesInner::Mapped(map, range))
     }
 
+    /// `range` of `map` (no copy); None when it lies outside.
+    pub fn from_map(map: std::sync::Arc<memmap2::Mmap>, range: std::ops::Range<usize>) -> Option<Bytes> {
+        (range.start <= range.end && range.end <= map.len()).then(|| Bytes(BytesInner::Mapped(map, range)))
+    }
+
+    /// `range` of these bytes: shared, not copied, when they lie in a mapping; None when it lies outside.
+    pub fn slice(&self, range: std::ops::Range<usize>) -> Option<Bytes> {
+        if range.start > range.end || range.end > self.len() {
+            return None;
+        }
+        Some(match &self.0 {
+            BytesInner::Mapped(m, r) => Bytes(BytesInner::Mapped(m.clone(), r.start + range.start..r.start + range.end)),
+            _ => Bytes::from(&self[range]),
+        })
+    }
+
     /// The pieces of `map`, gathered when first read; None if one lies
     /// outside it.
     pub(crate) fn gathered(map: std::sync::Arc<memmap2::Mmap>, pieces: Vec<GatherPiece>) -> Option<Bytes> {

@@ -108,6 +108,10 @@ pub trait ItemSet: Sync {
     fn get(&self, path: &str) -> Option<Cow<'_, [u8]>>;
     /// Every item path, sorted.
     fn paths(&self) -> Vec<String>;
+    /// The item as shared bytes: a slice of the mapped bundle where it is stored in place (no copy), else a copy.
+    fn get_bytes(&self, path: &str) -> Option<ob_core::cache::Bytes> {
+        self.get(path).map(|c| ob_core::cache::Bytes::from(c.into_owned()))
+    }
     /// Whether the items are a finished bundle's (verified at mount, never edited), so a derived index over them
     /// is as current as they are without hashing the items again.
     fn verified(&self) -> bool {
@@ -139,6 +143,19 @@ impl ItemSet for BundleItems<'_> {
     }
     fn paths(&self) -> Vec<String> {
         self.0.entries().iter().map(|e| e.path.clone()).filter(|p| !p.starts_with("residual/")).collect()
+    }
+    fn get_bytes(&self, path: &str) -> Option<ob_core::cache::Bytes> {
+        if path.starts_with("residual/") {
+            return None;
+        }
+        let e = self.0.get(path)?;
+        if e.mapped()
+            && let Some(map) = self.0.shared_map()
+        {
+            let at = e.data_offset as usize;
+            return ob_core::cache::Bytes::from_map(map, at..at + e.size as usize);
+        }
+        self.0.read(e).ok().map(|c| ob_core::cache::Bytes::from(c.into_owned()))
     }
     fn verified(&self) -> bool {
         true
@@ -1065,7 +1082,10 @@ pub fn bench_unit(set: &Path, unit: &str, kinds: &[&'static dyn Kind]) -> Result
         multi::compose(multi::members(kinds, unit)).ok_or_else(|| lay3(format!("no kind for unit {unit}")))?
     };
     let t0 = std::time::Instant::now();
-    let b = open_unit(set, unit)?;
+    // As the game's mount holds a verified bundle (stamped: no digest, no per-entry checks): shared, so the loaders
+    // may hand out slices of the map.
+    let b = Bundle::open_shared_trusted(&set.join("bundles").join(format!("{unit}.obz")), bundle::Kind::Bundle)
+        .map_err(|r| r.in_pack(unit))?;
     let t1 = std::time::Instant::now();
     let model = if ur.decoded {
         kind.load_open(unit, &BundleItems(&b))

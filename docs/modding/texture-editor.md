@@ -46,6 +46,24 @@ not get stuck. Clicks and the wheel over the panel go to the panel; a click else
 A text field takes typing after you click it. Enter does nothing more in a text field; Escape or a click
 elsewhere leaves it.
 
+## The same loop in Studio
+
+The F7 panel is for a pack of your own made while you drive. Studio's Looks ([Studio Looks](studio-looks.md)) does
+the same work for a mod, without the game running and without an import step:
+
+- **Open in paint program** writes the texture's work file from the game's own texture. A *car* texture
+  (`car:0x1A2B3C4D`, found by name or hash in Looks' search or with `looks find --cars`) is read from the car files the
+  way the game reads them: from the open texture items of a graduated base set when it holds them, else from the
+  original's `TEXTURES.BIN`. A world texture comes from the region Studio has open.
+- **Each save of the work file is one step** of the mod's history ("Paint <NAME>"), and the mod's `textures/car/` or
+  `textures/world/` folder, which the game reads like a pack, is rewritten from the list at once. Nothing is imported
+  and nothing waits for a button. **Undo** takes the step back and the folder follows.
+- **See it in the test game.** Studio's Test race and Drive here start the game with `--looks-live`, so a save shows
+  in the running game within a second.
+
+The two tools make the same kind of file; the F7 panel's packs and a mod's `textures/` folder are read by the same
+loader. Use F7 to find what is on screen and Looks to paint it with undo.
+
 ## What it writes
 
 Only into Overbright's data folder (`platform::dirs::app()`, which follows portable mode): `packs/<id>/…`,

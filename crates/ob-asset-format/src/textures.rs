@@ -148,8 +148,7 @@ struct Built {
 }
 
 /// The items of one pack and how its chunk is proved; None when the pack stays as it is.
-fn build(pack: Chunk<'_>, at: usize, whole: &[u8], dir: &str) -> Option<Built> {
-    let p = classify(pack)?;
+fn build(pack: Chunk<'_>, at: usize, whole: &[u8], dir: &str, p: Parsed) -> Option<Built> {
     let imgs: Vec<Img> = p.textures.iter().map(|(t, _)| img_of(t)).collect();
     let mut set = make_set(&p, dir);
     if p.plain {
@@ -172,7 +171,7 @@ fn build(pack: Chunk<'_>, at: usize, whole: &[u8], dir: &str) -> Option<Built> {
         let texs: Vec<Tex> = set.textures.iter().zip(&imgs).map(|(rec, img)| Tex { rec, img }).collect();
         set::encode_plain(&set, &texs, at).is_ok_and(|b| b == whole)
     };
-    let mut items = vec![Item { path: format!("{dir}.toml"), bytes: set.render().into_bytes(), stored: false }];
+    let mut items = vec![Item { path: format!("{dir}.toml"), bytes: set.render().into_bytes(), stored: true }];
     for (rec, img) in set.textures.iter().zip(&imgs) {
         items.push(Item {
             path: format!("{}/{}", dir.rsplit_once('/')?.0, rec.image),
@@ -218,15 +217,19 @@ fn scroll_of(r: &Rec) -> Scroll {
 
 /// The engine's texture of a record and its image: what the parser makes of the entry and the pixels.
 pub fn texture_of(r: &Rec, img: Img) -> Texture {
+    texture_from(r, (img.format, img.width, img.height, img.mips), img.data.into(), img.palette)
+}
+
+fn texture_from(r: &Rec, (format, width, height, mips): (PixelFormat, u32, u32, u32), data: ob_core::cache::Bytes, palette: Vec<u8>) -> Texture {
     Texture {
         name: r.name.clone(),
         hash: r.hash,
-        width: img.width,
-        height: img.height,
-        format: img.format,
-        mip_count: img.mips,
-        data: img.data.into(),
-        palette: img.palette,
+        width,
+        height,
+        format,
+        mip_count: mips,
+        data,
+        palette,
         alpha_test: r.alpha_usage == 1,
         blend: Blend::from_entry_byte(r.blend),
         rendering_order: r.rendering_order,
@@ -235,20 +238,102 @@ pub fn texture_of(r: &Rec, img: Img) -> Texture {
     }
 }
 
+// ---- the game's reader of the open files -------------------------------------------------------------------------
+
+/// The textures of the game file at `path` (a `TEXTURES.BIN`, a vinyl file, a HUD file, `GLOBALB.BUN`...) as the
+/// engine's parser gives them ([`engine::parse_texture_pack_where`] over every pack chunk of the file), one list per
+/// pack chunk in the file's order, with only the textures whose hash `keep` takes when it is given, read from the
+/// open items of the mounted base set; None when the set holds the file's packs in no such form (no set, a unit the
+/// set did not graduate, an added car, a file replaced in the game folder, a file the graduation kept whole): the
+/// game then reads the original file. The textures are the ones the parser gives (Eq1), and the pixels of a DDS
+/// image stay in the mapped bundle: no copy.
+pub fn open_packs(path: &std::path::Path, keep: Option<&(dyn Fn(u32) -> bool + Sync)>) -> Option<Vec<Vec<Texture>>> {
+    let items = ob_core::game_fs::items_of(path, "textures");
+    if items.is_empty() {
+        return None;
+    }
+    match open_items(&items, keep) {
+        Ok(t) => {
+            log::debug!("{}: {} texture pack(s) read from the base set's items", path.display(), t.len());
+            Some(t)
+        }
+        Err(m) => {
+            log::warn!("{}: the open texture items are not used ({m}); the original file is read", path.display());
+            None
+        }
+    }
+}
+
+/// [`open_packs`] with the packs one after the other: the textures of the file.
+pub fn open_textures(path: &std::path::Path, keep: Option<&(dyn Fn(u32) -> bool + Sync)>) -> Option<Vec<Texture>> {
+    open_packs(path, keep).map(|p| p.into_iter().flatten().collect())
+}
+
+fn open_items(
+    items: &[(String, ob_core::game_fs::Mapped)],
+    keep: Option<&(dyn Fn(u32) -> bool + Sync)>,
+) -> Result<Vec<Vec<Texture>>, String> {
+    use rayon::prelude::*;
+    let images: std::collections::HashMap<&str, &ob_core::game_fs::Mapped> =
+        items.iter().filter(|(r, _)| !r.ends_with(".TOML")).map(|(r, m)| (r.as_str(), m)).collect();
+    let mut sets: Vec<(usize, &ob_core::game_fs::Mapped)> = Vec::new();
+    for (rest, m) in items.iter().filter(|(r, _)| r.ends_with(".TOML")) {
+        let n = rest.trim_end_matches(".TOML").parse::<usize>().map_err(|_| format!("TEX.2 the set item {rest}"))?;
+        sets.push((n, m));
+    }
+    sets.sort_by_key(|s| s.0);
+    if sets.iter().enumerate().any(|(i, s)| s.0 != i) {
+        return Err("TEX.2 the packs of the file are not all items".into());
+    }
+    sets.par_iter()
+        .map(|&(n, m)| {
+            let text = std::str::from_utf8(m).map_err(|_| format!("TEX.1 set {n} is not text"))?;
+            let set = Set::parse(text).map_err(|e| format!("set {n}: {e}"))?;
+            let mut wanted = Vec::new();
+            for r in set.textures {
+                if keep.is_some_and(|k| !k(r.hash)) {
+                    continue;
+                }
+                let img = images
+                    .get(r.image.to_ascii_uppercase().as_str())
+                    .ok_or_else(|| format!("TEX.5 set {n}: no image {}", r.image))?;
+                wanted.push((r, *img));
+            }
+            wanted
+                .into_par_iter()
+                .map(|(r, m)| {
+                    let item = m.bytes_in(0..m.len()).ok_or("an item outside its map")?;
+                    texture_of_item(&r, &r.image, item)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The path of the image of record `r` of the set at `path` (TEX.5: inside the set's folder, named once).
+fn image_at(path: &str, r: &Rec, named: &mut std::collections::HashSet<String>) -> Result<String, String> {
+    let folder = path.rsplit_once('/').map_or("", |(f, _)| f);
+    let at = format!("{folder}/{}", r.image);
+    crate::names::logical_path(&at, false).map_err(|e| format!("TEX.5 {path}: {e}"))?;
+    if r.image.contains("..") || !named.insert(at.clone()) {
+        return Err(format!("TEX.5 {path}: the image {} lies outside the folder or is named twice", r.image));
+    }
+    Ok(at)
+}
+
+fn parse_set(items: &dyn ItemSet, path: &str) -> Result<Set, String> {
+    let text = items.get(path).ok_or_else(|| format!("TEX.2 no item {path}"))?;
+    Set::parse(std::str::from_utf8(&text).map_err(|_| format!("TEX.1 {path} is not text"))?)
+        .map_err(|m| format!("{path}: {m}"))
+}
+
 /// The textures of one set file with their images, read from the items.
 fn read_set(items: &dyn ItemSet, path: &str) -> Result<(Set, Vec<Img>), String> {
-    let text = items.get(path).ok_or_else(|| format!("TEX.2 no item {path}"))?;
-    let set = Set::parse(std::str::from_utf8(&text).map_err(|_| format!("TEX.1 {path} is not text"))?)
-        .map_err(|m| format!("{path}: {m}"))?;
-    let folder = path.rsplit_once('/').map_or("", |(f, _)| f);
+    let set = parse_set(items, path)?;
     let mut imgs = Vec::with_capacity(set.textures.len());
     let mut named = std::collections::HashSet::new();
     for r in &set.textures {
-        let at = format!("{folder}/{}", r.image);
-        crate::names::logical_path(&at, false).map_err(|e| format!("TEX.5 {path}: {e}"))?;
-        if r.image.contains("..") || !named.insert(at.clone()) {
-            return Err(format!("TEX.5 {path}: the image {} lies outside the folder or is named twice", r.image));
-        }
+        let at = image_at(path, r, &mut named)?;
         let bytes = items.get(&at).ok_or_else(|| format!("TEX.5 {path}: no image {}", r.image))?;
         let img = image::read(&at, &bytes)?;
         if img.width != u32::from(r.width) || img.height != u32::from(r.height) {
@@ -260,6 +345,47 @@ fn read_set(items: &dyn ItemSet, path: &str) -> Result<(Set, Vec<Img>), String> 
         imgs.push(img);
     }
     Ok((set, imgs))
+}
+
+/// The textures of one set file, read from the items the way the game's loader reads them: the pixels of a DDS are
+/// slices of the item's bytes (no copy where they are mapped), the checks of [`read_set`].
+fn read_set_textures(items: &dyn ItemSet, path: &str) -> Result<Vec<Texture>, String> {
+    use rayon::prelude::*;
+    let set = parse_set(items, path)?;
+    let mut named = std::collections::HashSet::new();
+    let mut at = Vec::with_capacity(set.textures.len());
+    for r in &set.textures {
+        at.push(image_at(path, r, &mut named)?);
+    }
+    set.textures
+        .par_iter()
+        .zip(at.par_iter())
+        .map(|(r, at)| {
+            let item = items.get_bytes(at).ok_or_else(|| format!("TEX.5 {path}: no image {}", r.image))?;
+            texture_of_item(r, at, item)
+        })
+        .collect()
+}
+
+/// A texture from its record and the bytes of its image item (`name` is the item's path, for messages).
+fn texture_of_item(r: &Rec, name: &str, item: ob_core::cache::Bytes) -> Result<Texture, String> {
+    let (shape, data, palette) = if name.ends_with(".png") {
+        let img = image::read_png(&item).map_err(|m| format!("{name}: {m}"))?;
+        ((img.format, img.width, img.height, img.mips), img.data.into(), img.palette)
+    } else if name.ends_with(".dds") {
+        let v = image::view_dds(&item).map_err(|m| format!("{name}: {m}"))?;
+        let data = item.slice(v.data.clone()).ok_or_else(|| format!("TEX.11 {name}: the levels lie outside the item"))?;
+        ((v.format, v.width, v.height, v.mips), data, item[v.palette.clone()].to_vec())
+    } else {
+        return Err(format!("TEX.12 {name}: an image that is neither PNG nor DDS"));
+    };
+    if shape.1 != u32::from(r.width) || shape.2 != u32::from(r.height) {
+        return Err(format!(
+            "TEX.7 {name}: the image is {} x {}, the record {} x {}",
+            shape.1, shape.2, r.width, r.height
+        ));
+    }
+    Ok(texture_from(r, shape, data, palette))
 }
 
 fn is_set_item(p: &str) -> bool {
@@ -275,8 +401,7 @@ fn is_globalb_item(p: &str) -> bool {
 fn open_model(items: &dyn ItemSet, keep: impl Fn(&str) -> bool) -> Result<Box<dyn Model>, String> {
     let mut m: Vec<(String, Vec<Texture>)> = Vec::new();
     for path in items.paths().into_iter().filter(|p| is_set_item(p) && keep(p)) {
-        let (set, imgs) = read_set(items, &path)?;
-        let textures = set.textures.iter().zip(imgs).map(|(r, img)| texture_of(r, img)).collect();
+        let textures = read_set_textures(items, &path)?;
         m.push((path.trim_end_matches(".toml").to_string(), textures));
     }
     m.sort_by(|a, b| a.0.cmp(&b.0));
@@ -290,6 +415,17 @@ struct TexSession {
     /// The file the counter is for, and the packs met in it so far (the `<n>` of the items).
     file: String,
     n: usize,
+    /// The file's packs as the engine's parser reads them, in file order (taken as each is claimed), and whether
+    /// every one of them is representable: a file is graduated with all its packs or with none, so the loader
+    /// (textures.md §12) never has to merge the items of some packs with the original's bytes of the others.
+    parsed: Vec<Option<Parsed>>,
+    all: bool,
+}
+
+impl TexSession {
+    fn new() -> TexSession {
+        TexSession { file: String::new(), n: 0, parsed: Vec::new(), all: false }
+    }
 }
 
 impl Session for TexSession {
@@ -301,15 +437,26 @@ impl Session for TexSession {
         if self.file != file.path {
             self.file = file.path.to_string();
             self.n = 0;
+            self.parsed = packs(&file.bytes).into_iter().map(classify).collect();
+            self.all = self.parsed.iter().all(Option::is_some);
         }
         let k = self.n;
         self.n += 1;
+        let parsed = if self.all { self.parsed.get_mut(k).and_then(Option::take) } else { None };
+        let Some(parsed) = parsed else {
+            return Some(Taken {
+                claim: Claim::Keep(
+                    "a file with a texture pack the engine's parser does not read as texture records is kept whole",
+                ),
+                items: Vec::new(),
+            });
+        };
         let bytes = &file.bytes[..];
         let pack = Chunk { id: c.id, body: c.body, offset: c.offset as usize + 8 };
         let whole = &bytes[c.offset as usize..(c.offset + c.size) as usize];
         let dir = set_path(file.path, k);
         let dir = dir.trim_end_matches(".toml").to_string();
-        match build(pack, c.offset as usize, whole, &dir) {
+        match build(pack, c.offset as usize, whole, &dir, parsed) {
             Some(b) => {
                 let names = b.items.iter().map(|i| i.path.clone()).collect();
                 Some(Taken {
@@ -336,7 +483,8 @@ impl Kind for Textures {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: set files are stored (read in place); a file is graduated with all its packs or none.
+        2
     }
 
     fn scope(&self) -> Scope {
@@ -364,7 +512,7 @@ impl Kind for Textures {
     }
 
     fn session<'a>(&'a self, _input: &UnitInput<'a>) -> Result<Box<dyn Session + 'a>, String> {
-        Ok(Box::new(TexSession { file: String::new(), n: 0 }))
+        Ok(Box::new(TexSession::new()))
     }
 
     fn encode(
@@ -417,7 +565,8 @@ impl Kind for TexturesGlobalB {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: set files are stored (read in place); a file is graduated with all its packs or none.
+        2
     }
 
     fn scope(&self) -> Scope {
@@ -425,7 +574,7 @@ impl Kind for TexturesGlobalB {
     }
 
     fn session<'a>(&'a self, _input: &UnitInput<'a>) -> Result<Box<dyn Session + 'a>, String> {
-        Ok(Box::new(TexSession { file: String::new(), n: 0 }))
+        Ok(Box::new(TexSession::new()))
     }
 
     fn encode(
@@ -446,6 +595,60 @@ impl Kind for TexturesGlobalB {
     fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
         open_model(items, is_globalb_item)
     }
+}
+
+/// A texture pack of plain `A8R8G8B8` textures for other crates' tests: `(hash, name, width, height, fill)` each,
+/// one pack chunk after a leading padding chunk, as a car's `TEXTURES.BIN` holds it.
+#[doc(hidden)]
+pub fn test_pack(textures: &[(u32, &str, u16, u16, u8)]) -> Vec<u8> {
+    let imgs: Vec<Img> = textures
+        .iter()
+        .map(|&(_, _, w, h, fill)| Img {
+            format: PixelFormat::Bgra8,
+            width: w as u32,
+            height: h as u32,
+            mips: 1,
+            data: [fill, fill, fill, 255].repeat(w as usize * h as usize),
+            palette: vec![],
+        })
+        .collect();
+    let recs: Vec<Rec> = textures
+        .iter()
+        .map(|&(hash, name, w, h, _)| Rec {
+            hash,
+            name: name.into(),
+            image: String::new(),
+            width: w,
+            height: h,
+            compression: 0,
+            alpha_usage: 1,
+            blend: 2,
+            rendering_order: 5,
+            late_buckets: 0,
+            scroll_kind: 0,
+            step: 0,
+            speed: [0, 0],
+            fixed: [0, 0],
+            u28: set::DEFAULT_U28,
+            u2c: 0,
+            u4f: 0,
+            u50: 0,
+            u57: 1,
+            u62: 256,
+            u64: 256,
+            data_offset: None,
+            palette_offset: None,
+        })
+        .collect();
+    let set = Set { info: Some(set::Info { version: 5, name: "TEST".into(), path: "Test\\Test.tpk".into() }), textures: recs };
+    let texs: Vec<Tex> = set.textures.iter().zip(&imgs).map(|(rec, img)| Tex { rec, img }).collect();
+    let mut f = Vec::new();
+    f.extend_from_slice(&0u32.to_le_bytes());
+    f.extend_from_slice(&24u32.to_le_bytes());
+    f.extend_from_slice(&[0; 24]);
+    let at = f.len();
+    f.extend(set::encode_plain(&set, &texs, at).unwrap_or_default());
+    f
 }
 
 #[cfg(test)]

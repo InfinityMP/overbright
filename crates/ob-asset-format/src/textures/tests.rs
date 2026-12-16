@@ -194,6 +194,70 @@ fn a_set_file_reads_back_what_it_wrote() {
     assert_eq!(Set::parse(&set.render()).unwrap(), set);
 }
 
+/// The line reader of set files gives what the general parser gives, and declines what it does not read the same.
+#[test]
+fn the_canonical_set_reader_agrees_with_the_general_parser() {
+    let mut recs = Vec::new();
+    for i in 0..40u32 {
+        let mut r = rec(0x1000_0000 + i * 977, &format!("T_{i}"), 4 + i as u16, 8);
+        r.image = format!("0/{:08X}.dds", r.hash);
+        match i % 5 {
+            0 => {}
+            1 => r.compression = 0x81,
+            2 => {
+                r.data_offset = Some(0x2400 + i);
+                r.palette_offset = Some(0);
+            }
+            3 => {
+                r.scroll_kind = 3;
+                r.speed = [-1024, 7];
+                r.fixed = [0, -32768];
+                r.step = -5;
+            }
+            _ => {
+                r.u28 = 0;
+                r.u57 = 0;
+                r.u62 = -1;
+                r.u64 = 32767;
+            }
+        }
+        recs.push(r);
+    }
+    let set = Set { info: Some(set::Info { version: 4, name: "VINYL".into(), path: "a\\b.tpk".into() }), textures: recs.clone() };
+    let text = set.render();
+    // A path with a backslash is escaped: both parsers read it alike.
+    assert_eq!(Set::parse_canonical(&text).as_ref(), Some(&set));
+    assert_eq!(Set::parse_general(&text).unwrap(), set);
+    let odd = text.replacen("a\\\\b.tpk", "a\\n.tpk", 1);
+    assert!(Set::parse_canonical(&odd).is_none(), "an escape the writer does not make");
+    let set = Set { info: Some(set::Info { version: 5, name: "CARTEXTURES".into(), path: "Global/Car.tpk".into() }), textures: recs };
+    let text = set.render();
+    assert_eq!(Set::parse_canonical(&text).as_ref(), Some(&set));
+    assert_eq!(Set::parse_general(&text).unwrap(), set);
+    let bare = Set { info: None, textures: set.textures.clone() };
+    assert_eq!(Set::parse_canonical(&bare.render()), Some(bare.clone()));
+    // What the general parser refuses or reads differently is left to it: a key twice, a leading zero, a name that is
+    // too long, a hash twice, a value out of range, an unknown key, a texture without a name.
+    let cut = |from: &str, to: &str| text.replacen(from, to, 1);
+    let bad = [
+        cut("width_px = 4\n", "width_px = 4\nwidth_px = 5\n"),
+        cut("width_px = 4\n", "width_px = 04\n"),
+        cut("name = \"T_1\"", "name = \"T_1_WITH_A_NAME_OF_MORE_THAN_23\""),
+        cut("0x10000000", "0x10003D1"),
+        cut("blend = 2", "blend = 256"),
+        cut("blend = 2", "bland = 2"),
+        cut("name = \"T_0\"\n", ""),
+        cut("schema = \"ob.texture-set/1.0\"", "schema = \"ob.texture-set/9.9\""),
+        text.replace("[[texture]]", "[[ texture ]]"),
+    ];
+    for t in &bad {
+        assert!(Set::parse_canonical(t).is_none(), "declined: {}", &t[..t.len().min(120)]);
+        if let Ok(g) = Set::parse_general(t) {
+            assert_eq!(Set::parse(t).unwrap(), g);
+        }
+    }
+}
+
 // ---- damaged files ------------------------------------------------------------------------------------------------
 
 /// Every kind of damage is survived: the decode never fails or panics, the pack is kept or shadowed, and the model
@@ -339,6 +403,39 @@ fn a_unit_of_texture_packs_graduates_and_gives_the_originals_bytes() {
     for f in ["FRONTEND/ENVMAPS/Syn.bin", "FRONTEND/ENVMAPS/Bad.bin", "FRONTEND/ENVMAPS/Cut.bin"] {
         assert_eq!(&*m.get(&f.to_ascii_uppercase()).unwrap(), &std::fs::read(game.join(f)).unwrap()[..], "{f}");
     }
+    // The size comes from the record: the file is not rebuilt to be measured.
+    let len = std::fs::metadata(game.join("FRONTEND/ENVMAPS/Syn.bin")).unwrap().len();
+    assert_eq!(m.size("FRONTEND/ENVMAPS/SYN.BIN"), Some(len));
+    // The game's loader: the items of a graduated file give the engine's textures, pixels in place.
+    let open = |f: &str, keep: Option<&(dyn Fn(u32) -> bool + Sync)>| {
+        let items = m.items_of(&f.to_ascii_uppercase(), "textures");
+        (!items.is_empty()).then(|| open_items(&items, keep).unwrap().into_iter().flatten().collect::<Vec<_>>())
+    };
+    let original = packs_of(&synthetic_file());
+    let got = open("FRONTEND/ENVMAPS/Syn.bin", None).expect("a graduated file has items");
+    assert_eq!(got.len(), original.len());
+    for (a, b) in got.iter().zip(&original) {
+        assert_eq!((a.name.as_str(), a.hash, a.format, a.mip_count, a.palette.len()), (b.name.as_str(), b.hash, b.format, b.mip_count, b.palette.len()));
+        assert_eq!((a.width, a.height, a.alpha_test, a.blend, a.rendering_order, a.late_buckets, a.scroll), (b.width, b.height, b.alpha_test, b.blend, b.rendering_order, b.late_buckets, b.scroll));
+        assert_eq!(&a.data[..], &b.data[..], "{}: pixels", a.name);
+        assert_eq!(a.palette, b.palette);
+    }
+    let want = original[2].hash;
+    let one = open("FRONTEND/ENVMAPS/Syn.bin", Some(&|h| h == want)).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].hash, want);
+    // A file with a pack the engine's parser does not read as textures is kept whole: no items, the original is read.
+    assert!(open("FRONTEND/ENVMAPS/Cut.bin", None).is_none());
+    // A file replaced in the game folder after the import is read from there.
+    let mut changed = m;
+    let key = "FRONTEND/ENVMAPS/SYN.BIN".to_string();
+    changed.mark_added_for_test(&key);
+    assert!(changed.items_of(&key, "textures").is_empty());
+}
+
+/// The textures of every pack of `bytes` as the engine's parser reads them.
+fn packs_of(bytes: &[u8]) -> Vec<Texture> {
+    packs(bytes).into_iter().flat_map(|p| engine::parse_texture_pack(p).unwrap()).collect()
 }
 
 // ---- the install --------------------------------------------------------------------------------------------------

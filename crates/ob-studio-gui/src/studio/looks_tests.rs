@@ -71,7 +71,7 @@ fn dir(tag: &str) -> PathBuf {
 }
 
 fn src<'a>(w: &'a World, d: &'a Path, e: &'a Path, text: Option<&'a str>) -> Source<'a> {
-    Source { region: "L4RA", world: w, mod_props: 0, dir: d, edir: e, looks_text: text }
+    Source { region: "L4RA", world: w, cars: None, mod_props: 0, dir: d, edir: e, looks_text: text }
 }
 
 #[test]

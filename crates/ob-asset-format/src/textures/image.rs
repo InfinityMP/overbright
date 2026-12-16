@@ -141,7 +141,32 @@ fn le(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
+/// A DDS item as it lies in its bytes: the texture's format and sides and where its palette and levels are, so that
+/// a loader can hand out the levels in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DdsView {
+    pub format: PixelFormat,
+    pub width: u32,
+    pub height: u32,
+    pub mips: u32,
+    pub palette: std::ops::Range<usize>,
+    pub data: std::ops::Range<usize>,
+}
+
 pub fn read_dds(b: &[u8]) -> Result<Img, String> {
+    let v = view_dds(b)?;
+    Ok(Img {
+        format: v.format,
+        width: v.width,
+        height: v.height,
+        mips: v.mips,
+        data: b[v.data].to_vec(),
+        palette: b[v.palette].to_vec(),
+    })
+}
+
+/// [`read_dds`] without the copy: the same checks, the places of the palette and the levels.
+pub fn view_dds(b: &[u8]) -> Result<DdsView, String> {
     if b.len() < HEADER || &b[..4] != DDS_MAGIC || le(b, 4) != 124 || le(b, 76) != 32 {
         return Err(tex11("not a DDS file (or a truncated header)"));
     }
@@ -182,7 +207,7 @@ pub fn read_dds(b: &[u8]) -> Result<Img, String> {
     if b.len() != HEADER + pal + want {
         return Err(tex11(format!("{} bytes where the header's levels need {}", b.len(), HEADER + pal + want)));
     }
-    Ok(Img { format, width, height, mips, data: b[HEADER + pal..].to_vec(), palette: b[HEADER..HEADER + pal].to_vec() })
+    Ok(DdsView { format, width, height, mips, palette: HEADER..HEADER + pal, data: HEADER + pal..b.len() })
 }
 
 // ---- PNG ----------------------------------------------------------------------------------------------------------
@@ -238,11 +263,14 @@ pub fn read_png(b: &[u8]) -> Result<Img, String> {
     let (mut palette, trns) = (info.palette.clone(), info.trns.clone());
     let mut buf = vec![0u8; r.output_buffer_size().ok_or_else(|| tex11("an image too large"))?];
     let frame = r.next_frame(&mut buf).map_err(|e| tex11(e))?;
-    let buf = &buf[..frame.buffer_size()];
+    buf.truncate(frame.buffer_size());
     match color {
         png::ColorType::Rgba => {
-            let data = buf.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-            Ok(Img { format: PixelFormat::Bgra8, width, height, mips: 1, data, palette: Vec::new() })
+            // R and B swapped in place (the decoder's buffer becomes the texture's).
+            for p in buf.chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+            Ok(Img { format: PixelFormat::Bgra8, width, height, mips: 1, data: buf, palette: Vec::new() })
         }
         png::ColorType::Indexed => {
             let rgb = palette.take().ok_or_else(|| tex11("an indexed PNG without a palette"))?;
@@ -255,7 +283,7 @@ pub fn read_png(b: &[u8]) -> Result<Img, String> {
             }
             let palette: Vec<u8> =
                 rgb.chunks_exact(3).zip(alpha.iter()).flat_map(|(c, &a)| [c[2], c[1], c[0], a]).collect();
-            Ok(Img { format: PixelFormat::P8, width, height, mips: 1, data: buf.to_vec(), palette })
+            Ok(Img { format: PixelFormat::P8, width, height, mips: 1, data: buf, palette })
         }
         _ => Err("TEX.12 a PNG that is neither RGBA nor indexed".into()),
     }

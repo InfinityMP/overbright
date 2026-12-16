@@ -316,9 +316,201 @@ fn pair<T: TryFrom<i64> + Copy + Default>(t: &toml::Table, key: &str, at: &str) 
     Ok([one(0)?, one(1)?])
 }
 
+/// A string value `"…"` as [`quote`] writes it: the only escapes are `\\` and `\"`.
+fn plain_str(v: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let s = v.strip_prefix('"')?.strip_suffix('"')?;
+    if !s.contains(['"', '\\']) {
+        return Some(std::borrow::Cow::Borrowed(s));
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        match c {
+            '"' => return None,
+            '\\' => match it.next()? {
+                '\\' => out.push('\\'),
+                '"' => out.push('"'),
+                _ => return None,
+            },
+            c => out.push(c),
+        }
+    }
+    Some(std::borrow::Cow::Owned(out))
+}
+
+/// An integer value of the type, as the writer prints it (no sign but `-`, no leading `+`, no separators).
+fn plain_int<T: TryFrom<i64>>(v: &str) -> Option<T> {
+    let digits = v.strip_prefix('-').unwrap_or(v);
+    if digits.is_empty()
+        || digits.len() > 18
+        || (digits.len() > 1 && digits.starts_with('0'))
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    T::try_from(v.parse::<i64>().ok()?).ok()
+}
+
+fn plain_pair<T: TryFrom<i64>>(v: &str) -> Option<[T; 2]> {
+    let (a, b) = v.strip_prefix('[')?.strip_suffix(']')?.split_once(", ")?;
+    Some([plain_int(a)?, plain_int(b)?])
+}
+
 impl Set {
+    /// [`Set::parse`] for the text [`Set::render`] writes (and any text of the same lines): a line-by-line reader
+    /// that is several times faster than the general TOML parser, which the game's loader pays for every pack of a
+    /// file it opens. None when the text is anything else (an escape, an unknown key, a hand-edited layout, a value
+    /// out of range, a name or hash the rules refuse): [`Set::parse`] then reads it in full and says why.
+    pub(super) fn parse_canonical(text: &str) -> Option<Set> {
+        let mut lines = text.lines();
+        if lines.next()? != format!("schema = \"{SCHEMA}\"") {
+            return None;
+        }
+        let mut info = None;
+        let mut textures: Vec<Rec> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut in_info = false;
+        // The keys a record or the info has had: a key twice is a refusal of the general parser.
+        let mut keys = std::collections::HashSet::new();
+        let mut tpk: (Option<u32>, Option<String>, Option<String>) = (None, None, None);
+        for line in lines {
+            if line.is_empty() {
+                continue;
+            }
+            if line == "[tpk]" {
+                if info.is_some() || in_info || !textures.is_empty() {
+                    return None;
+                }
+                in_info = true;
+                keys.clear();
+                continue;
+            }
+            if line == "[[texture]]" {
+                in_info = false;
+                keys.clear();
+                if info.is_none() && (tpk.0.is_some() || tpk.1.is_some() || tpk.2.is_some()) {
+                    let (name, path) = (tpk.1.take()?, tpk.2.take()?);
+                    if name.len() > 27 || path.len() > 63 {
+                        return None;
+                    }
+                    info = Some(Info { version: tpk.0.take()?, name, path });
+                }
+                textures.push(Rec {
+                    hash: 0,
+                    name: String::new(),
+                    image: String::new(),
+                    width: 0,
+                    height: 0,
+                    compression: 0,
+                    alpha_usage: 0,
+                    blend: 0,
+                    rendering_order: 0,
+                    late_buckets: 0,
+                    scroll_kind: 0,
+                    step: 256,
+                    speed: [0; 2],
+                    fixed: [0; 2],
+                    u28: DEFAULT_U28,
+                    u2c: 0,
+                    u4f: 0,
+                    u50: 0,
+                    u57: 1,
+                    u62: 256,
+                    u64: 256,
+                    data_offset: None,
+                    palette_offset: None,
+                });
+                continue;
+            }
+            let (k, v) = line.split_once(" = ")?;
+            if !keys.insert(k) {
+                return None;
+            }
+            if in_info {
+                match k {
+                    "version" => tpk.0 = Some(plain_int(v)?),
+                    "name" => tpk.1 = Some(plain_str(v)?.into_owned()),
+                    "path" => tpk.2 = Some(plain_str(v)?.into_owned()),
+                    _ => return None,
+                }
+                continue;
+            }
+            let r = textures.last_mut()?;
+            match k {
+                "hash" => {
+                    let h = plain_str(v)?;
+                    let h = h.strip_prefix("0x").filter(|h| h.len() == 8)?;
+                    r.hash = u32::from_str_radix(h, 16).ok()?;
+                    if !seen.insert(r.hash) {
+                        return None;
+                    }
+                }
+                "name" => {
+                    let n = plain_str(v)?;
+                    if n.is_empty() || n.len() > 23 || !crate::names::is_name(&n) {
+                        return None;
+                    }
+                    r.name = n.into_owned();
+                }
+                "image" => r.image = plain_str(v)?.into_owned(),
+                "width_px" => r.width = plain_int(v)?,
+                "height_px" => r.height = plain_int(v)?,
+                "alpha_usage" => r.alpha_usage = plain_int(v)?,
+                "blend" => r.blend = plain_int(v)?,
+                "rendering_order" => r.rendering_order = plain_int(v)?,
+                "late_buckets" => r.late_buckets = plain_int(v)?,
+                "u_0x28" => r.u28 = plain_int(v)?,
+                "u_0x2c" => r.u2c = plain_int(v)?,
+                "u_0x4f" => r.u4f = plain_int(v)?,
+                "u_0x50" => r.u50 = plain_int(v)?,
+                "u_0x57" => r.u57 = plain_int(v)?,
+                "u_0x62" => r.u62 = plain_int(v)?,
+                "u_0x64" => r.u64 = plain_int(v)?,
+                "scroll" => {
+                    let body = v.strip_prefix("{ kind = ")?.strip_suffix(" }")?;
+                    let (kind, rest) = body.split_once(", step_256th_s = ")?;
+                    let (step, rest) = rest.split_once(", speed_1024th = ")?;
+                    let (speed, fixed) = rest.split_once(", fixed_1024th = ")?;
+                    r.scroll_kind = plain_int(kind)?;
+                    r.step = plain_int(step)?;
+                    r.speed = plain_pair(speed)?;
+                    r.fixed = plain_pair(fixed)?;
+                }
+                "tpk" => {
+                    let body = v.strip_prefix("{ ")?.strip_suffix(" }")?;
+                    for part in body.split(", ") {
+                        let (pk, pv) = part.split_once(" = ")?;
+                        match pk {
+                            "compression" => r.compression = plain_int(pv)?,
+                            "data_offset" => r.data_offset = Some(plain_int(pv)?),
+                            "palette_offset" => r.palette_offset = Some(plain_int(pv)?),
+                            _ => return None,
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        }
+        // Every record names its hash, name and image.
+        if seen.len() != textures.len() || textures.iter().any(|r| r.name.is_empty() || r.image.is_empty()) {
+            return None;
+        }
+        if info.is_none() && (tpk.0.is_some() || tpk.1.is_some() || tpk.2.is_some()) {
+            return None;
+        }
+        Some(Set { info, textures })
+    }
+
     /// Reads a set file; every refusal names its rule.
     pub fn parse(text: &str) -> Result<Set, String> {
+        match Set::parse_canonical(text) {
+            Some(s) => Ok(s),
+            None => Set::parse_general(text),
+        }
+    }
+
+    /// [`Set::parse`] through the general TOML parser: every text, every refusal.
+    pub(super) fn parse_general(text: &str) -> Result<Set, String> {
         let doc: toml::Table = text.parse().map_err(|e| tex("TEX.1", format!("the set file does not parse: {e}")))?;
         if doc.get("schema").and_then(|v| v.as_str()) != Some(SCHEMA) {
             return Err(tex("TEX.1", format!("schema is not {SCHEMA}")));

@@ -190,6 +190,21 @@ impl Bundle {
         Ok(Bundle { data: Backing::Mapped(map), kind, entries })
     }
 
+    /// [`Bundle::open_shared`] for a bundle already verified in full (its digest checked, or its size, time and inode
+    /// as a stamp of that check): the central directory is read and bounds-checked, but the checks that a verified
+    /// bundle has passed are not repeated: no name rule, no case clash, no comparison with the local headers (which
+    /// would touch a page of the file per entry), no overlap sort. A bundle that is not what was verified gives
+    /// wrong bytes, as with a trusted digest.
+    pub fn open_shared_trusted(path: &std::path::Path, kind: Kind) -> Result<Bundle, Refusal> {
+        let io = |e: std::io::Error| lay1(format!("cannot read {}: {e}", path.display()));
+        let f = std::fs::File::open(path).map_err(io)?;
+        // SAFETY: as in `open`.
+        let map = unsafe { memmap2::Mmap::map(&f) }.map_err(io)?;
+        let data = Backing::Shared(std::sync::Arc::new(map));
+        let entries = directory(&data, kind, Local::Verified)?;
+        Ok(Bundle { data, kind, entries })
+    }
+
     /// The shared map of a bundle opened with [`Bundle::open_shared`].
     pub fn shared_map(&self) -> Option<std::sync::Arc<memmap2::Mmap>> {
         match &self.data {
@@ -286,6 +301,9 @@ enum Local {
     /// The directory alone (a bundle of a base set, `Kind::Bundle`): its entries' data offsets follow from the
     /// central extra field, which a bundle writes identically in both headers.
     Trusted,
+    /// A bundle verified in full ([`Bundle::open_shared_trusted`]): as `Trusted`, and the checks that a verified
+    /// bundle has passed are not repeated either (name rule, case clash, overlap sort).
+    Verified,
 }
 
 /// Reads and checks the central directory and, when `local` says so, every local header.
@@ -336,6 +354,9 @@ fn directory(b: &[u8], kind: Kind, local: Local) -> Result<Vec<Entry>, Refusal> 
             };
             return Err(lay1(why).at_path(&w[1].path));
         }
+    }
+    if local == Local::Verified {
+        return Ok(entries);
     }
     names::case_unique(entries.iter().map(|e| e.path.as_str())).map_err(|r| lay1(r.message))?;
     // No two entries' bytes overlap, and none starts before the previous one ends.
@@ -398,6 +419,16 @@ fn central_entry(b: &[u8], at: u64, cd_offset: u64, kind: Kind, local: Local) ->
     }
     if path.ends_with('/') {
         return fail("a directory entry");
+    }
+    if local == Local::Verified {
+        // The local header repeats the central one (verified): its extra field is the central one's, so the data
+        // starts after both names and extras, and no page of the entry is touched.
+        let data_offset = header + 30 + n + m;
+        if data_offset + csize > cd_offset {
+            return fail("the entry's data runs past the central directory");
+        }
+        let entry = Entry { path, method, crc, stored_size: csize, size, header_offset: header, data_offset };
+        return Ok((entry, next));
     }
     names::logical_path(&path, false).map_err(|r| lay1(r.message).at_path(&path))?;
     if method == Method::Stored && csize != size {
@@ -619,6 +650,28 @@ mod tests {
             ob_formats::formats::zip::read_entry(b.bytes(), &plain[2]).unwrap(),
             b.read(region).unwrap().to_vec()
         );
+    }
+
+    /// The trusted open of a verified bundle gives the entries the full open gives, without reading the local headers.
+    #[test]
+    fn a_trusted_open_gives_the_same_entries() {
+        let dir = std::env::temp_dir().join(format!("ob-bundle-trusted-{}", ob_core::unique_tag()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("x.obz");
+        std::fs::write(&path, sample(Kind::Bundle)).unwrap();
+        let full = Bundle::open_shared(&path, Kind::Bundle).unwrap();
+        let trusted = Bundle::open_shared_trusted(&path, Kind::Bundle).unwrap();
+        assert_eq!(full.entries(), trusted.entries());
+        for e in trusted.entries() {
+            assert_eq!(full.read(full.get(&e.path).unwrap()).unwrap(), trusted.read(e).unwrap(), "{}", e.path);
+        }
+        // Still bounds-checked: a directory that runs past its file is refused even when trusted.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let end = bytes.len() - 22;
+        bytes[end + 16..end + 20].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(Bundle::open_shared_trusted(&path, Kind::Bundle).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

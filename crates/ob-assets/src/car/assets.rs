@@ -74,6 +74,17 @@ pub fn texture_packs(data: &[u8]) -> Result<Vec<Texture>> {
     Ok(out)
 }
 
+/// The textures of every texture pack of the game file at `path`: read from the open items of the mounted base set
+/// when it holds the file's packs so (docs/modding/asset-format/textures.md §12: the pixels of a DDS stay in the
+/// mapped bundle), else parsed from the original's bytes. The same textures either way.
+pub fn texture_file(path: &Path) -> Result<Vec<Texture>> {
+    if let Some(t) = ob_asset_format::textures::open_textures(path, None) {
+        return Ok(t);
+    }
+    let data = ob_core::cache::SourceBytes::open(path).with_context(|| format!("reading {}", path.display()))?;
+    texture_packs(&data)
+}
+
 /// Every texture the car renderer can draw, by file (the texture-pack
 /// generator, `upscale_pack`): each car's own CARS/<CAR>/TEXTURES.BIN, the
 /// shared CARS/TEXTURES.BIN and CARS/WHEELS/TEXTURES.BIN, and GLOBALB's
@@ -157,11 +168,7 @@ pub fn shared_textures(path: &Path) -> Result<std::sync::Arc<Vec<Texture>>> {
     static PACKS: SingleFlight<Parsed> = SingleFlight::new();
     let parsed = PACKS.get(path, || {
         let parse = || -> Result<std::sync::Arc<Vec<Texture>>> {
-            let packs = ob_core::cache::file_cached(crate::BUILD_ID, path, "textures", || {
-                let data =
-                    ob_core::cache::SourceBytes::open(path).with_context(|| format!("reading {}", path.display()))?;
-                texture_packs(&data)
-            })?;
+            let packs = ob_core::cache::file_cached(crate::BUILD_ID, path, "textures", || texture_file(path))?;
             Ok(std::sync::Arc::new(packs))
         };
         parse().map_err(std::sync::Arc::new)

@@ -2587,6 +2587,7 @@ name = "ob-asset-format"
 version = "0.10.0"
 dependencies = [
  "glam",
+ "log",
  "memmap2",
  "miniz_oxide 0.8.9",
  "ob-core",

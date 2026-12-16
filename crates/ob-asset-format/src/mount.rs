@@ -99,6 +99,9 @@ pub struct BaseSet {
     /// The mesh items of the graduated car units by their upper-case logical path
     /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
     mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
+    /// The game files whose texture packs are items (upper-case key): the bundle that holds them and the folder
+    /// `textures/<file>/` of their items (the textures kinds).
+    texture_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
     /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
     world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
@@ -230,8 +233,14 @@ impl BaseSet {
             if stamp.0 != size {
                 return Err(lay3(format!("{} is {} bytes; the record says {size}", path.display(), stamp.0)));
             }
-            let b = Bundle::open_shared(&path, bundle::Kind::Bundle).map_err(|r| r.in_pack(&rec.id))?;
             let trusted = kept.get(name).is_some_and(|k| (k.0, k.1, k.2) == stamp && k.3 == digest.to_string());
+            // A stamped bundle was verified in full: its directory is read without the checks it has passed.
+            let b = if trusted {
+                Bundle::open_shared_trusted(&path, bundle::Kind::Bundle)
+            } else {
+                Bundle::open_shared(&path, bundle::Kind::Bundle)
+            }
+            .map_err(|r| r.in_pack(&rec.id))?;
             if !trusted {
                 let got = b.digest();
                 if got != *digest {
@@ -303,6 +312,9 @@ impl BaseSet {
                 );
             }
         }
+        // The files of the units a textures kind graduated, by the folder their items are in. Two files with one
+        // folder (the compressed copy of a file next to it) are not told apart: neither is served from items.
+        let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
             let lay3 = |m: String| Refusal::new(Rule::Lay3, m).in_pack(&rec.id);
@@ -312,6 +324,16 @@ impl BaseSet {
                 digests.insert(key.clone(), d);
             }
             if let Some(ur) = rec.units.get(&unit).filter(|u| u.decoded) {
+                if (ur.has_kind(crate::graduate::Kind::name(&crate::textures::TEXTURES))
+                    || ur.has_kind(crate::graduate::Kind::name(&crate::textures::TEXTURES_GLOBALB)))
+                    && !key.ends_with(".LZC")
+                {
+                    let id = crate::textures::file_id(&f.path);
+                    texture_files
+                        .entry((unit.clone(), id))
+                        .and_modify(|v| *v = None)
+                        .or_insert_with(|| Some((key.clone(), b.clone())));
+                }
                 // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
                 if let Some(m) = whole_kept(b, &f.path, f.size) {
                     files.insert(key, Held::Kept(m));
@@ -362,6 +384,10 @@ impl BaseSet {
                 let _ = std::fs::remove_file(&tmp);
             }
         }
+        let texture_files = texture_files
+            .into_iter()
+            .filter_map(|((_, id), v)| v.map(|(key, b)| (key, (b, format!("textures/{id}/")))))
+            .collect();
         let skipped = rec.scan.skipped.iter().map(|(p, _)| p.replace('\\', "/").to_ascii_uppercase()).collect();
         Ok(BaseSet {
             id: rec.id,
@@ -371,6 +397,7 @@ impl BaseSet {
             dirs: std::sync::OnceLock::new(),
             items,
             mesh_items,
+            texture_files,
             world_files,
             hashed,
             added: Default::default(),
@@ -485,6 +512,36 @@ impl BaseSet {
     }
 }
 
+impl BaseSet {
+    /// A file changed in the game folder after the import (tests).
+    #[cfg(test)]
+    pub(crate) fn mark_added_for_test(&mut self, key: &str) {
+        self.added.insert(key.to_string());
+    }
+
+    /// The texture items of the game file `key`: `<n>.TOML` and `<n>/<HASH>.DDS|PNG`, slices of the bundle (empty
+    /// when the file was replaced in the game folder, is not graduated, or an item is not stored in place).
+    fn texture_items_of(&self, key: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        if self.added.contains(key) || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let Some((b, prefix)) = self.texture_files.get(key) else { return Vec::new() };
+        let Some(map) = b.shared_map() else { return Vec::new() };
+        let entries = b.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        for e in entries[from..].iter().take_while(|e| e.path.starts_with(prefix.as_str())) {
+            let start = e.data_offset as usize;
+            let Some(m) = e.mapped().then(|| ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize)).flatten()
+            else {
+                return Vec::new();
+            };
+            out.push((e.path[prefix.len()..].to_ascii_uppercase(), m));
+        }
+        out
+    }
+}
+
 impl ob_core::game_fs::Layer for BaseSet {
     fn get(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
         self.files.get(key).and_then(Held::get)
@@ -505,6 +562,9 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
         let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        if folder.eq_ignore_ascii_case("textures") {
+            return self.texture_items_of(key);
+        }
         if folder.eq_ignore_ascii_case("world") {
             // The region's table and scenery files, served with the track file when the kind took every scenery
             // chunk of the stream file (the loader never mixes items with the original's bytes).

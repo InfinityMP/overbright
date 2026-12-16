@@ -510,7 +510,7 @@ scripts/checks/loadgate.sh selftest                      # the statistics on gen
   an arm may name its own base set (`@set=DIR`, a base arm); the scene runs `overbright-import bench-unit` (the file
   next to BIN, or `UNIT_BIN`) once per run: the original's parser on the kept bytes where the unit is not graduated,
   the kind's loader of the open files where it is. Stages `unit open` and `unit load`; the two arms must report the
-  same model hash (Eq1) or the gate fails. A kind's graduation passes it, set against its stage-0 set, before it
+  same model hash (Eq1) or the gate fails. A unit of several kinds (a car's meshes and textures) is measured for one kind against a set graduated without it: `overbright-import graduate --without-kind <name> --unit <unit>` makes that set. A kind's graduation passes it, set against its stage-0 set, before it
   merges (performance.md §6).
 - **Modes** (`MODES`): `warm` (every file in the OS's file cache), `cold` (below), `cores` (warm, pinned with
   `taskset -c` to `LOW_CPUS`, default `0-3`: four cores of a low-end machine; the game's thread pools follow the
