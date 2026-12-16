@@ -1,39 +1,55 @@
 #!/bin/bash
-# Online play between two machines, stood in for by two network stacks on this one (docs/playing/online.md,
-# docs/developing/ob-server.md): the host game runs in an Ubuntu 22.04 container (its own network namespace, rootless
-# podman), the client game runs on this machine, natively or as the Windows build under Wine. They talk over real UDP
-# (QUIC) through the container's published port. Both are the developer harness's `--flow online`
-# (src/bin/game/dev/flow/online.rs): the host waits for the client, picks a sprint, both are held for the server's go
-# time, an AI driver takes each car to the finish, and each writes a report when the results arrive.
+# Online play between machines, stood in for by container networks on this one (docs/playing/online.md,
+# docs/developing/ob-server.md, docs/developing/online-test-network.md). Rootless podman only: no root, no sudo.
+# The host game runs in an Ubuntu 22.04 container; each client game runs in a container behind its own router
+# container (a "cone" router keeps a game's port for every destination, a "symmetric" one picks a new port per
+# destination); a public network segment holds the host and the slot for the rendezvous / relay (a UDP echo today).
+# Only the Windows client under Wine still runs on this machine, through a published port (#709 moves it behind a
+# router). Every game is the developer harness's `--flow online` (src/bin/game/dev/flow/online.rs): the host waits for
+# the others, picks a race (OB_ONLINE_MODE, default sprint), all are held for the server's go time, an AI driver takes
+# each car to the finish, and each writes a report when the results arrive.
 #
 #   online_two_hosts.sh OUTDIR [CASE…]
 #
 # Cases (default: all; name = client kind, host fps / client fps, link):
-#   linux-60-144     native client, host 60 fps, client 144 fps
-#   linux-30-200     native client, host 30 fps, client 200 fps
-#   wine-60-144      the Windows client under Wine, host 60 fps, client 144 fps
-#   linux-netem      native client 60 / host 60 with the container's link delayed 40 ms ± 10 ms and 2 % loss
-#                    (tc netem inside the container: SKIP when the container cannot set it, the reason in the log)
-# Checks per case, each a line in OUTDIR/online_two_hosts.txt:
-#   both games wrote a report; both name the same go time (server clock); each held its race the ticks the go time
+#   linux-60-144     client behind a cone router, host 60 fps, client 144 fps
+#   linux-30-200     client behind a symmetric router, host 30 fps, client 200 fps
+#   wine-60-144      the Windows client under Wine (this machine, published port), host 60 fps, client 144 fps
+#   linux-netem      client behind a cone router, 60 / 60 fps, the host's link delayed 40 ms ± 10 ms with 2 % loss
+#                    (tc netem inside the container: a FAIL when the container cannot set it, the reason in the log)
+#   three-games      two clients (cone router 144 fps, symmetric router 30 fps) and the host (60 fps): three games
+#   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
+#                    negative check (the client must fail with a connection error, no race, no report)
+#   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
+#                    shows nat-blocked fails because of the router and nothing else)
+#   routers          the routers themselves: the cone one keeps port 5555 to two destinations, the symmetric one does
+#                    not, and an unsolicited datagram from another echo port is dropped by both
+#   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair), with two
+#                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
+# Nothing is skipped: a case that cannot run (no netem, no tool, no network range) is a FAIL with its reason, because a
+# skipped network case proves nothing. A passing run needs every selected case to PASS.
+# Checks per race case, each a line in OUTDIR/online_two_hosts.txt:
+#   every game wrote a report; all name the same go time (server clock); each held its race the ticks the go time
 #   asked for (± 1.5); each green (the moment its tick stands for, on the server clock) came at the go time, no
-#   earlier than 5 ms before it and no later than a tick + 5 ms after it; both results lists are the same, two lines, both Finished (the server took both
-#   times: none reached beyond its own clock plus its allowance); each game's race time at the line agrees with the
-#   server's clock since the go time within 250 ms, and the time it reported is that race time (± a tick). The report
-#   itself goes out after the race-over hold (report_after_ms in the reports, about 3 s).
+#   earlier than 5 ms before it and no later than a tick + 5 ms after it; all results lists are the same, one line per
+#   game, all Finished (the server took every time: none reached beyond its own clock plus its allowance); each game's
+#   race time at the line agrees with the server's clock since the go time within 250 ms, and the time it reported is
+#   that race time (± a tick). The report itself goes out after the race-over hold (report_after_ms, about 3 s).
 #
 # Environment: NFSU2_ROOT (the game; required), PODMAN (default podman), LINUX_DEV_GAME (a dev-harness game built for
 # glibc 2.28, so it runs in the container), WIN_DEV_GAME (the Windows dev-harness game.exe), NATIVE_GAME (default
-# $CARGO_TARGET_DIR/release/game, a dev-harness build). Without LINUX_DEV_GAME / WIN_DEV_GAME both are built with
-# scripts/release/container/build.sh --linux --windows --dev-harness --fast into $ONLINE_BUILD (default
-# OUTDIR/build). PORT_BASE (default 27120): case n uses UDP port PORT_BASE + n on 127.0.0.1.
-# The player's folders: the native client runs under home_mask.sh; every case also checks that nothing in them
-# changed (newer than the run's start). Run the script itself outside the mask (rootless podman needs the real user).
-# Nothing is heard: the games run with NFSU2_AUDIO_HOST=none, the container has no /dev/snd, the Wine prefix has
-# its sound drivers off. Nothing is shown: the native client is headless; Wine runs on a private Xvfb. Each game
-# has its own data folder (the flow makes one) and its own NFSU2_CACHE_DIR under OUTDIR. Processes are waited for
-# and stopped by PID; the containers by their own name.
-# Exit: 0 every case passed (a SKIP counts), 1 a case failed, 2 usage. Last line:
+# $CARGO_TARGET_DIR/release/game, a dev-harness build; used by the socket trace and the Wine case's host-side client
+# path), NET_BASE (default 77: the networks are 10.NB.0-3.0/24), NOJOIN_TIMEOUT (seconds a client waits in nat-blocked,
+# default 40). Without LINUX_DEV_GAME / WIN_DEV_GAME both are built with scripts/release/container/build.sh --linux
+# --windows --dev-harness --fast into $ONLINE_BUILD (default OUTDIR/build). PORT_BASE (default 27120): case n uses UDP
+# port PORT_BASE + n.
+# The player's folders: every case also checks that nothing in them changed (newer than the run's start); the socket
+# trace and the Wine case's native path run under home_mask.sh. Run the script itself outside the mask (rootless podman
+# needs the real user). Nothing is heard: the games run with NFSU2_AUDIO_HOST=none, the containers have no /dev/snd,
+# the Wine prefix has its sound drivers off. Nothing is shown: the games are headless; Wine runs on a private Xvfb.
+# Each game has its own data folder and its own NFSU2_CACHE_DIR under OUTDIR. Processes are waited for and stopped by
+# PID; containers and networks by their own names (all removed at the end).
+# Exit: 0 every case passed, 1 a case failed or could not run, 2 usage. Last line:
 # "ONLINE_TWO_HOSTS: PASS|FAIL (cases) (N s)".
 set -u -o pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -43,7 +59,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 wine-60-144 linux-netem}
+CASES=${*:-linux-60-144 linux-30-200 wine-60-144 linux-netem three-games nat-blocked nat-forwarded routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -55,7 +71,9 @@ REP=$O/online_two_hosts.txt; : > "$REP"
 say() { echo "$*" | tee -a "$REP"; }
 
 # ---- the binaries ---------------------------------------------------------------------------------------------
-if [ -z "${LINUX_DEV_GAME:-}" ] || { [ -z "${WIN_DEV_GAME:-}" ] && [[ " $CASES " == *" wine-"* ]]; }; then
+RACE_CASES=0
+for c in $CASES; do case $c in routers | socket-trace) ;; *) RACE_CASES=1 ;; esac; done
+if [ $RACE_CASES = 1 ] && { [ -z "${LINUX_DEV_GAME:-}" ] || { [ -z "${WIN_DEV_GAME:-}" ] && [[ " $CASES " == *" wine-"* ]]; }; }; then
   B=${ONLINE_BUILD:-$O/build}
   say "building the container dev games into $B (log $B.log)"
   JOBS=${JOBS:-8} FETCH_NETWORK=${FETCH_NETWORK:-default} "$REPO/scripts/release/container/build.sh" --linux --windows --dev-harness --fast --no-check "$REPO" "$B" > "$B.log" 2>&1 \
@@ -63,8 +81,7 @@ if [ -z "${LINUX_DEV_GAME:-}" ] || { [ -z "${WIN_DEV_GAME:-}" ] && [[ " $CASES "
   LINUX_DEV_GAME=${LINUX_DEV_GAME:-$B/dist/linux-dev/game}
   WIN_DEV_GAME=${WIN_DEV_GAME:-$B/dist/windows-dev/game.exe}
 fi
-[ -x "$LINUX_DEV_GAME" ] || ck_die "no container game: $LINUX_DEV_GAME"
-[ -x "$NATIVE_GAME" ] || ck_die "no native game: $NATIVE_GAME"
+[ $RACE_CASES = 0 ] || [ -x "$LINUX_DEV_GAME" ] || ck_die "no container game: ${LINUX_DEV_GAME:-}"
 
 # ---- the host's image: Ubuntu 22.04 with what the game needs (lavapipe for a GPU-less container) and iproute2 ---
 CF=$O/Containerfile
@@ -72,7 +89,7 @@ cat > "$CF" <<'EOF'
 FROM docker.io/library/ubuntu:22.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libasound2 libudev1 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 \
-    libvulkan1 mesa-vulkan-drivers iproute2 && rm -rf /var/lib/apt/lists/*
+    libvulkan1 mesa-vulkan-drivers iproute2 nftables python3 && rm -rf /var/lib/apt/lists/*
 EOF
 IMG=localhost/overbright-online-host:$(sha256sum "$CF" | cut -c1-12)
 if ! "$PODMAN" image exists "$IMG"; then
@@ -85,7 +102,8 @@ XPID="" DNUM="" PFX=$O/win-home
 cleanup() {
   [ -n "$DNUM" ] && env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" DISPLAY=":$DNUM" WINEPREFIX="$PFX" wineserver -k > /dev/null 2>&1
   [ -n "$XPID" ] && kill "$XPID" 2> /dev/null && wait "$XPID" 2> /dev/null
-  for c in "${CONTAINERS[@]}"; do "$PODMAN" rm -f "$c" > /dev/null 2>&1; done
+  for c in "${CONTAINERS[@]}"; do "$PODMAN" rm -f -t 1 "$c" > /dev/null 2>&1; done
+  for c in "${NETS[@]}"; do "$PODMAN" network rm -f "$c" > /dev/null 2>&1; done
 }
 CONTAINERS=()
 trap cleanup EXIT
@@ -94,13 +112,14 @@ W() { env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" DISPLA
   WINEDLLOVERRIDES="mscoree=;mshtml=;winealsa.drv=;winepulse.drv=;wineoss.drv=;winecoreaudio.drv=" "$@"; }
 wine_up() {
   [ -n "$DNUM" ] && return 0
-  ck_need_tools wine Xvfb
-  [ -n "${WIN_DEV_GAME:-}" ] && [ -f "$WIN_DEV_GAME" ] || ck_die "no Windows game: ${WIN_DEV_GAME:-}"
+  local t
+  for t in wine Xvfb; do command -v "$t" > /dev/null 2>&1 || { WINE_WHY="$t is not installed: the Windows client cannot run"; return 1; }; done
+  [ -n "${WIN_DEV_GAME:-}" ] && [ -f "$WIN_DEV_GAME" ] || { WINE_WHY="no Windows game: ${WIN_DEV_GAME:-}"; return 1; }
   exec 9> "$O/xvfb.display"
   Xvfb -displayfd 9 -screen 0 1280x720x24 -nolisten tcp > "$O/xvfb.log" 2>&1 &
   XPID=$!
   for _ in $(seq 50); do DNUM=$(cat "$O/xvfb.display" 2> /dev/null); [ -n "$DNUM" ] && break; sleep 0.1; done
-  [ -n "$DNUM" ] || ck_die "Xvfb did not start ($O/xvfb.log)"
+  [ -n "$DNUM" ] || { WINE_WHY="Xvfb did not start ($O/xvfb.log)"; return 1; }
   W wineboot -u > "$O/wineboot.log" 2>&1
   W wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d x11 /f >> "$O/wineboot.log" 2>&1
   W wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f >> "$O/wineboot.log" 2>&1
@@ -117,26 +136,124 @@ player_touched() {
   done | head -3 | tr '\n' ' '
 }
 
-# ---- one case ---------------------------------------------------------------------------------------------------
+# ---- the test network (rootless podman networks; nothing needs root) ------------------------------------------------
+#   public   10.NB.0.0/24   the "internet": the public host game .10, the rendezvous / relay slot .20 (a UDP echo
+#                           stands in until ob-server's rendezvous exists), a game placed directly on it .30, and
+#                           the routers' outside addresses .41 (client 1's), .42 (client 2's), .43 (the host's)
+#   lan-c1   10.NB.1.0/24   client 1's home network: router .2, the game .10   (internal: no way out but the router)
+#   lan-c2   10.NB.2.0/24   client 2's home network: router .2, the game .10
+#   lan-h    10.NB.3.0/24   the host's home network: router .2, the game .10
+# A router is a container with two interfaces (eth0 outside, eth1 inside) and nftables: it forwards outwards, answers
+# only what a game inside sent first, and rewrites the source address (masquerade). "cone" keeps the game's own port for
+# every destination; "symmetric" picks a new random port for each destination (what defeats hole punching). A router
+# without a forwarded port drops everything unsolicited from outside; "forwarded" maps one UDP port to the game inside.
+NB=${NET_BASE:-77}
+NETS=()
+net_up() {
+  [ -n "${NET_READY:-}" ] && return 0
+  local n
+  for n in pub:0 lc1:1 lc2:2 lh:3; do
+    local flag=--internal; [ "${n%%:*}" = pub ] && flag=
+    "$PODMAN" network create $flag --subnet "10.$NB.${n##*:}.0/24" "ob-online-$$-${n%%:*}" > "$O/net-${n%%:*}.log" 2>&1 \
+      || { NET_WHY="could not create the test network ${n%%:*} (10.$NB.${n##*:}.0/24; set NET_BASE for a free range): $(head -c 200 "$O/net-${n%%:*}.log")"; return 1; }
+    NETS+=("ob-online-$$-${n%%:*}")
+  done
+  NET_READY=1
+}
+net() { echo "ob-online-$$-$1"; }
+# router_up NAME PUBIP LAN LANIP KIND [UDPPORT]: starts the router and waits until its rules are in.
+router_up() {
+  local name=$1 pubip=$2 lan=$3 lanip=$4 kind=$5 fwd=${6:-}
+  local masq=masquerade; [ "$kind" = symmetric ] && masq="masquerade random"
+  local script="nft add table ip nat; nft 'add chain ip nat post { type nat hook postrouting priority 100; }'
+    nft add rule ip nat post oifname eth0 $masq
+    nft add table ip filter
+    nft 'add chain ip filter input { type filter hook input priority 0; policy drop; }'
+    nft add rule ip filter input ct state established,related accept
+    nft add rule ip filter input iifname eth1 accept
+    nft 'add chain ip filter forward { type filter hook forward priority 0; policy drop; }'
+    nft add rule ip filter forward ct state established,related accept
+    nft add rule ip filter forward iifname eth1 accept"
+  if [ -n "$fwd" ]; then
+    script="$script
+    nft 'add chain ip nat pre { type nat hook prerouting priority -100; }'
+    nft add rule ip nat pre iifname eth0 udp dport $fwd dnat to ${lanip%.*}.10:$fwd
+    nft add rule ip filter forward ct status dnat accept"
+  fi
+  script="$script
+    echo router-ready; exec sleep 3600"
+  # The router's own address inside: the game's address is .10, the router's .2 (set with the network's ip=).
+  CONTAINERS+=("$name")
+  "$PODMAN" run -d --rm --stop-timeout 1 --name "$name" --network "$(net pub):ip=$pubip" --network "$(net "$lan"):ip=$lanip" \
+    --cap-add NET_ADMIN --sysctl net.ipv4.ip_forward=1 "$IMG" sh -c "$script" > "$O/router-$name.log" 2>&1 || return 1
+  local _
+  for _ in $(seq 50); do
+    "$PODMAN" logs "$name" 2> /dev/null | grep -q '^router-ready' && return 0
+    sleep 0.2
+  done
+  return 1
+}
+# stop_ctr NAME: stops a container by its own name
+stop_ctr() { "$PODMAN" rm -f -t 1 "$1" > /dev/null 2>&1; }
+# reap: removes every container an earlier case started (the routers keep running until here, their addresses are
+# reused by the next case)
+reap() { local c; for c in "${CONTAINERS[@]}"; do stop_ctr "$c"; done; CONTAINERS=(); }
+# lanip LAN: the router's address on a home network, and a game's
+LAN_NO() { case $1 in lc1) echo 1 ;; lc2) echo 2 ;; lh) echo 3 ;; esac; }
+
+# ---- one race case ----------------------------------------------------------------------------------------------
+#   run_case NAME HOSTFPS HOSTTOPO NETEM EXPECT KIND:CLIENTFPS:CLIENTTOPO…
+# HOSTTOPO: public (on the public network), blocked (behind a router without a forwarded port), forwarded (behind a
+# router that maps the game's UDP port), legacy (the container's own network with the port published on 127.0.0.1, for
+# a client on this machine: the Windows client under Wine, #709 moves it behind a router too).
+# CLIENTTOPO: cone | symmetric (behind that kind of router), direct (on the public network), legacy (this machine).
+# EXPECT: race (every game reaches the results) or no-join (the clients cannot reach the host: a passing negative check).
 FAIL=() N=0
 # kv FILE KEY: a report's value
 kv() { sed -n "s/^$2=//p" "$1" | head -1; }
+# fail NAME REASON: a case that cannot run or does not hold is a failure, never a skip
+fail() { say "$1: FAIL ($2)"; FAIL+=("$1"); }
+RACE_MODE=${OB_ONLINE_MODE:-sprint}
 run_case() {
-  local name=$1 kind=$2 hfps=$3 cfps=$4 netem=$5
-  N=$((N + 1))
-  local port=$((PORT_BASE + N)) d=$O/$name
-  mkdir -p "$d/host" "$d/client"
-  local cname="ob-online-$$-$N"
-  CONTAINERS+=("$cname")
+  local name=$1 hfps=$2 htopo=$3 netem=$4 expect=$5; shift 5
+  local clients=("$@") nclients=$#
+  N=$((N + 1)); reap
+  local port=$((PORT_BASE + N)) d=$O/$name players=$((nclients + 1))
+  mkdir -p "$d/host"
+  local c
+  for c in $(seq "$nclients"); do mkdir -p "$d/client$c"; done
+  local legacy=0 spec
+  [ "$htopo" = legacy ] && legacy=1
+  for spec in "${clients[@]}"; do
+    [[ "$spec" == wine:* || "$spec" == *:legacy ]] && legacy=1
+  done
+  if [ $legacy = 0 ] || [ "$htopo" != legacy ]; then
+    net_up || { fail "$name" "$NET_WHY"; return; }
+  fi
+  local hname="ob-online-$$-$N-host" rname=""
+  local hnet=() hip adv pre=":"
+  case $htopo in
+    public) hnet=(--network "$(net pub):ip=10.$NB.0.10"); adv=10.$NB.0.10 ;;
+    blocked | forwarded)
+      rname="ob-online-$$-$N-rh"
+      router_up "$rname" "10.$NB.0.43" lh "10.$NB.3.2" cone "$([ "$htopo" = forwarded ] && echo "$port")" \
+        || { fail "$name" "the host's router did not start (podman logs $rname)"; return; }
+      hnet=(--network "$(net lh):ip=10.$NB.3.10"); adv=10.$NB.0.43; pre="ip route replace default via 10.$NB.3.2" ;;
+    legacy) hnet=(-p "127.0.0.1:$port:$port/udp"); adv=127.0.0.1 ;;
+  esac
   local net_cmd=":"
   [ "$netem" = 1 ] && net_cmd='i=$(ip -o link | awk -F": " '"'"'$2 != "lo" {sub(/@.*/, "", $2); print $2; exit}'"'"'); tc qdisc add dev "$i" root netem delay 40ms 10ms loss 2% && echo "netem: on $i" || echo "netem: unavailable"'
-  say "$name: host (container, $hfps fps) port $port, client ($kind, $cfps fps)"
-  "$PODMAN" run --rm --name "$cname" --cap-add NET_ADMIN -p "127.0.0.1:$port:$port/udp" \
-    -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" \
-    -e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none \
-    -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id -e OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 \
-    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" -e OB_ONLINE_REPORT=/work/report.txt -e RUST_LOG=info \
-    "$IMG" sh -c "$net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
+  local desc="" i=0
+  for spec in "${clients[@]}"; do i=$((i + 1)); IFS=: read -r k f t <<< "$spec"; desc="$desc, client$i ($k $f fps, $t)"; done
+  say "$name: host (container, $hfps fps, $htopo) port $port$desc"
+  CONTAINERS+=("$hname")
+  local cenvc=(-e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info
+    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_REPORT=/work/report.txt)
+  "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
+    -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
+    -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id -e OVERBRIGHT_ONLINE_ADVERTISE="$adv" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" \
+    "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
   local code=""
   for _ in $(seq 600); do
@@ -146,51 +263,96 @@ run_case() {
     sleep 0.5
   done
   if [ "$netem" = 1 ] && grep -q '^netem: unavailable' "$d/host.log"; then
-    "$PODMAN" rm -f "$cname" > /dev/null 2>&1; wait "$hpid" 2> /dev/null
-    say "$name: SKIP (tc netem could not be set in the container; $d/host.log)"
-    return
+    stop_ctr "$hname"; wait "$hpid" 2> /dev/null
+    fail "$name" "tc netem could not be set in the container, so the delayed link was not tested; $d/host.log"; return
   fi
   if [ -z "$code" ]; then
-    "$PODMAN" rm -f "$cname" > /dev/null 2>&1; wait "$hpid" 2> /dev/null
-    say "$name: FAIL (the host printed no join code; $d/host.log)"; FAIL+=("$name"); return
+    stop_ctr "$hname"; wait "$hpid" 2> /dev/null
+    fail "$name" "the host printed no join code; $d/host.log"; return
   fi
-  local cpid
-  local cenv=(NFSU2_ROOT="$NFSU2_ROOT" NFSU2_CACHE_DIR="$d/client/cache" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none
-    OVERBRIGHT_ONLINE_NAME=Guest OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" RUST_LOG=info)
-  if [ "$kind" = wine ]; then
-    wine_up
-    mkdir -p "$d/client/tmp"
-    W "${cenv[@]}" NFSU2_ROOT="$(winpath "$NFSU2_ROOT")" NFSU2_CACHE_DIR="$(winpath "$d/client/cache")" \
-      OB_ONLINE_REPORT="$(winpath "$d/client/report.txt")" TMP="$(winpath "$d/client/tmp")" TEMP="$(winpath "$d/client/tmp")" \
-      timeout 900 wine "$WIN_DEV_GAME" --flow online > "$d/client.log" 2>&1 &
-    cpid=$!
-  else
-    env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${cenv[@]}" OB_ONLINE_REPORT="$d/client/report.txt" \
-      timeout 900 "$HERE/home_mask.sh" run "$d/client/mask" "$NATIVE_GAME" --flow online > "$d/client.log" 2>&1 &
-    cpid=$!
+  # The clients: each in its own container behind its own router (or direct / on this machine).
+  local cpids=() crcs=() n=0 clname
+  for spec in "${clients[@]}"; do
+    n=$((n + 1)); IFS=: read -r kind cfps topo <<< "$spec"
+    local cd=$d/client$n gw="" cnet=() cip=""
+    local cname="Guest$([ $n = 1 ] || echo "$n")"
+    case $topo in
+      cone | symmetric)
+        local lan=lc$n
+        router_up "ob-online-$$-$N-rc$n" "10.$NB.0.$((40 + n))" "$lan" "10.$NB.$n.2" "$topo" \
+          || { fail "$name" "client $n's $topo router did not start (podman logs ob-online-$$-$N-rc$n)"; stop_ctr "$hname"; wait "$hpid" 2> /dev/null; return; }
+        cnet=(--network "$(net "$lan"):ip=10.$NB.$n.10"); gw="ip route replace default via 10.$NB.$n.2" ;;
+      direct) cnet=(--network "$(net pub):ip=10.$NB.0.$((29 + n))"); gw=":" ;;
+    esac
+    if [ "$kind" = wine ]; then
+      wine_up || { fail "$name" "$WINE_WHY"; stop_ctr "$hname"; wait "$hpid" 2> /dev/null; return; }
+      mkdir -p "$cd/tmp"
+      W NFSU2_ROOT="$(winpath "$NFSU2_ROOT")" NFSU2_CACHE_DIR="$(winpath "$cd/cache")" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none \
+        OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" RUST_LOG=info \
+        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" \
+        OB_ONLINE_REPORT="$(winpath "$cd/report.txt")" TMP="$(winpath "$cd/tmp")" TEMP="$(winpath "$cd/tmp")" \
+        timeout 900 wine "$WIN_DEV_GAME" --flow online > "$d/client$n.log" 2>&1 &
+    elif [ "$topo" = legacy ]; then
+      env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_CACHE_DIR="$cd/cache" \
+        NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" \
+        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" RUST_LOG=info OB_ONLINE_REPORT="$cd/report.txt" \
+        timeout 900 "$HERE/home_mask.sh" run "$cd/mask" "$NATIVE_GAME" --flow online > "$d/client$n.log" 2>&1 &
+    else
+      local tmo=(); [ "$expect" = no-join ] && tmo=(-e OB_ONLINE_TIMEOUT="${NOJOIN_TIMEOUT:-40}")
+      clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
+      "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
+        -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$cd:/work" "${cenvc[@]}" "${tmo[@]}" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" \
+        "$IMG" sh -c "$gw; exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
+    fi
+    cpids+=($!)
+  done
+  for n in $(seq "$nclients"); do wait "${cpids[$((n - 1))]}"; crcs+=($?); done
+  local why=()
+  if [ "$expect" = no-join ]; then
+    # The host must still be waiting alone: stop it by name.
+    stop_ctr "$hname"; wait "$hpid" 2> /dev/null
+    for n in $(seq "$nclients"); do
+      [ "${crcs[$((n - 1))]}" != 0 ] || why+=("client $n exited cleanly although the host is unreachable")
+      [ ! -s "$d/client$n/report.txt" ] || why+=("client $n wrote a race report")
+      grep -q '^online: in the room' "$d/client$n.log" && why+=("client $n got into the room")
+      grep -q 'online: \(connection closed\|no results\)' "$d/client$n.log" || why+=("client $n's log names no connection failure ($d/client$n.log)")
+    done
+    grep -q 'players in; picking' "$d/host.log" && why+=("the host saw another player and picked a race")
+    [ -s "$d/host/report.txt" ] && why+=("the host wrote a race report")
+    local reason; reason=$(grep -h -m1 'online: \(connection closed\|no results\)' "$d/client1.log" | cut -c1-200)
+    if [ ${#why[@]} = 0 ]; then
+      say "$name: PASS (cannot be reached, as expected: client 1 says \"$reason\")"
+    else
+      fail "$name" "$(IFS=';'; echo "${why[*]}")"
+    fi
+    return
   fi
-  wait "$cpid"; local crc=$?
   # The host ends on its own once the results are out (it waits a few seconds for the others); bounded here.
-  local i=0
+  i=0
   while kill -0 "$hpid" 2> /dev/null && [ $i -lt 120 ]; do sleep 1; i=$((i + 1)); done
-  kill -0 "$hpid" 2> /dev/null && "$PODMAN" rm -f "$cname" > /dev/null 2>&1
+  kill -0 "$hpid" 2> /dev/null && stop_ctr "$hname"
   wait "$hpid"; local hrc=$?
-  local h=$d/host/report.txt c=$d/client/report.txt why=()
-  if [ "$kind" != wine ]; then
-    "$HERE/home_mask.sh" verify "$d/client/mask" > "$d/client-mask.txt" 2>&1 || why+=("the client wrote into the player's folders ($d/client-mask.txt)")
-  fi
+  local h=$d/host/report.txt
+  local reps=("host:$h")
+  for n in $(seq "$nclients"); do
+    reps+=("client$n:$d/client$n/report.txt")
+    [ -s "$d/client$n/report.txt" ] || why+=("no client $n report (rc ${crcs[$((n - 1))]})")
+    [ "$(ck_bad "$d/client$n.log")" = 0 ] || why+=("client $n log has panic/validation lines")
+    IFS=: read -r kind _ topo <<< "${clients[$((n - 1))]}"
+    [ "$topo" = legacy ] && [ "$kind" != wine ] && { "$HERE/home_mask.sh" verify "$d/client$n/mask" > "$d/client$n-mask.txt" 2>&1 \
+      || why+=("client $n wrote into the player's folders ($d/client$n-mask.txt)"); }
+  done
   local touched; touched=$(player_touched)
   [ -z "$touched" ] || why+=("the player's folders changed: $touched")
   [ -s "$h" ] || why+=("no host report (rc $hrc)")
-  [ -s "$c" ] || why+=("no client report (rc $crc)")
   [ "$(ck_bad "$d/host.log")" = 0 ] || why+=("host log has panic/validation lines")
-  [ "$(ck_bad "$d/client.log")" = 0 ] || why+=("client log has panic/validation lines")
   if [ ${#why[@]} = 0 ]; then
-    local hgo cgo; hgo=$(kv "$h" go_at_us); cgo=$(kv "$c" go_at_us)
-    [ "$hgo" = "$cgo" ] && [ "$hgo" != 0 ] || why+=("go times differ: host $hgo client $cgo")
-    local r
-    for r in "host:$h" "client:$c"; do
-      local who=${r%%:*} f=${r#*:}
+    local hgo; hgo=$(kv "$h" go_at_us)
+    local r who f
+    for r in "${reps[@]}"; do
+      who=${r%%:*}; f=${r#*:}
+      [ "$(kv "$f" go_at_us)" = "$hgo" ] && [ "$hgo" != 0 ] || why+=("go times differ: host $hgo $who $(kv "$f" go_at_us)")
       awk -v t="$(kv "$f" held_ticks)" -v n="$(kv "$f" need_s)" 'BEGIN { d = t - n * 60; exit !(d <= 1.5 && d >= -1.5) }' \
         || why+=("$who held $(kv "$f" held_ticks) ticks for $(kv "$f" need_s) s")
       awk -v n="$(kv "$f" need_s)" 'BEGIN { exit !(n >= 1.0) }' || why+=("$who: only $(kv "$f" need_s) s to hold")
@@ -200,26 +362,174 @@ run_case() {
         || why+=("$who crossed the line at $(kv "$f" crossed_ms) ms race time, $(kv "$f" crossed_server_ms) ms on the server clock")
       awk -v a="$(kv "$f" finish_ms)" -v b="$(kv "$f" crossed_ms)" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 17) }' \
         || why+=("$who reported $(kv "$f" finish_ms) ms for a crossing at $(kv "$f" crossed_ms) ms")
+      [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
     done
-    diff <(grep '^result=' "$h") <(grep '^result=' "$c") > /dev/null || why+=("the results lists differ")
-    [ "$(grep -c '^result=.*|Finished|' "$h")" = 2 ] || why+=("not two finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    [ "$(grep -c '^result=.*|Finished|' "$h")" = "$players" ] || why+=("not $players finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
   fi
   local sum
-  sum="go $(kv "$h" go_at_us 2> /dev/null); green host $(kv "$h" green_err_ms 2> /dev/null) ms client $(kv "$c" green_err_ms 2> /dev/null) ms; finish host $(kv "$h" finish_ms 2> /dev/null) (drift $(kv "$h" finish_drift_ms 2> /dev/null)) client $(kv "$c" finish_ms 2> /dev/null) (drift $(kv "$c" finish_drift_ms 2> /dev/null)) ms; held host $(kv "$h" held_ticks 2> /dev/null) client $(kv "$c" held_ticks 2> /dev/null) ticks"
+  sum="go $(kv "$h" go_at_us 2> /dev/null); green host $(kv "$h" green_err_ms 2> /dev/null) ms; finish host $(kv "$h" finish_ms 2> /dev/null) (drift $(kv "$h" finish_drift_ms 2> /dev/null)) ms; held host $(kv "$h" held_ticks 2> /dev/null) ticks"
+  for n in $(seq "$nclients"); do
+    local cr=$d/client$n/report.txt
+    sum="$sum; client$n green $(kv "$cr" green_err_ms 2> /dev/null) ms finish $(kv "$cr" finish_ms 2> /dev/null) (drift $(kv "$cr" finish_drift_ms 2> /dev/null)) ms held $(kv "$cr" held_ticks 2> /dev/null) ticks"
+  done
   [ "$netem" = 1 ] && sum="$sum; $(grep -m1 '^netem:' "$d/host.log")"
   if [ ${#why[@]} = 0 ]; then
     say "$name: PASS ($sum)"
   else
-    say "$name: FAIL ($(IFS=';'; echo "${why[*]}")) ($sum)"; FAIL+=("$name")
+    fail "$name" "$(IFS=';'; echo "${why[*]}") ($sum)"
+  fi
+}
+
+# ---- the routers themselves: what each does to a game's port --------------------------------------------------
+# A UDP echo on the public network (the rendezvous / relay slot, .20) names the address and port it saw. A game behind
+# a cone router sees the same port from both of the echo's ports; behind a symmetric router a different one; and a
+# datagram sent from another port of the echo to the game's mapped port is dropped (the router answers only the
+# destination the game wrote to).
+cat > "$O/echo.py" <<'EOF'
+import socket, threading
+other = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); other.bind(("0.0.0.0", 9002))   # no game ever writes to it
+def serve(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("0.0.0.0", port))
+    while True:
+        d, a = s.recvfrom(200)
+        if d.startswith(b"ping"):
+            s.sendto(("%s:%d" % a).encode(), a)
+        elif d.startswith(b"poke"):   # "poke ip:port": send a datagram from port 9002 to that address
+            ip, p = d.split()[1].decode().split(":")
+            other.sendto(b"intruder", (ip, int(p)))
+for p in (9000, 9001):
+    threading.Thread(target=serve, args=(p,), daemon=True).start()
+threading.Event().wait()
+EOF
+cat > "$O/probe.py" <<'EOF'
+import socket, sys, time
+echo = sys.argv[1]
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("0.0.0.0", 5555)); s.settimeout(3)
+seen = []
+for p in (9000, 9001):
+    s.sendto(b"ping", (echo, p)); seen.append(s.recvfrom(200)[0].decode())
+print("MAP", seen[0], seen[1], flush=True)
+s.sendto(b"poke %s" % seen[0].encode(), (echo, 9001))   # asks the echo's port 9002, which no game wrote to, to poke the first mapping
+s.settimeout(4)
+try:
+    d = s.recvfrom(200)[0]
+    print("GOT", d.decode(), flush=True)
+except socket.timeout:
+    print("GOT nothing", flush=True)
+EOF
+run_routers() {
+  local name=routers; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$O/$name"
+  say "$name: cone and symmetric router behaviour against a UDP echo on the public network"
+  local echo="ob-online-$$-$N-echo"; CONTAINERS+=("$echo")
+  "$PODMAN" run -d --rm --stop-timeout 1 --name "$echo" --network "$(net pub):ip=10.$NB.0.20" -v "$O/echo.py:/echo.py:ro" "$IMG" python3 /echo.py > /dev/null 2>&1 \
+    || { fail "$name" "the echo container did not start"; return; }
+  sleep 1
+  local why=() kind out a b sum=""
+  for kind in cone symmetric; do
+    router_up "ob-online-$$-$N-r-$kind" "10.$NB.0.41" lc1 "10.$NB.1.2" "$kind" || { why+=("the $kind router did not start"); continue; }
+    CONTAINERS+=("ob-online-$$-$N-p-$kind")
+    out=$("$PODMAN" run --rm --stop-timeout 1 --name "ob-online-$$-$N-p-$kind" --cap-add NET_ADMIN --network "$(net lc1):ip=10.$NB.1.10" \
+      -v "$O/probe.py:/probe.py:ro" "$IMG" sh -c "ip route replace default via 10.$NB.1.2; python3 /probe.py 10.$NB.0.20" 2>&1)
+    echo "$out" > "$O/$name/$kind.txt"
+    read -r _ a b <<< "$(grep '^MAP' <<< "$out")"
+    sum="$sum; $kind: ${a:-?} ${b:-?} $(grep '^GOT' <<< "$out")"
+    [ -n "$a" ] && [ -n "$b" ] || { why+=("$kind: no answer from the echo ($O/$name/$kind.txt)"); continue; }
+    [ "${a%%:*}" = "10.$NB.0.41" ] || why+=("$kind: the echo saw ${a%%:*}, not the router's address")
+    if [ "$kind" = cone ]; then
+      [ "${a##*:}" = 5555 ] && [ "${b##*:}" = 5555 ] || why+=("cone: the game's port 5555 became ${a##*:} / ${b##*:}")
+    else
+      [ "${a##*:}" != "${b##*:}" ] || why+=("symmetric: the same port ${a##*:} for both destinations")
+    fi
+    grep -q '^GOT nothing' <<< "$out" || why+=("$kind: a datagram from another echo port reached the game behind the router")
+    stop_ctr "ob-online-$$-$N-r-$kind"
+  done
+  stop_ctr "$echo"
+  if [ ${#why[@]} = 0 ]; then say "$name: PASS (${sum#; })"; else fail "$name" "$(IFS=';'; echo "${why[*]}")"; fi
+}
+
+# ---- online off: not one socket call -------------------------------------------------------------------------------
+# The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
+# parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
+# socket (a program that opens one) and the game with online ON must both be seen.
+cat > "$O/socktrace.gdb" <<'EOF'
+set pagination off
+set confirm off
+set debuginfod enabled off
+python
+import gdb
+def on_stop(ev):
+    if not isinstance(ev, gdb.BreakpointEvent):
+        return
+    rax = int(gdb.parse_and_eval("$rax")) & 0xFFFFFFFFFFFFFFFF
+    if rax != 0xFFFFFFFFFFFFFFDA:   # -ENOSYS: the call's entry (the stop at its return has the result)
+        return
+    nr = int(gdb.parse_and_eval("$orig_rax"))
+    print("SOCKETCALL %s domain=%d" % ("socket" if nr == 41 else "socketpair", int(gdb.parse_and_eval("$rdi")) & 0xFFFFFFFF))
+gdb.events.stop.connect(on_stop)
+end
+catch syscall socket
+catch syscall socketpair
+run
+# Keep going until the program is gone ("continue" then fails and ends the script); every stop runs the handler.
+while 1
+continue
+end
+EOF
+# trace_sockets OUTFILE CMD…: runs CMD under the tracer; prints the count of socket calls it made.
+trace_sockets() {
+  local out=$1; shift
+  timeout "${TRACE_TIMEOUT:-300}" gdb -q -batch -x "$O/socktrace.gdb" --args "$@" > "$out" 2>&1
+  grep -c '^SOCKETCALL' "$out"
+}
+run_socket_trace() {
+  local name=socket-trace d=$O/socket-trace; N=$((N + 1))
+  mkdir -p "$d"
+  say "$name: the game with online off makes no socket call (gdb catchpoints on socket/socketpair)"
+  local why=()
+  command -v gdb > /dev/null 2>&1 || { fail "$name" "gdb is not installed: the trace cannot run"; return; }
+  [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
+  # Witness 1: a planted socket must be seen (and so must a planted socketpair).
+  local planted; planted=$(trace_sockets "$d/planted.txt" python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM)')
+  [ "$planted" -ge 1 ] || why+=("the tracer did not see a planted socket ($d/planted.txt)")
+  local planted2; planted2=$(trace_sockets "$d/planted2.txt" python3 -c 'import socket; socket.socketpair()')
+  [ "$planted2" -ge 1 ] || why+=("the tracer did not see a planted socketpair ($d/planted2.txt)")
+  local gcmd=("$HERE/home_mask.sh" run "$d/mask-on" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  local genv=(NFSU2_ROOT="$NFSU2_ROOT" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none RUST_LOG=info)
+  # Witness 2: online ON (a host) must show sockets, or the tracer is blind to the game.
+  local on
+  env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-on" \
+    OVERBRIGHT_ONLINE_NAME=Host OVERBRIGHT_ONLINE_HOST="$d/host.id" OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OVERBRIGHT_ONLINE_PORT=$((PORT_BASE + 90)) \
+    OB_ONLINE_TIMEOUT=6 timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --flow online > "$d/on.txt" 2>&1
+  on=$(grep -c '^SOCKETCALL socket domain=\(2\|10\)$' "$d/on.txt")
+  [ "$on" -ge 1 ] || why+=("the game with online on showed no network socket: the tracer cannot see the game ($d/on.txt)")
+  # The check: online off.
+  gcmd=("$HERE/home_mask.sh" run "$d/mask-off" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-off" \
+    timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --shot explore "$d/off.png" > "$d/off.txt" 2>&1
+  local off; off=$(grep -c '^SOCKETCALL' "$d/off.txt")
+  grep -q 'exited normally' "$d/off.txt" || why+=("the traced game did not run to its end ($d/off.txt)")
+  [ "$off" = 0 ] || why+=("online off made $off socket call(s): $(grep -m3 '^SOCKETCALL' "$d/off.txt" | tr '\n' ' ')")
+  "$HERE/home_mask.sh" verify "$d/mask-off" > "$d/mask-off-verify.txt" 2>&1 || why+=("the traced game wrote into the player's folders")
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (online off: $off socket calls; witnesses: planted socket $planted, planted socketpair $planted2, online on $on)"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
   fi
 }
 
 for c in $CASES; do
   case $c in
-    linux-60-144) run_case "$c" linux 60 144 0 ;;
-    linux-30-200) run_case "$c" linux 30 200 0 ;;
-    wine-60-144) run_case "$c" wine 60 144 0 ;;
-    linux-netem) run_case "$c" linux 60 60 1 ;;
+    linux-60-144) run_case "$c" 60 public 0 race linux:144:cone ;;
+    linux-30-200) run_case "$c" 30 public 0 race linux:200:symmetric ;;
+    wine-60-144) run_case "$c" 60 legacy 0 race wine:144:legacy ;;
+    linux-netem) run_case "$c" 60 public 1 race linux:60:cone ;;
+    three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;
+    nat-blocked) run_case "$c" 60 blocked 0 no-join linux:60:cone ;;
+    nat-forwarded) run_case "$c" 60 forwarded 0 race linux:60:cone ;;
+    routers) run_routers ;;
+    socket-trace) run_socket_trace ;;
     *) ck_die "unknown case $c" ;;
   esac
 done
