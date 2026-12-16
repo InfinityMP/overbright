@@ -71,8 +71,8 @@ crates/ob-assets/src/mod_packs/strings.rs	4	the player's mod packs' strings and 
 crates/ob-assets/src/mod_packs/ui_art.rs	3	the player's mod packs' UI art files (user-chosen paths)
 crates/ob-assets/src/obpack/index.rs	1	the player's packs, mods and importers (user-chosen paths)
 crates/ob-menus/src/overlay/system/sources.rs	13	system files (/proc, /sys, /dev, /etc) and the program's own files
-crates/ob-sim/src/pad/ff_out.rs	2	system files (/proc, /sys, /dev, /etc) and the program's own files
-crates/ob-sim/src/pad/host.rs	1	a developer tool or an override folder from the environment
+crates/ob-pad/src/pad/ff_out.rs	2	system files (/proc, /sys, /dev, /etc) and the program's own files
+crates/ob-pad/src/pad/host.rs	1	a developer tool or an override folder from the environment
 crates/ob-settings/src/qol/crash.rs	1	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-settings/src/qol/saves.rs	3	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-assets/src/qol/setup.rs	12	the game-folder check (size and hash of key files before an import); the saved folder/pack/language choices; and the update note and portable settings of the install an older updater left (read to find its game folder)

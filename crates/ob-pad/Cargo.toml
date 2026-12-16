@@ -1,0 +1,39 @@
+[package]
+name = "ob-pad"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's controller layer: gamepad and wheel input (gilrs, XInput, hot-plug) and force feedback / rumble output."
+license.workspace = true
+publish = false
+
+# The device side of the controllers (`pad::host`, `pad::worker`, `pad::xinput`, `pad::ff_out`, `pad::hid_rumble`).
+# On the simulation layer's pad model and the layers below it; no window or audio crate, checked by
+# scripts/checks/crate_layers.sh.
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-settings = { path = "../ob-settings" }
+ob-sim = { path = "../ob-sim" }
+gilrs = "0.11"
+log.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The force-feedback output's DirectInput 8 path (`pad::ff_out`) and the PlayStation pads' HID rumble (`pad::hid_rumble`), Microsoft's `windows` bindings, MIT OR Apache-2.0.
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_XboxController",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
+ob-testkit = { path = "../ob-testkit" }

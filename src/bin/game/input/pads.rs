@@ -57,8 +57,8 @@ impl Game {
                     screens::ControlsPage::Joypad
                 };
                 let name = |b: ob_sim::pad::Binding| {
-                    if d.layout == ob_sim::pad::host::Layout::Modern {
-                        ob_sim::pad::host::modern_binding_name(b, d.family)
+                    if d.layout == ob_pad::pad::host::Layout::Modern {
+                        ob_pad::pad::host::modern_binding_name(b, d.family)
                     } else {
                         b.name()
                     }
@@ -198,7 +198,7 @@ impl Game {
         // The FE stick rows run every frame (their repeat state with them).
         let stick = self.platform.pads.stick_pressed();
         // Controller extra (Modern layout): the footers name the pad used last.
-        let modern = |d: &&ob_sim::pad::host::Device| d.layout == ob_sim::pad::host::Layout::Modern;
+        let modern = |d: &&ob_pad::pad::host::Device| d.layout == ob_pad::pad::host::Layout::Modern;
         if !self.platform.pads.any_modern() {
             ob_settings::pad::extras::set_prompt(None);
         } else if let Some(d) = self.platform.pads.devices.iter().filter(modern).find(|d| !d.report.mask & d.last.mask != 0) {

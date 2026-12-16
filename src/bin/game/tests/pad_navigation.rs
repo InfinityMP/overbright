@@ -1,7 +1,7 @@
 //! #305: a controller reaches what the keyboard reaches in driving scenes.
 
 use super::*;
-use ob_sim::pad::host::Btn;
+use ob_pad::pad::host::Btn;
 
 fn pad_game() -> Game {
     crate::tests::testkit::game();
@@ -10,7 +10,7 @@ fn pad_game() -> Game {
     let mut profile = Profile::new("PADNAV");
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(profile);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     game.advance_for(1.0 / 60.0).unwrap();
     assert_eq!(game.platform.pads.devices.len(), 1);
     game

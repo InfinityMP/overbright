@@ -185,14 +185,14 @@ fn is_move(k: Key) -> bool {
 }
 
 /// A button's key in the launcher.
-/// An XInput pad's event as gilrs would give it (`ob_sim::pad::xinput`:
+/// An XInput pad's event as gilrs would give it (`ob_pad::pad::xinput`:
 /// the same keys whichever path reads the pad). A button's code is its
 /// standard button's number past 0x1000.
-pub fn from_xinput(e: ob_sim::pad::xinput::InputEvent) -> PadEv {
-    use ob_sim::pad::xinput::InputEvent;
+pub fn from_xinput(e: ob_pad::pad::xinput::InputEvent) -> PadEv {
+    use ob_pad::pad::xinput::InputEvent;
     match e {
-        InputEvent::Button(b, true) => PadEv::Pressed(ob_sim::pad::host::gilrs_button(b), 0x1000 + b as u32),
-        InputEvent::Button(b, false) => PadEv::Released(ob_sim::pad::host::gilrs_button(b), 0x1000 + b as u32),
+        InputEvent::Button(b, true) => PadEv::Pressed(ob_pad::pad::host::gilrs_button(b), 0x1000 + b as u32),
+        InputEvent::Button(b, false) => PadEv::Released(ob_pad::pad::host::gilrs_button(b), 0x1000 + b as u32),
         InputEvent::Stick(a, v) => {
             let axis = [gilrs::Axis::LeftStickX, gilrs::Axis::LeftStickY, gilrs::Axis::RightStickX, gilrs::Axis::RightStickY];
             PadEv::Axis(axis.get(a).copied().unwrap_or(gilrs::Axis::Unknown), v)
@@ -203,8 +203,8 @@ pub fn from_xinput(e: ob_sim::pad::xinput::InputEvent) -> PadEv {
 /// One poll of XInput's slots through the same filter as gilrs's events:
 /// the keys, each with its pad's name and vendor id. A pad that comes gets
 /// a log line saying how it is read.
-pub fn xinput_keys(x: &mut ob_sim::pad::xinput::SlotReader, nav: &mut PadNav, now: Instant) -> Vec<(Key, String, u16)> {
-    use ob_sim::pad::xinput::SlotChange;
+pub fn xinput_keys(x: &mut ob_pad::pad::xinput::SlotReader, nav: &mut PadNav, now: Instant) -> Vec<(Key, String, u16)> {
+    use ob_pad::pad::xinput::SlotChange;
     let mut evs = Vec::new();
     for c in x.poll(now) {
         match c {
@@ -218,7 +218,7 @@ pub fn xinput_keys(x: &mut ob_sim::pad::xinput::SlotReader, nav: &mut PadNav, no
     let mut changes = Vec::new();
     for s in x.pads() {
         changes.clear();
-        ob_sim::pad::xinput::input_events(&s.prev, &s.inputs, &mut changes);
+        ob_pad::pad::xinput::input_events(&s.prev, &s.inputs, &mut changes);
         evs.extend(changes.iter().map(|&e| (s.info.id, from_xinput(e))));
     }
     let mut out = Vec::new();
@@ -578,14 +578,14 @@ mod tests {
     }
 
     /// Fake XInput slots (one shared state for the test to change).
-    struct Slots(std::sync::Arc<std::sync::Mutex<Option<ob_sim::pad::xinput::XPad>>>);
+    struct Slots(std::sync::Arc<std::sync::Mutex<Option<ob_pad::pad::xinput::XPad>>>);
 
-    impl ob_sim::pad::xinput::Slots for Slots {
-        fn state(&mut self, slot: u8) -> Option<ob_sim::pad::xinput::XPad> {
+    impl ob_pad::pad::xinput::Slots for Slots {
+        fn state(&mut self, slot: u8) -> Option<ob_pad::pad::xinput::XPad> {
             if slot == 0 { *self.0.lock().unwrap() } else { None }
         }
         fn ids(&mut self, _: u8) -> Option<(u16, u16)> {
-            Some(ob_sim::pad::xinput::STEAM_VIRTUAL)
+            Some(ob_pad::pad::xinput::STEAM_VIRTUAL)
         }
     }
 
@@ -594,7 +594,7 @@ mod tests {
     /// and the left stick move; what was held at the connect is no press.
     #[test]
     fn a_steam_pad_through_xinput_navigates() {
-        use ob_sim::pad::xinput::{SlotReader, XPad};
+        use ob_pad::pad::xinput::{SlotReader, XPad};
         let state = std::sync::Arc::new(std::sync::Mutex::new(Some(XPad { buttons: 0x2000, ..Default::default() })));
         let mut x = SlotReader::new(Box::new(Slots(state.clone())));
         let mut nav = PadNav::default();
@@ -613,9 +613,9 @@ mod tests {
         assert_eq!(keys(&mut x, &mut nav, t, XPad::default()), []);
         assert_eq!(keys(&mut x, &mut nav, t, XPad { lx: 30000, ..Default::default() }), [Key::Right]);
         let p = x.pads().next().expect("the pad");
-        assert_eq!((p.info.vid, p.info.pid), ob_sim::pad::xinput::STEAM_VIRTUAL);
+        assert_eq!((p.info.vid, p.info.pid), ob_pad::pad::xinput::STEAM_VIRTUAL);
         // The gilrs (Windows.Gaming.Input) copy of the same pad is left out.
-        let other = |id, vid, pid| ob_sim::pad::xinput::OtherPad::new(id, vid, pid, [0; 16]);
+        let other = |id, vid, pid| ob_pad::pad::xinput::OtherPad::new(id, vid, pid, [0; 16]);
         assert_eq!(x.hidden(&[other(0, 0x28DE, 0x11FF), other(1, 0x054C, 0x09CC)]), [0]);
     }
 

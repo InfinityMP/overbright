@@ -839,7 +839,7 @@ pub(crate) struct Platform {
     pub(crate) rear_view_bound: Option<wgpu::TextureView>,
     /// The controllers (`ob_sim::pad`): gilrs in the window, the synthetic
     /// script (`NFSU2_PAD_SCRIPT`) everywhere.
-    pub(crate) pads: ob_sim::pad::host::Host,
+    pub(crate) pads: ob_pad::pad::host::Host,
     /// A controller's Back on the main menu asked to quit.
     pub(crate) exit_requested: bool,
     /// Streamed textures for the front end's next draw (the showcase's
@@ -870,7 +870,7 @@ impl Platform {
             input: Default::default(),
             dir_repeat: Default::default(),
             rear_view_bound: None,
-            pads: ob_sim::pad::host::Host::new(false),
+            pads: ob_pad::pad::host::Host::new(false),
             exit_requested: false,
             ui_uploads: Vec::new(),
             chyron: None,

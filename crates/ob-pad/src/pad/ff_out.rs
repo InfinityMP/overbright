@@ -1,4 +1,4 @@
-//! Playing [`super::ff::Command`]s on a device: the DirectInput 8 calls
+//! Playing [`ob_sim::pad::ff::Command`]s on a device: the DirectInput 8 calls
 //! the original makes (docs/formats/front-end.md, **Force feedback**)
 //! turned into the host's force-feedback API.
 //!
@@ -16,7 +16,7 @@
 //! becomes 0..0xFFFF. A DirectInput direction along +X (DIEFF_CARTESIAN,
 //! one axis) is evdev direction 0x4000, as SDL and Wine map it.
 
-use super::ff::{Command, Effect};
+use ob_sim::pad::ff::{Command, Effect};
 
 pub mod dinput;
 
@@ -111,7 +111,7 @@ pub fn condition(e: &Effect, axis: usize) -> Option<(i32, i32, i32)> {
 #[cfg(target_os = "linux")]
 pub mod evdev {
     use super::*;
-    use crate::pad::ff::Wave;
+    use ob_sim::pad::ff::Wave;
     use std::fs::File;
     use std::os::unix::io::AsRawFd;
 
@@ -306,15 +306,15 @@ pub mod evdev {
                 }
                 Effect::Jolt { magnitude } => (
                     FF_PERIODIC,
-                    super::super::ff::JOLT_MS as u16,
+                    ob_sim::pad::ff::JOLT_MS as u16,
                     Params {
                         periodic: Periodic {
                             waveform: FF_SQUARE,
-                            period: super::super::ff::JOLT_PERIOD_MS as u16,
+                            period: ob_sim::pad::ff::JOLT_PERIOD_MS as u16,
                             magnitude: level(magnitude),
                             offset: 0,
                             phase: 0,
-                            envelope: Envelope { fade_length: super::super::ff::JOLT_FADE_MS as u16, ..zero },
+                            envelope: Envelope { fade_length: ob_sim::pad::ff::JOLT_FADE_MS as u16, ..zero },
                             custom_len: 0,
                             custom_data: std::ptr::null_mut(),
                         },
@@ -471,7 +471,7 @@ pub mod evdev {
         #[test]
         #[ignore = "needs NFSU2_FF_NODE, a force-feedback event node"]
         fn plays_on_a_device_node() {
-            use crate::pad::ff::{Command::*, Effect::*, Slot};
+            use ob_sim::pad::ff::{Command::*, Effect::*, Slot};
             let node = std::env::var("NFSU2_FF_NODE").expect("NFSU2_FF_NODE");
             let mut d = Device::open(std::path::Path::new(&node)).expect("an FF node");
             let calls = [

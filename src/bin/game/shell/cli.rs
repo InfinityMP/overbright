@@ -217,7 +217,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
     game.online_net_start();
     // The window reads the real controllers too (hot-plug through gilrs).
     let t = ob_core::prof::span("start: controllers");
-    game.platform.pads = ob_sim::pad::host::Host::new(true);
+    game.platform.pads = ob_pad::pad::host::Host::new(true);
     drop(t);
     game.apply_pad_maps();
     // Development guard: with NFSU2_HEADLESS_ONLY set (the developers' and the

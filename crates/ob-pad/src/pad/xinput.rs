@@ -19,7 +19,7 @@
 //! which [`super::worker::PadInfo::legacy_uuid`] names so that a map saved
 //! under it carries over.
 
-use super::extras::PadInputs;
+use ob_settings::pad::extras::PadInputs;
 use super::host::Btn;
 use super::worker::{Backend, FfKey, Note, PadInfo};
 use std::time::{Duration, Instant};
@@ -1051,7 +1051,8 @@ mod tests {
     /// attached and drives, with a silent first pad out of the way.
     #[test]
     fn an_xinput_only_pad_drives() {
-        use crate::pad::{driving, host::Host};
+        use crate::pad::host::Host;
+        use ob_sim::pad::driving;
         let slots = Fake::default();
         let pads = slots.pads.clone();
         pads.lock().unwrap()[0] = Some((XPad { lx: 20000, ..Default::default() }, None));
