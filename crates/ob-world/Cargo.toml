@@ -1,0 +1,40 @@
+[package]
+name = "ob-world"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's world crate: the player's car and its world stepped with no window, graphics, audio or game pads."
+license.workspace = true
+publish = false
+build = "build.rs"
+
+# The player's drive state (`player`: the car, its world, the chase view, the world clock, the impact shake), the racer's
+# run (`progress`), a drawn object's id (`draw_id`) and the `World` that steps them (`sim_world`). On the simulation layer
+# and the layers below it; no window, graphics, audio or game-pad crate, checked by scripts/checks/crate_layers.sh.
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-formats = { path = "../ob-formats" }
+ob-map = { path = "../ob-map" }
+ob-assets = { path = "../ob-assets" }
+ob-sim = { path = "../ob-sim" }
+glam.workspace = true
+anyhow.workspace = true
+ob-settings = { path = "../ob-settings" }
+# The state file (`replay::state_file`): the snapshot's types, its body and its field-by-field dump.
+serde.workspace = true
+serde_json.workspace = true
+postcard.workspace = true
+xxhash-rust.workspace = true
+
+[dev-dependencies]
+# The test kit (crates/ob-testkit, docs/developing/testing.md).
+ob-testkit = { path = "../ob-testkit" }
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
+ob-formats = { path = "../ob-formats", features = ["dev-harness"] }
+ob-map = { path = "../ob-map", features = ["dev-harness"] }
+ob-assets = { path = "../ob-assets", features = ["dev-harness"] }
+ob-sim = { path = "../ob-sim", features = ["dev-harness"] }
+ob-settings = { path = "../ob-settings", features = ["dev-harness"] }
+
+[features]
+# The developer harness's hooks (the root package's `dev-harness` turns it on).
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-settings/dev-harness"]

@@ -1,6 +1,21 @@
 # Asset format: world (regions, stream sections, scenery placements, visibility, lights, props, world animation, fog)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — implemented: the region table (§3.2), the detail limit and the scenery sections with their
+placements (§3.4.1, the `world` kind of `crates/ob-asset-format/src/world.rs`, graduated by `overbright-import graduate
+--kind world`); the rest is design.** What the kind writes today: `region.toml` and `sections/<n>.toml` + `<n>.bin`
+with the scenery only (no `lights`, `flares`, `props`, `emitters`); every other chunk of both track files stays
+residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
+files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
+texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
+bytes (rebuilt from the items), and the rebuild of a first load is made cheap: the file map is read by a reader for the
+writer's own text (the general TOML reader remains the fallback), once per file, and the three chunks of a scenery section
+are rebuilt from one read of its file (L4RA's stream file, 118 MB: about 2.1 s before, about 0.4 s of CPU after, on the
+reference machine under load; docs/developing/checks.md "Load-speed gate"); the loader of the remaining open files
+(visibility, lights, props, world animations, fog) is the next slices. Exact round trip checked for all eight
+regions (122,178 placements, every key `placement:<REGION>/<scenery>/<index>` the original's). Differences from the draft
+below: the rest of `0x34151` after the detail limit (804 bytes, open meaning) is kept in `region.toml` as the bytes
+field `u_0x04` instead of the residual, so the chunk is rebuilt whole; the node of a scenery chunk names its section
+as a last entry `#<scenery number>` in the node's `items`. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: `schemas/region.schema.json`, `visibility.schema.json`, `section.schema.json`, `smackables.schema.json`,
 `world-anims.schema.json`, `fog.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
@@ -210,6 +225,7 @@ world/L4RA/effects.bin
 | `schema` | string | – | yes | – | `ob.region/1.0` |
 | `region` | string `[A-Za-z0-9]{2,8}` | – | yes | – | The region's name; MUST equal the unit's folder name (`WLD.1`). |
 | `detail_limit` | u32 | – | yes | – | `0x34151` +0x00 (verified, 0x800DFC). |
+| `u_0x04` | bytes | – | no | none | The bytes of `0x34151` after the detail limit (804 in the reference install; **open**), kept as found. Written by the importer so the chunk is rebuilt whole. |
 | `section` | array of tables | – | yes | – | The stream-section table in original order; each entry is a `stream_section` record. |
 | `effects` | array descriptor, layout `emitter_description` | – | no | none | The region's particle effect descriptions, opaque (§3.8); absent when its `0x35021` chunk holds none. |
 | `extras` | table | – | no | – | conventions §9. |
@@ -474,6 +490,12 @@ Layout `light` (0x60 bytes, alignment 4; 0x48E3D0):
 | 0x38 | 4 | `f32` | `const` | – | 65354.0 (bits `0x477F4A00`) in every light; meaning open. |
 | 0x3C | 32 | `u32[8]` | `u_0x3c` | – | **open**. Holds a u16 at +0x3C and from +0x3E the light's name (`EL_XO_StreetLightC_08`), NUL-terminated and zero-filled in all 5,597 lights (measured). |
 | 0x5C | 4 | `u32` | `pad` | – | |
+
+A lamp a map mod places ([map-editor.md](../map-editor.md) "Placed lamps") is one more `light` of this layout, added
+to the pack of the section it stands in when the world loads: `kind` 2, `sub` 2, `on` 1, `colour` the lamp's colour
+times its strength, `position`, `outer_m` its reach, `inner_m` its full-strength radius, `direction` (0, 0, −1),
+`intensity` 1, `cone` 0, and the box tree's leaves its reach touches list it. The pack's file is not written; the mod
+keeps the numbers in its `[lamp]` section.
 
 #### 3.4.4 Flare pack (`0x80135100`)
 
@@ -1001,6 +1023,22 @@ loaded world gave 1,375 and 296 [to verify which placements it included].)
   `fill`. `0x8003B600` is decoded with proof `values` and kept as a shadow (residual.md §3.2).
 - Container chunks are rebuilt from their children (`fate = "container"`).
 
+### 5.1 The game's reader of the scenery items
+
+`World::parse` takes the scenery sections from the mounted base set's items (`world::open_scenery`: `region.toml` and
+`sections/*`, read with the checks of §3 and §8 and turned into the engine's `ScenerySection`s in its order: stream
+sections in table order, scenery sections in file order) in place of parsing the stream file's `0x80034100` chunks. The
+layer serves them only when the stream file's map shows **every** top-level scenery chunk of the file as a container
+whose `0x34101`–`0x34103` are decoded nodes of their own (a chunk kept whole, a chunk with a kept child, or a stream
+file replaced in the game folder reads the original as before: the loader never mixes items with the original's
+bytes). Then the stream file is read **without those chunks' bodies** (`Layer::sparse`: the header of each stays, the
+body is zero, the other chunks are rebuilt as before, the content check is left out, as nothing but `World::parse` asks
+for it), so the scenery is not encoded into 118 MB of L4RA's stream file and parsed again. The section and region
+files are stored (kind version 2) so they map in place. A change to the track cache's inputs is none: the cache is keyed
+on the files' identity, which the layer answers from its record without a rebuild.
+`game --prepare` cooks the track cache of every other region the set holds as open files (the step "the base set's
+other tracks"; the importer cannot call the loader), so a first load of any track is a cache hit.
+
 ## 6. Equality and verification
 
 ### 6.1 Levels
@@ -1160,3 +1198,5 @@ Instances per scenery section (L4RA): median 29, 90th percentile 229, maximum 61
 median 17, maximum 89. A whole-region load reads the external arrays as stored bundle entries; the TOML parts of
 L4RA (~2.5 MB) parse in ~0.05–0.1 s [guess] on the first cook only. Import of all eight regions' world data:
 ~2–4 s [guess], dominated by the residual's deflate.
+
+The section files (`sections/<n>.toml`) are read by a line reader for the writer's own text form (the general TOML reader is the fallback and the two are tested to agree), in parallel per region. A world unit stores its file maps over 1 MiB (the stream file's is about 19 MB of text) instead of deflating them, so a rebuild does not inflate them.

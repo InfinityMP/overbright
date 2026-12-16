@@ -286,9 +286,12 @@ impl GameMedia {
         let mut c = self.speech.borrow_mut();
         let s = c.get_or_insert_with(|| {
             let viv = ob_formats::formats::viv::Viv::mount_game(&self.root)?;
-            let banks: Vec<_> = ["UG2_Speech", "nisaudio"]
-                .iter()
-                .filter_map(|n| Some((n.to_string(), ob_audio::audio::speech::Bank::load(&viv, n)?)))
+            // The in-game bank as the game picks it (a single-language edition's `UG2_Speech_GR`), then the NIS bank.
+            let speech = ob_audio::audio::speech::Bank::load_in_game(&viv, ob_assets::game_assets::text_language());
+            let banks: Vec<_> = speech
+                .map(|(n, b)| (n.to_string(), b))
+                .into_iter()
+                .chain(ob_audio::audio::speech::Bank::load(&viv, "nisaudio").map(|b| ("nisaudio".to_string(), b)))
                 .collect();
             Some((viv, banks))
         });

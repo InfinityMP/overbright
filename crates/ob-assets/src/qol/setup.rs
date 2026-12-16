@@ -49,6 +49,14 @@ pub struct Check {
     /// Where the music comes from when it can play ("the game folder", "the
     /// game disc in D:\", …).
     pub music_source: Option<String>,
+    /// Why the in-game voices stay silent, when they do
+    /// ([`ob_formats::formats::viv::MusicFiles::speech_problem`]): a
+    /// warning, as for the music.
+    pub speech: Option<String>,
+    /// The in-game speech bank when it is a language's own (a
+    /// single-language edition's `UG2_Speech_GR`), in words
+    /// ([`ob_formats::formats::viv::MusicFiles::speech_words`]).
+    pub speech_bank: Option<String>,
 }
 
 impl Check {
@@ -107,6 +115,8 @@ pub fn check_for(root: &Path, hash: bool, language: &str) -> Check {
         let m = ob_formats::formats::viv::music_files(root);
         c.music = m.problem();
         c.music_source = m.source().filter(|_| c.music.is_none()).map(str::to_string);
+        c.speech = m.speech_problem(language);
+        c.speech_bank = m.speech_words(language).filter(|_| c.speech.is_none());
     }
     c
 }
@@ -325,7 +335,7 @@ pub fn text_source(root: &Path, language: &str) -> String {
 /// The language files of the game folder alone ([`installed_languages`] without what mod packs add).
 pub fn game_languages(root: &Path) -> Vec<String> {
     let Some(dir) = ob_formats::formats::viv::find_ci(root, "LANGUAGES") else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return Vec::new() };
     let mut v: Vec<String> = rd
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
@@ -417,6 +427,12 @@ pub fn check_lines(c: &Check, fp: Option<&ob_core::fingerprint::Fingerprint>) ->
     }
     if let Some(m) = &c.music {
         v.push((Mark::Warn, format!("No music: {m}")));
+    }
+    if let Some(m) = &c.speech {
+        v.push((Mark::Warn, format!("No in-game voices: {m}")));
+    }
+    if let Some(b) = &c.speech_bank {
+        v.push((Mark::Info, format!("In-game voices: {b}")));
     }
     if let Some(s) = c.music_source.as_deref().filter(|s| *s != "the game folder") {
         // Only a source outside the game folder (the game disc, the registry's drive) gets the note.
@@ -533,6 +549,13 @@ pub fn windows_candidates(
 }
 
 #[cfg_attr(windows, allow(dead_code))]
+/// The entries of `dir`, by name: the candidates are tried in one order on every machine.
+fn sorted_children(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = ob_core::dir_order::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    v.sort();
+    v
+}
+
 fn unix_candidates() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
     let game = "EA GAMES/Need for Speed Underground 2";
@@ -542,9 +565,7 @@ fn unix_candidates() -> Vec<PathBuf> {
         let lib = home.join(steam).join("steamapps");
         v.push(lib.join("common/Need for Speed Underground 2"));
         // Proton prefixes of non-Steam installs.
-        if let Ok(d) = std::fs::read_dir(lib.join("compatdata")) {
-            prefixes.extend(d.filter_map(|e| e.ok()).map(|e| e.path().join("pfx")));
-        }
+        prefixes.extend(sorted_children(&lib.join("compatdata")).into_iter().map(|p| p.join("pfx")));
     }
     for parent in [
         "Games",
@@ -554,9 +575,7 @@ fn unix_candidates() -> Vec<PathBuf> {
         "Games/Heroic/Prefixes",
         ".cxoffice",
     ] {
-        if let Ok(d) = std::fs::read_dir(home.join(parent)) {
-            prefixes.extend(d.filter_map(|e| e.ok()).map(|e| e.path()));
-        }
+        prefixes.extend(sorted_children(&home.join(parent)));
     }
     for p in prefixes {
         for pf in ["Program Files (x86)", "Program Files"] {

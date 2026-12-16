@@ -104,12 +104,12 @@ enum Input {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn an_option_changed_by_any_input_is_in_force_in_its_tick() {
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     super::testkit::game();
     super::test_isolation::exclusive();
     let mut game = Game::new().unwrap();
     game.pacing.clock = Some(100.0);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     let category = options::Category::GraphicsGroup(options::GraphicsGroup::Effects);
     let tick = |game: &mut Game| {
         game.pacing.clock = game.pacing.clock.map(|t| t + 1.0 / 60.0);

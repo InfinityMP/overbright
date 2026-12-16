@@ -40,7 +40,7 @@ impl Other {
 /// "Avoid Cars as a traffic car" (type 2, vtable 0x785950): the object it
 /// tracks (+0x218, by `Other::id`), the time to it when it took it
 /// (+0x21C) and its look (+0x220).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Avoid {
     pub(super) target: usize,
     pub(super) time: f32,
@@ -342,7 +342,10 @@ impl TrafficLane {
         let mut ahead: Vec<(f32, &Entry)> = entries[1..]
             .iter()
             .filter(|e| e.s >= me.s)
-            .map(|e| ((e.s - me.s).powi(2) + (self.off_lane(f, e, s0.lane) - mine).powi(2), e))
+            .map(|e| {
+                let (ds, dl) = (e.s - me.s, self.off_lane(f, e, s0.lane) - mine);
+                (ds * ds + dl * dl, e)
+            })
             .collect();
         ahead.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, e) in ahead {

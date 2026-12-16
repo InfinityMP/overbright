@@ -13,7 +13,7 @@
 #   <source dir>: a working tree, copied without its git-ignored files.
 #
 # Environment: JOBS (default 4: cargo jobs and the container's CPU limit), PODMAN (default podman),
-# OB_SOURCE_URL (where the source is published; build.rs passes it on, docs/developing/building-releases.md),
+# ONLY_SERVER=1 (with --dev-harness: builds only ob-server and ob-rv-probe into dist/<target>-dev/), OB_SOURCE_URL (where the source is published; build.rs passes it on, docs/developing/building-releases.md),
 # IMAGE (the Windows image, default overbright-build:<hash of Containerfile>), IMAGE_LINUX (default
 # overbright-build-linux:<hash of Containerfile.linux>); each is built when missing. FETCH_NETWORK (default
 # none: the crate cache is used as it is; set it to default to download missing crates first, e.g. after a
@@ -102,7 +102,7 @@ run() { # run <image> <network: default|none> <env...>: inside.sh in the image
         -v "$OUT/src:/src:ro" -v "$HERE/inside.sh:/inside.sh:ro" -v "$OUT/cargo-home:/cargo-home" \
         -v "$OUT/target-linux:/target-linux" -v "$OUT/target-windows:/target-windows" -v "$OUT/dist:/dist" \
         -e CARGO_BUILD_JOBS="$JOBS" -e OB_VERSION="$OB_VERSION" -e OB_COMMIT="$OB_COMMIT" \
-        -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -e OB_SOURCE_URL="${OB_SOURCE_URL:-}" "$@" "$img" bash /inside.sh
+        -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -e OB_SOURCE_URL="${OB_SOURCE_URL:-}" -e ONLY_SERVER="${ONLY_SERVER:-0}" "$@" "$img" bash /inside.sh
 }
 {
     # The crates once (no network unless FETCH_NETWORK=default; cargo fetch then works from the cache), then the build offline.

@@ -88,6 +88,9 @@ pub enum CollisionOrigin {
 pub struct DrawnCollision {
     pub remove: Vec<Vec<Vec3>>,
     pub faces: Vec<ob_map::tools::map::draw::DrawnFace>,
+    /// The face records the mod's mesh collision keeps for its added props ([`ob_map::tools::map::format::CollisionEdit::Mesh`]),
+    /// in the mods' order: written as they are, after the drawn faces.
+    pub meshes: Vec<[u8; 32]>,
 }
 
 impl DrawnCollision {
@@ -98,6 +101,7 @@ impl DrawnCollision {
         for e in edits.into_iter().filter(|e| e.region().eq_ignore_ascii_case(region)) {
             match e {
                 CollisionEdit::Remove { corners, .. } => d.remove.push(corners.clone()),
+                CollisionEdit::Mesh { faces, .. } => d.meshes.extend(ob_map::tools::map::format::mesh_records(faces).unwrap_or_default()),
                 _ => d.faces.extend(ob_map::tools::map::draw::faces(e)),
             }
         }
@@ -105,7 +109,7 @@ impl DrawnCollision {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.remove.is_empty() && self.faces.is_empty()
+        self.remove.is_empty() && self.faces.is_empty() && self.meshes.is_empty()
     }
 }
 
@@ -400,6 +404,8 @@ impl World {
         true
     }
 
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
+    #[allow(clippy::disallowed_methods, reason = "a count: no order reaches a result")]
     fn scenery_collision(
         &mut self,
         edits: &[SceneryEdit],
@@ -480,6 +486,8 @@ impl World {
         let first_drawn = add.len();
         add.extend(drawn.faces.iter().map(|f| world_face(&drawn_local(f), Mat4::IDENTITY)));
         origin.extend(drawn.faces.iter().map(|_| CollisionOrigin::Drawn));
+        add.extend(drawn.meshes.iter().map(super::mesh_collision::face_of_record));
+        origin.extend(drawn.meshes.iter().map(|_| CollisionOrigin::Added));
         // Each new face into every pack whose grid covers it.
         let mut per_pack: HashMap<usize, Vec<(CollisionFace, Vec<(usize, u16)>)>> = HashMap::new();
         for (k, f) in add.iter().enumerate() {
@@ -609,6 +617,7 @@ impl std::error::Error for WriteError {}
 /// it ([`packs_of`]); the result is every touched pack's chunk bytes with
 /// its section number, in pack order. Each is parsed again and compared
 /// with what was written, and no two packs may share a section.
+#[allow(clippy::disallowed_methods, reason = "sorted right after")]
 pub fn write_edited_packs(
     base: &[CollisionPack],
     cut: &HashMap<usize, HashSet<u16>>,

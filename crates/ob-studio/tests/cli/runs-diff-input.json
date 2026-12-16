@@ -1,0 +1,29 @@
+{
+  "changes": [
+    {
+      "a": "1",
+      "b": "0.5",
+      "field": "throttle",
+      "part": "Your input"
+    }
+  ],
+  "command": "runs.diff",
+  "exit": 0,
+  "format": 1,
+  "hash_every": 1,
+  "hash_tick": null,
+  "last_tick": [
+    359,
+    359
+  ],
+  "more": 0,
+  "ok": true,
+  "only_in_the_hash": false,
+  "parts_at": 100,
+  "run": "same1",
+  "same": false,
+  "tick": 100,
+  "time": 1.6670000553131104,
+  "whole_world": true,
+  "with": "input100"
+}

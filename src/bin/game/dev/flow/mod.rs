@@ -178,11 +178,11 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
     // The start scene: Enter after `NFSU2_FLOW_SCENE` seconds (default 2).
     let wait: f32 = std::env::var("NFSU2_FLOW_SCENE").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0);
     let mut t = 0.0;
-    while game.scenes.shop.is_some() && t < wait {
+    while game.sim.scene.is_some() && t < wait {
         game.advance_for(1.0 / 60.0)?;
         t += 1.0 / 60.0;
     }
-    if game.scenes.shop.is_some() {
+    if game.sim.scene.is_some() {
         tap(game, KeyCode::Enter)?;
     }
     log(game, "scene over");

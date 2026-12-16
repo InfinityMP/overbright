@@ -1,6 +1,6 @@
 # Asset format: roads, AI routes, traffic data, track markers, custom races
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — `ob.road-net` and `ob.ai-routes` implemented** (kind `roads`, `crates/ob-asset-format/src/roads.rs`: encoder, decoder and a strict item reader, Eq2 over all 226 route files and 105 networks of the reference install; the game's route readers take the open items, §6); `ob.route-paths`, `ob.track-markers` and `ob.ai-tuning` are implemented too (encoder and decoder, §12); the rest of this page is design only. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 This page defines how the original's route folders (`TRACKS/ROUTES<REGION>/`), the AI tuning of the global data,
@@ -574,7 +574,7 @@ A file whose fill, record size or constants (§3.5) differ is kept whole in the 
 
 ### 5.4 AI tuning
 
-From the unpacked `GLOBAL/GlobalB.lzc`: `0x34B00` (first 0xAE0 bytes; a longer body sends the rest to the residual)
+From the unpacked `GLOBAL/GlobalB.lzc`: `0x34B00` (exactly 0xAE0 bytes; a body of another size is kept whole in the residual)
 into `tuning`. `GLOBALB.BUN` is byte-identical to the unpacked `GlobalB.lzc` in known editions; its residual map
 points at the same items.
 
@@ -606,15 +606,25 @@ lists and `AiTuning`. Because every route chunk except `0x3414C` is Eq2, a trans
 original chunk and run today's parsers on it; Eq1 is still computed and compared for every file. Post-load products (the free-roam pruning per stage, `src/bin/game/loads/cache.rs:52`; the
 racing speeds; the point grid) are computed from the model and are not stored.
 
-**Readers that open route files themselves today** and must take the model instead (parity.md §2): the AI
-routes' load (`src/ai/route/mod.rs:202`, a `std::fs::read` after `game_fs::path`); the route triggers' load, which
-takes the first `Paths*` file of `ROUTESL4RA` in directory order (`crates/ob-menus/src/frontend/career/triggers.rs:102`, harmless only
-because every Paths file of a region carries the same triggers); the light-probe field, which lists the route folder
-(`crates/ob-render/src/render/enh/lighting/probes/field.rs:255`); the free-roam reset zones, which join the root without `game_fs`
-(`src/bin/game/input/dispatch.rs:403`); `load_route` and `load_markers` (`crates/ob-map/src/frontend/career/routes.rs:23`, `:85`);
-the traffic load (`src/bin/game/sim/traffic/mod.rs:144`, `:147`); the free-roam route memo
-(`src/bin/game/loads/cache.rs:64`, `:68`); the custom races' network (`crates/ob-map/src/tools/map/race.rs:16`); the read-ahead
-list (`src/bin/game/loads/read_ahead.rs:36`), which becomes a bundle read-ahead.
+**The readers take the open items** (#97). `ob_core::game_fs::read_route` / `open_route_file` give a route file as the
+engine's route parsers read it: when the mounted base set holds the file as items (its unit graduated by the roads,
+route-paths and track-markers kinds) the bytes are made from the items, without the residual's digests and with the
+region's `paths.toml` parsed once (`route_paths::parsed`), and kept in the asset cache under the original file's recorded
+digest (`game_fs::ROUTE_CACHE`, the next start reads the cache entry); else the file is read as before. Because every
+route chunk is `bytes` (Eq2) except `0x3414C` (the shadow keeps the unread rest), the bytes are the original file's, and
+today's parsers (`RouteFile::parse`, `RoadNet::parse`, `ResetZone`, `TrafficZone`, `RouteTriggers`) run unchanged. The
+readers that use it: the AI routes' load (`ob-sim` `ai/route/mod.rs`), the career's triggers and markers
+(`ob-assets` `frontend/career/triggers.rs`, `ob-map` `frontend/career/routes.rs`: `load_route`, `load_markers`), the
+light-probe field (`ob-render` `enh/lighting/probes/field.rs`), the free-roam reset zones (`src/bin/game/input/dispatch.rs`,
+which joined the root without `game_fs`), the traffic load and the free-roam route memo (`src/bin/game/sim/traffic/mod.rs`,
+`loads/cache.rs`), the custom races' network (`ob-map` `tools/map/race.rs`, which used `std::fs::read`), the map editor's
+free-roam lines, and the dyno's markers (through `load_markers`). The race set-up only names the files; the traffic load
+reads them. The read-ahead of such a file brings the bundle's parts it touches (its items, map and kept bytes) or, once
+made, the cache entry, and never rebuilds the file (`Layer::open_route_parts`).
+
+**The directory-order quirk is gone.** The career's `RouteTriggers::load` took the first `Paths*` file of `ROUTESL4RA` in
+directory order. It reads `PathsFreeRoam.bin` by name, the file a free-roam track load reads; a test checks that every
+`Paths*` file of L4RA gives the same kind 13–15, 0xB, 0x11, 0x12 and 0x13 triggers, so nothing the game shows changes.
 
 Tests: Eq1 and Eq2 over all 355 route files and the AI chunks of the reference install; the region-dedupe check
 (§5.2) as a test that fails if an edition breaks it; a property test that `ob.race` written and read again gives the
@@ -688,3 +698,20 @@ MRG.3 covers the refused operations of §4.
 
 Import: reading 31 MB and writing ≈ 22 MB, all Eq2 checks included, well under a second per region on one core
 [guess]. Custom races: a few kilobytes each.
+
+## 12. Implemented: route paths, track markers and AI tuning (#97, 0.11)
+
+What exists in `crates/ob-asset-format`: the codecs between the original chunks and the items of this page for three kinds. The game's route readers take them through `game_fs::read_route` (§6).
+
+| Kind | Module | Chunk | Items | Proof |
+|---|---|---|---|---|
+| `ob.route-paths` | `route_paths.rs` | `0x3414A` triggers, `0x3414D` barriers | `world/<REGION>/routes/paths.toml` | `bytes` (Eq2) |
+| `ob.route-paths` | `route_paths.rs` | `0x3414C` checkpoint lists | the same file | `values` (Eq1; every track file's chunk is the shadow) |
+| `ob.track-markers` | `track_markers.rs` | `0x34146` | `world/<REGION>/routes/markers/<All\|FreeRoam>.toml` | `bytes` |
+| `ob.ai-tuning` | `ai_tuning.rs` | `0x34B00` of `GLOBALB.BUN` | `global/ai/tuning.toml` + `tuning.bin` | `bytes` |
+
+- **Region sharing** (§5.2) is `route_paths::Plan`: built from all `Paths*.bin` of a region, it makes the one `paths.toml` and answers `claim` for each chunk. A file whose triggers, barriers or checkpoint read part differ from the shared ones gets `roads/<trk>.paths.toml`, and all its chunks point there. Setting the road network's `paths = "own"` (§3.3) is the road kind's job, from `Plan::items`.
+- **Not claimed, kept whole** (never refused): a trigger record whose size does not fit its point count, a kind above 20 or kinds out of order; a barrier with over 4 groups or a non-zero unused group slot; a checkpoint list over 33 points or a track twice; a markers chunk with a broken fill or constant; a tuning chunk of any size but 0xAE0 (the tail case of §5.4 is not implemented: the whole chunk stays).
+- **Reference install**: all 113 `Paths*` files, the 16 markers files (2,114 records) and `GLOBALB.BUN` rebuild byte for byte from the items. The tests are `route_paths/tests.rs`, `track_markers/tests.rs` and `ai_tuning/tests.rs`; the install tests skip when `NFSU2_ROOT` has no game.
+- **Tuning** joins unit `global` as the kind `ai-tuning`, a plug-in of the cars kind (`ai_tuning.rs`: it takes chunk `0x34B00` of `GLOBAL/GLOBALB.BUN`, the cars kind never sees it); route paths (`route-paths`) and track markers (`track-markers`) are kinds of the `world-*` units next to `world` and `roads`, each version 1.
+- The three are registered kinds (`graduate::builtin()`), each with its own scope; `route-paths` and `track-markers` share the files of `TRACKS/ROUTES<R>/` with `roads` by chunk id (`world`, `roads`, `route-paths` and `track-markers` together make a `world-<REGION>` unit, recorded as `parts`).

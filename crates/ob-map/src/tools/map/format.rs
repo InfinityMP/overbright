@@ -75,6 +75,84 @@ pub struct MapMod {
     /// Textures swapped and colours tinted on single props ([`PropLook`]); left out of the JSON when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub looks: Vec<PropLook>,
+    /// Lamps the mod places ([`PlacedLamp`]); left out of the JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lamps: Vec<PlacedLamp>,
+}
+
+/// At most this many placed lamps in one mod.
+pub const MAX_LAMPS: usize = 2_000;
+/// A placed lamp's outer radius, metres (the original's street lamps have 30; the moon 9999).
+pub const MIN_LAMP_RADIUS: f32 = 1.0;
+pub const MAX_LAMP_RADIUS: f32 = 200.0;
+/// A placed lamp's intensity: the factor of its colour, 0 (off) to this.
+pub const MAX_LAMP_INTENSITY: f32 = 4.0;
+
+/// A lamp the mod places: one new point-light record of the region's light packs (the kind the original's street
+/// lamps are, docs/modding/asset-format/world.md "Light pack"), which lights the cars as they are lit by any lamp and
+/// lights the props the mod added or moved around it at night (docs/modding/map-editor.md "Placed lamps").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacedLamp {
+    /// Names the lamp within the mod (a-z 0-9 - _).
+    pub id: String,
+    pub region: String,
+    #[serde(with = "super::ops::glam_json::vec3")]
+    pub position: Vec3,
+    /// Red, green, blue (0 to 255) as the light record has them.
+    pub colour: [u8; 3],
+    /// The outer radius in metres: the light's reach.
+    pub radius: f32,
+    /// The radius inside which the light is at full strength, metres (0 to `radius`).
+    pub inner: f32,
+    /// The light's strength: its colour's factor (0 to [`MAX_LAMP_INTENSITY`]); 1 takes the colour as it is (the
+    /// original's lamps have colours near (110, 110, 125), so a colour of 255 wants about 0.45).
+    pub intensity: f32,
+}
+
+impl PlacedLamp {
+    /// A warm street lamp of the original's brightness: sodium orange at half strength (the colour the game's car
+    /// light sees is about (128, 95, 55), near the original lamps' (110, 110, 125)), 30 m reach, full strength
+    /// within 10 m.
+    pub fn new(id: &str, region: &str, position: Vec3) -> PlacedLamp {
+        PlacedLamp { id: id.into(), region: region.into(), position, colour: [255, 190, 110], radius: 30.0, inner: 10.0, intensity: 0.5 }
+    }
+
+    /// Whether the lamp holds values the file can hold (the reader and every op check this one rule).
+    pub fn check(&self) -> Result<(), String> {
+        if !valid_region(&self.region) {
+            return Err(format!("`{}` is not a region name", self.region));
+        }
+        if !valid_id(&self.id) {
+            return Err(format!("`{}` is not an id (a-z, 0-9, - and _, at most 40)", self.id));
+        }
+        if !self.position.is_finite() || self.position.abs().max_element() > MAX_COORD {
+            return Err("a lamp must stand on the map".into());
+        }
+        if !self.radius.is_finite() || !(MIN_LAMP_RADIUS..=MAX_LAMP_RADIUS).contains(&self.radius) {
+            return Err(format!("a lamp reaches {MIN_LAMP_RADIUS} to {MAX_LAMP_RADIUS} m"));
+        }
+        if !self.inner.is_finite() || !(0.0..=self.radius).contains(&self.inner) {
+            return Err("a lamp's full-strength radius is between 0 and its reach".into());
+        }
+        if !self.intensity.is_finite() || !(0.0..=MAX_LAMP_INTENSITY).contains(&self.intensity) {
+            return Err(format!("a lamp's strength is 0 to {MAX_LAMP_INTENSITY}"));
+        }
+        Ok(())
+    }
+
+    /// The light's strength at distance `d` metres: 1 within `inner`, falling straight to 0 at `radius` (the
+    /// game's own weight for a light on a car, 0x4893A0, squared distances: 1 - (d² - in²) / (out² - in²)).
+    pub fn weight_at(&self, d: f32) -> f32 {
+        if d >= self.radius {
+            return 0.0;
+        }
+        if d <= self.inner {
+            return 1.0;
+        }
+        let (d2, i2, o2) = (d * d, self.inner * self.inner, self.radius * self.radius);
+        (1.0 - (d2 - i2) / (o2 - i2)).clamp(0.0, 1.0)
+    }
 }
 
 /// At most this many props with a changed look in one mod.
@@ -190,19 +268,61 @@ pub enum CollisionEdit {
         outline: Vec<Vec3>,
         surface: u8,
     },
+    /// The walls and floors built from an added prop's mesh (docs/modding/map-editor.md "Collision from a mesh"):
+    /// `object` is the add's id, `faces` the 32-byte face records (hex) the build wrote for it, the record the
+    /// builder takes back to rebuild without a trace of the old placement. `surface`, `levels` and `flip` are
+    /// how it was built, kept for the next rebuild.
+    Mesh {
+        id: String,
+        region: String,
+        object: String,
+        surface: u8,
+        levels: bool,
+        flip: bool,
+        faces: Vec<String>,
+    },
+}
+
+/// At most this many faces in one object's mesh collision.
+pub const MAX_MESH_FACES: usize = 8_192;
+
+/// The face records of a mesh edit's hex lines (None when a line is not 64 hex digits).
+pub fn mesh_records(faces: &[String]) -> Option<Vec<[u8; 32]>> {
+    faces
+        .iter()
+        .map(|h| {
+            let b = h.as_bytes();
+            if b.len() != 64 || !b.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            let mut r = [0u8; 32];
+            for (i, o) in r.iter_mut().enumerate() {
+                *o = u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()?;
+            }
+            Some(r)
+        })
+        .collect()
+}
+
+/// A face record as the hex line a mesh edit keeps.
+pub fn mesh_hex(r: &[u8; 32]) -> String {
+    r.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl CollisionEdit {
     pub fn region(&self) -> &str {
         match self {
-            CollisionEdit::Remove { region, .. } | CollisionEdit::Wall { region, .. } | CollisionEdit::Ground { region, .. } => region,
+            CollisionEdit::Remove { region, .. }
+            | CollisionEdit::Wall { region, .. }
+            | CollisionEdit::Ground { region, .. }
+            | CollisionEdit::Mesh { region, .. } => region,
         }
     }
 
     /// A drawn wall's or ground's id (None for a removal).
     pub fn id(&self) -> Option<&str> {
         match self {
-            CollisionEdit::Wall { id, .. } | CollisionEdit::Ground { id, .. } => Some(id),
+            CollisionEdit::Wall { id, .. } | CollisionEdit::Ground { id, .. } | CollisionEdit::Mesh { id, .. } => Some(id),
             CollisionEdit::Remove { .. } => None,
         }
     }
@@ -250,6 +370,17 @@ impl CollisionEdit {
                 }
                 if super::draw::triangulate(outline).is_none() {
                     return Err("a ground's outline must not cross itself".into());
+                }
+            }
+            CollisionEdit::Mesh { object, faces, .. } => {
+                if !valid_id(object) {
+                    return Err(format!("`{object}` is not an id (a-z, 0-9, - and _, at most 40)"));
+                }
+                if faces.is_empty() || faces.len() > MAX_MESH_FACES {
+                    return Err(format!("a mesh's collision has 1 to {MAX_MESH_FACES} faces"));
+                }
+                if mesh_records(faces).is_none() {
+                    return Err("a mesh's face is 32 bytes as 64 hex digits".into());
                 }
             }
         }
@@ -682,7 +813,7 @@ impl MapMod {
             }
             if let Some(kind) = l.strip_prefix('[') {
                 let Some(kind) = kind.strip_suffix(']') else { return err(n, "a section name must end with `]`") };
-                if !["prop.move", "prop.delete", "prop.add", "look", "race", "collision.remove", "collision.wall", "collision.ground"]
+                if !["prop.move", "prop.delete", "prop.add", "look", "race", "collision.remove", "collision.wall", "collision.ground", "collision.mesh", "lamp"]
                     .contains(&kind)
                 {
                     return err(n, format!("unknown section [{kind}]"));
@@ -752,6 +883,12 @@ impl MapMod {
                         return err(b.line, format!("more than {MAX_LOOKS} looks"));
                     }
                 }
+                "lamp" => {
+                    m.lamps.push(Self::parse_lamp(b)?);
+                    if m.lamps.len() > MAX_LAMPS {
+                        return err(b.line, format!("more than {MAX_LAMPS} lamps"));
+                    }
+                }
                 k if k.starts_with("collision.") => {
                     let e = Self::parse_collision(b)?;
                     e.check().or_else(|e| err(b.line, e))?;
@@ -803,6 +940,12 @@ impl MapMod {
                 return err(b.line, "this prop already has a look in an earlier [look]");
             }
             looked.push(k);
+        }
+        let mut lamp_ids = std::collections::HashSet::new();
+        for (b, l) in blocks.iter().filter(|b| b.kind == "lamp").zip(&m.lamps) {
+            if !lamp_ids.insert(l.id.clone()) {
+                return err(b.line, format!("lamp id `{}` used twice", l.id));
+            }
         }
         let mut ids = std::collections::HashSet::new();
         for (b, r) in blocks.iter().filter(|b| b.kind == "race").zip(&m.races) {
@@ -860,6 +1003,42 @@ impl MapMod {
         Ok(look)
     }
 
+    fn parse_lamp(b: &Block) -> Result<PlacedLamp, FormatError> {
+        b.check_keys(&["id", "region", "position", "colour", "radius", "inner", "intensity"])?;
+        let (i, il) = b.need("id")?;
+        if !valid_id(i) {
+            return err(il, format!("`{i}` is not an id (a-z, 0-9, - and _, at most 40)"));
+        }
+        let (r, rl) = b.need("region")?;
+        let (p, pl) = b.need("position")?;
+        let (c, cl) = b.need("colour")?;
+        let num = |key: &str, default: f32| -> Result<f32, FormatError> {
+            match b.one(key)? {
+                Some((v, l)) => v.parse().map_err(|_| FormatError { line: l, message: format!("`{v}` is not a number") }),
+                None => Ok(default),
+            }
+        };
+        let colour = {
+            let mut w = c.split_whitespace().map(str::parse::<u8>);
+            match (w.next(), w.next(), w.next(), w.next()) {
+                (Some(Ok(r)), Some(Ok(g)), Some(Ok(b)), None) => [r, g, b],
+                _ => return err(cl, "`colour` is red, green and blue, each 0 to 255"),
+            }
+        };
+        let radius = num("radius", 30.0)?;
+        let lamp = PlacedLamp {
+            id: i.to_string(),
+            region: region(r, rl)?,
+            position: vec3(p, pl)?,
+            colour,
+            radius,
+            inner: num("inner", radius / 3.0)?,
+            intensity: num("intensity", 1.0)?,
+        };
+        lamp.check().or_else(|e| err(b.line, e))?;
+        Ok(lamp)
+    }
+
     fn parse_collision(b: &Block) -> Result<CollisionEdit, FormatError> {
         let (r, rl) = b.need("region")?;
         let region = region(r, rl)?;
@@ -887,6 +1066,25 @@ impl MapMod {
                 let (h, hl) = b.need("height")?;
                 let height = h.parse().map_err(|_| FormatError { line: hl, message: format!("`{h}` is not a number") })?;
                 CollisionEdit::Wall { id: id(b)?, region, from: vec3(f, fl)?, to: vec3(t, tl)?, height, surface: surface(b)? }
+            }
+            "collision.mesh" => {
+                b.check_keys(&["id", "region", "object", "surface", "levels", "flip", "face"])?;
+                let (o, ol) = b.need("object")?;
+                if !valid_id(o) {
+                    return err(ol, format!("`{o}` is not an id (a-z, 0-9, - and _, at most 40)"));
+                }
+                let flag = |k: &str| -> Result<bool, FormatError> {
+                    b.one(k)?.map_or(Ok(false), |(v, l)| yes_no(v, l))
+                };
+                CollisionEdit::Mesh {
+                    id: id(b)?,
+                    region,
+                    object: o.to_string(),
+                    surface: surface(b)?,
+                    levels: flag("levels")?,
+                    flip: flag("flip")?,
+                    faces: b.all("face").map(|(v, _)| v.to_ascii_lowercase()).collect(),
+                }
             }
             _ => {
                 b.check_keys(&["id", "region", "point", "surface"])?;
@@ -1077,7 +1275,32 @@ impl MapMod {
                     }
                     let _ = writeln!(s, "surface = {surface}");
                 }
+                CollisionEdit::Mesh { id, region, object, surface, levels, flip, faces } => {
+                    let yn = |b: &bool| if *b { "yes" } else { "no" };
+                    let _ = writeln!(
+                        s,
+                        "\n[collision.mesh]\nid = {id}\nregion = {region}\nobject = {object}\nsurface = {surface}\nlevels = {}\nflip = {}",
+                        yn(levels),
+                        yn(flip)
+                    );
+                    for f in faces {
+                        let _ = writeln!(s, "face = {f}");
+                    }
+                }
             }
+        }
+        for l in &self.lamps {
+            let [r, g, b] = l.colour;
+            let _ = writeln!(
+                s,
+                "\n[lamp]\nid = {}\nregion = {}\nposition = {}\ncolour = {r} {g} {b}\nradius = {}\ninner = {}\nintensity = {}",
+                l.id,
+                l.region,
+                v3(l.position),
+                l.radius,
+                l.inner,
+                l.intensity
+            );
         }
         s
     }
@@ -1141,5 +1364,48 @@ mod look_tests {
         assert!(e.message.contains("already has a look"));
         let nine = (0..=MAX_SWAPS).map(|k| format!("swap = A{k} B{k}\n")).collect::<String>();
         assert!(line(parse(&format!("{ORIGINAL}{nine}"))).message.contains("at most 8"));
+    }
+}
+
+#[cfg(test)]
+mod lamp_tests {
+    use super::*;
+
+    const LAMP: &str = "\n[lamp]\nid = corner\nregion = L4RA\nposition = 10 -20.5 3\ncolour = 255 190 110\nradius = 30\ninner = 10\nintensity = 0.5\n";
+
+    #[test]
+    fn a_lamp_reads_and_writes_back_byte_for_byte() {
+        let text = format!("overbright-map 1\nname = T\n{LAMP}\n[lamp]\nid = blue\nregion = L4RA\nposition = 0 0 5\ncolour = 0 40 255\nradius = 12.5\ninner = 0\nintensity = 2.5\n");
+        let m = MapMod::parse(&text).unwrap();
+        assert_eq!(m.lamps.len(), 2);
+        assert_eq!(m.lamps[0], PlacedLamp::new("corner", "L4RA", Vec3::new(10.0, -20.5, 3.0)));
+        assert_eq!((m.lamps[1].colour, m.lamps[1].radius, m.lamps[1].inner, m.lamps[1].intensity), ([0, 40, 255], 12.5, 0.0, 2.5));
+        assert_eq!(m.write(), text);
+        let json = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<MapMod>(&json).unwrap(), m);
+    }
+
+    #[test]
+    fn the_keys_left_out_take_their_defaults_and_a_mod_without_lamps_is_as_it_was() {
+        let m = MapMod::parse("overbright-map 1\n[lamp]\nid = a\nregion = L4RA\nposition = 1 2 3\ncolour = 1 2 3\nradius = 21\n").unwrap();
+        assert_eq!((m.lamps[0].inner, m.lamps[0].intensity), (7.0, 1.0));
+        let plain = MapMod::default();
+        assert!(!plain.write().contains("lamp") && plain.lamps.is_empty());
+        assert!(!serde_json::to_string(&plain).unwrap().contains("lamps"));
+    }
+
+    #[test]
+    fn a_bad_lamp_refuses_the_file_with_its_line() {
+        let t = |body: &str| MapMod::parse(&format!("overbright-map 1\nname = T\n\n[lamp]\n{body}")).unwrap_err();
+        let ok = "id = a\nregion = L4RA\nposition = 0 0 0\ncolour = 1 2 3\n";
+        assert!(MapMod::parse(&format!("overbright-map 1\n[lamp]\n{ok}")).is_ok());
+        assert_eq!(t(&format!("{ok}radius = 0.5\n")).line, 4);
+        assert!(t(&format!("{ok}radius = 20\ninner = 21\n")).message.contains("full-strength"));
+        assert!(t(&format!("{ok}intensity = 9\n")).message.contains("strength"));
+        assert!(t("id = a\nregion = L4RA\nposition = 0 0 0\ncolour = 1 2 256\n").message.contains("colour"));
+        assert!(t("id = A\nregion = L4RA\nposition = 0 0 0\ncolour = 1 2 3\n").message.contains("not an id"));
+        assert!(t(&format!("{ok}shade = 1\n")).message.contains("shade"));
+        assert!(t(&format!("{ok}\n[lamp]\n{ok}")).message.contains("used twice"));
+        assert_eq!(t("id = a\nregion = L4RA\nposition = 0 0 9999999\ncolour = 1 2 3\n").line, 7);
     }
 }

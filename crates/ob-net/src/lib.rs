@@ -2,13 +2,19 @@
 //!
 //! One connection per client: a reliable stream for control messages ([`ob_net_proto`] frames) and datagrams for
 //! poses and clock sync. The server has a self-signed certificate; the client pins its fingerprint, which travels in
-//! the join code ([`JoinCode`]), so no certificate authority is involved.
+//! the long join code ([`JoinCode`]); a short code instead proves the host by a shared secret ([`pake`]). No
+//! certificate authority is involved.
 //!
 //! - [`ServerIdentity`]: the key and certificate (made fresh, or kept in a file for a stable join code);
-//! - [`JoinCode`]: server address plus fingerprint, as short text;
+//! - [`JoinCode`]: server address plus secret (or, from 0.10.0, fingerprint), as short text; [`JoinTarget`] also reads a
+//!   room code ([`RoomCode`]: room part plus secret), whose host [`discovery`] finds on the local network;
 //! - [`Client`]: what the game calls (its own thread, no async in the game): connect, send, poll events, read the
 //!   server clock and the connection stats;
 //! - [`listen`]: the server's endpoint (used by `ob-server`);
+//! - [`rendezvous`]: the meeting server's protocol: a host registers its room part, a joiner looks it up;
+//! - [`punch`]: hole punching on the game's own socket, and [`connect_room`]: a room code through a meeting server
+//!   (direct, then punched, then relayed);
+//! - [`relay`]: the relay's protocol and the socket layers on both sides (channels to synthetic addresses);
 //! - [`link`]: a seeded lossy link (latency, jitter, loss, reordering) in the socket layer, for tests;
 //! - [`clock`]: the clock offset estimate.
 //!
@@ -18,16 +24,27 @@ pub mod client;
 pub mod clock;
 pub mod code;
 pub mod identity;
+pub mod discovery;
 pub mod link;
+pub mod pake;
+pub mod punch;
+pub mod relay;
+pub mod rendezvous;
+pub mod portmap;
+pub mod status;
 mod plain_socket;
 pub mod stats;
 mod tls;
 
-pub use client::{Client, ClientEvent, ClientOptions, JoinRequest};
-pub use code::JoinCode;
+pub use client::{Client, ClientEvent, ClientOptions, JoinRequest, Meet};
+pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
+pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
 pub use link::LinkProfile;
+pub use punch::{PathKind, PunchHandle};
+pub use relay::{RelayHandle, RelayVia};
 pub use stats::NetStats;
+pub use status::{ConnStatus, Phase, Route};
 pub use tls::{FINGERPRINT_LEN, fingerprint_of};
 
 pub use quinn;
@@ -84,7 +101,8 @@ pub(crate) fn transport_config() -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(IDLE_TIMEOUT / 3));
     t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).expect("idle timeout fits")));
-    t.max_concurrent_bidi_streams(1u8.into());
+    // The first stream proves a short code's secret, the second carries the control messages.
+    t.max_concurrent_bidi_streams(2u8.into());
     t.max_concurrent_uni_streams(0u8.into());
     t.datagram_receive_buffer_size(Some(64 * 1024));
     t.datagram_send_buffer_size(64 * 1024);
@@ -98,15 +116,83 @@ pub fn listen(
     identity: &ServerIdentity,
     link: Option<LinkProfile>,
 ) -> Result<quinn::Endpoint, NetError> {
+    listen_as(addr, identity, link, false)
+}
+
+/// [`listen`] for a meeting server (`rendezvous`: it answers [`rendezvous::RV_ALPN`] and nothing else).
+pub fn listen_as(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    rendezvous: bool,
+) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
-    let crypto = tls::server_crypto(identity)?;
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let socket = std::net::UdpSocket::bind(addr)?;
+    let socket = link::wrap_socket(socket, link, &*runtime)?;
+    endpoint_on(socket, identity, rendezvous)
+}
+
+/// A meeting server that is also a relay: relay messages on its port go to `service`, QUIC to the endpoint.
+pub fn listen_relay_server(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    service: Arc<dyn relay::RelayService>,
+) -> Result<quinn::Endpoint, NetError> {
+    note_attempt();
+    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    endpoint_on(relay::DemuxSocket::new(socket, service), identity, true)
+}
+
+/// [`listen`] for a game's server that relayed joiners may reach through the relay at `relay`: the same socket also
+/// serves direct connections. The handle tells the relay which room this host is ([`RelayHandle::host_hello`]).
+pub fn listen_relayed(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    relay: SocketAddr,
+) -> Result<(quinn::Endpoint, RelayHandle), NetError> {
+    note_attempt();
+    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let (socket, handle) = relay::RelaySocket::new(socket, relay, false)?;
+    Ok((endpoint_on(socket, identity, false)?, handle))
+}
+
+/// [`listen`] for a host that registers with a meeting server: the listening socket punches when the meeting server
+/// says a joiner wants in ([`punch`], filtered before QUIC), and with `relay` it also serves joiners through that relay
+/// ([`listen_relayed`]). One socket for all of it, so the router's mapping the meeting server saw is the one every
+/// path uses.
+pub fn listen_meeting(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    relay: Option<SocketAddr>,
+) -> Result<(quinn::Endpoint, PunchHandle, Option<RelayHandle>), NetError> {
+    note_attempt();
+    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let (socket, punch) = punch::PunchSocket::new(socket)?;
+    let (socket, relay) = match relay {
+        Some(r) => {
+            let (s, h) = relay::RelaySocket::new(socket, r, false)?;
+            (s, Some(h))
+        }
+        None => (socket, None),
+    };
+    Ok((endpoint_on(socket, identity, false)?, punch, relay))
+}
+
+fn endpoint_on(
+    socket: Arc<dyn quinn::AsyncUdpSocket>,
+    identity: &ServerIdentity,
+    rendezvous: bool,
+) -> Result<quinn::Endpoint, NetError> {
+    let crypto = tls::server_crypto(identity, rendezvous)?;
     let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     cfg.transport_config(Arc::new(transport_config()));
     cfg.migration(false);
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
-    let socket = std::net::UdpSocket::bind(addr)?;
-    let socket = link::wrap_socket(socket, link, &*runtime)?;
-    Ok(quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), Some(cfg), socket, runtime)?)
+    Ok(quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), Some(cfg), socket, runtime)?)
 }
 
 /// Opens a QUIC connection to the server in `code`, accepting only its pinned certificate. [`Client`] uses it; tools
@@ -116,20 +202,158 @@ pub async fn connect_raw(
     link: Option<LinkProfile>,
     timeout: Duration,
 ) -> Result<(quinn::Endpoint, quinn::Connection), NetError> {
+    connect_raw_via(code, None, link, timeout).await
+}
+
+/// [`connect_raw`] through a relay when `via` is given: the joiner opens a channel to the room's host at the relay
+/// (which must have been looked up from this address first) and talks to it as to a server at `code.addr`'s place; the
+/// code's fingerprint or secret is checked as ever, so the relay sees only what QUIC encrypts.
+pub async fn connect_raw_via(
+    code: &JoinCode,
+    via: Option<RelayVia>,
+    link: Option<LinkProfile>,
+    timeout: Duration,
+) -> Result<(quinn::Endpoint, quinn::Connection), NetError> {
     note_attempt();
-    let cfg = tls::client_config(code.fingerprint)?;
+    let cfg = tls::client_config(match code.auth {
+        Auth::Fingerprint(f) => Some(f),
+        Auth::Secret(_) => None,
+    })?;
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
-    let bind: SocketAddr = if code.addr.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
-    let socket = link::wrap_socket(std::net::UdpSocket::bind(bind)?, link, &*runtime)?;
+    let family = via.map_or(code.addr, |v| v.relay);
+    let bind: SocketAddr = if family.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
+    let (socket, handle) = match via {
+        None => (link::wrap_socket(std::net::UdpSocket::bind(bind)?, link, &*runtime)?, None),
+        Some(v) => {
+            let s = link::wrap_socket_plain(std::net::UdpSocket::bind(bind)?, link)?;
+            let (s, h) = relay::RelaySocket::new(s, v.relay, true)?;
+            (s, Some((h, v.room)))
+        }
+    };
     let mut endpoint =
-        quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), None, socket, runtime)?;
+        quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), None, socket, runtime)?;
     endpoint.set_default_client_config(cfg);
-    let connecting = endpoint.connect(code.addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
-    match tokio::time::timeout(timeout, connecting).await {
-        Ok(Ok(c)) => Ok((endpoint, c)),
-        Ok(Err(e)) => Err(NetError::Connect(e.to_string())),
-        Err(_) => Err(NetError::Connect("timed out".into())),
+    let target = match handle {
+        None => code.addr,
+        Some((h, room)) => h.open(room, timeout).await.map_err(|e| NetError::Connect(e.to_string()))?,
+    };
+    let conn = handshake(&endpoint, target, code.auth, timeout).await.map_err(|(e, _)| e)?;
+    Ok((endpoint, conn))
+}
+
+/// The QUIC handshake to `target` on `endpoint` (its default client config pins or not, as `auth` needs), then the
+/// secret's proof for a short code. The error's flag: the host was reached (QUIC came up) and turned the try down,
+/// which no other path would change.
+async fn handshake(
+    endpoint: &quinn::Endpoint,
+    target: SocketAddr,
+    auth: Auth,
+    timeout: Duration,
+) -> Result<quinn::Connection, (NetError, bool)> {
+    let connecting =
+        endpoint.connect(target, tls::SERVER_NAME).map_err(|e| (NetError::Connect(e.to_string()), false))?;
+    let conn = match tokio::time::timeout(timeout, connecting).await {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => return Err((NetError::Connect(e.to_string()), false)),
+        Err(_) => return Err((NetError::Connect("timed out".into()), false)),
+    };
+    if let Auth::Secret(secret) = auth {
+        // A host that is not the one the code names, or a wrong secret, ends here: nothing is sent before it.
+        if let Err(e) = pake::authenticate_joiner(&conn, secret, timeout).await {
+            // Tell the host at once (its try ends now and counts) rather than leaving it to time out.
+            conn.close(3u32.into(), b"not accepted");
+            let _ = tokio::time::timeout(Duration::from_millis(300), endpoint.wait_idle()).await;
+            return Err((e, true));
+        }
     }
+    Ok(conn)
+}
+
+/// The joiner's one socket for [`connect_room`]: punching innermost, then the relay layer for `rv`, then QUIC (a client
+/// endpoint whose default config proves a secret, no pin). Call it inside a tokio runtime.
+pub fn joiner_endpoint(
+    rv: SocketAddr,
+    link: Option<LinkProfile>,
+) -> Result<(quinn::Endpoint, PunchHandle, RelayHandle), NetError> {
+    note_attempt();
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let bind: SocketAddr = if rv.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
+    let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(bind)?, link)?;
+    let (socket, punch) = punch::PunchSocket::new(socket)?;
+    let (socket, relay_h) = relay::RelaySocket::new(socket, rv, true)?;
+    let mut endpoint = quinn::Endpoint::new_with_abstract_socket(relay::endpoint_config(), None, socket, runtime)?;
+    endpoint.set_default_client_config(tls::client_config(None)?);
+    Ok((endpoint, punch, relay_h))
+}
+
+/// How long [`connect_room`] tries each host address straight away before it asks for a punch.
+pub const DIRECT_TRY: Duration = Duration::from_millis(1500);
+/// How long it waits for the host's punch to come through.
+pub const PUNCH_WAIT: Duration = Duration::from_secs(4);
+
+/// A room code through the meeting server at `rv`, from one socket of the joiner's own (the meeting server, the
+/// punches, the host and the relay all see the same router mapping):
+///
+/// 1. **Direct**: the meeting server names the host's addresses; each is tried for [`DIRECT_TRY`] (a host on the
+///    internet, or behind a router that forwards its port).
+/// 2. **Punched**: the meeting server tells the host this socket's address and hands both the same punch id; both
+///    punch ([`punch`]), and the connection starts on the host address that answered within [`PUNCH_WAIT`].
+/// 3. **Relayed** (`relay`): a channel to the host at the relay on the meeting server's port ([`relay`]).
+///
+/// The room's secret is proven over whichever path came up, so neither the meeting server nor the relay can pose as
+/// the host. A host that fails the secret ends the try at once (a planted address), it is not retried elsewhere.
+/// Returns the endpoint, the connection, the host's address as this socket sees it, and the path.
+pub async fn connect_room(
+    code: RoomCode,
+    rv: SocketAddr,
+    relay: bool,
+    link: Option<LinkProfile>,
+    timeout: Duration,
+) -> Result<(quinn::Endpoint, quinn::Connection, SocketAddr, PathKind), NetError> {
+    let (endpoint, punch, relay_h) = joiner_endpoint(rv, link)?;
+    let auth = Auth::Secret(code.secret);
+    let rv_err = |e: rendezvous::RvError| NetError::Connect(e.to_string());
+    let found = rendezvous::meet(&endpoint, rv, code.room, false, timeout).await.map_err(rv_err)?;
+    let Some((found, _)) = found else {
+        return Err(NetError::Connect("the meeting server knows no such room (is the host still there?)".into()));
+    };
+    // 1. Direct.
+    for &a in found.candidates.iter().filter(|a| a.is_ipv4() == rv.is_ipv4()) {
+        match handshake(&endpoint, a, auth, DIRECT_TRY).await {
+            Ok(c) => return Ok((endpoint, c, a, PathKind::Direct)),
+            Err((e, true)) => return Err(e),
+            Err((e, false)) => log::info!("online: {a} not reached directly ({e}); asking for a punch"),
+        }
+    }
+    // 2. Punched.
+    match rendezvous::meet(&endpoint, rv, code.room, true, timeout).await {
+        Ok(Some((found, Some(id)))) => {
+            let peers: Vec<SocketAddr> =
+                found.candidates.iter().copied().filter(|a| a.is_ipv4() == rv.is_ipv4()).collect();
+            punch.punch(id, peers);
+            match punch.wait_answer(&id, PUNCH_WAIT).await {
+                Some(a) => match handshake(&endpoint, a, auth, timeout).await {
+                    Ok(c) => return Ok((endpoint, c, a, PathKind::Punched)),
+                    Err((e, true)) => return Err(e),
+                    Err((e, false)) => {
+                        log::info!("online: the punch to {a} came through but the connection did not ({e})")
+                    }
+                },
+                None => log::info!("online: no punch came through (a router that changes the port per destination?)"),
+            }
+        }
+        Ok(_) => log::info!("online: the meeting server did not arrange a punch"),
+        Err(e) => log::info!("online: {e}"),
+    }
+    // 3. Relayed.
+    if !relay {
+        return Err(NetError::Connect(
+            "the host could not be reached directly or by punching, and no relay is set".into(),
+        ));
+    }
+    let target = relay_h.open(code.room, timeout).await.map_err(|e| NetError::Connect(format!("relay: {e}")))?;
+    let c = handshake(&endpoint, target, auth, timeout).await.map_err(|(e, _)| e)?;
+    Ok((endpoint, c, target, PathKind::Relayed))
 }
 
 /// This machine's address on the local network, as the operating system would route a packet to the internet from

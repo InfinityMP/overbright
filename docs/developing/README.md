@@ -9,6 +9,7 @@ and the [developer guide](developer-guide.md).
 |---|---|
 | [Testing](testing.md) | The three kinds of tests, test data from your own game files, private test data. |
 | [Check harness](checks.md) | The checks every merge runs: build, tests, shots, flows, the rate check across frame rates. |
+| [Determinism of the simulation](determinism.md) | Environment checks and order audits; the snapshot, cross-build and public gates are in the checks page ("The determinism gates"). |
 | [Test determinism](test-determinism.md) | Keeping tests independent of order, threads and timing. |
 | [Fuzzing the file readers](fuzzing.md) | Fuzz targets for every parser that reads player-controlled bytes. |
 | [Software-GPU check](software-gpu.md) | The startup check on Mesa's lavapipe driver. |
@@ -31,6 +32,7 @@ and the [developer guide](developer-guide.md).
 |---|---|
 | [Developer guide](developer-guide.md) | Tools, diagnostic switches, the early graphics rows, performance notes. |
 | [The simulation's boundary](sim-session.md) | One world update is one call to `sim::Session::step`. |
+| [The world state file](state-file.md) | `ob.state`: what a world snapshot holds, the file's layout and versions, the dump. |
 | [Settings per frame and per tick](frame-settings.md) | Which settings are read once per frame or per world update. |
 | [Settings model](settings-model.md) | Every setting's group, kind and rules; the conflict and redundancy audit. |
 | [The settings page](settings-page.md) | The Enhancements page, its group pages and how they are tested. |

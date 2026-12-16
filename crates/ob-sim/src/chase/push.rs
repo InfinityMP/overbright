@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::Vec3;
 
 use super::*;
@@ -167,7 +168,7 @@ pub fn keep_out_lifted(
     // Keep the car's centre where it was in the view.
     let to = |from: Vec3| {
         let v = centre - from;
-        (v.x.atan2(v.y), v.z.atan2(v.truncate().length()))
+        (detmath::atan2(v.x, v.y), detmath::atan2(v.z, v.truncate().length()))
     };
     let (yaw0, pitch0) = to(before);
     let (yaw1, pitch1) = to(eye);
@@ -306,7 +307,7 @@ pub fn lift_over_traffic(
     }
     let to = |from: Vec3| {
         let v = own_origin - from;
-        (v.x.atan2(v.y), v.z.atan2(v.truncate().length()))
+        (detmath::atan2(v.x, v.y), detmath::atan2(v.z, v.truncate().length()))
     };
     let (yaw0, pitch0) = to(before);
     let (yaw1, pitch1) = to(eye);

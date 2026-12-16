@@ -20,6 +20,8 @@ ob-formats = { path = "../ob-formats" }
 ob-map = { path = "../ob-map" }
 ob-menus = { path = "../ob-menus" }
 ob-sim = { path = "../ob-sim" }
+# The world state file: two of them compared field by field (runs::difference).
+ob-world = { path = "../ob-world" }
 ob-render = { path = "../ob-render" }
 anyhow.workspace = true
 glam.workspace = true
@@ -39,6 +41,8 @@ libc.workspace = true
 # The asset cache's test isolation (ob_core::platform::dirs::cache): without it a test that loads a car writes the
 # player's own cache folder. Checked by scripts/checks/test_cache.py.
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
+# The mounted packs are process-wide: every test that mounts takes ob_assets::mod_packs::test_lock().
+ob-assets = { path = "../ob-assets", features = ["dev-harness"] }
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
 

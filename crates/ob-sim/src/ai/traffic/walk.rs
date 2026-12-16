@@ -11,7 +11,7 @@ pub(super) const WALK_MAX: usize = 40;
 
 /// A control point walked in a direction, with the forward traffic lane
 /// (2–5) the walk is on there (0 in the placer's walk).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Step {
     pub(super) record: usize,
     pub(super) cp: usize,
@@ -21,7 +21,7 @@ pub(super) struct Step {
 
 /// One traffic car's lane: the control points ahead, already decided at
 /// the junctions, each with its lane (2–5 forward; read as 6–9 backward).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TrafficLane {
     pub(super) steps: VecDeque<Step>,
     pub(super) rng: GameRng,

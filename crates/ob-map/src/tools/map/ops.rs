@@ -80,6 +80,12 @@ pub enum Refused {
     NoCollision,
     /// The prop has no changed look (nothing to revert).
     NoLook,
+    /// Only a prop this mod added gets collision from its mesh (an original's own collision goes with it).
+    NotAdded,
+    /// The added prop's model has no triangles to build collision from, or none that gives a face.
+    NoMesh,
+    /// The mod has no placed lamp of that id.
+    NoLamp,
     /// A value out of range: a position off the map or not a number, an
     /// id or a text the file format does not allow, a lap count.
     BadValue,
@@ -99,6 +105,9 @@ impl std::fmt::Display for Refused {
             Refused::IdTaken => "That id is already in use",
             Refused::NoCollision => "No such wall or ground",
             Refused::NoLook => "Its look is not changed by this map mod",
+            Refused::NotAdded => "Only a prop this mod added gets collision from its mesh",
+            Refused::NoMesh => "The model has no mesh to build collision from",
+            Refused::NoLamp => "The map mod has no such lamp",
             Refused::BadValue => "Value out of range",
         })
     }
@@ -204,6 +213,26 @@ pub enum Op {
     /// Take every swap and the tint off a prop. "Revert look NAME".
     RevertLook { key: PropKey },
 
+    // ---- lamps ----
+    /// Place a lamp, or change the one with this `id`: a new point-light record at `position`. What is left out
+    /// keeps the lamp's value (a new lamp: a warm street lamp of the original's kind, 30 m reach, full strength
+    /// within a third of it, strength 1). "Place lamp ID" / "Change lamp ID".
+    PutLamp {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<[f32; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colour: Option<[u8; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inner: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intensity: Option<f32>,
+    },
+    /// Take a placed lamp away. "Remove lamp ID".
+    RemoveLamp { id: String },
+
     // ---- collision ----
     /// Take a piece of static collision out: an original face (a wall or
     /// barrier of barrier group 0, also an invisible one) is removed, a
@@ -231,6 +260,22 @@ pub enum Op {
         surface: u8,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+    },
+
+    /// Build (or rebuild) the collision of an added prop from its mesh, as it stands now: walls and floors in
+    /// the collision the mod writes, kept with the prop in a `[collision.mesh]` record so a second build with the
+    /// same mesh and place changes nothing, and a build after a move replaces the old faces. `surface` defaults to
+    /// what the last build used, else 16 (the road's); `levels` makes floors compete by height (overpasses) and
+    /// `flip` takes a clockwise mesh (each also as the last build had it, else off).
+    /// "Build collision NAME".
+    BuildMeshCollision {
+        key: PropKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        levels: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flip: Option<bool>,
     },
 
     // ---- races ----
@@ -321,6 +366,9 @@ pub struct Change {
     /// The props the op added ([`Op::Add`], [`Op::Duplicate`]), in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added: Vec<PropKey>,
+    /// What the op wants said: a collision build's warnings (a thin or open mesh, faces off the map).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     /// The race the op made or changed last (its id after the op).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race: Option<String>,
@@ -347,10 +395,14 @@ impl Op {
             Op::SwapTexture { key, .. } => format!("Swap texture {}", prop_name(map, key)),
             Op::TintProp { key, .. } => format!("Tint {}", prop_name(map, key)),
             Op::RevertLook { key } => format!("Revert look {}", prop_name(map, key)),
+            Op::PutLamp { id, .. } if map.lamps.iter().any(|l| l.id == *id) => format!("Change lamp {id}"),
+            Op::PutLamp { id, .. } => format!("Place lamp {id}"),
+            Op::RemoveLamp { id } => format!("Remove lamp {id}"),
             Op::RemoveCollision { target: CollisionKey::Original(_) } => "Remove wall".into(),
             Op::RemoveCollision { target: CollisionKey::Drawn(id) } => format!("Remove {id}"),
             Op::DrawWall { .. } => "Draw wall".into(),
             Op::DrawGround { .. } => "Draw ground".into(),
+            Op::BuildMeshCollision { key, .. } => format!("Build collision {}", prop_name(map, key)),
             Op::NewRace { track, .. } => format!("New race on track {track}"),
             Op::DeleteRace { race } => format!("Delete race {}", race_name(race)),
             Op::RenameRace { .. } => "Rename race".into(),

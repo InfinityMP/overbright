@@ -1,6 +1,7 @@
+use ob_core::detmath;
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct WheelState {
     /// Spin, rad/s.
     pub spin: f32,
@@ -81,7 +82,7 @@ pub struct WorldVelocitySample {
 /// The held mover's spring point (0x599210 / 0x5A5C30, mover +0x90 the
 /// saved centre of mass, +0xE0 the point, +0xF0 its velocity) and the force
 /// the last integration took (rigid body +0x130, the tidy-up's copy).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Hold {
     pub(super) target: Vec3,
     pub(super) point: Vec3,
@@ -92,7 +93,7 @@ pub(super) struct Hold {
 /// A force pass as the next sub-step's integration reads it: the body's
 /// force and torque sums (the wheels' torques, forces and flags stay in
 /// their [`WheelState`]s), and the state the pass was taken on.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct StoredForces {
     pub(super) force: Vec3,
     pub(super) torque: Vec3,
@@ -100,7 +101,7 @@ pub(crate) struct StoredForces {
     pub(super) at: (Vec3, Quat, Vec3, Vec3),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CarState {
     /// Car-space origin in the world.
     pub position: Vec3,
@@ -295,6 +296,7 @@ pub struct CarState {
     /// The distance query's remembered vertices per track polygon the car
     /// is paired with (pair +0x118), kept while the polygon stays a
     /// contact candidate.
+    #[serde(with = "ob_core::state_serde::entries")]
     pub pairs: ob_core::fxhash::FxHashMap<(usize, usize), Option<narrow::PairCache>>,
     /// Seconds left of the drag start's full-gas window (input +0x2CC,
     /// 0.25 s from the green light, 0x407310).
@@ -320,9 +322,11 @@ pub struct CarState {
     /// mode with a wheel down the yaw inertia is × record +0x270.
     pub ground_inertia: bool,
     /// Contact records with track polygons, by pair (pair +0x244).
+    #[serde(with = "ob_core::state_serde::entries")]
     pub records: ob_core::fxhash::FxHashMap<(usize, usize), ContactRecord>,
     /// When each track pair was made (its place in the pair list); kept
     /// while the polygon is a candidate or its record lives (0x592E70).
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(super) pair_made: ob_core::fxhash::FxHashMap<(usize, usize), u64>,
     /// The car's live contact records, track and car, in the pair list's
     /// order, as of the end of the last [`step_cars`].
@@ -388,6 +392,11 @@ pub struct CarState {
     /// The Nitrous key's last state: the player's events act on a change
     /// (0x602BE0 cases 0xA3 / 0xA4 → 0x6034C6).
     pub nitrous_held: bool,
+    /// Free Nitrous Purge (`enh.free_purge`, opt-in, not native): a running
+    /// shot with the gas released does not use the tank (the shot's clock
+    /// stands still those frames). Set by the game for the player's car
+    /// only, never online; false = native (every car in every test).
+    pub free_purge: bool,
     /// The MeloMvr's chassis (0x5B6D10, mode 3) while that mover drives
     /// the car ([`Input::Melo`]); None on the physics mover.
     pub melo: Option<crate::melo::Melo>,
@@ -580,6 +589,7 @@ impl CarState {
             totaled: false,
             nitrous: None,
             nitrous_held: false,
+            free_purge: false,
             manual: false,
             stability_off: false,
             aero_down: 0,
@@ -705,7 +715,7 @@ impl CarState {
 
     pub fn heading(&self) -> f32 {
         let f = self.forward();
-        f.y.atan2(f.x)
+        detmath::atan2(f.y, f.x)
     }
 
     /// Publish a native parameter writer (placement or traffic mover), whose
@@ -817,7 +827,7 @@ impl CarState {
         // 0x59DB00's field +4 on each front wheel: its force across the
         // car, sin δ · Fx + cos δ · Fy (wheel +0xB4, +0xC4 × +0x124, +0x128).
         let sideways = |i: usize| {
-            let (sa, ca) = self.front_wheel_angle(table, i).sin_cos();
+            let (sa, ca) = detmath::sin_cos(self.front_wheel_angle(table, i));
             sa * self.wheels[i].fx + ca * self.wheels[i].fy
         };
         crate::pad::ff::Feed {
@@ -892,7 +902,7 @@ impl CarState {
         if v.length() <= 1.0 {
             return 0.0;
         }
-        let d = self.heading() - v.y.atan2(v.x);
+        let d = self.heading() - detmath::atan2(v.y, v.x);
         let d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         d.to_degrees()
     }

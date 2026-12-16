@@ -24,6 +24,9 @@
 #   dx12_main   `--shot main` on DX12 (Wine's vkd3d): PASS within the tolerance; XFAIL when Wine's own FXC
 #               (d3dcompiler_47, vkd3d-shader) rejects wgpu's shader model 5.1 sampler heap and no DXC is
 #               given ($WINE_DXC_DIR: a folder with dxcompiler.dll [dxil.dll], copied next to the exe); else FAIL
+#   shops       `--bench shops 12` on Vulkan (the body shop's list, the list stepped through with each previewed car built
+#               on a thread, the paint shop, the doors' decals): exits 0 with no screen's resident memory growing over
+#               $WINE_SHOPS_MAX_MB (default 4) MB a second (issue #678: each ended thread's heap was kept in this build)
 #   prepare     `--prepare` on Vulkan exits 0 with ok=1; `--probe` then says prepared=1 (docs/developing/prepare.md)
 #   dx12_prepare the same on DX12 (no pipeline cache on disk there); XFAIL as dx12_main without a DXC
 # The launcher (overbright.exe beside the build's game: $WINE_LAUNCHER, else dist/windows/overbright.exe; skipped
@@ -380,6 +383,13 @@ check_selftest() { # EXE
   WENV=(WGPU_BACKEND=vulkan); wrun selftest 1800 "$1" --selftest
   local ok=ok; [ $RC = 0 ] && [ "$BAD" = 0 ] || ok=no
   result selftest $ok "rc=$RC panic/validation=$BAD $SECS s: $(grep -v MESA "$O/selftest.log" | tail -1 | cut -c1-100)"
+}
+check_shops() { # EXE
+  # The shops' memory (`--bench shops`, src/bin/game/dev/bench/soak.rs): the bench fails a screen whose resident
+  # memory grows faster than NFSU2_SOAK_MAX_MB a second; the steps' previews are built on threads as in the window.
+  WENV=(WGPU_BACKEND=vulkan NFSU2_SOAK_MAX_MB="${WINE_SHOPS_MAX_MB:-4}"); wrun shops 900 "$1" --bench shops 12
+  local ok=ok; [ $RC = 0 ] && [ "$(grep -c '^SHOPS ' "$O/shops.log")" = 4 ] && [ "$BAD" = 0 ] || ok=no
+  result shops $ok "rc=$RC panic/validation=$BAD $SECS s: $(grep '^SHOPS ' "$O/shops.log" | sed -E 's/^SHOPS ([a-z]+): resident ([-+0-9.]+) MB.s.*/\1 \2/' | tr '\n' ' ')MB/s resident"
 }
 check_prepare() { # EXE
   # `--prepare` on Vulkan: ends with ok=1 and its stamp, which `--probe` then reports (docs/developing/prepare.md).
@@ -819,6 +829,7 @@ if [ "$SELFCHECK" = 0 ]; then
   grep -q 'runs without optional features, using fallbacks: multiview' "$O/vk_fallback.log" \
     || result vk_fallback_log no "(the log does not name the multiview fallback)"
   [ "${WINE_DX12:-1}" = 0 ] || check_dx12 "$O/exe/game.exe" "$(reference main main)"
+  check_shops "$O/exe/game.exe"
   check_prepare "$O/exe/game.exe"
   [ "${WINE_DX12:-1}" = 0 ] || check_prepare_dx12 "$O/exe/game.exe"
 else
@@ -831,6 +842,7 @@ else
   check_version "$O/exe/broken.exe"
   check_game "$O/exe/game.exe" "$EMPTY_W"
   check_selftest "$O/exe/broken.exe"
+  check_shops "$O/exe/broken.exe"
   check_prepare "$O/exe/broken.exe"
   check_shot vk_broken_exe "$O/exe/broken.exe" main "$(reference main main)"
   check_shot vk_wrong_ref "$O/exe/game.exe" main "$(reference race race)"

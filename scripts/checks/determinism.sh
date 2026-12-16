@@ -1,0 +1,39 @@
+#!/bin/bash
+# determinism.sh RULE [repo]: the static checks of #702 (docs/developing/determinism.md); RULE is
+#   clock  no wall-clock read in the simulation crates
+#   dirs   no direct directory listing in code that loads data (ob_core::dir_order::read_dir)
+#   pin    the release's Rust toolchain is pinned (scripts/release/container/Containerfile*)
+#   maps   no iteration of a hash map or set in the simulation whose order is not sorted away (clippy's
+#          disallowed_methods, clippy.toml; the audited sites carry #[allow(..., reason = "...")]); needs cargo clippy
+#   all    the four
+# Exit status: 0 only when the rule holds.
+HERE=$(cd "$(dirname "$0")" && pwd)
+RULE=${1:-}; REPO=${2:-$(cd "$HERE/../.." && pwd)}
+maps() {
+  cd "$REPO" || return 2
+  [ -f clippy.toml ] || { echo "DETERMINISM maps: no clippy.toml (the list of banned hash-order methods)"; return 1; }
+  # The deny attribute must stand at the root of every part of the simulation, or the lint does nothing there.
+  local miss=0 f
+  for f in crates/ob-sim/src/lib.rs crates/ob-assets/src/world/mod.rs src/bin/game/sim/mod.rs src/bin/game/update/mod.rs; do
+    [ -f "$f" ] || continue
+    grep -q '^#!\[deny(clippy::disallowed_methods)\]' "$f" || { echo "DETERMINISM maps: $f lacks #![deny(clippy::disallowed_methods)]"; miss=1; }
+  done
+  [ $miss = 0 ] || return 1
+  local pk=${MAPS_PACKAGES:--p ob-sim -p ob-assets -p nfsu2 --bins --lib}
+  # --no-deps: only the simulation's own packages are linted; -A clippy::all: only this one lint is a finding.
+  # shellcheck disable=SC2086
+  local out; out=$(cargo clippy -j "${CARGO_BUILD_JOBS:-6}" --no-deps $pk -- -A clippy::all 2>&1); local rc=$?
+  local hits; hits=$(grep -A3 'use of a disallowed method' <<< "$out" | grep -E '^\s+--> ' | sed 's/^ *--> //' | sort -u)
+  if [ -n "$hits" ]; then
+    echo "DETERMINISM maps: iteration of a hash map or set in the simulation (sort it, use a BTreeMap, or audit the site with #[allow(clippy::disallowed_methods, reason = \"...\")]):"
+    sed 's/^/  /' <<< "$hits"; return 1
+  fi
+  if [ $rc != 0 ]; then echo "DETERMINISM maps: clippy failed (rc $rc):"; tail -15 <<< "$out"; return 1; fi
+  echo "DETERMINISM maps: ok (clippy, disallowed_methods: none left unaudited)"
+}
+case $RULE in
+  clock|dirs|pin) exec python3 "$HERE/determinism.py" "$RULE" "$REPO" ;;
+  maps) maps ;;
+  all) rc=0; for r in clock dirs pin maps; do "$0" $r "$REPO" || rc=1; done; exit $rc ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

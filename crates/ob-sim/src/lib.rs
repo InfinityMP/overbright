@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 //! Overbright's simulation layer (ARCHITECTURE.md "Layers"): what advances the world each tick: the driving
 //! physics, the AI and traffic, contacts and smackable props, the weather, the opponents' grids, the camera and
 //! shop scenes, the effect controller and the audio cues' data the simulation posts. On ob-core, ob-formats,
@@ -69,6 +70,7 @@ pub mod smackable;
 pub mod standings;
 pub mod hydraulics;
 pub mod weather;
+pub mod sky;
 pub mod mark_spot;
 pub mod rng_sites;
 pub mod shop_scene;

@@ -15,7 +15,7 @@ import json, os, shlex, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["bin", "parity.images", "parity.window", "parity.enhanced", "parity.shots", "parity.audio", "parity.sim",
-         "parity.rate", "studio_shots"]
+         "parity.rate", "studio_shots", "crossbuild"]
 
 
 def sh(cmd, cwd):

@@ -63,12 +63,15 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         row(RowId::ListsOpenInstalled, LISTS_OPEN_INSTALLED, Kind::Cycle, on_off(e.lists_open_installed)),
         row(RowId::OutrunVariety, OUTRUN_VARIETY, Kind::Cycle, on_off(e.outrun_variety)),
         row(RowId::FixModels, FIX_MODELS, Kind::Cycle, on_off(e.fix_models)),
+        row(RowId::OutrunRoadGap, OUTRUN_ROAD_GAP, Kind::Cycle, on_off(e.outrun_road_gap)),
         row(
             RowId::TrafficDensity,
             TRAFFIC_DENSITY,
             Kind::Cycle,
             or_native(e.traffic_density == 0, if e.traffic_density == 1 { "More".into() } else { "Dense".into() }),
         ),
+        row(RowId::FreePurge, FREE_PURGE, Kind::Cycle, on_off(e.free_purge)),
+        row(RowId::HoodShiftVolume, HOOD_SHIFT_VOLUME, Kind::Cycle, on_off(e.hood_shift_volume)),
         row(RowId::PhotoMode, PHOTO_MODE_ROW, Kind::Cycle, on_off(e.photo_mode)),
         row(RowId::SkipMovies, SKIP_MOVIES, Kind::Cycle, on_off(e.skips_movies())),
         row(RowId::SkipTitle, SKIP_TITLE, Kind::Cycle, on_off(e.skips_title())),
@@ -313,8 +316,17 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         RowId::ListsOpenInstalled => "Part lists open on the fitted part instead of the first.",
         RowId::OutrunVariety => "Outrun racers change car between encounters (same class and performance).",
         RowId::FixModels => "Corrects errors in the original car models (applies to cars loaded next).",
+        RowId::OutrunRoadGap => {
+            "The outrun gap (the meter and the 300 m win) follows the road you both drove, not the straight line between the cars. Online: always off."
+        }
         RowId::TrafficDensity => {
             "More traffic cars in free roam (More 1.5x, Dense 2x; applies when free roam loads). Races keep the original's traffic."
+        }
+        RowId::FreePurge => {
+            "A nitrous purge (a shot held with the gas released) no longer uses up your nitrous. Gas pressed under 5 mph still does. Online: always off."
+        }
+        RowId::HoodShiftVolume => {
+            "Gear shifts sound as loud in the hood view as in the bumper view. Off: the original's mix, where shifts play at about half volume in every view but the bumper one."
         }
         RowId::PhotoMode => {
             "Adds Photo Mode to the pause menu: a free camera, focus, filters and high-resolution pictures."

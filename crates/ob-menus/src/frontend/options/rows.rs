@@ -75,6 +75,12 @@ pub enum RowId {
     /// Fix Original Model Errors (docs/notes/graphics/model-fixes.md).
     FixModels,
     TrafficDensity,
+    /// Outrun Road Gap (opt-in): the outrun gap follows the road driven, not the straight line.
+    OutrunRoadGap,
+    /// Free Nitrous Purge (opt-in): a purge with the gas released does not use the tank.
+    FreePurge,
+    /// Hood View Shift Volume (opt-in): the gear shifts as loud in the hood view as in the bumper view.
+    HoodShiftVolume,
     /// Skip Title Screen (docs/original/start-and-menus.md).
     SkipTitle,
     /// Skip Intro Movies (docs/original/start-and-menus.md).

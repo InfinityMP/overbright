@@ -106,7 +106,7 @@ A menu item that cannot act now is greyed out and says why when hovered (Duplica
 | Menu | Items |
 |---|---|
 | File | **File ▸ New map mod…** (Ctrl+N; Studio's File menu says **New mod…**: its dialog asks a name, its folder and the region), **File ▸ Open map mod…** (Ctrl+O; Studio picks the mod with its Mod menu, Home and the Browser instead), the five most recent mods (Studio's Home lists them), **File ▸ Save** (Ctrl+S), **File ▸ Mod details…** (name, author, description), **File ▸ Import…** (a mod folder, a `map.obmap` or a `.zip`), **File ▸ Export…** (a `.zip` or a folder: the map and the mod's textures, `looks.toml` and `textures/`, never `work/` or `.editor/`; textures from the original game's pixels are warned about first; it proposes `<folder>.zip` in the `exports` folder of Overbright's data folder, made on the first export, and the status line says where the file went), **File ▸ Export as mod pack…** (a `.obpk` file for the launcher's Mods page: the placements, races and textures as the asset format's own files; it proposes `<folder>-1.0.0.obpk` in the `exports` folder), **File ▸ Quit** (Ctrl+Q; saves first, and asks only when that fails) |
-| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision) |
+| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Build collision from mesh** (see Collision from a mesh), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision) |
 | View | **View ▸ Roads** (the road network over the top view), **View ▸ Show nearest road**, **View ▸ Frame selection** (F), **View ▸ Reset camera** (the region's overview), **View ▸ Top view** (T), **View ▸ Isometric view**, **View ▸ Go to…**, **View ▸ Views ▸ Save view…** and the Views menu's **Delete view** submenu (see Hiding props, views and Go to), **View ▸ Collision ▸ Off**, **View ▸ Collision ▸ Invisible barriers** and **View ▸ Collision ▸ All collision**, **View ▸ Collision ▸ By kind** and **View ▸ Collision ▸ By surface** (see Collision), the Kinds submenu of View ▸ Collision (**View ▸ Collision ▸ Kinds ▸ Invisible walls**, **View ▸ Collision ▸ Kinds ▸ Barriers**, **View ▸ Collision ▸ Kinds ▸ Walls behind scenery**, **View ▸ Collision ▸ Kinds ▸ Road floors**, **View ▸ Collision ▸ Kinds ▸ Floors that are not ground**, **View ▸ Collision ▸ Kinds ▸ Added props'**, **View ▸ Collision ▸ Kinds ▸ Moved props'**, **View ▸ Collision ▸ Kinds ▸ Drawn by this mod**, **View ▸ Collision ▸ Kinds ▸ Show every kind**), the Opacity submenu (**View ▸ Collision ▸ Opacity ▸ 25 %**, **View ▸ Collision ▸ Opacity ▸ 50 %**, **View ▸ Collision ▸ Opacity ▸ 75 %**, **View ▸ Collision ▸ Opacity ▸ 100 %**), **View ▸ Collision ▸ Wireframe** and **View ▸ Collision ▸ Full-height walls** (see Collision), **View ▸ Collision ▸ Show race barriers** (only in Studio's World: the other races' barriers, off by default), **View ▸ Hide selected** (H), **View ▸ Isolate selected** (Shift+H), **View ▸ Show all** (Alt+H), **View ▸ This mod's changes only** (see Hiding props), **View ▸ Hint line** |
 | Race | **Race ▸ New race**, **Race ▸ Test race**, **Race ▸ Test again** (F5), **Race ▸ Drive here** (Shift+F5), **Race ▸ Restart race** (Ctrl+F5), **Race ▸ Drive to record**, **Race ▸ Test without selected props**, **Race ▸ What the game loaded**, **Race ▸ Open game log**, **Race ▸ Save game support file**, **Race ▸ Test car and clock…** |
 | Help | **Help ▸ Controls**: every key, made from the editor's key table |
@@ -142,6 +142,7 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `F` | Frame the selection |
 | `T` | Top-down overview on / off |
 | `Home` | Fit the overview to the region |
+| `P` | Places layer: shops, garage, car lots, event starts, cash pickups, tips (drag the shops, garage, car lots and event starts to move them; click one to open its Data row) |
 | `L` | Collision layer: off / invisible barriers / all collision |
 | `H` | Hide the selected props (this view only) |
 | `Shift+H` | Show only the selected props |
@@ -169,6 +170,47 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `Up / Down` | Show the line above / below in What went wrong (Simulate tab) |
 
 While the right mouse button is held the tool keys fly the camera instead (W A S D, Q / E).
+
+## Places
+
+World's **View ▸ Places** (P) draws the game's places over the view, read only: the shops, the garage, the car lots,
+the event starts, the hidden cash pickups and the engage tips of Bayview's free roam, each as a lettered marker (S, G,
+C, E, $, T) where the game puts its icon (the centre of the route trigger's ground box, as the minimap and the World
+Map do; [asset-format/career.md §12](asset-format/career.md#12-place-markers-shops-garage-car-lots-race-starts)). A
+name shows under the pointer, on the selected place, on the place that starts the event selected on the Career board,
+and on every place in the overview when it is zoomed in (under 1.2 m per point). Events that share one start are one
+place, named after the first with `+n`. The layer shows only on free roam's region (L4RA).
+
+The cash pickups and the tips have no overlay that moves them: a click on a pickup selects it and opens its row in
+the Data page, a click on a tip says so under the view. The tree's **Places** branch lists every place by name in a
+group per kind; Tab and the D-pad reach the rows, Enter (A) takes one like a click, and its Show button flies the view
+there. The layer is view state: it is never in the mod.
+
+### Moving a place
+
+The shops, the garage, the car lots and the event starts can be moved (the game side:
+[asset-format/career.md §12.5](asset-format/career.md#125-moved-places-the-place-overlay)). Press on one and drag: the icon
+follows the pointer over the ground (in the overview, or where the camera's ray meets the place's height), Esc puts it back,
+and letting go is one step of the mod's history that writes `records/place.toml`, so Ctrl+Z takes it back and Ctrl+Y does
+it again. A click without a drag only selects the place. A place the mod moved shows a thin ring where the game puts it.
+Events that share one start move together.
+
+The **Place** panel in the Properties column shows the selected place: how far it was moved, its fields (position x and y,
+and for the experimental ones below, one step each), **Back to where the game puts it** and, for a place with a Data row,
+**Open its row in Data**. **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
+moves a place's trigger, ground box, marker, emitters and GPS point together (traced), but what it does with an unusual
+height, heading or GPS point was not traced, so those fields change the mod only and say so. Nothing is moved outside
+`records/place.toml`; with no entry in it the game's places are the original's, bit for bit.
+
+For an event start the panel answers **Why is this locked** for each event that starts there: whether it opens in some
+play-through, and for every lock the rule it breaks by name and the limit's number
+([career.md](career.md), "Reachability check"). The same lines are on the Career board's cards.
+
+**How the layer is checked.** `studio::world_tests` draws World with the layer on at the six review sizes for the
+mouse, keys and pad (every place's marker inside the view, the selected place's name drawn) takes a click on a
+place with and without a Data row, drags a place (one step, Esc, undo, redo) and draws the Place panel with its
+Experimental labels and a lock's rule; `ob_studio::places` reads the real career with the game's files (23 shops with a
+trigger, 116 event starts for 222 events, 59 cash pickups).
 
 ## Hiding props, views and Go to
 
@@ -693,6 +735,10 @@ What is drawn:
 - In the 3D view walls are drawn up to a few hundred metres from the camera (farther from higher up) and floors
   up to 120 m.
 
+Studio reads the collision the way the game does: from your own copy's open files when the region is graduated
+(the base set's `collision` items, docs/modding/asset-format/collision.md §5.1), else from the game folder. Both
+give the same picture, pixel for pixel (`NFSU2_BASE=off` keeps the game folder).
+
 ## Removed and drawn collision
 
 With the collision layer shown, a click on a wall in the 3D view selects it (outlined in lime; a click inside a
@@ -764,6 +810,171 @@ the prop's place:
   no triangles is an error.
 
 At most 25 of each are listed, the rest counted. The checks only read the world; nothing is written to the mod.
+
+## Collision from a mesh
+
+An object of your own gets walls and floors from its mesh. In Studio (World workspace), select a prop this mod added
+and choose Edit ▸ Build collision from mesh (also in the prop's right-click menu, and the button in Properties ▸
+Collision; the menu is reachable with the keyboard and the pad like every menu): the walls and floors appear in the
+collision layer (which is turned on if it was off, the mod's own faces marked as an added prop's), as one undo step.
+Build again to rebuild: the same prop at the same place changes no byte; after a move or turn, Properties says "moved
+since built" and a rebuild takes the old faces out and puts the new ones in; Remove there takes the collision away. The command line twin is `collision mesh` ([studio-cli.md](studio-cli.md)). The faces are the
+object's record, kept in the mod's `[collision.mesh]` section next to the prop (the section holds the 32-byte face
+records, so the game needs neither the model nor the builder at load); the game and the editor write them into the
+loaded packs like the mod's drawn walls, after them, and the original's packs are not changed. Deleting the prop
+takes its record with it. Faces the region already has (an original barrier) are left out of the record and told in
+the result. The build warns, in Properties and the status bar, about an open mesh (an edge with one triangle only),
+a mesh that is not a clean solid, and a mesh thinner than 0.5 m with walls (a car can cross it at speed); it builds
+anyway. Only a prop this mod added gets the action: an original's collision goes with it already. The library
+part: `world::faces_from_mesh` turns the object's triangles, at its placement, into faces of the open collision
+format; `world::apply_mesh_collision` writes them into the region's packs (`crates/ob-assets/src/world/mesh_collision.rs`).
+
+- **Walls and floors in one step.** A triangle whose normal is within 50 degrees of straight up is a floor (an ordinary
+  one, which the height query takes at once, so a car on the object's top is carried by it; the option `levels` gives it
+  flag 0x01 instead, to compete by height with roads that carry it too, as an overpass, but then a plain road under it
+  wins); a steeper one that does not
+  face down is a wall (flag 0x02); one facing down is left out. Meshes wind outward (counter-clockwise from outside);
+  `flip_winding` takes a clockwise mesh, and a mirrored placement is handled. Every face has the one surface id given
+  (default 16). Faces are stored as the packs store them (1/8 m in x and y, 1/256 m in z).
+- **Same mesh, same bytes.** The faces are sorted by their 32-byte records and without repeats, so triangle order does
+  not matter, and the cells and sub-cell masks follow the rule of "Collision of edited scenery" (floors before the
+  cell's own faces, walls after them).
+- **Idempotent.** The call returns the object's record: the face records it owns. A second call with the same mesh and
+  placement, with or without that record, changes no byte of any pack. A moved object is the same call with its new
+  placement and its record: the old faces leave the packs (the face list is compacted, nothing is left behind) and the
+  new ones come in; moving it back gives the first bytes again. Two placements of one model have their own records and
+  never touch each other's faces.
+- **No doubling.** A face the pack already has, byte for byte, or a wall with the same corners as one of the pack's
+  (an original barrier of any group), is not written again and does not belong to the record; only exact repeats are
+  caught, a barrier that merely lies near the mesh's wall stays. Faces outside every pack's grid are counted
+  (`outside`) and not written; a pack that would pass the format's face limit is refused with its section.
+- The result passes the `COL.*` checks of docs/modding/asset-format/collision.md before it is returned, and the ground
+  query and the contact gather find it (tests `a_built_pack_passes_the_checks_and_the_ground_query_sees_it` and the
+  others in `mesh_collision/tests.rs`). Nothing changes without a call: no mod, no change.
+- Not done here: making thin or open meshes solid (Studio warns; a wall one triangle thick can be driven through at speed, so draw closed solids),
+  merging triangles into quads, and the raw `hull` of knock-over props.
+
+## Light of added and moved props
+
+The original lights its scenery once, when the city was made: every lamp pool, the moon and the shade are baked
+into the colours of each model's corners (the game copies them to the graphics card as they are and draws
+`texture × colour × 2`; nothing lights scenery while the game runs, docs/formats/world.md "Solids"). A model
+therefore carries the light of the place it was made for, and a copy put in a brighter or darker street would
+stand out at night. So an added or moved prop takes the light of its new neighbours:
+
+- The light around a place is the mean baked colour of the original scenery within reach of it (the prop's half
+  size plus 6 m, 8 to 40 m): each opaque surface at its point nearest to the place, weighted by its area (at most
+  4 m² a surface) and falling off smoothly to the edge of the reach. Only models the region places once count: a
+  model placed many times (a street light, a bin, a fence) has the same colours at every place, made for none of
+  them. Surfaces more than twice or less than a third as bright as the neighbourhood's median (a sign painted
+  near white, a black opening) are left out, and so are blended surfaces (glass, glows) and the prop's own model.
+- The prop's colours are multiplied by the light at its new place divided by the light its model was made for:
+  for a moved prop the light where it stood; for an added one the mean light around the (up to 8) original
+  placements of its model nearest to it, or the model's own mean colour when the region places it nowhere. Red,
+  green and blue are each scaled, so a prop moved under a sodium lamp turns orange like the road there.
+- The scale is at most 4 and at least ¼, in steps of 1/64; as it is the new neighbours' light over the light the
+  model was made for, a prop never ends brighter against its neighbours than it was against its old ones (over 4 the
+  three channels are scaled down together, so the light keeps its colour);
+  a prop in light like its own (moved a little, or added beside its model's original) keeps its colours.
+- It goes on the prop's own copy of its model, like a tint (see "Texture swap and tint"), and multiplies with a
+  tint the mod gives it. The original scenery keeps its baked light; nothing of it is baked again. The neighbours
+  are the original placements as loaded, so the result does not depend on the mod's other edits, and the game,
+  a test run and the editor's viewport (Game look) make the same one.
+- A mod with no added or moved props, and the game with no map mod, draw exactly as before.
+
+Code: `crates/ob-assets/src/world/ambient.rs` (`World::baked_light_at`, `World::neighbour_light`), applied in
+`World::apply_looks`; tests there. `cargo run --release -p devprobes --bin neighbour_light [REGION]` measures it on
+the region's own scenery. On Bayview: a surface of a model placed once is predicted from its neighbours' light with
+a median error of ×1.33 in brightness (×1.62 from the region's mean level); a placed-once model put at another
+one's place stands to its new neighbours as the region's own models stand to theirs within ×1.57 (median) with the
+tint and ×1.80 without, ×1.59 against ×2.13 where the two places' light differs by more than ×1.65. The baked
+colours also hold the art's own shading, which no neighbour predicts, so the match is close, not exact.
+
+## Placed lamps
+
+A map mod can place a **lamp**: a new point light at a place you choose, with a colour, a reach and a strength. It is
+off unless a mod holds one, and it is the original's own kind of light, the record the original's street lamps are
+(docs/modding/asset-format/world.md "Light pack": kind 2, on, colour, position, outer and inner radius), made as one
+more record of the light pack of the section the lamp stands in. The mod stores only the numbers; no art.
+
+What a lamp lights, and what it does not:
+
+- **Cars.** The game lights a car from the light records near it (docs/formats/cars-1.md "Light packs"; weight 1
+  inside the inner radius, falling straight to 0 at the outer radius). A placed lamp is such a record, so a car
+  driving past it is lit by it as by any street lamp, in the game, in a test run and in the editor's car views. The
+  game's car light does not read the record's strength field (traced: the weight and colour formula of 0x48E3D0 /
+  0x4893A0, docs/formats/cars-1.md "Light packs"), so the strength is folded into the colour (up to white) and the
+  record keeps strength 1. The colour bytes are red, green, blue as in the original's records (inferred: the shipped
+  records' values, Bayview's (110, 110, 125), and the layout of docs/formats/cars-1.md fit that order, and a test
+  checks a red lamp lights a car red; the order was not separately read out of SPEED2.EXE). That a car is lit by a
+  placed record in the running game is inferred from the same path; it was not observed in the original, which has
+  no such record.
+- **Props the mod added or moved.** The original has no light for scenery at run time (see the section above), so a
+  lamp lights a prop the same way a neighbour does: the prop's own copy of its model has the lamp's pool put on its
+  vertex colours, corner by corner, with the game's own weight for the distance. A corner with weight *w* and a pool
+  of *a* (the lamp's colour, 0 to 1 a channel, times its strength, times *w*, times 0.75 as the game's car light
+  takes of a record's colour, summed over the lamps, at most 2) becomes *v + a x (v + 32)*, so a white lamp of
+  strength 1 at full weight adds three quarters of a surface's colour and also lifts a dark one. The surface's own
+  colour multiplies it as always: a red lamp on a blue machine adds little, on a grey wall it adds red.
+  The pool comes on top of the neighbours' light (see "Light of added and moved props"). The vertex has no normal,
+  so a pool does not depend on which way a surface faces, and nothing casts a shadow from it.
+- **Not the original scenery.** The baked light of the original is never re-baked: a wall, a road or a sign the
+  mod did not add or move keeps its colours, with or without the lamp. A lamp beside original scenery lights
+  cars and your added props, not the road. The original's own lamps need no extra step for an added prop: their pools are
+  baked into the neighbouring scenery, which "Light of added and moved props" already takes.
+- The lamp has no glow sprite and no model; it is a light only. Put a street light prop beside it (Add) to see
+  where it is.
+
+A lamp has an **id** (a-z 0-9 - _, unique in the mod), a **position**, a **colour** (red, green, blue, 0 to 255),
+a **radius** (its reach, 1 to 200 m; the original's street lamps have 30), an **inner** radius (full strength inside
+it, 0 to the reach; a third of the reach when left out) and a **strength** (0 to 4; 1 takes the colour as it is). The original's street lamps have colours near (110, 110, 125) at 30 m: for a pool that fits the city, use a colour of 255 at about 0.45 (the default lamp is orange at 0.5); larger values are brighter than the game's own lamps.
+Place a lamp where a car or a prop is at most its reach away, and in a section the world has a light pack for: a lamp
+outside every light pack's box lights props only (logged).
+
+In the command-line tool and in an operations file (see [studio-cli.md](studio-cli.md)):
+
+```
+overbright-studio-cli lamps put --id corner --position 120,-40,6 --colour 255,190,110 --radius 30
+overbright-studio-cli lamps put --id corner --colour 120,160,255 --intensity 1.5   # changes the same lamp
+overbright-studio-cli lamps remove --id corner
+```
+
+Each is one undo step ("Place lamp corner", "Change lamp corner", "Remove lamp corner"); what a change leaves out
+keeps its value, and a longer reach keeps the inner radius in proportion. In the window the same edits are made with the mouse (next section), and the editor's viewport (Game look) and a test
+run show a lamp as the game does.
+
+### Lamps in the window
+
+In World, with nothing selected, the Properties panel has a **Lamps** section: **Place lamp** arms the tool (the view
+says so; **Esc** stops), the next click in the 3D view or the overview puts a lamp on the ground there with its head
+5 m up, as one undo step, and selects it. Every lamp of the mod is drawn as a coloured dot; a click on a dot selects
+the lamp and draws its **reach** (lime ring) and **inner radius** (grey ring) on the ground below it. The section also
+lists the mod's lamps.
+
+A selected lamp's panel has its position (three numbers, drag or type), **Red / Green / Blue**, **Reach**, **Inner** and
+**Strength** sliders, and **Remove lamp** (also **Del**). While a slider is dragged the view lights again as you drag
+(the picture follows a moment after each change); letting go makes one undo step, "Change lamp ID", from the values
+before the drag, and **Esc** during the drag puts them back. The Strength slider goes to 2 so that a default lamp
+(orange at 0.5, the original lamps' brightness) is never far from the city's own light; the file and the command line
+accept up to 4. The night itself is the region's own: use **Game look** at the view's top right to see it as the game
+draws it (the default Work light lifts the darks for editing).
+
+### The shared-model warning
+
+Selecting a prop this mod added or moved whose model is also used by other placements shows a warning at the top of
+the panel. Plainly: the original has no light for scenery at night, the light is part of each model's own colours, made
+for the place it was built for. So the light of an added or moved prop, from its neighbours and from any lamp, is made
+on a copy of its model for that prop alone. The other placements keep the model and the light it has: lighting or moving
+this prop does not change them, and each prop lit like this adds one model copy. The count is the number of other
+visible placements of the same model, original or yours (`World::model_sharers`).
+
+How others do it, and why this way: engines with baked scenery (the Quake family's light tools, GTA's vertex-lit
+maps) bake a lamp's pool into the map at build time; the original here did the same, and its baked part is not
+touched. Engines that light *objects* (the Source engine's props, GTA's vehicles) take the nearest lights at the
+object's place instead of baking; this is that, for the props a mod adds or moves, with the original's own falloff.
+Code: `crates/ob-assets/src/world/lamps.rs` (`World::apply_lamps`, `pool_at`), `LightPack::add_light`
+(`crates/ob-formats/src/formats/lights.rs`), the file format below, the edits `put_lamp` and `remove_lamp`. Tests in
+those files and `crates/ob-studio/src/session_tests.rs`.
 
 ## Collision of edited scenery
 
@@ -866,9 +1077,11 @@ Header: `name`, `author`, `description` (optional, at most 200 characters each).
 | `[prop.delete]` | `region`, `section`, `solid`, `at`, `nth` |
 | `[prop.add]` | `id`, `region`, `solid`, `position`, `rotation`, optional `section` (the stream section it loads and draws with) |
 | `[look]` | `region`; the prop: `section`, `solid`, `at`, `nth` (an original placement, as `[prop.move]` names it) or `id` (a prop this mod added, with no other key but `region`); `swap` (two texture names: the texture the model has, the texture it gets; repeated, at most 8, each `from` once), `tint` (three numbers, 0 to 2: red, green, blue). At least one of `swap` and `tint`; one `[look]` per prop |
+| `[lamp]` | `id`, `region`, `position` (x y z), `colour` (r g b, 0 to 255), optional `radius` (m, default 30), `inner` (m, default a third of the radius), `intensity` (0 to 4, default 1): a placed lamp, see "Placed lamps"; at most 2000, one id once. Written after the other sections; a file without one reads and writes as before |
 | `[collision.remove]` | `region`, `corner` (x y z, 3 or 4 times: an original face's corners as its pack stores them) |
 | `[collision.wall]` | `id` (a-z 0-9 - _, unique among the drawn walls and ground), `region`, `from`, `to` (x y z: the wall's ends on the ground, 0.5 to 500 m apart), `height` (0.5 to 50 m), `surface` (0 to 255) |
 | `[collision.ground]` | `id`, `region`, `point` (x y z, 3 to 32 times, an outline that does not cross itself, at most 500 m across), `surface` |
+| `[collision.mesh]` | `id`, `region`, `object` (the id of an added prop), `surface`, `levels` and `flip` (yes or no: how it was built), `face` (64 hex digits, 1 to 8,192 times: the 32-byte face records the build wrote, the object's record) |
 | `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading) |
 
 Every heading is in degrees around +z from +x and is the way the cars face: a grid slot's car, the cars behind

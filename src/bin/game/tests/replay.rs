@@ -12,8 +12,8 @@ fn replay_reproduces_the_race() {
     game.start_race(event, true, false).unwrap();
     // Past the race's start scene (if one plays) or the countdown, to
     // the green light.
-    if game.scenes.shop.is_some() {
-        while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    if game.sim.scene.is_some() {
+        while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
             game.advance_for(1.0 / 60.0).unwrap();
         }
     } else {
@@ -260,7 +260,7 @@ fn replay_track_cameras_show_the_players_car_in_the_bumper_view() {
     game.settings.players[0].camera = 3;
     let e = game.game_data.career.events.iter().position(|e| e.unlock == dday::STAGE0_RACES[0]).unwrap();
     game.start_race(e, false, false).unwrap();
-    while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
         game.advance_for(1.0 / 60.0).unwrap();
     }
     let d = game.sim.drive.as_mut().unwrap();

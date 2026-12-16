@@ -1,6 +1,6 @@
 # Asset format: collision (per-stream-section collision packs, barrier groups, prop volumes)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — the kind `collision` is implemented** (encoder, decoder and loader, `crates/ob-asset-format/src/collision.rs`: the 599 packs, 170 barrier groups and 646 prop volumes of the reference install rebuild byte for byte, Eq2 for all of them; the game's world load reads the open items, §5.1; Studio's collision view shows them; a mod pack holding a collision file is refused, `COL.7`). Collision changes in mod packs and the deltas stay design only. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: `schemas/collision.schema.json`, `schemas/collision-shared.schema.json`. Examples: `examples/collision/`.
 Terms (region, stream section, scenery section, detail limit, placement) as in [conventions.md](conventions.md) §2
@@ -173,10 +173,16 @@ Volume fields (the props' convex hulls, 0x5A1760, 0x5AFBB0; values as `parse_col
 |---|---|---|---|---|---|
 | `name` | string ≤ 31 | – | yes | – | `ZCS_PylonA` (header name). |
 | `hash` | hash32 | – | yes | – | Header +0x18: the volume's own key; a prop kind's `key` finds its volume by it (0x5A18D0). |
-| `vertices` | array<vec3> | m | yes | – | Vertex record +0x10, prop space about the centre of mass; as many as the header's count and the records allow (the smaller). |
-| `support` | array<u16> | – | yes | – | Per vertex: the index it reports as a support (record +0x0C; 0 for a vertex with no links). |
-| `first`, `count` | array<u16> | – | yes | – | Per vertex: its first link and its link count (record +0x0A, +0x08). |
-| `links` | array<u16> | – | yes | – | The link list (`0x39202`, i16 values, negatives read as 0). |
+| `vertices` | array<vec3> | m | yes | – | Vertex record +0x10, prop space about the centre of mass; **every record** of the chunk (the engine's parser uses the smaller of the header's count and the records). |
+| `support` | array<i16> | – | yes | – | Per vertex: the index it reports as a support (record +0x0C), as stored (negatives read as 0 by the engine). |
+| `first`, `count` | array<i16> | – | yes | – | Per vertex: its first link and its link count (record +0x0A, +0x08), as stored. |
+| `links` | array<i16> | – | yes | – | The link list (`0x39202`), as stored. |
+| `header_words` | array<u32>[5] | – | yes | – | Header +0x00..+0x10 (3, 3, an unread word, 0, 1 in the reference install). **open** |
+| `vertex_count` | u32 | – | no | `vertices` length | Header +0x14 when it differs from the records' number (106 of 646). |
+| `header_tail` | hex 28 bytes | – | no | zeros | Header +0x3C..+0x58. **open** |
+| `vertex_other` | array of hex, 30 bytes each | – | no | `03000000 03000000`, then zeros | Per vertex the unread record bytes +0x00..+0x08, +0x0E..+0x10 and +0x1C..+0x30; written for every vertex when any differs. **open** |
+
+The volumes' chunks start with `0x11` filler up to the next 16-byte file offset, so the encoder writes them at the offset they land at; a chunk with other filler, other children or a name that is not NUL-terminated zero-filled text is not claimed.
 
 Example (`world/L4RA/collision/shared.toml`, made-up values):
 
@@ -196,6 +202,7 @@ on = 1
 [[volume]]
 name = "ZCS_PylonA"
 hash = "0x2B6E0F11"
+header_words = [3, 3, 72389544, 0, 1]
 vertices = [[-0.2, -0.2, -0.3], [0.2, -0.2, -0.3], [0.0, 0.2, -0.3], [0.0, 0.0, 0.45]]
 support = [0, 1, 2, 3]
 first = [0, 3, 6, 9]
@@ -205,13 +212,17 @@ links = [1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2]
 
 ## 4. Layering
 
-- **Mod packs may not change collision in this version.** Every operation on `ob.collision` and
-  `ob.collision-shared` items is refused (`MRG.3`), and a mod pack holding a file of this page is refused
-  (`COL.7`). Barrier groups' `on` is run-time state, not a pack value.
+- **Mod packs do not change collision.** Every operation on `ob.collision` and
+  `ob.collision-shared` items is refused (`MRG.3`), and a mod pack holding a file of this page (anything under
+  `world/<REGION>/collision/`, `deltas.toml` included) is refused at the packs' plan (`COL.7`, the pack is
+  listed as refused with that rule's id; `modpack::plan`). Barrier groups' `on` is run-time state, not a pack value.
 - **Placements and collision.** Map mods' moved, disabled and added static placements take their solid's walls
   with them at load time (docs/modding/map-editor.md "Collision of edited scenery"): the stored packs are not
   changed, the loaded ones are. Knock-over props keep their kind's volume, so a moved prop is hit where it now
   stands, a disabled one is gone, and an added placement with `prop` is a prop with that volume.
+- **Faces from a mesh** are written into packs by the same rules (floors first in a cell, walls after, `COL.4`) and the
+  result passes `Pack::check`; the builder keeps no mark in the pack, so the object's record of 32-byte face records
+  is kept beside the object (docs/modding/map-editor.md "Collision from a mesh").
 - **Removed and drawn faces.** A map mod's `[collision.remove]` takes original faces of barrier group 0 out of
   every loaded pack's cells (the face stays in the face list, so no index moves), and `[collision.wall]` /
   `[collision.ground]` add faces as moved scenery's are added: walls (flag 0x02) after a cell's own references,
@@ -253,13 +264,33 @@ per (placement key); and an "approximate" warning in the pack check.
 - Residual: any `0x34135` chunk (none in the reference install); the volumes' chunks as a shadow (proof `values`);
   padding as `fill`.
 
+### 5.1 The loader (#97)
+
+`World::parse` (`crates/ob-assets/src/world/parse.rs`) asks the mounted base set for the collision of a region before it
+reads the original's chunks: `collision::open_packs(STREAM<R>.BUN)` and `collision::open_shared(<R>.BUN)`. Each answers
+from the unit's items (`Layer::items_of(file, "collision")`: the stream file's `<n>.toml` / `<n>.bin`, the track file's
+`shared.toml`, as slices of the mapped bundle) and gives the chunk bodies the engine's parsers read, so
+`parse_collision_pack`, `parse_collision_grid`, `parse_barrier_groups` and `parse_collision_volumes` run unchanged and
+`TrackGround`, the triangle list, the barrier switches and the props are built by the same code from the same values.
+
+- **All or none.** A file's items are served only when its map shows every chunk of the kind's ids (`0x80034130`;
+  `0x3412F` and `0x80034020`) as a decoded node; a chunk the kind left whole in the residual (a pack that broke a
+  constant, a repeat of a section) makes the loader read the original file for that file. Items and original bytes are
+  never mixed.
+- **Order.** The packs are given in ascending sections, the order of every shipped file (checked for all 599); the kind
+  leaves a pack that comes after a higher section whole, so an edition with another order reads the original.
+- **Checks at mount of a track.** Each pack is read with the strict reader (`COL.1`–`COL.6`, the barrier groups' count
+  from the region's `shared.toml`) and the shared file with `COL.8` / `COL.9`; a refusal stops the track's load and
+  names the pack and the rule. The bundle's digests were checked when the set was mounted.
+- **A file replaced in the game folder after the import** is read from the folder (the set serves no items for it).
+
 ## 6. Equality and verification
 
 | Kind | Level | Encoder (Eq2) | Shadow |
 |---|---|---|---|
 | collision packs | Eq2 bytes | header from TOML; faces, refs, cells copied (every byte is a named field) | none |
 | barrier groups | Eq2 bytes | records from TOML | none |
-| prop volumes | Eq1 values | none: the parser keeps the smaller of the header's vertex count and the records (they differ in 106 of 646 volumes), clamps negative links to 0, and the vertex records hold 24 more bytes it does not read | the whole `0x80034020` chunk (L4RA 59,124 B; all regions 426,584 B) |
+| prop volumes | Eq2 bytes | the whole chunk from TOML: every record and the open bytes are fields (`vertex_count`, `header_tail`, `vertex_other`), the filler is computed from the offset | none |
 
 Proofs (per region, at import and by `base verify`): Eq1, the `xxh3-128` of the flat encoding
 (`crates/ob-core/src/cache/persist.rs`) of each pack's `(section, faces)` and `CollisionGrid`, of the barrier group list and of the
@@ -270,10 +301,14 @@ Tests:
 
 1. `collision_round_trip` (every region): import → the parsed packs, grids, barrier groups and volumes equal the
    originals'; the packs and the barrier table rebuild byte-identical.
-2. `ground_is_the_same_from_the_base_set` (L4RA): `TrackGround` built from both sources answers the height query and
-   the gather bit-identically over a grid of points every 2 m across every drivable outline, with barrier groups
-   off and on; the native-history test of `src/ground.rs` (drivable stream section 716, pack 736, 745 faces)
-   passes on the base set.
+2. `ground_is_the_same_from_the_base_set` (L4RA, `tests/ground_from_base_set.rs`; needs `NFSU2_ROOT` and
+   `NFSU2_BASE_SET`, the folder of a set graduated with the collision kind): `World::parse` from the original files and
+   from the mounted set give the same faces, barrier groups, triangle list and props, and `TrackGround` answers the height
+   query (at a high point and at the found floor, for crossing roads) and the gather bit-identically over a grid of points
+   every 2 m inside every drivable outline, with barrier groups off and on. The loader's own check
+   (`graduated_collision_items_are_the_originals_chunks`, `mount/tests.rs`, same variables): all 599 packs of the 8 regions,
+   the barrier groups and the volumes come back from the mounted set as the original's chunks, in order (observed). The native-history
+   test of `src/ground.rs` (drivable stream section 716, pack 736, 745 faces) reads packs the same way.
 3. `collision_invariants_hold`: every pack of every region passes §3.1's checks; a pack with a floor after a wall,
    a reference out of range or a wrong `cache_slot` is refused with its rule id.
 4. `collision_files_in_a_mod_pack_are_refused`: a mod pack with `collision/1427.toml` or with a

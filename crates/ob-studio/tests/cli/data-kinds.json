@@ -2814,6 +2814,408 @@
     {
       "columns": [
         {
+          "editable": true,
+          "field": "flags",
+          "label": "Car lights (bits)",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "car.0",
+          "label": "Car value 1",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "car.1",
+          "label": "Car value 2",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "lens",
+          "label": "Lens",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "target.x",
+          "label": "Looks at x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "eye.x",
+          "label": "Eye x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "target.y",
+          "label": "Looks at y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "eye.y",
+          "label": "Eye y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "target.z",
+          "label": "Looks at z",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "eye.z",
+          "label": "Eye z",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "extra.0",
+          "label": "Extra 1",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "extra.1",
+          "label": "Extra 2",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "roll_deg",
+          "label": "Roll",
+          "type": "float"
+        }
+      ],
+      "kind": "magazine-camera",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "counts.0",
+          "label": "Count 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.1",
+          "label": "Count 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.2",
+          "label": "Count 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.3",
+          "label": "Count 4",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.4",
+          "label": "Count 5",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.5",
+          "label": "Count 6",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "backgrounds.0",
+          "label": "backgrounds 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "backgrounds.1",
+          "label": "backgrounds 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "backgrounds.2",
+          "label": "backgrounds 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "mastheads.0",
+          "label": "mastheads 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "mastheads.1",
+          "label": "mastheads 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "models.0",
+          "label": "models 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "models.1",
+          "label": "models 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "models.2",
+          "label": "models 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "models.3",
+          "label": "models 4",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "models.4",
+          "label": "models 5",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "extra_layers.0",
+          "label": "extra layers 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "extra_layers.1",
+          "label": "extra layers 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "extra_layers.2",
+          "label": "extra layers 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.0",
+          "label": "cameras 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.1",
+          "label": "cameras 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.2",
+          "label": "cameras 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "envmaps.0",
+          "label": "envmaps 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "envmaps.1",
+          "label": "envmaps 2",
+          "type": "int"
+        }
+      ],
+      "kind": "magazine-setup",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "light",
+          "label": "Light material",
+          "type": "int"
+        }
+      ],
+      "kind": "magazine-envmap",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "yaw",
+          "label": "Yaw angle",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "pitch",
+          "label": "Pitch angle",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "distance",
+          "label": "Distance",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "look.x",
+          "label": "Looks at x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "look.y",
+          "label": "Looks at y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "look.z",
+          "label": "Looks at z",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "fov",
+          "label": "Field of view",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "focus.0",
+          "label": "Focus 1",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "focus.1",
+          "label": "Focus 2",
+          "type": "float"
+        }
+      ],
+      "kind": "showcase-camera",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "u_0x04",
+          "label": "Word 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "u_0x08",
+          "label": "Word 2",
+          "type": "int"
+        }
+      ],
+      "kind": "showcase-light",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "counts.0",
+          "label": "Count 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.1",
+          "label": "Count 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.2",
+          "label": "Count 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "counts.3",
+          "label": "Count 4",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "mastheads.0",
+          "label": "mastheads 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "mastheads.1",
+          "label": "mastheads 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "extra_layers.0",
+          "label": "extra layers 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.0",
+          "label": "cameras 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.1",
+          "label": "cameras 2",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "cameras.2",
+          "label": "cameras 3",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "lights.0",
+          "label": "lights 1",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "lights.1",
+          "label": "lights 2",
+          "type": "int"
+        }
+      ],
+      "kind": "showcase-setup",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
           "editable": false,
           "field": "label",
           "label": "Label",

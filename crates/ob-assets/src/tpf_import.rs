@@ -89,7 +89,7 @@ pub fn texmod_hash(t: &Texture) -> Option<u32> {
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return };
     let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
@@ -357,6 +357,16 @@ fn sample_low(low: &[[f32; 3]], gw: usize, gh: usize, x: usize, y: usize, w: usi
     std::array::from_fn(|i| (a[i] * (1.0 - tx) + b[i] * tx) * (1.0 - ty) + (c[i] * (1.0 - tx) + d[i] * tx) * ty)
 }
 
+/// Whether the game draws `t` adding its colour to the screen (TPK entry
+/// byte +0x56 = 2, SRCALPHA / ONE, or 6, DESTALPHA / ONE; bound by
+/// 0x5BCC40 from the entry, not from the D3D texture, so a TexMod
+/// replacement keeps it). A texel whose colour is black adds nothing,
+/// whatever its alpha.
+pub fn additive(t: &Texture) -> bool {
+    use ob_formats::formats::texture::Blend;
+    matches!(t.blend, Blend::Additive | Blend::DestAlphaAdditive)
+}
+
 /// The import's look rule (docs/modding/texmod-import.md): give a replacement (RGBA8
 /// `w`×`h`, changed in place) the original's tone. On the original's grid
 /// the replacement gets the original's mean colour and luma contrast: the
@@ -370,7 +380,15 @@ fn sample_low(low: &[[f32; 3]], gw: usize, gh: usize, x: usize, y: usize, w: usi
 /// original stays opaque); alpha-tested and blended alpha (cut-out art)
 /// stays as authored (`alpha` false: all alpha as authored). Returns None when the image already matches (within
 /// 1 % mean, 2 % contrast, 2 % alpha).
+///
+/// Additive textures ([`additive`]: the light glows and flares) stay as
+/// authored: the game adds their colour, so black adds nothing and is
+/// the sprite's edge; moving the mean would lift that black and draw the
+/// whole quad.
 pub fn match_tone(orig: &Texture, rgba: &mut [u8], w: u32, h: u32, alpha: bool) -> Option<Tone> {
+    if additive(orig) {
+        return None;
+    }
     let o = orig.decode_rgba();
     let (gw, gh) = (orig.width as usize, orig.height as usize);
     let use_ = crate::upscale::AlphaUse::of(orig);
@@ -804,7 +822,7 @@ pub fn entry_program(name: &str) -> Option<String> {
 pub fn read_folder(dir: &Path) -> Result<tpf::Package> {
     let mut entries = Vec::new();
     let mut total = 0usize;
-    let rd = std::fs::read_dir(dir).with_context(|| dir.display().to_string())?;
+    let rd = ob_core::dir_order::read_dir(dir).with_context(|| dir.display().to_string())?;
     let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     paths.sort();
     ensure!(

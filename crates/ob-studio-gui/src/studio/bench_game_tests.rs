@@ -40,8 +40,10 @@ fn sprint_mod(root: &Path) -> MapMod {
     MapMod { name: "Bench runs".into(), races: vec![race], ..Default::default() }
 }
 
-/// What a driver's hands did, tick by tick: the throttle on from the start, the wheel swung `swing` of full lock.
-fn driver(track: u16, swing: f32) -> String {
+/// What a driver's hands did, tick by tick: the throttle on from the start, the wheel swung `swing` of full lock. The
+/// header says what a recording of the game's own says (the build, the inputs, the hash of the gameplay data of the
+/// mod `map` alone: the game refuses to re-simulate a run whose header does not match what it runs).
+fn driver(track: u16, swing: f32, map: &MapMod) -> String {
     let mut lines = ob_studio::runs::fixtures::sprint(20.0, 0.0, 24);
     for l in &mut lines {
         match l {
@@ -50,6 +52,10 @@ fn driver(track: u16, swing: f32) -> String {
                 h.track = track;
                 h.seed = 5;
                 h.schema = SCHEMA_INPUTS.into();
+                h.car = "240SX".into();
+                h.build = ob_map::tools::map::sim::portable::build().into();
+                h.inputs = true;
+                h.data = ob_assets::mod_packs::gameplay::data_hash_of(&[("bench-runs".to_string(), map.clone())], &[]);
             }
             Line::Input(i) => {
                 let t = i.tick as f32 / 60.0;
@@ -78,10 +84,15 @@ fn record(exe: &Path, root: &Path, map_file: &Path, script: &str, into: &Path, n
         .env_remove("WAYLAND_DISPLAY")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     ob_core::cache::pass_to_child(&mut cmd);
-    let status = cmd.status().expect("start the game");
-    assert!(status.success(), "the game recorded {name}: {status}");
+    let done = cmd.output().expect("start the game");
+    assert!(
+        done.status.success(),
+        "the game recorded {name}: {}: {}",
+        done.status,
+        String::from_utf8_lossy(&done.stderr).lines().rev().take(6).collect::<Vec<_>>().join(" | ")
+    );
     std::fs::read_to_string(&out).unwrap()
 }
 
@@ -97,12 +108,14 @@ fn fixture(root: &Path, exe: &Path, at: &Path) -> Fixture {
     let map = sprint_mod(root);
     let track = map.races[0].track;
     let map_file = ob_map::tools::map::store::save(&mods, "bench-runs", &map).unwrap();
+    // The mod as the game reads it back from its file (what the header's data hash is made of).
+    let map = ob_map::tools::map::store::read_file(&map_file).unwrap();
     let runs = ob_map::tools::map::store::editor_dir(&mods, "bench-runs").join("runs");
     std::fs::create_dir_all(&runs).unwrap();
     let work = at.join("work");
     std::fs::create_dir_all(&work).unwrap();
     for (name, swing) in [("straight", 0.0), ("weaving", 0.5)] {
-        let run = record(exe, root, &map_file, &driver(track, swing), &work, name);
+        let run = record(exe, root, &map_file, &driver(track, swing, &map), &work, name);
         std::fs::write(runs.join(format!("{name}.obrun")), run).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(30));
     }

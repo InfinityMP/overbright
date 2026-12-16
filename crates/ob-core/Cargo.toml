@@ -15,9 +15,11 @@ links = "ob_core"
 anyhow.workspace = true
 bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 glam.workspace = true
+libm.workspace = true
 log.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
+serde.workspace = true
 sha2.workspace = true
 xxhash-rust.workspace = true
 
@@ -26,6 +28,7 @@ libc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+serde_json.workspace = true
 
 [features]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).

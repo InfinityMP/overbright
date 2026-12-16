@@ -127,7 +127,7 @@ pub(crate) fn selftest_streams(game: &mut Game) -> Result<()> {
     }
     // Rachel's garage hint (0x53E0C0 kind 4: Career (0x2000, 0x20)): the
     // in-game bank's fitting record decoded (MicroTalk).
-    let ug2 = speech::Bank::load(&viv, "UG2_Speech").context("the speech bank")?;
+    let (_, ug2) = speech::Bank::load_in_game(&viv, ob_assets::game_assets::text_language()).context("the speech bank")?;
     let (entry, recs) = ug2.fit(&speech::lines::career(0x2000, 0x20)).context("the garage line fits")?;
     let line = ug2.decode(&viv, entry, recs[0]).context("decoding the garage line")?;
     let rachel = line.samples.len() as f32 / line.channels.max(1) as f32 / line.rate.max(1) as f32;
@@ -369,7 +369,7 @@ pub(crate) fn selftest_dialogs_loading(game: &mut Game) -> Result<()> {
             game.mode = game.icon_menu(MenuKind::Crib);
             game.menu_key(Key::Back)?;
             anyhow::ensure!(
-                game.scenes.shop.as_ref().is_none_or(|r| r.scene.kind != ob_sim::shop_scene::SceneKind::Career),
+                game.sim.scene.as_ref().is_none_or(|r| r.scene.kind != ob_sim::shop_scene::SceneKind::Career),
                 "no career start scene out of the garage with a car"
             );
             game.career_world.career_scene_played = played;
@@ -384,18 +384,18 @@ pub(crate) fn selftest_dialogs_loading(game: &mut Game) -> Result<()> {
         );
         // Pausing and leaving the pause, twice: the city runs on, no load
         // and no career start scene again.
-        let scene = game.scenes.shop.as_ref().map(|r| r.scene.kind);
+        let scene = game.sim.scene.as_ref().map(|r| r.scene.kind);
         for _ in 0..2 {
             game.mode = game.icon_menu(MenuKind::ExplorePause);
             game.menu_key(Key::Back)?;
             anyhow::ensure!(
                 matches!(game.mode, Mode::Explore)
                     && game.loads.track_loads == loads
-                    && game.scenes.shop.as_ref().map(|r| r.scene.kind) == scene,
+                    && game.sim.scene.as_ref().map(|r| r.scene.kind) == scene,
                 "Back from the pause resumes free roam without a load or a scene (explore {}, loads {} vs {loads}, scene {})",
                 matches!(game.mode, Mode::Explore),
                 game.loads.track_loads,
-                game.scenes.shop.is_some()
+                game.sim.scene.is_some()
             );
         }
     }

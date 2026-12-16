@@ -214,7 +214,7 @@ pub(crate) struct FramePoses {
 
 impl FramePoses {
     /// A frame on the newest tick (α = 1): every value as the tick left it.
-    pub(crate) fn live(drive: Option<&Drive>) -> FramePoses {
+    pub(crate) fn live(drive: Option<&Drive>, view: Option<&DriveView>) -> FramePoses {
         FramePoses {
             alpha: 1.0,
             dt: 1.0 / 60.0,
@@ -239,7 +239,7 @@ impl FramePoses {
             posed: None,
             photo_rig: None,
             rollers: None,
-            vis: crate::render::visuals::FrameVis::live(drive.map(|d| &d.vis.out), Default::default()),
+            vis: crate::render::visuals::FrameVis::live(view.map(|v| &v.vis.out), Default::default()),
             tick: 0,
             frame_ticks: 1,
             garage: None,
@@ -345,7 +345,7 @@ impl Game {
                 each(c.id.key(), &c.state);
             }
         }
-        if let Some(c) = self.scenes.shop.as_ref().and_then(|run| run.companion.as_ref()) {
+        if let Some(c) = self.sim.scene.as_ref().and_then(|run| run.companion.as_ref()) {
             each(c.id.key(), &c.state);
         }
     }
@@ -366,7 +366,7 @@ impl Game {
         });
         s.camera = self.sim.drive.as_ref().map(|d| d.camera);
         s.mover = self.view_history_key();
-        s.crowd = self.scenes.crowd.as_ref().map(|c| c.frame);
+        s.crowd = self.sim.crowd.as_ref().map(|c| c.frame);
         s.dt = dt;
         s.cut = s.mover != ring.prev.mover;
         s.clocks = self.tick_clocks();
@@ -377,7 +377,7 @@ impl Game {
         ring.env[(index % 6) as usize] =
             self.sim.drive.as_ref().map(|d| EnvEye::of(index, &d.state, &d.camera, self.seconds()));
         self.capture_drawn_objects(s);
-        s.vis = self.sim.drive.as_ref().map(|d| d.vis.out);
+        s.vis = self.sim.view.as_ref().map(|v| v.vis.out);
         s.overbright = self.visuals.drawn;
         self.capture_garage(&mut s.garage);
         self.interp = ring;
@@ -396,7 +396,9 @@ impl Game {
         s.particles.clear();
         s.posed.clear();
         if let Some(d) = d {
-            s.particles.extend_from_slice(&d.effects.system.particles);
+            if let Some(v) = self.sim.view.as_ref() {
+                s.particles.extend_from_slice(&v.effects.system.particles);
+            }
             d.weather.capture(&mut s.rain);
             s.posed.extend(d.posed.iter().map(|(&p, &t)| (p, t)));
             s.posed.sort_unstable_by_key(|e| e.0);
@@ -420,7 +422,7 @@ impl Game {
         // clock, a harness's clock set between the ticks).
         self.interp.cur.clocks = self.tick_clocks();
         // The visuals as a step outside the ticks left them.
-        self.interp.cur.vis = self.sim.drive.as_ref().map(|d| d.vis.out);
+        self.interp.cur.vis = self.sim.view.as_ref().map(|v| v.vis.out);
         self.interp.cur.overbright = self.visuals.drawn;
         let cur = &self.interp.cur;
         let mut same = true;
@@ -435,7 +437,7 @@ impl Game {
                 (None, None) => true,
                 _ => false,
             }
-            && cur.crowd.map(f32::to_bits) == self.scenes.crowd.as_ref().map(|c| c.frame.to_bits());
+            && cur.crowd.map(f32::to_bits) == self.sim.crowd.as_ref().map(|c| c.frame.to_bits());
         // The same drive as S_n's (read before the copy below renews it).
         let same_drive = cur.drive_key == self.sim.drive.as_ref().map_or(0, |d| d.car_id.key());
         same &= same_drive || cur.mover == self.view_history_key();
@@ -466,7 +468,7 @@ impl Game {
         if !same_drive {
             s.mover = self.view_history_key();
         }
-        s.crowd = self.scenes.crowd.as_ref().map(|c| c.frame);
+        s.crowd = self.sim.crowd.as_ref().map(|c| c.frame);
         self.interp = ring;
     }
 
@@ -523,7 +525,7 @@ impl Game {
     /// it S_n before the next tick, which then blends from it.
     pub(crate) fn frame_poses(&self, alpha: f32) -> FramePoses {
         let drive = self.sim.drive.as_ref();
-        let mut f = FramePoses::live(drive);
+        let mut f = FramePoses::live(drive, self.sim.view.as_ref());
         f.clocks = self.draw_clocks(alpha);
         f.fe_now = Some(self.fe_draw_ms(alpha));
         f.vis = self.frame_vis(alpha);
@@ -565,7 +567,7 @@ impl Game {
         }
         // The drawn objects of the drive between its two ticks.
         if prev.drive_key == d.car_id.key() {
-            self.frame_objects(d, &mut f, alpha);
+            self.frame_objects(d, self.sim.view.as_ref().expect("a drive's view"), &mut f, alpha);
         }
         let cut = cur.cut;
         let fresh = cur.camera.is_some_and(|c| same_camera(&c, &d.camera));
@@ -574,7 +576,7 @@ impl Game {
         }
         // A scene's characters (stepped with the world, 30 frames a
         // second) at the same point between the ticks.
-        if let (Some(c), Some(a), Some(n)) = (self.scenes.crowd.as_ref(), prev.crowd, cur.crowd)
+        if let (Some(c), Some(a), Some(n)) = (self.sim.crowd.as_ref(), prev.crowd, cur.crowd)
             && !cut
             && n.to_bits() == c.frame.to_bits()
             && n >= a
@@ -589,7 +591,7 @@ impl Game {
     /// and rollers `alpha` (0 ≤ α < 1) of the way from S_{n−1} to the
     /// tick's live state (S_n; `refresh_snapshot` makes a change outside
     /// the ticks S_n before the next tick), each exactly S_{n−1} at α = 0.
-    fn frame_objects(&self, d: &Drive, f: &mut FramePoses, alpha: f32) {
+    fn frame_objects(&self, d: &Drive, v: &DriveView, f: &mut FramePoses, alpha: f32) {
         let prev = &self.interp.prev;
         // The particles by id. The carried ones (the nitrous flame and the
         // purge, keyed to their owner car, `FLAME_KEY` + index) are drawn
@@ -601,7 +603,7 @@ impl Game {
         // the body at speed (the flames went missing above 60 Hz). The
         // original draws them in the frame that emits them, so relative
         // to the car they sit where it put them.
-        if !d.effects.order.unblended_particles {
+        if !v.effects.order.unblended_particles {
             let owners_now = self.particle_owner_transforms_at(|_, s| s);
             let owners_drawn = self.particle_owner_transforms_at(|id, s| f.car(id, s));
             let carry = |older: Option<&ob_assets::particles::Particle>, p: &ob_assets::particles::Particle| {
@@ -618,7 +620,7 @@ impl Game {
                 })
             };
             let (mut out, mut scale) = (Vec::new(), Vec::new());
-            ob_assets::particles::between(&prev.particles, &d.effects.system.particles, alpha, carry, &mut out, &mut scale);
+            ob_assets::particles::between(&prev.particles, &v.effects.system.particles, alpha, carry, &mut out, &mut scale);
             f.particles = Some(out);
             f.particle_scale = scale;
         }
@@ -678,7 +680,7 @@ mod tests {
     /// else the blend; else the tick's.
     #[test]
     fn late_camera_writes_win() {
-        let mut f = FramePoses::live(None);
+        let mut f = FramePoses::live(None, None);
         let live = Camera::new(Vec3::ONE, 0.2, 0.0);
         assert!(same_camera(&f.camera_for(&live, false), &live));
         f.camera = Some(Camera::new(Vec3::ZERO, 0.1, 0.0));
@@ -697,7 +699,7 @@ mod tests {
     /// The frame's own particles, when there are any; else the live ones.
     #[test]
     fn drawn_particles_are_the_frames_own() {
-        let mut f = FramePoses::live(None);
+        let mut f = FramePoses::live(None, None);
         let live = vec![ob_assets::particles::Particle {
             description: 0,
             palette: 0,

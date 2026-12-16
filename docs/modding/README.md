@@ -10,7 +10,7 @@ art; every pack is one you add yourself.
 | [From install to a shared mod](getting-started.md) | The whole path: open Studio, the tutorials, a race, Changes, a test, the checks and the export. |
 | [Share your mod as a pack](share-a-pack.md) | The `.zip` and `.obpk` files, what they hold, and how a friend adds one. |
 | [Example mod pack](example-pack.md) | A small pack made for this documentation (`examples/mod-pack/garage-example/`): an added car, its values, a preset ride and a career change, built, exported and loaded end to end. |
-| [Open files for the game's data](open-files.md) | What the open asset format gives a mod: overlays for every player, the kinds that are open files now (cars, meshes, career) and the tools around them. |
+| [Open files for the game's data](open-files.md) | What the open asset format gives a mod: overlays for every player, the kinds that are open files now (cars, meshes, world, roads, collision, textures, career) and the tools around them. |
 
 ## Texture mods
 
@@ -40,6 +40,7 @@ art; every pack is one you add yourself.
 |---|---|
 | [Example mod pack](example-pack.md) | An added car, its values, a preset ride and a career change in one small pack you can copy. |
 | [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files and declares it (`cars/added.toml`), the one registry that gives it a record, a type slot, parts and presets, the clash list, and why original cars and native saves are never touched. |
+| [Add-on vinyls](add-on-vinyls.md) | Vinyls a pack adds to the Graphics Shop (`vinyls/vinyls.toml` and pictures) for the cars it has art for: bought, fitted, painted with the original's layers and colours, kept in the sidecar and carried in a pack file. |
 | [Add-on parts](add-on-parts.md) | Parts a pack adds for any car (`cars/parts.toml`): bought, fitted and kept in the sidecar, last in their slot's walk so no native save moves. |
 | [Car builds](car-builds.md) | A car with its parts, paint, vinyls and performance upgrades as one small versioned file in a mod (`builds/`), saved and loaded in Studio, shared with the mod's export, and what a build of an added car needs. |
 
@@ -70,7 +71,7 @@ art; every pack is one you add yourself.
 [asset-format/](asset-format/README.md): the format for base sets and mod packs. It is mostly a design: its core
 library (`crates/ob-asset-format`) exists and tests the examples and schemas, Studio and its command-line tool
 use it for a mod's changes and checks, and the map editor's run files ([runs.md](asset-format/runs.md)) are one
-of its kinds. The game reads the career and the car data from it when a base set holds them as open files
+of its kinds. The game reads the career, the car data, the world, roads, collision and textures from it when a base set holds them as open files
 ([Open files for the game's data](open-files.md)); the rest of its data comes from the original's files.
 
 ## Reference

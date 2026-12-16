@@ -20,8 +20,8 @@ fn final_race_ending_keeps_the_car_on_the_road() {
         game.profile = Some(profile);
         let e = game.game_data.career.events.iter().position(|e| e.name == "S5_CIRCUIT_36").expect("the final race");
         game.start_race(e, false, false).unwrap();
-        game.scenes.shop = None;
-        game.scenes.crowd = None;
+        game.sim.scene = None;
+        game.sim.crowd = None;
         if let Mode::Race(r) = &mut game.mode {
             r.timing.clock = 0.0;
         }
@@ -36,7 +36,7 @@ fn final_race_ending_keeps_the_car_on_the_road() {
         let (mut frames, mut lowest) = (0, f32::INFINITY);
         for _ in 0..30 * 20 {
             game.advance_for(1.0 / 30.0).unwrap();
-            let Some(run) = game.scenes.shop.as_ref() else { continue };
+            let Some(run) = game.sim.scene.as_ref() else { continue };
             if run.scene.kind != ob_sim::shop_scene::SceneKind::Ending(n) {
                 continue;
             }
@@ -75,8 +75,8 @@ fn ending_burnout_emits_tyre_smoke() {
         })
         .unwrap();
     game.start_race(e, false, false).unwrap();
-    game.scenes.shop = None;
-    game.scenes.crowd = None;
+    game.sim.scene = None;
+    game.sim.crowd = None;
     if let Mode::Race(r) = &mut game.mode {
         r.timing.clock = 0.0;
     }
@@ -94,14 +94,14 @@ fn ending_burnout_emits_tyre_smoke() {
             g.particle_effects(dt, &crate::sim::TickSettings::take(&g.settings.custom));
             Ok(())
         }).unwrap();
-        if !game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Ending(1)) {
+        if !game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Ending(1)) {
             continue;
         }
         frames += 1;
         let d = game.sim.drive.as_ref().unwrap();
         let lib = &d.world.emitters;
         smoke = smoke.max(
-            d.effects
+            game.sim.view.as_ref().unwrap().effects
                 .system
                 .particles
                 .iter()
@@ -137,7 +137,7 @@ fn race_start_wheel_phase_survives_scene_placement() {
     game.rng = ob_core::game_rng::GameRng(0);
     game.start_race(event, true, false).unwrap();
     // The intro the race draws (NFSU2_INTRO_NIS=n forces IntroNis<n>).
-    let kind = game.scenes.shop.as_ref().unwrap().scene.kind;
+    let kind = game.sim.scene.as_ref().unwrap().scene.kind;
     match std::env::var("NFSU2_INTRO_NIS").ok().and_then(|v| v.parse::<u8>().ok()) {
         Some(n) => assert_eq!(kind, ob_sim::shop_scene::SceneKind::Intro(n)),
         None => assert!(matches!(kind, ob_sim::shop_scene::SceneKind::Intro(_)), "{kind:?}"),
@@ -151,9 +151,9 @@ fn race_start_wheel_phase_survives_scene_placement() {
                 .chain(race.racers.rivals.iter().map(|r| r.state.wheels))
                 .collect()
         };
-        let from = game.scenes.shop.as_ref().unwrap().frame;
+        let from = game.sim.scene.as_ref().unwrap().frame;
         game.advance_for(1.0 / 60.0).unwrap();
-        let run = game.scenes.shop.as_ref().unwrap();
+        let run = game.sim.scene.as_ref().unwrap();
         let Mode::Race(race) = &game.mode else { panic!("race") };
         let d = game.sim.drive.as_ref().unwrap();
         let cars = std::iter::once((&d.car, &d.state, race.grid_slot + 1))
@@ -197,7 +197,7 @@ fn race_start_wheel_phase_survives_scene_placement() {
         assert!(spinning > 0, "the scripted Car1 burnout reached driven wheels");
     }
     let Mode::Race(race) = &game.mode else { panic!("race") };
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     let mut companion = SceneCar::from_rival(&race.racers.rivals[0]);
     companion.slot = 1;
     companion.state.velocity = Vec3::splat(7.0);
@@ -266,7 +266,7 @@ fn loss_ending_uses_player_slot_for_wheel_controls() {
         .expect("native loss variant for EndingNis01");
     game.rng = ob_core::game_rng::GameRng(seed);
     game.play_race_ending(4014, Vec3::ZERO, 0.0, &winner, false, None);
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     assert_eq!(run.scene.kind, SceneKind::Ending(1));
     assert_eq!(run.car_slot, 2, "losing player must use entry slot +7");
     assert!(run.scene.wheel_events.iter().any(|e| e.slot == 1));
@@ -341,7 +341,7 @@ fn shop_and_dyno_scenes_drive_the_car_like_the_original() {
         let mut stepped = 0u32;
         // And by the mover's count (the capture's count column).
         let mut counts: Vec<(u32, Vec3)> = Vec::new();
-        while game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == kind) {
+        while game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == kind) {
             game.advance_for(1.0 / 30.0).unwrap();
             stepped += 1;
             let state = &game.sim.drive.as_ref().unwrap().state;
@@ -487,7 +487,7 @@ fn shop_scene_car_takes_the_30_fps_steps_at_any_frame_rate() {
             let (mut moving, mut still) = (0usize, 0usize);
             let mut last: Option<Vec3> = None;
             let mut frames = 0;
-            while game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == kind) {
+            while game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == kind) {
                 let alpha = game.advance(1.0 / fps).unwrap();
                 frames += 1;
                 assert!(frames < 5000, "{kind:?} at {fps} fps: the scene does not end");
@@ -557,14 +557,14 @@ fn test_run_drives_off_the_dyno_through_dyno_exit() {
     game.explore(None).unwrap();
     game.dyno.tuning_mode = 0;
     game.mode = game.enter_dyno_scene();
-    while game.scenes.shop.is_some() {
+    while game.sim.scene.is_some() {
         game.advance_for(1.0 / 30.0).unwrap();
     }
     assert!(matches!(game.mode, Mode::Menu(_)), "the dyno menu after DynoEnter");
     game.act(Action::TestRun, MenuKind::Dyno).unwrap();
-    assert_eq!(game.scenes.shop.as_ref().map(|r| r.scene.kind), Some(SceneKind::DynoExit));
+    assert_eq!(game.sim.scene.as_ref().map(|r| r.scene.kind), Some(SceneKind::DynoExit));
     let mut track = Vec::new();
-    while let Some(r) = game.scenes.shop.as_ref().filter(|r| r.scene.kind == SceneKind::DynoExit) {
+    while let Some(r) = game.sim.scene.as_ref().filter(|r| r.scene.kind == SceneKind::DynoExit) {
         let frame = r.frame;
         let d = game.sim.drive.as_ref().unwrap();
         track
@@ -584,12 +584,12 @@ fn test_run_drives_off_the_dyno_through_dyno_exit() {
     game.menu_key(Key::Left).unwrap();
     game.menu_key(Key::Accept).unwrap();
     assert_eq!(
-        game.scenes.shop.as_ref().map(|r| r.scene.kind),
+        game.sim.scene.as_ref().map(|r| r.scene.kind),
         Some(SceneKind::DynoEnter),
         "DynoEnter after Return to Dyno"
     );
     game.mode = Mode::Explore;
-    game.scenes.shop = None;
+    game.sim.scene = None;
     let rows: Vec<Vec<f32>> =
         testkit::private_str("docs/evidence/dyno-exit/native-dynoexit.tsv")
             .lines()
@@ -690,7 +690,7 @@ fn ending_keeps_ai_winner_in_its_channel_without_mutating_replay() {
     for _ in 0..12 {
         game.shop_scene_frame(1.0 / 60.0);
     }
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     assert_eq!(run.scene.kind, SceneKind::Ending(2));
     assert_eq!(run.car_slot, 2);
     let c = run.companion.as_ref().expect("AI winner retained for the rendering paths");
@@ -725,19 +725,19 @@ fn ending_keeps_ai_winner_in_its_channel_without_mutating_replay() {
         0.0,
     ))));
     assert!(game.sim.replay.is_none());
-    assert!(game.scenes.shop.as_ref().unwrap().companion.is_some());
+    assert!(game.sim.scene.as_ref().unwrap().companion.is_some());
     game.shop_scene_frame(1.0 / 60.0);
-    let supplied = game.scenes.shop.as_mut().unwrap().companion.take();
+    let supplied = game.sim.scene.as_mut().unwrap().companion.take();
     game.rng = ob_core::game_rng::GameRng(seed_for(true));
     game.play_race_ending(4014, Vec3::ZERO, 0.0, &winner, true, supplied);
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     assert_eq!(run.car_slot, 1);
     assert!(run.companion.is_none(), "single-player wins do not invent a runner-up in player 1's slot");
 
     // Exercise the real race-results dispatcher too, with the second AI
     // winning so a mistaken first-rival snapshot cannot satisfy the test.
     game.start_race(event, true, false).unwrap();
-    game.scenes.shop = None;
+    game.sim.scene = None;
     let (winner_name, winner_handling) = {
         let Mode::Race(race) = &mut game.mode else { panic!("race") };
         assert!(race.racers.rivals.len() >= 2);
@@ -766,7 +766,7 @@ fn ending_keeps_ai_winner_in_its_channel_without_mutating_replay() {
     // The ordinary race update starts a recording automatically. Its
     // retained rival must also remain independent of the scene snapshot.
     let saved = game.sim.replay.as_ref().unwrap().racers.rivals[1].state.position;
-    let run = game.scenes.shop.as_ref().expect("ending after real results transition");
+    let run = game.sim.scene.as_ref().expect("ending after real results transition");
     assert_eq!(run.car_slot, 2);
     assert_eq!(run.companion.as_ref().expect("AI winner visible in ending").car.name, winner_name);
     game.shop_scene_frame(1.0 / 60.0);
@@ -819,8 +819,8 @@ fn an_ending_read_ahead_is_the_one_loaded_at_the_finish() {
                 game.rng = ob_core::game_rng::GameRng(seed);
                 game.play_race_ending(4014, Vec3::ZERO, 0.0, &winner, won, None);
                 assert!(game.race_flow.endings_ahead.is_none(), "taken or not made");
-                let run = game.scenes.shop.as_ref().expect("an ending plays");
-                let crowd = game.scenes.crowd.as_ref().map(|c| (c.set.instances.len(), c.length));
+                let run = game.sim.scene.as_ref().expect("an ending plays");
+                let crowd = game.sim.crowd.as_ref().map(|c| (c.set.instances.len(), c.length));
                 (format!("{:?}", run.scene), run.car_slot, run.camera.is_some(), crowd, game.rng.0)
             };
             assert_eq!(play(true), play(false), "EndingNis{n:02}, won {won}");
@@ -968,10 +968,10 @@ fn the_ending_crowd_goes_with_its_scene_at_the_city_start() {
         .expect("a seed for EndingNis04");
     game.rng = ob_core::game_rng::GameRng(seed);
     game.play_race_ending(4014, Vec3::ZERO, 0.0, &winner, true, None);
-    assert!(matches!(game.scenes.shop.as_ref().map(|r| r.scene.kind), Some(SceneKind::Ending(4))));
-    assert!(game.scenes.crowd.is_some(), "the ending's characters play");
+    assert!(matches!(game.sim.scene.as_ref().map(|r| r.scene.kind), Some(SceneKind::Ending(4))));
+    assert!(game.sim.crowd.is_some(), "the ending's characters play");
     // Out of the post-race screens to the city.
     game.explore(None).unwrap();
-    assert!(game.scenes.shop.is_none(), "the ending scene ended");
-    assert!(game.scenes.crowd.is_none(), "the ending's characters went with their scene");
+    assert!(game.sim.scene.is_none(), "the ending scene ended");
+    assert!(game.sim.crowd.is_none(), "the ending's characters went with their scene");
 }

@@ -158,8 +158,8 @@ pub struct CarInput {
     /// 0x890104) and the skid controllers' inputs.
     pub sound_index: usize,
     pub drift: bool,
-    /// The player's camera setting is 0, the bumper view (ctx +0xA8 == 2,
-    /// 0x459200 → 0x5EB410): FX_SHIFTING_01's last parameter (0x45E8C8).
+    /// FX_SHIFTING_01's last parameter (0x45E8C8), natively the bumper
+    /// view: [`shift_bumper_flag`].
     pub bumper_cam: bool,
     pub skid: crate::audio::skids::SkidInput,
     /// The engine chain's shift outputs this frame.
@@ -167,6 +167,18 @@ pub struct CarInput {
     /// The mix map's slots for this car (`mixmap::Levels`: object class
     /// 0 engine, 1 shift, 2 turbo, 3 nitrous, 4 SparkChatter, 5 skids, …).
     pub mix: crate::audio::mixmap::Levels,
+}
+
+/// FX_SHIFTING_01's last parameter for camera setting `camera`. Native
+/// (traced): 0x45E8C8 sets it to (sound context +0xA8 == 2); 0x459200
+/// stores +0xA8 = 0x5EB410 = 0x502500(the player's camera setting), which
+/// maps 0 bumper → 2, 1 hood → 4, 2 near → 1, 3 far → 0, 4 → 5, so only
+/// the bumper view sets it. The GEAR banks' graph starts the shift sample
+/// at full volume with it and at about 47 % (byte 30 of 64, −6.6 dB)
+/// without, in every other view. `hood_like_bumper` (`enh.hood_shift_volume`,
+/// opt-in, not native) sets it in the hood view too.
+pub fn shift_bumper_flag(camera: u8, hood_like_bumper: bool) -> bool {
+    camera == 0 || (hood_like_bumper && camera == 1)
 }
 
 impl PlayerSfx {
@@ -348,8 +360,8 @@ impl PlayerSfx {
     /// Shifting's clunk flag, FX_SHIFTING_01 with the block (variant 1 in
     /// the up-shift states 1–3 else 0, the volume, 0x1000, the azimuth, 0,
     // prov: open audio.carfx.shift_update
-    /// the sound context's +0xA8 = 2 flag (0 here: **open**)), releasing
-    /// the last one.
+    /// the sound context's +0xA8 = 2 flag, [`shift_bumper_flag`]),
+    /// releasing the last one.
     fn shift_update(&mut self, sink: &mut dyn Sink, car: CarInput, dt: f32) {
         let path = shift_path(car.shift_record);
         open_bank(&mut self.shift_bank, &mut self.sounds, &mut self.gains, sink, &path);
@@ -659,6 +671,58 @@ impl PlayerSfx {
 mod tests {
     use super::*;
     use crate::audio::aems::{StartBlock, VoiceHost};
+
+    /// Native: only the bumper view (setting 0) sets the flag; the option adds the hood view (1) and no other.
+    #[test]
+    fn shift_flag_is_the_bumper_view_and_the_option_adds_the_hood_view() {
+        let native: Vec<bool> = (0..5).map(|c| shift_bumper_flag(c, false)).collect();
+        assert_eq!(native, [true, false, false, false, false]);
+        let opt: Vec<bool> = (0..5).map(|c| shift_bumper_flag(c, true)).collect();
+        assert_eq!(opt, [true, true, false, false, false]);
+    }
+
+    /// Every GEAR bank's FX_SHIFTING_01 starts its sample (once, within half a second) at the block's
+    /// volume with the flag and at 30 of 64 without (the volume 0x4000), up and down shifts alike: the
+    /// hood view's quieter shift.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn shift_flag_sets_the_shift_volume_in_every_gear_bank() {
+        struct Starts(Vec<u8>);
+        impl VoiceHost for Starts {
+            fn start(&mut self, _slot: u32, b: &StartBlock) -> Option<u32> {
+                self.0.push(b.volume);
+                Some(self.0.len() as u32)
+            }
+            fn stop(&mut self, _: u32) {}
+            fn alive(&mut self, _: u32) -> bool {
+                true
+            }
+            fn set(&mut self, _: u32, _: u8, _: i32) {}
+            fn release(&mut self, _: u32) {}
+        }
+        let dir = crate::testkit::game_root().join("SOUND/SHIFTING");
+        let mut banks = 0;
+        for f in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
+            let bank = crate::audio::abk::Bank::parse(std::fs::read(f.path()).unwrap()).unwrap();
+            for up in [0, 1] {
+                let start = |flag: bool| {
+                    let mut ev = crate::audio::aems::Events::new(&bank);
+                    let m = ev.module("FX_SHIFTING_01").expect("FX_SHIFTING_01");
+                    ev.play(m, &[up, 0x4000, 0x1000, 0, 0, flag as i32]).expect("plays");
+                    // Some banks start the sample a few frames in.
+                    let mut host = Starts(Vec::new());
+                    for _ in 0..30 {
+                        ev.advance(1.0 / 60.0, &mut host);
+                    }
+                    host.0
+                };
+                assert_eq!(start(true), [64], "{} up {up}", f.path().display());
+                assert_eq!(start(false), [30], "{} up {up}", f.path().display());
+            }
+            banks += 1;
+        }
+        assert_eq!(banks, 16);
+    }
 
     #[test]
     fn fade_matches_the_table() {

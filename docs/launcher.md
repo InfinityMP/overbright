@@ -277,7 +277,7 @@ shows a busy line and greys the actions meanwhile; the page takes no input while
   without its driver): its input is ignored until they are let go, and the
   log says so (`launcher::pad_filter`). On Windows XInput's slots are
   read beside gilrs, through the game's own slot reader
-  (`ob_sim::pad::xinput::SlotReader`): Xbox pads and Steam Input's virtual
+  (`ob_pad::pad::xinput::SlotReader`): Xbox pads and Steam Input's virtual
   pads (which may send nothing through Windows.Gaming.Input) drive the menus
   through XInput, through the same filter, and the gilrs copy of such a pad
   is left out; the log names the path (`gamepad: … read through XInput
@@ -320,7 +320,7 @@ device, no log file. `key=value` lines, unknown keys ignored, exit 0 (or 1
 with `error=` and `ok=0` without an adapter):
 ```
 probe=1
-version=Overbright 0.10.0 (commit unknown, linux-x86_64)
+version=Overbright 0.11.0 (commit unknown, linux-x86_64)
 adapter.name=…            adapter.backend=Vulkan   adapter.type=DiscreteGpu
 adapter.pci=1002:1234     adapter.driver=…         adapter.vram=<bytes, 0 unknown>
 gpu.class=high            (qol::classify_gpu: the presets' tiers)
@@ -1100,7 +1100,10 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 ## Online (experimental)
 
 Settings › Advanced › **Online (experimental)**: switch Online play on, type your name, then host a game (the page
-shows the join code with **Copy**) or join one (paste the host's code). The choices are kept in `online.txt` in
+shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
+port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
+last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or
+relayed). The choices are kept in `online.txt` in
 Overbright's own folder, written only when the page changes something; a hosted game's key is kept in
 `online-host.id`, made the first time Host is chosen. With Online play off (the default) the launcher passes the game
 nothing and the game opens no network connection. Player guide: [playing/online.md](playing/online.md). Headless

@@ -1118,7 +1118,7 @@ struct Controllers {
     sticks: [xr::Action<xr::Vector2f>; 2],
     triggers: [xr::Action<f32>; 2],
     grips: [xr::Action<f32>; 2],
-    /// (index in `PadInputs::buttons`, `ob_sim::pad::host::Btn`'s order; the action).
+    /// (index in `PadInputs::buttons`, `ob_pad::pad::host::Btn`'s order; the action).
     buttons: Vec<(usize, xr::Action<bool>)>,
 }
 

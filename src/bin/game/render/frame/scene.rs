@@ -204,6 +204,7 @@ pub(crate) struct SceneCtx<'a> {
     pub(crate) color: &'a wgpu::TextureView,
     pub(crate) depth: &'a wgpu::TextureView,
     pub(crate) d: &'a mut Drive,
+    pub(crate) v: &'a mut DriveView,
     /// The frame's camera (its own copy: the blend between the
     /// ticks, or the one written after the tick; the TAA jitter is set on
     /// it). The drive's own camera is not read or written by the scene.
@@ -273,6 +274,7 @@ pub(crate) fn draw_world_scene(ctx: SceneCtx<'_>, inp: &FrameInputs) -> Result<S
 /// pools, the flare pools and the reflection flares.
 fn world_lights(
     d: &mut Drive,
+    v: &mut DriveView,
     cam: &Camera,
     world_renderer: Option<&WorldRenderer>,
     game: &SceneGame<'_>,
@@ -294,15 +296,15 @@ fn world_lights(
     // The other players' cars throw the same headlight pools as the game's own cars (online play; none without it).
     pools.extend(super::online::pools(game));
     if !inp.gate_glow || inp.stepped().switches.light_glow {
-        fill_flare_pools(d, game.poses.vis.blink, cam, world_renderer, display.world_lod_b, drawn.as_deref(), &inp.settings.opts);
+        fill_flare_pools(d, v, game.poses.vis.blink, cam, world_renderer, display.world_lod_b, drawn.as_deref(), &inp.settings.opts);
         if let (Mode::Race(_) | Mode::Menu(_), Some(c)) = (&*game.mode, game.scene_crowd) {
-            flag_girl_flares(d, c, game.poses.crowd_frame(c));
+            flag_girl_flares(v, c, game.poses.crowd_frame(c));
         }
     }
     let crowd = game.scene_crowd.filter(|_| matches!(*game.mode, Mode::Race(_) | Mode::Menu(_)));
     flag_girl_lights(d, crowd.map(|c| (c, game.poses.crowd_frame(c))));
     let reflection_quads = if !inp.gate_glow || (switches.light_glow && game.settings.custom[7] != 0) {
-        reflection_glows(d, cam, aspect, drawn.as_deref())
+        reflection_glows(d, v, cam, aspect, drawn.as_deref())
     } else {
         Vec::new()
     };
@@ -484,7 +486,7 @@ impl WorldScene<'_, '_> {
 
     fn world(&mut self) {
         let inp = self.inp;
-        let SceneCtx { gpu, post, color, depth, d, camera, render, game, encoder, path } = &mut self.c;
+        let SceneCtx { gpu, post, color, depth, d, v, camera, render, game, encoder, path } = &mut self.c;
         let (gpu, color, depth) = (*gpu, *color, *depth);
         let d: &mut Drive = d;
         let cam: &Camera = camera;
@@ -492,7 +494,7 @@ impl WorldScene<'_, '_> {
         let (aspect, size, samples, display) = (inp.aspect, inp.size, inp.samples, inp.settings.display);
         let opts = &inp.settings.opts;
         let span = ob_core::prof::acc::span("world: flare pools, reflection flares");
-        let (drawn, pools, reflection_quads) = world_lights(d, cam, render.world.as_ref(), game, inp);
+        let (drawn, pools, reflection_quads) = world_lights(d, v, cam, render.world.as_ref(), game, inp);
         drop(span);
         let span = ob_core::prof::acc::span("world: tint and fog");
         // The tint, fog and blur as the ticks left them (`FrameVis`).
@@ -568,7 +570,7 @@ impl WorldScene<'_, '_> {
             r.ensure_ambient(gpu, &d.world, opts);
             water_prepare(
                 gpu,
-                &mut d.effects.water,
+                &mut v.effects.water,
                 &d.world,
                 r,
                 &cam,
@@ -951,7 +953,7 @@ impl WorldScene<'_, '_> {
     /// velocities.
     fn blur_dof(&mut self) {
         let inp = self.inp;
-        let SceneCtx { gpu, post, color, depth, d, camera, game, encoder, .. } = &mut self.c;
+        let SceneCtx { gpu, post, color, depth, d, v, camera, game, encoder, .. } = &mut self.c;
         let cars = DrawnCars::of(game, CarSet { paused_race: inp.paused_fallback, traffic: TrafficSet::Live });
         let key = temporal_key(game.mode, inp.mover, game.shop_scene.is_some());
         // Under FSR 2 (docs/notes/graphics/fsr2.md) after the upscaler, on the
@@ -966,6 +968,7 @@ impl WorldScene<'_, '_> {
                 inp.samples,
                 inp.size,
                 d,
+                v,
                 camera,
                 cars.poses,
                 inp.aspect,
@@ -984,7 +987,7 @@ impl WorldScene<'_, '_> {
     fn particles(&mut self) {
         let inp = self.inp;
         let (aspect, size, samples) = (inp.aspect, inp.size, inp.samples);
-        let SceneCtx { gpu, post, color, depth, d, camera, render, game, encoder, path } = &mut self.c;
+        let SceneCtx { gpu, post, color, depth, d, v, camera, render, game, encoder, path } = &mut self.c;
         let (gpu, color, depth) = (*gpu, *color, *depth);
         let d: &mut Drive = d;
         let (cam, poses): (&Camera, &render::snapshot::FramePoses) = (camera, game.poses);
@@ -1001,19 +1004,19 @@ impl WorldScene<'_, '_> {
                     if inp.settings.opts.animated_water {
                         // This frame's water and puff pipelines built
                         // before they are first drawn (no first-use hitch).
-                        d.effects.water.warm(gpu, smoke_format, samples, samples, true);
-                        d.effects.water.draw_surfaces(gpu, encoder, color, smoke_format, samples, depth, size);
+                        v.effects.water.warm(gpu, smoke_format, samples, samples, true);
+                        v.effects.water.draw_surfaces(gpu, encoder, color, smoke_format, samples, depth, size);
                     }
-                    let mut quads = particle_quads(gpu, encoder, d, cam, poses, render.world.as_ref(), pools, aspect, self.fog_drawn, &inp.settings.opts, inp.stepped());
+                    let mut quads = particle_quads(gpu, encoder, d, v, cam, poses, render.world.as_ref(), pools, aspect, self.fog_drawn, &inp.settings.opts, inp.stepped());
                     // (After `particle_quads`, which makes the puffs' GPU half.)
                     if late_on {
-                        d.effects.detail.warm(gpu, late_format, 1, 1);
-                        d.effects.cinematic.warm(gpu, late_format, 1, 1);
-                        d.effects.sparks_fire.warm(gpu, late_format, 1, 1);
+                        v.effects.detail.warm(gpu, late_format, 1, 1);
+                        v.effects.cinematic.warm(gpu, late_format, 1, 1);
+                        v.effects.sparks_fire.warm(gpu, late_format, 1, 1);
                     } else {
-                        d.effects.sparks_fire.warm(gpu, smoke_format, samples, samples);
-                        d.effects.detail.warm(gpu, smoke_format, samples, samples);
-                        d.effects.cinematic.warm(gpu, smoke_format, samples, samples);
+                        v.effects.sparks_fire.warm(gpu, smoke_format, samples, samples);
+                        v.effects.detail.warm(gpu, smoke_format, samples, samples);
+                        v.effects.cinematic.warm(gpu, smoke_format, samples, samples);
                     }
                     quads.extend(rain_quads);
                     let r = render.world.as_mut().unwrap();
@@ -1023,9 +1026,9 @@ impl WorldScene<'_, '_> {
                     } else {
                         r.render_particles(gpu, encoder, color, depth, &quads, &inp.settings.opts);
                         // The detailed smoke over them (soft against the depth).
-                        d.effects.detail.draw(gpu, encoder, color, smoke_format, samples, depth, samples, size, None);
-                        d.effects.cinematic.draw(gpu, encoder, color, smoke_format, samples, depth, samples, None);
-                        d.effects.sparks_fire.draw(gpu, encoder, color, smoke_format, samples, depth, samples, None);
+                        v.effects.detail.draw(gpu, encoder, color, smoke_format, samples, depth, samples, size, None);
+                        v.effects.cinematic.draw(gpu, encoder, color, smoke_format, samples, depth, samples, None);
+                        v.effects.sparks_fire.draw(gpu, encoder, color, smoke_format, samples, depth, samples, None);
                         // Ambient Detail Next-Gen: tyre dust and steam.
                         render.world.as_ref().unwrap().draw_ambient(
                             gpu,
@@ -1039,7 +1042,7 @@ impl WorldScene<'_, '_> {
                             &inp.settings.opts,
                         );
                         if inp.settings.opts.animated_water {
-                            d.effects.water.draw_spray(
+                            v.effects.water.draw_spray(
                                 gpu,
                                 encoder,
                                 color,
@@ -1057,15 +1060,15 @@ impl WorldScene<'_, '_> {
             }
             ScenePath::Still { .. } => {
                 if inp.settings.opts.animated_water {
-                    d.effects.water.draw_surfaces(gpu, encoder, color, post.scene_format(), samples, depth, size);
+                    v.effects.water.draw_surfaces(gpu, encoder, color, post.scene_format(), samples, depth, size);
                 }
-                let mut quads = particle_quads(gpu, encoder, d, cam, poses, render.world.as_ref(), pools, aspect, self.fog_drawn, &inp.settings.opts, inp.stepped());
+                let mut quads = particle_quads(gpu, encoder, d, v, cam, poses, render.world.as_ref(), pools, aspect, self.fog_drawn, &inp.settings.opts, inp.stepped());
                 quads.extend(d.rain_quads_at(cam, poses.player(), poses.rain()));
                 render.world.as_mut().unwrap().render_particles(gpu, encoder, color, depth, &quads, &inp.settings.opts);
-                d.effects.detail.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, size, None);
-                d.effects.cinematic.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
-                d.effects.sparks_fire.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
-                atmosphere_drive(&mut self.out.volumetric, d, inp.clocks.world.unwrap_or(d.clock));
+                v.effects.detail.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, size, None);
+                v.effects.cinematic.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
+                v.effects.sparks_fire.draw(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
+                atmosphere_drive(&mut self.out.volumetric, v, inp.clocks.world.unwrap_or(d.clock));
                 render.world.as_ref().unwrap().draw_ambient(
                     gpu,
                     encoder,
@@ -1078,7 +1081,7 @@ impl WorldScene<'_, '_> {
                     &inp.settings.opts,
                 );
                 if inp.settings.opts.animated_water {
-                    d.effects.water.draw_spray(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
+                    v.effects.water.draw_spray(gpu, encoder, color, post.scene_format(), samples, depth, samples, None);
                 }
             }
         }
@@ -1088,7 +1091,7 @@ impl WorldScene<'_, '_> {
     /// or (the window's frame) here into the scene when the streaks are off.
     fn glows(&mut self) {
         let inp = self.inp;
-        let SceneCtx { gpu, color, depth, d, camera, render, game, encoder, path, .. } = &mut self.c;
+        let SceneCtx { gpu, color, depth, d, v, camera, render, game, encoder, path, .. } = &mut self.c;
         let (gpu, color, depth) = (*gpu, *color, *depth);
         let cam: &Camera = camera;
         let late_on = matches!(path, ScenePath::Window { late_on: true, .. });
@@ -1099,7 +1102,7 @@ impl WorldScene<'_, '_> {
         if !inp.gate_glow || (switches.light_glow && render.world.is_some()) {
             let cars = DrawnCars::of(game, set);
             let mut quads =
-                glow_quads(d, cam, cars.poses, cars.race, cars.encounters, cars.traffic, inp.aspect, inp.clocks.seconds, self.drawn.as_deref(), &inp.settings.opts, inp.stepped().wet_interaction, hidden);
+                glow_quads(d, v, cam, cars.poses, cars.race, cars.encounters, cars.traffic, inp.aspect, inp.clocks.seconds, self.drawn.as_deref(), &inp.settings.opts, inp.stepped().wet_interaction, hidden);
             // The other players' head and brake lights (online play; none without it).
             quads.extend(super::online::glows(game, cam, inp.aspect));
             let r = render.world.as_mut().unwrap();
@@ -1113,7 +1116,7 @@ impl WorldScene<'_, '_> {
             // sprites are dropped).
             let cars = DrawnCars::of(game, set);
             let _ =
-                glow_quads(d, cam, cars.poses, cars.race, cars.encounters, cars.traffic, inp.aspect, inp.clocks.seconds, self.drawn.as_deref(), &inp.settings.opts, inp.stepped().wet_interaction, hidden);
+                glow_quads(d, v, cam, cars.poses, cars.race, cars.encounters, cars.traffic, inp.aspect, inp.clocks.seconds, self.drawn.as_deref(), &inp.settings.opts, inp.stepped().wet_interaction, hidden);
         }
         drop(sub);
     }

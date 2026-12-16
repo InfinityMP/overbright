@@ -171,7 +171,7 @@ pub fn past_edge(car: &CarState, edge: &RoadEdge) -> f32 {
 }
 
 /// A racer's GetUnstuck action and what it remembers between them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Unstuck {
     /// When the running one started.
     pub since: Option<f64>,

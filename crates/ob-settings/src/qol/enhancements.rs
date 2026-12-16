@@ -931,6 +931,35 @@ options! {
         dev [67 flag "own music"],
         apply none,
         parse bool;
+
+    /// Free Nitrous Purge (docs/playing/native-deviations.md, gameplay, opt-in): a nitrous shot held with the
+    /// gas released (the purge: smoke and sound, 0x5ECDC0) does not use up the tank, for the player's car only; a
+    /// purge with the gas pressed under 5 mph still does, and an empty tank still cannot start one. Off = native
+    /// (a purge drains the tank like boost). Forced off in online sessions. Presets leave it alone.
+    free_purge: bool = false,
+        key "enh.free_purge", presets keep, write 75,
+        dev [68 flag "free nitrous purge"],
+        apply [68 store FREE_PURGE],
+        parse bool;
+
+    /// Hood View Shift Volume (docs/playing/native-deviations.md, audio, opt-in): the gear shifts play in the hood
+    /// view as loud as in the bumper view (FX_SHIFTING_01's bumper flag, `carfx::shift_bumper_flag`). Off = native
+    /// (the GEAR banks play the shift at about 47 % in every view but the bumper one). Presets leave it alone.
+    hood_shift_volume: bool = false,
+        key "enh.hood_shift_volume", presets keep, write 76,
+        dev [69 flag "hood view shift volume"],
+        apply none,
+        parse bool;
+
+    /// Outrun Road Gap (docs/notes/outrun/gap-measure.md, docs/playing/native-deviations.md, gameplay, opt-in): the
+    /// outrun's lead gap (the meter and the 300 m win) is the road the leader drove since the chaser's place on its
+    /// path, when the chaser is on that path; off it, and for the lead swap, the original's straight line. Off =
+    /// native (the straight car-to-car line, 0x5FC520). Forced off in online sessions. Presets leave it alone.
+    outrun_road_gap: bool = false,
+        key "enh.outrun_road_gap", presets keep, write 77,
+        dev [70 flag "outrun road gap"],
+        apply [69 store OUTRUN_ROAD_GAP],
+        parse bool;
 }
 
 impl Enhancements {

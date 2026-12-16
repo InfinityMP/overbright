@@ -9,6 +9,8 @@ crate ob-map crates/ob-map/src
 crate ob-settings crates/ob-settings/src
 crate ob-assets crates/ob-assets/src
 crate ob-sim crates/ob-sim/src
+crate ob-world crates/ob-world/src
+crate ob-pad crates/ob-pad/src
 crate ob-audio crates/ob-audio/src
 crate ob-render crates/ob-render/src
 crate ob-menus crates/ob-menus/src
@@ -22,8 +24,11 @@ build_info ob-core
 cache ob-core
 cache::verify ob-render
 console ob-core
+debug_env ob-core
 diag ob-core
+dir_order ob-core
 diag::support nfsu2
+detmath ob-core
 draw ob-core
 failed_load ob-core
 fingerprint ob-core
@@ -39,6 +44,7 @@ platform ob-core
 platform::icon ob-render
 prof ob-core
 region ob-core
+state_serde ob-core
 
 exe_tables ob-formats
 formats ob-formats
@@ -85,6 +91,8 @@ character ob-assets
 collision ob-assets
 ground ob-assets
 mod_packs ob-assets
+# The open mesh lists and magazines of the base set (U8): an asset module the world parser reads.
+open_lists ob-assets
 movie ob-assets
 particles ob-assets
 game_assets ob-assets
@@ -131,6 +139,7 @@ frontend::feng::parse ob-assets
 frontend::feng::state ob-assets
 frontend::feng::strings ob-assets
 frontend::career::events ob-assets
+frontend::career::places ob-assets
 frontend::career::triggers ob-assets
 
 ai ob-sim
@@ -155,6 +164,12 @@ garage ob-sim
 opponents ob-sim
 outrun ob-sim
 pad ob-sim
+# The controllers' device side (gilrs, XInput, force feedback and rumble output): above the pad model it reads and feeds.
+pad::host ob-pad
+pad::worker ob-pad
+pad::xinput ob-pad
+pad::ff_out ob-pad
+pad::hid_rumble ob-pad
 photo ob-sim
 smackable ob-sim
 standings ob-sim
@@ -171,10 +186,36 @@ audio::car::scripted ob-sim
 audio::car::pushes ob-sim
 audio::world::impacts ob-sim
 
+# The world crate: the player's car and its world, stepped with no window, graphics, audio or pad.
+draw_id ob-world
+player ob-world
+progress ob-world
+sim_world ob-world
+# The world crate's modules that share a name with a module of a lower crate (ai, race) are listed by their own paths.
+ai::autopilot ob-world
+ai::drag_steer ob-world
+ai::mover ob-world
+ai::racer ob-world
+ai::rival ob-world
+race::consts ob-world
+# The race's end on the world's side (the outcome the post-race screens read), moved out of the game's finish_race.
+race::finish ob-world
+race::frame ob-world
+race::progress ob-world
+race::rules ob-world
+race::scene ob-world
+race::step ob-world
+replay ob-world
+session ob-world
+traffic ob-world
+stream ob-world
+# A whole race run headless on the world alone (the map editor's --simulate of a race calls it).
+world_loop ob-world
+
 audio ob-audio
 
 render ob-render
-sky ob-render
+sky ob-sim
 rear_view ob-render
 prof::gpu ob-render
 render::enh::assets::surface::gpu ob-render
@@ -208,6 +249,8 @@ package ob-map
 package ob-settings
 package ob-assets
 package ob-sim
+package ob-world
+package ob-pad
 package ob-audio
 package ob-render
 package ob-menus
@@ -222,9 +265,11 @@ forbid ob-core wgpu winit cpal egui
 forbid ob-formats wgpu winit cpal egui
 forbid ob-asset-format wgpu winit cpal egui
 forbid ob-map wgpu winit cpal egui
-forbid ob-settings winit cpal egui
-forbid ob-assets winit cpal egui
-forbid ob-sim winit cpal egui
+forbid ob-settings winit cpal egui wgpu
+forbid ob-assets winit cpal egui wgpu
+forbid ob-sim winit cpal egui gilrs wgpu
+forbid ob-world wgpu winit cpal gilrs egui
+forbid ob-pad winit cpal egui
 forbid ob-audio winit egui
 forbid ob-render cpal egui
 forbid ob-menus egui

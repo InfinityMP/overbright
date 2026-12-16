@@ -183,10 +183,7 @@ impl UnitFiles {
         };
         let mut textures = HashMap::new();
         let file = ob_core::game_fs::path(&car_dir, "TEXTURES.BIN");
-        let own = ob_core::cache::file_cached(crate::BUILD_ID, &file, "textures", || {
-            let data = ob_core::cache::SourceBytes::open(&file).with_context(|| format!("reading {}", file.display()))?;
-            texture_packs(&data)
-        })?;
+        let own = ob_core::cache::file_cached(crate::BUILD_ID, &file, "textures", || texture_file(&file))?;
         for t in own {
             textures.entry(t.hash).or_insert(t);
         }

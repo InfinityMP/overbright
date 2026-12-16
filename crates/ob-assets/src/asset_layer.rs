@@ -46,7 +46,7 @@ pub fn mount_from_env(root: &Path) -> Option<String> {
 
 /// Whether `base` holds any base set (a folder with `import.toml`).
 fn has_set(base: &Path) -> bool {
-    std::fs::read_dir(base).into_iter().flatten().flatten().any(|e| e.path().join("import.toml").is_file())
+    ob_core::dir_order::read_dir(base).into_iter().flatten().flatten().any(|e| e.path().join("import.toml").is_file())
 }
 
 /// Resolves, verifies and mounts the base set `spec` over `root`.

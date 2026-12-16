@@ -53,7 +53,7 @@ The **Career board** (Ctrl+W) shows the same career as one column per stage, one
 
 An imported base set that was graduated by this version holds the career as text files under `global/career/`
 (`events.toml`, `stages.toml`, `pool.toml` and the others, [asset-format/career.md](asset-format/career.md)). The game then
-reads the career from them; without such a set it reads the original file as before. The magazine setups stay in the original file.
+reads the career from them; without such a set it reads the original file as before. The magazine setups (`frontend/magazines/magazines.toml`, `showcase.toml`) are open files the same way, and Studio's Data page edits their cameras, setups, environment maps and lights as `records/magazine-*.toml` and `records/showcase-*.toml` overlays.
 
 A pack that holds `records/event.toml` or another career file is tagged **affects play**. The [example pack](example-pack.md) raises the purse of one event.
 
@@ -67,7 +67,9 @@ stages and unlocks, and the limits a career pack must keep"; each finding cites 
 Where it is: the Career board's last column, **Check**, one card per finding (arrow keys or the D-pad's right to reach it,
 Enter for the list, Enter on the list's line to go to the event it is about), and on the command line `career check`.
 The same rules answer **why is this locked**: every event's list on the board says what opens it (**traced**), and what keeps
-it from ever opening, marked *Locked*; `career check --event <name>` prints that list.
+it from ever opening, marked *Locked*; `career check --event <name>` prints that list. A lock line says what is wrong, then
+`rule:` and the rule by name (the first column of the table below, as `ob_studio::career_check::rule` words it) and, where the
+trace has one, `(limit N)`. World's Place panel shows the same lines for the events that start at the selected place.
 
 ### What it finds
 

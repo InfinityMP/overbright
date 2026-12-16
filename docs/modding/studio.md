@@ -12,7 +12,7 @@ overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--ma
                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -29,8 +29,8 @@ typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add
 `--tutorial N` shows *Your first mod* at step N (1 to 5; 6 is the last card), `--race-tutorial N` *Make your first
 race* at step N (1 to 6; 7 is the last card). `--row N` focuses the focused
 area's N-th control, `--places` opens the places under ← (after World and Mod), `--job WORDS` shows a running
-job, `--right-tab` picks the right dock's tab, `--bottom-tab agents` the bottom dock's Agents tab, `--install-from` the Extensions page with the install dialog for a folder or .zip, `--saves-profiles`, `--saves-work`, `--saves-open`, `--saves-section`, `--saves-against`, `--saves-edit`, `--saves-apply` and `--saves-last` the Saves page (a folder of profiles to read, a folder for copies, the profile to open a copy of, the part shown, what Compare uses, and edits typed as `field=value`), `--editor-tab` Runs' bottom tab (telemetry or performance). `--collision` sets World's collision layer. In World and Races the map editor's own shot options apply: `--tool` (a toolbar tool), `--view` (the 3D view's look or the top view), `--light` (work or game), `--tab` (the editor's bottom tab), `--sim` (a saved simulation at that time, following that car), `--hover` (a toolbar button's tooltip), `--dialog` (a help page) and `--camera` (the 3D camera, metres and degrees). On Browser, `--search` types
-job, `--right-tab` picks the right dock's tab, `--editor-tab` Runs' bottom tab (telemetry or performance). `--access` lists the accessibility choices drawn into the picture (`high-contrast`, `reduced-motion`, `perf`, `ui=100|125|150|200`) without touching the saved settings. `--collision` sets World's collision layer. On Browser, `--search` types
+job, `--right-tab` picks the right dock's tab, `--bottom-tab agents` the bottom dock's Agents tab, `--install-from` the Extensions page with the install dialog for a folder or .zip, `--saves-profiles`, `--saves-work`, `--saves-open`, `--saves-section`, `--saves-against`, `--saves-edit`, `--saves-apply` and `--saves-last` the Saves page (a folder of profiles to read, a folder for copies, the profile to open a copy of, the part shown, what Compare uses, and edits typed as `field=value`), `--editor-tab` Runs' bottom tab (telemetry, performance or difference). `--collision` sets World's collision layer. In World and Races the map editor's own shot options apply: `--tool` (a toolbar tool), `--view` (the 3D view's look or the top view), `--light` (work or game), `--tab` (the editor's bottom tab), `--sim` (a saved simulation at that time, following that car), `--hover` (a toolbar button's tooltip), `--dialog` (a help page) and `--camera` (the 3D camera, metres and degrees). On Browser, `--search` types
+job, `--right-tab` picks the right dock's tab, `--editor-tab` Runs' bottom tab (telemetry, performance or difference). `--access` lists the accessibility choices drawn into the picture (`high-contrast`, `reduced-motion`, `perf`, `ui=100|125|150|200`) without touching the saved settings. `--collision` sets World's collision layer. On Browser, `--search` types
 words into the field, `--kind` picks the chip and `--select N` focuses the N-th result. On Runs, `--run` opens a run
 file of the mod's runs folder, `--compare` compares it with another, `--car` picks the telemetry car and `--at` seeks
 to a frame. The game folder is
@@ -262,6 +262,7 @@ Ctrl+9 (MAKE ▸ Cars, `ob://<mod id>/@cars`) makes a new car from a copy of one
 
 * **Make a car**: *Copy of* steps (Previous, Next) through the game's cars and the ones this mod added; *Name* takes the new car's name (capital letters, digits and `_`, up to 31 characters; a typed name is tidied to that form); *Make the copy* writes it into the mod as one undo step. A name the game, another pack or this mod already uses is refused with the reason.
 * **This mod's cars**: each added car with *Preview on the Bench* (the Bench shows the car it is a copy of), *Values in Data* (opens the Cars table) and *Remove* (takes the car and the cars copied from it out, one undo step).
+* **This mod's vinyls**: a read-only list of the mod's add-on vinyls with the cars each has pictures for and the checks ([add-on vinyls](add-on-vinyls.md#in-studio)).
 * **This mod's parts**: the form of *Part for*, *Slot*, *Name*, *Starts from*, *Level* and *Add the part* writes a part into `cars/parts.toml` as one undo step, checked as the game's loader checks it; each added part has *Remove*. The command line has `cars part add` and `cars part remove` ([add-on parts](add-on-parts.md#in-studio)).
 * **Checks**: what is wrong with each added car, worst first, from the one car registry the game's add-on loader reads (the game's cars, this mod's list as its history holds it and the cars other packs add): a name clash, a missing car unit, the type slot and parts the car takes. Without the game folder a stand-in answers from the mod's file alone (naming rules only).
 
@@ -451,7 +452,7 @@ leaves room for.
   toolbar) is kept there by itself as `sim-<race>-seed<n>`; a run file put in that folder shows up too. Enter (A)
   opens the row in the view, paused at the start: scrub, play, step, change the speed and ride with a car as for any
   run, at any display rate. Under the row the cursor is on: Open, Compare, Replay check, Take over here, Race against it, Make a race, Rename and Delete (Enter, C, R, T, G, M, F2, Delete). Rename
-  never replaces another run; Delete asks first (Enter deletes, Esc keeps). The pad's D-pad moves over the rows, A
+  never replaces another run; each row's last line says "Re-simulates on any PC" (with "(mods)" after it when the run was recorded with gameplay mods) or "Ghost only" (no recorded inputs, or recorded before 0.11); the game re-simulates a run only with the same build, gameplay data and gameplay settings and shows it as a ghost otherwise (asset-format/runs.md, 3.9). Delete asks first (Enter deletes, Esc keeps). The pad's D-pad moves over the rows, A
   opens, X's menu has the rest.
 - Telemetry. For the car chosen (the one followed, else the first racer): its speed over the run's time, and how
   far it is from the racing line, left of its way positive (the race's start, checkpoints and finish in the open
@@ -486,6 +487,15 @@ leaves room for.
   parts from the first: the first state hash that differs (the tick itself when both runs carry the hash of every
   tick, as a recording does; within the 60 ticks before it otherwise), or its car a metre from the first's at the
   same time. Compare again on the same row stops it.
+- Difference. With a second run compared, the Difference tab (after Performance) says where the two part ways: the
+  first tick where any record differs (the player's inputs, every car's position, rotation, speed, lap, checkpoint,
+  place, wheels and drive channels, the events and what the AI cars did), its time, and each value that differs at it
+  in a table (the run shown left, the second run right; at most 40 values, with a count of the rest). Go to it
+  moves the timeline there. Two runs that match say so. The run file's state hash covers the whole world: when it
+  differs at a tick where no record does (or before one does), the tab says the change is in a part of the world the
+  run file does not record, and since when. Under it, two world state files (`ob.state`) can be compared: every field
+  that differs, with its part of the world and path. `runs diff` and `runs diffstates` give the same on the command
+  line.
 - Drive to record. The button above the list (also Test ▸ Drive to record) starts the game on the race chosen in
   Races, or from the camera's spot when none is, in its window as Test race does, and the run you drive is kept
   as a run (`drive-<race>`, `-2`, `-3` when taken). The game writes the run file as you drive (one frame per
@@ -1067,7 +1077,7 @@ takes the next one, and a click takes the one clicked. A change is in force at o
 **Keys and pads.** Change… on the Keys and pads row opens a list of every command that can be given another key or pad
 button: the shell's (Test, Find, Undo, Redo, the workspaces' keys, the areas and the places), each page's own (Data,
 Browser, Looks, Runs, Bench, World's Streaming tab) and the map editor's (the tools, Frame the selection, the top view
-and its fit, Hide, Isolate and Show all, the collision layer, the snap mode, Draw wall and Draw ground, Drop to the
+and its fit, Hide, Isolate and Show all, the collision layer, the places layer, the snap mode, Draw wall and Draw ground, Drop to the
 ground, Delete, the previous and next checkpoint, and Play / pause), each with its key, its pad button, and a mark that
 clears each. ↑ ↓ move between commands, ← → between the cells of a row (Key, clear, Pad, clear, Reset), Enter (A) takes
 the cell: a key or pad cell then waits for the new key or button (Esc or B cancels the wait), a clear mark clears it,

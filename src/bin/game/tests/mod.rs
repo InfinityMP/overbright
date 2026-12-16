@@ -28,6 +28,8 @@ mod native_dialogs;
 #[cfg(test)]
 mod native_fe_part2;
 #[cfg(test)]
+mod paint_shop_layers;
+#[cfg(test)]
 mod intro_skip_grid;
 #[cfg(test)]
 mod menu_repeat;
@@ -48,6 +50,9 @@ mod career_stages_1_2;
 mod part_group_owned_bits;
 // Photo mode's picture in every window format.
 mod photo_formats;
+mod outrun_road_gap;
+mod free_purge;
+mod hood_shift_volume;
 mod physics_ai;
 mod race_route;
 // The crash camera in free roam.
@@ -71,9 +76,11 @@ mod replay_steps;
 mod rng;
 mod saves_shops;
 mod scene_audio;
+mod moved_places;
 mod scenes;
 // A tick's settings and a frame's (docs/developing/frame-settings.md).
 #[cfg(test)]
+mod sample_mask_driver;
 mod settings_moments;
 // The tick snapshots.
 mod snapshots;
@@ -82,8 +89,10 @@ mod draw_clocks;
 mod post_race_pacing;
 // The garage's own scene between ticks.
 mod garage_between;
+mod garage_memory;
 mod garage_drag;
 mod garage_lot_turn;
+mod garage_trunk_steps;
 // The garage scenes draw no weather.
 mod garage_drive_ticks;
 mod garage_weather;
@@ -118,6 +127,9 @@ mod waits_log;
 // The start's and the menus' waits (docs/original/start-and-menus.md).
 #[cfg(test)]
 mod start_and_menus;
+// The floating-point control state is checked at the start of every tick (#702).
+#[cfg(test)]
+mod float_env_tick;
 #[cfg(test)]
 pub(crate) mod test_isolation;
 mod traffic;

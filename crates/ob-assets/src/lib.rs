@@ -38,6 +38,8 @@ pub mod qol {
     }
 }
 pub mod asset_layer;
+pub mod magazines;
+pub mod open_lists;
 pub mod world;
 pub mod car;
 pub mod part_anim;
@@ -112,6 +114,7 @@ pub mod frontend {
         // The tracks and their routes are the map data's (crates/ob-map), at their old paths.
         pub use ob_map::frontend::career::*;
         pub mod events;
+        pub mod places;
         pub mod triggers;
     }
 }

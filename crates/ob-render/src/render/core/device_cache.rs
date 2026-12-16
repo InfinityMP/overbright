@@ -161,7 +161,67 @@ fn timed_at<T>(counter: &AtomicU64, at: &'static std::panic::Location<'static>, 
 /// keep and count their own), its time added to [`build_ms`].
 #[track_caller]
 pub fn timed_render_pipeline(device: &wgpu::Device, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline {
+    if let Some(entry) = desc.fragment.as_ref().and_then(|f| f.entry_point) {
+        check_fragment_entry(device, entry);
+    }
     timed(&PIPELINE_NS, || device.create_render_pipeline(desc))
+}
+
+/// [`timed_render_pipeline`] with its fragment form counted in `forms`
+/// (the world's and the cars' shared sets, which choose LOD Fade's and the
+/// sample-mask forms).
+#[track_caller]
+pub fn timed_render_pipeline_counted(
+    device: &wgpu::Device,
+    forms: &FragmentForms,
+    desc: &wgpu::RenderPipelineDescriptor<'_>,
+) -> wgpu::RenderPipeline {
+    if let Some(entry) = desc.fragment.as_ref().and_then(|f| f.entry_point) {
+        forms.note(entry);
+    }
+    timed_render_pipeline(device, desc)
+}
+
+/// Pipelines a device's shared set made with one of LOD Fade's fragment
+/// forms (`*_fade*`), and with a form that writes the sample mask (`*_ms`,
+/// `*coverage*`: invalid Vulkan SPIR-V as naga writes it,
+/// `backend::sample_mask_writes_ok`), so far (a measuring aid: the #682
+/// regression test reads them, `Gpu::fragment_forms_built`).
+#[derive(Debug, Default)]
+pub struct FragmentForms {
+    fade: AtomicU64,
+    mask: AtomicU64,
+}
+
+impl FragmentForms {
+    fn note(&self, entry: &str) {
+        if entry.contains("_fade") {
+            self.fade.fetch_add(1, Ordering::Relaxed);
+        }
+        if writes_sample_mask(entry) {
+            self.mask.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// (LOD Fade forms, sample-mask forms) made so far.
+    pub fn built(&self) -> (u64, u64) {
+        (self.fade.load(Ordering::Relaxed), self.mask.load(Ordering::Relaxed))
+    }
+}
+
+/// Whether fragment entry point `entry` writes `@builtin(sample_mask)`
+/// (the renderer's naming: the MSAA fade forms end in `_ms`, the
+/// alpha-to-coverage forms say `coverage`).
+pub fn writes_sample_mask(entry: &str) -> bool {
+    entry.contains("coverage") || entry.ends_with("_fade_ms") || entry.ends_with("_fade_mrt_ms")
+}
+
+/// A sample-mask form asked of a device whose driver crashes on them
+/// (`backend::sample_mask_writes`) is told in the log (it should not be).
+fn check_fragment_entry(device: &wgpu::Device, entry: &str) {
+    if writes_sample_mask(entry) && !crate::render::core::backend::sample_mask_writes(device) {
+        log::error!("pipeline with {entry}: a sample-mask form on a driver that crashes on them (#682)");
+    }
 }
 
 /// A shader module; WGSL text is made once per device.

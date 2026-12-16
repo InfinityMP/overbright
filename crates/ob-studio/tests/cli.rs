@@ -372,6 +372,26 @@ fn edits_dry_run_make_steps_and_refuse() {
 }
 
 #[test]
+fn a_list_flag_takes_numbers_separated_by_commas_or_json() {
+    // `lamps put --colour 255,190,110` as docs/modding/map-editor.md shows it (a list of u8 read as text was refused).
+    let (_s, dir) = fixture("cli-list-flags", false);
+    let e = env();
+    let put = ["lamps", "put", "--mod", "<mod>", "--id", "corner", "--position", "120,-40,6", "--colour", "255,190,110"];
+    let (code, out, err) = run(&put, &dir, &e);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(text(&dir).contains("colour = 255 190 110"), "{}", text(&dir));
+    let (code, out, err) = run(&["lamps", "put", "--mod", "<mod>", "--id", "corner", "--colour", "[120, 160, 255]"], &dir, &e);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(text(&dir).contains("colour = 120 160 255"), "{}", text(&dir));
+    let (code, _, err) = run(&["lamps", "put", "--mod", "<mod>", "--id", "corner", "--colour", "red"], &dir, &e);
+    assert_ne!(code, cli::OK);
+    assert!(err.contains("--colour: expected whole numbers separated by commas"), "{err}");
+    let (code, _, err) = run(&["collision", "ground", "--mod", "<mod>", "--outline", "1,2,3", "--surface", "16"], &dir, &e);
+    assert_ne!(code, cli::OK);
+    assert!(err.contains("--outline: expected a JSON list"), "{err}");
+}
+
+#[test]
 fn an_operations_file_is_one_step_and_its_lines_are_the_flags_requests() {
     let (s, dir) = fixture("cli-ops", false);
     let e = env();
@@ -930,6 +950,68 @@ fn the_runs_commands_show_the_drive_channels_and_the_tick_two_runs_part_at() {
     let (_, out, _) = run(&["runs", "compare", "--mod", "<mod>", "--run", "drive3", "--with", "drive3", "--json"], &dir, &e);
     let doc: Value = serde_json::from_str(&out).unwrap();
     assert!(doc["hash_tick"].is_null() && doc["same"] == true);
+}
+
+/// The difference report: two runs of one drive that differ in one planted field (the throttle at tick 100, or a
+/// car's side position from tick 300) name that tick, part and field; two identical runs and two state files that are
+/// no state files say so.
+#[test]
+fn runs_diff_names_the_tick_the_part_and_the_field_where_two_runs_part() {
+    use ob_studio::runs::{fixtures, library};
+    use ob_studio::runs::format::Line;
+    let (s, dir) = fixture("cli-runs-diff", false);
+    let e = env();
+    let runs = dir.join(store::EDITOR_DIR).join("runs");
+    let save = |name: &str, edit: &dyn Fn(&mut Line)| {
+        let text: String = fixtures::sprint(20.0, 0.0, 6)
+            .into_iter()
+            .map(|mut l| {
+                if let Line::Hash { tick, root, .. } = &mut l {
+                    *root = Some(*tick * 7);
+                }
+                edit(&mut l);
+                l.write() + "\n"
+            })
+            .collect();
+        library::save(&runs, name, &text).unwrap();
+    };
+    save("same1", &|_| {});
+    save("same2", &|_| {});
+    save("input100", &|l| {
+        if let Line::Input(i) = l
+            && i.tick == 100
+        {
+            i.throttle = 0.5;
+        }
+    });
+    save("side300", &|l| {
+        if let Line::Frame(f) = l
+            && f.tick >= 300
+        {
+            f.cars[0].position.y = 3.0;
+        }
+    });
+    let words = |a: &'static str, b: &'static str| -> Vec<&'static str> { vec!["runs", "diff", "--mod", "<mod>", "--run", a, "--with", b] };
+    let cases: &[(&str, Vec<&str>, i32)] = &[
+        ("runs-diff-same", words("same1", "same2"), cli::OK),
+        ("runs-diff-input", words("same1", "input100"), cli::OK),
+        ("runs-diff-field", words("same1", "side300"), cli::OK),
+        ("runs-diff-no-run", words("same1", "nothing"), cli::FAILED),
+        ("runs-diffstates-no-file", vec!["runs", "diffstates", "--state", "<mod>/none.state", "--with", "<mod>/none.state"], cli::FAILED),
+    ];
+    for (case, w, code) in cases {
+        assert_eq!(golden(case, w, &s, &dir, &e), *code, "{case}");
+    }
+    let (_, out, _) = run(&["runs", "diff", "--mod", "<mod>", "--run", "same1", "--with", "input100", "--json"], &dir, &e);
+    let doc: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((doc["tick"].as_u64(), doc["same"].as_bool()), (Some(100), Some(false)));
+    assert_eq!((doc["changes"][0]["part"].as_str(), doc["changes"][0]["field"].as_str()), (Some("Your input"), Some("throttle")));
+    let (_, out, _) = run(&["runs", "diff", "--mod", "<mod>", "--run", "same1", "--with", "side300", "--json"], &dir, &e);
+    let doc: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((doc["tick"].as_u64(), doc["changes"][0]["field"].as_str()), (Some(300), Some("position y")));
+    let (_, out, _) = run(&["runs", "diff", "--mod", "<mod>", "--run", "same1", "--with", "same2", "--json"], &dir, &e);
+    let doc: Value = serde_json::from_str(&out).unwrap();
+    assert!(doc["same"] == true && doc["tick"].is_null() && doc["hash_tick"].is_null());
 }
 
 /// A run recorded with the AI channel (docs/modding/asset-format/runs.md, 3.3): what each racer did, and the same

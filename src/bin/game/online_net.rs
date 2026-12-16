@@ -4,7 +4,7 @@
 //! (`ob_server`), and translates between them and the game's own pieces: the server's join / car / pose / gone
 //! messages become [`ob_presence::Feed`] values (the remote cars of `online_presence`), the local car becomes
 //! [`ob_net_proto::Pose`]s sent at the server's rate, and the room's race messages become [`NetEvent`]s for the
-//! sprint flow (`online_sprint`). It has no game state in it, so the end-to-end test drives it on its own.
+//! sprint flow (`online_race`). It has no game state in it, so the end-to-end test drives it on its own.
 //!
 //! Nothing here runs unless a [`Net`] was made: the game holds `None` by default and `Game::online_net_tick` returns
 //! at once. A `Net` is made only from [`OnlineConfig::from_env`], which reads variables the launcher sets with its
@@ -14,13 +14,13 @@
 //! go out every second tick (30 Hz, the server's cap) and arrive stamped with the server clock, so the interpolators
 //! show every remote car smoothly at any frame rate.
 
-use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, ServerIdentity};
+use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
-    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RefuseReason, RoomState,
-    ServerMsg,
+    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
+    RefuseReason, RoomState, ServerMsg,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
-use ob_server::{Server, ServerConfig, ServerHandle};
+use ob_server::{Server, ServerConfig, ServerHandle, TrackTable};
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -43,15 +43,39 @@ pub(crate) mod env {
     pub(crate) const ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
     /// The UDP port a hosted game listens on.
     pub(crate) const PORT: &str = "OVERBRIGHT_ONLINE_PORT";
+    /// A meeting server (`ob-server --rendezvous`, `IP:PORT`): a host registers its room part there, a joiner with a
+    /// room code finds the host there (direct, then hole punching, then its relay). Empty: none (the default; the
+    /// game holds no server address).
+    pub(crate) const RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
+    /// `off`: never use the meeting server's relay (a host does not offer it, a joiner does not fall back to it).
+    /// Unset or `on`: the relay is the last resort after a direct and a punched try. Only read with a meeting server.
+    pub(crate) const RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
+    /// A file the game keeps its connection status in (`ob_net::ConnStatus`, the launcher's Online page reads it).
+    /// Unset: nothing is written.
+    pub(crate) const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+    /// Ask the home router to forward the hosted port: `on` / `auto` (NAT-PMP, then UPnP), `upnp` or `natpmp`. Unset
+    /// or `off`: nothing is asked and no socket is opened for it.
+    pub(crate) const PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
+    /// A file the game writes the mapping's result to (the launcher's Online page reads it).
+    pub(crate) const PORTMAP_PRIVATE_OK: &str = "OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK";
+    pub(crate) const STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
+}
+
+/// What the player asked of the router.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PortMapAsk {
+    pub(crate) protocol: ob_net::portmap::Protocol,
+    /// Test networks only (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK`): accept a private address as the router's.
+    pub(crate) allow_private: bool,
 }
 
 /// How this run takes part.
 #[derive(Clone, Debug)]
 pub(crate) enum Role {
     /// Run the server in this process and play on it.
-    Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16 },
+    Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16, portmap: Option<PortMapAsk>, status_file: Option<PathBuf> },
     /// Join the server a join code names.
-    Join(JoinCode),
+    Join(JoinTarget),
 }
 
 /// What an online run needs.
@@ -59,6 +83,12 @@ pub(crate) enum Role {
 pub(crate) struct OnlineConfig {
     pub(crate) name: String,
     pub(crate) role: Role,
+    /// The meeting server ([`env::RENDEZVOUS`]); `None` by default.
+    pub(crate) rendezvous: Option<SocketAddr>,
+    /// The relay may be used ([`env::RELAY`]); default yes.
+    pub(crate) relay: bool,
+    /// Where the connection status is kept ([`env::CONNECTION`]).
+    pub(crate) connection_file: Option<PathBuf>,
 }
 
 impl OnlineConfig {
@@ -81,7 +111,7 @@ impl OnlineConfig {
             }
             let role = match (join, host) {
                 (Some(_), Some(_)) => return Err("online: host and join together".to_string()),
-                (Some(code), None) => Role::Join(JoinCode::parse(&code).map_err(|e| format!("online: {e}"))?),
+                (Some(code), None) => Role::Join(JoinTarget::parse(&code).map_err(|e| format!("online: {e}"))?),
                 (None, Some(identity)) => {
                     let advertise = match get(env::ADVERTISE).filter(|s| !s.trim().is_empty()) {
                         Some(a) => {
@@ -93,12 +123,81 @@ impl OnlineConfig {
                         Some(p) => p.trim().parse::<u16>().map_err(|_| format!("online: `{p}` is not a port"))?,
                         None => DEFAULT_PORT,
                     };
-                    Role::Host { identity: PathBuf::from(identity), advertise, port }
+                    let portmap = match get(env::PORTMAP).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                        None => None,
+                        Some(v) if v.eq_ignore_ascii_case("off") || v == "0" => None,
+                        Some(v) => Some(PortMapAsk {
+                            protocol: ob_net::portmap::Protocol::parse(&v)
+                                .ok_or_else(|| format!("online: `{v}` is not a port mapping mode (on, upnp, natpmp, off)"))?,
+                            allow_private: get(env::PORTMAP_PRIVATE_OK).is_some_and(|v| v.trim() == "1"),
+                        }),
+                    };
+                    let status_file = get(env::STATUS).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+                    Role::Host { identity: PathBuf::from(identity), advertise, port, portmap, status_file }
                 }
                 (None, None) => unreachable!(),
             };
-            Ok(OnlineConfig { name, role })
+            let rendezvous = match get(env::RENDEZVOUS).filter(|s| !s.trim().is_empty()) {
+                Some(a) => Some(
+                    a.trim()
+                        .parse::<SocketAddr>()
+                        .map_err(|_| format!("online: the meeting server `{a}` is not an address with a port"))?,
+                ),
+                None => None,
+            };
+            let relay = !get(env::RELAY).is_some_and(|v| matches!(v.trim(), "off" | "0"));
+            let connection_file = connection_file(&get);
+            Ok(OnlineConfig { name, role, rendezvous, relay, connection_file })
         })())
+    }
+}
+
+/// The connection status file the environment names.
+fn connection_file(get: &impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    get(env::CONNECTION).filter(|s| !s.trim().is_empty()).map(PathBuf::from)
+}
+
+/// Writes a status for the launcher to read (best effort: a failure to write changes nothing in the game).
+pub(crate) fn write_status(file: &std::path::Path, s: &ob_net::ConnStatus) {
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, s.to_text()).is_ok() {
+        let _ = std::fs::rename(&tmp, file);
+    }
+}
+
+/// An online start that failed before a [`Net`] existed: the status file says why.
+pub(crate) fn write_start_failure(file: Option<&std::path::Path>, host: bool, why: &str) {
+    if let Some(f) = file {
+        let mut s = ob_net::ConnStatus::new(host);
+        s.phase = ob_net::Phase::Failed;
+        s.reason = ob_net::status::plain_reason(why);
+        write_status(f, &s);
+    }
+}
+
+/// The status file named by the process environment (for a start that failed before its configuration was read).
+pub(crate) fn connection_file_from_env() -> Option<PathBuf> {
+    connection_file(&|k| std::env::var(k).ok())
+}
+
+/// Waits for the hosted server's registration with the meeting server `rv` and returns the room code players join
+/// with (the room part the meeting server granted).
+fn wait_registered(h: &ServerHandle, rv: SocketAddr) -> Result<String, String> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        match h.rendezvous_status() {
+            ob_server::RvStatus::Registered { seen_as, .. } => {
+                log::info!("online: registered with the meeting server {rv}, seen as {seen_as:?}");
+                return Ok(h.room_code().to_text());
+            }
+            ob_server::RvStatus::Failed(why) if std::time::Instant::now() > end => {
+                return Err(format!("online: the meeting server {rv} did not take the room: {why}"));
+            }
+            _ if std::time::Instant::now() > end => {
+                return Err(format!("online: the meeting server {rv} did not answer"));
+            }
+            _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
     }
 }
 
@@ -118,22 +217,30 @@ pub(crate) struct ResultLine {
     pub(crate) name: String,
     pub(crate) place: u8,
     pub(crate) status: FinishStatus,
+    /// The time or score (`Finished` only).
+    pub(crate) value: Option<RaceValue>,
+    /// The time, for the lines that carry one.
     pub(crate) time_ms: Option<u32>,
+    /// The server doubts this result (impossible speed, a jump, a finish that does not fit).
+    pub(crate) flagged: bool,
 }
 
 /// What the game must act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NetEvent {
-    /// Load this sprint (the track number the host picked), then answer [`Net::race_ready`].
+    /// Load this race (the host's pick), then answer [`Net::race_ready`].
     Load {
-        sprint: u32,
+        setup: RaceSetup,
+        /// The racers' player ids in the order the server lists them (the same for every game): a racer's place in
+        /// this list is its grid slot.
+        racers: Vec<u32>,
     },
     /// The green light is at this server time.
     Go {
         go_at_us: u64,
     },
     Results {
-        sprint: u32,
+        setup: RaceSetup,
         lines: Vec<ResultLine>,
     },
     Aborted,
@@ -186,12 +293,61 @@ impl ClockUnwrap {
     }
 }
 
+/// The public port the router mapped, when it did (it may differ from the local one if that was taken).
+fn mapping_port(m: &Option<ob_net::portmap::PortMapping>) -> Option<u16> {
+    match m.as_ref()?.status() {
+        ob_net::portmap::PortMapStatus::Mapped { external, .. } => Some(external.port()),
+        _ => None,
+    }
+}
+
+/// The short code a host gives out: the address, the router's public port when one was mapped (else the local
+/// one) and the room's current secret. Used for the first code and for every renewed one.
+pub(crate) fn host_code_text(h: &ServerHandle, ip: IpAddr, public_port: Option<u16>) -> String {
+    let port = public_port.unwrap_or_else(|| h.local_addr().port());
+    JoinCode::with_secret(SocketAddr::new(ip, port), h.room_code().secret).to_text()
+}
+
+/// The status file's text: `portmap ok|shared|private|failed`, then the public address and the sentence.
+pub(crate) fn portmap_status_text(st: &ob_net::portmap::PortMapStatus) -> String {
+    use ob_net::portmap::PortMapStatus as S;
+    let (kind, addr) = match st {
+        S::Mapped { external, .. } => ("ok", external.ip().to_string()),
+        S::NotPublic { shared_provider: true, address, .. } => ("shared", address.to_string()),
+        S::NotPublic { address, .. } => ("private", address.to_string()),
+        S::Failed(_) => ("failed", String::new()),
+    };
+    format!("portmap {kind}\naddress {addr}\nmessage {}\n", st.message())
+}
+
+/// What of a status makes it worth writing at once (all but the ping).
+#[derive(PartialEq)]
+struct ConnStatusKey(ob_net::Phase, Option<ob_net::Route>, bool, bool, String, u32, String);
+
+impl ConnStatusKey {
+    fn of(s: &ob_net::ConnStatus) -> ConnStatusKey {
+        ConnStatusKey(s.phase, s.route, s.port_mapped, s.registered, s.reason.clone(), s.players, s.room_code.clone())
+    }
+}
+
 /// The connection and what hangs off it.
 pub(crate) struct Net {
     client: Client,
-    server: Option<ServerHandle>,
+    /// The hosted server and the address its join code names.
+    server: Option<(ServerHandle, IpAddr)>,
+    /// Code renewals already told to the host.
+    renewals_told: u32,
+    /// Hosting with a meeting server: the code players get is the room code.
+    rendezvous: bool,
+    /// The host was found by the local "who hosts here" question.
+    found_local: bool,
     /// The join code of a hosted game, as text.
     pub(crate) code: Option<String>,
+    /// Where the connection status is kept, what was written last and when.
+    status_file: Option<PathBuf>,
+    last_status: Option<(ob_net::ConnStatus, std::time::Instant)>,
+    /// The router's forwarded port while this game hosts (removed when the game drops it).
+    pub(crate) portmap: Option<ob_net::portmap::PortMapping>,
     feed: FeedSender,
     car_names: Vec<String>,
     profile: Profile,
@@ -207,7 +363,33 @@ pub(crate) struct Net {
     out: Vec<NetEvent>,
     /// The last race phase the room reported (to tell a new one).
     phase: RacePhase,
+    /// The poses that came in since the game last took them: who, where (the game's world axes) and when the sender
+    /// took it (its clock as the server's, modulo 2^32 microseconds). The live race order follows them.
+    seen: Vec<PoseSeen>,
+    /// The players the server removed for flagged results, as it last told the host.
+    barred: Vec<String>,
 }
+
+impl Drop for Net {
+    /// The run is over: the page says so (a failure keeps its reason).
+    fn drop(&mut self) {
+        if let Some(f) = &self.status_file {
+            write_status(f, &self.conn_status().ended());
+        }
+    }
+}
+
+/// One pose as the race order reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PoseSeen {
+    pub(crate) player: u32,
+    pub(crate) position: [f32; 3],
+    /// The server clock when the sender took it, microseconds modulo 2^32.
+    pub(crate) sent_us: u32,
+}
+
+/// The most poses kept for the game to take (about 16 players at 30 Hz for a second).
+const SEEN_MAX: usize = 512;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -217,23 +399,121 @@ impl Net {
         car: u16,
         color: u32,
         car_names: Vec<String>,
+        tracks: Option<TrackTable>,
     ) -> Result<(Net, Receiver<Feed>), String> {
+        let host = matches!(cfg.role, Role::Host { .. });
+        if let Some(f) = &cfg.connection_file {
+            // The page shows the start while the server comes up and the meeting server is asked (up to 15 s).
+            write_status(f, &ob_net::ConnStatus::new(host));
+        }
+        match Self::start_inner(cfg, car, color, car_names, tracks) {
+            Ok((mut net, rx)) => {
+                net.status_file = cfg.connection_file.clone();
+                net.publish(true);
+                Ok((net, rx))
+            }
+            Err(e) => {
+                write_start_failure(cfg.connection_file.as_deref(), host, &e);
+                Err(e)
+            }
+        }
+    }
+
+    fn start_inner(
+        cfg: &OnlineConfig,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+        tracks: Option<TrackTable>,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        let mut mapped = None;
+        let mut found_local = false;
         let (server, code, join) = match &cfg.role {
-            Role::Host { identity, advertise, port } => {
+            Role::Host { identity, advertise, port, portmap, status_file } => {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
                 let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
                 s.identity = Some(id);
+                // The room code is kept beside the identity: the launcher showed it, and makes a new one when the hosted
+                // session is over.
+                s.code = Some(
+                    ob_net::RoomCode::load_or_create(&ob_net::RoomCode::file_beside(identity))
+                        .map_err(|e| format!("online: {e}"))?,
+                );
+                // The launcher shows no long code: new players need the secret; a pinned certificate only takes a
+                // dropped player's slot back.
+                s.accept_long_codes = false;
                 // The server's default countdown is long enough for the start scene to play out before the green.
-                s.config = ServerConfig::default();
+                // This game has its own copy of the game data, so its server also checks finish times against the
+                // track's minimum lap time and refuses tracks it does not have.
+                s.config = ServerConfig { tracks, ..ServerConfig::default() };
+                if let Some(rv) = cfg.rendezvous {
+                    // Registered from the listening socket, which also punches and serves the relay on the meeting
+                    // server's port.
+                    s.rendezvous = vec![rv];
+                    if cfg.relay {
+                        s.relay = Some(rv);
+                    }
+                }
                 let h = s.start().map_err(|e| format!("online: the server did not start: {e}"))?;
-                let ip = advertise.or_else(ob_net::local_address_guess).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-                let text = h.join_code(ip).to_text();
+                // The router is asked only when the player switched it on; it is the one place the game does so.
+                let mapping = portmap.map(|ask| {
+                    let mut o = ob_net::portmap::PortMapOptions::new(h.local_addr().port(), ask.protocol);
+                    o.allow_private = ask.allow_private;
+                    let m = ob_net::portmap::PortMapping::open(o);
+                    let st = m.status();
+                    log::info!("online: {}", st.message());
+                    println!("online: port mapping: {}", st.message());
+                    if let Some(f) = status_file {
+                        let _ = std::fs::write(f, portmap_status_text(&st));
+                    }
+                    m
+                });
+                // An address typed by the player wins; else the one the router reported; else this machine's.
+                let reported = mapping.as_ref().and_then(|m| m.status().public_address());
+                let ip = advertise
+                    .or(reported)
+                    .or_else(ob_net::local_address_guess)
+                    .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                mapped = mapping;
+                let public_port = match mapping_port(&mapped) {
+                    Some(p) => p,
+                    None => h.local_addr().port(),
+                };
+                // The short code (address + secret), naming the router's public port when one was mapped.
+                let text = match cfg.rendezvous {
+                    // The meeting server may hand out another room part: the room code is final once registered.
+                    Some(rv) => wait_registered(&h, rv)?,
+                    None => host_code_text(&h, ip, Some(public_port)),
+                };
                 let own = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
-                (Some(h), Some(text), own)
+                (Some((h, ip)), Some(text), own)
             }
-            Role::Join(code) => (None, None, *code),
+            Role::Join(JoinTarget::Room(room)) if cfg.rendezvous.is_some() => {
+                let meet = ob_net::Meet { rendezvous: cfg.rendezvous.expect("checked"), code: *room, relay: cfg.relay };
+                // The code's address is not used: the meeting server names the host.
+                let unused = JoinCode::with_secret(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0), room.secret);
+                return Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet));
+            }
+            Role::Join(target) => {
+                found_local = matches!(target, JoinTarget::Room(_));
+                let code = match target {
+                    JoinTarget::Direct(c) => *c,
+                    // A room code: its host answers on the local network to its room part.
+                    JoinTarget::Room(room) => ob_net::discovery::join_by_room(
+                        *room,
+                        ob_net::discovery::DISCOVERY_PORT,
+                        std::time::Duration::from_millis(1500),
+                    )
+                    .map_err(|e| format!("online: {e}"))?,
+                };
+                (None, None, code)
+            }
         };
-        Self::connect(&cfg.name, join, car, color, car_names, server, code)
+        let (mut net, rx) = Self::connect(&cfg.name, join, car, color, car_names, server, code)?;
+        net.found_local = found_local;
+        net.portmap = mapped;
+        net.rendezvous = net.server.is_some() && cfg.rendezvous.is_some();
+        Ok((net, rx))
     }
 
     /// Connects to `code` (tests: a server they started).
@@ -243,18 +523,44 @@ impl Net {
         car: u16,
         color: u32,
         car_names: Vec<String>,
-        server: Option<ServerHandle>,
+        server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        Self::connect_with(name, code, car, color, car_names, server, host_code, None)
+    }
+
+    /// [`Net::connect`], through a meeting server when `meet` is given.
+    #[allow(clippy::too_many_arguments)]
+    fn connect_with(
+        name: &str,
+        code: JoinCode,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+        server: Option<(ServerHandle, IpAddr)>,
+        host_code: Option<String>,
+        meet: Option<ob_net::Meet>,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
-        let opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        if meet.is_some() {
+            // Direct, punch and relay each get their own time inside.
+            opts.connect_timeout = std::time::Duration::from_secs(8);
+            opts.meet = meet;
+        }
         let client = Client::connect(&code, req, opts).map_err(|e| format!("online: {e}"))?;
         let net = Net {
             client,
+            rendezvous: false,
             server,
+            renewals_told: 0,
             code: host_code,
+            found_local: false,
+            status_file: None,
+            last_status: None,
+            portmap: None,
             feed: tx,
             car_names,
             profile,
@@ -268,8 +574,21 @@ impl Net {
             ticks: 0,
             out: Vec::new(),
             phase: RacePhase::Idle,
+            seen: Vec::new(),
+            barred: Vec::new(),
         };
         Ok((net, rx))
+    }
+
+    /// How this game reached the host (`None` while connecting; a host's own connection is direct).
+    pub(crate) fn path(&self) -> Option<ob_net::PathKind> {
+        self.client.path()
+    }
+
+    /// Hosting: the room code (room part and secret) a player on the same network, or with the same meeting server,
+    /// joins with.
+    pub(crate) fn room_code(&self) -> Option<String> {
+        self.server.as_ref().map(|(h, _)| h.room_code().to_text())
     }
 
     pub(crate) fn is_host(&self) -> bool {
@@ -294,6 +613,11 @@ impl Net {
             .map_or_else(|| format!("Player {id}"), |p| p.profile.name.clone())
     }
 
+    /// The poses that came in since the last call, in the order they arrived.
+    pub(crate) fn take_seen(&mut self) -> Vec<PoseSeen> {
+        std::mem::take(&mut self.seen)
+    }
+
     /// The server's clock now, microseconds.
     pub(crate) fn server_time_us(&self) -> u64 {
         self.client.server_time_us()
@@ -308,22 +632,60 @@ impl Net {
         self.room.as_ref().map_or(0, |r| r.players.len())
     }
 
-    /// The status line: shown only while online.
-    pub(crate) fn status_text(&self) -> String {
+    /// The connection as the shared status ([`ob_net::ConnStatus`]): the page, the file and the status line all
+    /// read this.
+    pub(crate) fn conn_status(&self) -> ob_net::ConnStatus {
+        use ob_net::{ConnStatus, Phase, Route};
+        let host = self.server.is_some();
+        let mut s = ConnStatus::new(host);
+        s.players = self.player_count() as u32;
         match &self.link {
-            Link::Connecting => "Online: connecting...".to_string(),
+            Link::Connecting => s.phase = Phase::Connecting,
             Link::Online => {
-                let n = self.player_count();
-                let rtt = self.rtt_ms();
-                let who = if self.is_host() { " (host)" } else { "" };
-                if rtt > 0.0 {
-                    format!("Online{who}: {n} player{} - ping {:.0} ms", if n == 1 { "" } else { "s" }, rtt)
-                } else {
-                    format!("Online{who}: {n} player{}", if n == 1 { "" } else { "s" })
+                s.phase = if host && s.players <= 1 { Phase::Waiting } else { Phase::Connected };
+                if !host {
+                    s.route = self.client.path().map(|p| {
+                        let local = self.found_local
+                            || self.client.resume_code().is_some_and(|c| ob_net::status::on_own_subnet(c.addr.ip()));
+                        Route::from_path(p, local)
+                    });
+                    s.ping_ms = self.rtt_ms().round() as u32;
                 }
             }
-            Link::Closed(why) => format!("Online: disconnected ({why})"),
+            Link::Closed(why) => {
+                s.phase = Phase::Failed;
+                s.reason = ob_net::status::plain_reason(why);
+            }
         }
+        if let Some((h, _)) = &self.server {
+            s.port_mapped = mapping_port(&self.portmap).is_some();
+            s.registered = matches!(h.rendezvous_status(), ob_server::RvStatus::Registered { .. });
+            s.room_code = h.room_code().to_text();
+        }
+        s
+    }
+
+    /// Writes the status file when something the page shows changed (the ping at most once a second).
+    pub(crate) fn publish(&mut self, force: bool) {
+        let Some(f) = self.status_file.clone() else { return };
+        let now = std::time::Instant::now();
+        let s = self.conn_status();
+        let due = match &self.last_status {
+            None => true,
+            Some((last, at)) => {
+                let same = ConnStatusKey::of(last) == ConnStatusKey::of(&s);
+                !same || (last != &s && at.elapsed() >= std::time::Duration::from_secs(1))
+            }
+        };
+        if force || due {
+            write_status(&f, &s);
+            self.last_status = Some((s, now));
+        }
+    }
+
+    /// The status line: shown only while online.
+    pub(crate) fn status_text(&self) -> String {
+        format!("Online: {}", self.conn_status().summary())
     }
 
     /// The car this player drives changed: the room is told (the others load its model).
@@ -334,9 +696,25 @@ impl Net {
         }
     }
 
+    /// The host picks the race everybody loads.
+    pub(crate) fn pick_race(&self, setup: RaceSetup) {
+        self.client.pick_race(setup);
+    }
+
     /// The host picks the sprint everybody loads.
+    #[cfg(test)]
     pub(crate) fn pick_sprint(&self, sprint: u32) {
-        self.client.pick_sprint(sprint);
+        self.pick_race(RaceSetup::sprint(sprint));
+    }
+
+    /// The removed players the host can let back in (empty for a guest).
+    pub(crate) fn barred(&self) -> &[String] {
+        &self.barred
+    }
+
+    /// Host: lets a player the server removed for flagged results join the room again.
+    pub(crate) fn let_rejoin(&self, name: &str) {
+        self.client.send(ob_net_proto::ClientMsg::LetRejoin { name: name.to_string() });
     }
 
     /// This client has loaded the picked sprint.
@@ -346,7 +724,12 @@ impl Net {
 
     /// This client crossed the line `time_ms` after the green.
     pub(crate) fn finish(&self, time_ms: u32) {
-        self.client.finish(time_ms);
+        self.client.finish(RaceValue::Time(time_ms));
+    }
+
+    /// This client finished the race with this time or score.
+    pub(crate) fn finish_value(&self, value: RaceValue) {
+        self.client.finish(value);
     }
 
     /// The next pose is a jump (the car was placed: a reset, a new race): the receivers do not blend across it.
@@ -370,7 +753,28 @@ impl Net {
                 }
             }
         }
+        self.check_code();
+        self.publish(false);
         std::mem::take(&mut self.out)
+    }
+
+    /// Hosting: after five wrong tries the server renewed the room code. The players in the room stay; the host is
+    /// told the new code to give to the next ones.
+    fn check_code(&mut self) {
+        let Some((h, ip)) = &self.server else { return };
+        let st = h.code_status();
+        if st.renewals == self.renewals_told {
+            return;
+        }
+        self.renewals_told = st.renewals;
+        let text = if self.rendezvous { st.code.to_text() } else { host_code_text(h, *ip, mapping_port(&self.portmap)) };
+        log::warn!("online: code renewed ({} failed tries)", st.failed_tries);
+        self.out.push(NetEvent::Notice(format!(
+            "Code renewed ({} failed tries). New code: {text} (same network: {})",
+            st.failed_tries,
+            st.code.to_text()
+        )));
+        self.code = Some(text);
     }
 
     fn forget_all(&mut self) {
@@ -378,6 +782,7 @@ impl Net {
             self.feed.send(Feed::Gone { id });
         }
         self.clocks.clear();
+        self.seen.clear();
     }
 
     fn on_msg(&mut self, m: ServerMsg) {
@@ -390,12 +795,13 @@ impl Net {
             ServerMsg::Refused(r) => {
                 let why = match r {
                     RefuseReason::VersionMismatch { server } => {
-                        format!("the server speaks online version {server}; this game another")
+                        format!("the server speaks online version {server}; this game speaks {}: update the older one", ob_net_proto::PROTOCOL_VERSION)
                     }
                     RefuseReason::ServerFull | RefuseReason::RoomFull => "the server is full".to_string(),
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
                     RefuseReason::BadName => "that name is not allowed".to_string(),
                     RefuseReason::Protocol => "protocol error".to_string(),
+                    RefuseReason::Removed => "the host's server removed you from that room for flagged results".to_string(),
                     RefuseReason::Other(s) => s,
                 };
                 self.link = Link::Closed(why.clone());
@@ -414,6 +820,19 @@ impl Net {
                 self.forget_all();
                 self.out.push(NetEvent::Closed(why));
             }
+            ServerMsg::Removed(ob_net_proto::RemovedReason::Flagged) => {
+                // Out of the room, still connected: the host can let this player in again.
+                self.forget_all();
+                self.room = None;
+                self.out.push(NetEvent::Notice("Removed from the room: too many flagged results".to_string()));
+            }
+            ServerMsg::Barred { names } => {
+                let grew = names.len() > self.barred.len();
+                self.barred = names.clone();
+                if let Some(n) = names.last().filter(|_| grew) {
+                    self.out.push(NetEvent::Notice(format!("{n} was removed for flagged results (pause menu: Let Player Back In)")));
+                }
+            }
             ServerMsg::Room(rs) => self.on_room(rs),
             ServerMsg::Said { .. } => {}
             ServerMsg::Race(ev) => self.on_race(ev),
@@ -427,6 +846,7 @@ impl Net {
                     E::BadFinish => "The server did not accept the finish time",
                     E::SayTooFast => "Too fast",
                     E::NameTaken => "That name is taken",
+                    E::BadRace => "The server cannot run that race",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }
@@ -465,20 +885,28 @@ impl Net {
 
     fn on_race(&mut self, ev: RaceEvent) {
         match ev {
-            RaceEvent::Load { sprint, .. } => self.out.push(NetEvent::Load { sprint }),
+            RaceEvent::Load { setup, racers } => {
+                self.seen.clear();
+                self.out.push(NetEvent::Load { setup, racers });
+            }
             RaceEvent::Countdown { go_at_us } => self.out.push(NetEvent::Go { go_at_us }),
             RaceEvent::Aborted => self.out.push(NetEvent::Aborted),
-            RaceEvent::Results { sprint, entries } => {
+            RaceEvent::Results { setup, entries } => {
                 let lines = entries
                     .iter()
                     .map(|e| ResultLine {
                         name: self.name_of(e.player),
                         place: e.place,
                         status: e.status,
-                        time_ms: e.time_ms,
+                        value: e.value,
+                        flagged: e.flagged,
+                        time_ms: match e.value {
+                            Some(RaceValue::Time(t)) => Some(t),
+                            _ => None,
+                        },
                     })
                     .collect();
-                self.out.push(NetEvent::Results { sprint, lines });
+                self.out.push(NetEvent::Results { setup, lines });
             }
         }
     }
@@ -486,6 +914,9 @@ impl Net {
     fn on_pose(&mut self, player: u32, p: &Pose) {
         if Some(player) == self.me || !self.told.contains_key(&player) {
             return;
+        }
+        if self.seen.len() < SEEN_MAX {
+            self.seen.push(PoseSeen { player, position: p.position, sent_us: p.sent_us });
         }
         let time_s = self.clocks.entry(player).or_default().seconds(p.sent_us);
         self.feed.send(Feed::Pose {
@@ -553,10 +984,9 @@ impl Net {
     }
 
     /// Leaves politely (the host's server stops with it).
-    pub(crate) fn close(self) {
+    pub(crate) fn close(mut self) {
         self.client.close();
-        drop(self.client);
-        if let Some(s) = self.server {
+        if let Some((s, _)) = self.server.take() {
             s.stop();
         }
     }
@@ -564,7 +994,7 @@ impl Net {
     /// Tests: the in-process server's handle.
     #[cfg(test)]
     pub(crate) fn server(&self) -> Option<&ServerHandle> {
-        self.server.as_ref()
+        self.server.as_ref().map(|(h, _)| h)
     }
 
     /// Tests: the client's connection.
@@ -578,9 +1008,151 @@ impl Net {
 mod tests {
     use super::*;
 
+    /// The first code and a renewed one name the router's public port when one is mapped, else the local one, and
+    /// both carry the room's secret.
+    #[test]
+    fn a_host_code_names_the_mapped_port() {
+        let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+        s.discovery = None;
+        let h = s.start().unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9));
+        let local = h.local_addr().port();
+        let plain = JoinCode::parse(&host_code_text(&h, ip, None)).unwrap();
+        assert_eq!(plain.addr, SocketAddr::new(ip, local));
+        let mapped = JoinCode::parse(&host_code_text(&h, ip, Some(40_001))).unwrap();
+        assert_eq!(mapped.addr, SocketAddr::new(ip, 40_001));
+        assert_eq!(mapped.auth, h.join_code(ip).auth, "the room's secret");
+        assert_eq!(mapping_port(&None), None);
+    }
+
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn port_mapping_is_opt_in_and_only_for_a_host() {
+        let base = [(env::NAME, "Ann"), (env::HOST, "/x/id")];
+        let role = |extra: &[(&str, &str)]| {
+            let all: Vec<_> = base.iter().chain(extra.iter()).cloned().collect();
+            OnlineConfig::from_vars(vars(&all)).unwrap()
+        };
+        let pm = |c: Result<OnlineConfig, String>| match c.unwrap().role {
+            Role::Host { portmap, .. } => portmap,
+            _ => panic!(),
+        };
+        assert_eq!(pm(role(&[])), None, "off unless asked");
+        assert_eq!(pm(role(&[(env::PORTMAP, "off")])), None);
+        assert_eq!(pm(role(&[(env::PORTMAP, "on")])).map(|a| a.protocol), Some(ob_net::portmap::Protocol::Auto));
+        assert_eq!(pm(role(&[(env::PORTMAP, "upnp")])).map(|a| a.protocol), Some(ob_net::portmap::Protocol::Upnp));
+        assert!(role(&[(env::PORTMAP, "bogus")]).is_err());
+        // A joiner never maps: the variable is not even read.
+        let j = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, "x"), (env::PORTMAP, "on")]));
+        assert!(!matches!(j, Some(Ok(OnlineConfig { role: Role::Host { .. }, .. }))));
+    }
+
+    #[test]
+    fn the_status_file_names_the_outcome() {
+        use ob_net::portmap::PortMapStatus as S;
+        let t = portmap_status_text(&S::Mapped { protocol: "UPnP", external: "203.0.113.7:27020".parse().unwrap() });
+        assert!(t.starts_with("portmap ok\naddress 203.0.113.7\n") && t.contains("port opened automatically"));
+        let t = portmap_status_text(&S::NotPublic { protocol: "UPnP", address: "100.70.0.1".parse().unwrap(), shared_provider: true });
+        assert!(t.starts_with("portmap shared\n") && t.contains("carrier-grade"));
+        assert!(portmap_status_text(&S::Failed("x".into())).starts_with("portmap failed\naddress \n"));
+    }
+
+    /// The relay permission and the status file come from the environment; the defaults ask for neither.
+    #[test]
+    fn the_relay_permission_and_the_status_file_are_read_from_the_environment() {
+        let get = |extra: &[(&str, &str)]| {
+            let room = ob_net::RoomCode { room: ob_net::RoomId::from_bits(5), secret: ob_net::Secret::from_bits(99) }.to_text();
+            let mut all = vec![(env::NAME, "Ann"), (env::JOIN, room.as_str()), (env::RENDEZVOUS, "203.0.113.5:27030")];
+            all.extend_from_slice(extra);
+            OnlineConfig::from_vars(vars(&all)).unwrap().unwrap()
+        };
+        let d = get(&[]);
+        assert!(d.relay, "the relay is a last resort unless the player says no");
+        assert_eq!(d.connection_file, None);
+        assert!(!get(&[(env::RELAY, "off")]).relay);
+        assert!(get(&[(env::RELAY, "on")]).relay);
+        assert_eq!(get(&[(env::CONNECTION, "/x/c.txt")]).connection_file, Some(PathBuf::from("/x/c.txt")));
+    }
+
+    /// A host's file says waiting with the room code, then counts a joiner; a joiner's says the route and the ping;
+    /// both say the run is over when the game drops the connection. A start that fails says why.
+    #[test]
+    fn the_status_file_follows_the_connection() {
+        use ob_net::{ConnStatus, Phase};
+        let dir = std::env::temp_dir().join(format!("ob-online-status-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let hf = dir.join("host-status.txt");
+        let jf = dir.join("join-status.txt");
+        let read = |f: &std::path::Path| ConnStatus::parse(&std::fs::read_to_string(f).unwrap()).unwrap();
+        let cfg = OnlineConfig {
+            name: "Host".into(),
+            role: Role::Host {
+                identity: dir.join("id"),
+                advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+                port: 0,
+                portmap: None,
+                status_file: None,
+            },
+            rendezvous: None,
+            relay: true,
+            connection_file: Some(hf.clone()),
+        };
+        let (mut host, _rx) = Net::start(&cfg, 0, 0, vec!["350Z".into()], None).unwrap();
+        assert_eq!(read(&hf).phase, Phase::Connecting, "before the room is joined");
+        let pump = |nets: &mut [&mut Net], done: &dyn Fn(&[&mut Net]) -> bool| {
+            for _ in 0..600 {
+                for n in nets.iter_mut() {
+                    n.poll();
+                }
+                if done(nets) {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            false
+        };
+        assert!(pump(&mut [&mut host], &|n| n[0].link == Link::Online));
+        let s = read(&hf);
+        assert!(s.host && s.phase == Phase::Waiting && s.players == 1, "{s:?}");
+        assert!(!s.room_code.is_empty() && !s.port_mapped && !s.registered, "{s:?}");
+        assert_eq!(s.summary(), "Waiting for players");
+        let code = JoinCode::parse(host.code.as_deref().unwrap()).unwrap();
+        let (mut guest, _rx2) = Net::connect("Guest", code, 0, 0, vec!["350Z".into()], None, None).unwrap();
+        guest.status_file = Some(jf.clone());
+        assert!(pump(&mut [&mut host, &mut guest], &|n| n[0].player_count() == 2 && n[1].link == Link::Online));
+        guest.publish(true);
+        let j = read(&jf);
+        assert_eq!(j.phase, Phase::Connected);
+        assert_eq!(j.route, Some(ob_net::Route::LocalNetwork), "the host is at a loopback address: never left the machine");
+        assert!(j.summary().starts_with("Connected, local network"), "{}", j.summary());
+        assert_eq!(read(&hf).players, 2);
+        assert_eq!(read(&hf).summary(), "Hosting, 2 players");
+        drop(guest);
+        assert_eq!(read(&jf).phase, Phase::Ended);
+        drop(host);
+        assert_eq!(read(&hf).phase, Phase::Ended);
+        // A start that cannot happen (the key file's folder is a file): the page gets the reason.
+        let blocked = dir.join("blocked");
+        std::fs::write(&blocked, "x").unwrap();
+        let bad = OnlineConfig {
+            role: Role::Host {
+                identity: blocked.join("id"),
+                advertise: None,
+                port: 0,
+                portmap: None,
+                status_file: None,
+            },
+            ..cfg
+        };
+        assert!(Net::start(&bad, 0, 0, vec![], None).is_err());
+        let f = read(&hf);
+        assert_eq!(f.phase, Phase::Failed);
+        assert!(!f.reason.is_empty() && !f.reason.starts_with("online:"), "{f:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -592,7 +1164,7 @@ mod tests {
 
     #[test]
     fn a_request_is_checked() {
-        let code = JoinCode::new("127.0.0.1:27020".parse().unwrap(), [7; ob_net::FINGERPRINT_LEN]).to_text();
+        let code = JoinCode::with_secret("127.0.0.1:27020".parse().unwrap(), ob_net::Secret::from_bits(7)).to_text();
         let ok = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, &code)])).unwrap().unwrap();
         assert!(matches!(ok.role, Role::Join(_)));
         assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, &code)])).unwrap().is_err(), "no name");
@@ -611,6 +1183,24 @@ mod tests {
                 .unwrap()
                 .is_err()
         );
+    }
+
+    /// The meeting server is unset by default (the game holds no server address) and must be an address with a port.
+    #[test]
+    fn the_meeting_server_is_off_unless_given_and_checked() {
+        let host = |extra: &[(&str, &str)]| {
+            let mut v = vec![(env::NAME, "Ann"), (env::HOST, "/x/id")];
+            v.extend_from_slice(extra);
+            OnlineConfig::from_vars(vars(&v)).unwrap()
+        };
+        assert_eq!(host(&[]).unwrap().rendezvous, None);
+        assert_eq!(host(&[(env::RENDEZVOUS, " ")]).unwrap().rendezvous, None);
+        assert_eq!(
+            host(&[(env::RENDEZVOUS, "203.0.113.5:27030")]).unwrap().rendezvous,
+            Some("203.0.113.5:27030".parse().unwrap())
+        );
+        assert!(host(&[(env::RENDEZVOUS, "203.0.113.5")]).is_err(), "no port");
+        assert!(host(&[(env::RENDEZVOUS, "meet.example")]).is_err(), "not an address");
     }
 
     #[test]

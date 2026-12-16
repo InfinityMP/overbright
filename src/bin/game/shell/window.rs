@@ -1,6 +1,7 @@
 //! The window: its surface and swap chain (`WindowState`), creating it, the
 //! display mode, the performance overlay's display line and winit's
 //! `ApplicationHandler`.
+use ob_render::render::hdr_output::SignalGpu as _;
 use crate::*;
 
 /// `surface.configure` that survives another thread's submission (the
@@ -633,6 +634,7 @@ impl ApplicationHandler for Game {
                 None => Mixer::new(),
             };
             self.audio = mixer.map(|mixer| self.new_audio(mixer));
+            self.ensure_session_audio();
         }
         self.platform.ahead = None;
         self.loads.waits.start_part("audio");
@@ -786,7 +788,9 @@ impl ApplicationHandler for Game {
         }
         // In the background's Pause: the loop sleeps until the next window
         // event (SPEED2.EXE's pump 0x5BF1D0 waits in GetMessage).
-        if self.background_pause() {
+        let paused = self.background_pause();
+        ob_core::diag::events::set_waiting_for_events(paused);
+        if paused {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait);
             return;
         }
@@ -837,7 +841,7 @@ pub(crate) struct Platform {
     pub(crate) rear_view_bound: Option<wgpu::TextureView>,
     /// The controllers (`ob_sim::pad`): gilrs in the window, the synthetic
     /// script (`NFSU2_PAD_SCRIPT`) everywhere.
-    pub(crate) pads: ob_sim::pad::host::Host,
+    pub(crate) pads: ob_pad::pad::host::Host,
     /// A controller's Back on the main menu asked to quit.
     pub(crate) exit_requested: bool,
     /// Streamed textures for the front end's next draw (the showcase's
@@ -868,7 +872,7 @@ impl Platform {
             input: Default::default(),
             dir_repeat: Default::default(),
             rear_view_bound: None,
-            pads: ob_sim::pad::host::Host::new(false),
+            pads: ob_pad::pad::host::Host::new(false),
             exit_requested: false,
             ui_uploads: Vec::new(),
             chyron: None,

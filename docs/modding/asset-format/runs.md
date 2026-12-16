@@ -45,10 +45,17 @@ Generated from the code (crates/ob-asset-format/src/kinds/run.rs, `RUN`):
 |  | `laps=` | u32 | no | The race's laps. |
 |  | `checkpoints=` | u32 | no | The race's checkpoints. |
 |  | `hash=` | u32 | no | How often `H` is written, in ticks (60 when absent; 1: every tick). |
-|  | `car=` | name | no | The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car. |
+|  | `car=` | name | no | The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car, which the run's `garage=` then carries. |
 |  | `clock=` | f32 s | no | The world clock the run was asked to start at (`--map-clock`). |
 |  | `at=` | x,y,z,heading | no | Free roam's start: the spot (world m) and heading (degrees around +z from +x). |
 |  | `sound=` | u8 | no | 1: the run had sound (the tick's sounds draw on the game's random numbers; a replay runs them too). |
+|  | `math=` | u32 | no | 1: recorded with the same-everywhere math (0.11 on); absent: an earlier release's run, which plays as a ghost but no longer re-simulates. |
+|  | `build=` | text | no | The simulation build (the release's version) that recorded the run; a run re-simulates only on the same build. Absent: an earlier release's run (ghost only). |
+|  | `data=` | hex u64 | no | A hash of the gameplay data the run was recorded with (handling, collision, roads and gameplay mods, never a looks-only mod such as a texture pack); absent: the game's own data. A run re-simulates only with the same. |
+|  | `settings=` | words (`+`) | no | The gameplay settings that were not native (`traffic-more`, `traffic-dense`, `free-purge`, `outrun-gap`, `kb-steer-1`, `kb-steer-2`); absent: all native. A run re-simulates only with the same. |
+|  | `garage=` | text | no | The player's car as it was raced, when the run did not name one with `car=`: `1;CAR;slot.hash,...;id,...` (the version, the car, its fitted parts as hexadecimal slot and part hash, its performance upgrades). A replay starts that car instead of the local profile's. |
+|  | `rules=` | u8 | no | 1: recorded under a verified session's rules (a replay runs under them too). |
+|  | `inputs=` | u8 | no | 1: the run carries its inputs (`I` records), so it can be re-simulated; without it the run is ghost only. |
 | `C`: A car's first appearance. | `id` | u32 | yes | The car. |
 |  | `kind` | enum | yes | Its role. |
 |  | `name` | text | no | Its name (the rest of the line). |
@@ -85,6 +92,7 @@ Generated from the code (crates/ob-asset-format/src/kinds/run.rs, `RUN`):
 |  | `az` | f32 m | no |  |
 | `H`: The state hash, every 60 ticks and after the last tick: the same seed gives the same hashes, so a replay or a second run shows the tick where it parted. | `tick` | u64 | yes | The last tick it covers. |
 |  | `hash` | hex u64 | yes | FNV-1a 64 over every tick so far: per car its id and the exact bits of its position, rotation, velocity and spin (runs.md 3.2). |
+|  | `root` | hex u64 | no | The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed order; written with the hash channel, every tick). |
 | `R`: A racer's result at the end. | `car` | u32 | yes | The racer. |
 |  | `place` | u32 | yes | 1-based; 0 did not finish. |
 |  | `time` | f32 s or `-` | yes | The race time. |
@@ -163,7 +171,7 @@ simulation's or a recording's; no flag, and the file is as it was, `ob.run/1.0`,
   own, read after each update (`AiView` in the game: the target speed and the path's last point its think made); they
   are never written back.
 
-A file with `drive` or `hash` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
+A file with `hash` says `schema=ob.run/1.4`: its `H` lines end with the root hash, a second 16-digit hex number, the game's own state hash over every part of the world after the tick (globals, car, race, rivals, traffic, encounters, HUD, front end, effects, visuals, the env cube's schedule, audio; the same function as the developer state hash columns, `docs/developing/checks.md`). A reader of 1.3 or older skips it, and a run file without it plays as before. A file with `drive` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
 reader of 1.0 skips the trailing fields, a reader of 1.1 the `I` lines, the new header keys and the `mark` event, and a
 reader of 1.2 the `A` records, and reads the rest (§9). The example `examples/runs/ai.obrun` has the `A` records. The channels are read from the car after each update and never written back: the run is the same with them
 on or off (the same seed gives the same poses and the same `H` lines at the ticks both write).
@@ -265,6 +273,32 @@ by itself, when the race ends first). Studio's Replay check and `studio runs rep
 120 and 200 frames a second and compare every tick's state hash (3.2) with the run's: the run passes when every
 replay has every tick with the same hashes; otherwise the first rate and tick where it differs is named. A run
 without inputs (older files, a simulation's) reads as before and is not replayed.
+
+Since 0.11 the simulation computes with the same-everywhere math (`ob_core::detmath`), so a run re-simulates to the
+same bits on any PC, and the game writes `math=1` in the header. A run recorded by an earlier release (no `math=`)
+was computed with the system's own math library: it still reads, shows in Studio and plays as a ghost from its
+recorded positions (a verdict it got from the check before keeps it raceable), but it no longer re-simulates, so
+the check and `studio runs replay` refuse it with that reason; record it again to replay it.
+
+**Portable runs.** A run re-simulates on another PC only when everything the simulation reads matches what it was
+recorded with. The header records it: `build=` (the simulation build: the release's version), `math=`, `data=` (a
+hash of the gameplay data: record overlays such as handling, engine tables, races, added cars, road and collision
+data of the packs on and of a Studio test run's mod, and a map mod's props, collision and races; never a looks-only
+mod such as a texture pack, the HUD, sound, strings, meshes, a map mod's looks or lamps; absent when only the game's
+own data is in force), `settings=` (the gameplay settings that were not native: `traffic-more` or `traffic-dense`,
+`free-purge`, `outrun-gap`, `kb-steer-1` or `kb-steer-2` (Keyboard Steering, which shapes the steer after the inputs are taken); absent when all are native), `rules=1` (recorded under a verified session's rules; a
+replay then runs under them) and `inputs=1` (the run carries its inputs). `--replay` compares them with the game it
+runs in and, when one differs, does not re-simulate: a headless replay stops with a message that names it (the
+build, the math, the gameplay data or the settings), and `--take-over` opens the window's test run with the run
+shown as a ghost (3.5) and the same message in the log. A run without `inputs=`, or without `build=` (before 0.11),
+is ghost only on every PC, and so is a run with neither `car=` nor `garage=` (an earlier release's run, or a
+development build's from before `garage=`: the garage car's parts and tuning are not in the run), shown with the message "recorded with your garage's car; its parts and tuning are not in the run".
+A run that did not name its car carries the one it was raced with in `garage=` (`1;CAR;slot.hash,...;id,...`: the version, the car, its fitted parts
+as hexadecimal slot and part hash, its performance upgrades), and a replay or take-over starts that car, not the local profile's. A recorded
+run has the profile let go, so its tuning sliders and hydraulics are the defaults and there is nothing more to carry. A car or part this game does not have
+(a pack or mod this PC lacks) refuses in words and the run plays as a ghost. A run with `car=` starts that car (a replay or take-over takes it from the run, not from the command line or the profile). Studio's Runs workspace shows "Re-simulates on any PC" (followed by "(mods)"
+when `data=` is there: it needs the same gameplay mods) or "Ghost only" on each run's row. With no mod, no gameplay setting and the same
+build, a run re-simulates as before.
 
 `--replay <run> --take-over <tick>` is the window's test run taken over at a tick (Studio's Take over here): the
 game replays the run's first `tick` ticks before its window opens (as fast as they compute), then the player

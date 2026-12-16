@@ -398,6 +398,35 @@ mod tests {
         assert!(nearby(&[], &[flare], Vec3::new(-2.0, 0.0, 0.0)).is_empty());
     }
 
+    /// A placed lamp (a map mod's `[lamp]`) lights a car in its own colour: a pure red lamp gains red in the car's
+    /// harmonic, no blue; a white lamp at the original street lamps' colour (110, 110, 125) lights about as much as
+    /// an original lamp does.
+    #[test]
+    fn a_placed_red_lamp_lights_a_car_red_and_a_street_lamp_coloured_one_like_the_originals() {
+        use ob_assets::tools::map::PlacedLamp;
+        let camera = CameraAxes::look(Vec3::Y, Vec3::Z);
+        let world = Mat4::from_translation(Vec3::new(10.0, 20.0, 0.0));
+        let eye = Vec3::new(10.0, 15.0, 2.0);
+        let pack_with = |l: Option<&PlacedLamp>| {
+            let mut p = LightPack::single_leaf(1, Vec3::new(10.0, 20.0, 0.0), Vec3::splat(100.0));
+            if let Some(l) = l {
+                assert!(p.add_light(ob_assets::world::lamp_light(l)));
+            }
+            p
+        };
+        let c0 = |p: &LightPack| CarLighting::compute(&IN_GAME_RIG, &[p], &[], &camera, eye, world, false).harmonic[0].truncate();
+        let base = c0(&pack_with(None));
+        let at = Vec3::new(14.0, 20.0, 6.0);
+        let red = PlacedLamp { colour: [255, 0, 0], intensity: 1.0, radius: 30.0, inner: 10.0, ..PlacedLamp::new("r", "L4RA", at) };
+        let d = c0(&pack_with(Some(&red))) - base;
+        assert!(d.x > 0.05 && d.y.abs() < 1e-4 && d.z.abs() < 1e-4, "red lamp: {d}");
+        // The original lamp's colour (110, 110, 125) against a placed one made to match it (strength 0.43 of white).
+        let original = PlacedLamp { colour: [110, 110, 125], intensity: 1.0, ..red.clone() };
+        let white = PlacedLamp { colour: [255, 255, 255], intensity: 0.43, ..red.clone() };
+        let (o, w) = (c0(&pack_with(Some(&original))) - base, c0(&pack_with(Some(&white))) - base);
+        assert!((o.x - w.x).abs() / o.x < 0.1, "{o} against {w}");
+    }
+
     /// 0x48E3D0's ten-light test guards only the pack walk;
     /// the scene groups (0x835850) go on to 0x4893A0's 24 stored lights.
     #[test]

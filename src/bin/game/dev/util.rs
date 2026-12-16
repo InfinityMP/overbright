@@ -27,7 +27,7 @@ pub(crate) fn skip_shop_movie(game: &mut Game, name: &str) -> Result<()> {
 /// Play a shop scene to its end (at most 10 s).
 pub(crate) fn play_shop_scene(game: &mut Game) -> Result<()> {
     for _ in 0..300 {
-        if game.scenes.shop.is_none() {
+        if game.sim.scene.is_none() {
             return Ok(());
         }
         game.advance_for(1.0 / 30.0)?;
@@ -86,7 +86,7 @@ pub(crate) fn check_texts_shown(game: &Game, what: &str) -> Result<()> {
 /// Run the career's start scene (`Game::start_career_scene`) to its end.
 pub(crate) fn play_career_scene(game: &mut Game) -> Result<()> {
     let mut frames = 0;
-    while game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career) {
+    while game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career) {
         anyhow::ensure!(frames < 1000, "the career's start scene ends");
         game.advance_for(1.0 / 30.0)?;
         frames += 1;

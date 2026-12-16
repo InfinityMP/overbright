@@ -51,7 +51,7 @@ pub fn named_app<'e>(env: &'e FakeEnv, fonts: &Fonts, name: &str, w: u32, h: u32
 
 /// The named states: (name, the screen it is shown on). The fake data of
 /// each comes from [`state_model`].
-pub const STATES: [(&str, Screen); 104] = [
+pub const STATES: [(&str, Screen); 109] = [
     ("update-no-roots", Screen::Main),
     ("update-rollback", Screen::Recover),
     ("update-ask", Screen::Main),
@@ -142,6 +142,11 @@ pub const STATES: [(&str, Screen); 104] = [
     ("online-off", Screen::Online),
     ("online-host", Screen::Online),
     ("online-join", Screen::Online),
+    ("online-host-rv", Screen::Online),
+    ("online-join-punched", Screen::Online),
+    ("online-join-relayed", Screen::Online),
+    ("online-join-failed", Screen::Online),
+    ("online-join-bad", Screen::Online),
     ("storage-portable", Screen::Storage),
     ("storage-custom", Screen::Storage),
     ("storage-missing", Screen::Storage),
@@ -496,6 +501,68 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
         }
         "online-join" => {
             m.online = super::online::OnlinePrefs { on: true, name: "Apex".into(), ..Default::default() };
+        }
+        "online-host-rv" => {
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Night Rider".into(),
+                mode: super::online::Mode::Host,
+                portmap: true,
+                rendezvous: "203.0.113.5:27030".into(),
+                ..Default::default()
+            };
+            m.online_code = Some(FakeEnv.online_host_code(&m.online));
+            m.online_report = Some(super::online::PortmapReport {
+                kind: "ok".into(),
+                address: "203.0.113.7".into(),
+                message: "Port opened automatically (UPnP); others use 203.0.113.7:27020".into(),
+            });
+            let mut c = ob_net::ConnStatus::new(true);
+            c.phase = ob_net::Phase::Waiting;
+            c.port_mapped = true;
+            c.registered = true;
+            c.players = 1;
+            c.room_code = "K7Q2-9XMB".into();
+            m.online_conn = Some(c);
+        }
+        "online-join-punched" | "online-join-relayed" => {
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Apex".into(),
+                code: "K7Q2-9XMB".into(),
+                rendezvous: "203.0.113.5:27030".into(),
+                relay: name == "online-join-relayed",
+                ..Default::default()
+            };
+            let mut c = ob_net::ConnStatus::new(false);
+            c.phase = ob_net::Phase::Connected;
+            c.route = Some(if name == "online-join-relayed" { ob_net::Route::Relayed } else { ob_net::Route::Punched });
+            c.ping_ms = if name == "online-join-relayed" { 84 } else { 31 };
+            c.players = 2;
+            m.online_conn = Some(c);
+        }
+        "online-join-failed" => {
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Apex".into(),
+                code: "K7Q2-9XMB".into(),
+                rendezvous: "203.0.113.5:27030".into(),
+                relay: false,
+                ..Default::default()
+            };
+            let mut c = ob_net::ConnStatus::new(false);
+            c.phase = ob_net::Phase::Failed;
+            c.reason = "The host could not be reached directly or by punching, and no relay is set".into();
+            m.online_conn = Some(c);
+        }
+        "online-join-bad" => {
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Apex".into(),
+                code: "K7Q2-9XMB".into(),
+                rendezvous: "meet.example".into(),
+                ..Default::default()
+            };
         }
         "storage-portable" => {
             m.portable.on = true;

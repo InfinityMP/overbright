@@ -33,8 +33,9 @@ is re-derived by the next `graduate`). What is implemented differs from the full
 - An event's goal or opponent area is one of three views, named by `area = "opponents"` (the five opponent slots as
   `opp.<k>.name`, `.mode`, `.skill`, `.car`, `.difficulty.<d>`, `.block`), `area = "goals"` (`goal.<k>.kind`,
   `.target`) or no key (the area as hex). In the reference install 212 events have opponents, 2 goals, 10 neither.
-- The kind takes the first career container only (the game loads only that one); the second container,
-  `0x34202` and the magazines (`FRONTEND/MAGAZINES_*.BIN`) stay as they were: kept bytes. It takes none of it unless
+- The kind takes the first career container only (the game loads only that one); the second container and
+  `0x34202` stay as they were: kept bytes. (The magazines, `FRONTEND/MAGAZINES_*.BIN`, are the `magazines` kind of the
+  `frontend` unit, §3.4.) It takes none of it unless
   `GlobalB.lzc` unpacks to as many bytes as `GLOBALB.BUN` has (**verified** on the reference install: the unpacked file is
   `GLOBALB.BUN`, byte for byte).
 - Reading: a line reader for the writer's own shape; any other spelling goes through the TOML parser.
@@ -123,7 +124,8 @@ global/career/
 global/maps/
   track-maps.toml      ob.track-maps   per track number: the minimap and World Map calibration
 frontend/magazines/
-  magazines.toml       ob.magazines    photo-shoot cameras, cover setups, environment maps, showcase
+  magazines.toml       ob.magazines    photo-shoot cameras, cover setups, environment maps
+  showcase.toml        ob.magazines    the showcase's cameras, lights and setups (a `[showcase]` table)
 ```
 
 A pack may split its overrides of one kind over several files of the same kind in the same folder (e.g.
@@ -419,7 +421,11 @@ window_size = 200.0
 
 (an override as the HUD mod's legacy pack gives it; a base set's entry has every required field).
 
-### 3.4 `ob.magazines` (`frontend/magazines/magazines.toml`)
+### 3.4 `ob.magazines` (`frontend/magazines/magazines.toml`, `showcase.toml`)
+
+Kind `magazines`, unit `frontend`: one item a file, `magazines.toml` from `MAGAZINES_FRONTEND.BIN` and `showcase.toml`
+(the `showcase` table below) from `MAGAZINES_SHOWCASE.BIN`. Every field is written; a name is `"0x<HASH>"` (a plain name
+is hashed on reading); `car`, `target`, `eye` and `extra` are float lists. Floats are written as `float::write_f32`.
 
 From `MAGAZINES_FRONTEND.BIN` (`0x30230`: three counts, then 64 camera slots of 0x38, 32 environment-map slots of
 0x18, 32 setup slots of 0x68; `crates/ob-formats/src/formats/magazines.rs:1`) and `MAGAZINES_SHOWCASE.BIN` (`0x30231`: three counts,
@@ -549,7 +555,7 @@ active (`crates/ob-menus/src/frontend/career/data.rs:350`); the Eq1 reference ha
 | `ob.career` string pool, events, sponsors, brands, messages, challenges | **Eq1** | the model from the original equals the model from the base set (`values`) | 47,668 bytes (six chunks; ≈ 18 KB deflated [guess]) |
 | `trick` | **Eq2** | the encoder rebuilds `0x34A07` (fill + records) | none |
 | `ob.tracks` + `ob.track-maps` | **Eq2** | the encoder writes each 0x128-byte record from both files | none |
-| `ob.magazines` | **Eq2** | the encoder writes both files, unused slots as checked | none |
+| `ob.magazines` | **Eq2** | the encoder writes both files, unused slots as checked; a file it does not reproduce byte for byte stays kept bytes | none (both reference files are taken) |
 
 Why not `patched` for all of them (measured on the reference install): the string pool holds 218 strings no table
 reads (2,243 of its 10,492 bytes; RES.6 allows 655), the events hold old values in unused race, goal and opponent
@@ -637,3 +643,97 @@ loads unchanged without the pack.
 | `0x34202` | 1,096 bytes | residual, kept |
 
 Import: well under 50 ms after the GlobalB unpack, which the global units share [guess].
+
+## 12. Place markers: shops, garage, car lots, race starts
+
+What a moved-places overlay (#183) has to move, and where the game reads each piece. Every address is in
+SPEED2.EXE; the tags are those of [formats.md](../../formats.md): **verified** (traced in the code, and the data
+checked on all eight regions below), **inferred**, **open**. The full trace with its evidence is
+[formats: Place markers](../../formats/career-2.md#place-markers-shops-garage-car-lots-race-starts-2026-12-14);
+this section is the record map.
+
+### 12.1 The four records behind a place
+
+A place on the map is not one record. Each kind is built from these, linked by name hashes (`bin_hash`):
+
+| Record | File, chunk | Fields | Read by |
+|---|---|---|---|
+| **Shop** (garage, car lots and the other shops) | `GLOBALB.BUN` 0x34A12 (0xA0 each, list 0x8383F0) | +0x00 name, +0x38 `bin_hash(name)`, +0x3C the route trigger's name (`bin_hash("TRIGGER_" + name)`; the garage `CRIB_1`: `TRIGGER_CRIB`), +0x50 kind (0 garage, 4 car lot), +0x51 announced, +0x9D stage | 0x512C00 (load), 0x533320, 0x4FFE60 (by +0x3C) |
+| **Route trigger** (where the car engages it) | `TRACKS/ROUTESL4RA/Paths*.bin` 0x3414A (every Paths file of a region holds the same chunk) | +0x00 kind (13 event / photo spot / challenge start, 14 shop), +0x04 / +0x08 / +0x14 x, y, z, +0x20..+0x2C ground box, +0x30 name hash, +0x34..+0x3C GPS point on the road (i32), +0x40 polygon count, +0x42 record size, +0x44 polygon | 0x5D9B40 (load), 0x5D9C00 (point test), 0x5D9C80 (by kind mask), 0x4FFC50 (by name, kinds 13–15) |
+| **Track marker** (where a scene or a race places the car) | `TRACKS/ROUTES<R>/TrackPosMarkersFreeRoam.bin` / `TrackPosMarkersAll.bin` 0x34146 (0x30 each) | +0x08 name hash, +0x0C grid slot, +0x10..+0x18 x, y, z, +0x20 u16 heading, +0x24 u16 track | 0x57F2E0 → 0x5D8480 (load), 0x5EB5E0 (grid), 0x431930 (by a shop's +0x38) |
+| **Placed emitters** (the glow, ring, smoke and icon over a shop) | `TRACKS/STREAML4RA.BUN` 0x35020 (0xD0 each) | +0x0C description hash, +0x2C switch hash (`FREE_ROAM`, `FREE_ROAM_STAGE0`, `FREE_ROAM_STAGE0A`), +0x40 matrix (position +0x70), +0x90 name `XEE_Event_<KIND>_…` | 0x491C70, 0x492E10 (runs while its switch is on, list 0x88A28C) |
+
+Events add the event record (0x34A11, +0x28 = the route trigger's name `EV_nn` / `EVENT_LOCATOR_nn`); the shop's
+world-animation instance (0x37090, the doors; [world.md](world.md)) is drawn with the shop but plays no part in
+engaging it.
+
+### 12.2 Per marker kind
+
+| Kind | Placed by | Triggered | Prompt and dialog | Minimap / World Map icon | In the world |
+|---|---|---|---|---|---|
+| **Shop** (graphics, body, performance, specialties) | kind-14 route trigger named by shop +0x3C; drive-in scene origin: the FreeRoam marker named by shop +0x38 | 0x5EB050 (player update, career free roam) → 0x527810 → 0x4FFE60; entered: 0x5EAFC0 (0x512FF0 marks it found); Engage key 0x602BE0 when 0x527900 | prompt kind 0x4ABFE0: 1 → 0xF `SHOP_ICON_GRAPHIC`, 2 → 0xD `SHOP_ICON_BODY`, 3 → 0xE `SHOP_ICON_PERFORMANCE`, 5 → 0x10 `SHOP_ICON_INTERIORS`; UI_EngageShopDialog (0x498D00), "Enter Shop" | marker type 0x500340: 9 / 10 / 12 / 11 → minimap `PAINTSHOP`, `PARTSSHOP`, `PERFORMANCESHOP`, `ICESHOP` (0x4AC1E0), World Map `PAINTSHOPINDICATOR_` … (0x4965F0 → table 0x7F4348) | placed emitters `XEE_Event_GRAPHICS / BODYSHOP / PERFORMANCE / SPECIALTIES` on switch `FREE_ROAM`; no XEE_EVENT slot effect |
+| **Garage** (`CRIB_1`, kind 0) | trigger `TRIGGER_CRIB`; marker `CRIB_1` | as a shop | prompt 0xC `SHOP_ICON_CRIB`; "Enter Garage" | type 14 → minimap `CRIB`, World Map `CRIBINDICATOR_` | `XEE_Event_GARAGE_*` on `FREE_ROAM` and a second set on `FREE_ROAM_STAGE0` |
+| **Car lot** (`CC_CAR_LOT_1`, `UC_CAR_LOT`, `IND_CAR_LOT`, kind 4) | trigger `TRIGGER_<name>`; marker `<name>` (the door, scene x 0, y 0) | as a shop | prompt 0xB `SHOP_ICON_CAR_LOT`; "Enter Shop" | type 13 → minimap `CARLOT`, World Map `CARLOTINDICATOR_`; the only shop icon on the World Map (and on the minimap with the GPS off) at stage 0 while the byte 0x86347D is clear (0x533120; that byte's writer is **open**) and on the minimap while the D-Day script runs (0x4CA6D0) | `XEE_Event_CARLOT_*` on `FREE_ROAM`; `CC_CAR_LOT_1` also on `FREE_ROAM_STAGE0` and `FREE_ROAM_STAGE0A` |
+| **Race start** in free roam (event marker) | kind-13 route trigger named by event +0x28 (several events share one) | as above, with 0x527790 (an open event whose marker it is) first | prompt 0x4ABF70 by event type: circuit / special 1, drag 2, drift 3, sprint 4, street X 5, URL 7, SUV 8 (`MODE_ICON_*`, 0x4ABE50); UI_EngageRaceDialog | types 0–7 (0x5002E0) → `<TYPE>EVENTINDICATOR` (texture `MINIMAP_ICON_CIRCUIT`, a sponsor event — event +0x34 = 1 — `MINIMAP_ICON_CROSS`) | one of the twelve XEE_EVENT_* slot effects (0x605790) at the nearest open event of its type within 200 m, at the trigger's x, y, z |
+| **Race start** in a race (grid and line) | TrackPosMarkersAll.bin of the race's region: `ForwardStartingPosition` × 8 (slot +0x0C), `ForwardStartLine`, `…FinishLine`, `Backward…` for a reversed event | 0x6065D6 → 0x5EB5E0 places the cars; the start / finish lines feed the route (0x5EE630) | none | minimap types 1 / 2, never shown (0x4CA6D0 byte table 0x4CA7E4) | `ZPM_<n>_FW_StartFinGra` / `_BW_` in scenery group `BARRIERS_<n>` |
+
+Where an icon stands: the minimap (0x4EC8C0) and the World Map (0x4B0670) put it at the centre of the route
+trigger's box, ((min + max) / 2), not at its +0x04 / +0x08; the world effects (0x6054C0) use +0x04 / +0x08 / +0x14;
+the GPS (0x529490) drives to +0x34..+0x3C. A moved place must move all of them together.
+
+### 12.3 Checked on the eight regions (reference install)
+
+| Region | kind 14 (shops) | kind 13 | TrackPosMarkersFreeRoam | TrackPosMarkersAll (tracks with an 8-slot grid and a start line) | shop emitters (STREAM) |
+|---|---|---|---|---|---|
+| L4RA (Bayview, free roam) | 23: every shop but `THE_UNIQUES_SHOP` | 196: 116 event markers (222 events; not the D-Day pair), 30 photo spots, 27 challenge starts (one shared with an event), 1 `CC_MEGALOW` at z 99999, 22 named by nothing | 8 grid slots, 1 start line, 23 shops | 71 tracks (4000 included, with the 23 shop markers too) | 92 + 12 (`FREE_ROAM` + stage-0 sets) |
+| L4RB | 0 | 0 | empty | 9 | none |
+| L4RC | 0 | 0 | empty | 12 | none |
+| L4RD | 0 | 7 (copies of five stage-1 event markers, `CC_MEGALOW`'s and one unnamed) | empty | 4 | 20 on `FREE_ROAM` |
+| L4RF | 0 | 0 | empty | 8 | none |
+| L4RG | 0 | 0 | empty | 15 | none |
+| L4RH | 0 | 0 | empty | 1 (4801) | none |
+| L4RR | 0 | 0 | empty | 1 (4901) | none |
+
+Tests that read these records: `crates/ob-menus/src/frontend/career/marker_trace_tests.rs` (needs the game files).
+
+### 12.5 Moved places: the `place` overlay
+
+Status: **implemented**: the game side (#183) and Studio's drag in World with the Place panel ([map-editor.md](../map-editor.md#moving-a-place)). The
+record overlay kind `place` ([records.md](records.md)) moves a place; `records/place.toml` names it by its shop's name
+(`CRIB_1`, `CC_CAR_LOT_1`, `CC_BODYSHOP_1`) or the name of its race start's trigger (`EV_12`, `EVENT_LOCATOR_01`). The game finds the
+route trigger named `bin_hash("TRIGGER_" + name)` (the garage `CRIB_1`: `TRIGGER_CRIB`) or `bin_hash(name)`, and for a
+shop the free-roam marker named `bin_hash(name)`.
+
+| Field | Meaning | Moved with it |
+|---|---|---|
+| `x`, `y`, `z` | where the trigger's point (+0x04, +0x08, +0x14) stands, metres, ±100,000 | the ground box (+0x20..+0x2C) and the polygon move by the same amount, so the prompt (the car in the box), the minimap and World Map icon (the box centre) and the effects follow; the free-roam marker (the shop's drive-in and drive-out scene origin, so the car is placed there) and the shop's placed emitters (glow, ring, smoke, icon) too |
+| `heading` | degrees 0 to 360, the marker's turn (the car's heading in the drive-in); shops only (a race start has no marker; the field is then ignored, with a log line) | the scene origin's rotation |
+| `gps.x`, `gps.y`, `gps.z` | where the GPS aims, as an offset from the place (the original's offset by default) | the trigger's +0x34..+0x3C: the GPS follows the place; give another offset to aim at another road point |
+
+**Which emitters are a shop's** (**verified**, `marker_trace_tests.rs`): a placed emitter whose description is
+`XEE_Event_<KIND>_…` (`GARAGE`, `CARLOT`, `BODYSHOP`, `GRAPHICS`, `PERFORMANCE`, `SPECIALTIES`) on one of the
+three switches (`FREE_ROAM`, `FREE_ROAM_STAGE0`, `FREE_ROAM_STAGE0A`) belongs to the shop whose original trigger is
+nearest, at most 40 m away; all 104 emitters of the original belong to a shop of their own kind, 4 per set. A race
+start's world effect (the XEE_EVENT slot, 0x605790) reads the trigger, so it follows without being moved.
+
+What it does not move: a race's start grid and start line (`TrackPosMarkersAll.bin`; a race on a track has its own),
+the shop's world-animation instance (the doors), scenery around the old place (a new place in the middle of a wall
+is the author's to clear), and the road under the GPS point. Entries follow the usual rules: a stale `guard`
+(`REC.5`) or an unknown place (`REC.6`) leaves that entry out with a log line, and with no `place` overlay nothing
+here runs: every trigger, marker and emitter is the original's, bit for bit.
+
+### 12.4 Open
+
+0. The intro event STAGE_0_CIRCUIT_0 starts at a kind-13 trigger (`0x21E96A81`) whose name is in neither series the other 115 event starts use (`EV_nn`, `EVENT_LOCATOR_nn`): **open**; the overlay has no name to give it, so Studio does not move it.
+
+1. The 22 kind-13 triggers in L4RA (and one in L4RD) that no event, shop, milestone or challenge names, and no
+   code constant or other game file holds: **inferred** unused (0x533320 and 0x5EB050 only act on a named one).
+2. The second `CC_MEGALOW` trigger (kind 13, named by the shop's +0x38, z 99999): no reader of a shop's +0x38 among
+   route triggers was found; **inferred** inert.
+3. Which code loads L4RD's kind-13 copies and the 20 shop emitters in STREAML4RD: the marker table and the
+   car's trigger run only in career free roam (0x500B60), which is L4RA; **inferred** that the copies are leftovers.
+4. Who sets the effect switch 0x8022F8 (0x501290, 0x5F0C90 from 0x499FA0 / 0x4CE770) and the byte 0x86347D that
+   picks `FREE_ROAM_STAGE0` over `FREE_ROAM_STAGE0A`: **open** (see formats).
+5. The world-axis box +0x80 / +0x90 of the shops' world triggers (0x37090): reader **open**.
+6. The track marker's +0x00 / +0x04 (11 in every record), +0x1C and +0x26 (0 in every record), and +0x22, +0x28..+0x2F
+   (0 in most records, stray text bytes in about 100 of 2,114): no reader found, **open**; an editor keeps them.

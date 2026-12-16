@@ -318,7 +318,7 @@ impl Game {
     /// player's follower in state 1 or 2, the kept look-ahead point.
     pub(crate) fn gps_aid_target(&self) -> Option<Vec3> {
         if !matches!(self.mode, Mode::Explore)
-            || self.scenes.shop.is_some()
+            || self.sim.scene.is_some()
             || self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some())
             // Only with the chase camera's mover (player +0x238 → +0xC = 1):
             // none under the crash / jump camera (0x44BEA0, type 7).

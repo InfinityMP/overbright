@@ -261,9 +261,9 @@ impl Game {
                 }
             }
         }
-        let Some(d) = self.sim.drive.as_mut() else { return };
+        let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) else { return };
         let world = &d.world;
-        d.effects.set_markers(&world.emitters, wanted.map(|w| w.map(|(at, _)| at)), |at| {
+        v.effects.set_markers(&world.emitters, wanted.map(|w| w.map(|(at, _)| at)), |at| {
             // The ground under the spot by a query of its own (0x5E72F0
             // with no car).
             world.ground_for(&mut Default::default(), Vec3::new(at.x, at.y, 0.0)).map(|(z, _, _)| z)
@@ -279,8 +279,8 @@ impl Game {
     /// does not run under the showcase: back in free roam
     /// `marker_effects` puts them back.
     pub(crate) fn markers_off(&mut self) {
-        if let Some(d) = self.sim.drive.as_mut() {
-            d.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
+        if let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) {
+            v.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
         }
     }
 

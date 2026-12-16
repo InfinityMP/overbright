@@ -21,7 +21,7 @@ fn dyno_enter_waveform_capture() {
     game.engine_sound(0.0);
     game.dyno.tuning_mode = 0;
     game.mode = game.enter_dyno_scene();
-    assert!(game.scenes.shop.is_some(), "no DynoEnter");
+    assert!(game.sim.scene.is_some(), "no DynoEnter");
     let mut pcm = Vec::new();
     for _ in 0..330 {
         game.step_for(1.0 / 30.0).unwrap();
@@ -76,17 +76,17 @@ fn dyno_enter_music_dips_in_the_dyno_zone() {
     assert_eq!(game.audio.as_ref().unwrap().driveby.tunnel.fields(), [0; 4], "free roam at the start: no zone");
     game.dyno.tuning_mode = 0;
     game.mode = game.enter_dyno_scene();
-    assert!(game.scenes.shop.is_some(), "no DynoEnter");
+    assert!(game.sim.scene.is_some(), "no DynoEnter");
     let mut rows = Vec::new();
     for i in 0..600 {
         game.step_for(1.0 / 30.0).unwrap();
         let a = game.audio.as_ref().unwrap();
         let lvl = a.music_levels.map_or(-1, |m| m[1]);
-        rows.push((i, game.scenes.shop.is_some(), a.driveby.tunnel.fields()[2], lvl));
+        rows.push((i, game.sim.scene.is_some(), a.driveby.tunnel.fields()[2], lvl));
         if std::env::var_os("NFSU2_DIP_TRACE").is_some() {
             eprintln!(
                 "dip: {i} scene {} f {:?} lvl {} ({})",
-                game.scenes.shop.is_some(),
+                game.sim.scene.is_some(),
                 a.driveby.tunnel.fields(),
                 lvl,
                 lvl >> 8
@@ -151,7 +151,7 @@ fn engine_level_matches_native_free_roam_and_dyno() {
     assert!(idle > -50.0, "free roam idle {idle:.1} dBFS (native −43 with the world's beds)");
     game.dyno.tuning_mode = 0;
     game.mode = game.enter_dyno_scene();
-    assert!(game.scenes.shop.is_some(), "no DynoEnter");
+    assert!(game.sim.scene.is_some(), "no DynoEnter");
     let (mut pcm, mut first, mut dry) = (Vec::new(), None, i32::MAX);
     for i in 0..300 {
         game.step_for(1.0 / 30.0).unwrap();
@@ -161,10 +161,10 @@ fn engine_level_matches_native_free_roam_and_dyno() {
         // opens 43.7 m away in the original's capture; the car now
         // drives in on its mover as there).
         let d = game.sim.drive.as_ref().unwrap();
-        if game.scenes.shop.is_some() && d.camera.position.distance(d.state.position) <= 40.0 {
+        if game.sim.scene.is_some() && d.camera.position.distance(d.state.position) <= 40.0 {
             first.get_or_insert(a.levels.level(0, 0));
         }
-        if i > 0 && game.scenes.shop.is_some() {
+        if i > 0 && game.sim.scene.is_some() {
             dry = dry.min(a.reverb.out[3]);
         }
     }
@@ -175,7 +175,7 @@ fn engine_level_matches_native_free_roam_and_dyno() {
         let v = db(&pcm[s * 96000..(s + 1) * 96000]);
         assert!(v > -60.0, "DynoEnter second {s}: {v:.1} dBFS (native −45…−28)");
     }
-    assert!(game.scenes.shop.is_none() && game.tuning_menu_over_world(), "on the dyno screen");
+    assert!(game.sim.scene.is_none() && game.tuning_menu_over_world(), "on the dyno screen");
     let a = game.audio.as_ref().unwrap();
     let level0 = a.levels.level(0, 0);
     assert!(

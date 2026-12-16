@@ -254,8 +254,9 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "hud.fonts" => hud_fonts(line, env),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
         "props.solids" | "race.tracks" | "looks.find" | "game.find" => find::run(cmd.name, line, env),
-        "runs.list" | "runs.show" | "runs.findings" | "runs.telemetry" | "runs.ai" | "runs.perf" | "runs.profile" | "runs.compare" | "runs.check" | "runs.rename" | "runs.delete"
+        "runs.list" | "runs.show" | "runs.findings" | "runs.telemetry" | "runs.ai" | "runs.perf" | "runs.profile" | "runs.compare" | "runs.diff" | "runs.check" | "runs.rename" | "runs.delete"
         | "runs.note" => with_mod(line, |m| runs::run(cmd.name, line, m)),
+        "runs.diffstates" => runs::diff_states(line),
         "runs.replay" => with_mod(line, |m| runs::replay_check(line, env, m)),
         "data.kinds" | "data.show" => with_mod(line, |m| data::run(cmd.name, line, env, m)),
         "data.set" if strings::is_strings(line) => with_mod(line, |m| strings::set(line, env, m)),
@@ -433,7 +434,8 @@ fn needs_world(op: &Op) -> bool {
         | Op::StreamWith { .. }
         | Op::SwapTexture { .. }
         | Op::TintProp { .. }
-        | Op::RevertLook { .. } => true,
+        | Op::RevertLook { .. }
+        | Op::BuildMeshCollision { .. } => true,
         // Taking out a face of the original's collision is checked against the region's collision.
         Op::RemoveCollision { target: ob_map::tools::map::ops::CollisionKey::Original(_) } => true,
         Op::Group { ops, .. } => ops.iter().any(needs_world),

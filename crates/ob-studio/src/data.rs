@@ -27,7 +27,7 @@ pub const KINDS: [&str; 2] = [PLACEMENT, RACE];
 /// The kinds of the game's own records the grid also shows ([`crate::records`]): their rows are not a mod's map
 /// items but the game's records with the mod's overlay on top. The window's tabs list [`KINDS`]; the command line
 /// takes both.
-pub const RECORD_KINDS: [&str; 11] = crate::records::KINDS;
+pub const RECORD_KINDS: [&str; 17] = crate::records::KINDS;
 
 /// The game's strings: a row per string of one language ([`crate::strings`]); the command line takes it.
 pub const TEXT_KINDS: [&str; 1] = [crate::strings::KIND];

@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 /// The placer's walk starts this far along the road (0x7E9720) …
@@ -788,7 +789,7 @@ impl TrafficLane {
                 let dir = f.direction(start.record, start.cp, start.backward);
                 #[cfg(feature = "dev-harness")]
                 why(&format!("ok:{measure:.1}"));
-                return Some((t, at, dir.y.atan2(dir.x)));
+                return Some((t, at, detmath::atan2(dir.y, dir.x)));
             }
             // On by max(the point's segment, the spacing); a walk that
             // fails or stays put ends the placement (the walk at 0x42ED06; 0x42ED29 returns 0).
@@ -859,7 +860,7 @@ impl TrafficLane {
         t.roomed = t.steps.len();
         let at = point(f, start, 0.0);
         let dir = f.direction(start.record, start.cp, start.backward);
-        Some((t, at, dir.y.atan2(dir.x)))
+        Some((t, at, detmath::atan2(dir.y, dir.x)))
     }
 
     /// The race set-up's drag fill (0x42E4A0; verified, the disassembly):
@@ -924,7 +925,7 @@ impl TrafficLane {
             t.roomed = t.steps.len();
             let at = point(f, start, 0.0);
             let dir = f.direction(start.record, start.cp, start.backward);
-            return Some((t, at, dir.y.atan2(dir.x)));
+            return Some((t, at, detmath::atan2(dir.y, dir.x)));
         }
         None
     }
@@ -1022,7 +1023,7 @@ impl TrafficLane {
             t.roomed = t.steps.len();
             let at = point(f, start, 0.0);
             let dir = f.direction(start.record, start.cp, start.backward);
-            return Some((t, at, dir.y.atan2(dir.x)));
+            return Some((t, at, detmath::atan2(dir.y, dir.x)));
         }
         None
     }

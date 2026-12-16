@@ -121,6 +121,7 @@ pub fn step_world_with_post_motion(
 
 /// The frame's ageing of the cars' contact records, ghost timers and
 /// pair records.
+#[allow(clippy::disallowed_methods, reason = "adds the same step to every record: order-free")]
 fn age_contacts(cars: &mut [Racer], field: &mut CarField, dt: f32) {
     for c in cars.iter_mut() {
         for r in c.state.records.values_mut() {
@@ -304,6 +305,7 @@ enum Found {
 /// The next contact to resolve: the latest time wins; of equals the pair
 /// earlier in the list.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::disallowed_methods, reason = "sorted by the pair's made counter (unique) right after")]
 fn next_event(
     cars: &mut [Racer],
     field: &mut CarField,
@@ -553,6 +555,7 @@ fn resolve_event(
 }
 
 /// Records past their life go (0x592BE0 → 0x5B2280).
+#[allow(clippy::disallowed_methods, reason = "adds the same step to every record: order-free")]
 fn expire_records(cars: &mut [Racer], field: &mut CarField) {
     for c in cars.iter_mut() {
         c.state.records.retain(|_, r| r.age < RECORD_LIFE - 1e-6);
@@ -565,6 +568,7 @@ fn expire_records(cars: &mut [Racer], field: &mut CarField) {
 }
 
 /// Each car's live records in the pair list's order (0x5A0830).
+#[allow(clippy::disallowed_methods, reason = "sorted by the pair's made counter (unique) right after")]
 fn contact_notes(cars: &mut [Racer], field: &CarField) {
     let speeds: Vec<f32> = cars.iter().map(|c| c.state.velocity.length()).collect();
     for (i, c) in cars.iter_mut().enumerate() {
@@ -611,6 +615,7 @@ fn contact_notes(cars: &mut [Racer], field: &CarField) {
 
 /// The near-miss detector's view of the pair list (0x56F180), for the
 /// cars that have one.
+#[allow(clippy::disallowed_methods, reason = "sorted by the pair's made counter (unique) right after")]
 fn near_misses(cars: &mut [Racer], field: &CarField, radii: &[f32]) {
     let n = cars.len();
     let fit = |s: &CarState| !s.ghost && s.ghost_timer <= 0.0;

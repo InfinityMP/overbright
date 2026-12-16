@@ -224,7 +224,7 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
         let mut seen = BTreeSet::new();
         for car in [false, true] {
             for d in super::content::texture_dirs(&root, car) {
-                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                for e in ob_core::dir_order::read_dir(d).into_iter().flatten().flatten() {
                     let path = e.path();
                     if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("png"))
                         && let Some(stem) = path.file_stem().and_then(|n| n.to_str())
@@ -263,7 +263,7 @@ pub(super) fn root_affects_play(
     map: Option<&ob_map::tools::map::format::MapMod>,
     root: &std::path::Path,
 ) -> bool {
-    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() {
+    if super::sidecar::affects_play(m, map) || root.join(crate::car::addon_parts::FILE).is_file() || root.join(crate::car::addon_vinyls::FILE).is_file() {
         return true;
     }
     let (cars, overlays) = cars_and_overlays(root);

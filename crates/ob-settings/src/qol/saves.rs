@@ -63,7 +63,7 @@ pub fn backup_with(path: &Path, dir: &Path, keep: usize, sidecar: Option<&Path>)
 /// time).
 pub fn list(dir: &Path, name: &str) -> Vec<PathBuf> {
     let prefix = format!("{name}.");
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut v: Vec<PathBuf> = ob_core::dir_order::read_dir(dir)
         .map(|d| {
             d.filter_map(|e| e.ok())
                 .map(|e| e.path())

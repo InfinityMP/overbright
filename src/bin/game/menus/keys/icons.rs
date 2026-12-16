@@ -137,6 +137,9 @@ impl Game {
                 self.icon_menu(MenuKind::Main)
             }
             MenuKind::SavedRaces => self.leave_saved_races(),
+            MenuKind::RemovedPlayers => self.icon_menu(MenuKind::ExplorePause),
+            // The host's Online Race pick goes back to the pause menu it came from.
+            MenuKind::QrMode if std::mem::take(&mut self.online_play.picking) => self.icon_menu(MenuKind::ExplorePause),
             MenuKind::Career | MenuKind::QrMode | MenuKind::Profile => self.icon_menu(MenuKind::Main),
             MenuKind::Rewards => self.icon_menu(MenuKind::Crib),
             MenuKind::Covers(_) | MenuKind::SignedSponsors => self.icon_menu(MenuKind::Rewards),

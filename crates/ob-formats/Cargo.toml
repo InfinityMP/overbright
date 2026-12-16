@@ -21,6 +21,7 @@ lzma-rs.workspace = true
 memmap2.workspace = true
 miniz_oxide.workspace = true
 rayon.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).

@@ -177,6 +177,33 @@ pub const AI_GOAL_PURSUIT: &str = "Pursuit";
 pub const PERFORMANCE: &str = "Performance";
 pub const PROFILE_RUNS: &str = "Profile test runs";
 pub const PROFILE_RUNS_HOVER: &str = "A kept test run also writes its frame times and the game's profiler spans beside the run, for the Performance tab. Off unless you turn it on; it changes nothing in the run";
+/// Runs' Difference tab (docs/modding/studio.md, "Runs"): where two runs part ways.
+pub const DIFFERENCE: &str = "Difference";
+pub const DIFF_NO_RUN: &str = "No run shown. Open one in the list on the left, then Compare it with a second run.";
+pub const DIFF_NO_SECOND: &str = "Compare the run with a second one (C on a row of the list) to see where they part ways.";
+pub const DIFF_NONE: &str = "The two runs are the same: every record and every state hash they share match. State hashes compared:";
+pub const DIFF_PART_AT: &str = "The runs part ways at";
+pub const DIFF_HASH_ONLY: &str = "Every record matches, but the state hash differs from";
+pub const DIFF_GO_TO: &str = "Go to it";
+pub const DIFF_GO_TO_HOVER: &str = "Move the timeline to that moment";
+pub const DIFF_MORE_AT_TICK: &str = "More values differ at that tick:";
+pub const DIFF_PART: &str = "Part of the world";
+pub const DIFF_FIELD: &str = "Field";
+pub const DIFF_HASH_FIRST: &str = "The state hash, which covers the whole world, first differs at tick";
+pub const DIFF_HASH_EARLIER: &str = "The state hash already differs at tick";
+pub const DIFF_HASH_EARLIER_WHY: &str = "A part of the world the run file does not record changed first.";
+pub const DIFF_HASH_WINDOW: &str = "The change is in a part of the world the run file does not record. It began within this many ticks up to the hash:";
+pub const DIFF_SEE_STATE_FILES: &str = "To see which field, compare the two runs' state files below.";
+pub const DIFF_TICKS_HELD: &str = "Ticks held by the first and the second run:";
+pub const DIFF_STATE_FILES: &str = "State files";
+pub const DIFF_STATE_FILES_HOW: &str = "Two world state files (ob.state), compared field by field: every field that differs, in the part of the world it belongs to.";
+pub const DIFF_STATE_A: &str = "First state file";
+pub const DIFF_STATE_B: &str = "Second state file";
+pub const DIFF_STATES_SAME: &str = "The two state files hold the same state: no field differs.";
+pub const DIFF_FIELDS_DIFFER: &str = "Fields that differ:";
+pub const DIFF_MORE_FIELDS: &str = "More fields differ:";
+pub const DIFF_FIRST_FILE: &str = "First file";
+pub const DIFF_SECOND_FILE: &str = "Second file";
 pub const NO_PERF: &str = "This run has no performance trace. Turn on Profile test runs on the Runs list, then Drive to record.";
 pub const FRAME_TIMES: &str = "Frame times";
 pub const WORST_FRAMES: &str = "Worst frames";
@@ -493,6 +520,13 @@ pub const CAREER_PICKUPS: &str = "Cash pickups";
 pub const CAREER_CHALLENGES: &str = "Challenges";
 pub const CAREER_TRICKS: &str = "Tricks";
 pub const CAREER_TRACKS: &str = "Tracks";
+/// The Data page's magazine tabs.
+pub const MAGAZINES_TAB: &str = "Magazines";
+pub const MAG_CAMERAS: &str = "Cover cameras";
+pub const MAG_SETUPS: &str = "Cover setups";
+pub const SHOW_CAMERAS: &str = "Showcase cameras";
+pub const SHOW_LIGHTS: &str = "Showcase lights";
+pub const SHOW_SETUPS: &str = "Showcase setups";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -625,6 +659,12 @@ pub const ENTER_OPEN_IT_C_COMPARE_WITH: &str = "Enter: open it · C: compare wit
 pub const REPLAY_CHECK: &str = "Replay check";
 pub const REPLAY_CHECK_HOVER: &str = "Replay this run from its inputs at 30, 60, 120 and 200 frames a second and compare it tick for tick (R)";
 pub const REPLAY_CHECKING: &str = "Replay check under way";
+/// A run's portability (Runs; docs/modding/asset-format/runs.md, "Portable runs").
+pub const RESIMULATES_ANY_PC: &str = "Re-simulates on any PC";
+pub const RESIMULATES_WITH_MODS: &str = "Re-simulates on any PC (mods)";
+pub const GHOST_ONLY: &str = "Ghost only";
+pub const GHOST_ONLY_HOVER: &str = "It has no recorded inputs, an earlier release made it, or it does not say which car it was raced with: it plays as a ghost from its recorded positions but cannot be re-simulated";
+pub const RESIMULATES_HOVER: &str = "It carries its inputs: the game re-simulates it on a PC with the same build, gameplay data and gameplay settings, and shows it as a ghost where one differs";
 pub const REPLAY_PASSES: &str = "Passes the replay check";
 pub const REPLAY_DIFFERS: &str = "Replay check: differs";
 pub const REPLAY_STOPPED: &str = "Replay check: a replay stopped early";
@@ -770,7 +810,8 @@ pub const MADE_FROM_THE_GAME_S_PIXELS: &str = "Made from the original game's pix
 pub const YOUR_OWN_PIXELS: &str = "Your own pixels: nothing from the original game";
 pub const NOT_WATCHING: &str = "Not watching: open a texture again to watch its saves";
 pub const OPEN_A_TEXTURE_TO_WATCH: &str = "Open a texture in your paint program: each save becomes one step of the history";
-pub const ONLY_WORLD_TEXTURES: &str = "Only the region's world textures can be painted here";
+pub const NO_GAME_FOR_CAR_TEXTURES: &str = "The game folder is not set, so the car textures cannot be read";
+pub const CAR_TEXTURE: &str = "Car texture";
 pub const CLICK_A_SURFACE_TO_OPEN_ITS_TEXTURE: &str = "Click a surface in the 3D view to open its texture in Looks · Esc cancels";
 pub const NO_SURFACE_UNDER_THAT_CLICK: &str = "No surface under that click: nothing was picked";
 pub const PICK_CANCELLED: &str = "Pick cancelled";
@@ -1370,6 +1411,16 @@ pub fn cars_part_line(car: &str, slot: u8, level: Option<u8>) -> String {
 pub fn cars_parts_unreadable(why: &str) -> String {
     format!("The mod's list of added parts does not read: {why}")
 }
+pub const CARS_VINYLS_HEAD: &str = "This mod's vinyls";
+pub const CARS_VINYLS_NONE: &str = "No vinyls added yet";
+pub const CARS_VINYLS_NOTE: &str = "A vinyl is listed in the Graphics Shop only for the cars the mod has its picture for (vinyls/images/<ID>/<CAR>.png); the game's own vinyls stay on every car. The list is the mod's vinyls list file; edit that file and the pictures, this page shows how the game reads them.";
+/// "Flames · level 1 · PEUGOT, OBGARAGE".
+pub fn cars_vinyl_line(kind: u8, level: u8, cars: &[String]) -> String {
+    format!("{} · level {level} · {}", ob_assets::car::addon_vinyls::group_name(kind), if cars.is_empty() { "no picture".to_string() } else { cars.join(", ") })
+}
+pub fn cars_vinyls_unreadable(why: &str) -> String {
+    format!("The mod's list of added vinyls does not read: {why}")
+}
 pub const BUILD_ROW: &str = "Car build";
 pub const BUILD_PUT: &str = "Put in the draft";
 pub const BUILD_SAVE: &str = "Save as a build";
@@ -1495,6 +1546,9 @@ pub const ALL: &[&str] = &[
     CARS_ON_BENCH,
     CARS_IN_DATA,
     CARS_PARTS_HEAD,
+    CARS_VINYLS_HEAD,
+    CARS_VINYLS_NONE,
+    CARS_VINYLS_NOTE,
     CARS_PARTS_NONE,
     CARS_PARTS_NOTE,
     CARS_PART_FOR,
@@ -1906,6 +1960,32 @@ pub const ALL: &[&str] = &[
     PROFILE_RUNS,
     PROFILE_RUNS_HOVER,
     NO_PERF,
+    DIFFERENCE,
+    DIFF_NO_RUN,
+    DIFF_NO_SECOND,
+    DIFF_NONE,
+    DIFF_PART_AT,
+    DIFF_HASH_ONLY,
+    DIFF_GO_TO,
+    DIFF_GO_TO_HOVER,
+    DIFF_MORE_AT_TICK,
+    DIFF_PART,
+    DIFF_FIELD,
+    DIFF_HASH_FIRST,
+    DIFF_HASH_EARLIER,
+    DIFF_HASH_EARLIER_WHY,
+    DIFF_HASH_WINDOW,
+    DIFF_SEE_STATE_FILES,
+    DIFF_TICKS_HELD,
+    DIFF_STATE_FILES,
+    DIFF_STATE_FILES_HOW,
+    DIFF_STATE_A,
+    DIFF_STATE_B,
+    DIFF_STATES_SAME,
+    DIFF_FIELDS_DIFFER,
+    DIFF_MORE_FIELDS,
+    DIFF_FIRST_FILE,
+    DIFF_SECOND_FILE,
     FRAME_TIMES,
     WORST_FRAMES,
     PROFILER_SPANS,
@@ -2086,6 +2166,12 @@ pub const ALL: &[&str] = &[
     CAREER_CHALLENGES,
     CAREER_TRICKS,
     CAREER_TRACKS,
+    MAGAZINES_TAB,
+    MAG_CAMERAS,
+    MAG_SETUPS,
+    SHOW_CAMERAS,
+    SHOW_LIGHTS,
+    SHOW_SETUPS,
     DATA,
     SEARCH,
     NO_MOD_OPEN_OPEN_ONE_ON_3,
@@ -2227,6 +2313,11 @@ pub const ALL: &[&str] = &[
     REPLAY_CHECK,
     REPLAY_CHECK_HOVER,
     REPLAY_CHECKING,
+    RESIMULATES_ANY_PC,
+    RESIMULATES_WITH_MODS,
+    GHOST_ONLY,
+    GHOST_ONLY_HOVER,
+    RESIMULATES_HOVER,
     REPLAY_PASSES,
     REPLAY_DIFFERS,
     REPLAY_STOPPED,
@@ -2381,7 +2472,8 @@ pub const ALL: &[&str] = &[
     YOUR_OWN_PIXELS,
     NOT_WATCHING,
     OPEN_A_TEXTURE_TO_WATCH,
-    ONLY_WORLD_TEXTURES,
+    NO_GAME_FOR_CAR_TEXTURES,
+    CAR_TEXTURE,
     CLICK_A_SURFACE_TO_OPEN_ITS_TEXTURE,
     NO_SURFACE_UNDER_THAT_CLICK,
     PICK_CANCELLED,

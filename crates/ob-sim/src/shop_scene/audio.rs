@@ -386,7 +386,7 @@ mod tests {
         let dir = std::path::Path::new(&root).join("NIS");
         let mut tracks = 0;
         let mut commands = 0;
-        for entry in std::fs::read_dir(dir).unwrap() {
+        for entry in ob_core::dir_order::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if !path.to_string_lossy().ends_with("_EvtTrk.txt") {
                 continue;

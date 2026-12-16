@@ -7,9 +7,9 @@ enh	crates/ob-render/src/render/native/car/record.rs	crate::render::enh::materia
 enh	crates/ob-render/src/render/native/car/record.rs	crate::render::enh::materials::car::glass::warm(gpu, scene.target(color_format), samples, opts);	same (the warm test)
 enh	crates/ob-render/src/render/native/post/mod.rs	use crate::render::enh::post::hdr::grade_lut::*;	the native post chain bakes its grade into the HDR grade LUT (a move, not a small fix)
 enh	crates/ob-render/src/render/native/world/mod.rs	pub(in crate::render) fx_sim: crate::render::enh::weather::host::WeatherSim,	the world renderer owns the weather sim's GPU host (a move, not a small fix)
-qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::crash::set_adapter(&adapter.get_info());	start-up: the crash report records the adapter
-qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::crash::set_adapter(&gpu.adapter.get_info());	start-up: the crash report records the adapter
-qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, adapter.get_info().device_type);	start-up: the device's caps written into the store the presets read
+qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::crash::set_adapter(&adapter_facts(&adapter.get_info()));	start-up: the crash report records the adapter
+qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::crash::set_adapter(&adapter_facts(&gpu.adapter.get_info()));	start-up: the crash report records the adapter
+qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, device_kind(adapter.get_info().device_type));	start-up: the device's caps written into the store the presets read
 qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::set_gpu_class(ob_settings::qol::classify_gpu(	start-up: the device's caps written into the store the presets read
 qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::set_hdr_support(hdr_supported(adapter, specific, mask));	start-up: the device's caps written into the store the presets read
 qol	crates/ob-render/src/render/core/gpu.rs	ob_settings::qol::set_msaa_support(mask);	start-up: the device's caps written into the store the presets read

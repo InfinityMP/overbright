@@ -68,6 +68,77 @@ pub struct Resume {
     pub token: [u8; 16],
 }
 
+/// The kind of race a room runs. The order is the wire format: new modes are added at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum RaceMode {
+    Sprint,
+    Circuit,
+    /// Underground Racing League.
+    Url,
+    StreetX,
+    Drag,
+    Drift,
+}
+
+/// How a mode ranks its racers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scoring {
+    /// The lowest time wins.
+    Time,
+    /// The highest score wins.
+    Score,
+}
+
+impl RaceMode {
+    /// What this mode's finish report carries.
+    pub fn scoring(self) -> Scoring {
+        match self {
+            RaceMode::Drift => Scoring::Score,
+            _ => Scoring::Time,
+        }
+    }
+
+    /// Whether the mode can run more than one lap.
+    pub fn lapped(self) -> bool {
+        matches!(self, RaceMode::Circuit | RaceMode::Url | RaceMode::StreetX)
+    }
+}
+
+/// Bits of [`RaceSetup::options`].
+pub mod race_options {
+    /// Run the track the other way (tracks that allow it).
+    pub const REVERSE: u32 = 1;
+    /// All defined bits; a message with another bit set is malformed.
+    pub const ALL: u32 = 1;
+}
+
+/// Which race the host picked: the mode, the game's own track number, the laps and the options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaceSetup {
+    pub mode: RaceMode,
+    /// The game's own track id.
+    pub track: u32,
+    /// 1 for the modes that are not lapped.
+    pub laps: u8,
+    /// [`race_options`] bits.
+    pub options: u32,
+}
+
+impl RaceSetup {
+    pub fn sprint(track: u32) -> Self {
+        Self { mode: RaceMode::Sprint, track, laps: 1, options: 0 }
+    }
+}
+
+/// What a racer reports at the end, and what the results show: a time (lower is better) or a score (higher is better),
+/// as the mode says ([`RaceMode::scoring`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RaceValue {
+    /// Milliseconds from the countdown's go to the finish.
+    Time(u32),
+    Score(u32),
+}
+
 /// Client to server, on the control stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClientMsg {
@@ -79,16 +150,19 @@ pub enum ClientMsg {
     SetProfile(Profile),
     /// Say a quick-chat phrase (the number is the flavor's; the text is the receiver's language).
     Say { phrase: u16 },
-    /// The host picks the sprint everybody loads (the game's own sprint id).
-    PickSprint { sprint: u32 },
-    /// This client has loaded the picked sprint.
+    /// The host picks the race everybody loads.
+    PickRace(RaceSetup),
+    /// This client has loaded the picked race.
     RaceReady,
-    /// This client crossed the line after `time_ms` from the countdown's go.
-    FinishReport { time_ms: u32 },
+    /// This client finished: its time from the countdown's go, or its score.
+    FinishReport(RaceValue),
     /// The host cancels the race.
     AbortRace,
     /// Leave the room (the connection stays).
     Leave,
+    /// The host lets a player the server removed (for repeated flagged results) join the room again. Takes the
+    /// name as the host's list ([`ServerMsg::Barred`]) shows it.
+    LetRejoin { name: String },
 }
 
 /// Why the server turned a client away.
@@ -105,6 +179,8 @@ pub enum RefuseReason {
     /// Sent a message out of order (Join before Hello, a second Hello, ...).
     Protocol,
     Other(String),
+    /// The server removed this player from the room (repeated flagged results); the host can let it in again.
+    Removed,
 }
 
 /// Why the server removed a client.
@@ -129,11 +205,13 @@ pub enum ErrorCode {
     NotHost,
     RaceBusy,
     NoRace,
-    /// The finish report cannot be true (too short, or from the future).
+    /// The finish report cannot be true (too short, from the future, or the wrong kind for the mode).
     BadFinish,
     SayTooFast,
     /// The new name is taken in the room or not allowed.
     NameTaken,
+    /// The picked race is not one this server can run (laps, options or track not allowed).
+    BadRace,
 }
 
 /// How far a room's race is.
@@ -143,15 +221,15 @@ pub enum RacePhase {
     Idle,
     /// Everybody loads the sprint.
     Loading {
-        sprint: u32,
+        setup: RaceSetup,
     },
     /// The race starts at `go_at_us` (server clock, microseconds).
     Countdown {
-        sprint: u32,
+        setup: RaceSetup,
         go_at_us: u64,
     },
     Running {
-        sprint: u32,
+        setup: RaceSetup,
         go_at_us: u64,
     },
 }
@@ -191,16 +269,18 @@ pub struct ResultEntry {
     /// 1-based; the ones who did not finish follow the finishers, in the order they dropped out.
     pub place: u8,
     pub status: FinishStatus,
-    /// The reported race time (`Finished` only).
-    pub time_ms: Option<u32>,
+    /// The reported time or score (`Finished` only).
+    pub value: Option<RaceValue>,
+    /// The server doubts this result (#724 sets it); the entry stays in the list.
+    pub flagged: bool,
 }
 
 /// What happens in a room's race.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RaceEvent {
-    /// Load this sprint; answer with [`ClientMsg::RaceReady`].
+    /// Load this race; answer with [`ClientMsg::RaceReady`].
     Load {
-        sprint: u32,
+        setup: RaceSetup,
         racers: Vec<u32>,
     },
     /// Everyone is ready (or the load timed out): go at this server time.
@@ -209,7 +289,7 @@ pub enum RaceEvent {
     },
     /// The final order.
     Results {
-        sprint: u32,
+        setup: RaceSetup,
         entries: Vec<ResultEntry>,
     },
     Aborted,
@@ -240,6 +320,18 @@ pub enum ServerMsg {
     Error(ErrorCode),
     /// The server is about to close this connection.
     Kicked(KickReason),
+    /// The server took this player out of its room (the connection stays). Only the host can let it join again.
+    Removed(RemovedReason),
+    /// To the host: the names of the players the server removed from this room and that cannot join until the host
+    /// lets them ([`ClientMsg::LetRejoin`]). Sent whenever the list changes.
+    Barred { names: Vec<String> },
+}
+
+/// Why the server took a player out of its room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemovedReason {
+    /// Too many flagged results (impossible speed, jumps, finish times) in this session.
+    Flagged,
 }
 
 /// Client to server, as datagrams.

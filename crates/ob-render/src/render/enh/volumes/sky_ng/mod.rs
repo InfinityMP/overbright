@@ -6,7 +6,7 @@
 //! its undersides and the horizon lit by the city's glow. The main view draws it over the dome's pixels (the
 //! dome is still drawn first: its depth and alpha, the bleach mask, stay); the road reflection and the cars'
 //! cube faces (drawn one by one) draw it where they drew nothing (natively their clear black). Nothing here is
-//! in SPEED2.EXE; the dome's traced behaviour is in [`crate::sky`] and `render/mod.rs`.
+//! in SPEED2.EXE; the dome's traced behaviour is in [`ob_sim::sky`] and `render/mod.rs`.
 //! `NFSU2_NIGHT_SKY_COVER=-0.4..0.5` biases the cover, `_RAIN=0..1` forces the rain look, `_TIME=s` offsets
 //! the drift clock, `_DEBUG=1` shows the masks (tuning aids, as in the prototype).
 
@@ -80,7 +80,7 @@ mod tests {
     }
 
     /// A night sky only — 0 on the sunrise / sunset pairs, 1 on the night pairs, and through a
-    /// morph the dome's own SKYMORPHALPHA, every step of the native cycle (crate::sky) included.
+    /// morph the dome's own SKYMORPHALPHA, every step of the native cycle (ob_sim::sky) included.
     #[test]
     fn night_weight_follows_the_dome() {
         assert_eq!(night_weight(0, None), 0.0);
@@ -91,7 +91,7 @@ mod tests {
         assert!((night_weight(2, Some((0, 0.25))) - 0.25).abs() < 1e-6);
         assert!((night_weight(4, Some((2, 0.25))) - 0.75).abs() < 1e-6);
         assert_eq!(night_weight(6, Some((4, 1.3))), 1.0);
-        let mut tod = crate::sky::TimeOfDay::new(true);
+        let mut tod = ob_sim::sky::TimeOfDay::new(true);
         let mut last = night_weight(tod.sky().set, tod.sky().morph);
         let mut clock = 1.0f32;
         while clock < 700.0 {

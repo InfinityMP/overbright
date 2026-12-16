@@ -44,8 +44,8 @@ fn encounter_nitro_particles_keep_slot_identity() {
     game.profile = Some(profile);
     game.explore(None).unwrap();
     game.settings.custom[10] = 1;
+    game.sim.view.as_mut().unwrap().effects.system.particles.clear();
     let d = game.sim.drive.as_mut().unwrap();
-    d.effects.system.particles.clear();
     d.state.drivetrain = None; // Only the opponent has an active shot.
     let at = d.state.position;
     d.camera.position = at - Vec3::X * 6.0 + Vec3::Z * 2.0;
@@ -65,16 +65,16 @@ fn encounter_nitro_particles_keep_slot_identity() {
         assert!(!c.car.exhausts.is_empty());
     }
     game.particle_effects(1.0 / 60.0, &crate::sim::TickSettings::take(&game.settings.custom));
-    let flames = &game.sim.drive.as_ref().unwrap().effects.flames;
+    let flames = &game.sim.view.as_ref().unwrap().effects.flames;
     assert!(flames.keys().any(|&(owner, _, _)| owner == 2), "active encounter slot 1 never reached flame emission");
     assert!(!flames.keys().any(|&(owner, _, _)| owner == 1), "parked slot emitted a flame");
-    let particles = &game.sim.drive.as_ref().unwrap().effects.system.particles;
+    let particles = &game.sim.view.as_ref().unwrap().effects.system.particles;
     assert!(particles.iter().any(|p| p.key == FLAME_KEY + 2));
     assert!(!particles.iter().any(|p| p.key == FLAME_KEY));
     // Activating the earlier slot cannot transfer the existing emitter's owner.
     game.sim.encounters.as_mut().unwrap().cars[0].active = true;
     game.particle_effects(1.0 / 60.0, &crate::sim::TickSettings::take(&game.settings.custom));
-    let flames = &game.sim.drive.as_ref().unwrap().effects.flames;
+    let flames = &game.sim.view.as_ref().unwrap().effects.flames;
     assert!(flames.keys().any(|&(owner, _, _)| owner == 1));
     assert!(flames.keys().any(|&(owner, _, _)| owner == 2));
 }

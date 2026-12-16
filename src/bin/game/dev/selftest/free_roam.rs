@@ -65,7 +65,7 @@ pub(crate) fn selftest_markers(game: &mut Game) -> Result<()> {
     let home = game.sim.drive.as_ref().context("driving")?.state.position;
     let lit = |g: &Game, name: &str| {
         let k = MARKER_EFFECTS.iter().position(|e| e.2 == name).unwrap();
-        g.sim.drive.as_ref().and_then(|d| d.effects.markers[k].as_ref().map(|(at, _)| *at))
+        g.sim.view.as_ref().and_then(|d| d.effects.markers[k].as_ref().map(|(at, _)| *at))
     };
     let mid = |t: &career::Trigger| {
         if t.points > 0 {
@@ -92,7 +92,7 @@ pub(crate) fn selftest_markers(game: &mut Game) -> Result<()> {
     );
     let count = |g: &Game, name: &str| {
         let k = MARKER_EFFECTS.iter().position(|e| e.2 == name).unwrap();
-        g.sim.drive.as_ref().and_then(|d| d.effects.markers[k].as_ref().map(|(_, e)| e.len())).unwrap_or(0)
+        g.sim.view.as_ref().and_then(|d| d.effects.markers[k].as_ref().map(|(_, e)| e.len())).unwrap_or(0)
     };
     println!("XEE_GAME_TIP: {} emitters", count(game, "XEE_GAME_TIP"));
     let (cash, n) = game.profile.as_ref().map(|p| (p.cash, p.inbox.entries.len())).unwrap();

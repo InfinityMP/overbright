@@ -1,7 +1,7 @@
 use super::*;
 
 /// Who a contact record is with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(super) enum Partner {
     Car(usize),
     Track((usize, usize)),
@@ -11,7 +11,7 @@ pub(super) enum Partner {
 }
 
 /// A woken prop's rigid body (0x5B3250).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Body {
     /// Centre of mass (body +0x20) and axes (+0x30, columns here).
     pub(super) centre: Vec3,
@@ -51,18 +51,22 @@ pub(super) struct Body {
     pub(super) start: (Vec3, Mat3, Vec3),
     pub(super) span: f32,
     pub(super) ground: GroundQuery,
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(super) pairs: HashMap<Partner, Option<narrow::PairCache>>,
     /// Per car pair, whether the car is the pair's A (made with the
     /// smaller box edge first, as the car pairs, 0x592970).
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(super) car_first: HashMap<usize, bool>,
     /// When each pair was made: its place in the one pair list
     /// (0x5A0350 appends at the tail, car and prop pairs alike).
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(super) made: HashMap<Partner, u64>,
     /// The draw offset (+0x168): how far the body was lifted clear of the
     /// ground when woken, drawn that much lower (0x5ADC7D).
     pub(super) draw_offset: f32,
     /// The live records whose sound object has had its first push, and
     /// whether it started (class 2, `audio::collision`).
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(super) sounds: HashMap<Partner, bool>,
 }
 

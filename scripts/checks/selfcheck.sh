@@ -53,10 +53,14 @@ expect() {
   local want=$1 name=$2; shift 2
   [ -z "$ONLY" ] || [[ $name == *"$ONLY"* ]] || return 0
   N=$((N + 1))
+  # The case's name goes out before it runs: a step that hits its time limit ends on the line of the case it was in.
+  echo "run  $name ..."
+  local t0=$SECONDS
   "$@" > "$O/$name.log" 2>&1; local rc=$?
-  local got=pass; [ $rc = 0 ] || got=fail
-  if [ "$got" = "$want" ]; then echo "ok   $name: expected $want, got rc $rc"
-  else BAD+=("$name"); echo "BAD  $name: expected $want, got rc $rc (log $O/$name.log):"; tail -5 "$O/$name.log" | sed 's/^/       /'; fi
+  local got=pass dt=$((SECONDS - t0)); [ $rc = 0 ] || got=fail
+  echo "$dt $name" >> "$O/case-times.txt"
+  if [ "$got" = "$want" ]; then echo "ok   $name: expected $want, got rc $rc ($dt s)"
+  else BAD+=("$name"); echo "BAD  $name: expected $want, got rc $rc ($dt s, log $O/$name.log):"; tail -5 "$O/$name.log" | sed 's/^/       /'; fi
 }
 
 # ---- evidence.sh: a claim row without a tag fails ----------------------------------------------------------------
@@ -288,7 +292,7 @@ checks() {
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -gt 0 ] && { shift; envs=("$@"); }
   stub "$O/$c/t/$CK_PDIR" $f; mkdir -p "$O/$c/t/$CK_PDIR/examples"; ln -sf "$PIXDIFF" "$O/$c/t/$CK_PDIR/examples/pixdiff"
-  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 "${envs[@]}" \
+  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CROSSBUILD=off "${envs[@]}" \
     "$HERE/checks.sh" "$set" "$O/$c/out" "${args[@]}"
 }
 : > "$O/empty-shots.txt"; printf 'explore\nrace\n' > "$O/two-shots.txt"
@@ -594,6 +598,76 @@ layering() {
 expect pass layering-good layering layering-good
 for w in harness test-mod settings enh qol state; do expect fail "layering-new-$w" layering "layering-new-$w" "$w"; done
 
+# ---- determinism.sh (#702: clock, dirs, pin, maps) ------------------------------------------------------------------
+# A small tree with the checks' scripts, a scope and an empty allow list: clean code passes; a wall-clock read in the
+# simulation, a direct directory listing in loading code, a missing or floating toolchain pin and a hash-map
+# iteration in the simulation each fail; test code is not looked at; a stale allow-list line fails.
+det_tree() { # CASE [WHAT]
+  local c=$1 what=${2:-} t="$O/$1"
+  mkdir -p "$t/scripts/checks" "$t/crates/ob-sim/src" "$t/crates/ob-assets/src" "$t/scripts/release/container"
+  cp "$HERE/determinism.sh" "$HERE/determinism.py" "$t/scripts/checks/"
+  printf 'sim\tcrates/ob-sim/src\tx\nload\tcrates/ob-assets/src\tx\nload\tcrates/ob-sim/src\tx\n' > "$t/scripts/checks/determinism-scope.txt"
+  : > "$t/scripts/checks/determinism-allow.txt"
+  printf 'pub fn tick(t: u32) -> u32 { t + 1 }\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = std::time::Instant::now(); let _ = std::fs::read_dir("."); }\n}\n' > "$t/crates/ob-sim/src/lib.rs"
+  printf 'pub fn load() { let _ = ob_core::dir_order::read_dir("."); }\n' > "$t/crates/ob-assets/src/lib.rs"
+  printf 'ARG RUST_VERSION=1.98.0\nARG SHA_RUSTC=%064d\nARG SHA_CARGO=%064d\nARG SHA_STD_LINUX=%064d\n# no rustup here\nRUN for pair in "rustc-$RUST_VERSION $SHA_RUSTC" "cargo-$RUST_VERSION $SHA_CARGO" "rust-std-$RUST_VERSION $SHA_STD_LINUX"; do echo $pair; done\n' 1 2 3 > "$t/scripts/release/container/Containerfile"
+  case $what in
+    clock) printf 'pub fn tick() -> f32 { std::time::Instant::now().elapsed().as_secs_f32() }\n' > "$t/crates/ob-sim/src/extra.rs" ;;
+    dirs) printf 'pub fn load2() { let _ = std::fs::read_dir("."); }\n' >> "$t/crates/ob-assets/src/lib.rs" ;;
+    dirs-sim) printf 'pub fn load2() { let _ = std::fs::read_dir("."); }\n' > "$t/crates/ob-sim/src/extra.rs" ;;
+    stale) printf 'clock\tcrates/ob-sim/src/lib.rs\tlet _ = gone();\twhy\n' >> "$t/scripts/checks/determinism-allow.txt" ;;
+    listed) printf 'pub fn tick2() { let _ = std::time::SystemTime::now(); }\n' > "$t/crates/ob-sim/src/extra.rs"
+            printf 'clock\tcrates/ob-sim/src/extra.rs\tpub fn tick2() { let _ = std::time::SystemTime::now(); }\twhy\n' >> "$t/scripts/checks/determinism-allow.txt" ;;
+    pin-none) rm -f "$t/scripts/release/container/Containerfile" ;;
+    pin-float) sed -i 's/^ARG RUST_VERSION=.*/ARG RUST_VERSION=stable/' "$t/scripts/release/container/Containerfile" ;;
+    pin-sha) sed -i '/^ARG SHA_CARGO=/d' "$t/scripts/release/container/Containerfile" ;;
+    pin-badsha) sed -i 's/^ARG SHA_CARGO=.*/ARG SHA_CARGO=abc/' "$t/scripts/release/container/Containerfile" ;;
+    pin-rustup) printf 'RUN curl https://sh.rustup.rs | sh\n' >> "$t/scripts/release/container/Containerfile" ;;
+    pin-differ) sed 's/1\.98\.0/1.97.0/' "$t/scripts/release/container/Containerfile" > "$t/scripts/release/container/Containerfile.linux" ;;
+  esac
+}
+det_run() { # CASE RULE [WHAT]
+  det_tree "$1" "${3:-}"; bash "$O/$1/scripts/checks/determinism.sh" "$2" "$O/$1"
+}
+expect pass det-clock-good det_run det-clock-good clock
+expect fail det-clock-new-read det_run det-clock-new-read clock clock
+expect pass det-clock-listed det_run det-clock-listed clock listed
+expect fail det-clock-stale-allow det_run det-clock-stale-allow clock stale
+expect pass det-dirs-good det_run det-dirs-good dirs
+expect fail det-dirs-direct det_run det-dirs-direct dirs dirs
+expect fail det-dirs-direct-in-sim det_run det-dirs-direct-in-sim dirs dirs-sim
+expect pass det-pin-good det_run det-pin-good pin
+for w in none float sha badsha rustup differ; do expect fail "det-pin-$w" det_run "det-pin-$w" pin "pin-$w"; done
+# maps: a package of its own with the lint's list; the planted iteration must be found, the audited one not.
+det_maps() { # CASE WHAT
+  local c=$1 what=$2 t="$O/$1"
+  det_tree "$c" ""
+  cp "$REPO/clippy.toml" "$t/clippy.toml"
+  printf '[workspace]\nmembers = ["crates/ob-sim"]\nresolver = "3"\n' > "$t/Cargo.toml"
+  printf '[package]\nname = "ob-sim"\nversion = "0.0.0"\nedition = "2024"\n' > "$t/crates/ob-sim/Cargo.toml"
+  printf '#![deny(clippy::disallowed_methods)]\nuse std::collections::HashMap;\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.values().sum() }\n' > "$t/crates/ob-sim/src/lib.rs"
+  case $what in
+    audited) printf '#![deny(clippy::disallowed_methods)]\nuse std::collections::HashMap;\n#[allow(clippy::disallowed_methods, reason = "a sum")]\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.values().sum() }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
+    sorted) printf '#![deny(clippy::disallowed_methods)]\nuse std::collections::{BTreeMap, HashMap};\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\npub fn ordered(m: &BTreeMap<u32, u32>) -> u32 { m.values().sum() }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
+    noattr) printf 'use std::collections::HashMap;\npub fn total(m: &HashMap<u32, u32>) -> u32 { m.get(&1).copied().unwrap_or(0) }\n' > "$t/crates/ob-sim/src/lib.rs" ;;
+  esac
+  MAPS_PACKAGES="-p ob-sim --lib" CARGO_TARGET_DIR="$O/$c-target" bash "$t/scripts/checks/determinism.sh" maps "$t"
+}
+expect pass det-maps-sorted det_maps det-maps-sorted sorted
+expect pass det-maps-audited det_maps det-maps-audited audited
+expect fail det-maps-planted-iteration det_maps det-maps-planted-iteration planted
+expect fail det-maps-attribute-removed det_maps det-maps-attribute-removed noattr
+
+# ---- detmath.sh (the same-everywhere math lint) ----------------------------------------------------------------
+# The lint plants a standard call in a copy of the tree and must fail on it (and pass on the clean copy).
+detmath() { bash "$HERE/detmath.sh" --selfcheck "$(cd "$HERE/../.." && pwd)"; }
+expect pass detmath-planted-call-fails detmath
+
+# ---- crossbuild.py (the cross-build gate's symbol check and comparison) -------------------------------------------
+# Planted C math calls (out of line and inlined) fail the symbol check, a test's call and exact functions pass; a
+# planted hash difference, a short table, a changed end and a missing run fail the comparison.
+expect pass crossbuild-planted-call-and-hash-fail python3 -I "$HERE/crossbuild.py" selfcheck "$O/crossbuild-self"
+
 # ---- stray_opens.sh (the stray-open lint) ----------------------------------------------------------------------
 # A small tree: a listed count passes; a new file with a direct open, one more open in a listed file, a list line
 # above the file's count, and test code (not counted) behave as the lint says.
@@ -786,6 +860,12 @@ expect pass scope-studio-only scope_case crates/ob-studio/src/lib.rs crates/ob-s
 expect pass scope-sim-reaches-game scope_case crates/ob-sim/src/drive.rs -- \
   '^SCOPE_MODE=scoped' '^SCOPE_TEST=.*nfsu2.*ob-sim' '^SCOPE_RUN=.*bin.*parity.sim' '!^SCOPE_TEST=.*ob-core'
 # The bottom crate: everything.
+# The cross-build gate (#704, #707): a change to the simulation or to the world crate selects the `crossbuild` part;
+# a change that stays in Studio does not.
+expect pass scope-sim-selects-crossbuild scope_case crates/ob-sim/src/drive.rs -- '^SCOPE_RUN=.*crossbuild' '!^SCOPE_SKIP=.*crossbuild'
+expect pass scope-world-selects-crossbuild scope_case crates/ob-world/src/lib.rs -- '^SCOPE_RUN=.*crossbuild' '^SCOPE_TEST=.*ob-world'
+expect pass scope-core-selects-crossbuild scope_case crates/ob-core/src/lib.rs -- '^SCOPE_RUN=.*crossbuild'
+expect pass scope-studio-skips-crossbuild scope_case crates/ob-studio/src/lib.rs -- '^SCOPE_SKIP=.*crossbuild' '!^SCOPE_RUN=.*crossbuild'
 expect pass scope-core-everything scope_case crates/ob-core/src/lib.rs -- '^SCOPE_TEST=.*nfsu2.*ob-core' '^SCOPE_RUN=.*bin.*parity.images.*parity.rate'
 # The game library's own file: the game and what stands on it.
 expect pass scope-game-src scope_case crates/ob-launcher/src/launcher/mod.rs -- '^SCOPE_TEST=.*nfsu2' '!^SCOPE_TEST=.*ob-sim' '^SCOPE_RUN=.*bin'

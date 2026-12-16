@@ -27,8 +27,40 @@ pub const PART: &str = "part";
 /// The kind of the preset rides (GLOBALB chunk 0x30220, 0x338 bytes each): named cars with their parts, the
 /// cars races and the front end start from.
 pub const PRESET: &str = "preset";
+/// The kind of the moved places (docs/modding/asset-format/career.md §12): a shop, the garage, a car lot or a race
+/// start's position. A place is not one record of the game but a route trigger with its marker and emitters, so the
+/// record is built when the game starts (`PLACE_SIZE` bytes, name at +0x20) and the overlay's fields change it.
+pub const PLACE: &str = "place";
+/// The size of a place's built record.
+pub const PLACE_SIZE: usize = 0x40;
+/// Where a place's name stands in its built record.
+pub const PLACE_NAME_AT: usize = 0x20;
 /// Every kind an overlay may name.
-pub const KINDS: &[&str] = &[CAR, PART, PRESET, EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
+pub const KINDS: &[&str] = &[
+    CAR,
+    PART,
+    PRESET,
+    PLACE,
+    EVENT,
+    STAGE,
+    SPONSOR,
+    MILESTONE,
+    PICKUP,
+    CHALLENGE,
+    TRICK,
+    TRACK,
+    MAGAZINE_CAMERA,
+    MAGAZINE_SETUP,
+    MAGAZINE_ENVMAP,
+    SHOWCASE_CAMERA,
+    SHOWCASE_LIGHT,
+    SHOWCASE_SETUP,
+];
+/// The magazine record kinds (`FRONTEND/MAGAZINES_*.BIN`, [`crate::magazines`]): the photo shoot's cameras, setups and
+/// environment maps, and the showcase's cameras, lights and setups; each slot is a record named by its hash.
+pub use crate::magazines::{
+    MAGAZINE_CAMERA, MAGAZINE_ENVMAP, MAGAZINE_SETUP, SHOWCASE_CAMERA, SHOWCASE_LIGHT, SHOWCASE_SETUP,
+};
 /// The career's record kinds (career.md): a name for each is its own record's (`event:S2_CIRCUIT_3`,
 /// `stage:2`, `sponsor:<NAME>`, `milestone:<NAME>`, `pickup:<flag>`, `challenge:<NAME>`, `trick:<index>`,
 /// `track:<number>`). Only the values a mod may change are fields.
@@ -264,13 +296,24 @@ pub fn catalog(kind: &str) -> &'static [Field] {
     static CAR_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     static PART_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     static PRESET_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
+    static PLACE_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     match kind {
         CAR => CAR_FIELDS.get_or_init(car_fields),
         PART => PART_FIELDS.get_or_init(part_fields),
         PRESET => PRESET_FIELDS.get_or_init(preset_fields),
+        PLACE => PLACE_FIELDS.get_or_init(place_fields),
         k if is_career(k) => career_fields(k),
+        k if crate::magazines::is_kind(k) => magazine_fields(k),
         _ => &[],
     }
+}
+
+fn magazine_fields(kind: &str) -> &'static [Field] {
+    static ALL: OnceLock<Vec<(&'static str, Vec<Field>)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        crate::magazines::RECORD_KINDS.iter().map(|k| (*k, crate::magazines::catalog(k))).collect()
+    });
+    all.iter().find(|(k, _)| *k == kind).map_or(&[][..], |(_, f)| &f[..])
 }
 
 fn career_fields(kind: &str) -> &'static [Field] {
@@ -292,6 +335,8 @@ pub fn record_size(kind: &str) -> usize {
         CAR => CAR_SIZE,
         PART => PART_SIZE,
         PRESET => PRESET_SIZE,
+        PLACE => PLACE_SIZE,
+        k if crate::magazines::is_kind(k) => crate::magazines::record_size(k),
         k => crate::career::Table::of_kind(k).map_or(0, |t| t.size()),
     }
 }
@@ -306,7 +351,9 @@ pub fn record_name(kind: &str, record: &[u8]) -> String {
             format!("{cat}-{}", n(4))
         }
         PRESET if record.len() >= 0x48 => name_of(&record[0x28..]),
+        PLACE if record.len() >= PLACE_SIZE => name_of(&record[PLACE_NAME_AT..]),
         k if is_career(k) => crate::career::record_name(k, record),
+        k if crate::magazines::is_kind(k) => crate::magazines::record_name(k, record),
         _ => name_of(record),
     }
 }
@@ -335,6 +382,24 @@ fn preset_fields() -> Vec<Field> {
     }
     for id in 0..0x44 {
         b.add(&format!("perf.{id}"), &format!("Performance part {id}"), "performance", "", 0x2F4 + id, Ty::I8);
+    }
+    b.0
+}
+
+/// The fields of a place (docs/modding/asset-format/career.md §12.5): where its route trigger stands (x, y, z as
+/// the game's +0x04, +0x08, +0x14), the heading of the marker the car is placed by, and where the GPS aims, as an
+/// offset from the new position (so the road point follows the place unless a pack says otherwise).
+fn place_fields() -> Vec<Field> {
+    let mut b = Builder(Vec::new());
+    for (i, k) in ["x", "y", "z"].iter().enumerate() {
+        b.f(k, &format!("Position {k}"), "place", "m", i * 4);
+        b.ranged(-100_000.0, 100_000.0);
+    }
+    b.f("heading", "Heading", "place", "deg", 0x0C);
+    b.ranged(0.0, 360.0);
+    for (i, k) in ["x", "y", "z"].iter().enumerate() {
+        b.f(&format!("gps.{k}"), &format!("GPS point {k} from the place"), "place", "m", 0x10 + i * 4);
+        b.ranged(-100_000.0, 100_000.0);
     }
     b.0
 }
@@ -681,6 +746,12 @@ impl Stack {
         out
     }
 
+    /// The names of the records any pack's entry names, sorted.
+    pub fn record_names(&self) -> Vec<String> {
+        let set: BTreeSet<&str> = self.layers.iter().flat_map(|(_, f)| f.entries.iter().map(|e| e.record.as_str())).collect();
+        set.into_iter().map(String::from).collect()
+    }
+
     /// The pack whose entry decides `record`'s `key` (the strongest that names it), with its value.
     pub fn winner(&self, record: &str, key: &str) -> Option<(&str, f64)> {
         self.layers.iter().rev().find_map(|(p, f)| f.get(record, key).map(|e| (p.as_str(), e.value)))
@@ -851,6 +922,42 @@ mod tests {
             }
             assert_eq!(r, base, "{}", fld.key);
         }
+    }
+
+    #[test]
+    fn a_place_record_has_named_fields_that_round_trip() {
+        let c = catalog(PLACE);
+        let keys: BTreeSet<&str> = c.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys.len(), c.len());
+        assert_eq!(c.len(), 7);
+        let mut spans: Vec<(usize, usize)> = c.iter().map(|f| (f.offset, f.offset + f.ty.size())).collect();
+        spans.sort();
+        assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0), "no overlap");
+        assert!(spans.last().unwrap().1 <= PLACE_NAME_AT, "the name stands behind the fields");
+        assert_eq!(record_size(PLACE), PLACE_SIZE);
+        let mut r = vec![0u8; PLACE_SIZE];
+        r[PLACE_NAME_AT..PLACE_NAME_AT + 6].copy_from_slice(b"CRIB_1");
+        assert_eq!(record_name(PLACE, &r), "CRIB_1");
+        let text = format!(
+            "schema = \"{SCHEMA}\"\nkind = \"place\"\n\n[[set]]\nrecord = \"CRIB_1\"\nfield = \"x\"\nvalue = 120.5\nguard = 100.25\n"
+        );
+        let f = parse(PLACE, text.as_bytes()).unwrap();
+        assert_eq!(render(&f), text);
+        let mut s = Stack::new();
+        s.push("p", f);
+        write(field(PLACE, "x").unwrap(), &mut r, 100.25);
+        assert!(s.apply(PLACE, &mut r).is_empty());
+        assert_eq!(read(field(PLACE, "x").unwrap(), &r), 120.5);
+        assert_eq!(s.record_names(), ["CRIB_1"]);
+        // A heading is a turn, a position stays inside the world's span.
+        let bad = |k: &str, v: &str| {
+            parse(PLACE, format!("schema = \"{SCHEMA}\"\nkind = \"place\"\n[[set]]\nrecord = \"X\"\nfield = \"{k}\"\nvalue = {v}\n").as_bytes())
+                .unwrap_err()
+                .rule
+        };
+        assert_eq!(bad("heading", "361.0"), Rule::Rec3);
+        assert_eq!(bad("x", "200000.0"), Rule::Rec3);
+        assert_eq!(bad("w", "1.0"), Rule::Rec2);
     }
 
     #[test]

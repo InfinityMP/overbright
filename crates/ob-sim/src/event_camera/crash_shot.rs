@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::{Vec2, Vec3};
 
 use ob_core::draw::camera::Camera;
@@ -15,7 +16,7 @@ pub struct NodeEdges {
 /// The crash camera's record (director +0x268, filled by Camera_Factory
 /// 0x5F1FE0 case 0x0F and re-aimed by case 0x10) as its mover 0x44BEA0
 /// copies it, with the second shot's place (director +0x290).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CrashShot {
     /// The eye (record +0x54 → director +0x270 / +0x280: two equal
     /// points, so the eye path 0x573490 stands still).
@@ -134,7 +135,7 @@ impl CrashShot {
         let fov = sample(&self.fov, f * 31.0);
         let bin = (fov * 182.044_45) as u16;
         let half = (bin >> 1) as f32 * std::f32::consts::TAU / 65536.0;
-        let tan = half.tan();
+        let tan = detmath::tan(half);
         let offset = self.eye - car;
         let dist = offset.length().max(1.0);
         let mut look = car;

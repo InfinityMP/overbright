@@ -16,13 +16,13 @@ mod testkit;
 fn drawn_cars_ground(game: &Game) -> usize {
     use crate::render::frame::cars::{CarSet, DrawnCars, TrafficSet};
     let d = game.sim.drive.as_ref().unwrap();
-    let poses = crate::render::snapshot::FramePoses::live(Some(d));
+    let poses = crate::render::snapshot::FramePoses::live(Some(d), game.sim.view.as_ref());
     let cars = DrawnCars::of_parts(
         &game.mode,
         game.sim.paused_race.as_ref(),
         game.sim.traffic.as_ref(),
         game.sim.encounters.as_ref(),
-        game.scenes.shop.as_ref(),
+        game.sim.scene.as_ref(),
         &poses,
         CarSet { paused_race: true, traffic: TrafficSet::Live },
     );

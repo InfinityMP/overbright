@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 /// Rear-wheel grip with Stability Control off (0x59D4A0, applied by the
@@ -174,7 +175,7 @@ impl CarState {
     pub(super) fn drift_assist(&mut self, h: &Handling, up: Vec3, down: usize) -> Vec3 {
         let layout = ob_assets::race::layout(h);
         let v = self.velocity;
-        let travel = if v.x == 0.0 && v.y == 0.0 { 0.0 } else { v.y.atan2(v.x) };
+        let travel = if v.x == 0.0 && v.y == 0.0 { 0.0 } else { detmath::atan2(v.y, v.x) };
         let pi = std::f32::consts::PI;
         let slip = (self.heading() - travel + pi).rem_euclid(std::f32::consts::TAU) - pi;
         let yaw_rate = self.spin.z;
@@ -252,7 +253,7 @@ impl CarState {
             // 0x591DA0: the heading (car +0x40C) less the direction of
             // travel, in (−π, π]; 0 under 1 m/s.
             let err = if forward_speed >= 1.0 {
-                let d = fwd.y.atan2(fwd.x) - self.velocity.y.atan2(self.velocity.x);
+                let d = detmath::atan2(fwd.y, fwd.x) - detmath::atan2(self.velocity.y, self.velocity.x);
                 (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
             } else {
                 0.0
@@ -581,7 +582,7 @@ impl CarState {
         if speed_now > 1e-4 && aero > 0.0 {
             let along = (self.velocity / speed_now).dot(fwd).max(0.0);
             // In drift events along⁴ with no floor.
-            let shape = if h.race.drift() { along.powi(4) } else { (along * along).max(0.4) };
+            let shape = if h.race.drift() { (along * along) * (along * along) } else { (along * along).max(0.4) };
             let tilt = if down_share >= 0.5 { 1.0 } else { up.z.max(0.0) };
             let k = shape * tilt * speed_now / self.catch_up;
             let (front, rear) = if down_share == 0.0 {
@@ -641,7 +642,7 @@ impl CarState {
             let s = &h.suspension[i / 2];
             let tyre = &h.tyres[i / 2];
             let (wf, wl) = {
-                let (sa, ca) = angles[i].sin_cos();
+                let (sa, ca) = detmath::sin_cos(angles[i]);
                 (rot * Vec3::new(ca, sa, 0.0), rot * Vec3::new(-sa, ca, 0.0))
             };
             let load = self.wheel_load(i, s, compressions, contacts, bump_visited, supported, rear_share, wl);
@@ -927,7 +928,7 @@ impl CarState {
             // Cornering costs drive: above 1 m/s, sin(slip angle) × 15% of
             // the side force comes off the drive force.
             if t.vx.abs() > 1.0 {
-                fx -= t.angle.sin() * fy * 0.15;
+                fx -= detmath::sin(t.angle) * fy * 0.15;
             }
             state.fx = fx;
             state.fy = fy;

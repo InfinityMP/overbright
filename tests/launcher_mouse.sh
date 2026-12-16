@@ -158,8 +158,49 @@ wait_until() { local n=$(($1 * 10)); shift; for _ in $(seq $n); do v=$("$@"); [ 
 screen_is() { [ "$(q screen)" = "$1" ] && echo yes; }
 row_shown() { [ -n "$(q row dirs "$1")" ] && echo yes; }
 in_dir() { q has "⟨$1⟩"; }
-WX=0 WY=0
-at() { X xdotool mousemove $((WX + $1)) $((WY + $2)); sleep 0.15; }
+WX=0 WY=0 LX=-1 LY=-1
+cursors() { grep -c 'launcher::input\] cursor ' "$L"; }
+# The client area's origin: a pointer move to a known spot, where the launcher saw it (a new cursor line). The
+# window may still be placed or sized again after its first frame (a loaded machine, Wine), so this is repeated
+# whenever a move is not seen where it was meant to land (at).
+locate() {
+  local d n
+  [ -n "${WIN:-}" ] || return 1
+  read -r GX GY < <(X xdotool getwindowgeometry "$WIN" | sed -nE 's/.*Position: (-?[0-9]+),(-?[0-9]+).*/\1 \2/p')
+  for d in 60 90 120 61 91 121; do
+    n=$(cursors)
+    X xdotool mousemove $((GX + d)) $((GY + d))
+    for _ in $(seq 30); do [ "$(cursors)" -gt "$n" ] && break; sleep 0.1; done
+    if [ "$(cursors)" -gt "$n" ]; then
+      read -r CX CY S < <(grep -oE 'cursor [0-9.]+,[0-9.]+ scale [0-9.]+' "$L" | tail -1 | sed -E 's/cursor ([0-9.]+),([0-9.]+) scale ([0-9.]+)/\1 \2 \3/')
+      WX=$((GX + d - ${CX%.*})) WY=$((GY + d - ${CY%.*})) LX=$((GX + d)) LY=$((GY + d))
+      return 0
+    fi
+  done
+  return 1
+}
+# at <x> <y>: the pointer to a client-area point, and the launcher's own cursor line for the move checked
+# against it (a window that moved since the origin was taken is found again and the move repeated).
+at() {
+  local k n cx cy
+  for k in 1 2 3 4; do
+    if [ $((WX + $1)) = "$LX" ] && [ $((WY + $2)) = "$LY" ]; then   # no motion, no event: step off first
+      X xdotool mousemove_relative -- 1 0; sleep 0.1
+    fi
+    n=$(cursors)
+    X xdotool mousemove $((WX + $1)) $((WY + $2)); LX=$((WX + $1)) LY=$((WY + $2))
+    for _ in $(seq 30); do [ "$(cursors)" -gt "$n" ] && break; sleep 0.1; done
+    if [ "$(cursors)" -gt "$n" ]; then
+      read -r cx cy < <(grep -oE 'cursor [0-9.]+,[0-9.]+' "$L" | tail -1 | sed -E 's/cursor ([0-9.]+),([0-9.]+)/\1 \2/')
+      if [ $((${cx%.*} - $1)) -ge -2 ] && [ $((${cx%.*} - $1)) -le 2 ] && [ $((${cy%.*} - $2)) -ge -2 ] && [ $((${cy%.*} - $2)) -le 2 ]; then
+        sleep 0.15; return 0
+      fi
+      echo "note: the launcher saw the pointer at $cx,$cy, not $1,$2 (the window moved): finding its origin again"
+    fi
+    locate || fail "the launcher saw no pointer move"
+  done
+  echo "note: the pointer was not seen at $1,$2 (outside the window?)"; sleep 0.15
+}
 click() { at "$1" "$2"; X xdotool click 1; sleep 0.35; }
 dclick() { at "$1" "$2"; X xdotool click --repeat 2 --delay 80 1; sleep 0.5; }
 click_id() { local p; p=$(q box "$1" "$2"); [ -n "$p" ] || fail "no $1 '$2' on $(q screen)"; click $p; }
@@ -175,18 +216,7 @@ STEP=a
 wait_until 60 screen_is first-run || fail "no first-run screen: $(tail -5 "$L")"
 WIN=$(X xdotool search --onlyvisible --name '^Overbright$' | head -1)
 [ -n "$WIN" ] || fail "no window on $DISP"
-read -r GX GY < <(X xdotool getwindowgeometry "$WIN" | sed -nE 's/.*Position: ([0-9]+),([0-9]+).*/\1 \2/p')
-# The client area's origin: a pointer move to a known spot, where the launcher saw it (a new cursor line).
-cursors() { grep -c 'launcher::input\] cursor ' "$L"; }
-for d in 60 90 120; do
-  n=$(cursors)
-  X xdotool mousemove $((GX + d)) $((GY + d))
-  for _ in $(seq 30); do [ "$(cursors)" -gt "$n" ] && break; sleep 0.1; done
-  [ "$(cursors)" -gt "$n" ] && break
-done
-read -r CX CY S < <(grep -oE 'cursor [0-9.]+,[0-9.]+ scale [0-9.]+' "$L" | tail -1 | sed -E 's/cursor ([0-9.]+),([0-9.]+) scale ([0-9.]+)/\1 \2 \3/')
-[ "$(cursors)" -gt "$n" ] && [ -n "${CX:-}" ] || fail "the launcher saw no pointer move"
-WX=$((GX + d - ${CX%.*})) WY=$((GY + d - ${CY%.*}))
+locate || fail "the launcher saw no pointer move"
 ok "window $WIN on $DISP, client area at $WX,$WY, scale factor $S"
 
 # ---- b ----------------------------------------------------------------------------------------

@@ -21,12 +21,24 @@ pub struct LooksApplied {
     /// The solid each copy was made from (copy `base_solids + k` of `origin[k]`).
     origin: Vec<usize>,
     /// The copies made, by (solid, swaps as hashes, tint bits).
-    made: HashMap<(usize, Vec<(u32, u32)>, Option<[u32; 3]>), usize>,
+    made: HashMap<(usize, Vec<(u32, u32)>, Option<[u32; 3]>, Option<usize>), usize>,
     /// How many placements have a look now.
     pub placements: usize,
     /// The looks left out, one by one (the mod folder, the prop's key, why): the install is not the one the mod
     /// was made for, or a swap would change the model's edges. Made again by every [`World::apply_looks`].
     pub skipped: Vec<(String, String, String)>,
+    /// How many added and moved props took a tint from their neighbours' light (`super::ambient`).
+    pub lit: usize,
+    /// How many added and moved props took the pool of a placed lamp (`super::lamps`).
+    pub pooled: usize,
+    /// The lamps the mods place on this world (`World::apply_lamps`; kept across [`World::strip_looks`]).
+    pub(super) lamps: Vec<crate::tools::map::PlacedLamp>,
+    /// The light packs that hold lamp records and how many lights each had before them (index, count).
+    pub(super) lamp_packs: Vec<(usize, usize)>,
+    /// The original placements by place, for the neighbours' light (built once a world).
+    pub(super) ambient_index: Option<std::sync::Arc<super::ambient::AmbientIndex>>,
+    /// The neighbours' light found so far, by (place, radius, placement left out).
+    pub(super) light_cache: HashMap<([u32; 3], u32, usize), Option<[f32; 3]>>,
 }
 
 impl LooksApplied {
@@ -51,8 +63,9 @@ fn edge_class(t: &Texture) -> (bool, ob_formats::formats::texture::Blend) {
 
 impl World {
     /// The region's texture of this name.
+    #[allow(clippy::disallowed_methods, reason = "min over every match: order-free")]
     pub fn texture_named(&self, name: &str) -> Option<&Texture> {
-        self.textures.get(&bin_hash(name)).filter(|t| t.name == name).or_else(|| self.textures.values().find(|t| t.name == name))
+        self.textures.get(&bin_hash(name)).filter(|t| t.name == name).or_else(|| self.textures.iter().filter(|(_, t)| t.name == name).min_by_key(|(h, _)| **h).map(|(_, t)| t))
     }
 
     /// The name of the texture with hash `h` when the region has it.
@@ -78,6 +91,7 @@ impl World {
     /// The region's textures that can stand where `from` is on a prop without changing its edges (the same
     /// cut-out and blend), sorted by name, `from` itself left out. All of the region's textures when `from`
     /// is not one of them.
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
     pub fn swap_choices(&self, from: &str) -> Vec<String> {
         let class = self.texture_named(from).map(edge_class);
         let mut v: Vec<String> = self
@@ -121,6 +135,18 @@ impl World {
         self.placements.get(i).map(|p| self.origin_solid(p.solid))
     }
 
+    /// How many other visible placements use the same model as placement `i` (before any look: a copy made for a
+    /// texture swap, a tint, a neighbour's light or a lamp's pool counts as its original). The map editor warns
+    /// about it: the light of an added or moved prop is made on a model copy of its own, so it never reaches them.
+    pub fn model_sharers(&self, i: usize) -> usize {
+        let Some(m) = self.plain_solid(i) else { return 0 };
+        self.placements
+            .iter()
+            .enumerate()
+            .filter(|(j, p)| *j != i && p.flags & super::HIDDEN_FLAG == 0 && self.origin_solid(p.solid) == m)
+            .count()
+    }
+
     /// Whether placement `i` has a look now.
     pub fn has_look(&self, i: usize) -> bool {
         self.placements.get(i).is_some_and(|p| self.origin_solid(p.solid) != p.solid)
@@ -144,6 +170,7 @@ impl World {
             s.textures.hash(&mut h);
             s.vertices.iter().for_each(|v| v.color.hash(&mut h));
         }
+        self.lamp_signature().hash(&mut h);
         LookState { placements, solids: self.solids.len(), copies: h.finish() }
     }
 
@@ -160,14 +187,18 @@ impl World {
         self.solids.truncate(base);
         self.map_overlay.looks.made.clear();
         self.map_overlay.looks.placements = 0;
+        self.map_overlay.looks.lit = 0;
+        self.map_overlay.looks.pooled = 0;
         self.map_overlay.looks.skipped.clear();
         self.light_placements = Default::default();
         self.light_by_section = Default::default();
     }
 
     /// The copy of solid `s` with `swaps` (hash → hash) and `tint` made (or the one made before).
-    fn look_copy(&mut self, s: usize, swaps: &[(u32, u32)], tint: Option<[f32; 3]>) -> usize {
-        let key = (s, swaps.to_vec(), tint.map(|t| t.map(f32::to_bits)));
+    ///
+    /// `pool`: the placement whose place the copy gets the placed lamps' light for, per corner (a copy of its own).
+    fn look_copy(&mut self, s: usize, swaps: &[(u32, u32)], tint: Option<[f32; 3]>, pool: Option<usize>) -> usize {
+        let key = (s, swaps.to_vec(), tint.map(|t| t.map(f32::to_bits)), pool);
         if let Some(&c) = self.map_overlay.looks.made.get(&key) {
             return c;
         }
@@ -187,6 +218,16 @@ impl World {
                 v.color = [by(b, t[2]), by(g, t[1]), by(r, t[0]), a];
             }
         }
+        if let Some(i) = pool {
+            let t = self.placements[i].transform;
+            let lamps = &self.map_overlay.looks.lamps;
+            for v in &mut c.vertices {
+                let add = super::lamps::pool_at(lamps, t.transform_point3(glam::Vec3::from_array(v.position)));
+                if add != [0.0; 3] {
+                    v.color = super::lamps::lit_colour(v.color, add);
+                }
+            }
+        }
         let at = self.solids.len();
         self.solids.push(c);
         let looks = &mut self.map_overlay.looks;
@@ -197,17 +238,25 @@ impl World {
     }
 
     /// Make the looks of `mods` (folder, look) for `region` on the placements they name, after the edits that
-    /// move, hide and add placements. A look naming a placement or a texture this install has not, or a swap that
-    /// would change the model's edges, is left out and listed in `map_overlay.skipped`. Looks already on the
-    /// world are taken off first.
+    /// move, hide and add placements, and give every added and moved prop the light of its neighbours
+    /// ([`World::neighbour_tints`], multiplied with its own tint). A look naming a placement or a texture this
+    /// install has not, or a swap that would change the model's edges, is left out and listed in
+    /// `map_overlay.skipped`. Looks already on the world are taken off first.
     pub fn apply_looks(&mut self, region: &str, mods: &[(&str, &PropLook)]) -> bool {
         let had = self.map_overlay.looks.base_solids.is_some();
         self.strip_looks();
         let todo: Vec<&(&str, &PropLook)> = mods.iter().filter(|(_, l)| l.region.eq_ignore_ascii_case(region) && !l.is_plain()).collect();
-        if todo.is_empty() {
+        let lit = if self.map_overlay.added.is_empty() && self.map_overlay.original_transform.is_empty() {
+            Vec::new()
+        } else {
+            self.neighbour_tints()
+        };
+        let pooled = self.lamp_lit_placements();
+        if todo.is_empty() && lit.is_empty() && pooled.is_empty() {
             return had;
         }
-        let mut placed = 0;
+        // Each prop's swaps and tint, in placement order (a later look of one prop replaces an earlier one).
+        let mut want: std::collections::BTreeMap<usize, (Vec<(u32, u32)>, Option<[f32; 3]>)> = Default::default();
         let mut skipped: Vec<(String, String, String)> = Vec::new();
         for (folder, l) in todo {
             let (i, key) = match &l.key {
@@ -242,19 +291,36 @@ impl World {
             }
             pairs.sort_unstable();
             let tint = l.tint.filter(|t| *t != [1.0; 3]);
-            if pairs.is_empty() && tint.is_none() {
+            want.insert(i, (pairs, tint));
+        }
+        let lit_count = lit.len();
+        for &i in &pooled {
+            want.entry(i).or_default();
+        }
+        for (i, light) in lit {
+            let (_, tint) = want.entry(i).or_default();
+            let own = tint.unwrap_or([1.0; 3]);
+            *tint = Some(std::array::from_fn(|c| own[c] * light[c]));
+        }
+        let mut placed = 0;
+        for (i, (pairs, tint)) in want {
+            let tint = tint.filter(|t| *t != [1.0; 3]);
+            let pool = pooled.binary_search(&i).is_ok().then_some(i);
+            if pairs.is_empty() && tint.is_none() && pool.is_none() {
                 continue;
             }
             let p = self.placements[i].clone();
-            let solid = self.look_copy(p.solid, &pairs, tint);
-            let low = p.low_solid.map(|s| self.look_copy(s, &pairs, tint));
-            let mid = p.mid_solid.map(|s| self.look_copy(s, &pairs, tint));
+            let solid = self.look_copy(p.solid, &pairs, tint, pool);
+            let low = p.low_solid.map(|s| self.look_copy(s, &pairs, tint, pool));
+            let mid = p.mid_solid.map(|s| self.look_copy(s, &pairs, tint, pool));
             let q = &mut self.placements[i];
             (q.solid, q.low_solid, q.mid_solid) = (solid, low, mid);
             self.changed.push(i);
             placed += 1;
         }
         self.map_overlay.looks.placements = placed;
+        self.map_overlay.looks.lit = lit_count;
+        self.map_overlay.looks.pooled = pooled.len();
         for (pack, key, why) in &skipped {
             log::warn!("map mods: {pack}: look of {key} skipped: {why}");
         }
@@ -262,7 +328,11 @@ impl World {
         self.light_placements = Default::default();
         self.light_by_section = Default::default();
         if placed > 0 {
-            log::info!("map mods on {region}: {placed} prop(s) with a texture swap or tint, {} model copies", self.map_overlay.looks.copies());
+            log::info!(
+                "map mods on {region}: {placed} prop(s) with a texture swap, a tint or their neighbours' light ({lit_count} lit by their neighbours, {} by placed lamps), {} model copies",
+                pooled.len(),
+                self.map_overlay.looks.copies()
+            );
         }
         true
     }

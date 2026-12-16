@@ -43,7 +43,7 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime, Vec<u8>)> 
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap() {
+        for e in ob_core::dir_order::read_dir(&d).unwrap() {
             let p = e.unwrap().path();
             let m = std::fs::metadata(&p).unwrap();
             if m.is_dir() {
@@ -73,7 +73,7 @@ fn set_read_only(root: &Path, ro: bool) {
     use std::os::unix::fs::PermissionsExt;
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).unwrap() {
+        for e in ob_core::dir_order::read_dir(&d).unwrap() {
             let p = e.unwrap().path();
             if p.is_dir() {
                 stack.push(p.clone());

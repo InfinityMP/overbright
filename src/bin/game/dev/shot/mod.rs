@@ -572,7 +572,7 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
     let rollers = game.dyno.rollers.as_ref().filter(|_| game.on_dyno_track()).map(|r| r.transforms());
     let dyno_view = game.tuning_menu_over_world() && game.on_dyno_track();
     let shot_mover = game.view_history_key();
-    if let (true, Some(d)) = (over_world, game.sim.drive.as_mut()) {
+    if let (true, Some(d), Some(v)) = (over_world, game.sim.drive.as_mut(), game.sim.view.as_mut()) {
         if dyno_view {
             let (at, turn) = game.dyno.rest.unwrap_or((d.state.position, d.state.orientation));
             d.camera = dyno_camera(at, turn, game.dyno.distance);
@@ -660,9 +660,9 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
         };
         // A still's visuals stepped once at its camera and drawn
         // at once, as every frame did before the tick form.
-        crate::render::visuals::still_step(d, &inputs.settings, inputs.gate_glow);
+        crate::render::visuals::still_step(d, v, &inputs.settings, inputs.gate_glow);
         // A still is drawn on its tick (α = 1).
-        let poses = crate::render::snapshot::FramePoses::live(Some(&*d));
+        let poses = crate::render::snapshot::FramePoses::live(Some(&*d), Some(&*v));
         let mut camera = d.camera;
         let ctx = SceneCtx {
             gpu: &gpu,
@@ -670,6 +670,7 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
             color: &scene,
             depth: &depth,
             d,
+            v,
             camera: &mut camera,
             render: &mut game.render,
             game: SceneGame {
@@ -678,8 +679,8 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
                 paused_race: game.sim.paused_race.as_ref(),
                 traffic: game.sim.traffic.as_ref(),
                 encounters: game.sim.encounters.as_ref(),
-                shop_scene: game.scenes.shop.as_ref(),
-                scene_crowd: game.scenes.crowd.as_ref(),
+                shop_scene: game.sim.scene.as_ref(),
+                scene_crowd: game.sim.crowd.as_ref(),
                 ghost: game.ghost.as_ref(),
                 online: Some(&game.online).filter(|o| o.active()),
                 settings: &game.settings,
@@ -752,8 +753,9 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
         let rain = game
             .sim.drive
             .as_ref()
+            .zip(game.sim.view.as_ref())
             .filter(|_| in_game)
-            .map(|d| (d.rain_frame(d.fog.rain_color, None, opts.lens_drops), d.world.textures.get(&ob_formats::formats::hash::bin_hash("RAINDROPPC"))));
+            .map(|(d, v)| (d.rain_frame(v.fog.rain_color, None, opts.lens_drops), d.world.textures.get(&ob_formats::formats::hash::bin_hash("RAINDROPPC"))));
         match rain {
             Some((frame, tex)) => post.set_rain(&gpu, frame, tex),
             None => post.set_rain(&gpu, Default::default(), None),

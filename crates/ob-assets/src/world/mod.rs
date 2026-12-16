@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 //! Loading a whole track into memory: every streaming section's solids,
 //! textures and scenery, resolved into a flat list of placed meshes.
 //!
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use crate::collision::{BarrierSwitches, Collision, Source};
 use ob_formats::formats::collision::BarrierGroup;
-use ob_formats::formats::lights::{FlarePack, LightPack};
+use ob_formats::formats::lights::{FlarePack, LightPack, WorldLight};
 use ob_formats::formats::parameter_map::ParameterMap;
 use ob_formats::formats::solid::Solid;
 use ob_formats::formats::texture::Texture;
@@ -18,12 +19,15 @@ use ob_formats::formats::texture_anim::TextureAnimation;
 use ob_formats::formats::track::StreamingSection;
 use ob_formats::formats::visibility::Visibility;
 
+mod ambient;
 mod anims;
 mod cache;
 mod data;
+mod lamps;
 mod looks;
 mod map_overlay;
 mod parse;
+mod mesh_collision;
 mod prop_collision;
 mod props;
 mod query;
@@ -32,8 +36,11 @@ mod scenery;
 pub use self::anims::*;
 pub use self::data::*;
 pub use self::props::Prop;
+pub use self::ambient::{radius_of as ambient_radius, PropLight};
+pub use self::lamps::lamp_light;
 pub use self::looks::{LookState, LooksApplied};
 pub use self::map_overlay::{MATCH_DISTANCE, MapIndex, parts_of, transform_of};
+pub use self::mesh_collision::{Error as MeshCollisionError, Mesh, MeshFaces, Params as MeshParams, Report as MeshCollisionReport, apply as apply_mesh_collision, face_of_record, faces_from_mesh};
 pub use self::prop_collision::{CollisionOrigin, DrawnCollision, LocalFace, PropCollision, SceneryEdit, WriteError, cells_of, face_key, packs_of, same_floor, world_face, write_edited_packs};
 use self::parse::*;
 pub use self::cache::geometry;
@@ -545,3 +552,6 @@ mod lookahead_tests {
         assert_eq!(lookahead_admits(&set, 2405, &|_, _| false, &all), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod order_tests;

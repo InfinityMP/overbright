@@ -246,6 +246,46 @@ impl HullReach {
 }
 
 impl Car {
+    /// A car with a physics record and nothing else: no models, textures or animations, and the game's default box as
+    /// its hull (what `Car::load` gives a car without a `_CV` volume). For checks that run without the game's files
+    /// (`ob_world::public_check`); the drawn parts are empty.
+    pub fn bare(name: &str, car_type: CarType) -> Car {
+        let (hull, hull_links) = collision_hull(&[], name);
+        Car {
+            name: name.to_string(),
+            car_type,
+            solids: Vec::new(),
+            parts: Vec::new(),
+            textures: HashMap::new(),
+            light_materials: HashMap::new(),
+            texture_remap: HashMap::new(),
+            light_material_remap: HashMap::new(),
+            rim_material: None,
+            brake_material: None,
+            camber: 0.0,
+            audio_material: None,
+            mirror_material: None,
+            hull_reach: HullReach::of(&hull),
+            hull,
+            hull_links,
+            headlight_pool_color: [0x90, 0xAA, 0x90],
+            neon: Default::default(),
+            neon_tubes: Vec::new(),
+            engine_neon: None,
+            trunk_neon: None,
+            part_paints: [None; 7],
+            doorline: String::new(),
+            shadow_box: (Vec3::ZERO, Vec3::ZERO),
+            light_flares: Vec::new(),
+            animations: None,
+            part_styles: Default::default(),
+            exhausts: Vec::new(),
+            wheel_shift: [0.0; 4],
+            purge: None,
+            look_parts: Default::default(),
+        }
+    }
+
     /// The offset the hull's shape carries (shape +0x40 with +0x3E set):
     /// the car's centre of mass for a `_CV` hull (0x5AEC30 writes the
     /// car's +0x20 record's, 0x5B5060 the body's vtable +0x1C = 0x5ED410

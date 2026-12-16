@@ -2,7 +2,7 @@
   "command": "data.show",
   "error": {
     "kind": "usage",
-    "message": "--kind: no kind `rac`: use placement or race or car or part or preset or event or stage or sponsor or milestone or cash-pickup or challenge or trick or track or strings. Did you mean `race`?",
+    "message": "--kind: no kind `rac`: use placement or race or car or part or preset or event or stage or sponsor or milestone or cash-pickup or challenge or trick or track or magazine-camera or magazine-setup or magazine-envmap or showcase-camera or showcase-light or showcase-setup or strings. Did you mean `race`?",
     "reason": "bad_kind"
   },
   "exit": 2,

@@ -271,8 +271,8 @@ pub(super) fn winchain(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         .map(|e| e.index)
         .context("a stage-2 sprint")?;
     game.start_race(e, false, false)?;
-    game.scenes.shop = None;
-    game.scenes.crowd = None;
+    game.sim.scene = None;
+    game.sim.crowd = None;
     if let Mode::Race(r) = &mut game.mode {
         r.timing.clock = 0.0;
     }

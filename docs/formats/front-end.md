@@ -3542,8 +3542,8 @@ follows from the selection alone). What each list's fill passes to it:
   from 0x57D910 against 0x7F6DE4, kept at 0x8383CC, waited for with the
   last argument) and the font sets loaded (0x494D60(set, 8, …), each a list
   of eight texture hashes, **inferred** to be the font pages); then
-  0x468F30(id) on 0x82B884 (**inferred**: the speech bank by language,
-  docs/formats/audio.md), the metric default 0x83AA1A = (id ≠ 0), the FE
+  0x468F30(id) on 0x82B884 (stores the id at +0xC, which picks the
+  speech bank by language: docs/formats/audio.md "Speech bank by language"), the metric default 0x83AA1A = (id ≠ 0), the FE
   refresh 0x50C7E0 when the FE exists, the number separators 0x43CB20(a,
   b, 3) — English and 8+: '.' and ','; French: ',' and ' '; German to
   Danish: ',' and '.' (**inferred** which is the decimal mark; Overbright's `frontend::format::Separators`) — and, when

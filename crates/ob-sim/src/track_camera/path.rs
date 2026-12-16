@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::{Mat4, Vec3};
 
 use super::route_director::chains;
@@ -158,7 +159,7 @@ pub const LENS_HALF_WIDTH: f32 = 15.965;
 
 /// A focal length's angle (radians), as camera +0xC4 holds it.
 pub fn lens_angle(focal: f32) -> f32 {
-    2.0 * (LENS_HALF_WIDTH / focal.max(1e-3)).atan()
+    2.0 * detmath::atan(LENS_HALF_WIDTH / focal.max(1e-3))
 }
 
 /// The director's track state: the shot held while the car stays on its
@@ -224,8 +225,8 @@ pub fn visible(e: &CameraEntry, car: Mat4, view: &View, blocked: &mut dyn FnMut(
         return false;
     }
     if dot >= 0.866 {
-        let near = 1.0 / (inv.transform_point3(view.eye).length() * (view.fov * 0.5).tan());
-        let far = 1.0 / (eye0.length() * (lens_angle(e.fov[0]) * 0.5).tan());
+        let near = 1.0 / (inv.transform_point3(view.eye).length() * detmath::tan(view.fov * 0.5));
+        let far = 1.0 / (eye0.length() * detmath::tan(lens_angle(e.fov[0]) * 0.5));
         if (far - near).abs() / near.max(far) <= 0.5 {
             return false;
         }

@@ -8,6 +8,7 @@
 //! See docs/formats.md, "AI route layer", for what is verified and what is
 //! inferred.
 
+use ob_core::detmath;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -155,7 +156,7 @@ impl ResetZone {
     /// **inferred**; the retail one has z 0).
     pub fn place(&self) -> Option<(Vec2, f32)> {
         (self.trigger.position.z == 0.0)
-            .then(|| (self.trigger.position.truncate(), self.direction.y.atan2(self.direction.x)))
+            .then(|| (self.trigger.position.truncate(), detmath::atan2(self.direction.y, self.direction.x)))
     }
 
     fn parse_kind(d: &[u8], want: u32) -> Vec<ResetZone> {
@@ -206,9 +207,12 @@ impl AiRoutes {
             track.number,
             if backward { "B" } else { "F" }
         ));
-        let data = ob_core::game_fs::read_file(&path).with_context(|| format!("reading {}", path.display()))?;
-        let paths = ob_core::game_fs::read(root, &format!("TRACKS/ROUTES{}/Paths{}.bin", track.region, track.number))
-            .unwrap_or_default();
+        let data = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
+        let paths = ob_core::game_fs::read_route(&ob_core::game_fs::path(
+            root,
+            &format!("TRACKS/ROUTES{}/Paths{}.bin", track.region, track.number),
+        ))
+        .unwrap_or_default();
         Ok(AiRoutes {
             file: RouteFile::parse(&data),
             track: u32::from(track.number),

@@ -30,7 +30,7 @@ pub struct Wheel {
 }
 
 /// One camera position from the car's own table (record +0x720).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CameraView {
     /// 0 far chase, 1 near chase, 2 bumper, 3 driver, 4 hood, 5 high chase.
     pub kind: u16,
@@ -212,6 +212,11 @@ pub fn overlay_career_body<'a>(kind: &str, body: &'a [u8], pool: &[u8]) -> std::
 /// Applies the packs' overlays to one car type record as the game reads it from GLOBALB (before upgrades or tuning).
 pub fn apply_overlays(record: &mut [u8]) {
     apply_overlays_of(ob_asset_format::records::CAR, record);
+}
+
+/// The names of the records the mounted packs' overlays of `kind` name (sorted); empty with none mounted.
+pub fn overlay_record_names(kind: &str) -> Vec<String> {
+    overlay_stack(kind).record_names()
 }
 
 /// Whether any mounted pack has an overlay of `kind` (the readers copy a record only then).

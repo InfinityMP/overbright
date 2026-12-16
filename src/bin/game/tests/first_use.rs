@@ -421,7 +421,7 @@ fn water_at_each_tier_is_ready_before_its_first_frame() {
         at_the_fountains(&mut game);
         let made = made_by_frames(&mut game, 20);
         assert!(made.is_empty(), "water tier {tier} loaded: made in its frames: {made:?}");
-        assert!(game.sim.drive.as_ref().unwrap().effects.water.active(), "water tier {tier}: the fountains in view");
+        assert!(game.sim.view.as_ref().unwrap().effects.water.active(), "water tier {tier}: the fountains in view");
     }
     // The tiers switched to in turn at the fountains (the settings warm-up
     // first, as the options screen's next frame does), then Extreme's rows
@@ -781,7 +781,7 @@ fn a_water_kept_across_a_car_change_is_a_new_one() {
         }
         game.explore(at).unwrap();
         assert!(game.render.resident_water.is_none(), "taken by the load");
-        let digest = game.sim.drive.as_ref().unwrap().effects.water.new_drive_digest();
+        let digest = game.sim.view.as_ref().unwrap().effects.water.new_drive_digest();
         let mut pictures = Vec::new();
         for _ in 0..5 {
             game.step_for(1.0 / 60.0).unwrap();
@@ -861,7 +861,7 @@ fn a_car_change_made_ready_in_the_menus_is_the_one_made_at_the_exit() {
         game.explore(at).unwrap();
         assert!(game.loads.kept_ahead.is_none() && game.render.kept_extras.is_none(), "taken by the load");
         let drive = game.sim.drive.as_ref().unwrap();
-        let (world, digest) = (drive.world.to_sections(), drive.effects.water.new_drive_digest());
+        let (world, digest) = (drive.world.to_sections(), game.sim.view.as_ref().unwrap().effects.water.new_drive_digest());
         let mut pictures = Vec::new();
         for _ in 0..5 {
             game.step_for(1.0 / 60.0).unwrap();
@@ -975,7 +975,7 @@ fn a_lost_race_ending_takes_the_companion_built_ahead() {
                     std::thread::sleep(std::time::Duration::from_millis(2));
                 }
             }
-            let companion = game.scenes.shop.as_ref().and_then(|s| s.companion.as_ref()).map(|c| c.id.key());
+            let companion = game.sim.scene.as_ref().and_then(|s| s.companion.as_ref()).map(|c| c.id.key());
             if let Some(id) = companion {
                 offered.get_or_insert(game.render.cars_ahead.has_ready(id));
             }

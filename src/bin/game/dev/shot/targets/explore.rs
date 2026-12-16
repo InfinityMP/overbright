@@ -617,9 +617,7 @@ pub(super) fn shopenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     let name = std::env::var("NFSU2_SHOP").unwrap_or_else(|_| "CC_CAR_LOT_1".into());
     if name == "list" {
-        let markers =
-            career::load_markers(&ob_core::game_fs::path(&game.game_data.root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/TrackPosMarkersFreeRoam.bin")))
-                .unwrap_or_default();
+        let markers = ob_assets::frontend::career::places::load_free_roam_markers(&game.game_data.root).unwrap_or_default();
         for s in &game.game_data.career.shops {
             eprintln!("shop {} {:?}", s.name, markers.iter().find(|m| m.name == s.hash).map(|m| m.position));
         }
@@ -633,7 +631,7 @@ pub(super) fn shopenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     anyhow::ensure!(game.start_shop_scene(kind, lot), "the shop scene");
     let frames = std::env::var("NFSU2_FRAMES").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(30);
     for _ in 0..frames {
-        if game.scenes.shop.is_none() {
+        if game.sim.scene.is_none() {
             break;
         }
         game.advance_for(1.0 / 30.0)?;
@@ -883,9 +881,9 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             }
             Ok(())
         })?;
-        if fx_shot && let Some(d) = game.sim.drive.as_ref() {
-            let fx = &d.effects.sparks_fire.sim;
-            let flames = d.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY).count();
+        if fx_shot && let (Some(d), Some(v)) = (game.sim.drive.as_ref(), game.sim.view.as_ref()) {
+            let fx = &v.effects.sparks_fire.sim;
+            let flames = v.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY).count();
             if env.fx.dump {
                 for s in fx.sparks.iter().take(6) {
                     eprintln!(
@@ -903,13 +901,14 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 d.state.speed() * 3.6,
                 d.state.drivetrain.as_ref().map_or(0, |t| t.gear),
                 fx.sparks.len(),
-                d.effects.system.particles.len(),
+                v.effects.system.particles.len(),
                 d.car.car_type.turbo_level,
                 d.state.position
             );
         }
         if std::env::var_os("NOS_SHOT").is_some() && i % 15 == 0 {
             let d = game.sim.drive.as_ref().unwrap();
+            let v = game.sim.view.as_ref().unwrap();
             eprintln!("compression {:?}", d.state.wheel_poses(&d.car).map(|w| w.lift));
             eprintln!(
                 "t {:.1} speed {:.1} km/h nitrous {:?} capacity {} shots {} stage {} particles {}",
@@ -919,10 +918,10 @@ pub(super) fn explore(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 d.car.car_type.handling.nitrous_capacity,
                 d.car.car_type.handling.nitrous_shots,
                 d.state.drivetrain.as_ref().map_or(0, |t| t.nitrous),
-                d.effects.system.particles.len()
+                v.effects.system.particles.len()
             );
             // The purge's share (NOS_PURGE: car effect kinds 13 / 14).
-            let purge = d.effects.system.particles.iter().filter(|p| p.palette != 0).count();
+            let purge = v.effects.system.particles.iter().filter(|p| p.palette != 0).count();
             eprintln!("purge particles {purge} groups {:08X?}", d.car.purge.as_ref().map(|f| f.groups));
         }
     }
@@ -1231,7 +1230,7 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use crate::online_net::ResultLine;
     use ob_net_proto::FinishStatus;
     let mode = online_roam(game, cx)?;
-    let line = |name: &str, place, status, time_ms| ResultLine { name: name.into(), place, status, time_ms };
+    let line = |name: &str, place, status, time_ms: Option<u32>| ResultLine { name: name.into(), place, status, value: time_ms.map(ob_net_proto::RaceValue::Time), time_ms, flagged: false };
     game.online_play.results = Some((
         vec![
             line("Night Rider", 1, FinishStatus::Finished, Some(61_240)),

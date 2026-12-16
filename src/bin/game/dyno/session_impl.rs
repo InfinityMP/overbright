@@ -70,7 +70,7 @@ impl Game {
         let Some((line, heading)) = self.dyno_start_line() else { return menu };
         let ground = Vec3::new(line.x, line.y, d.world.grid_height(line));
         let camera = scene.camera_track(&ob_sim::shop_scene::load_cameras(&self.game_data.root)).cloned();
-        self.scenes.shop = Some(ShopRun {
+        self.sim.scene = Some(ShopRun {
             audio: ob_sim::shop_scene::audio::Run::with_carry(self.pacing.cadence.clock.carry),
             companion: None,
             car_slot: 1,
@@ -125,7 +125,7 @@ impl Game {
         let Some((line, heading)) = self.dyno_start_line() else { return false };
         let ground = Vec3::new(line.x, line.y, d.world.grid_height(line));
         let camera = scene.camera_track(&ob_sim::shop_scene::load_cameras(&self.game_data.root)).cloned();
-        self.scenes.shop = Some(ShopRun {
+        self.sim.scene = Some(ShopRun {
             audio: ob_sim::shop_scene::audio::Run::with_carry(self.pacing.cadence.clock.carry),
             companion: None,
             car_slot: 1,

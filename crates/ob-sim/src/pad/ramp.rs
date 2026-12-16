@@ -8,7 +8,7 @@
 //! the running means) is untouched and reads the ramped value.
 
 /// The ramped digital steer, −1 (left) .. 1 (right) as `Controls::steer`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SteerRamp {
     pub value: f32,
 }

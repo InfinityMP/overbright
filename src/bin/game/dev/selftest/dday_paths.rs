@@ -84,10 +84,10 @@ pub(crate) fn selftest_dday_paths(game: &mut Game) -> Result<()> {
         game.advance_for(1.0 / 60.0)?;
     }
     anyhow::ensure!(
-        matches!(game.mode, Mode::Explore) && game.scenes.shop.is_none(),
+        matches!(game.mode, Mode::Explore) && game.sim.scene.is_none(),
         "Resume goes to the city, no movie or start scene (mode {}, scene {})",
         flow_mode(&game.mode),
-        game.scenes.shop.is_some()
+        game.sim.scene.is_some()
     );
     anyhow::ensure!(game.career_world.dday.state == 9 && !game.career_world.dday.holds_input(), "the D-Day script over (0x5404FE), the car free");
     drive_off(game, "resumed D-Day")?;
@@ -96,8 +96,17 @@ pub(crate) fn selftest_dday_paths(game: &mut Game) -> Result<()> {
     // and the player quits from there: the scene goes with the track, so
     // the main menu plays its songs (it stopped them while it lingered,
     // the reported "silent menus").
+    // In the start scene Esc does nothing (#676, as the original); the
+    // pause is opened directly there so the scene's teardown on a quit
+    // stays covered.
     fn quit(game: &mut Game) -> Result<()> {
+        let career_scene =
+            game.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career);
         press(game, KeyCode::Escape)?;
+        if career_scene {
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "Esc in the start scene opens no pause");
+            game.mode = game.icon_menu(MenuKind::ExplorePause);
+        }
         anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "Esc pauses");
         game.act(Action::QuitToMainMenu, MenuKind::ExplorePause)?;
         game.menu_key(Key::Left)?;
@@ -144,14 +153,14 @@ pub(crate) fn selftest_dday_paths(game: &mut Game) -> Result<()> {
         for _ in 0..10 {
             game.advance_for(1.0 / 60.0)?;
         }
-        anyhow::ensure!(game.scenes.shop.is_some(), "the career's start scene");
+        anyhow::ensure!(game.sim.scene.is_some(), "the career's start scene");
         Ok(())
     }
     quit(game)?;
     new_career(game, true)?;
     quit(game)?;
     anyhow::ensure!(
-        game.scenes.shop.is_none() && game.music_context() == MusicContext::FrontEnd,
+        game.sim.scene.is_none() && game.music_context() == MusicContext::FrontEnd,
         "the main menu after quitting in the start scene: no scene left, the front end's music ({:?})",
         game.music_context()
     );

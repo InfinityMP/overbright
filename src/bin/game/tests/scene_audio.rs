@@ -33,7 +33,7 @@ fn shop_pattern_native_envelope_and_skip_reentry_lifetime() {
     for _ in 0..400 {
         game.step_for(1.0 / 60.0).unwrap();
         game.audio.as_ref().unwrap().mixer.pump(800, &mut pcm);
-        let Some(run) = game.scenes.shop.as_ref() else { break };
+        let Some(run) = game.sim.scene.as_ref() else { break };
         if run.audio.updates == tick {
             continue;
         }
@@ -75,7 +75,7 @@ fn shop_pattern_native_envelope_and_skip_reentry_lifetime() {
             // The window's own path at that display rate: the ticks
             // its frames hold; compared at the scene's audio update count.
             game.advance(dt).unwrap();
-            let Some(run) = game.scenes.shop.as_ref() else { break };
+            let Some(run) = game.sim.scene.as_ref() else { break };
             let tick = run.audio.updates;
             if tick == 0 {
                 continue;
@@ -102,7 +102,7 @@ fn shop_pattern_native_envelope_and_skip_reentry_lifetime() {
             game.step_for(1.0 / 60.0).unwrap();
         }
         game.key(KeyCode::Enter, &mut || panic!("unexpected exit")).unwrap();
-        assert!(game.scenes.shop.is_none());
+        assert!(game.sim.scene.is_none());
         assert!(matches!(game.mode, Mode::Menu(_)));
         game.engine_sound(1.0 / 60.0);
         assert!(!game.audio.as_ref().unwrap().scripted_engine);
@@ -118,7 +118,7 @@ fn shop_pattern_native_envelope_and_skip_reentry_lifetime() {
     for _ in 0..300 {
         game.step_for(1.0 / 60.0).unwrap();
     }
-    assert!(game.scenes.shop.is_none() && matches!(game.mode, Mode::Menu(_)));
+    assert!(game.sim.scene.is_none() && matches!(game.mode, Mode::Menu(_)));
     assert!(!game.audio.as_ref().unwrap().scripted_engine, "natural completion tears down scripted state");
     println!(
         "shop audio:{matched} native context states,30/144/240 FPS,3 actual Enter skips/fresh reentries,natural completion; offline RMS={rms:.6}"
@@ -165,7 +165,7 @@ fn player_nitro_car_frame_coverage() {
                 let stage = d.state.drivetrain.as_ref().unwrap().nitrous;
                 if stage != 0 && !ob_audio::audio::carfx::purging(stage, d.state.speed(), d.state.gas()) {
                     active += 1;
-                    let mut fx = d.effects.system.clone();
+                    let mut fx = game.sim.view.as_ref().unwrap().effects.system.clone();
                     fx.particles.retain(|p| p.key == FLAME_KEY);
                     let axes = CameraAxes::look(d.camera.forward(), d.camera.up);
                     let q = fx.quads(
@@ -235,7 +235,7 @@ fn shop_exit_pattern_and_shared_context_lifetime() {
     let mut seen = 0;
     for _ in 0..400 {
         game.step_for(1.0 / 60.0).unwrap();
-        let Some(run) = game.scenes.shop.as_ref() else {
+        let Some(run) = game.sim.scene.as_ref() else {
             // The last update ran in the tick that ended the scene.
             check(&game, seen);
             seen += 1;
@@ -258,7 +258,7 @@ fn shop_exit_pattern_and_shared_context_lifetime() {
     let asset_entry = game.audio.as_ref().unwrap().engine.as_ref().unwrap().0;
     assert!(saved.rpm > 1000.0);
     game.key(KeyCode::Enter, &mut || panic!("unexpected exit")).unwrap();
-    assert!(game.scenes.shop.is_none() && matches!(game.mode, Mode::Explore));
+    assert!(game.sim.scene.is_none() && matches!(game.mode, Mode::Explore));
     for _ in 0..10 {
         game.step_for(1.0 / 60.0).unwrap();
     }
@@ -300,12 +300,12 @@ fn shop_exit_pattern_and_shared_context_lifetime() {
     assert_eq!(game.audio.as_ref().unwrap().scripted_pattern.rpm, 1000.0);
     assert_eq!(game.audio.as_ref().unwrap().engine.as_ref().unwrap().0, asset_entry, "FE retained asset identity");
     game.explore(None).unwrap();
-    assert_eq!(game.scenes.shop.as_ref().unwrap().scene.kind, SceneKind::Exit);
+    assert_eq!(game.sim.scene.as_ref().unwrap().scene.kind, SceneKind::Exit);
     // Ticks to the exit scene's first audio update (1/30 s of race
     // ticks can hold none, 29 + 30 of 1/1800 s).
     for _ in 0..4 {
         game.step_for(1.0 / 60.0).unwrap();
-        if game.scenes.shop.as_ref().is_some_and(|r| r.audio.updates > 0) {
+        if game.sim.scene.as_ref().is_some_and(|r| r.audio.updates > 0) {
             break;
         }
     }
@@ -315,7 +315,7 @@ fn shop_exit_pattern_and_shared_context_lifetime() {
     }
     assert!(game.audio.as_ref().unwrap().scripted_pattern.rpm > 1000.0);
     game.explore(None).unwrap(); // new car context, same engine entry/cache
-    assert!(game.scenes.shop.is_none());
+    assert!(game.sim.scene.is_none());
     assert!(!game.audio.as_ref().unwrap().scripted_engine);
     assert_eq!(game.audio.as_ref().unwrap().scripted_pattern.rpm, 1000.0);
     assert_eq!(game.audio.as_ref().unwrap().engine.as_ref().unwrap().0, asset_entry);
@@ -370,7 +370,7 @@ fn player_nitro_live_step_variable_frames() {
             let stage = d.state.drivetrain.as_ref().map_or(0, |t| t.nitrous);
             if stage != 0 && !ob_audio::audio::carfx::purging(stage, d.state.speed(), d.state.gas()) {
                 active += 1;
-                let mut flames = d.effects.system.clone();
+                let mut flames = game.sim.view.as_ref().unwrap().effects.system.clone();
                 flames.particles.retain(|p| p.key == FLAME_KEY);
                 no_particles += usize::from(flames.particles.is_empty());
                 let axes = CameraAxes::look(d.camera.forward(), d.camera.up);
@@ -418,7 +418,7 @@ fn race_start_scene_patterns_drive_racers_and_player() {
     let event = game.quick_event(mode);
     game.quick.car = Some("350Z".into());
     game.start_race(event, true, false).unwrap();
-    let run = game.scenes.shop.as_ref().expect("a start scene");
+    let run = game.sim.scene.as_ref().expect("a start scene");
     assert!(matches!(run.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_)));
     let (events, cut, length) =
         (run.scene.audio_events.clone(), run.scene.marks[1] as f32 / 30.0, run.scene.length / 30.0);
@@ -438,18 +438,18 @@ fn race_start_scene_patterns_drive_racers_and_player() {
     // 1/60 s after the cut), the reference stepped and compared at each of
     // the scene's own audio updates (`audio.updates`): a tick can hold
     // none or two of them.
-    let mut seen = game.scenes.shop.as_ref().unwrap().audio.updates;
-    while game.scenes.shop.is_some() && seconds < f64::from(length) - 0.05 {
-        let capped = game.scenes.shop.as_ref().unwrap().holds_cars();
+    let mut seen = game.sim.scene.as_ref().unwrap().audio.updates;
+    while game.sim.scene.is_some() && seconds < f64::from(length) - 0.05 {
+        let capped = game.sim.scene.as_ref().unwrap().holds_cars();
         let period = if capped { SCENE_PERIOD } else { FREE_PERIOD };
         // One tick (a 1/30 s one while the scene holds the cars).
         game.step_for(period).unwrap();
-        if game.scenes.shop.is_none() {
+        if game.sim.scene.is_none() {
             break; // the scene ended within this frame: racing contexts
         }
-        let holds = game.scenes.shop.as_ref().is_some_and(|r| r.holds_cars());
+        let holds = game.sim.scene.as_ref().is_some_and(|r| r.holds_cars());
         seconds += f64::from(period);
-        let now = game.scenes.shop.as_ref().unwrap().audio.updates;
+        let now = game.sim.scene.as_ref().unwrap().audio.updates;
         let n = now - seen;
         seen = now;
         for i in 0..n {
@@ -548,11 +548,11 @@ fn ending_pattern_drives_the_winning_player_behind_the_results() {
             false,
             0.0,
         ))));
-        let run = game.scenes.shop.as_ref().unwrap();
+        let run = game.sim.scene.as_ref().unwrap();
         assert_eq!((run.scene.kind, run.car_slot), (SceneKind::Ending(2), if won { 1 } else { 2 }));
         for (i, &(rpm, throttle)) in native.iter().enumerate() {
             game.step_for(1.0 / 30.0).unwrap();
-            assert!(game.scenes.shop.is_some());
+            assert!(game.sim.scene.is_some());
             let a = game.audio.as_ref().unwrap();
             assert!(a.scripted_engine);
             let h = &a.engine.as_ref().unwrap().1;
@@ -593,11 +593,11 @@ fn career_scene_scripts_the_player_idle() {
     game.explore(None).unwrap();
     game.audio = Some(game.new_audio(Mixer::offline(48000)));
     game.engine_sound(0.0);
-    game.scenes.shop = None;
+    game.sim.scene = None;
     assert!(game.start_career_scene());
     for (i, want) in native.iter().take(390).enumerate() {
         game.step_for(1.0 / 30.0).unwrap();
-        assert!(game.scenes.shop.is_some(), "update {}", i + 1);
+        assert!(game.sim.scene.is_some(), "update {}", i + 1);
         let a = game.audio.as_ref().unwrap();
         assert!(a.scripted_engine);
         let h = &a.engine.as_ref().unwrap().1;
@@ -645,13 +645,13 @@ fn won_ending_keeps_the_player_car_sounds_until_the_scene_ends() {
         false,
         0.0,
     ))));
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     assert_eq!((run.scene.kind, run.scene.length), (SceneKind::Ending(1), 550.0));
     let (mut skid, mut wind_frames, mut top) = (0, 0, 0.0f32);
     for i in 0..600 {
         ob_audio::audio::aems::log::set_log_time(f64::from(i) / 30.0);
         game.step_for(1.0 / 30.0).unwrap();
-        let frame = game.scenes.shop.as_ref().unwrap().frame;
+        let frame = game.sim.scene.as_ref().unwrap().frame;
         let a = game.audio.as_ref().unwrap();
         if std::env::var_os("NFSU2_TEST_PROBE").is_some() && i % 30 == 0 {
             let d = game.sim.drive.as_ref().unwrap();
@@ -765,7 +765,7 @@ fn ending_lost_to_an_ai_idles_and_voices_the_racers() {
         false,
         0.0,
     ))));
-    let run = game.scenes.shop.as_ref().unwrap();
+    let run = game.sim.scene.as_ref().unwrap();
     assert_eq!((run.scene.kind, run.car_slot), (SceneKind::Ending(1), 2));
     for i in 0..300 {
         game.step_for(1.0 / 30.0).unwrap();
@@ -914,7 +914,7 @@ fn a_race_song_plays_on_through_the_results() {
     assert!(song.is_some(), "a song in the race");
     let _ = game.finish_race(crate::flow::race_end::RaceEnd { time: 60.0 });
     assert!(
-        game.scenes.shop.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_))),
+        game.sim.scene.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_))),
         "the ending scene behind the results"
     );
     assert!(matches!(game.mode, Mode::Menu(Menu::Results(..))));
@@ -1015,7 +1015,7 @@ fn the_free_roam_pause_options_hold_the_game_song() {
     };
     // Past the drive-out scene: free roam's song.
     for _ in 0..40 {
-        if game.scenes.shop.is_none()
+        if game.sim.scene.is_none()
             && matches!(game.mode, Mode::Explore)
             && game.audio.as_ref().unwrap().streams.song().is_some()
         {
@@ -1093,7 +1093,7 @@ fn a_special_event_keeps_the_song() {
     };
     let track = |game: &Game| game.audio.as_ref().unwrap().streams.song_track();
     for _ in 0..40 {
-        if game.scenes.shop.is_none() && matches!(game.mode, Mode::Explore) && track(&game).is_some() {
+        if game.sim.scene.is_none() && matches!(game.mode, Mode::Explore) && track(&game).is_some() {
             break;
         }
         play(&mut game, 0.5);
@@ -1173,4 +1173,75 @@ fn a_special_event_keeps_the_song() {
     game.start_race(event, false, false).unwrap();
     assert!(game.loads.track_loads > loads);
     assert_ne!(track(&game), song, "a race does not keep free roam's song");
+}
+
+/// #676 (a new career's start scene, CareerNis1): the pause key during
+/// the camera flight opens no pause and does not cut the flight short
+/// (observed under Wine 2026-12-14: Esc three times in the flight, the
+/// flight its full ~14 s, no pause); afterwards the free-roam pause's
+/// Return to Explore Mode leaves Rachel's speech line playing
+/// (0x4C2510 → 0x5F4250(2) → 0x481210(2), no purge). Real assets through
+/// `Game::key` and `Game::step_for`, offline mixer, no GPU.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn career_scene_takes_no_pause_and_the_pause_keeps_rachels_line() {
+    use ob_sim::shop_scene::SceneKind;
+    testkit::game();
+    let mut game = Game::new().unwrap();
+    let mut profile = Profile::new("ISSUE676");
+    profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    game.profile = Some(profile);
+    game.explore(None).unwrap();
+    game.audio = Some(game.new_audio(Mixer::offline(48000)));
+    game.sim.scene = None;
+    assert!(game.start_career_scene());
+    let career = |g: &Game| g.sim.scene.as_ref().is_some_and(|r| r.scene.kind == SceneKind::Career);
+    let frame = |g: &Game| g.sim.scene.as_ref().map_or(0.0, |r| r.frame);
+    for _ in 0..60 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    // The pause key in the flight: nothing (no menu, no skip).
+    for _ in 0..3 {
+        let before = frame(&game);
+        game.key(KeyCode::Escape, &mut || {}).unwrap();
+        assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+        assert!(career(&game), "the flight goes on");
+        for _ in 0..30 {
+            game.step_for(1.0 / 60.0).unwrap();
+        }
+        let after = frame(&game);
+        assert!(after > before && after < before + 0.6 * ob_assets::world::SCENE_FPS, "{before} → {after}");
+    }
+    // The flight plays out into the car's camera.
+    for _ in 0..60 * 60 {
+        if !career(&game) {
+            break;
+        }
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(!career(&game), "the flight ends");
+    assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+    // Rachel speaks; the pause and its Return to Explore Mode leave her line.
+    {
+        let a = game.audio.as_mut().unwrap();
+        a.streams.stop_speech(&a.mixer);
+        assert!(a.streams.say(&a.mixer, &ob_audio::audio::speech::lines::career(0x8000, 0x20)));
+    }
+    let pos = |g: &Game| g.audio.as_ref().and_then(|a| a.streams.speech_pos(&a.mixer));
+    for _ in 0..20 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some(), "Rachel's line plays");
+    game.key(KeyCode::Escape, &mut || {}).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "{}", flow_mode(&game.mode));
+    for _ in 0..10 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some_and(|(_, held)| held), "held under the pause");
+    game.act(Action::ReturnToExplore, MenuKind::ExplorePause).unwrap();
+    assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+    for _ in 0..10 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some_and(|(_, held)| !held), "Rachel's line plays on after Return to Explore Mode");
 }

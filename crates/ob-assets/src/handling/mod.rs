@@ -17,8 +17,10 @@ pub use drivetrain::*;
 pub use record::*;
 
 /// `Sin16` (0x43C2B0): sin(p · 2π / 65536) by a Taylor series (the audio's `audio::transients::sin16` re-exports it).
+/// The same-everywhere sine (`ob_core::detmath`, #701): the turbo's blow-off wave steps the simulation, and the C
+/// library's `sinf` differs in the last bit between systems (the cross-build gate found it, #704).
 pub fn sin16(p: u16) -> f32 {
-    (p as f32 * 9.58738e-05).sin()
+    ob_core::detmath::sin(p as f32 * 9.58738e-05)
 }
 
 #[cfg(test)]

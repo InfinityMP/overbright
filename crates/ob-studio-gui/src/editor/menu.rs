@@ -71,6 +71,8 @@ pub enum Action {
     CollisionWireframe,
     CollisionFullHeight,
     RaceBarriers,
+    /// View ▸ Places (P): the places layer over the view.
+    Places,
     /// Arm a drawing tool (Edit ▸ Draw wall / Draw ground).
     Draw(super::collision::Draw),
     /// A camera preset (View ▸ Top view / Isometric view).
@@ -107,6 +109,9 @@ pub enum Command {
     FaceCamera,
     /// Edit ▸ Select street: the selected props' street, up to the junctions at both ends.
     SelectStreet,
+    /// Edit ▸ Build collision from mesh: the walls and floors of the selected added props' meshes (a rebuild when
+    /// built before).
+    BuildCollision,
     ResetCamera,
     FrameSelection,
     NewRace,
@@ -131,7 +136,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, for the test that each one has a taker.
-    pub const ALL: [Command; 21] = [
+    pub const ALL: [Command; 22] = [
         Command::Duplicate,
         Command::Delete,
         Command::RemoveWall,
@@ -141,6 +146,7 @@ impl Command {
         Command::Rotate90,
         Command::FaceCamera,
         Command::SelectStreet,
+        Command::BuildCollision,
         Command::ResetCamera,
         Command::FrameSelection,
         Command::NewRace,
@@ -168,6 +174,8 @@ impl Command {
     /// Why `self` cannot run on `s` now (the menu shows it disabled with
     /// this text), or None when a part takes and runs it.
     pub fn unavailable(self, s: &EditorState) -> Option<&'static str> {
+        // Named `Prop` here: the key table test scans the sources for `Key::` paths.
+        use ob_map::tools::map::ops::PropKey as Prop;
         let props_only = matches!(
             self,
             Command::Duplicate
@@ -177,6 +185,7 @@ impl Command {
                 | Command::Rotate90
                 | Command::FaceCamera
                 | Command::SelectStreet
+                | Command::BuildCollision
         );
         match self {
             _ if props_only && (s.mode != Mode::Props || s.selection.is_empty()) => Some("Select a prop first"),
@@ -184,6 +193,11 @@ impl Command {
                 Some("Select a prop first")
             }
             Command::Delete if s.mode == Mode::Races && s.point.is_none() => Some("Select a race point first"),
+            Command::BuildCollision
+                if !s.selection.iter().any(|&i| matches!(s.session.key_of(i), Some(Prop::Added(_)))) =>
+            {
+                Some("Select a prop this mod added first")
+            }
             Command::TestWithout if s.selection.is_empty() => Some("Select the props to leave out first"),
             Command::RemoveWall => match &s.wall {
                 None => Some("Select a wall first (View ▸ Collision shows them)"),
@@ -460,6 +474,7 @@ pub const KEYS: &[Binding] = &[
     bi("View", "H", "Hide the selected props (this view only)", &[Key::H], &["editor.hide"]),
     bi("View", "Shift+H", "Show only the selected props", &[Key::H], &["editor.isolate"]),
     bi("View", "Alt+H", "Show every prop again", &[Key::H], &["editor.show_all"]),
+    bi("View", "P", "Places layer: shops, garage, car lots, event starts, cash pickups, tips (drag the shops, garage, car lots and event starts to move them; click one to open its Data row)", &[Key::P], &["editor.places"]),
     bi("View", "L", "Collision layer: off / invisible barriers / all collision", &[Key::L], &["editor.collision"]),
     b("Tools", "Esc", "Back to Select (a race tool armed); else clear the selection", &[Key::Escape]),
     b("Edit", "LMB / Ctrl+LMB", "Select / add to the selection", &[]),
@@ -562,6 +577,7 @@ pub fn shortcuts(app: &App, ctx: &egui::Context, out: &mut Vec<Action>) {
             ("editor.wall", Action::Draw(super::collision::Draw::Wall { first: None })),
             ("editor.hide", Action::HideSelected),
             ("editor.collision", Action::Collision(collision.next())),
+            ("editor.places", Action::Places),
             ("editor.snap", Action::Snap(snap.next())),
         ];
         commands.extend(Tool::ALL.map(|t| (t.id(), Action::Tool(t))));
@@ -720,6 +736,7 @@ pub fn edit_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     command(ui, s, "Rotate 90°", "", Command::Rotate90);
     command(ui, s, "Face camera", "", Command::FaceCamera);
     command(ui, s, "Select street", "", Command::SelectStreet);
+    command(ui, s, "Build collision from mesh", "", Command::BuildCollision);
     ui.separator();
     ui.add_enabled_ui(s.is_some(), |ui| {
         ui.menu_button("Snap", |ui| {
@@ -759,6 +776,14 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         .clicked()
     {
         out.push(Action::Roads);
+    }
+    let places = app.state.as_ref().is_some_and(|s| s.places.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(places, "Places"))
+        .on_hover_text(format!("Shops, garage, car lots, event starts, cash pickups and tips ({})", bindings::label("editor.places")))
+        .clicked()
+    {
+        out.push(Action::Places);
     }
     let none = if open { None } else { Some("Open a map mod first") };
     if item_why(ui, "Show nearest road", "", none) {
@@ -1572,6 +1597,19 @@ mod tests {
                     (s.mode, s.race) = (mode, Some(0));
                     let _ = view;
                     s.selection = vec![0];
+                    if c == Command::BuildCollision {
+                        // Only a prop the mod added takes it (its model here has no mesh: the build says so).
+                        let add = ob_map::tools::map::ops::Op::Add {
+                            solid: "XC_CONE_01".into(),
+                            position: glam::Vec3::new(5.0, 5.0, 0.0),
+                            rotation: glam::Mat3::IDENTITY,
+                            id: None,
+                            ground: false,
+                        };
+                        if let Ok(done) = crate::editor::undo::run(s, add) {
+                            s.selection = s.session.placement_of(&done.added[0]).into_iter().collect();
+                        }
+                    }
                     use ob_map::tools::map::ops::CollisionKey as Target;
                     s.wall = (c == Command::RemoveWall).then(|| crate::editor::collision::Picked {
                         key: Target::Drawn("wall-1".into()),

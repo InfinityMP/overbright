@@ -32,6 +32,9 @@ pub struct Entry {
     pub seed: Option<u64>,
     /// How the run ended (`finish`, `limit`, …); none while it is still being written or when it was cut off.
     pub end: Option<String>,
+    /// Whether the run re-simulates on another PC, or plays as a ghost only (`sim::portable`); none when the header
+    /// does not read.
+    pub portability: Option<ob_map::tools::map::sim::portable::Portability>,
 }
 
 /// The runs in `dir`, the newest first (then by name). No folder: none.
@@ -47,21 +50,25 @@ pub fn list(dir: &Path) -> Vec<Entry> {
             let name = path.file_stem()?.to_str()?.to_string();
             let meta = e.metadata().ok()?;
             let (head, tail) = ends(&path, meta.len());
-            let (what, seed) = match head.as_deref().map(Line::parse) {
-                Some(Ok(Some(Line::Header(h)))) => (
-                    match h.mode {
-                        SimMode::World => "world".to_string(),
-                        SimMode::Race => h.race,
-                    },
-                    Some(h.seed),
-                ),
-                _ => ("?".to_string(), None),
+            let (what, seed, portability) = match head.as_deref().map(Line::parse) {
+                Some(Ok(Some(Line::Header(h)))) => {
+                    let p = ob_map::tools::map::sim::portable::portability(&h);
+                    (
+                        match h.mode {
+                            SimMode::World => "world".to_string(),
+                            SimMode::Race => h.race,
+                        },
+                        Some(h.seed),
+                        Some(p),
+                    )
+                }
+                _ => ("?".to_string(), None, None),
             };
             let end = tail.and_then(|t| match Line::parse(&t) {
                 Ok(Some(Line::End(why))) => Some(why),
                 _ => None,
             });
-            Some(Entry { name, path, bytes: meta.len(), modified: meta.modified().ok(), what, seed, end })
+            Some(Entry { name, path, bytes: meta.len(), modified: meta.modified().ok(), what, seed, end, portability })
         })
         .collect();
     v.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
@@ -251,5 +258,34 @@ mod tests {
         assert_eq!(free_name(&dir, "drive-dock").unwrap(), "drive-dock-2");
         assert_eq!(save(&dir, "drive-dock", &text(2)).unwrap(), "drive-dock-2");
         assert_eq!(free_name(&dir, "drive dock").unwrap(), "drive-dock-3", "a name made safe, then free");
+    }
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+    use ob_map::tools::map::sim::portable::{Portability, Why};
+
+    #[test]
+    fn each_run_lists_whether_it_re_simulates_or_is_ghost_only() {
+        let sc = ob_testkit::Scratch::new("runs-portable");
+        let d = sc.path().to_path_buf();
+        let head = "OBSIM 1 schema=ob.run/1.4 mode=race seed=1 race=r track=1 laps=1 checkpoints=1 hash=1 car=240SX math=1";
+        for (n, extra) in [("plain", " build=0.11.0 inputs=1"), ("mod", " build=0.11.0 data=00000000000000ab inputs=1"), ("noin", " build=0.11.0")] {
+            std::fs::write(d.join(format!("{n}.obrun")), format!("{head}{extra}\nEND finish\n")).unwrap();
+        }
+        // A run of the garage's car (no `car=`): its parts and tuning are not in the file.
+        let garage = "OBSIM 1 schema=ob.run/1.4 mode=race seed=1 race=r track=1 laps=1 checkpoints=1 hash=1 math=1 build=0.11.0 inputs=1";
+        std::fs::write(d.join("garage.obrun"), format!("{garage}\nEND finish\n")).unwrap();
+        // The same run carrying its garage car re-simulates.
+        std::fs::write(d.join("carried.obrun"), format!("{garage} garage=1;PEUGOT;;\nEND finish\n")).unwrap();
+        std::fs::write(d.join("old.obrun"), "OBSIM 1 mode=race seed=1 race=r track=1 laps=1 checkpoints=1\nEND finish\n").unwrap();
+        let p = |n: &str| list(&d).into_iter().find(|e| e.name == n).unwrap().portability.unwrap();
+        assert_eq!(p("plain"), Portability::Any { data: false });
+        assert_eq!(p("mod"), Portability::Any { data: true });
+        assert_eq!(p("noin"), Portability::GhostOnly(Why::NoInputs));
+        assert_eq!(p("garage"), Portability::GhostOnly(Why::Garage));
+        assert_eq!(p("carried"), Portability::Any { data: false });
+        assert_eq!(p("old"), Portability::GhostOnly(Why::NoInputs));
     }
 }

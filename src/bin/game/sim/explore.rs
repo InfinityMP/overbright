@@ -5,7 +5,7 @@ use crate::*;
 /// collision step for the player, the encounter racers on the road and the
 /// traffic (0x609CF0 → 0x5FFA60) in the traffic's car field (the
 /// encounters' own without traffic), then `traffic_settle`.
-pub(crate) fn step_explore(
+pub fn step_explore(
     d: &mut Drive,
     t: Option<&mut Traffic>,
     e: Option<&mut Encounters>,
@@ -19,12 +19,12 @@ pub(crate) fn step_explore(
 
 /// One encounter recovery placement as the post-motion hook consumed it:
 /// the world step, the steps in the frame, the velocity before and after.
-pub(crate) type RecoveryPhase = (u32, u32, Vec3, Vec3);
+pub type RecoveryPhase = (u32, u32, Vec3, Vec3);
 
 /// [`step_explore`] with a trace sink for the encounter recovery
 /// placements (the tests'; None in the game). With a sink each placement
 /// is also checked to keep the post-motion nitrous tank.
-pub(crate) fn step_explore_traced(
+pub fn step_explore_traced(
     d: &mut Drive,
     mut t: Option<&mut Traffic>,
     mut e: Option<&mut Encounters>,
@@ -36,9 +36,7 @@ pub(crate) fn step_explore_traced(
 ) {
     use ob_sim::drive::{Input, Racer, step_world};
     if t.is_none() && e.as_ref().is_none_or(|e| e.cars.iter().all(|c| !c.active)) {
-        d.state.near.clear();
-        d.step(player, dt, rng, sounds);
-        d.roam.save_place(&d.state, &d.world);
+        ob_world::step_drive(d, &ob_world::TickInputs { controls: player, dt }, rng, sounds);
         return;
     }
     let racers: Vec<ob_sim::ai::traffic::Other> = e

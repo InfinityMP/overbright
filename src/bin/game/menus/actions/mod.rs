@@ -10,8 +10,16 @@ impl Game {
     /// The option actions (each option's vtable action; see screens).
     pub(crate) fn act(&mut self, action: Action, kind: MenuKind) -> Result<()> {
         // The pause menu's Photo Mode (opt-in), over the paused world.
-        if action == Action::OnlineSprint {
+        if action == Action::OnlineRace {
             self.online_pick_open();
+            return Ok(());
+        }
+        if action == Action::LetBackIn {
+            self.mode = self.icon_menu(MenuKind::RemovedPlayers);
+            return Ok(());
+        }
+        if let Action::LetBackInPlayer(i) = action {
+            self.online_let_back_in(i);
             return Ok(());
         }
         if action == Action::PhotoMode {
@@ -55,7 +63,7 @@ impl Game {
         }
         let next = match action {
             // Handled at the top.
-            Action::PhotoMode | Action::OnlineSprint => return Ok(()),
+            Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) => return Ok(()),
             Action::Unavailable | Action::Inert => return Ok(()),
             Action::Career
             | Action::QuickRace
@@ -137,8 +145,13 @@ impl Game {
 /// 0x606740) leaves by message 8 with UI_Pause's reason (0x4C2170 →
 /// 0x5F4250): Restart (0xE1A57D51) 3; Quit to Main Menu (0x4A7CF0), Back
 /// to World Map (0x4A7CC0) and Jump to Garage (0x4A7C70) 6; Resume (1)
-/// lets the held lines go on. Return to Explore Mode (0x451E768E) is
-/// message 0xB, 0x481210(9).
+/// lets the held lines go on. A race pause's Return to Explore Mode
+/// (0x451E768E) is message 0xB, 0x481210(9). The free-roam pause's Return
+/// to Explore Mode / Return to Free Run (UI_pause 0x4C2900, option class
+/// 0x7954D8, its accept 0x4C2510) is 0x5F4250(2): 0x481210(2) takes the
+/// resume branch (1 / 2, 0x4813A0) and purges nothing (**verified** in
+/// the code), so Rachel's line plays on as after Resume (#676: in the
+/// reporter's capture of the original her line goes on past the pause).
 pub(crate) fn lines_purged_by(action: Action, kind: MenuKind) -> bool {
     match kind {
         MenuKind::PostRace => matches!(
@@ -159,10 +172,30 @@ pub(crate) fn lines_purged_by(action: Action, kind: MenuKind) -> bool {
                     | Action::MainMenu
                     | Action::ReturnToWorldMap
                     | Action::JumpToGarage
-                    | Action::ReturnToExplore
-                    | Action::ReturnToFreeRun
-            )
+            ) || (kind == MenuKind::RacePause && matches!(action, Action::ReturnToExplore | Action::ReturnToFreeRun))
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #676: the free-roam pause's Return to Explore Mode / Return to Free
+    /// Run leave by 0x5F4250(2), which purges nothing; a race pause's
+    /// Return to Explore Mode (message 0xB, 0x481210(9)) and the
+    /// post-race exits still purge.
+    #[test]
+    fn only_a_race_pause_or_post_race_return_purges_the_lines() {
+        for a in [Action::ReturnToExplore, Action::ReturnToFreeRun] {
+            assert!(!lines_purged_by(a, MenuKind::ExplorePause), "{a:?}");
+            assert!(lines_purged_by(a, MenuKind::RacePause), "{a:?}");
+            assert!(lines_purged_by(a, MenuKind::PostRace), "{a:?}");
+        }
+        for a in [Action::QuitToMainMenu, Action::JumpToGarage, Action::ReturnToWorldMap, Action::Restart] {
+            assert!(lines_purged_by(a, MenuKind::ExplorePause), "{a:?}");
+        }
+        assert!(!lines_purged_by(Action::Options, MenuKind::ExplorePause));
     }
 }

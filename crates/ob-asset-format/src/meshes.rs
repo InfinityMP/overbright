@@ -9,6 +9,11 @@
 pub mod doc;
 pub mod gltf;
 mod read;
+mod lists;
+pub use lists::{MESH_LISTS, MESH_LISTS_GLOBALB, MeshLists};
+
+/// The names of the kinds that hold solid lists of files other than the cars'.
+pub const LIST_KINDS: [&str; 2] = ["meshes-lists", "meshes-globalb"];
 
 use crate::digest::{Alg, Digest};
 use crate::graduate::{Decoded, DecodedFile, Item, ItemSet, Kind, Model, UnitInput};
@@ -71,6 +76,8 @@ fn encode_run(solids: &[Doc], start: usize, align: usize) -> Vec<u8> {
 struct Run {
     first_offset: u64,
     count: u32,
+    /// The solids of the run, by hash, in file order.
+    hashes: Vec<u32>,
     items: Vec<Item>,
 }
 
@@ -138,12 +145,14 @@ fn list_runs(file: &str, list: usize, info_offset: u64, body: &[u8]) -> Vec<Run>
                 return None;
             }
             let tab = make_tab(json.as_bytes(), &bin, &back, base + start, align);
-            Some((json, bin, tab))
+            let hashes: Vec<u32> = back.iter().map(Doc::hash).collect();
+            Some((json, bin, tab, hashes))
         })();
-        if let Some((json, bin, tab)) = built {
+        if let Some((json, bin, tab, hashes)) = built {
             runs.push(Run {
                 first_offset: (base + start) as u64,
                 count: (k..=last).count() as u32,
+                hashes,
                 items: vec![
                     Item { path: tab_path(a.trim_end_matches(".gltf")), bytes: tab, stored: true },
                     Item { path: a, bytes: json.into_bytes(), stored: true },
@@ -179,13 +188,16 @@ fn f32s(b: &[u8], at: usize) -> f32 {
 /// The engine's `Solid` from a decoded one (what `parse_solid` gives for the same chunk).
 pub fn engine_solid(d: &Doc) -> engine::Solid {
     let m = &d.mesh;
-    let stride = m.layout.stride();
+    // The engine's parser reads a skinned mesh's 60-byte vertices as a run of 36-byte ones (the character loader
+    // reads the real ones, `ob_assets::character`): the model is kept equal to it.
+    let stride = if m.layout == doc::Layout::Skinned60 { 36 } else { m.layout.stride() };
     let lit = stride >= 36;
     let (color, uv) = if lit { (24, 28) } else { (12, 16) };
     let n = m.vertex_count();
     let mut vertices = Vec::with_capacity(n);
+    let whole = &m.vertices[..(n * stride).min(m.vertices.len())];
     let mut normals = Vec::new();
-    for v in m.vertices.chunks_exact(stride) {
+    for v in whole.chunks_exact(stride) {
         vertices.push(engine::Vertex {
             position: [f32s(v, 0), f32s(v, 4), f32s(v, 8)],
             color: [v[color], v[color + 1], v[color + 2], v[color + 3]],
@@ -264,6 +276,9 @@ fn gltf_digest(json: &[u8]) -> u64 {
 }
 
 fn offset_in(whole: &[u8], part: &[u8]) -> u64 {
+    if part.is_empty() {
+        return 0;
+    }
     (part.as_ptr() as usize - whole.as_ptr() as usize) as u64
 }
 
@@ -486,6 +501,8 @@ fn fill_vertices(s: &mut engine::Solid, stride: usize, v: &[u8], i: &[u8]) {
     if stride == 0 {
         return;
     }
+    // A skinned mesh reads as the engine's parser reads it ([`engine_solid`]).
+    let (stride, v) = if stride == 60 { (36, &v[..v.len() / 60 * 36]) } else { (stride, v) };
     let (color, uv) = if stride == 36 { (24, 28) } else { (12, 16) };
     s.vertices.reserve_exact(v.len() / stride);
     for c in v.chunks_exact(stride) {
@@ -516,6 +533,22 @@ pub struct OpenList {
 /// not graduated, an added car, a file replaced in the game folder): the game then reads the original file. The
 /// solids of the lists, in order, are the solids the engine's parser gives for the file (Eq1).
 pub fn open_lists(path: &std::path::Path) -> Option<Vec<OpenList>> {
+    Some(open_keyed(path)?.into_values().collect())
+}
+
+/// The lists of a file that is not a car file, by their number in the file (the `<n>` of `meshes/<FILE>.<n>.gltf`:
+/// the lists of the file in the walk's order). A list the set does not hold has no entry: the file holds it. None
+/// when the set holds no list of the file.
+pub fn open_numbered(path: &std::path::Path) -> Option<BTreeMap<usize, OpenList>> {
+    let all = open_keyed(path)?;
+    // These files' lists are taken whole: one run each.
+    if all.keys().any(|&(_, run)| run != 0) {
+        return None;
+    }
+    Some(all.into_iter().map(|((n, _), l)| (n as usize, l)).collect())
+}
+
+fn open_keyed(path: &std::path::Path) -> Option<BTreeMap<(u32, u32), OpenList>> {
     let mut stems: BTreeMap<(u32, u32), [Option<ob_core::game_fs::Mapped>; 3]> = BTreeMap::new();
     for (rest, bytes) in ob_core::game_fs::items_of(path, "meshes") {
         let (stem, ext) = rest.rsplit_once('.')?;
@@ -534,10 +567,15 @@ pub fn open_lists(path: &std::path::Path) -> Option<Vec<OpenList>> {
     if stems.is_empty() {
         return None;
     }
-    stems.into_values().map(|[json, bin, tab]| Some(OpenList { json: json?, bin: bin?, tab })).collect()
+    stems.into_iter().map(|(k, [json, bin, tab])| Some((k, OpenList { json: json?, bin: bin?, tab }))).collect()
 }
 
 impl OpenList {
+    /// The list's solids as stored (the character loader reads the skinned vertices from these).
+    pub fn docs(&self) -> Result<Vec<doc::Solid<'_>>, String> {
+        gltf::read_list(&self.json, &self.bin)
+    }
+
     /// The list's solids, only those whose hash `want` accepts when it is given.
     pub fn solids(&self, want: Option<&(dyn Fn(u32) -> bool + Sync)>) -> Result<Vec<engine::Solid>, String> {
         if let Some(t) = &self.tab
@@ -548,6 +586,22 @@ impl OpenList {
         let docs = gltf::read_list(&self.json, &self.bin)?;
         Ok(docs.par_iter().filter(|d| want.is_none_or(|w| w(d.hash()))).map(engine_solid).collect())
     }
+}
+
+/// Writes the chunks of a decoded run from its glTF file, buffer and (when it matches) loader index.
+fn encode_node(items: &dyn ItemSet, original: &str, node: &Node, out: &mut Vec<u8>) -> Result<(), String> {
+    let [g, b] = &node.items[..] else { return Err("a mesh run names a glTF file and its buffer".into()) };
+    let json = items.get(g).ok_or_else(|| format!("no item {g}"))?;
+    let bin = items.get(b).ok_or_else(|| format!("no item {b}"))?;
+    let tab = items.get(&tab_path(g.trim_end_matches(".gltf")));
+    if let Some(t) = &tab
+        && encode_by_tab(&json, &bin, t, node.offset as usize, items.verified(), out).is_some()
+    {
+        return Ok(());
+    }
+    let solids = gltf::read_list(&json, &bin)?;
+    out.extend_from_slice(&encode_run(&solids, node.offset as usize, solid_align(original)));
+    Ok(())
 }
 
 impl Kind for Meshes {
@@ -561,8 +615,11 @@ impl Kind for Meshes {
         // 2: the loader index holds the run's bytes without the arrays and a row table (format 2).
         2
     }
-    fn claims(&self, unit: &str) -> bool {
-        unit.starts_with("cars-") && unit != "cars-common"
+    fn scope(&self) -> crate::graduate::multi::Scope {
+        crate::graduate::multi::Scope::new(&["cars-*"])
+            .units_except(&["cars-common"])
+            .files(&["CARS/*"])
+            .files_except(&["CARS/*/TEXTURES.BIN", "CARS/*/VINYLS.BIN", "CARS/TEXTURES.BIN"])
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
@@ -607,18 +664,7 @@ impl Kind for Meshes {
         node: &Node,
         out: &mut Vec<u8>,
     ) -> Result<(), String> {
-        let [g, b] = &node.items[..] else { return Err("a mesh run names a glTF file and its buffer".into()) };
-        let json = items.get(g).ok_or_else(|| format!("no item {g}"))?;
-        let bin = items.get(b).ok_or_else(|| format!("no item {b}"))?;
-        let tab = items.get(&tab_path(g.trim_end_matches(".gltf")));
-        if let Some(t) = &tab
-            && encode_by_tab(&json, &bin, t, node.offset as usize, items.verified(), out).is_some()
-        {
-            return Ok(());
-        }
-        let solids = gltf::read_list(&json, &bin)?;
-        out.extend_from_slice(&encode_run(&solids, node.offset as usize, solid_align(original)));
-        Ok(())
+        encode_node(items, original, node, out)
     }
 
     fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String> {

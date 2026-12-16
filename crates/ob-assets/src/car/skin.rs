@@ -125,21 +125,33 @@ pub fn vinyl_layers(
     if wanted.is_empty() {
         return Vec::new();
     }
-    // Mapped (the whole 17 MB file was read for each part change;
-    // the walk touches only the packs' headers and the vinyls asked for).
-    let Ok(data) = ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(car_dir, "VINYLS.BIN")) else { return Vec::new() };
     let hashes: Vec<u32> = wanted
         .iter()
+        .filter(|w| !w.2.starts_with("OB_"))
         .flat_map(|w| [bin_hash(&format!("{car}_{}", w.2)), bin_hash(&format!("{car}_{}_MASK", w.2))])
         .collect();
+    let file = ob_core::game_fs::path(car_dir, "VINYLS.BIN");
+    // From the base set's open items only the images asked for are read (the same textures the walk below finds).
+    let open = ob_asset_format::textures::open_textures(&file, Some(&|h| hashes.contains(&h)));
     let mut found: HashMap<u32, Texture> = HashMap::new();
-    bundle::walk(bundle::chunks(&data, 0), &mut |c| {
-        if c.id == id::TEXTURE_PACK
-            && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| hashes.contains(&h))
+    if let Some(ts) = open {
+        found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
+    } else {
+        // Mapped (the whole 17 MB file was read for each part change;
+        // the walk touches only the packs' headers and the vinyls asked for).
+        // A car without a VINYLS.BIN (an added one) still takes a pack's vinyls, which bring their own pictures.
+        if !hashes.is_empty()
+            && let Ok(data) = ob_core::cache::SourceBytes::open(&file)
         {
-            found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
+            bundle::walk(bundle::chunks(&data, 0), &mut |c| {
+                if c.id == id::TEXTURE_PACK
+                    && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| hashes.contains(&h))
+                {
+                    found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
+                }
+            });
         }
-    });
+    }
     let colour = |slot: u8, k: usize| -> [u8; 4] {
         let part = installed
             .get(&slot)
@@ -160,8 +172,14 @@ pub fn vinyl_layers(
     wanted
         .into_iter()
         .filter_map(|(layer, part, texture)| {
-            let image = found.remove(&bin_hash(&format!("{car}_{texture}")))?;
-            let mask = found.remove(&bin_hash(&format!("{car}_{texture}_MASK")))?;
+            // A pack's vinyl: its pictures come from the pack, not from VINYLS.BIN (docs/modding/add-on-vinyls.md).
+            let (image, mask) = match super::addon_vinyls::images_for_texture(car, &texture) {
+                Some(pair) => pair,
+                None => (
+                    found.remove(&bin_hash(&format!("{car}_{texture}")))?,
+                    found.remove(&bin_hash(&format!("{car}_{texture}_MASK")))?,
+                ),
+            };
             let remap = db
                 .attribute(part, bin_hash("REMAP"))
                 .filter(|&r| r != 0)

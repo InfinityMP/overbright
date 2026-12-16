@@ -12,7 +12,7 @@ use ob_core::game_fs::{self, AddedUnit};
 /// case), in name order. A folder whose name starts with `_` holds the pack's other car content (`cars/_any`).
 pub fn units_in(root: &Path, pack: &str) -> Vec<AddedUnit> {
     let Some(cars) = child(root, "cars", true) else { return Vec::new() };
-    let mut out: Vec<AddedUnit> = std::fs::read_dir(&cars)
+    let mut out: Vec<AddedUnit> = ob_core::dir_order::read_dir(&cars)
         .into_iter()
         .flatten()
         .flatten()
@@ -32,11 +32,8 @@ pub fn units_in(root: &Path, pack: &str) -> Vec<AddedUnit> {
 
 /// `name` in `dir` without regard to case: a folder when `dir_wanted`, else a file.
 fn child(dir: &Path, name: &str, dir_wanted: bool) -> Option<PathBuf> {
-    std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
-        let t = e.file_type().ok()?;
-        (e.file_name().to_str()?.eq_ignore_ascii_case(name) && if dir_wanted { t.is_dir() } else { t.is_file() })
-            .then(|| e.path())
-    })
+    let kind = if dir_wanted { ob_core::dir_order::Kind::Dir } else { ob_core::dir_order::Kind::File };
+    ob_core::dir_order::find_ci(dir, name, kind)
 }
 
 /// Mounts the added car units of the packs `roots` (weakest first: of two units of one name the stronger pack's is

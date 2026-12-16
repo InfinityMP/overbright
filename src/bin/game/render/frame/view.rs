@@ -57,6 +57,8 @@ pub(crate) struct RenderMut<'a> {
 ///   loaded picture the draw binds (and takes).
 pub(crate) struct DrawWrites<'a> {
     pub(crate) drive: Option<&'a mut Drive>,
+    /// The drive's view state (`Some` with `drive`).
+    pub(crate) view: Option<&'a mut DriveView>,
     pub(crate) cover_car: &'a mut Option<CoverShot>,
     pub(crate) cover_picture: &'a mut Option<Vec<u8>>,
 }
@@ -87,8 +89,8 @@ impl Game {
             paused_race: self.sim.paused_race.as_ref(),
             traffic: self.sim.traffic.as_ref(),
             encounters: self.sim.encounters.as_ref(),
-            shop_scene: self.scenes.shop.as_ref(),
-            scene_crowd: self.scenes.crowd.as_ref(),
+            shop_scene: self.sim.scene.as_ref(),
+            scene_crowd: self.sim.crowd.as_ref(),
             ghost: self.ghost.as_ref(),
             online: &self.online,
             rear_view_on: self.hud_state.rear_view_on,
@@ -102,6 +104,7 @@ impl Game {
             ui_uploads: &mut self.platform.ui_uploads,
             writes: DrawWrites {
                 drive: self.sim.drive.as_mut(),
+                view: self.sim.view.as_mut(),
                 cover_car: &mut self.showcase.cover_car,
                 cover_picture: &mut self.showcase.cover_picture,
             },

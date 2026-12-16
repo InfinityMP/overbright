@@ -5,7 +5,7 @@ use ob_menus::frontend::options::{Category, RowId, Settings, Value};
 
 #[test]
 fn extreme_spatial_aa_and_native_override() {
-    qol::set_gpu_caps(16384, wgpu::DeviceType::DiscreteGpu);
+    qol::set_gpu_caps(16384, ob_core::adapter::DeviceKind::Discrete);
     let mut e = Enhancements::default();
     e.parse("enh.post_aa", "10");
     e.apply();
@@ -63,7 +63,7 @@ fn extreme_spatial_aa_and_native_override() {
     s.enh.post_aa = 10;
     s.enh.aa_msaa = 8;
     qol::set_output_size((3840,2160));
-    qol::set_gpu_caps(8192, wgpu::DeviceType::DiscreteGpu);
+    qol::set_gpu_caps(8192, ob_core::adapter::DeviceKind::Discrete);
     let row = options::rows(Category::GraphicsGroup(options::GraphicsGroup::Image), &s, 0, false).into_iter().find(|r| r.id == RowId::PostAa).unwrap();
     assert!(matches!(row.value, Some(Value::Owned(v)) if v.contains("limited")));
     qol::set_output_size((0,0));

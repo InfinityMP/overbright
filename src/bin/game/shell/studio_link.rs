@@ -47,7 +47,7 @@ fn current_mod() -> Option<(String, ob_map::tools::map::format::MapMod)> {
 
 /// Files under `dir`, counted (the textures a run looks into).
 fn files_under(dir: &std::path::Path) -> usize {
-    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return 0 };
     rd.flatten().map(|e| if e.path().is_dir() { files_under(&e.path()) } else { 1 }).sum()
 }
 

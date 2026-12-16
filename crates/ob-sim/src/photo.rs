@@ -14,6 +14,7 @@
 //! focus band for a focus distance and an f-number, the capture's size
 //! guard and the picture's file name.
 
+use ob_core::detmath;
 use ob_core::draw::camera::Camera;
 use glam::{Quat, Vec3};
 
@@ -142,7 +143,7 @@ impl Default for Look {
 impl Look {
     /// The linear gain of the exposure.
     pub fn gain(&self) -> f32 {
-        self.exposure.exp2()
+        detmath::exp2(self.exposure)
     }
 
     /// Whether the grade pass changes nothing (exposure 0, no filter, no
@@ -178,8 +179,8 @@ impl Rig {
         let distance = d.length().clamp(MIN_DISTANCE, MAX_DISTANCE);
         let dir = d.normalize_or(Vec3::new(0.0, -1.0, 0.3).normalize());
         let (_, m11) = camera.projection_scale(aspect);
-        let fov = (2.0 * (1.0 / m11).atan()).to_degrees().clamp(FOV_RANGE.0, FOV_RANGE.1);
-        Rig { pan: Vec3::ZERO, yaw: dir.x.atan2(dir.y), pitch: dir.z.clamp(-1.0, 1.0).asin().clamp(-MAX_PITCH, MAX_PITCH), distance, roll: 0.0, fov }
+        let fov = (2.0 * detmath::atan(1.0 / m11)).to_degrees().clamp(FOV_RANGE.0, FOV_RANGE.1);
+        Rig { pan: Vec3::ZERO, yaw: detmath::atan2(dir.x, dir.y), pitch: detmath::asin(dir.z.clamp(-1.0, 1.0)).clamp(-MAX_PITCH, MAX_PITCH), distance, roll: 0.0, fov }
     }
 
     /// Rate independence: the rig a frame `t` of the way from
@@ -206,8 +207,8 @@ impl Rig {
 
     /// The eye's direction from the point looked at.
     pub fn direction(&self) -> Vec3 {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
+        let (sy, cy) = detmath::sin_cos(self.yaw);
+        let (sp, cp) = detmath::sin_cos(self.pitch);
         Vec3::new(sy * cp, cy * cp, sp)
     }
 
@@ -224,7 +225,7 @@ impl Rig {
         self.pan += (f * mv.x + r * mv.y + Vec3::Z * mv.z) * MOVE_SPEED * dt;
         self.yaw += turn.0 * TURN_SPEED * dt;
         self.pitch = (self.pitch + turn.1 * TURN_SPEED * dt).clamp(-MAX_PITCH, MAX_PITCH);
-        self.distance = (self.distance * (-dolly * DOLLY_RATE * dt).exp()).clamp(MIN_DISTANCE, MAX_DISTANCE);
+        self.distance = (self.distance * detmath::exp(-dolly * DOLLY_RATE * dt)).clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
     /// The point looked at and the eye for a car centred at `centre`,

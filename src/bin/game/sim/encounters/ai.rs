@@ -1,61 +1,55 @@
+use ob_core::detmath;
 use crate::*;
 
 /// One of career free roam's encounter racers (0x53F010: racer numbers
 /// 100–102), parked until the encounter manager places it (0x42A5E0).
-pub(crate) struct EncounterCar {
+pub struct EncounterCar {
     /// Shared with the worker that builds its renderer ahead (`render::cars_ahead`).
-    pub(crate) car: std::sync::Arc<Car>,
-    pub(crate) belt: BeltState,
-    pub(crate) belt_hold: i32,
-    pub(crate) belt_block_ticks: i32,
-    pub(crate) belt_rating: f32,
-    pub(crate) driver_plan: (Vec<Vec3>, f32),
+    pub car: std::sync::Arc<Car>,
+    pub belt: BeltState,
+    pub belt_hold: i32,
+    pub belt_block_ticks: i32,
+    pub belt_rating: f32,
+    pub driver_plan: (Vec<Vec3>, f32),
     /// Car +96C, retained independently of the current action until motion consumes it.
-    pub(crate) recovery_pending: bool,
+    pub recovery_pending: bool,
     /// Its renderer is `RenderState.cars[id]`.
-    pub(crate) id: CarId,
-    pub(crate) state: CarState,
+    pub id: CarId,
+    pub state: CarState,
     /// On the road (0x5ED440: its z off the parking height 0x8025B8).
-    pub(crate) active: bool,
+    pub active: bool,
     /// The slot's stamp (+0x00: when placed, the manager's seconds; None
     /// before the first, which the game's tick count always passes) and the
     /// engage test's held flag (+0x08).
-    pub(crate) placed: Option<f32>,
-    pub(crate) held: bool,
+    pub placed: Option<f32>,
+    pub held: bool,
     /// Done after an outrun (car +0x998) since when (+0x974; the hold
     /// +0x978 is `ENCOUNTER_HOLD`).
-    pub(crate) done: Option<f32>,
+    pub done: Option<f32>,
     /// The racer's route, target speed, driver and GetUnstuck, as the race
     /// rivals' (the clone's stand-in for the encounter goals, see
     /// `Encounters`).
-    pub(crate) route: Option<ob_sim::ai::route::RacerRoute>,
-    pub(crate) speed: ob_sim::ai::route::SpeedTarget,
-    pub(crate) driver: ob_sim::ai::driver::AiDriver,
-    pub(crate) controls: ob_sim::drive::AiControls,
+    pub route: Option<ob_sim::ai::route::RacerRoute>,
+    pub speed: ob_sim::ai::route::SpeedTarget,
+    pub driver: ob_sim::ai::driver::AiDriver,
+    pub controls: ob_sim::drive::AiControls,
     /// The racer's own generator state (0: the set-up draws no seed for
     /// it). No think draws from it: the speed offset draws the world's
     /// generator (0x41C71E: 0x5EA510 with ECX = [0x890080]).
     #[allow(dead_code)]
-    pub(crate) rng: ob_core::game_rng::GameRng,
-    pub(crate) accel: Box<dyn Fn(f32) -> f32>,
-    pub(crate) unstuck: ob_sim::ai::driver::Unstuck,
+    pub rng: ob_core::game_rng::GameRng,
+    pub accel: Box<dyn Fn(f32) -> f32>,
+    pub unstuck: ob_sim::ai::driver::Unstuck,
     /// The driver's throttle cap (+0x22C: the difficulty's 0x783A28 entry
     /// for a racer).
-    pub(crate) controller: ob_sim::ai::encounter_controller::Controller,
-    pub(crate) cap: f32,
+    pub controller: ob_sim::ai::encounter_controller::Controller,
+    pub cap: f32,
     /// The manager's side state of the car's slot (+0x1B14 + 0x10·k,
     /// 0x42A860; 1 from the placement, 0x42A840).
-    pub(crate) side: ob_sim::ai::actions::PursuitSide,
+    pub side: ob_sim::ai::actions::PursuitSide,
 }
 
-/// Full car+60 and cached human world+80 are COM positions (609D65,
-/// 609E11; native road placement5F4F75 publishes COM height). CarState
-/// stores the mesh origin, so both sides need the same body-frame offset.
-pub(crate) fn belt_car_position(car: &Car, state: &CarState) -> Vec3 {
-    state.position + glam::Mat3::from_quat(state.orientation) * Vec3::from(car.car_type.handling.centre_of_mass)
-}
-
-pub(crate) fn encounter_mover_kind(r: &EncounterCar) -> u32 {
+pub fn encounter_mover_kind(r: &EncounterCar) -> u32 {
     if r.belt.belt.is_some() {
         4
     } else if r.state.melo.is_some() {
@@ -65,7 +59,7 @@ pub(crate) fn encounter_mover_kind(r: &EncounterCar) -> u32 {
     }
 }
 
-pub(crate) fn encounter_leave_belt(r: &mut EncounterCar) {
+pub fn encounter_leave_belt(r: &mut EncounterCar) {
     if r.belt.belt.take().is_none() {
         return;
     }
@@ -78,7 +72,7 @@ pub(crate) fn encounter_leave_belt(r: &mut EncounterCar) {
 
 /// Existing contact notifications represent native 402450's ordinary/human
 /// cases. Other native forced-contact variants remain unrepresented.
-pub(crate) fn encounter_belt_contact(r: &mut EncounterCar, loaded: bool) {
+pub fn encounter_belt_contact(r: &mut EncounterCar, loaded: bool) {
     if std::mem::take(&mut r.state.human_hit) {
         r.belt_hold = HOLD_TICKS;
         if loaded {
@@ -93,7 +87,7 @@ pub(crate) fn encounter_belt_contact(r: &mut EncounterCar, loaded: bool) {
     }
 }
 
-pub(crate) fn encounter_mover_timers(r: &mut EncounterCar, loaded: bool, dt: f32) {
+pub fn encounter_mover_timers(r: &mut EncounterCar, loaded: bool, dt: f32) {
     if r.belt_hold > 0 {
         r.belt_hold = (r.belt_hold - (dt * 4000.0) as i32).max(0);
         if r.belt_hold == 0 {
@@ -127,22 +121,22 @@ pub(crate) fn encounter_mover_timers(r: &mut EncounterCar, loaded: bool, dt: f32
 /// sample interval, the human's body centre and whether its world is
 /// loaded.
 #[derive(Clone, Copy)]
-pub(crate) struct EncounterThinkIn<'a> {
-    pub(crate) others: &'a [ob_sim::ai::actions::RoadCar],
-    pub(crate) me: ob_sim::ai::actions::RoadCar,
-    pub(crate) hits: &'a [usize],
-    pub(crate) touching: bool,
-    pub(crate) slot: i32,
-    pub(crate) count: i32,
-    pub(crate) world_clock: &'a ob_sim::ai::encounter_controller::WorldClock,
-    pub(crate) goal: ob_sim::ai::encounter_controller::EncounterGoal,
-    pub(crate) target_position: Vec3,
-    pub(crate) player: Vec2,
-    pub(crate) race_clock: f32,
-    pub(crate) race_start_tick: u32,
-    pub(crate) sample_dt: f32,
-    pub(crate) human_position: Vec3,
-    pub(crate) loaded: bool,
+pub struct EncounterThinkIn<'a> {
+    pub others: &'a [ob_sim::ai::actions::RoadCar],
+    pub me: ob_sim::ai::actions::RoadCar,
+    pub hits: &'a [usize],
+    pub touching: bool,
+    pub slot: i32,
+    pub count: i32,
+    pub world_clock: &'a ob_sim::ai::encounter_controller::WorldClock,
+    pub goal: ob_sim::ai::encounter_controller::EncounterGoal,
+    pub target_position: Vec3,
+    pub player: Vec2,
+    pub race_clock: f32,
+    pub race_start_tick: u32,
+    pub sample_dt: f32,
+    pub human_position: Vec3,
+    pub loaded: bool,
 }
 
 /// The goal's speed for the driver (0x41C5E0, the goal's speed slot):
@@ -174,7 +168,7 @@ fn goal_speed(
 
 /// Active goal 5 / 6 / 1 controller (goal 9 is `goal9_think`'s); native race
 /// actions are reused with retained output between thinks.
-pub(crate) fn encounter_racer_think(r: &mut EncounterCar, ctx: ThinkCtx, input: EncounterThinkIn) {
+pub fn encounter_racer_think(r: &mut EncounterCar, ctx: ThinkCtx, input: EncounterThinkIn) {
     use ob_sim::ai::actions::Actions;
     use ob_sim::ai::encounter_controller::ThinkInput;
     let ThinkCtx { ai, routes, field_rng: rng, clock, dt, .. } = ctx;
@@ -550,7 +544,7 @@ fn encounter_belt_gate(r: &mut EncounterCar, full: bool, input: &EncounterThinkI
 /// **Observed** under Wine (2026-11-04, outrun-live a_loss): the
 /// challenged car went to mode 4 at race clock 10.19 s, the frame +0x5CC
 /// cleared, 114 m from the player.
-pub(crate) fn encounter_world_notice(r: &mut EncounterCar, loaded: bool, target: f32) {
+pub fn encounter_world_notice(r: &mut EncounterCar, loaded: bool, target: f32) {
     if !loaded && r.belt.belt.is_none() {
         r.state.leave_melo();
         let speed = r.state.exported_forward_speed();
@@ -561,21 +555,21 @@ pub(crate) fn encounter_world_notice(r: &mut EncounterCar, loaded: bool, target:
 /// Recovery placement uses the existing road-node approximation (see
 /// formats.md, AccidentRecovery). Preserve drivetrain/tank and unrelated car
 /// state; a fresh CarState here would silently refill/reinitialize components.
-pub(crate) struct EncounterReset<'a> {
-    pub(crate) belt: &'a mut BeltState,
-    pub(crate) driver_plan: &'a mut (Vec<Vec3>, f32),
-    pub(crate) route: &'a mut Option<ob_sim::ai::route::RacerRoute>,
-    pub(crate) driver: &'a mut ob_sim::ai::driver::AiDriver,
-    pub(crate) controller: &'a mut ob_sim::ai::encounter_controller::Controller,
-    pub(crate) controls: &'a mut ob_sim::drive::AiControls,
-    pub(crate) pending: &'a mut bool,
-    pub(crate) cap: f32,
-    pub(crate) world_id: i16,
-    pub(crate) routes: &'a ob_sim::ai::route::AiRoutes,
+pub struct EncounterReset<'a> {
+    pub belt: &'a mut BeltState,
+    pub driver_plan: &'a mut (Vec<Vec3>, f32),
+    pub route: &'a mut Option<ob_sim::ai::route::RacerRoute>,
+    pub driver: &'a mut ob_sim::ai::driver::AiDriver,
+    pub controller: &'a mut ob_sim::ai::encounter_controller::Controller,
+    pub controls: &'a mut ob_sim::drive::AiControls,
+    pub pending: &'a mut bool,
+    pub cap: f32,
+    pub world_id: i16,
+    pub routes: &'a ob_sim::ai::route::AiRoutes,
 }
 
 impl EncounterReset<'_> {
-    pub(crate) fn apply(&mut self, world: &World, car: &Car, state: &mut CarState) -> bool {
+    pub fn apply(&mut self, world: &World, car: &Car, state: &mut CarState) -> bool {
         *self.pending = false;
         let Some((record, cp, backward)) = self.route.as_ref().and_then(|route| route.node()) else {
             return false;
@@ -584,7 +578,7 @@ impl EncounterReset<'_> {
         let kept = (state.speed().max(0.0) * dir.dot(state.forward().truncate()).max(0.0)).min(RESET_SPEED);
         let p = self.routes.file.records[record].points[cp].position;
         let ground = world.road_height_below(p + Vec3::Z * 8.0).unwrap_or(p.z);
-        let pose = CarState::placed(&car.car_type, world, Vec3::new(p.x, p.y, ground), dir.y.atan2(dir.x));
+        let pose = CarState::placed(&car.car_type, world, Vec3::new(p.x, p.y, ground), detmath::atan2(dir.y, dir.x));
         state.position = pose.position;
         state.orientation = pose.orientation;
         state.set_placement_speed(kept);
@@ -614,7 +608,7 @@ impl EncounterReset<'_> {
 }
 
 #[cfg(all(test, feature = "dev-harness"))]
-pub(crate) fn reset_encounter(
+pub fn reset_encounter(
     world: &World,
     r: &mut EncounterCar,
     routes: &ob_sim::ai::route::AiRoutes,
@@ -636,7 +630,7 @@ pub(crate) fn reset_encounter(
 }
 
 /// An encounter racer from its loaded car, parked (`Encounters::ready`).
-pub(crate) fn encounter_car(car: Car, row: usize, seed: u32, throttle: usize) -> EncounterCar {
+pub fn encounter_car(car: Car, row: usize, seed: u32, throttle: usize) -> EncounterCar {
     let h = &car.car_type.handling;
     // CarDriver +0x22C (0x425B52): 0x783A28[0x89E804], the throttle
     // level as the last set-up left it (the city starts do not set

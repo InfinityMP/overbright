@@ -1,0 +1,687 @@
+//! Online play in the game (experimental): the connection's tick, the status text, and the race the host picks.
+//!
+//! Everything here returns at once while `Game::online_play.net` is `None` (the default, and always with Online off).
+//! The race flow: the host picks a mode (Sprint, Circuit, URL or Street X), a track and, for the lapped modes, the laps
+//! (pause menu, "Online Race", through the Quick Race screens) -> the server tells everybody to load it -> each game
+//! starts that race alone on the track, on its own grid slot (no rivals, no traffic: the other players are
+//! render-only ghosts, never in the simulation) and says it is ready -> the server names the go time -> the race is
+//! held until its start scene and countdown, which take `lead` seconds, end at that moment -> the race is driven
+//! as any race (laps counted by the game's own lap code) while a live order of the racers, worked out from the poses
+//! the others send, is shown -> each game reports its own finish time and goes back to free roam, where the results
+//! list appears once the server has everybody's time (or the time-outs); the results are the final order.
+
+use crate::online_net::{LocalCar, Net, NetEvent, OnlineConfig, PoseSeen, ResultLine};
+use ob_net_proto::{RaceMode, RaceSetup, race_options};
+use ob_server::{TrackRules, TrackTable};
+use crate::*;
+use ob_net_proto::{Activity, FinishStatus};
+use ob_render::render::display::UiFrame;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// How far past its go time (server microseconds) a held race is released by the wall clock when ticks lag.
+const STALL_US: u64 = 50_000;
+/// How long the results list stays on screen.
+const RESULTS_SHOWN: Duration = Duration::from_secs(30);
+/// How long a notice stays.
+const NOTICE_SHOWN: Duration = Duration::from_secs(6);
+
+/// Where this game is in the room's sprint.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Stage {
+    #[default]
+    None,
+    /// Loaded, waiting for the go time. `lead` is the seconds from the race's first tick to its green.
+    Ready {
+        lead: f32,
+    },
+    /// The go time is known; the race starts `lead` seconds before it. `arm_us` is the server clock when the game
+    /// learned it and `held_s` the simulation time held since: the release is counted in ticks, not in the clock
+    /// time a drawn frame happens to be seen at, so it falls on the same tick at every display rate.
+    Armed {
+        go_at_us: u64,
+        lead: f32,
+        arm_us: u64,
+        held_s: f64,
+    },
+    Running,
+    /// Reported; waiting for the results.
+    Finished {
+        time_ms: u32,
+    },
+}
+
+/// The online part of the game (a field of [`Game`]).
+#[derive(Default)]
+pub(crate) struct OnlinePlay {
+    pub(crate) net: Option<Net>,
+    pub(crate) stage: Stage,
+    /// The host is choosing a race through the Quick Race screens.
+    pub(crate) picking: bool,
+    pub(crate) results: Option<(Vec<ResultLine>, Instant)>,
+    /// The go time of the race being run (server microseconds).
+    pub(crate) go_at_us: Option<u64>,
+    notice: Option<(String, Instant)>,
+    /// The record Quick Race keeps for the picked mode (its race type), put back after the online race.
+    saved_qr: Option<(usize, ob_menus::frontend::quick_race::QrRecord)>,
+    /// The race being run: its setup and the racers' ids in the server's order (a racer's index is its grid slot).
+    pub(crate) setup: Option<RaceSetup>,
+    /// The last race's setup (kept after it ends, for the harness's report).
+    pub(crate) last_setup: Option<RaceSetup>,
+    racers: Vec<u32>,
+    /// The other racers' runs on the track (worked out here from their poses) and the live order.
+    pub(crate) order: RaceOrder,
+    /// Where free roam was when the sprint began.
+    back_to: Option<(Vec3, f32)>,
+    /// The last car index told to the room.
+    car: Option<u16>,
+}
+
+impl OnlinePlay {
+    pub(crate) fn note(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now()));
+    }
+
+    /// The race is held on its grid until the go time is near.
+    pub(crate) fn holds_race(&self) -> bool {
+        matches!(self.stage, Stage::Ready { .. } | Stage::Armed { .. })
+    }
+}
+
+impl Game {
+    /// Online play from the environment (the launcher's Online page sets it): connects, or hosts and connects. A
+    /// failure is a notice on screen; the game plays on, offline. Does nothing unless asked.
+    pub(crate) fn online_net_start(&mut self) {
+        match OnlineConfig::from_env() {
+            None => {}
+            Some(Ok(cfg)) => self.online_net_begin(cfg),
+            Some(Err(e)) => {
+                log::error!("{e}");
+                crate::online_net::write_start_failure(crate::online_net::connection_file_from_env().as_deref(), false, &e);
+                self.online_play.note(e);
+            }
+        }
+    }
+
+    pub(crate) fn online_net_begin(&mut self, cfg: OnlineConfig) {
+        let names: Vec<String> = self.game_data.car_types.iter().map(|t| t.name.clone()).collect();
+        let car = self.local_car_index().unwrap_or(0);
+        let tracks = self.online_track_table();
+        match Net::start(&cfg, car, 0x336699, names, Some(tracks)) {
+            Ok((net, rx)) => {
+                log::info!(
+                    "online: started{}",
+                    net.code.as_deref().map(|c| format!(", join code {c}")).unwrap_or_default()
+                );
+                self.online.attach(rx);
+                self.online_play.net = Some(net);
+            }
+            Err(e) => {
+                log::error!("{e}");
+                self.online_play.note(e);
+            }
+        }
+    }
+
+    fn local_car_index(&self) -> Option<u16> {
+        let name = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone())?;
+        self.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16)
+    }
+
+    /// The local car for the pose, with the world it is in.
+    fn local_car(&self) -> Option<LocalCar> {
+        let d = self.sim.drive.as_ref()?;
+        let s = &d.state;
+        let activity = match &self.mode {
+            Mode::Race(_) => Activity::Racing,
+            Mode::Menu(_) => Activity::Paused,
+            Mode::Explore => Activity::FreeRoam,
+        };
+        let gear = match s.drivetrain.as_ref().map(|t| t.gear) {
+            Some(0) => -1,
+            Some(g) if g <= ob_assets::handling::NEUTRAL => 0,
+            Some(g) => (g - ob_assets::handling::NEUTRAL) as i8,
+            None => 0,
+        };
+        let brake = s.brake_input;
+        let lights =
+            ob_net_proto::lights::HEADLIGHTS | if s.brake_lights(false) { ob_net_proto::lights::BRAKE } else { 0 };
+        Some(LocalCar {
+            position: s.position.to_array(),
+            orientation: s.orientation.to_array(),
+            velocity: s.velocity.to_array(),
+            spin: s.spin.to_array(),
+            // The game's sign (positive left) as the remote car's drawing reads it.
+            steer: s.steer_degrees / 45.0,
+            throttle: s.last_gas,
+            brake,
+            rpm: s.shown_rpm,
+            speed: s.speed(),
+            gear,
+            lights,
+            activity,
+        })
+    }
+
+    /// Once per simulation tick (`Game::update`): the connection's events in, the local car out at the server's
+    /// rate, the sprint flow stepped. Not per drawn frame, so it is the same at any frame rate.
+    pub(crate) fn online_net_tick(&mut self) {
+        if self.online_play.net.is_none() {
+            return;
+        }
+        let car = self.local_car();
+        let idx = self.local_car_index();
+        let events = {
+            let net = self.online_play.net.as_mut().expect("checked");
+            if let Some(i) = idx.filter(|i| Some(*i) != self.online_play.car) {
+                net.set_car(i);
+                self.online_play.car = Some(i);
+            }
+            let events = net.poll();
+            net.tick(car.as_ref());
+            events
+        };
+        // The go time near: the held race starts. Stepped before this tick's events, so the tick a go time arrives
+        // in is not counted as held (the wait starts at that tick's end).
+        if let Stage::Armed { go_at_us, lead, arm_us, held_s } = self.online_play.stage {
+            let now = self.online_tick_time_us();
+            // The simulation's ticks are the clock: a drawn frame holds 0, 1 or more of them, and the clock read per
+            // tick would put the release on a different tick at each frame rate. The wall clock only steps in when
+            // the ticks have fallen behind it (a stall), so the race is never held past its go time.
+            let need_s = (go_at_us as f64 - f64::from(lead) * 1.0e6 - arm_us as f64) / 1.0e6;
+            let held_s = held_s + f64::from(self.pacing.clocks.dt);
+            let behind = now + (lead * 1.0e6) as u64 >= go_at_us + STALL_US;
+            if held_s >= need_s || behind {
+                self.online_play.stage = Stage::Running;
+            } else {
+                self.online_play.stage = Stage::Armed { go_at_us, lead, arm_us, held_s };
+            }
+        }
+        for e in events {
+            self.online_event(e);
+        }
+        if self.online_play.setup.is_some() {
+            self.online_order_tick();
+        }
+        // Left the race some other way (Quit from its pause): the room's race goes on without this player.
+        if matches!(self.online_play.stage, Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running)
+            && !matches!(self.mode, Mode::Race(_) | Mode::Menu(_))
+        {
+            self.online_play.stage = Stage::None;
+            self.online_end_race();
+        }
+    }
+
+    /// The server's clock at the end of the tick being run: the clock when its frame was measured, less the real
+    /// time the tick clock has not given the world yet. A drawn frame runs its ticks one after another (after a
+    /// slow frame, or in the harness's long spans, many), so each stands for a moment before the frame began, and
+    /// reading "now" inside it would also count the time the ticks before took to run; counting the hold from
+    /// either would start the race early.
+    pub(crate) fn online_tick_time_us(&self) -> u64 {
+        let now = self.online_play.net.as_ref().map_or(0, Net::server_time_us);
+        let since_frame_us = u64::try_from(self.pacing.frame_began.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let behind_us = self.pacing.cadence.acc.max(0) as u64 * 1_000_000 / ob_core::frame_clock::UNITS as u64;
+        now.saturating_sub(since_frame_us).saturating_sub(behind_us)
+    }
+
+    /// What this game's own copy of the game data says about each race track, for the server it hosts: the route
+    /// length (the shortest believable time) and whether the track runs both ways.
+    pub(crate) fn online_track_table(&self) -> TrackTable {
+        TrackTable(
+            self.game_data
+                .career
+                .tracks
+                .values()
+                .map(|t| (u32::from(t.number), TrackRules { length_m: t.length, reversible: t.reversible }))
+                .collect(),
+        )
+    }
+
+    /// Whether this game is in free roam (or its own pause / map / statistics over it) and so can be loaded into an
+    /// online race. A career or Quick Race, a shop and its scenes, the garage, a dialog, a movie, a message and
+    /// every other screen are busy: loading would throw that away.
+    pub(crate) fn online_free_roam(&self) -> bool {
+        if self.online_play.stage != Stage::None {
+            return true; // already in the room's race: `online_begin_race` ignores a second load itself
+        }
+        match &self.mode {
+            Mode::Explore => self.sim.scene.is_none() && self.scenes.audio_tail.is_none(),
+            Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false)))
+            | Mode::Menu(Menu::InGameMap(_) | Menu::Status(_)) => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn online_event(&mut self, e: NetEvent) {
+        match e {
+            // A player busy in a career race, a shop, the garage or a scene is never pulled in: the game does not
+            // answer the load, the server counts it out after the load time-out as any non-loader, and the results
+            // list shows who sat out. Back in free roam the player joins the next race.
+            NetEvent::Load { .. } if !self.online_free_roam() => {
+                self.online_play.note("A race was picked: you are busy, so you sit this one out");
+            }
+            NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => self.online_begin_race(setup, racers),
+            // Drag and Drift come with their own slices (#725, #726): this game does not answer the load, so the
+            // server counts it out of that race.
+            NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),
+            NetEvent::Go { go_at_us } => {
+                if let Stage::Ready { lead } = self.online_play.stage {
+                    self.online_play.go_at_us = Some(go_at_us);
+                    let arm_us = self.online_tick_time_us();
+                    self.online_play.stage = Stage::Armed { go_at_us, lead, arm_us, held_s: 0.0 };
+                }
+            }
+            NetEvent::Results { lines, .. } => {
+                self.online_play.results = Some((lines, Instant::now()));
+                if matches!(self.online_play.stage, Stage::Finished { .. }) {
+                    self.online_play.stage = Stage::None;
+                }
+            }
+            NetEvent::Aborted => {
+                self.online_play.note("The race was cancelled");
+                if self.online_play.holds_race() || self.online_play.stage == Stage::Running {
+                    self.online_play.stage = Stage::None;
+                    self.online_back_to_roam();
+                }
+            }
+            NetEvent::Notice(t) | NetEvent::Closed(t) => self.online_play.note(t),
+        }
+    }
+
+    /// The host's Online Race entry: the Quick Race mode strip, cut to the modes that race online; the track list, and
+    /// the options (laps, direction) follow as in Quick Race.
+    pub(crate) fn online_pick_open(&mut self) {
+        self.online_play.picking = true;
+        self.mode = self.icon_menu(MenuKind::QrMode);
+    }
+
+    /// The strip of removed players, in the Quick Race mode screen's package.
+    pub(crate) fn removed_players_menu(&self) -> Mode {
+        let names: Vec<String> = self.online_play.net.as_ref().map(|n| n.barred().to_vec()).unwrap_or_default();
+        if names.is_empty() {
+            return self.icon_menu(MenuKind::ExplorePause);
+        }
+        let (options, extra) = screens::removed_players_menu(&names);
+        let mut m = IconMenu::new(MenuKind::RemovedPlayers.package(), None, options, self.now());
+        m.extra = extra;
+        Mode::Menu(Menu::Icons(m, MenuKind::RemovedPlayers))
+    }
+
+    /// The host picked the nth removed player: the server lets that player join again. Back to the pause menu.
+    pub(crate) fn online_let_back_in(&mut self, i: usize) {
+        let name = self.online_play.net.as_ref().and_then(|n| n.barred().get(i).cloned());
+        if let Some(name) = name {
+            if let Some(n) = self.online_play.net.as_ref() {
+                n.let_rejoin(&name);
+            }
+            self.online_play.note(format!("{name} can join again"));
+        }
+        self.mode = self.icon_menu(MenuKind::ExplorePause);
+    }
+
+    /// The host's pick is complete (the track chosen, and the options of a lapped or two-way race): tells the room.
+    pub(crate) fn online_pick_done(&mut self, mode: screens::QrMode) {
+        self.online_play.picking = false;
+        let Some(setup) = self.online_setup(mode) else {
+            self.online_play.note("That mode does not race online");
+            let _ = self.back_to_city();
+            return;
+        };
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.pick_race(setup);
+        }
+        self.online_play.note("Race picked: loading for everybody");
+        let _ = self.back_to_city();
+    }
+
+    /// The race the mode's Quick Race record asks for, as the room runs it.
+    pub(crate) fn online_setup(&self, mode: screens::QrMode) -> Option<RaceSetup> {
+        let r = self.settings.qr[ob_menus::frontend::quick_race::race_type(mode)];
+        let kind = race_mode(mode)?;
+        let track = self.game_data.career.tracks.get(&r.track)?;
+        Some(RaceSetup {
+            mode: kind,
+            track: u32::from(r.track),
+            laps: if kind.lapped() { r.laps.clamp(1, 10) as u8 } else { 1 },
+            options: if r.reversed && track.reversible { race_options::REVERSE } else { 0 },
+        })
+    }
+
+    /// Loads the picked race alone (no rivals, no traffic) on this player's grid slot and says so; the race is then
+    /// held for the go time.
+    fn online_begin_race(&mut self, setup: RaceSetup, racers: Vec<u32>) {
+        if self.online_play.stage != Stage::None {
+            return;
+        }
+        let Some(mode) = qr_mode(setup.mode) else { return };
+        let ty = ob_menus::frontend::quick_race::race_type(mode);
+        let car = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone());
+        let Some(car) = car else {
+            self.online_play.note("Start free roam first: no car to race");
+            return;
+        };
+        let Some(track) = self.game_data.career.tracks.get(&(setup.track as u16)) else {
+            self.online_play.note("This game does not have the picked track");
+            return;
+        };
+        let reversed = setup.options & race_options::REVERSE != 0 && track.reversible;
+        self.online_play.back_to = self.here();
+        self.online_play.saved_qr = Some((ty, self.settings.qr[ty]));
+        {
+            let r = &mut self.settings.qr[ty];
+            r.track = setup.track as u16;
+            r.opponents = 0;
+            r.traffic = 0;
+            r.lap_ko = false;
+            r.reversed = reversed;
+            if setup.mode.lapped() {
+                r.laps = u16::from(setup.laps);
+            }
+        }
+        let event = self.quick_event(mode);
+        self.quick.car = Some(car);
+        self.drop_drive();
+        if let Err(e) = self.start_race(event, true, false) {
+            log::error!("online race: {e:#}");
+            self.online_play.note("The race could not be loaded");
+            self.online_end_race();
+            let _ = self.explore(self.online_play.back_to);
+            return;
+        }
+        let lead = match &self.mode {
+            Mode::Race(r) if r.timing.origin < 0.0 => -r.timing.origin,
+            _ => crate::sim::race::COUNTDOWN,
+        };
+        // The game's own grid slots: each racer on the slot its place in the server's list says (the humans in
+        // racer order, as the original numbers them: 0x5264B0).
+        let me = self.online_play.net.as_ref().and_then(|n| n.me);
+        let slot = racers.iter().position(|&p| Some(p) == me).unwrap_or(0);
+        self.online_take_slot(slot);
+        self.online_play.setup = Some(setup);
+        self.online_play.last_setup = Some(setup);
+        self.online_play.racers = racers;
+        self.online_play.order = RaceOrder::default();
+        self.online_play.stage = Stage::Ready { lead };
+        if let Some(n) = self.online_play.net.as_mut() {
+            n.bump_epoch();
+            n.race_ready();
+        }
+    }
+
+    /// Puts the player's car on grid slot `slot` of the loaded race (a track with fewer slots wraps).
+    fn online_take_slot(&mut self, slot: usize) {
+        let (Mode::Race(race), Some(d)) = (&mut self.mode, self.sim.drive.as_mut()) else { return };
+        let n = race.route.grid.len();
+        if n == 0 {
+            return;
+        }
+        let slot = slot % n;
+        race.grid_slot = slot;
+        if slot == 0 {
+            return;
+        }
+        let (at, heading) = race.route.grid[slot];
+        let z = d.world.grid_height(at);
+        d.place(Vec3::new(at.x, at.y, z), heading);
+        d.state.held = true;
+        race.racers.me = Progress::default();
+        race.racers.me.place_on_road(&race.route, at.truncate());
+    }
+
+    fn online_end_race(&mut self) {
+        if let Some((ty, r)) = self.online_play.saved_qr.take() {
+            self.settings.qr[ty] = r;
+        }
+        self.online_play.setup = None;
+    }
+
+    fn online_back_to_roam(&mut self) {
+        self.online_end_race();
+        let at = self.online_play.back_to.take();
+        if let Err(e) = self.explore(at) {
+            log::error!("online: back to free roam: {e:#}");
+        }
+        if let Some(n) = self.online_play.net.as_mut() {
+            n.bump_epoch();
+        }
+    }
+
+    /// Once per tick in an online race: the others' poses move their runs along the track (laps counted by the
+    /// game's own lap code, each pose at the moment its sender took it, on the race clock), and the live order of the
+    /// racers follows. Nothing here touches the simulation.
+    fn online_order_tick(&mut self) {
+        let Some(setup) = self.online_play.setup else { return };
+        let Some(go_at_us) = self.online_play.go_at_us else { return };
+        let seen = self.online_play.net.as_mut().map(Net::take_seen).unwrap_or_default();
+        let me = self.online_play.net.as_ref().and_then(|n| n.me);
+        let present: Vec<u32> = self.online_play.racers.iter().copied().filter(|p| Some(*p) != me).collect();
+        let Mode::Race(race) = &self.mode else { return };
+        let order = &mut self.online_play.order;
+        for s in seen.into_iter().filter(|s| present.contains(&s.player)) {
+            order.pose(&race.route, race.laps, go_at_us, &s);
+        }
+        let names: Vec<(u32, String)> = match self.online_play.net.as_ref() {
+            Some(n) => present.iter().map(|&p| (p, n.name_of(p))).collect(),
+            None => Vec::new(),
+        };
+        self.online_play.order.names = names;
+        let mine = (race.racers.me.progress(), race.racers.me.finished);
+        let lap = race.racers.me.lap().1;
+        let order = &mut self.online_play.order;
+        order.rank(mine);
+        order.lap = (lap + 1).clamp(1, i32::from(setup.laps)) as u8;
+        // The line: the place the display gave this game the moment it crossed.
+        if mine.1.is_some() && order.at_line.is_none() {
+            order.at_line = order.me_place;
+        }
+    }
+
+    /// `finish_race`'s first step: an online race reports the player's time and returns to free roam (the post-race
+    /// screens are the single-player game's). `Some` when it took the race over.
+    pub(crate) fn online_race_finished(&mut self, time: f32) -> Option<crate::update::Flow> {
+        if self.online_play.stage != Stage::Running {
+            return None;
+        }
+        let time_ms = (time * 1000.0).round().max(0.0) as u32;
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.finish(time_ms);
+        }
+        self.online_play.stage = Stage::Finished { time_ms };
+        self.online_play.results = None;
+        self.online_back_to_roam();
+        Some(crate::update::Flow::Stop)
+    }
+
+    /// The status, notice, waiting text and results as HUD text (top left), only while online or with something to
+    /// say. Placed by pixels like the name labels, so it holds at every size and aspect.
+    pub(crate) fn online_hud(&self, size: (u32, u32), out: &mut Vec<Quad>) {
+        let p = &self.online_play;
+        if size.0 == 0 || size.1 == 0 || !matches!(self.mode, Mode::Explore | Mode::Race(_)) {
+            return;
+        }
+        let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        let mut lines: Vec<(String, [f32; 4])> = Vec::new();
+        const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
+        const LIME: [f32; 4] = [0.75, 0.95, 0.3, 0.95];
+        if let Some(n) = p.net.as_ref() {
+            lines.push((n.status_text(), WHITE));
+        }
+        if let Some((t, at)) = &p.notice
+            && at.elapsed() < NOTICE_SHOWN
+        {
+            lines.push((t.clone(), LIME));
+        }
+        match p.stage {
+            Stage::Ready { .. } => lines.push(("Race loaded: waiting for the other players".into(), LIME)),
+            Stage::Armed { go_at_us, .. } => {
+                let left = go_at_us.saturating_sub(p.net.as_ref().map_or(0, Net::server_time_us)) as f32 / 1.0e6;
+                lines.push((format!("Race starts in {left:.0} s"), LIME));
+            }
+            Stage::Finished { time_ms } => {
+                let place = p.order.at_line.map(|n| format!(" - {} at the line", ordinal(n))).unwrap_or_default();
+                lines.push((format!("Your time {}{place} - waiting for the others", fmt_time(time_ms)), LIME));
+            }
+            Stage::Running if matches!(self.mode, Mode::Race(_)) => lines.extend(p.order.hud_lines(p.setup)),
+            _ => {}
+        }
+        if let Some((res, at)) = &p.results
+            && at.elapsed() < RESULTS_SHOWN
+        {
+            lines.push(("Race results".into(), LIME));
+            for r in res {
+                let t = match (r.status, r.time_ms) {
+                    (FinishStatus::Finished, Some(ms)) => fmt_time(ms),
+                    (FinishStatus::TimedOut, _) => "did not finish".to_string(),
+                    _ => "left".to_string(),
+                };
+                let mark = if r.flagged { "  (flagged)" } else { "" };
+                lines.push((format!("{}. {}  {}{}", r.place, r.name, t, mark), WHITE));
+            }
+        }
+        if lines.is_empty() {
+            return;
+        }
+        let frame = UiFrame::new(size);
+        let unit = frame.scale.1;
+        let step = 15.0 * unit;
+        for (i, (text, color)) in lines.iter().enumerate() {
+            let px = Vec2::new(14.0 * frame.scale.0, 14.0 * unit + step * i as f32);
+            let place = crate::online_presence::label_place(&frame, px);
+            let at = frame.from_pixels(px, place);
+            let first = out.len();
+            text_quads(&self.game_data.assets, font, text, 0, Vec2::splat(0.45), at, *color, 0.0, out);
+            for q in &mut out[first..] {
+                q.place = place;
+            }
+        }
+    }
+}
+
+/// The Quick Race mode an online race mode is run as (`None` for the modes that do not race online yet).
+pub(crate) fn qr_mode(mode: RaceMode) -> Option<screens::QrMode> {
+    match mode {
+        RaceMode::Sprint => Some(screens::QrMode::Sprint),
+        RaceMode::Circuit => Some(screens::QrMode::Circuit),
+        RaceMode::Url => Some(screens::QrMode::Url),
+        RaceMode::StreetX => Some(screens::QrMode::StreetX),
+        RaceMode::Drag | RaceMode::Drift => None,
+    }
+}
+
+/// The online race mode of a Quick Race mode.
+pub(crate) fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
+    match mode {
+        screens::QrMode::Sprint => Some(RaceMode::Sprint),
+        screens::QrMode::Circuit => Some(RaceMode::Circuit),
+        screens::QrMode::Url => Some(RaceMode::Url),
+        screens::QrMode::StreetX => Some(RaceMode::StreetX),
+        screens::QrMode::Drag | screens::QrMode::Drift | screens::QrMode::FreeRun => None,
+    }
+}
+
+/// 1st, 2nd, 3rd ...
+pub(crate) fn ordinal(n: u8) -> String {
+    let suffix = match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+/// The racers in order, first to last: the ones across the line first by their time at it, then the rest by how
+/// far round they are. Each entry is (id, progress in laps, the race time at the line).
+pub(crate) fn rank_racers(runs: &[(u32, f32, Option<f32>)]) -> Vec<u32> {
+    let mut v: Vec<&(u32, f32, Option<f32>)> = runs.iter().collect();
+    v.sort_by(|a, b| match (a.2, b.2) {
+        (Some(x), Some(y)) => x.total_cmp(&y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => b.1.total_cmp(&a.1),
+    });
+    v.into_iter().map(|r| r.0).collect()
+}
+
+/// The id the live order gives this game's own player.
+pub(crate) const ME: u32 = u32::MAX;
+
+/// The others' runs on the track and the live order, kept from their poses (the order a player sees; the final
+/// order is the server's results).
+#[derive(Default)]
+pub(crate) struct RaceOrder {
+    runs: BTreeMap<u32, Progress>,
+    pub(crate) names: Vec<(u32, String)>,
+    /// The order now, first to last ([`ME`] for this game's player).
+    pub(crate) order: Vec<u32>,
+    /// This game's place now (1-based), and the place it had the moment it crossed the line.
+    pub(crate) me_place: Option<u8>,
+    pub(crate) at_line: Option<u8>,
+    /// The lap this game's player is on.
+    pub(crate) lap: u8,
+}
+
+impl RaceOrder {
+    /// A pose of another racer: it moves that racer's run along the road. `sent_us` is the sender's clock (the
+    /// server's, modulo 2^32 microseconds), the race clock its distance from the go time.
+    fn pose(&mut self, route: &career::Route, laps: u32, go_at_us: u64, s: &PoseSeen) {
+        let at = Vec2::new(s.position[0], s.position[1]);
+        let run = self.runs.entry(s.player).or_insert_with(|| {
+            let mut p = Progress::default();
+            p.place_on_road(route, at);
+            p
+        });
+        let diff = i64::from(s.sent_us.wrapping_sub(go_at_us as u32) as i32);
+        run.update(route, laps, diff as f32 / 1.0e6, at);
+    }
+
+    /// The order with this game's own progress (laps and the race time at its line, once across).
+    fn rank(&mut self, me: (f32, Option<f32>)) {
+        let mut runs: Vec<(u32, f32, Option<f32>)> = vec![(ME, me.0, me.1)];
+        runs.extend(self.runs.iter().filter(|(id, _)| self.names.iter().any(|n| n.0 == **id)).map(|(&id, p)| (id, p.progress(), p.finished)));
+        self.order = rank_racers(&runs);
+        self.me_place = self.order.iter().position(|&i| i == ME).map(|i| i as u8 + 1);
+    }
+
+    /// The HUD's lines: the place and lap, then each racer in order.
+    fn hud_lines(&self, setup: Option<RaceSetup>) -> Vec<(String, [f32; 4])> {
+        const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
+        const LIME: [f32; 4] = [0.75, 0.95, 0.3, 0.95];
+        let Some(place) = self.me_place else { return Vec::new() };
+        let laps = setup.filter(|s| s.mode.lapped()).map(|s| s.laps);
+        let lap = laps.map(|l| format!("  -  Lap {}/{l}", self.lap.min(l))).unwrap_or_default();
+        let mut v = vec![(format!("Position {place}/{}{lap}", self.order.len()), LIME)];
+        for (i, id) in self.order.iter().enumerate() {
+            let name = if *id == ME {
+                "You".to_string()
+            } else {
+                self.names.iter().find(|n| n.0 == *id).map(|n| n.1.clone()).unwrap_or_default()
+            };
+            v.push((format!("{}. {name}", i + 1), if *id == ME { LIME } else { WHITE }));
+        }
+        v
+    }
+}
+
+/// A race time as m:ss.cc.
+pub(crate) fn fmt_time(ms: u32) -> String {
+    format!("{}:{:02}.{:02}", ms / 60_000, ms / 1000 % 60, ms / 10 % 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_read_as_minutes_seconds_hundredths() {
+        assert_eq!(fmt_time(62_340), "1:02.34");
+        assert_eq!(fmt_time(999), "0:00.99");
+    }
+
+    #[test]
+    fn without_a_net_nothing_happens() {
+        let p = OnlinePlay::default();
+        assert!(p.net.is_none() && !p.holds_race() && p.stage == Stage::None);
+    }
+}

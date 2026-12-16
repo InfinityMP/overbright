@@ -1,0 +1,7 @@
+# Hits of determinism.sh that are fine. Format: <rule><TAB><file><TAB><trimmed line><TAB><reason> (no line numbers).
+# A hit that is gone is taken off the list; a new one fails the check.
+clock	crates/ob-sim/src/mark_spot.rs	let now = ob_core::log_file::timestamp(std::time::SystemTime::now());	the bug report's file name; no result reads it
+clock	src/bin/game/update/explore.rs	if last.is_none_or(|t| t.elapsed().as_secs_f32() >= 2.0) {	the same log line
+clock	src/bin/game/update/explore.rs	*last = Some(Instant::now());	the same log line
+dirs	crates/ob-sim/src/latency.rs	let Ok(dir) = std::fs::read_dir("/sys/class/drm") else { return out };	hardware probe, not data
+dirs	crates/ob-assets/src/render/enh/assets/pack_select.rs	for e in std::fs::read_dir("/sys/class/drm").ok()?.flatten() {	hardware probe, not data

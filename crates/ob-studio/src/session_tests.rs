@@ -5,7 +5,7 @@ use glam::{Mat3, Vec2, Vec3};
 
 use super::*;
 use ob_assets::world::Placement;
-use ob_map::tools::map::format::{PropRef, RaceKind};
+use ob_map::tools::map::format::{CollisionEdit, PropRef, RaceKind};
 use ob_map::tools::map::ops::{Change, CollisionKey};
 
 const REGION: &str = "L4RA";
@@ -71,9 +71,12 @@ fn tag(op: &Op) -> &'static str {
         Op::SwapTexture { .. } => "swap_texture",
         Op::TintProp { .. } => "tint_prop",
         Op::RevertLook { .. } => "revert_look",
+        Op::PutLamp { .. } => "put_lamp",
+        Op::RemoveLamp { .. } => "remove_lamp",
         Op::RemoveCollision { .. } => "remove_collision",
         Op::DrawWall { .. } => "draw_wall",
         Op::DrawGround { .. } => "draw_ground",
+        Op::BuildMeshCollision { .. } => "build_mesh_collision",
         Op::NewRace { .. } => "new_race",
         Op::DeleteRace { .. } => "delete_race",
         Op::RenameRace { .. } => "rename_race",
@@ -92,7 +95,7 @@ fn tag(op: &Op) -> &'static str {
         Op::Group { .. } => "group",
     }
 }
-const VARIANTS: usize = 29;
+const VARIANTS: usize = 32;
 
 fn odd_rotation() -> Mat3 {
     Mat3::from_euler(glam::EulerRot::ZYX, 0.3, -0.1, 1.0e-7)
@@ -141,7 +144,7 @@ fn every_op() -> Vec<Op> {
         ],
         races: vec![race.clone()],
         collision: vec![],
-        looks: vec![],
+        looks: vec![], lamps: vec![],
     };
     let pt = |part, index| RacePoint { part, index };
     vec![
@@ -163,10 +166,15 @@ fn every_op() -> Vec<Op> {
         Op::TintProp { key: added.clone(), tint: Some([0.1, 0.25, 2.0]) },
         Op::TintProp { key: added.clone(), tint: None },
         Op::RevertLook { key: first.clone() },
+        Op::PutLamp { id: "corner".into(), position: Some([1.5, -2.25, 6.0]), colour: Some([255, 190, 110]), radius: Some(30.0), inner: Some(10.0), intensity: Some(1.5) },
+        Op::PutLamp { id: "corner".into(), position: None, colour: None, radius: None, inner: None, intensity: None },
+        Op::RemoveLamp { id: "corner".into() },
         Op::RemoveCollision { target: CollisionKey::Original(vec![Vec3::new(0.125, -3.5, 2.0e-3); 3]) },
         Op::RemoveCollision { target: CollisionKey::Drawn("wall-1".into()) },
         Op::DrawWall { from: Vec3::ZERO, to: Vec3::new(10.1, 0.3, -0.2), height: 2.5, surface: 16, id: None },
         Op::DrawGround { outline: vec![Vec3::ZERO, Vec3::X, Vec3::Y], surface: 0, id: Some("g".into()) },
+        Op::BuildMeshCollision { key: first.clone(), surface: Some(20), levels: Some(true), flip: None },
+        Op::BuildMeshCollision { key: first.clone(), surface: None, levels: None, flip: None },
         Op::NewRace { track: 4001, kind: RaceKind::StreetX, id: None },
         Op::NewRace { track: 7, kind: RaceKind::Drift, id: Some("drift".into()) },
         Op::DeleteRace { race: "loop".into() },
@@ -258,6 +266,7 @@ fn json_shapes_are_plain() {
         label: "Add X".into(),
         changed: true,
         added: vec![PropKey::Added("a1".into())],
+        notes: Vec::new(),
         race: None,
         point: None,
     };
@@ -692,4 +701,200 @@ fn a_swap_that_would_change_the_edges_is_refused_and_a_copy_keeps_the_look() {
     assert_eq!(s.map.looks.len(), 1, "an added prop taken out takes its look");
     let d = drawn(&s.world);
     assert_eq!(d[0].2[0], [50, 100, 25, 255], "B, G, R halved");
+}
+
+// ---- collision from a mesh (#93) ----
+
+/// The test world with a ground of one collision pack (a 128 m floor), a closed box model and a one-quad wall
+/// model.
+fn mesh_world() -> World {
+    use ob_assets::collision::BarrierSwitches;
+    use ob_assets::ground::TrackGround;
+    use ob_formats::formats::collision::{CollisionFace, CollisionGrid};
+    use ob_formats::formats::solid::Vertex;
+    let mut w = world();
+    let (box_v, box_i) = {
+        let v = [
+            [0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 4.0, 0.0], [0.0, 4.0, 0.0],
+            [0.0, 0.0, 3.0], [4.0, 0.0, 3.0], [4.0, 4.0, 3.0], [0.0, 4.0, 3.0],
+        ];
+        let t: Vec<u16> = [
+            [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+            [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7],
+        ]
+        .concat();
+        (v, t)
+    };
+    let mut boxed = solid("XC_BOX_01");
+    boxed.vertices = box_v.iter().map(|p| Vertex { position: *p, color: [255; 4], uv: [0.0; 2] }).collect();
+    boxed.indices = box_i;
+    let mut sheet = solid("XC_SHEET_01");
+    sheet.vertices = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 0.0, 3.0], [0.0, 0.0, 3.0]]
+        .iter()
+        .map(|p| Vertex { position: *p, color: [255; 4], uv: [0.0; 2] })
+        .collect();
+    sheet.indices = vec![0, 1, 2, 0, 2, 3];
+    w.solids.push(boxed);
+    w.solids.push(sheet);
+    // One floor, 128 m square at 0 m, in a 4 x 4 grid of 32 m cells.
+    let c = [Vec3::new(-64.0, -64.0, 0.0), Vec3::new(64.0, -64.0, 0.0), Vec3::new(64.0, 64.0, 0.0), Vec3::new(-64.0, 64.0, 0.0)];
+    let floor = CollisionFace {
+        vertices: c,
+        corners: 4,
+        surface: 16,
+        flags: 0x10,
+        group: 0,
+        bounds: (1 << 4) | (2 << 6),
+        x: [-512, 512, 512, -512],
+        y: [-512, -512, 512, 512],
+    };
+    let grid = CollisionGrid { section: 101, width: 4, height: 4, origin: [-64.0, -64.0], cells: vec![(0, 1); 16], refs: vec![(0, 0xFFFF)] };
+    w.ground = TrackGround::new(vec![(grid, vec![floor])], 50, std::sync::Arc::new(BarrierSwitches::new(1)));
+    w
+}
+
+fn add_at(s: &mut MapSession, solid: &str, id: &str, at: Vec3) -> PropKey {
+    let c = s
+        .run(Op::Add { solid: solid.into(), position: at, rotation: Mat3::IDENTITY, id: Some(id.into()), ground: false })
+        .unwrap();
+    c.added[0].clone()
+}
+
+fn mesh_edit(s: &MapSession) -> Option<CollisionEdit> {
+    s.map.collision.iter().find(|e| matches!(e, CollisionEdit::Mesh { .. })).cloned()
+}
+
+fn build(key: &PropKey) -> Op {
+    Op::BuildMeshCollision { key: key.clone(), surface: None, levels: None, flip: None }
+}
+
+#[test]
+fn a_mesh_build_is_one_undo_step_idempotent_and_follows_a_move_on_rebuild() {
+    let mut s = MapSession::new(REGION, "my-map", MapMod::default(), mesh_world());
+    let base = s.world.ground.faces().count();
+    let key = add_at(&mut s, "XC_BOX_01", "box1", Vec3::new(10.0, 10.0, 0.0));
+    assert_eq!(s.world.ground.faces().count(), base, "an added model without collision adds none");
+    let steps = s.undo_label().map(str::to_string);
+    let c = s.run(build(&key)).unwrap();
+    assert!(c.changed);
+    assert_eq!(c.label, "Build collision XC_BOX_01");
+    assert!(c.notes.is_empty(), "{:?}", c.notes);
+    // 8 walls and 2 floors reach the world's collision at once (the layer reads them from there).
+    assert_eq!(s.world.ground.faces().count(), base + 10);
+    let Some(CollisionEdit::Mesh { object, faces, .. }) = mesh_edit(&s) else { panic!("no record") };
+    assert_eq!((object.as_str(), faces.len()), ("box1", 10));
+    let first = s.map.write();
+    let first_faces: Vec<_> = s.world.ground.faces().map(ob_formats::formats::collision::face_record).collect();
+
+    // A second build changes nothing: no step, the same file, the same collision bytes.
+    let c = s.run(build(&key)).unwrap();
+    assert!(!c.changed);
+    assert_eq!(s.map.write(), first);
+    let again: Vec<_> = s.world.ground.faces().map(ob_formats::formats::collision::face_record).collect();
+    assert_eq!(again, first_faces);
+
+    // Moved: the faces stay where they were until it is rebuilt, which takes the old ones out.
+    s.run(Op::Place { key: key.clone(), position: Vec3::new(30.0, 30.0, 0.0), rotation: Mat3::IDENTITY }).unwrap();
+    let st = |s: &MapSession| crate::mesh_collision::status(&s.map, &s.world, "box1", s.placement_of(&key).unwrap());
+    assert!(matches!(st(&s), crate::mesh_collision::Status::Moved { faces: 10 }));
+    s.run(build(&key)).unwrap();
+    assert!(matches!(st(&s), crate::mesh_collision::Status::Current { faces: 10 }));
+    assert_eq!(s.world.ground.faces().count(), base + 10, "the old faces are gone, not doubled");
+    assert_ne!(s.map.write(), first);
+    // Back and rebuilt: the first bytes again.
+    s.run(Op::Place { key: key.clone(), position: Vec3::new(10.0, 10.0, 0.0), rotation: Mat3::IDENTITY }).unwrap();
+    s.run(build(&key)).unwrap();
+    assert_eq!(s.map.write(), first);
+
+    // Undo takes the build back as one step, the world with it.
+    for _ in 0..4 {
+        s.undo();
+    }
+    assert!(mesh_edit(&s).is_some(), "the first build is still there after undoing moves and a rebuild");
+    s.undo();
+    assert!(mesh_edit(&s).is_none());
+    assert_eq!(s.world.ground.faces().count(), base);
+    assert_ne!(steps, None);
+    // Redo brings it back.
+    s.redo();
+    assert_eq!(s.world.ground.faces().count(), base + 10);
+}
+
+#[test]
+fn a_mesh_build_warns_about_thin_and_open_meshes_and_refuses_originals() {
+    let mut s = MapSession::new(REGION, "my-map", MapMod::default(), mesh_world());
+    let sheet = add_at(&mut s, "XC_SHEET_01", "sheet1", Vec3::new(10.0, 10.0, 0.0));
+    let c = s.run(build(&sheet)).unwrap();
+    assert!(c.notes.iter().any(|n| n.contains("open")), "{:?}", c.notes);
+    assert!(c.notes.iter().any(|n| n.contains("thin")), "{:?}", c.notes);
+    let closed = add_at(&mut s, "XC_BOX_01", "box1", Vec3::new(20.0, 20.0, 0.0));
+    assert!(s.run(build(&closed)).unwrap().notes.is_empty());
+    // An original prop has its own collision with it.
+    let original = cone(&s, 0);
+    assert_eq!(s.run(build(&original)), Err(Refused::NotAdded));
+    // A model with no triangles gives none.
+    let cone_added = add_at(&mut s, "XC_CONE_01", "cone1", Vec3::new(5.0, 5.0, 0.0));
+    assert_eq!(s.run(build(&cone_added)), Err(Refused::NoMesh));
+    // Deleting the prop takes its collision with it, in the same step.
+    let n = s.map.collision.len();
+    s.run(Op::Delete { key: closed }).unwrap();
+    assert_eq!(s.map.collision.len(), n - 1);
+}
+
+#[test]
+fn a_mesh_record_round_trips_through_the_map_file() {
+    let mut s = MapSession::new(REGION, "my-map", MapMod::default(), mesh_world());
+    let key = add_at(&mut s, "XC_BOX_01", "box1", Vec3::new(10.0, 10.0, 0.0));
+    s.run(Op::BuildMeshCollision { key, surface: Some(20), levels: Some(true), flip: None }).unwrap();
+    let text = s.map.write();
+    assert!(text.contains("[collision.mesh]") && text.contains("surface = 20") && text.contains("levels = yes"));
+    assert_eq!(MapMod::parse(&text).unwrap(), s.map);
+}
+
+// ---- placed lamps ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_placed_lamp_is_one_undo_step_lights_the_added_prop_and_a_mod_without_one_is_byte_identical() {
+    let mut s = MapSession::new(REGION, "my-map", MapMod::default(), look_world());
+    let plain = s.map.write();
+    let c = s.run(Op::Add { solid: "XC_CONE_01".into(), position: Vec3::new(40.0, 0.0, 0.0), rotation: Mat3::IDENTITY, id: Some("c".into()), ground: false }).unwrap();
+    let cone = c.added[0].clone();
+    let dark = drawn(&s.world);
+    let at = |s: &MapSession| {
+        let i = s.placement_of(&cone).unwrap();
+        s.world.solids[s.world.placements[i].solid].vertices.iter().map(|v| v.color).collect::<Vec<_>>()
+    };
+    let unlit = at(&s);
+    // A new lamp needs its place; the rest has the warm street lamp's values.
+    assert_eq!(s.run(Op::PutLamp { id: "l1".into(), position: None, colour: None, radius: None, inner: None, intensity: None }), Err(Refused::BadValue));
+    let c = s.run(Op::PutLamp { id: "l1".into(), position: Some([40.0, 2.0, 1.0]), colour: None, radius: None, inner: None, intensity: None }).unwrap();
+    assert!(c.changed && s.undo_label() == Some("Place lamp l1"), "{c:?}");
+    assert!(s.adds_changed, "a viewer builds its renderer again for the prop's new colours");
+    assert_eq!(s.map.lamps.len(), 1);
+    assert!(s.map.write().contains("[lamp]\nid = l1\nregion = L4RA\nposition = 40 2 1\ncolour = 255 190 110\nradius = 30\ninner = 10\nintensity = 0.5\n"));
+    let lit = at(&s);
+    assert!(lit.iter().zip(&unlit).all(|(a, b)| a[2] > b[2] && a[1] > b[1] && a[0] >= b[0]), "{lit:?} against {unlit:?}");
+    // The running world is the world a fresh load of the saved mod makes.
+    let fresh = MapSession::new(REGION, "my-map", MapMod::parse(&s.map.write()).unwrap(), look_world());
+    assert_eq!(drawn(&s.world), drawn(&fresh.world));
+    // Colour and strength change the lamp (one step each); a longer reach keeps the proportions.
+    let c = s.run(Op::PutLamp { id: "l1".into(), position: None, colour: Some([0, 0, 255]), radius: Some(60.0), inner: None, intensity: Some(2.0) }).unwrap();
+    assert!(c.changed && s.undo_label() == Some("Change lamp l1"));
+    assert_eq!((s.map.lamps[0].colour, s.map.lamps[0].radius, s.map.lamps[0].inner, s.map.lamps[0].intensity), ([0, 0, 255], 60.0, 20.0, 2.0));
+    assert_ne!(at(&s), lit);
+    assert_eq!(s.run(Op::PutLamp { id: "l1".into(), position: None, colour: None, radius: Some(0.1), inner: None, intensity: None }), Err(Refused::BadValue));
+    assert_eq!(s.run(Op::PutLamp { id: "L 1".into(), position: Some([0.0; 3]), colour: None, radius: None, inner: None, intensity: None }), Err(Refused::BadValue));
+    // Removing it, or undoing everything, gives the dark world and the old file back.
+    s.run(Op::RemoveLamp { id: "l1".into() }).unwrap();
+    assert_eq!(s.run(Op::RemoveLamp { id: "l1".into() }), Err(Refused::NoLamp));
+    assert!(s.map.lamps.is_empty() && !s.map.write().contains("lamp"));
+    assert_eq!(drawn(&s.world), dark);
+    for _ in 0..3 {
+        assert!(s.undo().is_some());
+    }
+    assert_eq!(at(&s), unlit);
+    assert!(s.redo().is_some() && s.redo().is_some());
+    assert_ne!(at(&s), unlit, "the lamp comes back with redo");
+    while s.undo().is_some() {}
+    assert_eq!(s.map.write(), plain);
 }

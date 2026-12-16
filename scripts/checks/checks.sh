@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check harness (docs/developing/checks.md). Repo-relative; everything goes to OUTDIR (never /tmp).
 #
-#   checks.sh fast    OUTDIR   merge set: build, cargo test, selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
+#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), the cross-build gate (crossbuild.sh), selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
 #   checks.sh full    OUTDIR   nightly set: + every --shot target (shot_targets.py), each twice (determinism),
 #                              intro GPS, rain flow, showcase, 1080p shot, drive bench, playthrough, combination matrix, resolution matrix,
 #                              Studio's World and Races shot matrix (STUDIO_SHOTS=1 runs it in fast too)
@@ -59,6 +59,9 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} NFSU2_HEADLESS_ONLY=1
 # output a program of this run opens anyway is written to the sink record, which must stay empty ("no sound output"
 # below; the harness's own captures use the offline mixer and NFSU2_AUDIO_WAV files).
 export NFSU2_AUDIO_HOST=none NFSU2_AUDIO_SINK_LOG="$O/audio-sinks.log"
+# The floating-point control state is checked at the start of every simulation tick in release builds too
+# (ob_core::float_env, docs/developing/determinism.md): a change by foreign code fails the run.
+export NFSU2_FLOAT_ENV_CHECK=${NFSU2_FLOAT_ENV_CHECK:-1}
 rm -f "$NFSU2_AUDIO_SINK_LOG"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/target}
 # The shots', flows' and selftest's own data folders (std::env::temp_dir) under OUTDIR, removed at the end.
@@ -221,6 +224,37 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
   echo "$DT" | grep -v '^FAIL: ' | tee -a "$OUT"
   if [ $DRC != 0 ]; then while IFS= read -r l; do fail "${l#FAIL: }"; done < <(echo "$DT" | grep '^FAIL: '); fi
 fi
+
+# ---- snapshot gate (snapshot.sh, docs/developing/state-file.md "The snapshot gate") ----------------------------
+# A world state file restored in a new process runs on bit for bit: every world flow of the rate gate at 30, 60, 120,
+# 200 fps and a jittered schedule. With the tests, when they reach the world crate (scoped: ob-world among them).
+SNAP_ON=0
+if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
+  if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then SNAP_ON=1; else case " $SCOPE_TEST " in *" ob-world "*) SNAP_ON=1 ;; esac; fi
+fi
+if [ "$SNAP_ON" = 1 ]; then
+  run snapshot 1800 "$HERE/home_mask.sh" run "$HMD" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
+  say "snapshot rc=$RC ${STEP_S[snapshot]} s: $(grep -E '^SNAPSHOT: ' "$O/snapshot.log" | tail -1 | cut -c11-220)"
+  [ $RC = 0 ] || { grep -E '^FAIL: snapshot ' "$O/snapshot.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail snapshot; }
+  "$HERE/home_mask.sh" verify "$HMD" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
+else say "snapshot: not run (scope: the world crate is not affected)"; fi
+
+# ---- cross-build determinism gate (crossbuild.sh, docs/developing/checks.md "Cross-build determinism gate") ----
+# The world crate's runner built against glibc, against musl and for Windows (run under Wine; Wine is not Windows):
+# every world flow of the rate gate at every schedule and the recorded runs give every tick the same hashes in all
+# three, and no simulation code calls a C library math function. Scoped (part crossbuild: ob-world and what it is
+# built from); CROSSBUILD=off leaves it out (recorded as skipped); no podman / wine: skipped.
+if [ "$SET" != shots ] && part_on crossbuild; then
+  if [ "${CROSSBUILD:-}" = off ]; then say "crossbuild: SKIP (CROSSBUILD=off)"; SKIPPED+=(crossbuild)
+  else
+    # Not under the home mask: its user namespace maps your account to root, where rootless podman cannot reach the
+    # user's images; crossbuild.sh puts its runs under a home mask of their own and verifies it.
+    run crossbuild 5400 "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
+    say "crossbuild rc=$RC ${STEP_S[crossbuild]} s: $(grep -E '^CROSSBUILD: ' "$O/crossbuild.log" | tail -1 | cut -c13-330)"
+    if [ $RC = 77 ]; then SKIPPED+=(crossbuild)
+    elif [ $RC != 0 ]; then grep -E '^(FAIL: |[a-z].*: calls the C library)' "$O/crossbuild.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail crossbuild; fi
+  fi
+elif [ "$SET" != shots ]; then say "crossbuild: not run (scope: the world crate and the simulation are not affected)"; fi
 
 # ---- selftest ----------------------------------------------------------------
 if [ "$BIN_ON" = 1 ]; then
@@ -389,7 +423,11 @@ if [ "$SET" = full ] || { [ -n "${STUDIO_SHOTS:-}" ] && part_on studio_shots; };
 fi
 
 # ---- quality: provenance tags, software GPU -----------------------------------------
-if [ "$SET" != shots ]; then
+# CK_NO_QUALITY=1 (selfcheck.sh's stub cases): leave this block out. It reads the real repository (clippy build, crate
+# layers, lints), has its own selfcheck cases, and says nothing about the case's stub; one case keeps it.
+if [ "$SET" != shots ] && [ -n "${CK_NO_QUALITY:-}" ]; then
+  say "quality checks: skipped (CK_NO_QUALITY, a selfcheck stub case)"
+elif [ "$SET" != shots ]; then
   run provenance 120 python3 "$HERE/provenance.py" "$REPO"
   say "provenance rc=$RC: $(grep -E '^provenance: [0-9]+ ids' "$O/provenance.log" | cut -c13-160)"
   [ $RC = 0 ] || { grep -E '^provenance: ' "$O/provenance.log" | grep -v ' ids (' | head -20 | tee -a "$OUT"; fail provenance; }
@@ -407,11 +445,24 @@ if [ "$SET" != shots ]; then
   run layering 120 "$HERE/layering.sh" "$REPO"
   say "layering rc=$RC: $(grep -E '^LAYERING: ok' "$O/layering.log" | cut -c11-160)"
   [ $RC = 0 ] || { grep -vE '^LAYERING: ok' "$O/layering.log" | head -20 | tee -a "$OUT"; fail layering; }
+  # The same-everywhere math (detmath.sh, issue #700): no standard sin/cos/atan2/powf/... in the simulation crates and
+  # the handling code beyond detmath-allow.txt (ob_core::detmath is used instead).
+  run detmath 60 "$HERE/detmath.sh" "$REPO"
+  say "detmath rc=$RC: $(grep -E '^DETMATH: ok' "$O/detmath.log" | cut -c10-160)"
+  [ $RC = 0 ] || { grep -vE '^DETMATH: ok' "$O/detmath.log" | head -20 | tee -a "$OUT"; fail detmath; }
   # No re-export at an old path of the crate split (reexports.sh, reexports-allow.txt): a layer crate's item is named at
   # the crate it lives in, not through a forwarding `pub use` in another crate or in the game package.
   run reexports 60 "$HERE/reexports.sh" "$REPO"
   say "reexports rc=$RC: $(grep -E '^REEXPORTS: ok' "$O/reexports.log" | cut -c12-160)"
   [ $RC = 0 ] || { grep -vE '^REEXPORTS: ok' "$O/reexports.log" | head -20 | tee -a "$OUT"; fail reexports; }
+  # The environment checks of the simulation (determinism.sh, docs/developing/determinism.md): no wall-clock read in
+  # the simulation crates, no direct directory listing in code that loads data, the release toolchain pinned, and no
+  # hash-map iteration in the simulation whose order is not sorted away (clippy's disallowed_methods, a check build).
+  for r in clock dirs pin maps; do
+    run det_$r 900 "$HERE/determinism.sh" $r "$REPO"
+    say "determinism $r rc=$RC: $(grep -E '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | cut -c14-160)"
+    [ $RC = 0 ] || { grep -vE '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | head -20 | tee -a "$OUT"; fail det_$r; }
+  done
   # The stray-open lint (stray_opens.py, stray-opens.txt): a game file is read through game_fs (the asset layer), so
   # no file holds a direct std::fs open beyond its listed count.
   run stray_opens 60 "$HERE/stray_opens.sh" "$REPO"
@@ -478,9 +529,14 @@ if [ "$SET" = full ] || [ -n "${WINE_SMOKE:-}" ]; then
 fi
 # The release feature sets (`vr`, `dev-harness`; scripts/release/features.sh) still type-check: the release build uses
 # combinations the build step does not, so a break in only the VR code would pass here and fail the release.
-run release_features 1800 "$HERE/release_features.sh"
-say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
-[ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
+# CK_NO_FEATURES=1 (selfcheck.sh's stub cases): not run; it is three cargo builds of the real repository (700-900 s at load,
+# 2.4 GB of build output per case) and says nothing about a stub. The full set runs it for real.
+if [ -n "${CK_NO_FEATURES:-}" ]; then say "release_features: skipped (CK_NO_FEATURES, a selfcheck stub case)"
+else
+  run release_features 1800 "$HERE/release_features.sh"
+  say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
+  [ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
+fi
 # The developer probes (devprobes/, not built by the build step) still compile: a failure fails the
 # full set, so a library change that breaks a probe is fixed in the same change instead of rotting.
 if [ "$SET" = full ] || [ -n "${DEVPROBES:-}" ]; then

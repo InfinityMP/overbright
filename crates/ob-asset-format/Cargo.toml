@@ -13,8 +13,11 @@ build = "build.rs"
 ob-formats = { path = "../ob-formats" }
 # The importer: atomic writes, renames and the free-space query (import.rs).
 ob-core = { path = "../ob-core" }
+log.workspace = true
 memmap2.workspace = true
 miniz_oxide.workspace = true
+# The PNG items of the textures kind (textures.md §3.3).
+png.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 glam.workspace = true

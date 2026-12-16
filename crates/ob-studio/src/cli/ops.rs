@@ -69,8 +69,11 @@ pub fn request(name: &str, a: &BTreeMap<String, Value>, map: &MapMod, dir: &Path
         "props.swap" => op("swap_texture", a, &["key", "from", "to"]),
         "props.tint" => op("tint_prop", a, &["key", "tint"]),
         "props.look.reset" => op("revert_look", a, &["key"]),
+        "lamps.put" => op("put_lamp", a, &["id", "position", "colour", "radius", "inner", "intensity"]),
+        "lamps.remove" => op("remove_lamp", a, &["id"]),
         "collision.remove" => op("remove_collision", a, &["target"]),
         "collision.wall" => op("draw_wall", a, &["from", "to", "height", "surface", "id"]),
+        "collision.mesh" => op("build_mesh_collision", a, &["key", "surface", "levels", "flip"]),
         "collision.ground" => op("draw_ground", a, &["outline", "surface", "id"]),
         "props.duplicate" => op("duplicate", a, &["key", "position"]),
         "props.add" => {

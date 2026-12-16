@@ -18,7 +18,7 @@
 //!
 //! The clone has no 1/120 limiter (drawing is uncapped, docs/playing/native-deviations.md), so T = 0
 //! here, as in the original with its period set to 0.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrameClock {
     /// 0x865144: the part of the measured time not yet given to the world.
     pub carry: f32,
@@ -77,7 +77,7 @@ impl FrameClock {
 /// There is no slow-frame branch: a 30 Hz frame is two RACE ticks, not one
 /// tick of 1/30 s, and nothing holds the drawing after a slow frame
 /// either.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TickClock {
     /// Real time not yet given to the world ([`UNITS`]; down to
     /// −[`SNAP_UNITS`]: a tick taken that much early).

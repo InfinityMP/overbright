@@ -58,15 +58,19 @@ fn open(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let mut w = Workbench::open(&m.dir, &m.edir);
     // The game is read only when the work file is made from it.
     let needs_game = w.file(id).is_none_or(|f| !w.path(f).is_file()) && (blank || !looks.entries.contains_key(&id));
-    let world = if needs_game {
-        let root = game_root(line, env)?;
-        let region = line.flag("region").unwrap_or(super::REGION);
-        Some((env.world)(&root, region).map_err(|e| fail(NO_GAME, format!("the game's world does not load: {e}")))?)
-    } else {
-        None
+    // A world texture needs the region's world; a car texture reads the car files (open items or originals).
+    let root = if needs_game { Some(game_root(line, env)?) } else { None };
+    let world = match (&root, id.domain) {
+        (Some(root), looks::Domain::World) => {
+            let region = line.flag("region").unwrap_or(super::REGION);
+            Some((env.world)(root, region).map_err(|e| fail(NO_GAME, format!("the game's world does not load: {e}")))?)
+        }
+        _ => None,
     };
     let none = ob_assets::world::World::default();
-    let f = w.start(&looks, id, world.as_ref().unwrap_or(&none), blank).map_err(|e| fail(FAILED, e))?;
+    let cars = root.as_deref().filter(|_| id.domain == looks::Domain::Car).map(looks::cars::CarTextures::new);
+    let game = looks::cars::GameTextures { world: world.as_ref().unwrap_or(&none), cars: cars.as_ref() };
+    let f = w.start(&looks, id, &game, blank).map_err(|e| fail(FAILED, e))?;
     let path = w.path(&f);
     let mut text =
         vec![format!("Open {} in your paint program; each save is taken in by `looks watch`.", path.display())];

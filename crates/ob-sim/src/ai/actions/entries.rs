@@ -104,7 +104,7 @@ pub struct Entry {
 }
 
 /// The lane record +0x30C: lane, offset, rate.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     pub lane: i32,
     pub offset: f32,
@@ -117,7 +117,7 @@ impl Plan {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// Type 6, priority 0, no end (0x4235A0).
     JustDrive,
@@ -170,7 +170,7 @@ impl Kind {
 /// speed's cap (+0x1F0; None with +0x1FC set, the racing-line speed),
 /// whether the pedals may be used (+0x1FD → driver +0x23C) and a reset
 /// request (0x5EBF70: car +0x96C).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Steer {
     pub path: Vec<Vec3>,
     pub cap: Option<f32>,
@@ -313,7 +313,8 @@ pub fn entries(route: &RacerRoute, scene: &Scene, accel: f32) -> (Vec<Entry>, Op
     }
     let key = |e: &Entry| {
         let ds = e.at.s - mine.s;
-        let q = ds * ds + (e.at.lateral - mine.lateral).powi(2);
+        let dl = e.at.lateral - mine.lateral;
+        let q = ds * ds + dl * dl;
         if ds < 0.0 { -q } else { q }
     };
     list.sort_by(|a, b| key(b).total_cmp(&key(a)));

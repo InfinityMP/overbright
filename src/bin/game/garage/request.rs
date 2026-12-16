@@ -616,6 +616,30 @@ impl Game {
         }
     }
 
+    /// A car lot entry's ride as its rating bars rate it (0x497CD0 /
+    /// 0x4962F0 rate 0x511E00's ride, the one the FE car shows): the
+    /// entry's car record with its parts and every performance part it
+    /// carries — a career slot's uniques too, and the body parts'
+    /// aerodynamics (category 9) — or None for a stock entry. A sponsor
+    // prov: open game.lot_entry_ride
+    /// car's preset is left out (**open**: whether its ride's perf block
+    /// holds the preset's level; its bars stay the car's as it comes).
+    pub(crate) fn lot_entry_ride(
+        &self,
+        c: &CarChoice,
+    ) -> Option<(String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>)> {
+        if c.preset.is_some() || c.placeholder.is_some() {
+            return None;
+        }
+        let (car, installed, mut perf) = self.lot_record_ride(c).filter(|r| r.0 == c.name)?;
+        if let (Some(slot), Some(p)) = (c.slot, self.profile.as_ref()) {
+            let uniques = if slot == p.slot { &p.perf_uniques } else { &p.slots.get(slot)?.perf_uniques };
+            perf.extend(uniques.iter().filter(|&&i| i < 10).map(|&i| ob_assets::performance::UNIQUE_BASE + i));
+        }
+        self.fit_aero(&car, &installed, &mut perf);
+        Some((car, installed, perf))
+    }
+
     /// [`Game::fe_car_ride`] for the screen `mode`.
     fn fe_car_ride_in(&self, mode: &Mode) -> (Option<String>, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>) {
         let (car, mut installed) = match mode {

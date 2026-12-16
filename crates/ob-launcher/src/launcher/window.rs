@@ -36,9 +36,9 @@ struct Run<'e> {
     mods: ModifiersState,
     mouse: (f32, f32),
     pad: Option<gilrs::Gilrs>,
-    /// XInput's slots (Windows; `ob_sim::pad::xinput`): Xbox pads and
+    /// XInput's slots (Windows; `ob_pad::pad::xinput`): Xbox pads and
     /// Steam Input's virtual pads, which may send nothing through gilrs.
-    xinput: Option<ob_sim::pad::xinput::SlotReader>,
+    xinput: Option<ob_pad::pad::xinput::SlotReader>,
     /// The pads' events as keys (settling after a connect, a pad read
     /// wrongly ignored, the held direction's repeat).
     nav: super::pad_filter::PadNav,
@@ -331,7 +331,9 @@ impl Run<'_> {
         };
         let mut env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
         // Online play (experimental): the game is told only with Online on and the choices usable.
-        env.extend(super::online::game_env(&self.app.model.online, &super::online::identity_file(&super::dirs::data_dir())));
+        let identity = super::online::identity_file(&super::dirs::data_dir());
+        env.extend(super::online::game_env(&self.app.model.online, &identity));
+        super::online::session_started(&self.app.model.online, &identity);
         match game.start_with(&env) {
             Ok(r) => {
                 self.trial = trial;
@@ -369,6 +371,9 @@ impl Run<'_> {
         let Some(r) = self.running.as_mut() else { return };
         let Some(e) = r.poll() else { return };
         self.running = None;
+        // The game's connection ended with it (a crash leaves its last status behind): the page says so.
+        super::online::game_ended(&super::online::identity_file(&super::dirs::data_dir()));
+        self.app.online_game_ended();
         let now = Instant::now();
         self.play_gate.ended(now);
         self.nav.rearm(now);
@@ -1003,7 +1008,7 @@ impl Run<'_> {
                     .filter(|(_, p)| p.is_connected())
                     .map(|(id, p)| {
                         let (vid, pid) = (p.vendor_id().unwrap_or(0), p.product_id().unwrap_or(0));
-                        ob_sim::pad::xinput::OtherPad::new(usize::from(id), vid, pid, p.uuid())
+                        ob_pad::pad::xinput::OtherPad::new(usize::from(id), vid, pid, p.uuid())
                     })
                     .collect();
                 hidden = x.hidden(&others);
@@ -1217,6 +1222,9 @@ impl ApplicationHandler for Run<'_> {
                         NamedKey::Escape => Some(Key::Escape),
                         NamedKey::Backspace => Some(Key::Backspace),
                         NamedKey::Delete => Some(Key::Delete),
+                        // A text field's clipboard: Shift+Insert pastes, Ctrl+Insert copies.
+                        NamedKey::Insert if shift && self.focused_is_field() => Some(Key::Paste),
+                        NamedKey::Insert if self.mods.control_key() && self.focused_is_field() => Some(Key::Copy),
                         NamedKey::F2 => Some(Key::Rename),
                         NamedKey::Home => Some(Key::Home),
                         NamedKey::End => Some(Key::End),
@@ -1225,6 +1233,18 @@ impl ApplicationHandler for Run<'_> {
                         NamedKey::Space if !self.focused_is_field() => Some(Key::Space),
                         _ => None,
                     },
+                    // A text field's clipboard: Ctrl+V (also with Shift, as a terminal has it), C, X and A.
+                    WKey::Character(c)
+                        if self.mods.control_key() && !self.mods.alt_key() && self.focused_is_field() =>
+                    {
+                        match c.to_ascii_lowercase().as_str() {
+                            "v" => Some(Key::Paste),
+                            "c" if !shift => Some(Key::Copy),
+                            "x" if !shift => Some(Key::Cut),
+                            "a" if !shift => Some(Key::SelectAll),
+                            _ => None,
+                        }
+                    }
                     // Ctrl+B / Ctrl+E / Ctrl+Z: the Saves page's back up,
                     // export and undo.
                     WKey::Character(c) if self.mods.control_key() && !shift => match c.to_ascii_lowercase().as_str() {
@@ -1371,6 +1391,9 @@ impl ApplicationHandler for Run<'_> {
         } else if let Some(t) = self.app.saves_wake() {
             // The Saves page's Undo goes away by itself.
             el.set_control_flow(ControlFlow::WaitUntil(t));
+        } else if let Some(t) = self.app.online_wake() {
+            // The Online page reads the game's connection status again.
+            el.set_control_flow(ControlFlow::WaitUntil(t));
         } else if let Some(t) = self.app.studio_wake() {
             // The Dev and Mods pages read Studio's state again.
             el.set_control_flow(ControlFlow::WaitUntil(t));
@@ -1479,7 +1502,7 @@ pub fn run_with_root(env: &dyn Env, start: Start) -> Result<Outcome, String> {
         None
     };
     log::info!("start: gamepads {}", if pad.is_some() { "on" } else { "off" });
-    let xinput = std::env::var_os("NFSU2_NO_PADS").is_none().then(ob_sim::pad::xinput::SlotReader::system).flatten();
+    let xinput = std::env::var_os("NFSU2_NO_PADS").is_none().then(ob_pad::pad::xinput::SlotReader::system).flatten();
     let probed_root = model_root.clone();
     let probe = start.probe.then(|| super::probe::spawn(start.game.exe.clone(), probed_root.clone()));
     let mut run = Run {

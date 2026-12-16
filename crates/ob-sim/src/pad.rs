@@ -267,7 +267,7 @@ fn exact_byte(v: i32, sign: i32, base: u8) -> u8 {
 /// up (1) when cos > 0 else down (0), right (3) when sin > 0 else left (2).
 pub fn pov_direction(v: u32) -> usize {
     let a = v as f32 * 0.01 * std::f32::consts::PI * (1.0 / 180.0);
-    let (c, s) = ((a + std::f32::consts::FRAC_PI_2).sin(), a.sin());
+    let (c, s) = (ob_core::detmath::sin(a + std::f32::consts::FRAC_PI_2), ob_core::detmath::sin(a));
     if c.abs() > s.abs() {
         if c > 0.0 { 1 } else { 0 }
     } else if s > 0.0 {
@@ -286,7 +286,7 @@ impl PadMap {
     }
 
     /// Clone extra (Controller Layout Modern): a standard pad presented as
-    /// [`host::Layout::Modern`] (buttons South East West North L1 R1 Select
+    /// `ob_pad`'s `host::Layout::Modern` (buttons South East West North L1 R1 Select
     /// Start L3 R3 Mode; lX / lY the left stick, lRx / lRy the right, lZ the
     /// left trigger, lRz the right, the triggers resting at −10000): the
     /// left stick steers, the right trigger is the throttle and the left the
@@ -388,7 +388,7 @@ impl PadMap {
             }
             // f32 arithmetic as the game's: × 0.01 × π × 1/180.
             let a = p as f32 * 0.01 * std::f32::consts::PI * (1.0 / 180.0);
-            let (c, s) = ((a + std::f32::consts::FRAC_PI_2).sin(), a.sin());
+            let (c, s) = (ob_core::detmath::sin(a + std::f32::consts::FRAC_PI_2), ob_core::detmath::sin(a));
             let o = 16 + 4 * k;
             for t in &self.tables {
                 if c < -0.1 {
@@ -849,14 +849,8 @@ pub fn fe_actions(r: &Report) -> u64 {
     !r.mask & 0x0000_FFFF_F800_0000
 }
 
-use ob_settings::pad::extras;
 pub mod ff;
-pub mod ff_out;
-pub mod hid_rumble;
-pub mod host;
 pub mod ramp;
-pub mod worker;
-pub mod xinput;
 
 #[cfg(test)]
 mod tests {
@@ -1077,34 +1071,6 @@ mod tests {
         // The base: a second capture compares with the first one's frame.
         native.begin_capture(act::STEER_LEFT, 0);
         assert!(!native.capture_step(&c, &prev, &now));
-    }
-
-    #[test]
-    fn modern_map_reads_triggers_as_exact_pedals() {
-        let caps = host::Layout::Modern.caps(0x045E, 0x0B12);
-        let m = PadMap::modern(&caps);
-        let mut p = host::PadInputs::default();
-        let rest = m.poll(&caps, &host::Layout::Modern.state(&p));
-        let d = driving(0, Some(&rest), false);
-        assert_eq!((d.steer.abs(), d.throttle, d.brake), (0.0, 0.0, 0.0));
-        p.triggers = [0.0, 1.0];
-        p.sticks[0] = -1.0;
-        let r = m.poll(&caps, &host::Layout::Modern.state(&p));
-        let d = driving(0, Some(&r), false);
-        assert_eq!((d.steer, d.throttle, d.brake), (1.0, 1.0, 0.0));
-        p.triggers = [0.5, 0.0];
-        p.sticks[0] = 1.0;
-        let r = m.poll(&caps, &host::Layout::Modern.state(&p));
-        let d = driving(0, Some(&r), false);
-        assert_eq!(d.steer, -1.0);
-        assert!((d.brake - 0.5).abs() < 0.01);
-        // Start pauses, South is nitrous, the d-pad up engages.
-        p = host::PadInputs::default();
-        p.buttons[host::Btn::Start as usize] = true;
-        p.buttons[host::Btn::South as usize] = true;
-        p.buttons[host::Btn::Up as usize] = true;
-        let r = m.poll(&caps, &host::Layout::Modern.state(&p));
-        assert!(r.held(act::PAUSE) && r.held(act::NITROUS) && r.held(act::ENGAGE) && r.held(act::MENU_SELECT) && r.held(act::MENU_UP));
     }
 
     #[test]

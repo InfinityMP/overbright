@@ -231,10 +231,8 @@ impl CareerSource for GameCareer {
             // Why it is locked, or what opens it, from the same rules as the check.
             for r in analysis.why(e.index).reasons {
                 let kind = if r.blocks { LinkKind::Locked } else { LinkKind::Needs };
-                let text = match r.limit {
-                    Some(n) if r.blocks => format!("{} (limit {n})", r.text),
-                    _ => r.text,
-                };
+                // A lock names the rule it breaks (career_check::rule) and its limit when it cites one.
+                let text = r.line();
                 links.push(Link { kind, text, to: None });
             }
             let card = Card {

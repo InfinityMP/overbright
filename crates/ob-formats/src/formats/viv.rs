@@ -293,6 +293,58 @@ impl MusicFiles {
         None
     }
 
+    /// The in-game speech bank the game loads for `language`
+    /// ([`super::speech_banks::pick`] on these entries).
+    pub fn speech_bank(&self, language: &str) -> Option<&'static str> {
+        super::speech_banks::pick(language, |n| self.entry(n).is_some())
+    }
+
+    /// Why the in-game voices (Rachel's and the others') stay silent for
+    /// the game language `language`, if they do (one line, naming the file).
+    pub fn speech_problem(&self, language: &str) -> Option<String> {
+        let loose = self.entries.iter().any(|e| e.3.is_some());
+        if self.archive.is_none() && !loose {
+            return Some(format!(
+                "no speech files found ({SOUND_ARCHIVE} or a speech folder with UG2_Speech.big, .csi, .evt and .idx; \
+                 looked in: {})",
+                self.search.looked_in.join("; ")
+            ));
+        }
+        let Some(bank) = self.speech_bank(language) else {
+            let what = "speech/UG2_Speech.big, or a language's own such as speech/UG2_Speech_GR.big";
+            return Some(match &self.archive {
+                Some((path, _)) if !self.readable => format!("{} is not a readable archive (damaged or cut short)", path.display()),
+                Some((path, _)) => format!("{} holds no in-game speech bank ({what}), and there is no loose one", path.display()),
+                None => format!("no in-game speech bank ({what}) in the game folder's speech folder"),
+            });
+        };
+        for ext in ["big", "csi", "evt", "idx"] {
+            let want = format!("speech/{bank}.{ext}");
+            match self.entry(&want) {
+                None => return Some(format!("the speech bank speech/{bank} has no {want}")),
+                Some((_, size, false, _)) => {
+                    return Some(format!("{want} ({size} bytes) lies past the file's end: the file is cut short"));
+                }
+                Some(_) => {}
+            }
+        }
+        None
+    }
+
+    /// The in-game speech bank in words when it is a language's own
+    /// (`German voices (speech/UG2_Speech_GR)`), `None` for the English
+    /// bank or none.
+    pub fn speech_words(&self, language: &str) -> Option<String> {
+        let bank = self.speech_bank(language).filter(|b| *b != super::speech_banks::BANKS[0])?;
+        let of = super::speech_banks::bank_language(bank).unwrap_or("?");
+        let note = if of.eq_ignore_ascii_case(language) {
+            String::new()
+        } else {
+            format!(", used because this copy has no {language} bank")
+        };
+        Some(format!("{of} voices (speech/{bank}){note}"))
+    }
+
     /// Where the music comes from, in words ("the game folder", "the game
     /// disc in D:\", "loose files in the game folder's pfdata folder"),
     /// when it was found.
@@ -325,6 +377,12 @@ impl MusicFiles {
                 if *inside { "" } else { " (PAST THE FILE'S END)" }
             ));
         }
+        let banks: Vec<&str> = super::speech_banks::BANKS
+            .iter()
+            .copied()
+            .filter(|b| self.entry(&super::speech_banks::big_of(b)).is_some())
+            .collect();
+        v.push(format!("speech banks (table 0x7ECFA8): {}", if banks.is_empty() { "NONE".into() } else { banks.join(", ") }));
         match self.problem() {
             Some(p) => v.push(format!("music: CANNOT PLAY: {p}")),
             None => v.push(format!("music: files present, from {}", self.source().unwrap_or("?"))),
@@ -415,6 +473,41 @@ pub fn read_game_file(viv: Option<&Viv>, root: &Path, name: &str) -> Option<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #802: the game-folder check names the in-game speech bank: a
+    /// German edition's `UG2_Speech_GR` in words, a missing bank or a
+    /// missing file of it as a problem; an English copy says nothing.
+    #[test]
+    fn the_check_names_the_speech_bank() {
+        let dir = std::env::temp_dir().join(format!("ob-viv-speech-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("speech")).unwrap();
+        std::fs::write(dir.join("speech/nisaudio.big"), b"n").unwrap();
+        let files = || music_files_of(&dir, find_sound_archive_in(&dir, None));
+        let p = files().speech_problem("German").unwrap();
+        assert!(p.contains("no in-game speech bank (speech/UG2_Speech.big, or a language's own"), "{p}");
+        for ext in ["big", "csi", "evt"] {
+            std::fs::write(dir.join(format!("speech/UG2_Speech_GR.{ext}")), b"x").unwrap();
+        }
+        let p = files().speech_problem("German").unwrap();
+        assert_eq!(p, "the speech bank speech/UG2_Speech_GR has no speech/UG2_Speech_GR.idx");
+        std::fs::write(dir.join("speech/ug2_speech_gr.IDX"), b"x").unwrap();
+        let f = files();
+        assert_eq!(f.speech_problem("German"), None);
+        assert_eq!(f.speech_problem("English"), None);
+        assert_eq!(f.speech_words("German").as_deref(), Some("German voices (speech/UG2_Speech_GR)"));
+        assert_eq!(
+            f.speech_words("English").as_deref(),
+            Some("German voices (speech/UG2_Speech_GR), used because this copy has no English bank")
+        );
+        assert!(f.lines().iter().any(|l| l == "speech banks (table 0x7ECFA8): UG2_Speech_GR"), "{:?}", f.lines());
+        for ext in ["big", "csi", "evt", "idx"] {
+            std::fs::write(dir.join(format!("speech/UG2_Speech.{ext}")), b"x").unwrap();
+        }
+        let f = files();
+        assert_eq!((f.speech_problem("English"), f.speech_words("English")), (None, None));
+        assert_eq!(f.speech_words("German").as_deref(), Some("German voices (speech/UG2_Speech_GR)"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn big4_header_entries() {

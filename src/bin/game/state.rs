@@ -49,7 +49,7 @@ pub(crate) struct Game {
     /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
     pub(crate) online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
-    pub(crate) online_play: crate::online_sprint::OnlinePlay,
+    pub(crate) online_play: crate::online_race::OnlinePlay,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
@@ -87,6 +87,11 @@ pub(crate) struct Game {
     /// The game's sounds: opened with the window, so headless runs
     /// (`--shot`, `--selftest`) stay silent.
     pub(crate) audio: Option<Audio>,
+    /// The rules a verified session runs under ([`ob_world::SessionRules`]); off, and never switched on, in
+    /// single-player: the offline game is unchanged.
+    pub(crate) session_rules: ob_world::SessionRules,
+    /// Whether the run kept to those rules (never marked while they are off).
+    pub(crate) session_verdict: ob_world::Verdict,
 }
 
 /// The game's data read at the start (read-only after boot; were
@@ -219,6 +224,9 @@ impl Game {
         // The packs' add-on parts (docs/modding/add-on-parts.md): last in their slots' walks, so the shops list
         // them after the original's. The native context above holds none.
         let addon = ob_assets::car::addon_parts::extend_part_db(&mut parts);
+        if !addon.vinyls.vinyls.is_empty() {
+            log::info!("add-on vinyls: {}", addon.vinyls.vinyls.iter().map(|v| format!("{} ({})", v.id, v.source)).collect::<Vec<_>>().join(", "));
+        }
         if !addon.parts.is_empty() {
             log::info!("add-on parts: {}", addon.parts.iter().map(|p| format!("{} ({})", p.name, p.source)).collect::<Vec<_>>().join(", "));
         }
@@ -277,6 +285,8 @@ impl Game {
             rumble_travel: None,
             showcase: Default::default(),
             audio: None,
+            session_rules: ob_world::SessionRules::OFF,
+            session_verdict: ob_world::Verdict::default(),
         };
         game.boot_draws();
         Ok((game, early, beside))

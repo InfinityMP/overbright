@@ -21,10 +21,10 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 #[cfg_attr(not(feature = "dev-harness"), allow(unused_imports))] // used by the dev harness only
 use glam::{Quat, Vec2, Vec3};
-use ob_formats::formats::bundle::chunks;
-use ob_formats::formats::camera_tracks::{CameraGroup, ROUTE_CAMERAS, parse_camera_tracks};
+#[cfg(test)]
 use ob_formats::formats::roads::Locator;
-use ob_sim::track_camera::TrackDirector;
+use ob_formats::formats::bundle::chunks;
+use ob_formats::formats::camera_tracks::{CameraGroup, parse_camera_tracks};
 use ob_audio::audio::fe;
 use ob_audio::audio::mixer::Mixer;
 use ob_audio::audio::streams::MusicContext;
@@ -34,9 +34,9 @@ use ob_sim::drive::{CarState, Controls};
 
 use ob_assets::fog::FogState;
 use ob_sim::screen_tint::ScreenTintState;
-use ob_render::sky::TimeOfDay;
+use ob_sim::sky::TimeOfDay;
 use ob_menus::frontend::career;
-use ob_menus::frontend::career::{CareerData, Profile, Route};
+use ob_menus::frontend::career::{CareerData, Profile};
 use ob_menus::frontend::dday;
 use ob_menus::frontend::options;
 use ob_menus::frontend::options::OptionsKey;
@@ -170,31 +170,33 @@ pub(crate) use shops::{graphics::*, performance::*};
 pub(crate) use loads::{loading_screen::*, preload::*};
 #[path = "game/sim/mod.rs"]
 mod sim;
+pub(crate) use render::drive_view::DriveView;
 pub(crate) use render::state::RenderState;
 pub(crate) use sim::car_id::{CarId, DrawId};
 pub(crate) use sim::drive::*;
 pub(crate) use sim::effects::*;
-pub(crate) use sim::race::*;
-pub(crate) use sim::ai::autopilot::*;
-pub(crate) use sim::ai::drag_steer::*;
-pub(crate) use sim::ai::mover::*;
-pub(crate) use sim::ai::racer::*;
-pub(crate) use sim::ai::rival::*;
+pub(crate) use ob_world::race::*;
+pub(crate) use ob_world::ai::autopilot::*;
+pub(crate) use ob_world::ai::mover::*;
+pub(crate) use ob_world::ai::racer::*;
+pub(crate) use ob_world::ai::rival::*;
+pub(crate) use ob_world::event_camera::*;
 pub(crate) use sim::event_camera::*;
-pub(crate) use sim::race::frame::*;
-pub(crate) use sim::race::step::*;
-pub(crate) use sim::replay::camera::*;
-pub(crate) use sim::replay::playback::*;
-pub(crate) use sim::replay::record::*;
-pub(crate) use sim::replay::snapshot::*;
+pub(crate) use ob_world::race::frame::*;
+pub(crate) use ob_world::race::step::*;
+pub(crate) use ob_world::replay::camera::*;
+pub(crate) use ob_world::replay::playback::*;
+pub(crate) use ob_world::replay::record::*;
+pub(crate) use ob_world::replay::snapshot::*;
 pub(crate) use loads::cache::*;
 pub(crate) use sim::encounters::*;
 pub(crate) use sim::encounters::ai::*;
 pub(crate) use sim::encounters::draw::*;
 pub(crate) use sim::explore::*;
-pub(crate) use sim::traffic::*;
-pub(crate) use sim::traffic::place::*;
-pub(crate) use sim::traffic::think::*;
+pub(crate) use ob_world::traffic::*;
+#[cfg_attr(not(test), allow(unused_imports))] // the tests place cars with it
+pub(crate) use ob_world::traffic::place::*;
+pub(crate) use ob_world::traffic::think::*;
 #[path = "game/shell/mod.rs"]
 mod shell;
 pub(crate) use shell::cli::*;
@@ -246,6 +248,6 @@ mod update;
 mod online_presence;
 #[path = "game/online_net.rs"]
 mod online_net;
-#[path = "game/online_sprint.rs"]
-mod online_sprint;
+#[path = "game/online_race.rs"]
+mod online_race;
 

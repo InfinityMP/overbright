@@ -9,7 +9,7 @@ use ob_core::draw::camera::Camera;
 use std::f32::consts::{PI, TAU};
 
 /// The drawn part of a car's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CarPose {
     pub position: Vec3,
     pub orientation: Quat,

@@ -18,7 +18,7 @@ use crate::{Refusal, Rule};
 /// The kind's name in a schema id, and the major and highest minor version this reader knows.
 pub const KIND: &str = "run";
 pub const MAJOR: u32 = 1;
-pub const MINOR: u32 = 3;
+pub const MINOR: u32 = 4;
 /// The schema id a writer of this version puts in the header (`schema=`).
 pub const SCHEMA: &str = "ob.run/1.0";
 /// The schema id of a run written with the drive channels or a state hash at another interval.
@@ -27,6 +27,8 @@ pub const SCHEMA_DRIVE: &str = "ob.run/1.1";
 pub const SCHEMA_AI: &str = "ob.run/1.3";
 /// The schema id of a run written with the inputs channel (replayed from them).
 pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
+/// The schema id of a run written with the hash channel (the `H` record's root hash).
+pub const SCHEMA_ROOT: &str = "ob.run/1.4";
 
 /// One record of the run file.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +54,11 @@ const fn rf1(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meanin
 /// A field added in minor version 2.
 const fn rf2(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meaning: &'static str) -> Field {
     Field { key, ty, req, doc_type, doc_meaning: meaning, since: 2, ..Field::BLANK }
+}
+
+/// A field added in minor version 4.
+const fn rf4(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meaning: &'static str) -> Field {
+    Field { key, ty, req, doc_type, doc_meaning: meaning, since: 4, ..Field::BLANK }
 }
 
 /// A field added in minor version 3.
@@ -80,6 +87,22 @@ fn is_run_schema(s: &str) -> bool {
 
 fn is_seed(s: &str) -> bool {
     digits(s, 1..=20) && s.parse::<u64>().is_ok()
+}
+
+fn is_build(s: &str) -> bool {
+    (1..=40).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-'))
+}
+
+fn is_hex16(s: &str) -> bool {
+    s.len() == 16 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn is_settings(s: &str) -> bool {
+    (1..=120).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'+' | b'-'))
+}
+
+fn is_garage(s: &str) -> bool {
+    (1..=700).contains(&s.len()) && s.split(';').count() == 4 && s.bytes().all(|c| matches!(c, b'!'..=b'~') && c != b'=')
 }
 
 fn is_race_or_none(s: &str) -> bool {
@@ -157,7 +180,7 @@ const HEADER: &[Field] = &[
         text(pat(r"^[!-{}~]{1,64}$", is_car_name, Rule::Conv8)),
         Req::No,
         "name",
-        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car.",
+        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car, which the run's `garage=` then carries.",
     ),
     rf2("clock", F32, Req::No, "f32 s", "The world clock the run was asked to start at (`--map-clock`)."),
     rf2(
@@ -173,6 +196,61 @@ const HEADER: &[Field] = &[
         Req::No,
         "u8",
         "1: the run had sound (the tick's sounds draw on the game's random numbers; a replay runs them too).",
+    ),
+    rf(
+        "math",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u32",
+        "1: recorded with the same-everywhere math (0.11 on); absent: an earlier release's run, which plays as a \
+         ghost but no longer re-simulates.",
+    ),
+    rf(
+        "build",
+        text(pat(r"^[0-9A-Za-z.+-]{1,40}$", is_build, Rule::Conv6)),
+        Req::No,
+        "text",
+        "The simulation build (the release's version) that recorded the run; a run re-simulates only on the same \
+         build. Absent: an earlier release's run (ghost only).",
+    ),
+    rf(
+        "data",
+        text(pat("^[0-9a-f]{16}$", is_hex16, Rule::Conv6)),
+        Req::No,
+        "hex u64",
+        "A hash of the gameplay data the run was recorded with (handling, collision, roads and gameplay mods, never a \
+         looks-only mod such as a texture pack); absent: the game's own data. A run re-simulates only with the same.",
+    ),
+    rf(
+        "settings",
+        text(pat(r"^[a-z0-9+-]{1,120}$", is_settings, Rule::Conv6)),
+        Req::No,
+        "words (`+`)",
+        "The gameplay settings that were not native (`traffic-more`, `traffic-dense`, `free-purge`, `outrun-gap`, `kb-steer-1`, `kb-steer-2`); \
+         absent: all native. A run re-simulates only with the same.",
+    ),
+    rf(
+        "garage",
+        text(pat(r"^[!-<>-~]{1,700}$", is_garage, Rule::Conv6)),
+        Req::No,
+        "text",
+        "The player's car as it was raced, when the run did not name one with `car=`: `1;CAR;slot.hash,...;id,...` (the \
+         version, the car, its fitted parts as hexadecimal slot and part hash, its performance upgrades). A replay starts \
+         that car instead of the local profile's.",
+    ),
+    rf(
+        "rules",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u8",
+        "1: recorded under a verified session's rules (a replay runs under them too).",
+    ),
+    rf(
+        "inputs",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u8",
+        "1: the run carries its inputs (`I` records), so it can be re-simulated; without it the run is ghost only.",
     ),
 ];
 
@@ -404,6 +482,14 @@ pub const RUN: &[Record] = &[
                 "hex u64",
                 "FNV-1a 64 over every tick so far: per car its id and the exact bits of its position, rotation, \
                  velocity and spin (runs.md 3.2).",
+            ),
+            rf4(
+                "root",
+                text(pat("^[0-9a-f]{16}$", is_hash, Rule::Conv8)),
+                Req::No,
+                "hex u64",
+                "The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed \
+                 order; written with the hash channel, every tick).",
             ),
         ],
         named_from: None,

@@ -12,7 +12,8 @@ use crate::*;
 pub(crate) fn particle_quads(
     gpu: &Gpu,
     encoder: &mut wgpu::CommandEncoder,
-    d: &mut Drive,
+    d: &Drive,
+    v: &mut DriveView,
     camera: &Camera,
     poses: &render::snapshot::FramePoses,
     world_renderer: Option<&WorldRenderer>,
@@ -22,7 +23,7 @@ pub(crate) fn particle_quads(
     opts: &ob_render::render::RenderOptions,
     stepped: crate::render::frame::Stepped,
 ) -> Vec<ob_assets::particles::Quad> {
-    let particles = poses.particles(&d.effects.system.particles);
+    let particles = poses.particles(&v.effects.system.particles);
     let scale = poses.particle_scale();
     let axes = CameraAxes::look(camera.forward(), camera.up);
     // The bound's scale is view +0x0C (`cull_scale`), not the screen's
@@ -34,7 +35,7 @@ pub(crate) fn particle_quads(
     let cinematic = ob_render::render::smoke_cinematic::active(row);
     // Cinematic replaces High / Ultra's path (which then drops its puffs).
     let tier = if cinematic { 0 } else { row };
-    if cinematic || d.effects.cinematic.replaces() {
+    if cinematic || v.effects.cinematic.replaces() {
         let lamps = world_renderer.map(|r| ob_render::render::volumetric::nearest_lamps(r.lamp_list(), camera.position, camera.forward(), 16)).unwrap_or_default();
         let view = ob_render::render::smoke_cinematic::View {
             camera: *camera,
@@ -51,7 +52,7 @@ pub(crate) fn particle_quads(
                 // Every car's underglow (the frame's car lights).
                 ob_render::render::car_lights::cars(opts.car_lights_next_gen).iter().filter_map(|c| c.neon.map(|n| (c.transform, n))).collect()
             } else {
-                ob_assets::shadow::neon_rgb(&d.car.neon, d.effects.cinematic.feeder.time as f32)
+                ob_assets::shadow::neon_rgb(&d.car.neon, v.effects.cinematic.feeder.time as f32)
                     .filter(|_| d.car.texture_for(ob_formats::formats::hash::bin_hash_from(ob_formats::formats::hash::bin_hash(&d.car.name), "_NEON")).is_some())
                     .map(|c| (poses.player().transform(), c))
                     .into_iter()
@@ -62,13 +63,13 @@ pub(crate) fn particle_quads(
             // The brake lights glow in the smoke (the tails glow through `neons`).
             points: ob_render::render::car_lights::smoke_points(&ob_render::render::car_lights::cars(opts.car_lights_next_gen)),
         };
-        d.effects.cinematic.prepare(gpu, encoder, cinematic, &d.world.emitters, &d.effects.system.palettes, &d.world.textures, &view);
+        v.effects.cinematic.prepare(gpu, encoder, cinematic, &d.world.emitters, &v.effects.system.palettes, &d.world.textures, &view);
     }
     // Sparks & Fire: this frame's fragments, flames and lights; their
     // native quads are left out below.
     {
         let on = stepped.sparks_fire != 0;
-        if on || d.effects.sparks_fire.active {
+        if on || v.effects.sparks_fire.active {
             let view = ob_render::render::sparks_fire::View {
                 projection: camera.projection_depth(aspect, opts.reversed_z),
                 forward: camera.forward(),
@@ -79,15 +80,15 @@ pub(crate) fn particle_quads(
                 reversed: opts.reversed_z,
                 hdr: opts.hdr_active,
             };
-            d.effects.sparks_fire.prepare(gpu, on, &d.world.emitters, particles, &view, poses.alpha);
+            v.effects.sparks_fire.prepare(gpu, on, &d.world.emitters, particles, &view, poses.alpha);
         }
     }
-    let sf = &d.effects.sparks_fire;
-    if d.effects.cinematic.replaces() {
-        let feeder = &d.effects.cinematic.feeder;
-        return d.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !feeder.smoke(p.description as usize) && !sf.replaces(p));
+    let sf = &v.effects.sparks_fire;
+    if v.effects.cinematic.replaces() {
+        let feeder = &v.effects.cinematic.feeder;
+        return v.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !feeder.smoke(p.description as usize) && !sf.replaces(p));
     }
-    if tier != 0 || d.effects.detail.replaces() {
+    if tier != 0 || v.effects.detail.replaces() {
         let lamps = world_renderer.map(|r| ob_render::render::volumetric::nearest_lamps(r.lamp_list(), camera.position, camera.forward(), 16)).unwrap_or_default();
         let view = ob_render::render::gpu_particles::View {
             camera: *camera,
@@ -97,14 +98,14 @@ pub(crate) fn particle_quads(
             lamps,
             cars: pools.iter().map(|p| (p.transform, p.color)).collect(),
         };
-        d.effects.detail.prepare(gpu, encoder, tier, &d.world.emitters, &d.effects.system.palettes, &d.world.textures, &view);
+        v.effects.detail.prepare(gpu, encoder, tier, &d.world.emitters, &v.effects.system.palettes, &d.world.textures, &view);
     }
-    if d.effects.detail.replaces() {
-        let feeder = &d.effects.detail.feeder;
-        d.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !feeder.smoke(p.description as usize) && !sf.replaces(p))
+    if v.effects.detail.replaces() {
+        let feeder = &v.effects.detail.feeder;
+        v.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !feeder.smoke(p.description as usize) && !sf.replaces(p))
     } else if sf.active {
-        d.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !sf.replaces(p))
+        v.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |p| !sf.replaces(p))
     } else {
-        d.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |_| true)
+        v.effects.system.quads_scaled_where(particles, scale, &d.world.emitters, camera.position, axes.right, -axes.down, axes.forward, pixels_per_metre, |_| true)
     }
 }

@@ -5,7 +5,7 @@
 //! keyboard or a controller, with or without rain.
 
 use crate::*;
-use ob_sim::pad::host::Btn;
+use ob_pad::pad::host::Btn;
 use std::collections::BTreeMap;
 
 /// The state a race frame leaves, as bits: the player's car, the rivals,
@@ -87,7 +87,7 @@ fn race_and_replay(seed: u32, how: Via, rain: bool, fps: f32, replay_fps: f32, t
         let mut game = Game::new().unwrap();
         if matches!(how, Via::Pad) {
             game.settings.custom[5] = 1;
-            game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+            game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
             game.advance_for(1.0 / 60.0).unwrap();
             assert_eq!(game.platform.pads.devices.len(), 1);
         }

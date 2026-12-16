@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 /// What the action layer and the race hand the driver each frame.
@@ -22,7 +23,7 @@ pub struct DriverInputs<'a> {
 }
 
 /// One AI racer's driver (the 0x460-byte object 0x425AB0 builds).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AiDriver {
     /// +0x22C: the most gas it gives.
     throttle_cap: f32,
@@ -510,7 +511,7 @@ impl AiDriver {
                 scaled(car.velocity, ahead)
             } else if self.mover == 1 {
                 let h = heading16(car, 1) as f32 * 9.58738e-05;
-                Vec3::new(h.cos(), h.sin(), 0.0) * ahead
+                Vec3::new(detmath::cos(h), detmath::sin(h), 0.0) * ahead
             } else {
                 car.forward().truncate().normalize_or_zero().extend(0.0) * ahead
             };

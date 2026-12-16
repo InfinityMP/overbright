@@ -67,6 +67,13 @@ build() { # build <name> <triple> <target dir> <exe suffix>
     [ "$name" = windows ] && rf="$rf -C link-arg=-L/usr/lib/gcc/x86_64-w64-mingw32/10-posix -C link-arg=-Wl,--start-group -C link-arg=-l:libstdc++.a -C link-arg=-lgcc_eh -C link-arg=-l:libpthread.a -C link-arg=-lmingwex -C link-arg=-lmsvcrt -C link-arg=-lkernel32 -C link-arg=-Wl,--end-group"
     export RUSTFLAGS="$rf"
     mkdir -p "$out" "$out-dev"
+    if [ "${ONLY_SERVER:-0}" = 1 ]; then
+        # The meeting server and its probe only (the router test network's rendezvous case; no game, no shipping set).
+        echo "== $name: ob-server (--bins)"
+        cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins
+        cp -p "$tdir/$triple/release/ob-server$ext" "$tdir/$triple/release/ob-rv-probe$ext" "$out-dev/"
+        return 0
+    fi
     echo "== $name: shipping (--bins, with the vr feature: VR stays off until --vr)"
     cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" --bins --features "$SHIP_FEATURES"
     for b in "$tdir/$triple"/release/*"$ext"; do
@@ -87,6 +94,11 @@ build() { # build <name> <triple> <target dir> <exe suffix>
         echo "== $name: dev-harness (--bin overbright)"
         cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-launcher --features "$DEV_LAUNCHER_FEATURES" --bin overbright
         cp -p "$tdir/$triple/release/overbright$ext" "$out-dev/"
+        # The meeting server and its probe (scripts/checks/online_two_hosts.sh, case rendezvous).
+        if [ "$name" = linux ]; then
+            cargo build --release --locked --offline --target "$triple" --target-dir "$tdir" -p ob-server --bins
+            cp -p "$tdir/$triple/release/ob-server" "$tdir/$triple/release/ob-rv-probe" "$out-dev/"
+        fi
     fi
     if [ "${TESTS:-0}" = 1 ]; then
         echo "== $name: cargo test --no-run (dev-harness)"

@@ -25,7 +25,7 @@ impl Game {
         // game clock runs; flow event 1 starts the script while the
         // player has no car of their own (0x513BC0); while it runs
         // it steps (0x5342A0) in place of the driving time.
-        let career_roam = !outrun && !self.race_flow.quick_free_run && self.profile.is_some() && self.scenes.shop.is_none();
+        let career_roam = !outrun && !self.race_flow.quick_free_run && self.profile.is_some() && self.sim.scene.is_none();
         if career_roam {
             self.explore_career_clock(dt);
         }
@@ -267,8 +267,8 @@ impl Game {
         // is entered or engaged (0x5EB050, 0x602BE0) and the marker
         // effects are off (0x605790).
         if self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some()) {
-            if let Some(d) = self.sim.drive.as_mut() {
-                d.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
+            if let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) {
+                v.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
             }
             return Flow::Stop;
         }

@@ -2,6 +2,7 @@
 //! target application 0x5A44B0 (separate momentum and cached velocity are
 //! intentional: the impulse branch refreshes neither cache) and the mover's
 //! frame 0x5AB3D0, driving the race-start scene cars (docs/original/nis-mover.md).
+use ob_core::detmath;
 use glam::{Mat3, Quat, Vec2, Vec3};
 
 #[derive(Clone, Copy, Debug)]
@@ -117,7 +118,7 @@ pub const SUBSTEP: f32 = 0.014285714365541935;
 /// ([`ScenePace::drawn`]) and moves on every drawn frame.
 ///
 /// [`FrameClock::frame_limited`]: ob_core::frame_clock::FrameClock::frame_limited
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScenePace {
     /// The 1/30 s limiter's clock the steps' frame times come from.
     pub clock: ob_core::frame_clock::FrameClock,
@@ -181,7 +182,7 @@ impl ScenePace {
 /// Mover state kept between frames: mover +0x60..+0x94 and chassis +0x130,
 /// plus the body's force/torque accumulators (+0x110/+0x120) and the NIS
 /// suspension's loads/contact flags (chassis +0x50/+0x60).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct NisMover {
     /// Placement count, the scene slot's +0x0C (0x827BA4), stored at +0x60.
     pub count: i32,
@@ -490,14 +491,14 @@ impl CarState {
             let hx = body.velocity.x - arm.y * body.spin.z;
             let hy = arm.x * body.spin.z + body.velocity.y;
             let angle = heading + if i < 2 { steer } else { 0.0 };
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = detmath::sin_cos(angle);
             let lateral = cos * hy - sin * hx;
             let longitudinal = cos * hx + sin * hy - spec.radius * spin;
             if contact {
                 wheel.slip = -longitudinal;
                 wheel.exported_slip = wheel.slip;
                 wheel.lateral_slip = lateral;
-                wheel.sliding = longitudinal.hypot(lateral) > 6.0;
+                wheel.sliding = detmath::hypot(longitudinal, lateral) > 6.0;
             } else {
                 wheel.slip = 0.0;
                 wheel.exported_slip = 0.0;

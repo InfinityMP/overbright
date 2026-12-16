@@ -43,7 +43,7 @@ pub(super) const GAP_TIME: f32 = 3.0;
 
 /// A traffic car's slot at an intersection (an "IncomingTrafficCar":
 /// +0x14 + 16·(car id − 0x32): used, road, distance, time).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Slot {
     pub(super) road: usize,
     pub(super) dist: f32,
@@ -53,7 +53,7 @@ pub struct Slot {
 /// The intersections' run-time state (chunk 0x34123's entries, written in
 /// place): per intersection the road holding the right of way (+0x10) and
 /// a slot per traffic car.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Crossings {
     pub(super) phase: Vec<Option<usize>>,
     pub(super) slots: Vec<Vec<Option<Slot>>>,

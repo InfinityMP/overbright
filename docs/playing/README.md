@@ -31,7 +31,8 @@ Pages for players: starting the game, the settings, and what differs from the or
 | [Mark This Spot](mark-spot.md) | A key that writes where you are (position, camera, settings) to a file for a bug report. |
 | [Your own music](own-music.md) | Your own songs in place of EA Trax: the music folder, the formats, the playlist. |
 | [Performance overlay](perf-overlay.md) | Frame rate, frame times and GPU readings on screen. |
-| [Online play (experimental)](online.md) | Two or more players on a local network or over the internet: hosting, joining with a code, the ports, what is not there yet (#616). |
+| [Online play (experimental)](online.md) | Two or more players on a local network or over the internet: hosting, joining with a room code, connecting without a forwarded port, the connection status, Online Race, what is not there yet (#616). |
+| [Same result on any PC](determinism.md) | What "re-simulates on any PC" means for run files, what is checked and how, and what is still open. |
 | [VR (opt-in)](vr.md) | Playing in an OpenXR headset: stereo races, the HUD panel, recentring, Quest controllers. |
 
 ## Optional graphics settings

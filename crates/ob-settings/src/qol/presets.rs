@@ -215,11 +215,13 @@ impl GpuClass {
     }
 }
 
+use ob_core::adapter::DeviceKind;
+
 /// The class of an adapter: its type and video memory (bytes, 0 = unknown;
 /// `upscale_pack::vram_bytes`, the DRM sysfs node).
-pub fn classify_gpu(device_type: wgpu::DeviceType, vram: u64) -> GpuClass {
+pub fn classify_gpu(device_type: DeviceKind, vram: u64) -> GpuClass {
     match device_type {
-        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu => GpuClass::Integrated,
+        DeviceKind::Integrated | DeviceKind::Cpu => GpuClass::Integrated,
         _ if vram != 0 && vram < (23u64 << 30) / 2 => GpuClass::Mid,
         _ => GpuClass::High,
     }

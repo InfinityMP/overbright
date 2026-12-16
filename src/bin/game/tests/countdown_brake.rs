@@ -22,7 +22,7 @@ fn countdown_brake_is_full_and_the_green_leaves_one_255th() {
     for _ in 0..60 * 30 {
         game.step_for(1.0 / 60.0).unwrap();
         let Mode::Race(race) = &game.mode else { panic!("race") };
-        let scene_camera = game.scenes.shop.as_ref().is_some_and(|r| r.frame < r.scene.marks[1] as f32);
+        let scene_camera = game.sim.scene.as_ref().is_some_and(|r| r.frame < r.scene.marks[1] as f32);
         let brake = game.sim.drive.as_ref().unwrap().state.brake_input;
         if race.timing.clock < 0.0 && !scene_camera {
             countdown += 1;

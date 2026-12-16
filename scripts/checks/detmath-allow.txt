@@ -1,0 +1,3 @@
+# scripts/checks/detmath.py: this list stays empty. The rollout (#701) converted every standard math call in the
+# simulation crates and the handling code to ob_core::detmath (integer powers to explicit products); an entry here
+# fails the check, so a new standard call is converted, not listed.

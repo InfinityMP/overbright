@@ -293,7 +293,7 @@ pub fn read(root: &Path) -> Result<Option<MapMod>, String> {
         m = Some(store::read_file(&file).map_err(|e| format!("{e:#}"))?);
     }
     let sorted = |d: &Path| -> Vec<PathBuf> {
-        let mut v: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect();
+        let mut v: Vec<PathBuf> = ob_core::dir_order::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect();
         v.sort();
         v
     };

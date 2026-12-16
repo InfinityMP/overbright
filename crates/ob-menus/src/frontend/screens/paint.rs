@@ -15,9 +15,13 @@ pub const PAINT_SLOTS: [(u8, u32, u32); 9] = [
 ];
 
 /// The paint finishes a slot starts on (0x50F5B0); the body-colour slots
-/// cycle gloss, metal and pearl on the triggers (0x55D0E0).
+/// cycle gloss, metal and pearl on the triggers (0x55D0E0). The vinyl
+/// colour slots 0x4D–0x5C all take the VINYL brand (0x50F5B0's byte
+/// table 0x50F61C: case 5, 0x3E871F1), so stepping along a vinyl's
+/// colours keeps listing its swatches.
 pub fn paint_finish(slot: u8) -> u32 {
     match slot {
+        0x4D..=0x5C => crate::frontend::graphics::VINYL_BRAND,
         0x3F | 0x45 | 0x4B | 0x4C => GLOSS,
         0x44 => 0x0016_BDCE,
         0x46 => 0xD664_0DFF,
@@ -325,5 +329,31 @@ mod tests {
         let mut p = shop(vec![(1, [0; 3], 0, false, false)]);
         assert!(matches!(p.key(Key::Accept), PaintKey::Install(0)));
         assert_eq!(p.highlighted(), Some(0));
+    }
+
+    /// 0x50F5B0: every vinyl colour slot (0x4D–0x5C) takes the VINYL
+    /// brand, so a vinyl's second to fourth colours list swatches like its
+    /// first (issue #683: stepping right left the strip on finish 0, an
+    /// empty swatch list).
+    #[test]
+    fn vinyl_colour_slots_keep_the_vinyl_finish() {
+        use crate::frontend::graphics::{vinyl_colour_slot, VINYL_BRAND};
+        for slot in 0x4Du8..=0x5C {
+            assert_eq!(paint_finish(slot), VINYL_BRAND, "slot {slot:#x}");
+        }
+        assert_eq!(paint_finish(0x3F), GLOSS);
+        assert_eq!(paint_finish(0x40), 0);
+        let mut p = shop(Vec::new());
+        p.selected = None;
+        p.vinyl = Some((0x41, 3));
+        p.finish = VINYL_BRAND;
+        for i in 1..3 {
+            assert!(matches!(p.key(Key::Right), PaintKey::Refill));
+            assert_eq!(p.slot, i);
+            assert_eq!(p.slots()[i].0, vinyl_colour_slot(0x41, i as u8 + 1));
+            assert_eq!(p.finish, VINYL_BRAND, "colour {}", i + 1);
+        }
+        assert!(matches!(p.key(Key::Left), PaintKey::Refill));
+        assert_eq!(p.finish, VINYL_BRAND);
     }
 }

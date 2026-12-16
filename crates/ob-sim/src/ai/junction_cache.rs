@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 // increments on every overflow, including past ten, with signed wrapping.
 static OVERFLOWS: AtomicI32 = AtomicI32::new(0);
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct JunctionCache {
     slots: [u32; 16],
 }

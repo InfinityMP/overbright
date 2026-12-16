@@ -35,6 +35,7 @@
 //! x, y) scales the player's base grip and Melov8r's grip by
 //! `1 − 0.025·w` (0x5A4E75, 0x5AB01F; [`wetness_at`]).
 
+use ob_core::detmath;
 use glam::{Vec2, Vec3};
 
 use ob_formats::formats::hash::bin_hash;
@@ -73,7 +74,7 @@ pub struct RainView {
     pub amount: f32,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Drop {
     /// +0x24: 0 falling, 1 back to the top, 2 hidden.
     state: u8,
@@ -127,7 +128,7 @@ impl Default for LensSetup {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Splat {
     x: f32,
     y: f32,
@@ -156,6 +157,7 @@ pub struct Streak {
     pub rgba: [u8; 4],
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Weather {
     /// +0x1F0.
     pub amount: f32,
@@ -236,11 +238,11 @@ fn binary_angle(deg: f32) -> i32 {
 }
 
 fn cos16(a: i32) -> f32 {
-    ((a & 0xFFFF) as f32 * (std::f32::consts::TAU / 65536.0)).cos()
+    detmath::cos((a & 0xFFFF) as f32 * (std::f32::consts::TAU / 65536.0))
 }
 
 fn sin16(a: i32) -> f32 {
-    ((a & 0xFFFF) as f32 * (std::f32::consts::TAU / 65536.0)).sin()
+    detmath::sin((a & 0xFFFF) as f32 * (std::f32::consts::TAU / 65536.0))
 }
 
 
@@ -572,7 +574,7 @@ impl Weather {
             self.stretch = 1.0;
             push = push.normalize();
         }
-        let heading = binary_angle(fx.y.atan2(fx.x).to_degrees()) as u16;
+        let heading = binary_angle(detmath::atan2(fx.y, fx.x).to_degrees()) as u16;
         let turn = match self.heading {
             Some(h) => {
                 let mut d = h.wrapping_sub(heading) as f32;

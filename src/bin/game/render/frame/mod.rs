@@ -363,7 +363,9 @@ impl FrameDraw<'_, '_, '_, '_> {
             }
             return;
         }
-        let (Some(w), Some(d), Some(base)) = (self.r.window.as_mut(), self.r.writes.drive.as_deref_mut(), self.camera) else {
+        let (Some(w), Some(d), Some(v), Some(base)) =
+            (self.r.window.as_mut(), self.r.writes.drive.as_deref_mut(), self.r.writes.view.as_deref_mut(), self.camera)
+        else {
             return;
         };
         let Some(slot) = xr::begin_eyes(&w.gpu.device, w.config.format) else { return };
@@ -415,6 +417,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                 color: &scene,
                 depth: &slot.depth,
                 d: &mut *d,
+                v: &mut *v,
                 camera: &mut camera,
                 render: &mut *self.r.state,
                 game: SceneGame {
@@ -663,7 +666,7 @@ impl FrameDraw<'_, '_, '_, '_> {
         let mut car_air = None;
         // No car lights outside the game's frames (the front end).
         ob_render::render::car_lights::publish(Vec::new(), t.settings.opts.car_lights_next_gen);
-        if let (true, Some(d)) = (driving, self.r.writes.drive.as_deref_mut()) {
+        if let (true, Some(d), Some(v)) = (driving, self.r.writes.drive.as_deref_mut(), self.r.writes.view.as_deref_mut()) {
             // The scene in four command buffers: the world's views and the
             // cube, each recorded and encoded on a render thread while the
             // cars are recorded here; the cars, encoded on a render thread
@@ -735,6 +738,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                 color: scene_color,
                 depth: scene_depth,
                 d,
+                v,
                 camera,
                 render: &mut *self.r.state,
                 game: SceneGame {
@@ -974,7 +978,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                 None
             };
             let depth = if in_game { &scene_depth } else { &base_depth };
-            post_inputs(post, &w.gpu, self.r.writes.drive.as_deref(), self.v.poses.clocks.world, self.v.poses.vis.rain_color, self.v.poses.rain(), self.v.poses.stepped.map_or(targets.settings.opts.lens_drops, |t| t.lens_drops), in_game, out_size, (ssao, ssr, volumetric, car_air));
+            post_inputs(post, &w.gpu, self.r.writes.drive.as_deref().zip(self.r.writes.view.as_deref()), self.v.poses.clocks.world, self.v.poses.vis.rain_color, self.v.poses.rain(), self.v.poses.stepped.map_or(targets.settings.opts.lens_drops, |t| t.lens_drops), in_game, out_size, (ssao, ssr, volumetric, car_air));
             // The temporal pass, then what it must not hold (particles,
             // rain, glow sprites) at the output's size without the jitter.
             let mut late = None;
@@ -994,6 +998,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                     (cars, time, key)
                 };
                 let drive = self.r.writes.drive.as_deref();
+                let view = self.r.writes.view.as_deref();
                 late = Some(temporal_late(
                     &w.gpu,
                     post,
@@ -1003,7 +1008,7 @@ impl FrameDraw<'_, '_, '_, '_> {
                     &w.depth,
                     switches,
                     renderer,
-                    drive.zip(self.camera.as_ref()),
+                    drive.zip(view).zip(self.camera.as_ref()).map(|((d, v), c)| (d, v, c)),
                     drive.and(self.r.state.world.as_ref()),
                     fsr2_blur,
                     temporal_mover,
@@ -1207,7 +1212,7 @@ impl FrameDraw<'_, '_, '_, '_> {
 fn post_inputs(
     post: &mut PostFx,
     gpu: &Gpu,
-    drive: Option<&Drive>,
+    drive: Option<(&Drive, &DriveView)>,
     world_clock: Option<f32>,
     rain_color: [f32; 3],
     drawn_rain: Option<&ob_sim::weather::RainSnapshot>,
@@ -1223,7 +1228,7 @@ fn post_inputs(
 ) {
     let rain = drive
         .filter(|_| in_game)
-        .map(|d| (d.rain_frame(rain_color, drawn_rain, lens_drops), d.world.textures.get(&ob_formats::formats::hash::bin_hash("RAINDROPPC"))));
+        .map(|(d, _)| (d.rain_frame(rain_color, drawn_rain, lens_drops), d.world.textures.get(&ob_formats::formats::hash::bin_hash("RAINDROPPC"))));
     match rain {
         Some((frame, tex)) => post.set_rain(gpu, frame, tex),
         None => post.set_rain(gpu, Default::default(), None),
@@ -1232,8 +1237,8 @@ fn post_inputs(
     post.stage().set_ssao(if in_game { ssao } else { None });
     post.stage().set_ssr(if in_game { ssr } else { None });
     let mut volumetric = volumetric;
-    if let Some(d) = drive {
-        atmosphere_drive(&mut volumetric, d, world_clock.unwrap_or(d.clock));
+    if let Some((d, v)) = drive {
+        atmosphere_drive(&mut volumetric, v, world_clock.unwrap_or(d.clock));
     }
     post.stage().set_volumetric(if in_game { volumetric } else { None });
     post.stage().set_car_lights(if in_game { car_air } else { None });
@@ -1284,7 +1289,7 @@ fn temporal_late<'c>(
     out_depth: &wgpu::TextureView,
     switches: Switches,
     renderer: Option<&WorldRenderer>,
-    drive: Option<(&Drive, &Camera)>,
+    drive: Option<(&Drive, &DriveView, &Camera)>,
     world_renderer: Option<&WorldRenderer>,
     fsr2_blur: impl FnOnce() -> (DrawnCars<'c>, f64, u64),
     mover: u32,
@@ -1317,7 +1322,7 @@ fn temporal_late<'c>(
     // FSR 2's motion blur and depth of field, on the
     // upscaled lit scene before the late (additive) sprites, as
     // the native order has them before the particles.
-    if let (true, Some((d, camera))) = (blur_after_upscale, drive) {
+    if let (true, Some((d, v, camera))) = (blur_after_upscale, drive) {
         let (cars, time, key) = fsr2_blur();
         let aspect = out_size.0 as f32 / out_size.1 as f32;
         blur_and_dof(
@@ -1329,6 +1334,7 @@ fn temporal_late<'c>(
             1,
             target_size,
             d,
+            v,
             camera,
             cars.poses,
             aspect,
@@ -1342,21 +1348,21 @@ fn temporal_late<'c>(
         );
         ob_render::prof::gpu::mark(encoder, "graphics: fsr2 motion blur / dof");
     }
-    if let Some((d, _)) = drive {
+    if let Some((_, v, _)) = drive {
         // The detailed smoke after the native particles,
         // like them after the temporal pass (no ghosting).
         if let Some(r) = world_renderer {
             r.draw_particles(gpu, encoder, &target, &late_depth, Some(vp));
         }
-        d.effects.detail.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, target_size, Some(vp));
-        d.effects.cinematic.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
-        d.effects.sparks_fire.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
+        v.effects.detail.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, target_size, Some(vp));
+        v.effects.cinematic.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
+        v.effects.sparks_fire.draw(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
         if let Some(r) = world_renderer {
             r.draw_ambient(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp), &targets.settings.opts);
         }
         if targets.settings.opts.animated_water {
-            d.effects.water.warm(gpu, post.scene_format(), 1, 1, false);
-            d.effects.water.draw_spray(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
+            v.effects.water.warm(gpu, post.scene_format(), 1, 1, false);
+            v.effects.water.draw_spray(gpu, encoder, &target, post.scene_format(), 1, &late_depth, 1, Some(vp));
         }
     }
     if let Some(r) = world_renderer {

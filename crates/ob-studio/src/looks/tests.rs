@@ -437,3 +437,71 @@ fn blank_from_the_window_is_marked_blank() {
     drop(b);
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+/// A game folder with two car texture files: one car's own and the shared one.
+fn car_game(tag: &str) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("ob-looks-cars-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("CARS/TESTCAR")).unwrap();
+    std::fs::write(
+        root.join("CARS/TESTCAR/TEXTURES.BIN"),
+        ob_asset_format::textures::test_pack(&[(0x00C0_FFEE, "TESTCAR_BODY", 8, 4, 77), (0x0000_0007, "TESTCAR_LIGHT", 4, 4, 5)]),
+    )
+    .unwrap();
+    std::fs::write(root.join("CARS/TEXTURES.BIN"), ob_asset_format::textures::test_pack(&[(0x0000_0099, "SHARED_TIRE", 4, 4, 9)]))
+        .unwrap();
+    root
+}
+
+#[test]
+fn car_textures_are_found_and_read_from_the_car_files() {
+    let root = car_game("find");
+    let cars = cars::CarTextures::new(&root);
+    let names: Vec<String> = cars.list_blocking().iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names, ["SHARED_TIRE", "TESTCAR_BODY", "TESTCAR_LIGHT"], "by name, each hash once");
+    let found = cars.find("body", 10).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].id().to_string(), found[0].width, found[0].height), ("car:0x00C0FFEE".into(), 8, 4));
+    assert_eq!(cars.find("0xc0ffee", 10).unwrap().len(), 1, "by hash");
+    assert_eq!(cars.find("light tire", 10).unwrap().len(), 0, "every word must match");
+    let id = TextureId::new(Domain::Car, 0x00C0_FFEE);
+    let o = cars.original(id).unwrap();
+    assert_eq!((o.name.as_str(), o.width, o.height, o.rgba[0]), ("TESTCAR_BODY", 8, 4, 77));
+    assert!(cars.original(TextureId::new(Domain::Car, 0x1234)).is_none());
+    assert!(cars.original(TextureId::new(Domain::World, 0x00C0_FFEE)).is_none(), "a world id is not a car texture");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_car_texture_save_is_one_undoable_step_in_the_cars_pack_folder() {
+    let root = car_game("paint");
+    let cars = cars::CarTextures::new(&root);
+    let dir = mod_dir("car");
+    let edir = dir.join(".editor");
+    let mut h = history(&dir);
+    let mut w = Workbench::open(&dir, &edir);
+    let id = TextureId::new(Domain::Car, 0x00C0_FFEE);
+    let none = ob_assets::world::World::default();
+    let game = cars::GameTextures { world: &none, cars: Some(&cars) };
+    let f = w.start(&Looks::default(), id, &game, false).unwrap();
+    assert_eq!((f.origin, f.file.as_str()), (Origin::Game, "work/looks/car/TESTCAR_BODY.png"));
+    let work = w.path(&f);
+    assert_eq!(first_pixel(&work), 77, "the car file's own pixels");
+    let big = encode_png(8, 4, &[200, 0, 0, 255].repeat(32)).unwrap();
+    std::fs::write(&work, &big).unwrap();
+    let _ = w.poll();
+    let saved = w.poll().pop().unwrap().unwrap();
+    assert!(matches!(w.import(&mut h, "paint", &saved).unwrap(), Imported::Step(_)));
+    assert_eq!(h.steps().last().map(|s| s.label.as_str()), Some("Paint TESTCAR_BODY"));
+    let pack = dir.join(PACK_DIR).join("car/00C0FFEE.png");
+    assert_eq!(first_pixel(&pack), 200, "the file the game's car loader reads");
+    assert!(!dir.join(PACK_DIR).join("world").exists());
+    h.undo("test").unwrap();
+    materialize(&dir, &edir, &Looks::parse(h.doc(FILE).unwrap_or_default()).unwrap()).unwrap();
+    assert!(!pack.exists(), "undo takes the car texture out again");
+    // Without the game's files there is nothing to start from.
+    let nogame = cars::GameTextures { world: &none, cars: None };
+    assert!(Workbench::open(&dir, &edir).start(&Looks::default(), TextureId::new(Domain::Car, 0x99), &nogame, true).is_err());
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -8,6 +8,7 @@ use crate::upscale_pack::*;
 
 // ------------------------------------------------------------ the choice
 
+use ob_core::adapter::DeviceKind;
 use ob_settings::qol::pack_choice::choice;
 /// The adapter's dedicated memory in bytes (0 unknown) and whether it is an
 /// integrated / software adapter.
@@ -18,9 +19,9 @@ static SMALL: AtomicBool = AtomicBool::new(false);
 /// sysfs node with the same PCI vendor/device (amdgpu, i915/xe export
 /// `mem_info_vram_total`; elsewhere unknown). **Inferred**: a GPU whose
 /// driver does not export it counts as large unless it is integrated.
-pub fn set_adapter(info: &wgpu::AdapterInfo) {
-    SMALL.store(matches!(info.device_type, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu), Ordering::Relaxed);
-    VRAM.store(sysfs_vram(info.vendor, info.device).unwrap_or(0), Ordering::Relaxed);
+pub fn set_adapter(device_type: DeviceKind, vendor: u32, device: u32) {
+    SMALL.store(matches!(device_type, DeviceKind::Integrated | DeviceKind::Cpu), Ordering::Relaxed);
+    VRAM.store(sysfs_vram(vendor, device).unwrap_or(0), Ordering::Relaxed);
 }
 
 fn sysfs_vram(vendor: u32, device: u32) -> Option<u64> {

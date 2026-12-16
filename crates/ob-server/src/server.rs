@@ -2,7 +2,7 @@
 
 use crate::hub::{ConnId, Hub, Out, ServerConfig};
 use ob_net::quinn;
-use ob_net::{JoinCode, LinkProfile, ServerIdentity};
+use ob_net::{AttemptGuard, CodeStatus, JoinCode, Limits, LinkProfile, RoomCode, RoomId, ServerIdentity};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
 use ob_net_proto::*;
 use std::collections::HashMap;
@@ -53,11 +53,60 @@ pub struct Server {
     pub link: Option<LinkProfile>,
     /// Connections from one address at a time.
     pub max_per_ip: usize,
+    /// The room code (room part and secret). `None`: a new one each start (see [`ob_net::RoomCode::load_or_create`]
+    /// to keep one). After five wrong tries the server renews it ([`ServerHandle::code_status`]).
+    pub code: Option<RoomCode>,
+    /// The limits on tries per address and on handshakes per address.
+    pub limits: Limits,
+    /// Whether a long code (the certificate's fingerprint, no secret) joins as a new player. Those joiners are not
+    /// asked for the secret, and the fingerprint is not secret (anybody who connects sees the certificate), so a
+    /// server that takes them lets in anybody who can reach it, as in 0.10.0. Off: a pinned connection may only take
+    /// its old slot back with its resume token ([`ob_net::Client::resume_code`]); new players need the secret.
+    pub accept_long_codes: bool,
+    /// The UDP port that answers "who hosts here" on the local network (0: any free port; `None`: not at all). A
+    /// port in use is skipped quietly.
+    pub discovery: Option<u16>,
+    /// Meeting servers to register the room part with (see [`ob_net::rendezvous`]), dialled from the socket the server
+    /// listens on. The first one that answers grants the room part; the others (the same server's other address, an
+    /// IPv6 one beside the IPv4 one) add this host's address as seen from there. Empty: none (the default; the game
+    /// contains no address, the player types one).
+    pub rendezvous: Vec<SocketAddr>,
+    /// A relay (`ob-server --relay`; the first meeting server above, whose registration token the relay checks) that
+    /// players who cannot reach this host directly connect through. The same socket serves both: a relayed joiner
+    /// appears to the server under an address of its own, so [`Server::max_per_ip`] counts joiners, not the relay.
+    /// `None`: no relay (the default).
+    pub relay: Option<SocketAddr>,
+}
+
+/// How the registration with the meeting server stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RvStatus {
+    /// No meeting server is set.
+    Off,
+    /// Dialling (the first time, or again after the connection was lost or the code renewed).
+    Connecting,
+    /// Registered: the room part now in the code, the addresses the meeting server will hand out, and the handover
+    /// token ([`ob_net::rendezvous::Registered::token`]).
+    Registered { room: RoomId, seen_as: Vec<SocketAddr>, token: [u8; 16] },
+    /// The last attempt failed (it is repeated).
+    Failed(String),
 }
 
 impl Server {
     pub fn new(bind: SocketAddr) -> Self {
-        Self { bind, identity: None, config: ServerConfig::default(), link: None, max_per_ip: 8 }
+        Self {
+            bind,
+            identity: None,
+            config: ServerConfig::default(),
+            link: None,
+            max_per_ip: 8,
+            code: None,
+            limits: Limits::default(),
+            accept_long_codes: true,
+            discovery: Some(ob_net::discovery::DISCOVERY_PORT),
+            rendezvous: Vec::new(),
+            relay: None,
+        }
     }
 
     /// Starts the server on a thread of its own and returns at once.
@@ -67,18 +116,68 @@ impl Server {
             None => ServerIdentity::generate()?,
         };
         let fingerprint = identity.fingerprint();
+        let code = self.code.unwrap_or_else(RoomCode::generate);
+        let auth = Arc::new(Auth {
+            guard: AttemptGuard::with_limits(code, self.limits),
+            cert_hash: identity.cert_hash(),
+            accept_long_codes: self.accept_long_codes,
+        });
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         let stats = Arc::new(LiveStats::default());
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (bind, cfg, link, per_ip, st) = (self.bind, self.config, self.link, self.max_per_ip, stats.clone());
+        let (auth2, discovery) = (auth.clone(), self.discovery);
+        let rv_list = self.rendezvous;
+        let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
+        let rv_status2 = rv_status.clone();
+        let relay_via = self.relay;
+        let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
+        let relay_slot2 = relay_slot.clone();
+        let (disc_tx, disc_rx) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
-                match ob_net::listen(bind, &identity, link) {
+                // With a meeting server, the listening socket also punches (and relays when a relay is set); without
+                // one it is the plain endpoint of 0.10.0.
+                let mut punch: Option<ob_net::PunchHandle> = None;
+                let listened = if rv_list.is_empty() {
+                    match relay_via {
+                        None => ob_net::listen(bind, &identity, link),
+                        Some(via) => ob_net::listen_relayed(bind, &identity, link, via).map(|(ep, h)| {
+                            *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+                            ep
+                        }),
+                    }
+                } else {
+                    ob_net::listen_meeting(bind, &identity, link, relay_via).map(|(ep, p, h)| {
+                        *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = h;
+                        punch = Some(p);
+                        ep
+                    })
+                };
+                match listened {
                     Ok(ep) => {
                         let addr = ep.local_addr();
+                        let port = addr.as_ref().ok().map(|a| a.port());
                         let _ = ready_tx.send(addr.map_err(ob_net::NetError::from));
-                        serve(ep, cfg, per_ip, st, stop_rx).await;
+                        let disc = match (discovery, port) {
+                            (Some(p), Some(a)) => answer_discovery(p, a, auth2.clone()),
+                            _ => None,
+                        };
+                        let _ = disc_tx.send(disc.as_ref().map(|d| d.0));
+                        let rv_task = (!rv_list.is_empty())
+                            .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone())));
+                        let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
+                        serve(ep, cfg, per_ip, st, auth2, stop_rx).await;
+                        if let Some(t) = hello {
+                            t.abort();
+                        }
+                        if let Some((_, t)) = disc {
+                            t.abort();
+                        }
+                        if let Some(t) = rv_task {
+                            t.abort();
+                        }
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -87,7 +186,142 @@ impl Server {
             })
         })?;
         let addr = ready_rx.recv().map_err(|_| std::io::Error::other("server thread ended"))??;
-        Ok(ServerHandle { addr, fingerprint, stop: Some(stop_tx), thread: Some(thread), stats })
+        let discovery_port = disc_rx.recv().ok().flatten();
+        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot })
+    }
+}
+
+/// What proves a joiner to this host.
+struct Auth {
+    /// The room code and its tries.
+    guard: AttemptGuard,
+    /// The SHA-256 of this server's certificate, which the joiner's proof covers.
+    cert_hash: [u8; 32],
+    accept_long_codes: bool,
+}
+
+/// Answers "who hosts room R here" questions for the current room part on a UDP port of its own. Returns the port and
+/// the task (to stop it), or None when the port is taken.
+fn answer_discovery(port: u16, listen_port: u16, auth: Arc<Auth>) -> Option<(u16, tokio::task::JoinHandle<()>)> {
+    let std_sock = std::net::UdpSocket::bind(("0.0.0.0", port)).ok()?;
+    std_sock.set_nonblocking(true).ok()?;
+    let bound = std_sock.local_addr().ok()?.port();
+    let sock = tokio::net::UdpSocket::from_std(std_sock).ok()?;
+    let task = tokio::spawn(async move {
+        let mut buf = [0u8; 64];
+        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
+            if let Some(a) = ob_net::discovery::answer_for(&buf[..n], auth.guard.code().room, listen_port) {
+                let _ = sock.send_to(&a, from).await;
+            }
+        }
+    });
+    Some((bound, task))
+}
+
+/// Keeps the room part registered with the meeting servers, from the socket the server listens on: registers, watches
+/// the connection and the code (a renewed code has a new room part: it is registered again), and tries again when
+/// the connection is lost.
+/// Tells the relay this socket is the host of the registered room: at once when the registration is new, then every
+/// few seconds (the relay forgets a host it has not heard from).
+async fn keep_relay_hello(slot: Arc<Mutex<Option<ob_net::RelayHandle>>>, status: Arc<Mutex<RvStatus>>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut since = 0u32;
+    let mut last: Option<(RoomId, [u8; 16])> = None;
+    loop {
+        tick.tick().await;
+        let now = match &*status.lock().unwrap_or_else(|e| e.into_inner()) {
+            RvStatus::Registered { room, token, .. } => Some((*room, *token)),
+            _ => None,
+        };
+        let Some(now) = now else {
+            last = None;
+            continue;
+        };
+        since += 1;
+        if last != Some(now) || since >= 5 {
+            let h = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(h) = h {
+                h.host_hello(now.0, now.1);
+            }
+            last = Some(now);
+            since = 0;
+        }
+    }
+}
+
+async fn keep_registered(
+    ep: quinn::Endpoint,
+    list: Vec<SocketAddr>,
+    fingerprint: [u8; ob_net::FINGERPRINT_LEN],
+    auth: Arc<Auth>,
+    status: Arc<Mutex<RvStatus>>,
+    punch: Option<ob_net::PunchHandle>,
+) {
+    use ob_net::rendezvous::{Mode, RegisterRequest, register};
+    let set = |s: RvStatus| *status.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    let timeout = Duration::from_secs(5);
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let renewals = auth.guard.status().renewals;
+        let mut held: Vec<ob_net::rendezvous::Registration> = Vec::new();
+        let mut last_err = String::new();
+        for rv in &list {
+            let req = match held.first() {
+                None => RegisterRequest { mode: Mode::New, room: auth.guard.code().room, fingerprint, token: [0; 16] },
+                Some(p) => RegisterRequest { mode: Mode::Add, room: p.granted.room, fingerprint, token: p.granted.token },
+            };
+            match register(&ep, *rv, req, timeout).await {
+                Ok(r) => {
+                    if held.is_empty() && r.granted.room != auth.guard.code().room {
+                        auth.guard.adopt_room(r.granted.room);
+                    }
+                    held.push(r);
+                }
+                Err(e) => {
+                    log::info!("online: meeting server {rv}: {e}");
+                    last_err = format!("{rv}: {e}");
+                }
+            }
+        }
+        if held.is_empty() {
+            set(RvStatus::Failed(last_err));
+            tokio::time::sleep(backoff).await;
+            backoff = (backoff * 2).min(Duration::from_secs(30));
+            continue;
+        }
+        backoff = Duration::from_secs(1);
+        // The meeting server tells this host when a joiner asks for a punch: punch towards it from the listening
+        // socket (the one the router maps for the address joiners were given).
+        let notices: Vec<_> = held
+            .iter()
+            .filter_map(|h| {
+                let p = punch.clone()?;
+                Some(tokio::spawn(ob_net::rendezvous::serve_notices(h.conn.clone(), move |n| {
+                    log::info!("online: punching towards a joiner at {}", n.peer);
+                    p.punch(n.id, vec![n.peer]);
+                })))
+            })
+            .collect();
+        set(RvStatus::Registered {
+            room: held[0].granted.room,
+            seen_as: held.iter().map(|h| h.granted.observed).collect(),
+            token: held[0].granted.token,
+        });
+        // Until a connection is lost (or the day is over: the meeting server ends it), or the code is renewed.
+        loop {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if held.iter().any(|h| h.conn.close_reason().is_some()) || auth.guard.status().renewals != renewals {
+                break;
+            }
+        }
+        for h in &held {
+            h.conn.close(0u32.into(), b"");
+        }
+        for t in notices {
+            t.abort();
+        }
+        set(RvStatus::Connecting);
+        tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }
 
@@ -104,12 +338,31 @@ struct LiveStats {
 pub struct ServerHandle {
     addr: SocketAddr,
     fingerprint: [u8; ob_net::FINGERPRINT_LEN],
+    auth: Arc<Auth>,
+    discovery_port: Option<u16>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     stats: Arc<LiveStats>,
+    rv_status: Arc<Mutex<RvStatus>>,
+    relay: Arc<Mutex<Option<ob_net::RelayHandle>>>,
 }
 
 impl ServerHandle {
+    /// Whether the relay has accepted this host (`None`: no relay set).
+    pub fn relay_accepted(&self) -> Option<bool> {
+        self.relay.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.host_ok())
+    }
+
+    /// Relayed joiners this server has an address for (`None`: no relay set).
+    pub fn relay_channels(&self) -> Option<usize> {
+        self.relay.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.channels())
+    }
+
+    /// How the registration with the meeting server stands.
+    pub fn rendezvous_status(&self) -> RvStatus {
+        self.rv_status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// The address the server listens on (the real port when 0 was asked).
     pub fn local_addr(&self) -> SocketAddr {
         self.addr
@@ -119,9 +372,30 @@ impl ServerHandle {
         self.fingerprint
     }
 
-    /// The code a player joins with, for the server as reachable at `ip` (the listening port is kept).
+    /// The short code a player joins with, for the server as reachable at `ip` (the listening port is kept): the
+    /// current secret.
     pub fn join_code(&self, ip: IpAddr) -> JoinCode {
+        JoinCode::with_secret(SocketAddr::new(ip, self.addr.port()), self.auth.guard.code().secret)
+    }
+
+    /// The current room code (a player on the same network joins with it alone).
+    pub fn room_code(&self) -> RoomCode {
+        self.auth.guard.code()
+    }
+
+    /// The current code, how often it was renewed and how many wrong tries were made, for the host's screen.
+    pub fn code_status(&self) -> CodeStatus {
+        self.auth.guard.status()
+    }
+
+    /// The 0.10.0 long code (the certificate's fingerprint): joins only while the server accepts long codes.
+    pub fn long_join_code(&self, ip: IpAddr) -> JoinCode {
         JoinCode::new(SocketAddr::new(ip, self.addr.port()), self.fingerprint)
+    }
+
+    /// The port the discovery question is answered on (`None`: not answering).
+    pub fn discovery_port(&self) -> Option<u16> {
+        self.discovery_port
     }
 
     pub fn players(&self) -> usize {
@@ -163,7 +437,8 @@ impl Drop for ServerHandle {
 }
 
 enum Ev {
-    Connect(ConnId, mpsc::Sender<ConnOut>),
+    /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -181,6 +456,7 @@ async fn serve(
     cfg: ServerConfig,
     per_ip: usize,
     stats: Arc<LiveStats>,
+    auth: Arc<Auth>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
     let origin = Instant::now();
@@ -206,6 +482,11 @@ async fn serve(
                     let _ = incoming.retry();
                     continue;
                 }
+                // The address is proven (it answered the retry): rate-limit its handshakes before any work is done.
+                if !auth.guard.allow_handshake(ip) {
+                    incoming.refuse();
+                    continue;
+                }
                 let ok = open.load(Ordering::Relaxed) < max_conns && {
                     let mut m = per_ip_open.lock().unwrap_or_else(|e| e.into_inner());
                     let n = m.entry(ip).or_insert(0);
@@ -216,9 +497,9 @@ async fn serve(
                     continue;
                 }
                 open.fetch_add(1, Ordering::Relaxed);
-                let (cid, tx, open2, ips) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone());
+                let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, hello_timeout).await;
+                    connection(incoming, cid, tx, hello_timeout, auth2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -231,7 +512,10 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx) => { outs.insert(cid, tx); hub.connect(cid, t); }
+                    Ev::Connect(cid, tx, resume_only) => {
+                        outs.insert(cid, tx);
+                        if resume_only { hub.connect_resume_only(cid, t) } else { hub.connect(cid, t) }
+                    }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
@@ -284,15 +568,33 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
 }
 
 /// One connection: handshake, the control stream, then reading until it ends.
-async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, hello_timeout: Duration) {
+async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, hello_timeout: Duration, auth: Arc<Auth>) {
     let Ok(connecting) = incoming.accept() else { return };
     let Ok(Ok(conn)) = tokio::time::timeout(hello_timeout, connecting).await else { return };
+    // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
+    // certificate already.
+    let alpn = conn
+        .handshake_data()
+        .and_then(|d| d.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+        .and_then(|d| d.protocol.clone());
+    // Nothing of the room reaches the connection, and nothing it sends is read, before this decision: the control
+    // stream is accepted and the hub told only after it.
+    let resume_only = if alpn.as_deref() == Some(ob_net::PAKE_ALPN) {
+        if let Err(why) = ob_net::pake::authenticate_host(&conn, &auth.guard, &auth.cert_hash, hello_timeout).await {
+            log::info!("a joiner was not accepted: {why:?}");
+            conn.close(3u32.into(), b"not accepted");
+            return;
+        }
+        false
+    } else {
+        !auth.accept_long_codes
+    };
     let Ok(Ok((send, mut recv))) = tokio::time::timeout(hello_timeout, conn.accept_bi()).await else {
         conn.close(1u32.into(), b"no control stream");
         return;
     };
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
-    if ev.send(Ev::Connect(cid, out_tx)).await.is_err() {
+    if ev.send(Ev::Connect(cid, out_tx, resume_only)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));

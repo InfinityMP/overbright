@@ -219,6 +219,64 @@
       "words": "props look reset"
     },
     {
+      "command": "lamps.put",
+      "flags": [
+        {
+          "flag": "--id",
+          "label": "Lamp",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--position",
+          "label": "Position",
+          "needed": false,
+          "type": "vec3"
+        },
+        {
+          "flag": "--colour",
+          "label": "Colour (red, green, blue, 0 to 255)",
+          "needed": false,
+          "type": "list of u8"
+        },
+        {
+          "flag": "--radius",
+          "label": "Reach in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--inner",
+          "label": "Full-strength radius in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--intensity",
+          "label": "Strength (0 to 4)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+      "words": "lamps put"
+    },
+    {
+      "command": "lamps.remove",
+      "flags": [
+        {
+          "flag": "--id",
+          "label": "Lamp",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a placed lamp away",
+      "words": "lamps remove"
+    },
+    {
       "command": "collision.remove",
       "flags": [
         {
@@ -295,6 +353,38 @@
       "kind": "edit",
       "summary": "Draw ground over an outline",
       "words": "collision ground"
+    },
+    {
+      "command": "collision.mesh",
+      "flags": [
+        {
+          "flag": "--key",
+          "label": "Object",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--surface",
+          "label": "Surface (default what the last build used, else 16)",
+          "needed": false,
+          "type": "u8"
+        },
+        {
+          "flag": "--levels",
+          "label": "Floors compete by height, for overpasses (default as the last build)",
+          "needed": false,
+          "type": "bool"
+        },
+        {
+          "flag": "--flip",
+          "label": "The mesh winds clockwise (default as the last build)",
+          "needed": false,
+          "type": "bool"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+      "words": "collision mesh"
     },
     {
       "command": "race.create",
@@ -1113,10 +1203,16 @@
           "label": "Words of the name, or the hash (0x1A2B3C4D)",
           "needed": true,
           "type": "text"
+        },
+        {
+          "flag": "--cars",
+          "label": "Search the car textures (the car files, no region) instead of the region's world textures",
+          "needed": false,
+          "type": "bool"
         }
       ],
       "kind": "read",
-      "summary": "Find the region's world textures by name or hash, with where each is used (words after the command or --text)",
+      "summary": "Find the region's world textures by name or hash, with where each is used, or with --cars the car textures (words after the command or --text)",
       "words": "looks find"
     },
     {
@@ -2163,6 +2259,46 @@
       "kind": "read",
       "summary": "Compare two runs: where they part and when a car is over a metre from where the first has it",
       "words": "runs compare"
+    },
+    {
+      "command": "runs.diff",
+      "flags": [
+        {
+          "flag": "--run",
+          "label": "The run's name (`runs list`)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--with",
+          "label": "The run to compare it with",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Where two runs part ways: the first tick where any record differs (the player's inputs, every car's pose, speed, lap, wheels and drive channels, events, AI) with each value that differs, and the first tick whose state hash differs; two runs that match say so",
+      "words": "runs diff"
+    },
+    {
+      "command": "runs.diffstates",
+      "flags": [
+        {
+          "flag": "--state",
+          "label": "The first state file",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--with",
+          "label": "The state file to compare it with",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Every field that differs between two world state files (ob.state), each with its part of the world, its path and both values (the first 40 are listed, the count is complete); files of the same moment of a run match",
+      "words": "runs diffstates"
     },
     {
       "command": "runs.check",

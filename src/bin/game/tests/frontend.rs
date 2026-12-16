@@ -9,7 +9,7 @@ use crate::*;
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn pad_only_modern_layout_end_to_end() {
     crate::tests::testkit::game();
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = Game::new().unwrap();
     let mut profile = Profile::new("PADTEST");
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
@@ -22,9 +22,9 @@ fn pad_only_modern_layout_end_to_end() {
     };
     // Auto (the default) makes a standard pad Modern; no pad: nothing.
     assert_eq!(game.settings.enh.pad.layout, ob_settings::pad::extras::LAYOUT_AUTO);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     tick(&mut game);
-    assert_eq!(game.platform.pads.devices[0].layout, ob_sim::pad::host::Layout::Modern);
+    assert_eq!(game.platform.pads.devices[0].layout, ob_pad::pad::host::Layout::Modern);
     // (The deviations list reads a process-wide flag that other tests'
     // games reset in parallel; `pad::extras` tests it.)
     assert!(game.platform.pads.any_modern());
@@ -39,7 +39,7 @@ fn pad_only_modern_layout_end_to_end() {
     // Modern: re-presented live.
     game.settings.enh.pad.layout = 1;
     tick(&mut game);
-    assert_eq!(game.platform.pads.devices[0].layout, ob_sim::pad::host::Layout::Modern);
+    assert_eq!(game.platform.pads.devices[0].layout, ob_pad::pad::host::Layout::Modern);
     game.platform.pads.devices[0].inputs.triggers = [0.0, 1.0];
     game.platform.pads.devices[0].inputs.sticks[0] = -1.0;
     tick(&mut game);
@@ -78,7 +78,7 @@ fn pad_only_modern_layout_end_to_end() {
     game.explore(None).unwrap();
     game.settings.enh.pad.pause_on_disconnect = true;
     game.pacing.clock = Some(200.0);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n200.5 disconnect 1\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n200.5 disconnect 1\n");
     tick(&mut game);
     assert_eq!(game.platform.pads.devices.len(), 1);
     assert!(matches!(game.mode, Mode::Explore));
@@ -97,7 +97,7 @@ fn pad_only_modern_layout_end_to_end() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn both_sticks_quit_from_the_main_menu() {
     crate::tests::testkit::game();
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = Game::new().unwrap();
     game.pacing.clock = Some(100.0);
     let tick = |game: &mut Game| {
@@ -115,7 +115,7 @@ fn both_sticks_quit_from_the_main_menu() {
         game.settings.enh.pad = Default::default();
         game.settings.enh.pad.layout = layout;
         game.mode = game.icon_menu(MenuKind::Main);
-        game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+        game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
         tick(&mut game);
         assert_eq!(game.platform.pads.devices.len(), 1);
         // Off (native): both sticks do nothing.
@@ -321,7 +321,7 @@ fn front_end_screens() {
 }
 
 /// A pad on the menus as the production update reads it: one press of `b`.
-fn pad_press(game: &mut Game, b: ob_sim::pad::host::Btn) {
+fn pad_press(game: &mut Game, b: ob_pad::pad::host::Btn) {
     let tick = |game: &mut Game| {
         game.pacing.clock = game.pacing.clock.map(|t| t + 1.0 / 60.0);
         game.advance_for(1.0 / 60.0).unwrap();
@@ -341,7 +341,7 @@ fn pad_game() -> Game {
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(profile);
     game.pacing.clock = Some(100.0);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     game.advance_for(1.0 / 60.0).unwrap();
     assert_eq!(game.platform.pads.devices.len(), 1);
     game
@@ -363,7 +363,7 @@ fn dialog_text(game: &Game) -> Option<(String, usize)> {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn pad_b_in_the_garage_asks_as_the_original_back() {
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = pad_game();
     // Opened by Resume / Load.
     game.fe.crib_from_start = true;
@@ -399,7 +399,7 @@ fn pad_b_in_the_garage_asks_as_the_original_back() {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn pad_b_on_the_post_race_chain_goes_back() {
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = pad_game();
     let p = game.profile.as_mut().unwrap();
     p.stage = 2;

@@ -150,6 +150,32 @@ What the machinery does with them, per unit ([`graduate::graduate`]):
 
 A kind whose graduation fails its proof on a real install stays at stage 0 and says so; nothing else changes.
 
+### 4.4 Several kinds in one unit
+
+A kind's `scope()` says what it takes: unit patterns, file patterns (`*` any run, files without regard to case) and
+chunks (`Whole`: it decodes its files itself; `All` / `Ids`: it is asked about the chunks of its files through a
+session). The kinds of a unit are the registered kinds whose scope names it; together they are one graduation: one
+decode, one residual map per file, one bundle, one rebuild, one Eq1 hash (the member hashes combined in claim order;
+for one kind its own).
+
+- **Disjoint.** Two kinds may not hold the same chunk of the same file of the same unit; a `Whole` kind holds all of
+  its files' chunks. Overlap is refused when the kinds are registered (`IMP.3`, "kind registration"), by a test over
+  `builtin()` and by `plan` / `graduate`.
+  The check compares the pattern sets of the units, the files and the chunks one axis at a time. A file pattern is
+  taken out of a comparison by an exception only when the exception covers the pattern whole (its text, stars as plain
+  characters, matches: `CARS/*/TEXTURES.BIN` is covered by itself or by `CARS/*`); a doubt is an overlap. So a
+  kind lists the folders it owns (`FRONTEND/*`, `CARS/*`) instead of `*` when another kind shares its units.
+- **Plug-ins.** A kind may name a host (`Scope::within`) when its scope lies inside the host's and it claims chunks.
+  Its chunks are its alone: the host's decode asks `Plug::claim` first and returns the answer (`Kind::decode_plugged`).
+- **Order.** By name, plug-ins first; with disjoint scopes it only fixes the order of items and of the record's parts.
+- **Files.** A file nobody's scope names is kept whole (one `kept` node); a file chunk kinds share is walked once.
+- **Items.** Each kind adds items under paths of its own and reads only those at load; two kinds adding one path are
+  refused.
+- **Record.** A unit of one kind records `kind` and `version` as before. A unit of several records `kind = "a+b"`,
+  `version` (the highest) and `parts = "a:1,b:2"`. It is re-derived when a recorded version is lower than the
+  registered one or the set of kinds changed, and refused (`VER.4`) when a recorded kind is not registered or recorded
+  newer. The epoch is not involved: it only says which importer wrote the set.
+
 ### 4.3 Storage policies: the folder is not needed after the import
 
 | Policy | What the base set holds | The game folder afterwards | Who makes it |

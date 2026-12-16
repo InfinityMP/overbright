@@ -300,10 +300,10 @@ pub(crate) fn publish_car_lights(
 /// The Next-Gen atmosphere's frame values from the drive (the clock,
 /// the volumetric smoke's medium), after the frame's particles. `clock`:
 /// the world clock as drawn (`render::clocks`).
-pub(crate) fn atmosphere_drive(v: &mut Option<ob_render::render::volumetric::Frame>, d: &Drive, clock: f32) {
+pub(crate) fn atmosphere_drive(v: &mut Option<ob_render::render::volumetric::Frame>, view: &DriveView, clock: f32) {
     if let Some(next) = v.as_mut().map(|f| &mut f.next) {
         next.time = clock;
-        next.smoke = d
+        next.smoke = view
             .effects
             .cinematic
             .medium()

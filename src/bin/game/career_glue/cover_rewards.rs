@@ -78,7 +78,7 @@ impl Game {
     /// shot.
     pub(crate) fn cover_view(&mut self, i: usize, dvd: bool, now: f32) -> Mode {
         if self.game_data.magazines.is_none() {
-            self.game_data.magazines = ob_formats::formats::magazines::Magazines::load(&self.game_data.root);
+            self.game_data.magazines = ob_assets::magazines::load(&self.game_data.root);
         }
         let cover = self.game_data.career.milestones.get(i).map_or(0, |m| m.cover);
         let mut picks = self.game_data.magazines.as_ref().and_then(|m| m.pick(cover, &mut self.rng));
@@ -156,7 +156,7 @@ impl Game {
         // 0x4CE9C0: 0x501290(1), the map markers off for the showcase.
         self.markers_off();
         if self.showcase.cameras.is_none() {
-            self.showcase.cameras = ob_formats::formats::magazines::Showcase::load(&self.game_data.root);
+            self.showcase.cameras = ob_assets::magazines::load_showcase(&self.game_data.root);
         }
         let mut v = screens::ShowcasePreview::new(i, dvd, now);
         let cover = self.game_data.career.milestones.get(i).map_or(0, |m| m.cover);

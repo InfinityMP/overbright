@@ -31,7 +31,7 @@ const WINDOW_STATE: &str =
 fn workspace(w: Workspace) -> Cli {
     match w {
         Workspace::Home => Has(&["pack create", "pack repair", "game find"]),
-        Workspace::World => Has(&["props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "checks run"]),
+        Workspace::World => Has(&["props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "collision mesh", "checks run"]),
         Workspace::Races => Has(&["race create", "race set", "race point add", "race tracks", "checks run"]),
         Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
         Workspace::Looks => Has(&["looks open", "looks watch", "looks import", "looks list", "looks find"]),
@@ -39,7 +39,7 @@ fn workspace(w: Workspace) -> Cli {
         Workspace::Cars => Has(&["cars show", "cars add", "cars remove", "cars part add", "cars part remove"]),
         Workspace::Career => Has(&["career show", "career check"]),
         Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud set", "hud start", "hud export"]),
-        Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),
+        Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs diff", "runs diffstates", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),
         Workspace::Mod => Has(&["pack details", "pack repair", "pack export", "modpack export", "modpack convert", "modpack report", "hud export", "history show", "vcs init", "vcs status", "import check", "import run"]),
         Workspace::Automation => Has(&["tools list", "tools run", "templates list", "templates show", "templates apply", "forms list", "forms show", "forms check", "forms apply", "rules list", "checks run", "history show", "script run"]),
         Workspace::Agents => Has(&["agents show", "agents stop", "agents resume", "agents mode", "suggestions accept", "suggestions reject"]),
@@ -89,6 +89,7 @@ fn menu_command(c: Command) -> Cli {
         Command::DropToGround => Has(&["props drop"]),
         Command::RevertLook => Has(&["props look reset"]),
         Command::RemoveWall => Has(&["collision remove"]),
+        Command::BuildCollision => Has(&["collision mesh"]),
         Command::NewRace => Has(&["race create"]),
         Command::SelectAllOfSolid => WindowOnly("a selection in the window; a script names the props it means (`props solids` lists where each is placed)"),
         Command::Rotate90 | Command::FaceCamera => Has(&["props move"]),
@@ -146,6 +147,8 @@ fn action(a: &Action) -> Cli {
         | Action::CollisionFullHeight => WindowOnly(VIEWING),
         // Whether other races' barriers are drawn in World: a view setting, like the camera views.
         Action::RaceBarriers => WindowOnly(VIEWING),
+        // The places layer is a view of records Data already holds (events, cash pickups); the shops and tips have no editable fields.
+        Action::Places => WindowOnly(VIEWING),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)
         }
@@ -223,6 +226,8 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("edit.group", "several edits sent together as one undo step by a script; the window groups its own edits itself"),
     ("ops.apply", "applies an operations file of edits written by a script; the window edits one thing at a time"),
     ("pack.put", "replaces the whole map from a file for a script; the window opens and saves mods"),
+    ("lamps.put", "places or changes a lamp from the command line; the window's lamp tool and sliders come with the preview panel (issue 250)"),
+    ("lamps.remove", "takes a placed lamp away from the command line; the window's lamp tool comes with the preview panel (issue 250)"),
     ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
 ];
 

@@ -164,7 +164,7 @@ pub(crate) fn flow_scenes(game: &mut Game) -> Result<()> {
     p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(p);
     game.explore(None)?;
-    game.scenes.shop = None;
+    game.sim.scene = None;
     anyhow::ensure!(game.start_career_scene(), "the career's start scene did not start");
     let career: fn(&mut Game) -> Result<()> = |_| Ok(());
     let dyno: fn(&mut Game) -> Result<()> = |g| {

@@ -336,6 +336,15 @@ pub fn parse_csi(d: &[u8]) -> Vec<(String, u32)> {
 }
 
 impl Bank {
+    /// The in-game speech bank for the game language `language` (0x484250:
+    /// the language's bank of the table 0x7ECFA8, else English's, else the
+    /// first in table order whose `.big` the archive or a loose file holds;
+    /// `ob_formats::formats::speech_banks`), with its name.
+    pub fn load_in_game(viv: &Viv, language: &str) -> Option<(&'static str, Bank)> {
+        let name = ob_formats::formats::speech_banks::pick(language, |n| viv.find(n).is_some())?;
+        Some((name, Bank::load(viv, name)?))
+    }
+
     /// Load `speech/<name>.{evt,idx,csi}` from the archive.
     pub fn load(viv: &Viv, name: &str) -> Option<Bank> {
         let idx = viv.read(&format!("speech/{name}.idx"))?;

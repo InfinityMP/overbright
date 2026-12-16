@@ -245,6 +245,67 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   0x7F8EEB2D, stored truncated as `350Z_DOORLINE_WIDEBODY_`). The clone
   used the stock `_DOORLINE` for every car (`Car::doorline`). The skin's
   size is DUMMY_SKIN's (512²).
+* **Vinyls: which file, which image, which colours** (traced in the
+  disassembly; tests `car::vinyl_data_tests`; the pack side is
+  [asset-format/textures.md](../modding/asset-format/textures.md) §13).
+  * Loading (0x63AE80, **verified**): the car loader adds a ride, requests
+    its geometry (car type +0x40), then `CARS\%s\TEXTURES.BIN` (0x7A8D80,
+    by car type +0x00, resource flags 0x8000, 0x633BA0) and, unless the
+    type is traffic (+0x844 = 2, 0x63AFBD) or the file is missing
+    (0x57CAD0: size + 1, 0 when it cannot be opened), `CARS\%s\VINYLS.BIN`
+    (0x7A8D6C, flags 0x19000, kept at loader record +0x314). The meaning
+    of the two flag words is **open**. 0x633BA0 shares a file already open
+    under the same name (0x61C9E0, reference count +0x50).
+  * Which images a ride asks for (0x631E30 → 0x634040, **verified**):
+    for layers 0..3 (slots 0x40..0x43, ride +0x690) the image hash
+    (0x61D630) and the mask hash (0x61D6E0) join the ride's request list B
+    (loader record +0x11C, count +0x234, at most 0x45, duplicates
+    dropped), then the panel-line layer (0x612B80 / 0x612C50) and the
+    other run-time names. 0x63AE80 hands list B to 0x633C40 with no file
+    filter: requests are by hash, not by file (the streaming side,
+    0x83579C, is **not traced**).
+  * The name (0x61D630 / 0x61D6E0, **verified**): car type +0x20
+    (`skin_name`, not +0x00) + `_` (0x7864B8) + the part's `TEXTURE`
+    string (attribute 0xFD35FE70, a dword index into the string pool
+    0x8A1CB0); the mask the same + `_MASK` (0x7A8720). An empty layer or
+    a part without `TEXTURE` gives hash 0 (no layer). Every shipped type
+    has `skin_name` = `name`.
+  * Which vinyls a car has (**verified** against the data): slot 0x40's
+    two groups are {`VINYL` 0x03E871F1, none} and the colour slots
+    0x4D..0x5C {`PAINT` 0x0377653B, none} for every type (GLOBALB 0x34607,
+    0x6101F0); there are no per-car overrides. So all 899 vinyl parts are
+    offered to every car, and the car's own art is the only per-car part:
+    a car whose VINYLS.BIN lacks a vinyl's image simply draws no layer
+    (0x61DAC8). In the reference install each racer's file holds exactly
+    the images of the listed vinyls (512 x 512, 7 levels, P8, 1,786 to
+    1,790 textures); only kind 0x1C (cheat-only contest vinyls
+    STREETREAPER, AD_JAPANTUNNING, DAVIDCHOE, SNOOPDOGG, SNOOPDOGG2,
+    THEDOORS) lacks images on some cars. CIVIC and RSX have car types but
+    no folder.
+  * The draw (0x61D7A0, **verified**): layers 1–4 take the ride's slot
+    0x40 + i part; a part that a lower layer already has is skipped
+    (0x61DA20). The image is found by `GetTextureInfo(hash, 0, 0)`
+    (0x4901D0, the global list), so a vinyl image is whatever loaded pack
+    holds that hash; a missing image drops the layer. The layer keeps
+    NUMCOLOURS (0x564B8CB6; 0x10, or 0x40 for a unique vinyl; a part
+    without it ends the whole composite at 0x61DD60) and REMAP
+    (0x039DD714); with REMAP non-zero it reads four colours from the
+    layer's colour slots 0x4D + 4·layer + k (ride +0x6C4 + 0x10·layer)
+    as GLOSS<<24 | BLUE<<16 | GREEN<<8 | RED (0x61DC1C…0x61DC95).
+    NUMREMAPCOLOURS (0x6212682B, 0–3) is read only by the paint screen
+    (0x53BDD6, 0x5635AD…0x563C8E: how many colour items the strip shows);
+    the composite weighs the first three colours with the decoded texel's
+    red, green and blue whatever that count, so the palette indices do not
+    matter. 26 parts have NUMREMAPCOLOURS without REMAP: the shop goes to
+    the colour screen only with REMAP (0x5664A0), so for them it is unused.
+    The six composites are cached (0x89F050 + 0x1C8·n, one per
+    `DUMMY_SKIN` slot); 0x611980 compares the new layer list with the
+    cached one and skips the work when it is the same (**inferred** from
+    the copy at 0x61DDDE).
+  * Other vinyl attributes: `TEXTURE_NAME` 0x10C98090 = the part's own
+    hash, `BRAND_NAME` 0xEBB03E66 = 0x0019E1DB (name not found), and on 94
+    parts `LANGUAGEHASH` 0x4732DA07; what reads the first two for vinyls
+    is **not traced** (the shop icon comes from the group, 0x50E190).
 * Light-material remaps (verified; 0x6174A4, through 0x48D860 per part
   before it is drawn): `CARSKIN` and 0xA7366AE6 take render info +0x384,
   the paint part's attribute 0x6BA02C05 (`METPAINT_*`, `REGPAINT*`,
@@ -1712,9 +1773,18 @@ drivetrain at +0x4C and the tuning block at +0x54.
     the highlighted part fitted (Choose Individual Parts), with the
     package's parts fitted (0x521350), or with the category's parts off
     (0x521A30); a locked option shows the car as it is.
-  * The car lot's bars (0x497CD0) take the same three ratings of the car
-    as it comes; their bar class (update 0x5273B0) is not ported: the
-    clone scales the authored fills.
+  * The car lot's bars (0x497CD0; the crib's 0x4962F0 the same) take the
+    same three ratings of the list entry's ride (0x511E00 +0x10): a stock
+    entry as it comes, a career slot's or My Cars record's car with its
+    performance parts (**observed** under Wine, #685: the save
+    `mycar_perf_only.sav`'s 206 record, Engine Street Package only, shows
+    its Acceleration bar ~11 px past the stock 206's in Quick Race's and
+    Customize's car selects, as the package screen's bar moves ~12 px from
+    stock; `Game::lot_stats`, test
+    `car_selects_rate_a_tuned_record_with_its_performance_parts`). A
+    sponsor entry's bars stay the car's as it comes (**open**). Their bar
+    class (update 0x5273B0) is not ported: the clone scales the authored
+    fills.
 * **Engine** (constructor 0x5AA5B0, data = record +0x300): idle / redline /
   max rpm at +0x300/+0x304/+0x308, crank inertia +0x30C, four curves built
   from them:

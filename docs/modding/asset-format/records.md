@@ -32,6 +32,12 @@ place in its record is `ob_asset_format::career`'s layout):
 | `trick` | 39 style tricks of 0x30 bytes (0x34A07): `min_time`, `timeout_s`, `threshold`, `cap`, `max_multiplier`, `multiplier_step`, `points`, `max_count` | the trick's index (`trick:3`) | `ob_sim::drift::parse_tricks` |
 | `track` | 131 track records of 0x128 bytes (0x34201): `hidden`, `default_record_ms.<k>`, `traffic.<k>`, `start_gap_m.<k>`, `drag_fill_m.<k>`, `traffic_with.<k>`, `map_left`, `map_top`, `map_size`, `map_zoom`, `map_window.<k>`, `map_window_fixed` | the track number (`track:4014`; a number two records share applies to both) | `CareerData::load` |
 
+A place is the last kind (`place`, [career.md §12.5](career.md#125-moved-places-the-place-overlay)): a shop, the garage, a car lot or a
+race start, named by its shop's name (`CRIB_1`, `CC_CAR_LOT_1`) or its race start trigger's (`EV_12`). Its fields are
+`x`, `y`, `z` (where the place's trigger stands, in metres), `heading` (degrees, the turn of the car's drive-in marker) and
+`gps.x`, `gps.y`, `gps.z` (where the GPS aims, as an offset from the place); the game moves the trigger's box and polygon,
+the marker and the shop's glow, ring and smoke by the same amount.
+
 Names, counts, stages, categories, hashes and flags are not fields, so a save's keys (events and shops by hash, cash pickups
 by flag) never move.
 

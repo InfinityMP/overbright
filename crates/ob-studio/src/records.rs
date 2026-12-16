@@ -34,10 +34,38 @@ pub const TRACK: &str = rec::TRACK;
 pub const CAREER: &str = "career";
 /// The career's kinds, in the Data page's order.
 pub const CAREER_KINDS: [&str; 8] = [EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
+/// The magazine kinds (`FRONTEND/MAGAZINES_*.BIN`: the cover photo shoot and the showcase), one row a slot.
+pub const MAGAZINE_CAMERA: &str = rec::MAGAZINE_CAMERA;
+pub const MAGAZINE_SETUP: &str = rec::MAGAZINE_SETUP;
+pub const MAGAZINE_ENVMAP: &str = rec::MAGAZINE_ENVMAP;
+pub const SHOWCASE_CAMERA: &str = rec::SHOWCASE_CAMERA;
+pub const SHOWCASE_LIGHT: &str = rec::SHOWCASE_LIGHT;
+pub const SHOWCASE_SETUP: &str = rec::SHOWCASE_SETUP;
+/// The magazine kinds, in the Data page's order.
+pub const MAGAZINE_KINDS: [&str; 6] =
+    [MAGAZINE_CAMERA, MAGAZINE_SETUP, MAGAZINE_ENVMAP, SHOWCASE_CAMERA, SHOWCASE_LIGHT, SHOWCASE_SETUP];
 /// Every record kind, in the Data page's order.
-pub const KINDS: [&str; 11] = [CAR, PART, PRESET, EVENT, STAGE, SPONSOR, MILESTONE, PICKUP, CHALLENGE, TRICK, TRACK];
+pub const KINDS: [&str; 17] = [
+    CAR,
+    PART,
+    PRESET,
+    EVENT,
+    STAGE,
+    SPONSOR,
+    MILESTONE,
+    PICKUP,
+    CHALLENGE,
+    TRICK,
+    TRACK,
+    MAGAZINE_CAMERA,
+    MAGAZINE_SETUP,
+    MAGAZINE_ENVMAP,
+    SHOWCASE_CAMERA,
+    SHOWCASE_LIGHT,
+    SHOWCASE_SETUP,
+];
 /// The overlay files in a mod's folder (documents of its history), in [`KINDS`] order.
-pub const FILES: [&str; 11] = [
+pub const FILES: [&str; 17] = [
     "records/car.toml",
     "records/part.toml",
     "records/preset.toml",
@@ -49,7 +77,18 @@ pub const FILES: [&str; 11] = [
     "records/challenge.toml",
     "records/trick.toml",
     "records/track.toml",
+    "records/magazine-camera.toml",
+    "records/magazine-setup.toml",
+    "records/magazine-envmap.toml",
+    "records/showcase-camera.toml",
+    "records/showcase-light.toml",
+    "records/showcase-setup.toml",
 ];
+
+/// Whether `kind` is one of the magazines'.
+pub fn is_magazine(kind: &str) -> bool {
+    MAGAZINE_KINDS.contains(&kind)
+}
 
 /// Whether `kind` is one of the career's.
 pub fn is_career(kind: &str) -> bool {
@@ -63,6 +102,10 @@ pub fn file_of(kind: &str) -> &'static str {
 
 /// The kind whose overlay file `doc` is.
 pub fn kind_of_file(doc: &str) -> Option<&'static str> {
+    // The moved places are an overlay file of the history too (items per record and field), but no Data kind.
+    if doc == crate::places::FILE {
+        return Some(rec::PLACE);
+    }
     FILES.iter().position(|f| *f == doc).map(|i| KINDS[i])
 }
 
@@ -107,6 +150,17 @@ pub fn originals(root: &std::path::Path, kind: &str) -> Result<Vec<Vec<u8>>, Str
             Ok(p.body.chunks_exact(rec::PART_SIZE).map(<[u8]>::to_vec).collect())
         }
         k if is_career(k) => rec_career(&read("GLOBAL/GLOBALB.BUN")?, k),
+        k if is_magazine(k) => {
+            let (id, _, _) = ob_asset_format::magazines::place(k).ok_or("not a magazine kind")?;
+            let file = if id == ob_asset_format::magazines::FRONT_CHUNK {
+                "FRONTEND/MAGAZINES_FRONTEND.BIN"
+            } else {
+                "FRONTEND/MAGAZINES_SHOWCASE.BIN"
+            };
+            let bytes = read(file)?;
+            let body = bytes.get(8..).ok_or("the magazine file is empty")?;
+            ob_asset_format::magazines::original_records(k, body)
+        }
         other => Err(format!("`{other}` is not a record kind")),
     }
 }

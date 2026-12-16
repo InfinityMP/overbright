@@ -232,6 +232,7 @@ impl CarState {
 
     /// Resolve a track contact (0x5B2620): back to its moment, pushed out
     /// if it overlapped for the whole span, and the impulse (0x5AF0F0).
+    #[allow(clippy::disallowed_methods, reason = "any/count over the records: order-free")]
     pub(in crate::drive) fn resolve_track(&mut self, car: &Car, start: &Pose, span: f32, e: TrackEvent, sounds: &mut ContactSounds) {
         let h = &car.car_type.handling;
         let TrackEvent { t, stuck, key, corners, normal, wall, turn, surface, .. } = e;

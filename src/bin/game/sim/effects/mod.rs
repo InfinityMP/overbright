@@ -26,6 +26,9 @@ pub(crate) struct Effects {
     /// The track's placed emitters (chunk 0x35020), started once the
     /// world is known (0x491C70 → 0x48BC50), with the switch each needs.
     pub(crate) placed: Option<Vec<(u32, ob_assets::particles::Emitter)>>,
+    /// The places the mounted packs moved (record overlay `place`): the shops' placed emitters follow their shop.
+    /// Empty (the default) moves nothing.
+    pub(crate) places: ob_assets::frontend::career::places::Places,
     /// The flag girl's flare emitters (the props object 0x439780 makes
     /// once, [0x827B28]: one per description of the group
     /// "XECH_FLAG_GIRL_FLARE", 0x48B8B0 — glow, smoke, sparks in GLOBALB).
@@ -154,6 +157,7 @@ impl Default for Effects {
             flames: Default::default(),
             markers: Default::default(),
             placed: None,
+            places: Default::default(),
             flag_girl: Vec::new(),
             attached: Default::default(),
             knocked: Vec::new(),
@@ -301,7 +305,12 @@ impl Effects {
             for p in world.placed_emitters.iter().filter(|p| p.state <= 1) {
                 let Some(d) = library.by_hash(p.description) else { continue };
                 let seed = (self.rng.next() * 4.0e9) as u32;
-                let mut e = ob_assets::particles::Emitter::new(d, p.transform, seed);
+                let mut transform = p.transform;
+                let at = transform.w_axis.truncate().truncate();
+                if let Some(by) = self.places.emitter_delta(&library.descriptions[d].name, p.switch, at) {
+                    transform.w_axis += by.extend(0.0);
+                }
+                let mut e = ob_assets::particles::Emitter::new(d, transform, seed);
                 e.on = p.state == 1;
                 e.start(library);
                 placed.push((p.switch, e));

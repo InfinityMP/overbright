@@ -64,6 +64,18 @@ program is the system's (`xdg-open`, `open`, `start`); Studio never starts one b
 shows the original and your picture as one picture with a divider you drag (or move with the arrow keys, Home / End
 or the pad); [Studio](studio.md#looks) lists the keys.
 
+## Car textures
+
+A texture is `world:` or `car:` and the game's hash of its name. Car textures are not part of a region: Looks reads
+them from the car files (each car's `TEXTURES.BIN`, the shared `CARS/TEXTURES.BIN` and `CARS/WHEELS/TEXTURES.BIN`,
+and `GLOBALB.BUN`'s packs), from the open texture items of a graduated base set when it holds them (the pixels of a
+DDS stay in the mapped bundle until a picture is made) and from the original files otherwise. The result is the
+same either way. The search in Looks lists the car textures the words match after the region's (a few seconds the
+first time, on a worker thread); `looks find --cars <words>` lists them on the command line, and
+`looks open --texture car:0x1A2B3C4D` opens one. A car texture is named by its hash alone, so the mod's
+`textures/car/<HASH>.png` replaces it for every car that uses it. Save, one undo step, the live test game: as for
+world textures. Without a game folder car textures cannot be started from (a mod's own image of one still loads).
+
 ## Live in the test game
 
 A test run started with `--looks-live <mod>/textures` shows each step in the running game within a second: the

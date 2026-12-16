@@ -53,7 +53,7 @@ pub(super) fn world_map_race(game: &mut Game) -> Result<WorldMapRace> {
     println!("racing {} from the World Map", game.game_data.career.track_title(game.game_data.career.events[event].track));
     // The race's start scene (Crowds on, a scene for the track's start
     // kind): its camera with no HUD, then the chase view; no countdown.
-    let scene = game.scenes.shop.as_ref().map(|r| (r.scene.kind, r.scene.marks));
+    let scene = game.sim.scene.as_ref().map(|r| (r.scene.kind, r.scene.marks));
     println!("race start scene: {scene:?}, crowds {}", game.settings.custom[5]);
     if let Some((_, [green, _])) = scene {
         anyhow::ensure!(
@@ -70,7 +70,7 @@ pub(super) fn world_map_race(game: &mut Game) -> Result<WorldMapRace> {
             game.advance_for(1.0 / 60.0)?;
         }
         anyhow::ensure!(
-            game.scenes.shop.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 0.0),
+            game.sim.scene.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 0.0),
             "green at the scene's first mark"
         );
     }
@@ -369,7 +369,7 @@ pub(super) fn quick_race_drag(game: &mut Game) -> Result<()> {
     println!("quick race in {:?}", region);
     // The drag's start scene first (0x436840 case 0, as every race type).
     for _ in 0..60 * 60 {
-        if game.scenes.shop.is_none() || !matches!(game.mode, Mode::Race(_)) {
+        if game.sim.scene.is_none() || !matches!(game.mode, Mode::Race(_)) {
             break;
         }
         game.advance_for(1.0 / 60.0)?;
@@ -572,20 +572,20 @@ pub(super) fn tournament(game: &mut Game) -> Result<()> {
 pub(super) fn particles(game: &mut Game) -> Result<()> {
     // The particle effects: a solid-wall scrape bursts glow and sparks
     // (XECS_SOLID_WALL), which fall and die within their lives.
-    if let Some(d) = game.sim.drive.as_mut() {
+    if let (Some(d), Some(v)) = (game.sim.drive.as_mut(), game.sim.view.as_mut()) {
         let at = d.state.position;
         ob_assets::particles::drain();
         ob_assets::particles::post_contact(20, at, 30.0, 50.0, Vec3::new(20.0, 0.0, 0.0), Vec3::Y);
-        d.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
-        let born = d.effects.system.particles.len();
+        v.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
+        let born = v.effects.system.particles.len();
         anyhow::ensure!(born >= 10, "wall burst particles: {born}");
         for _ in 0..90 {
-            d.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
+            v.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
         }
         anyhow::ensure!(
-            d.effects.system.particles.is_empty(),
+            v.effects.system.particles.is_empty(),
             "particles outlive 1.5 s: {}",
-            d.effects.system.particles.len()
+            v.effects.system.particles.len()
         );
         println!("particles: a wall burst spawned {born}");
     }

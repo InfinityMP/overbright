@@ -77,6 +77,17 @@ component list, Back, exit). Fixed:
   Gauges) as the hatch shuts (case 0 set up again), was Trunk Audio.
 * The help bar's name stays the loaded profile's ("the finished-career save") in main-menu
   Customize (was "Player": the scratch profile's name).
+* **The hatch stays up across steps** (#679) — under Wine (the finished-career
+  save's RX-7, main-menu Customize) every step in the layout list and in a
+  component slot's list leaves the hatch open and swaps the parts in place.
+  The clone built the FE car again for each step with every channel shut,
+  so the hatch closed and opened again; a rebuild of the same car type now
+  keeps the channels (`part_change_channels`; test
+  `trunk_layout_steps_keep_the_trunk_open`). The Split Hoods / Doors
+  toggle still shuts on a step (its own 0x560930 → 0x438030). **Open**:
+  under Wine the component slot strip (mode 4) showed the hatch shut, both
+  right after installing a layout and after Back from a slot's list; not
+  compared with the clone.
 * Matching already: the hatch per mode (cases 2–5 open, case 0 closes),
   camera (the 0x22 view on a list, base view with the car's angle kept on
   Back), layout order and ratings (TUNED 4.22, STANDARD 4.07, STOCK 3.92 on

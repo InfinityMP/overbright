@@ -187,6 +187,7 @@ fn doc_mentions_editor_command(doc: &str, id: &str) -> bool {
         "editor.top" | "editor.fit" => &["the top view and its fit"],
         "editor.hide" | "editor.isolate" | "editor.show_all" => &["Hide, Isolate and Show all"],
         "editor.collision" => &["the collision layer"],
+        "editor.places" => &["the places layer"],
         "editor.snap" => &["the snap mode"],
         "editor.wall" | "editor.ground" => &["Draw wall and Draw ground"],
         "editor.drop" => &["Drop to the ground"],

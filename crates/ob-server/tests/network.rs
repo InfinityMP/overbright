@@ -23,9 +23,15 @@ fn start(link: Option<LinkProfile>, config: ServerConfig) -> (ServerHandle, Join
     s.config = config;
     s.link = link;
     s.max_per_ip = 32;
+    // Every bot comes from 127.0.0.1: the per-address limits would cut the tests short.
+    s.limits = loopback_limits();
     let h = s.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     (h, code)
+}
+
+fn loopback_limits() -> ob_net::Limits {
+    ob_net::Limits { handshake_burst: 1000, handshakes_per_minute: 60_000, ..ob_net::Limits::default() }
 }
 
 fn profile(name: &str) -> Profile {
@@ -40,7 +46,7 @@ struct Bot {
     room: Option<RoomState>,
     rooms_seen: Vec<RoomState>,
     poses: HashMap<u32, Vec<(Pose, u64)>>,
-    load: Option<u32>,
+    load: Option<RaceSetup>,
     go_at: Option<u64>,
     results: Option<Vec<ResultEntry>>,
     errors: Vec<ErrorCode>,
@@ -52,7 +58,7 @@ struct Bot {
 
 impl Bot {
     fn join(code: &JoinCode, name: &str, room: &str, link: Option<LinkProfile>, resume: Option<Resume>) -> Bot {
-        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10) };
+        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10), relay: None, meet: None };
         let req = JoinRequest { room: room.into(), profile: profile(name), resume };
         Bot {
             c: Client::connect(code, req, opts).expect("client starts"),
@@ -86,7 +92,7 @@ impl Bot {
                         self.rooms_seen.push(r.clone());
                         self.room = Some(r);
                     }
-                    ServerMsg::Race(RaceEvent::Load { sprint, .. }) => self.load = Some(sprint),
+                    ServerMsg::Race(RaceEvent::Load { setup, .. }) => self.load = Some(setup),
                     ServerMsg::Race(RaceEvent::Countdown { go_at_us }) => self.go_at = Some(go_at_us),
                     ServerMsg::Race(RaceEvent::Results { entries, .. }) => self.results = Some(entries),
                     ServerMsg::Error(e) => self.errors.push(e),
@@ -166,19 +172,74 @@ fn three_bots(code: &JoinCode, seed: u64, link: fn(u64) -> LinkProfile) -> (Bot,
     (a, b, c)
 }
 
-fn check_relay(bots: &[&Bot], sent: u32, min_share: f64) {
+/// The chances of 0..=n out of `n` with chance `p` each.
+fn binomial(n: u32, p: f64) -> Vec<f64> {
+    let mut d = vec![(1.0 - p).powi(n as i32)];
+    for k in 0..n {
+        let next = d[k as usize] * (n - k) as f64 / (k + 1) as f64 * p / (1.0 - p);
+        d.push(next);
+    }
+    d
+}
+
+/// The distribution of the sum of two independent counts.
+fn convolve(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let mut r = vec![0.0; a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            r[i + j] += x * y;
+        }
+    }
+    r
+}
+
+/// The most losses the link itself makes plausible: more than this happens by chance less than once in ten million.
+fn plausible_max(d: &[f64]) -> usize {
+    let mut tail = 0.0;
+    for k in (0..d.len()).rev() {
+        tail += d[k];
+        if tail >= 1e-7 {
+            return k;
+        }
+    }
+    0
+}
+
+/// Every pose crosses two legs of the lossy link (sender to server, server to receiver), each losing a packet with
+/// chance `loss` (plus half a percent for the server's rate cap seeing poses bunched up by a jittery link or a loaded
+/// machine). That loss is random: how many of `sent` poses one bot misses varies from run to run, so the checks allow
+/// what the link makes plausible and no more. A relay that loses poses on top shows in the total over all six
+/// sender-receiver pairs, whose spread is much smaller relative to its size than one pair's (one that dropped
+/// overtaken poses again misses about a quarter of them on the poor link, three times what the link loses). Returns the most one pair and all six pairs may miss.
+fn link_losses(sent: u32, link: LinkProfile) -> (usize, usize) {
+    let leg = link.loss as f64 + 0.005;
+    let pair_max = plausible_max(&binomial(sent, 1.0 - (1.0 - leg) * (1.0 - leg)));
+    // One sender's way up is shared by both its receivers: a pose lost there counts twice.
+    let up = binomial(sent, leg);
+    let mut up_twice = vec![0.0; 2 * sent as usize + 1];
+    for (k, x) in up.iter().enumerate() {
+        up_twice[2 * k] = *x;
+    }
+    let one_sender = convolve(&convolve(&up_twice, &binomial(sent, leg)), &binomial(sent, leg));
+    (pair_max, plausible_max(&convolve(&convolve(&one_sender, &one_sender), &one_sender)))
+}
+
+/// Each bot got the others' poses, at most `pair_max` missing from one sender and `total_max` in all.
+fn check_relay(bots: &[&Bot], sent: u32, (pair_max, total_max): (usize, usize)) {
+    let mut total_missed = 0;
     for me in bots {
         for other in bots.iter().filter(|o| o.player != me.player) {
             let got = me.poses.get(&other.player.unwrap()).map(|v| v.as_slice()).unwrap_or(&[]);
-            eprintln!("relay: {} got {} of {} poses from {}", me.name, got.len(), sent, other.name);
-            assert!(
-                got.len() as f64 >= sent as f64 * min_share,
-                "{} got {} of {} poses from {}",
+            let missed = sent as usize - got.len().min(sent as usize);
+            total_missed += missed;
+            eprintln!(
+                "relay: {} got {} of {} poses from {} (at most {pair_max} may go missing)",
                 me.name,
                 got.len(),
                 sent,
                 other.name
             );
+            assert!(missed <= pair_max, "{} got {} of {} poses from {}", me.name, got.len(), sent, other.name);
             // Every pose is relayed (also one that overtook a newer one): no seq twice, and sorted by seq the
             // sender's clock never goes back. The receiver (ob-presence) does that ordering.
             let mut by_seq: Vec<&Pose> = got.iter().map(|(p, _)| p).collect();
@@ -193,11 +254,26 @@ fn check_relay(bots: &[&Bot], sent: u32, min_share: f64) {
         }
         assert!(!me.poses.contains_key(&me.player.unwrap()), "own pose came back");
     }
+    eprintln!("relay: {total_missed} poses missing in all (at most {total_max} may)");
+    assert!(
+        total_missed <= total_max,
+        "{total_missed} poses went missing in all; the link explains at most {total_max}"
+    );
 }
 
 fn clocks_agree(bots: &[&Bot], max_ms: i64) {
-    let t: Vec<i64> = bots.iter().map(|b| b.c.server_time_us() as i64).collect();
+    // Each read is taken back to the moment of the first, so a test thread that is put aside between two reads (a
+    // loaded machine) does not count as a clock difference.
+    let first = Instant::now();
+    let t: Vec<i64> = bots
+        .iter()
+        .map(|b| {
+            let (at, server) = (Instant::now(), b.c.server_time_us() as i64);
+            server - at.duration_since(first).as_micros() as i64
+        })
+        .collect();
     let spread = (t.iter().max().unwrap() - t.iter().min().unwrap()) / 1000;
+    eprintln!("clock: the bots' server clocks differ by {spread} ms");
     assert!(spread <= max_ms, "server clocks of the bots differ by {spread} ms");
     for b in bots {
         assert!(b.c.clock_samples() >= 2, "{} has no clock samples", b.name);
@@ -206,14 +282,14 @@ fn clocks_agree(bots: &[&Bot], max_ms: i64) {
     }
 }
 
-fn relay_over(link: fn(u64) -> LinkProfile, seed: u64, min_share: f64) {
+fn relay_over(link: fn(u64) -> LinkProfile, seed: u64) {
     let (h, code) = start(Some(link(seed)), cfg());
     let (mut a, mut b, mut c) = three_bots(&code, seed * 10, link);
     assert_eq!(a.room.as_ref().unwrap().host, a.player.unwrap(), "the first one in is the host");
     // Let the clock sync settle (a ping every 250 ms at first).
     wait(&mut [&mut a, &mut b, &mut c], 3, |x| x.iter().all(|b| b.c.clock_samples() >= 4));
     pose_exchange(&mut [&mut a, &mut b, &mut c], 90);
-    check_relay(&[&a, &b, &c], 90, min_share);
+    check_relay(&[&a, &b, &c], 90, link_losses(90, link(seed)));
     clocks_agree(&[&a, &b, &c], 60);
     // A pose's own clock matches the receiver's: its age on arrival is about the two legs' latency.
     let mut ages: Vec<i64> = Vec::new();
@@ -231,33 +307,42 @@ fn relay_over(link: fn(u64) -> LinkProfile, seed: u64, min_share: f64) {
 
 #[test]
 fn join_pose_relay_and_clock_over_lan() {
-    relay_over(LinkProfile::lan, 1, 0.95);
+    relay_over(LinkProfile::lan, 1);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_broadband() {
-    relay_over(LinkProfile::broadband, 2, 0.95);
+    relay_over(LinkProfile::broadband, 2);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_a_poor_link() {
-    relay_over(LinkProfile::poor, 3, 0.85);
+    relay_over(LinkProfile::poor, 3);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_an_awful_link() {
-    relay_over(LinkProfile::awful, 4, 0.6);
+    relay_over(LinkProfile::awful, 4);
 }
 
 fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
+    // bob 1100 ms, ann 1700 ms, cat 2400 ms: the lowest time wins.
+    let plan = [RaceValue::Time(1700), RaceValue::Time(1100), RaceValue::Time(2400)];
+    race_over(link, seed, RaceSetup::sprint(7), plan, [1, 0, 2]);
+}
+
+/// Three bots race `setup` over a link; `plan` is each one's report (ann, bob, cat), made when its own copy of the
+/// server clock reads that value (a time) or at the same moment after go plus 1100 + 600 * index ms (a score), and
+/// `order` is the indexes in the order the results must list them.
+fn race_over(link: fn(u64) -> LinkProfile, seed: u64, setup: RaceSetup, plan: [RaceValue; 3], order: [usize; 3]) {
     let (h, code) = start(Some(link(seed)), cfg());
     let (mut a, mut b, mut c) = three_bots(&code, seed * 10, link);
     wait(&mut [&mut a, &mut b, &mut c], 3, |x| x.iter().all(|b| b.c.clock_samples() >= 4));
     // Only the host may pick.
-    b.c.pick_sprint(9);
+    b.c.pick_race(RaceSetup::sprint(9));
     assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x[1].errors.contains(&ErrorCode::NotHost)));
-    a.c.pick_sprint(7);
-    assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x.iter().all(|b| b.load == Some(7))), "everybody got Load");
+    a.c.pick_race(setup);
+    assert!(wait(&mut [&mut a, &mut b, &mut c], 10, |x| x.iter().all(|b| b.load == Some(setup))), "everybody got Load");
     let t_load = Instant::now();
     for b in [&a, &b, &c] {
         b.c.race_ready();
@@ -273,14 +358,17 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
     assert!(ahead_ms < 900 && ahead_ms > -3000, "go is {ahead_ms} ms ahead");
     let _ = t_load;
     // Finish at their own pace after go, as each client's own copy of the server clock reads it: bob, ann, cat.
-    let plan: [(usize, u32); 3] = [(1, 1100), (0, 1700), (2, 2400)];
+    let at_ms = |i: usize| match plan[i] {
+        RaceValue::Time(ms) => u64::from(ms),
+        RaceValue::Score(_) => 1100 + 600 * i as u64,
+    };
     let mut done = [false; 3];
     let end = Instant::now() + Duration::from_secs(20);
     while done.iter().any(|d| !d) && Instant::now() < end {
-        for &(i, ms) in &plan {
+        for i in 0..3 {
             let bot = [&a, &b, &c][i];
-            if !done[i] && bot.c.server_time_us() >= go + ms as u64 * 1000 {
-                bot.c.finish(ms);
+            if !done[i] && bot.c.server_time_us() >= go + at_ms(i) * 1000 {
+                bot.c.finish(plan[i]);
                 done[i] = true;
             }
         }
@@ -291,10 +379,10 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
         wait(&mut [&mut a, &mut b, &mut c], 15, |x| x.iter().all(|b| b.results.is_some())),
         "everybody got the results"
     );
-    let (pa, pb, pc) = (a.player.unwrap(), b.player.unwrap(), c.player.unwrap());
-    let expect = vec![(pb, 1, Some(1100)), (pa, 2, Some(1700)), (pc, 3, Some(2400))];
+    let ids = [a.player.unwrap(), b.player.unwrap(), c.player.unwrap()];
+    let expect: Vec<_> = order.iter().enumerate().map(|(p, &i)| (ids[i], p as u8 + 1, Some(plan[i]))).collect();
     for bot in [&a, &b, &c] {
-        let got: Vec<_> = bot.results.as_ref().unwrap().iter().map(|e| (e.player, e.place, e.time_ms)).collect();
+        let got: Vec<_> = bot.results.as_ref().unwrap().iter().map(|e| (e.player, e.place, e.value)).collect();
         assert_eq!(got, expect, "{}", bot.name);
         assert!(bot.results.as_ref().unwrap().iter().all(|e| e.status == FinishStatus::Finished));
     }
@@ -303,6 +391,21 @@ fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
         .iter()
         .all(|b| b.room.as_ref().is_some_and(|r| r.race == RacePhase::Idle))));
     h.stop();
+}
+
+#[test]
+fn a_lapped_circuit_race_completes_in_time_order_over_lan() {
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
+    let plan = [RaceValue::Time(2300), RaceValue::Time(1500), RaceValue::Time(1900)];
+    race_over(LinkProfile::lan, 8, setup, plan, [1, 2, 0]);
+}
+
+#[test]
+fn a_drift_race_orders_by_score_highest_first_over_lan() {
+    let setup = RaceSetup { mode: RaceMode::Drift, track: 4300, laps: 1, options: 0 };
+    // ann reports first, bob second, cat third: cat has the best score.
+    let plan = [RaceValue::Score(5_000), RaceValue::Score(12_000), RaceValue::Score(40_000)];
+    race_over(LinkProfile::lan, 9, setup, plan, [2, 1, 0]);
 }
 
 #[test]
@@ -350,18 +453,233 @@ fn a_dropped_client_comes_back_with_its_token_and_a_closed_one_can_rejoin() {
 }
 
 #[test]
-fn a_wrong_certificate_is_refused() {
+fn a_wrong_secret_or_certificate_is_refused_and_the_codes_all_work() {
     let (h, code) = start(None, cfg());
-    let mut wrong = code;
-    wrong.fingerprint[0] ^= 1;
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    // A wrong secret (a typo that passed the code's check, or a guess).
+    let ob_net::Auth::Secret(s) = code.auth else { panic!("a short code") };
+    let wrong = JoinCode::with_secret(code.addr, ob_net::Secret::from_bits(s.bits() ^ 1));
     let mut bot = Bot::join(&wrong, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut bot], 10, |x| x[0].closed.is_some()), "gave up");
     assert!(!bot.connected && bot.player.is_none());
     assert_eq!(h.players(), 0);
-    // The right code works, and so does its text form.
+    // A wrong long-code fingerprint (a swapped certificate) is refused as before.
+    let mut fp_wrong = h.long_join_code(lo);
+    if let ob_net::Auth::Fingerprint(f) = &mut fp_wrong.auth {
+        f[0] ^= 1;
+    }
+    let mut bot = Bot::join(&fp_wrong, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut bot], 10, |x| x[0].closed.is_some()), "gave up");
+    assert!(!bot.connected && bot.player.is_none());
+    // The right short code works, so does its text form, and so does the 0.10.0 long code.
     let again = JoinCode::parse(&code.to_text()).unwrap();
+    assert_eq!(again.to_text().chars().filter(|c| *c != '-').count(), 18, "an IPv4 code on a non-default port");
     let mut ok = Bot::join(&again, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut ok], 10, |x| x[0].player.is_some()));
+    let long = JoinCode::parse(&h.long_join_code(lo).to_text()).unwrap();
+    let mut old = Bot::join(&long, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut ok, &mut old], 10, |x| x[1].player.is_some()));
+    h.stop();
+}
+
+/// A server as the game hosts it: no long codes (a pinned connection only takes a slot back), discovery on a free port.
+fn start_hosted(limits: ob_net::Limits) -> (ServerHandle, JoinCode) {
+    let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config = cfg();
+    s.max_per_ip = 32;
+    s.discovery = Some(0);
+    s.accept_long_codes = false;
+    s.limits = limits;
+    let h = s.start().expect("server starts");
+    let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    (h, code)
+}
+
+/// Waits until the server's code status holds `pred` (the host counts a try when the joiner's hang-up arrives).
+fn status_until(h: &ServerHandle, pred: impl Fn(&ob_net::CodeStatus) -> bool) -> ob_net::CodeStatus {
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        let st = h.code_status();
+        if pred(&st) || Instant::now() > end {
+            return st;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn wrong_secret(code: &JoinCode, flip: u32) -> JoinCode {
+    let ob_net::Auth::Secret(s) = code.auth else { panic!("a short code") };
+    JoinCode::with_secret(code.addr, ob_net::Secret::from_bits(s.bits() ^ flip))
+}
+
+#[test]
+fn the_room_code_finds_the_host_on_the_network_and_one_address_is_cut_off_after_three_wrong_tries() {
+    let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 1000, ..ob_net::Limits::default() });
+    let dport = h.discovery_port().expect("discovery is on");
+    // The room code alone finds this host on the machine's own network; another room part finds nothing.
+    let room = h.room_code();
+    let found = ob_net::discovery::join_by_room(room, dport, Duration::from_millis(600)).expect("found");
+    assert_eq!(found.addr.port(), code.addr.port());
+    let other = ob_net::RoomCode { room: ob_net::RoomId::from_bits(room.room.bits() ^ 1), secret: room.secret };
+    assert!(ob_net::discovery::join_by_room(other, dport, Duration::from_millis(400)).is_err());
+    let mut ok = Bot::join(&found, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut ok], 10, |x| x[0].player.is_some()));
+    for i in 0..4u32 {
+        let mut b = Bot::join(&wrong_secret(&code, i + 1), "mallory", "lobby", None, None);
+        assert!(wait(&mut [&mut b], 10, |x| x[0].closed.is_some()));
+        if i == 0 {
+            let why = b.closed.clone().unwrap();
+            assert!(why.contains("the code is wrong"), "{why}");
+        }
+    }
+    let mut again = Bot::join(&code, "carl", "lobby", None, None);
+    assert!(wait(&mut [&mut again], 10, |x| x[0].closed.is_some()), "this address used up its tries");
+    assert!(!again.connected);
+    assert!(again.closed.as_deref().unwrap().contains("not taking tries from here"), "{:?}", again.closed);
+    let st = status_until(&h, |s| s.failed_tries >= 3);
+    assert_eq!((st.renewals, st.failed_tries), (0, 3), "three wrong tries do not renew the code for everybody");
+    assert_eq!(h.players(), 1);
+    h.stop();
+}
+
+/// A stranger burns codes (here from one address that may make all five wrong tries; through a relay they all come
+/// from one address too). The code is renewed after five; the players already in the room stay connected and keep
+/// exchanging positions; the old code no longer joins; the new one does.
+#[test]
+fn a_stranger_burning_codes_renews_the_code_and_the_players_in_the_room_stay() {
+    let (h, code) = start_hosted(ob_net::Limits { failures_per_address: 100, ..loopback_limits() });
+    let old_room = h.room_code();
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2) && room_has(x[1], 2)));
+    for i in 0..ob_net::pake::MAX_FAILURES {
+        let mut m = Bot::join(&wrong_secret(&code, i + 1), "mallory", "lobby", None, None);
+        assert!(wait(&mut [&mut a, &mut b, &mut m], 10, |x| x[2].closed.is_some()));
+        assert!(m.player.is_none());
+    }
+    let st = status_until(&h, |s| s.renewals >= 1);
+    assert_eq!((st.renewals, st.failed_tries), (1, ob_net::pake::MAX_FAILURES));
+    assert_ne!(st.code, old_room, "a new code");
+    // The two players are still there and still see each other move.
+    assert!(a.closed.is_none() && b.closed.is_none(), "{:?} {:?}", a.closed, b.closed);
+    pose_exchange(&mut [&mut a, &mut b], 30);
+    assert!(a.poses.get(&b.player.unwrap()).is_some_and(|v| v.len() > 15), "ann still sees bob");
+    assert!(b.poses.get(&a.player.unwrap()).is_some_and(|v| v.len() > 15), "bob still sees ann");
+    assert_eq!(h.players(), 2);
+    // The old code is dead (even with the old secret); the new one joins.
+    let mut late = Bot::join(&code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut late], 10, |x| x[0].closed.is_some()));
+    assert!(late.player.is_none());
+    let new_code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_ne!(new_code, code);
+    let mut cat = Bot::join(&new_code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut cat], 10, |x| room_has(x[0], 3) && x[1].player.is_some()));
+    h.stop();
+}
+
+/// Before both confirmations pass, the joiner gets nothing of the room: no room state, no names, no positions, and
+/// nothing it sends is handled.
+#[test]
+fn before_the_confirmations_no_room_state_or_position_reaches_the_joiner() {
+    let (h, code) = start_hosted(loopback_limits());
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    let ob_net::Auth::Secret(secret) = code.auth else { panic!() };
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for right_secret in [false, true] {
+        let s = if right_secret { secret } else { ob_net::Secret::from_bits(secret.bits() ^ 7) };
+        let (got, conns) = rt.block_on(async {
+            let (_ep, conn) = ob_net::pake::connect_unproven(code.addr, Duration::from_secs(5)).await.unwrap();
+            // The host's half of the exchange arrives, then the joiner stalls (no confirmation) and tries to talk.
+            let (status, _send, _recv) =
+                ob_net::pake::half_exchange(&conn, s, PROTOCOL_VERSION, Duration::from_secs(5)).await.unwrap();
+            assert_eq!(status, 0);
+            if let Ok((mut cs, _)) = conn.open_bi().await {
+                for m in [
+                    ClientMsg::Hello { version: PROTOCOL_VERSION, build: "x".into() },
+                    ClientMsg::Join { room: "lobby".into(), profile: profile("eve"), resume: None },
+                ] {
+                    let _ = cs.write_all(&ob_net_proto::codec::encode_control(&m).unwrap()).await;
+                }
+            }
+            let mut got = Vec::new();
+            let end = tokio::time::Instant::now() + Duration::from_millis(1500);
+            while let Ok(r) = tokio::time::timeout_at(end, async {
+                tokio::select! {
+                    d = conn.read_datagram() => format!("datagram {:?}", d.map(|b| b.len())),
+                    s = conn.accept_uni() => format!("uni stream {:?}", s.is_ok()),
+                    s = conn.accept_bi() => format!("bi stream {:?}", s.is_ok()),
+                }
+            })
+            .await
+            {
+                if r.contains("Err") {
+                    break;
+                }
+                got.push(r);
+            }
+            (got, h.connections())
+        });
+        // The others moved all the while.
+        pose_exchange(&mut [&mut a, &mut b], 5);
+        assert!(got.is_empty(), "the unconfirmed joiner received {got:?}");
+        assert_eq!(conns, 2, "the hub never heard of it");
+        assert_eq!(h.players(), 2);
+    }
+    assert_eq!(status_until(&h, |s| s.failed_tries >= 2).failed_tries, 2, "a stalled exchange counts as a wrong try, even with the right secret");
+    h.stop();
+}
+
+/// After a join, the joiner has the host's certificate fingerprint: a reconnect with the resume token pins it. On a
+/// host without long codes a pinned connection takes only its old slot back; a stranger who knows the fingerprint (it is
+/// not secret) gets no new slot.
+#[test]
+fn a_reconnect_pins_the_proven_certificate_and_a_pin_alone_takes_no_new_slot() {
+    let (h, code) = start_hosted(loopback_limits());
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    assert_eq!(b.c.host_fingerprint(), Some(h.fingerprint()), "the proven certificate is kept");
+    let pinned = b.c.resume_code().expect("a resume code");
+    assert_eq!(pinned, h.long_join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    let (id_b, resume) = (b.player.unwrap(), b.resume());
+    b.c.abandon();
+    let mut b2 = Bot::join(&pinned, "bob", "lobby", None, Some(resume));
+    assert!(wait(&mut [&mut a, &mut b2], 15, |x| x[1].player.is_some()), "{:?}", b2.refused);
+    assert_eq!(b2.player, Some(id_b), "the same slot");
+    let mut eve = Bot::join(&pinned, "eve", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut eve], 10, |x| x[1].refused.is_some() || x[1].closed.is_some()));
+    assert!(eve.player.is_none(), "a pin is no way in");
+    let mut forged = Bot::join(&pinned, "eve", "lobby", None, Some(Resume { player: id_b, token: [1; 16] }));
+    assert!(wait(&mut [&mut a, &mut forged], 10, |x| x[1].refused.is_some() || x[1].closed.is_some()));
+    assert!(forged.player.is_none(), "nor is a made-up token");
+    // Another host on the same address (another certificate) is refused by the pin.
+    let mut other = pinned;
+    if let ob_net::Auth::Fingerprint(f) = &mut other.auth {
+        f[3] ^= 0x40;
+    }
+    let mut c = Bot::join(&other, "bob", "lobby", None, Some(resume));
+    assert!(wait(&mut [&mut c], 10, |x| x[0].closed.is_some()));
+    assert!(!c.connected);
+    assert_eq!(h.players(), 2);
+    h.stop();
+}
+
+#[test]
+fn handshakes_beyond_the_rate_limit_are_refused_before_the_exchange() {
+    let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 2, handshakes_per_minute: 1, ..ob_net::Limits::default() });
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| x[1].player.is_some()));
+    let mut c = Bot::join(&code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut c], 10, |x| x[0].closed.is_some()), "the third handshake from this address in a minute");
+    assert!(!c.connected);
+    assert_eq!(h.code_status().failed_tries, 0, "refused before any try");
     h.stop();
 }
 
@@ -483,7 +801,8 @@ fn a_flood_of_bad_messages_removes_the_flooder_and_does_not_hurt_the_others() {
         assert!(rooms_with_evil || h.kicks() >= 5);
     }
     // Flood or not, the honest poses kept coming: at least 70 % over the whole run, in order.
-    check_relay(&[&a, &b, &c], sent, 0.7);
+    let most = sent as usize * 3 / 10;
+    check_relay(&[&a, &b, &c], sent, (most, most * 6));
     // And the server takes a new player.
     let mut d = Bot::join(&code, "dan", "lobby", None, None);
     assert!(wait(&mut [&mut a, &mut d], 10, |x| x[1].player.is_some() && room_has(x[0], 4)));

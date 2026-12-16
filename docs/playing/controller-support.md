@@ -191,11 +191,11 @@ nothing), and a third pad is taken when one of the first two is unplugged (befor
 
 The rest of this page is for developers. The original's pad model and addresses are in
 [formats.md](../formats.md) **Gamepads and joysticks**. Code: `src/pad.rs` (the original's logic),
-`src/pad/host.rs` (gilrs and the scripted pad), `crates/ob-settings/src/pad/extras.rs` (the optional settings), game.rs
+`crates/ob-pad/src/pad/host.rs` (gilrs and the scripted pad), `crates/ob-settings/src/pad/extras.rs` (the optional settings), game.rs
 `pad_frame` / `controls`. Detection and hot-plug use gilrs, with the SDL_GameControllerDB built in and its
 filters off.
 
-gilrs runs on a reader thread of its own (`src/pad/worker.rs`): the device enumeration, hot-plug and the
+gilrs runs on a reader thread of its own (`crates/ob-pad/src/pad/worker.rs`): the device enumeration, hot-plug and the
 platform calls behind them (udev / evdev, Windows.Gaming.Input) never run on the game's thread, which only takes
 the reader's connect / disconnect notes and the newest inputs without waiting. The force-feedback device lookup
 of the driving pad (DirectInput8Create and EnumDevices on Windows, the evdev node on Linux) runs on a thread of
@@ -207,7 +207,7 @@ Xbox 360 pad, 28DE:11FF) make that lookup take over half a second. Tests:
 3 s: input on every frame, frames under 4 ms) and `host::tests::force_feedback_lookup_once_per_hot_plug`.
 
 On Windows, XInput devices (Xbox pads and Steam Input's virtual pads, 28DE:11FF) are read through XInput slots
-0–3 beside gilrs (`src/pad/xinput.rs`), the path such virtual pads are made for; everything else (wheels,
+0–3 beside gilrs (`crates/ob-pad/src/pad/xinput.rs`), the path such virtual pads are made for; everything else (wheels,
 PlayStation and Switch pads read directly, generic pads) stays on Windows.Gaming.Input. A pad both list is
 attached once, through XInput: per connected slot one Windows.Gaming.Input pad is left out (`xinput::same_pads`).
 The slot's ids come from XInputGetCapabilitiesEx (else an Xbox 360 pad's 045E:028E is assumed), but one pad can
@@ -277,7 +277,7 @@ pad's presses are never filtered, and a button one pad holds keeps no press from
   `nfsu2::pad::ff::Original`, stepped once per 1/60 s world tick by `Game::ff_tick` (`Host::ff_tick`: the
   driving path while the player drives, the front-end path otherwise; the gain from Overall Force Strength
   when driving starts, autocenter off on a wheel when the device opens) and played by
-  `nfsu2::pad::ff_out` (Linux evdev: EVIOCSFF uploads, EV_FF play / stop / FF_GAIN / FF_AUTOCENTER;
+  `ob_pad::pad::ff_out` (Linux evdev: EVIOCSFF uploads, EV_FF play / stop / FF_GAIN / FF_AUTOCENTER;
   DirectInput ±10000 → evdev ±0x7FFF, a +X direction → 0x4000 as SDL and Wine map it; one actuator
   assumed, **inferred**: evdev does not say which axes take forces; Windows: `ff_out::dinput`, the
   original's DirectInput calls, below). The Feedback option is enabled while
@@ -410,7 +410,7 @@ uploads one rumble-style periodic effect (magnitude 0) on such a device.
 - The PlayStation pads' HID rumble on Windows is tested with a fake HID device only (report bytes, CRC, routing).
   To check on a real pad: USB and Bluetooth DualShock 4 and DualSense shake with Rumble Low / Medium / High,
   stop when it is Off or the pad is unplugged, and keep their lightbar colour; the log shows the HID line with the
-  report size (32 or 63 bytes USB, 78 Bluetooth).
+  report size (32 bytes DualShock 4 or 48 bytes DualSense over USB, 78 Bluetooth).
 - Rumble on a real pad (the uinput pad has no force feedback; gilrs's force feedback needs write access to the
   event node).
 - PlayStation, Switch and Steam Deck on real hardware (the mapping comes from gilrs's SDL database; checked

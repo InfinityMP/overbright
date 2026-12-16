@@ -12,7 +12,7 @@ impl Game {
             "{} {:?} scene {} | master {} menu {} game {} | {mix}",
             flow_mode(&self.mode),
             self.music_context(),
-            self.scenes.shop.is_some(),
+            self.sim.scene.is_some(),
             st.master,
             st.menu_music,
             st.game_music
@@ -92,7 +92,7 @@ impl Game {
         // (state 7 keeps an EA Trax song, 0x47AD0F; observed: the same
         // song from "Winner!" through Event Results and Post Race).
         let scene =
-            self.scenes.shop.as_ref().is_some_and(|r| !matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)));
+            self.sim.scene.as_ref().is_some_and(|r| !matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)));
         match mode {
             // A movie: the front end stops its song (state 1 → 0xB, a new
             // one after it), the game holds it (state 5 → 6), 0x482350

@@ -131,7 +131,7 @@ impl Game {
         match &self.mode {
             Mode::Race(r)
                 if r.timing.clock < 0.0
-                    && self.scenes.shop.as_ref().is_some_and(|s| s.frame <= s.scene.marks[1] as f32) =>
+                    && self.sim.scene.as_ref().is_some_and(|s| s.frame <= s.scene.marks[1] as f32) =>
             {
                 3
             }

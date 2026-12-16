@@ -13,7 +13,7 @@ const BUILD_FORMAT: &str = "overbright-car-build";
 /// so the other computer finds the car. A file that is not a build, or does not read, is left out (Studio's checks
 /// name it).
 pub(super) fn build_files(dir: &Path, id: &str) -> Vec<(String, Vec<u8>)> {
-    let Ok(rd) = std::fs::read_dir(dir.join(BUILDS_DIR)) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir.join(BUILDS_DIR)) else { return Vec::new() };
     let mut names: Vec<_> = rd.flatten().collect();
     names.sort_by_key(|e| e.file_name());
     let mut out = Vec::new();

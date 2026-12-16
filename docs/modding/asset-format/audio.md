@@ -793,8 +793,10 @@ Keys differing only in case are `CONV.13` (§2.3); a line or stream override wit
 - Mix-map block heads (12 bytes after each count) and the meaning of several word bits: **open**; in the residual.
 - Reverb link bytes `u_0x08`, `u_0x0a`: **open**.
 - `.idx` header bytes before +0x54 and entry flags: not read; in the residual.
-- Speech bank per language: the engine picks the bank name from a language table (0x7ECFA8); whether other
-  editions name or lay out their banks differently is [to verify]. A base set holds the installed language only.
+- Speech bank per language: the engine picks the bank name from a language table (0x7ECFA8: `UG2_Speech`,
+  `_FR`, `_GR`, `_IT`, `_JP`, `_SP`; docs/formats/audio.md "Speech bank by language"); a single-language
+  edition holds its own (`UG2_Speech_GR.*` in the German one). Whether those banks lay out their entries as the
+  English one does is [to verify]. A base set holds the installed language only.
 - EALayer3 output differs from the original's fixed-point synthesis (7 LSB rms, docs/formats/audio.md); keeping the
   bitstream lets a better decoder replace it without re-importing.
 - The music folder of the player's own songs (docs/playing/own-music.md) is a setting of the player's, not a kind:

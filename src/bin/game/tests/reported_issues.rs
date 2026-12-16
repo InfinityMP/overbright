@@ -57,10 +57,10 @@ fn drag_run(start: Start, hz: f32, skip: Option<f32>, nos_at: Option<f32>, seed:
         game.game_data.career.stage_events(&game.game_data.root, 1).into_iter().find(|e| e.kind == career::EventKind::Drag).unwrap().index;
     game.start_race(event, false, false).unwrap();
     let mut run = DragRun {
-        scene: game.scenes.shop.as_ref().map_or("none".into(), |s| s.scene.kind.name()),
+        scene: game.sim.scene.as_ref().map_or("none".into(), |s| s.scene.kind.name()),
         ..Default::default()
     };
-    let length = game.scenes.shop.as_ref().map_or(0.0, |s| s.scene.length as f32);
+    let length = game.sim.scene.as_ref().map_or(0.0, |s| s.scene.length as f32);
     let mut skipped = skip.is_none();
     game.platform.keys.insert(KeyCode::KeyW);
     let redline = game.sim.drive.as_ref().unwrap().car.car_type.handling.engine.redline_rpm;
@@ -69,7 +69,7 @@ fn drag_run(start: Start, hz: f32, skip: Option<f32>, nos_at: Option<f32>, seed:
     let mut next_trace = 0.0f32;
     let trace = std::env::var_os("DRAG_TRACE").is_some();
     for _ in 0..(150.0 * hz) as usize {
-        if !skipped && game.scenes.shop.as_ref().is_some_and(|s| s.frame >= skip.unwrap() * length) {
+        if !skipped && game.sim.scene.as_ref().is_some_and(|s| s.frame >= skip.unwrap() * length) {
             game.platform.keys.insert(KeyCode::Enter);
             game.key(KeyCode::Enter, &mut || {}).unwrap();
             game.platform.keys.remove(&KeyCode::Enter);
@@ -309,16 +309,16 @@ fn flame_pixels_at(game: &mut Game, width: u32, height: u32, alpha: f32) -> usiz
         let _ = w.gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), width, height)
     };
-    let motion = game.sim.drive.as_ref().unwrap().motion;
+    let motion = game.sim.view.as_ref().unwrap().motion;
     game.draw_between(alpha).unwrap();
     let with = grab(game);
-    let d = game.sim.drive.as_mut().unwrap();
-    d.motion = motion;
-    let kept = d.effects.system.particles.clone();
-    d.effects.system.particles.retain(|p| p.key != FLAME_KEY);
+    let v = game.sim.view.as_mut().unwrap();
+    v.motion = motion;
+    let kept = v.effects.system.particles.clone();
+    v.effects.system.particles.retain(|p| p.key != FLAME_KEY);
     game.draw_between(alpha).unwrap();
     let without = grab(game);
-    game.sim.drive.as_mut().unwrap().effects.system.particles = kept;
+    game.sim.view.as_mut().unwrap().effects.system.particles = kept;
     with.chunks_exact(4)
         .zip(without.chunks_exact(4))
         .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
@@ -372,7 +372,7 @@ fn new_career_dday(game: &mut Game, read_sms: bool) {
     for _ in 0..120 {
         frame(game);
     }
-    if game.scenes.shop.is_some() {
+    if game.sim.scene.is_some() {
         tap(game, KeyCode::Enter);
     }
     assert!(
@@ -529,7 +529,7 @@ fn player_nitro_flames_visible_on_window_path() {
                                 }
                                 game.explore(None).unwrap();
                                 for _ in 0..600 {
-                                    if game.scenes.shop.is_none() {
+                                    if game.sim.scene.is_none() {
                                         break;
                                     }
                                     step(&mut game);
@@ -575,7 +575,7 @@ fn player_nitro_flames_visible_on_window_path() {
                                     .index;
                                 game.start_race(e, false, false).unwrap();
                                 for _ in 0..3600 {
-                                    if game.scenes.shop.is_some() {
+                                    if game.sim.scene.is_some() {
                                         game.key(KeyCode::Enter, &mut || {}).unwrap();
                                     }
                                     step(&mut game);
@@ -611,7 +611,7 @@ fn player_nitro_flames_visible_on_window_path() {
                                 continue;
                             }
                             active += 1;
-                            let mut flames = d.effects.system.clone();
+                            let mut flames = game.sim.view.as_ref().unwrap().effects.system.clone();
                             flames.particles.retain(|p| p.key == FLAME_KEY);
                             let axes = CameraAxes::look(d.camera.forward(), d.camera.up);
                             let quads = flames.quads(
@@ -766,7 +766,7 @@ fn quick_drag_standing_rival_statuses() {
 /// window's draw), set again around each update: a drive the update
 /// rebuilds starts on `EffectsOrder::NATIVE`.
 fn set_effects_order(game: &mut Game, order: EffectsOrder) {
-    if let Some(d) = game.sim.drive.as_mut() {
+    if let Some(d) = game.sim.view.as_mut() {
         d.effects.order = order;
     }
 }
@@ -959,7 +959,7 @@ fn player_nitro_flames_visible_at_speed() {
             let kmh = d.state.speed() * 3.6;
             if stage == 0
                 || ob_audio::audio::carfx::purging(stage, d.state.speed(), d.state.gas())
-                || game.scenes.shop.is_some()
+                || game.sim.scene.is_some()
             {
                 game.draw_between(alpha).unwrap();
                 continue;
@@ -1066,13 +1066,13 @@ fn start_scene_flames_visible() {
     let event = game.quick_event(mode);
     game.quick.car = Some("PEUGOT".into());
     game.start_race(event, true, false).unwrap();
-    let scene = game.scenes.shop.as_ref().map(|s| s.scene.kind.name()).unwrap_or_default();
+    let scene = game.sim.scene.as_ref().map(|s| s.scene.kind.name()).unwrap_or_default();
     let (mut with_particles, mut visible, mut frames) = (0, 0, 0);
     let mut log = Vec::new();
-    while game.scenes.shop.is_some() && frames < 400 {
+    while game.sim.scene.is_some() && frames < 400 {
         game.step_for(1.0 / 30.0).unwrap();
         frames += 1;
-        let d = game.sim.drive.as_ref().unwrap();
+        let d = game.sim.view.as_ref().unwrap();
         let n = d.effects.system.particles.iter().filter(|p| p.key >= FLAME_KEY && p.key < FLAME_KEY + 8).count();
         if n == 0 {
             game.draw().unwrap();
@@ -1086,23 +1086,23 @@ fn start_scene_flames_visible() {
             let _ = w.gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
             ob_render::render::read_back(&w.gpu, w.offscreen.as_ref().unwrap(), width, height)
         };
-        let motion = game.sim.drive.as_ref().unwrap().motion;
+        let motion = game.sim.view.as_ref().unwrap().motion;
         game.draw().unwrap();
         let a = grab(&mut game);
-        let d = game.sim.drive.as_mut().unwrap();
+        let d = game.sim.view.as_mut().unwrap();
         d.motion = motion;
         let kept = d.effects.system.particles.clone();
         d.effects.system.particles.retain(|p| !(p.key >= FLAME_KEY && p.key < FLAME_KEY + 8));
         game.draw().unwrap();
         let b = grab(&mut game);
-        game.sim.drive.as_mut().unwrap().effects.system.particles = kept;
+        game.sim.view.as_mut().unwrap().effects.system.particles = kept;
         let px = a
             .chunks_exact(4)
             .zip(b.chunks_exact(4))
             .filter(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| p.abs_diff(*q) > 8))
             .count();
         visible += usize::from(px > 0);
-        log.push((game.scenes.shop.as_ref().map_or(-1.0, |s| s.frame), n, px));
+        log.push((game.sim.scene.as_ref().map_or(-1.0, |s| s.frame), n, px));
     }
     eprintln!(
         "SCENE {scene}: {frames} updates, {with_particles} with flame particles, {visible} with visible flame pixels; (frame, particles, pixels) {log:?}"
@@ -1202,9 +1202,9 @@ fn race_on_the_free_roam_drive_hides_the_markers() {
         d.state.position = (t.position.truncate() + glam::Vec2::new(30.0, 0.0)).extend(d.state.position.z);
         g.marker_effects();
     };
-    let lit = |g: &Game| g.sim.drive.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
+    let lit = |g: &Game| g.sim.view.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
     near(&mut game);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam: the tip's marker");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam: the tip's marker");
     let event = game
         .game_data
         .career
@@ -1225,7 +1225,7 @@ fn race_on_the_free_roam_drive_hides_the_markers() {
     assert_eq!(lit(&game), 0, "nor later");
     game.mode = Mode::Explore;
     near(&mut game);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the tip's marker back");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the tip's marker back");
 }
 
 /// A magazine / DVD photo shoot's showcase hides the map markers: the
@@ -1261,13 +1261,13 @@ fn showcase_hides_the_markers() {
         d.camera.position = d.state.position + Vec3::Z * 3.0;
         g.marker_effects();
     };
-    let lit = |g: &Game| g.sim.drive.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
+    let lit = |g: &Game| g.sim.view.as_ref().unwrap().effects.markers.iter().filter(|m| m.is_some()).count();
     let keyed = |g: &Game| {
-        let s = &g.sim.drive.as_ref().unwrap().effects.system;
+        let s = &g.sim.view.as_ref().unwrap().effects.system;
         s.particles.iter().filter(|p| (MARKER_KEY..MARKER_KEY + 12).contains(&p.key)).count()
     };
     near(&mut game, spot.position);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[camera].is_some(), "free roam: the camera icon");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[camera].is_some(), "free roam: the camera icon");
     let settings = crate::sim::TickSettings::take(&game.settings.custom);
     for _ in 0..30 {
         game.particle_effects(1.0 / 60.0, &settings);
@@ -1287,7 +1287,7 @@ fn showcase_hides_the_markers() {
         *game.sim.route_triggers.tips().find(|t| p.tip_pending(&game.game_data.career, t.name)).expect("an unsent engage tip")
     };
     near(&mut game, t.position);
-    assert!(game.sim.drive.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the markers back");
+    assert!(game.sim.view.as_ref().unwrap().effects.markers[tip].is_some(), "free roam again: the markers back");
 }
 
 /// The first intro race (stage 0's first circuit in Rachel's 350Z,
@@ -1318,7 +1318,7 @@ fn race_start_nitro_waits_for_the_countdown() {
         let (mut full, mut after_cut, mut pressed_again, mut fired) = (None, 0, None, false);
         for f in 0..60 * 40 {
             let tank = |game: &Game| game.sim.drive.as_ref().unwrap().state.nitrous;
-            let cut = game.scenes.shop.as_ref().is_none_or(|run| run.frame >= run.scene.marks[1] as f32);
+            let cut = game.sim.scene.as_ref().is_none_or(|run| run.frame >= run.scene.marks[1] as f32);
             if cut {
                 after_cut += 1;
             }
@@ -1446,7 +1446,7 @@ fn collected_world_icons_go_at_once() {
     let alive = |g: &Game, name: &str| {
         let d = g.sim.drive.as_ref().unwrap();
         let group = d.world.emitters.group(ob_formats::formats::hash::bin_hash(name));
-        d.effects.system.particles.iter().filter(|p| group.contains(&(p.description as usize))).count()
+        g.sim.view.as_ref().unwrap().effects.system.particles.iter().filter(|p| group.contains(&(p.description as usize))).count()
     };
     let (t, b) = {
         let p = game.profile.as_ref().unwrap();
@@ -1540,10 +1540,10 @@ fn race_start_scene_draws_the_player_car_in_every_view() {
                 game.draw_between(alpha).unwrap();
                 let Mode::Race(r) = &game.mode else { panic!("left the race") };
                 let clock = r.timing.clock;
-                let in_scene = game.scenes.shop.as_ref().is_some_and(|run| run.camera_holds_view());
+                let in_scene = game.sim.scene.as_ref().is_some_and(|run| run.camera_holds_view());
                 // Past the scene's first half second (its own shots).
-                let shot = game.scenes.shop.as_ref().is_some_and(|run| run.frame >= 15.0);
-                let hidden = player_car_hidden(&game.mode, game.sim.drive.as_ref().unwrap(), game.scenes.shop.as_ref());
+                let shot = game.sim.scene.as_ref().is_some_and(|run| run.frame >= 15.0);
+                let hidden = player_car_hidden(&game.mode, game.sim.drive.as_ref().unwrap(), game.sim.scene.as_ref());
                 if in_scene {
                     scene_frames += 1;
                     assert!(
@@ -1667,7 +1667,7 @@ fn focus_loss_pauses_and_resumes() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn alt_tab_leaves_no_alt_held_for_enter() {
     testkit::game();
-    use ob_sim::pad::host::Btn;
+    use ob_pad::pad::host::Btn;
     let mut game = Game::new().unwrap();
     let mut p = Profile::new("ALT_TAB");
     p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
@@ -1692,7 +1692,7 @@ fn alt_tab_leaves_no_alt_held_for_enter() {
     // held on the keyboard: never the Screen Mode.
     game.mode = game.world_map();
     step(&mut game, &[InputEvent::press(KeyCode::AltLeft), InputEvent::Alt(true)]);
-    game.platform.pads = ob_sim::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
+    game.platform.pads = ob_pad::pad::host::Host::scripted("0 connect 1 045e 0b12\n");
     step(&mut game, &[]);
     for b in [Btn::Start, Btn::Select, Btn::South] {
         game.platform.pads.devices[0].inputs.buttons[b as usize] = true;
@@ -1854,16 +1854,16 @@ fn bumper_view_leaves_out_the_players_shadow_and_neon_hood_view_keeps_them() {
         let mut seen = false;
         for _ in 0..60 * 30 {
             game.step_for(1.0 / 60.0).unwrap();
-            if game.scenes.shop.as_ref().is_some_and(|r| r.camera_holds_view()) {
+            if game.sim.scene.as_ref().is_some_and(|r| r.camera_holds_view()) {
                 continue;
             }
             let d = game.sim.drive.as_ref().unwrap();
             assert_eq!(
-                view_leaves_out_player(&game.mode, d, game.scenes.shop.as_ref(), false),
+                view_leaves_out_player(&game.mode, d, game.sim.scene.as_ref(), false),
                 left_out,
                 "camera {camera}: the player's car, shadow and neon"
             );
-            assert!(!view_leaves_out_player(&game.mode, d, game.scenes.shop.as_ref(), true), "photo mode shows the car");
+            assert!(!view_leaves_out_player(&game.mode, d, game.sim.scene.as_ref(), true), "photo mode shows the car");
             seen = true;
             break;
         }
@@ -2011,21 +2011,21 @@ fn bumper_view_draws_no_neon_tubes_of_the_players_car_in_every_mode() {
             d.state.velocity = d.state.forward() * 20.0;
         }
         let d = game.sim.drive.as_ref().unwrap();
-        let hidden = view_leaves_out_player(&game.mode, d, game.scenes.shop.as_ref(), false);
-        let poses = crate::render::snapshot::FramePoses::live(Some(d));
+        let hidden = view_leaves_out_player(&game.mode, d, game.sim.scene.as_ref(), false);
+        let poses = crate::render::snapshot::FramePoses::live(Some(d), game.sim.view.as_ref());
         let cars = DrawnCars::of_parts(
             &game.mode,
             game.sim.paused_race.as_ref(),
             game.sim.traffic.as_ref(),
             game.sim.encounters.as_ref(),
-            game.scenes.shop.as_ref(),
+            game.sim.scene.as_ref(),
             &poses,
             CarSet { paused_race: false, traffic: TrafficSet::Live },
         );
         let opts = ob_render::render::RenderOptions::default();
         let with = |hide: bool| {
             crate::render::native::glows::glow_quads(
-                d, &d.camera, cars.poses, cars.race, cars.encounters, cars.traffic, 16.0 / 9.0, 1.0, None, &opts, 0, hide,
+                d, game.sim.view.as_ref().unwrap(), &d.camera, cars.poses, cars.race, cars.encounters, cars.traffic, 16.0 / 9.0, 1.0, None, &opts, 0, hide,
             )
             .len()
         };
@@ -2055,7 +2055,7 @@ fn bumper_view_draws_no_neon_tubes_of_the_players_car_in_every_mode() {
             let mut seen = false;
             for _ in 0..60 * 30 {
                 game.step_for(1.0 / 60.0).unwrap();
-                if game.scenes.shop.as_ref().is_some_and(|r| r.camera_holds_view()) {
+                if game.sim.scene.as_ref().is_some_and(|r| r.camera_holds_view()) {
                     continue;
                 }
                 let (hidden, _) = tube_quads(&mut game, moving, &what);

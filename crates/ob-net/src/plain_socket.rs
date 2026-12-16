@@ -116,7 +116,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             let id = ServerIdentity::generate().unwrap();
-            let mut scfg = quinn::ServerConfig::with_crypto(Arc::new(tls::server_crypto(&id).unwrap()));
+            let mut scfg = quinn::ServerConfig::with_crypto(Arc::new(tls::server_crypto(&id, false).unwrap()));
             scfg.transport_config(Arc::new(crate::transport_config()));
             let runtime = quinn::default_runtime().unwrap();
             let s = PlainSocket::wrap(std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap();
@@ -131,7 +131,7 @@ mod tests {
             let c = PlainSocket::wrap(std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap();
             let mut client =
                 quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), None, c, runtime).unwrap();
-            client.set_default_client_config(tls::client_config(id.fingerprint()).unwrap());
+            client.set_default_client_config(tls::client_config(Some(id.fingerprint())).unwrap());
             let accept = tokio::spawn(async move {
                 let conn = server.accept().await.unwrap().await.unwrap();
                 let (mut send, mut recv) = conn.accept_bi().await.unwrap();

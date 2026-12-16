@@ -109,6 +109,7 @@ pub(crate) fn blur_and_dof(
     samples: u32,
     size: (u32, u32),
     d: &Drive,
+    drive_view: &DriveView,
     camera: &Camera,
     poses: &render::snapshot::FramePoses,
     aspect: f32,
@@ -145,7 +146,7 @@ pub(crate) fn blur_and_dof(
     if mode != MotionMode::Original {
         let assumed_last = still.map(|dt| {
             let mut camera = view;
-            camera.position -= d.motion.velocity() * dt as f32;
+            camera.position -= drive_view.motion.velocity() * dt as f32;
             let by_key = |k: u64| -> Option<&CarState> {
                 match k {
                     0 => Some(poses.player()),

@@ -42,6 +42,7 @@
 //!   height), once a frame at the mover's update (0x5B72E0), which also
 //!   clears the kick flags (car +0x408 + i).
 
+use ob_core::detmath;
 use glam::Vec3;
 
 /// The pressure input's height, m (0x7FC09C).
@@ -71,7 +72,7 @@ pub fn axis(plus: bool, minus: bool) -> f32 {
 }
 
 /// What the player holds this frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Keys {
     pub bounce: bool,
     pub pressure: bool,
@@ -81,7 +82,7 @@ pub struct Keys {
 }
 
 /// The input the mover reads (controls +0x1EC… bounce, +0x1FC… pressure).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Input {
     pub bounce: [f32; 4],
     pub pressure: [f32; 4],
@@ -94,7 +95,7 @@ impl Input {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Event {
     Bounce,
     Pressure,
@@ -112,7 +113,7 @@ pub struct Context {
 }
 
 /// The human input's hydraulics fields (+0x1EC…, +0x2F9…).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Controller {
     pub input: Input,
     /// +0x2F9.
@@ -264,7 +265,7 @@ impl Controller {
 /// The mover's side: the corner heights ([mover +0x58] +0x3B8 + 4i = car
 /// +0x3F8), their states (mover +0x74 + 4i) and this frame's kicks (car
 /// +0x408 + i), and the mounts' heights as the frame began (0x5AB9A0).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Suspension {
     pub height: [f32; 4],
     pub state: [u8; 4],
@@ -462,7 +463,7 @@ pub const GARAGE_MODES: [GarageMode; 3] = [
 /// 0x43C350: the sine through the 16-bit binary angle.
 fn sin16(x: f32) -> f32 {
     let a = (x * (65536.0 / std::f32::consts::TAU)) as i32 as u16;
-    (a as f32 * (std::f32::consts::TAU / 65536.0)).sin()
+    detmath::sin(a as f32 * (std::f32::consts::TAU / 65536.0))
 }
 
 /// The garage car's hydraulics (0x4A6030, each frame from 0x4D82D0;

@@ -215,6 +215,22 @@ fn read_file(path: &Path, buf: &mut [u8]) -> (Option<u64>, u64, Duration) {
     let mut held = wait_turn();
     // A game file the asset layer holds lives in a bundle of the player's own copy: read it there, never the game
     // folder (which may be gone, and which the layer answers for).
+    // A route file the layer holds as open items is read from its bundle's parts the open read touches: the
+    // file itself is never rebuilt for a read-ahead (it is made once, when the game reads it).
+    if let Some(parts) = crate::game_fs::open_route_parts(path) {
+        // Made before, it is the asset cache's entry that the game reads.
+        if let Some(entry) = crate::cache::file_cached_entry(crate::BUILD_ID, path, crate::game_fs::ROUTE_CACHE) {
+            return read_file(&entry, buf);
+        }
+        let (mut read, mut resident) = (0u64, 0u64);
+        for m in &parts {
+            let (r, res, h) = read_mapped(m, Duration::ZERO);
+            read += r.unwrap_or(0);
+            resident += res;
+            held += h;
+        }
+        return (Some(read), resident, held);
+    }
     match crate::game_fs::peek(path) {
         crate::game_fs::Lookup::Held(m) => return read_mapped(&m, held),
         crate::game_fs::Lookup::Absent => return (None, 0, held),

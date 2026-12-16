@@ -186,6 +186,8 @@ pub struct Studio {
     pub bench_stage: bench_stage::Stage,
     /// The game folder the Browser's sounds and language files are read from, looked up on first use.
     pub(super) game: Option<Option<std::path::PathBuf>>,
+    /// The game's car textures Looks paints (made when Looks first needs them, for the game folder in use).
+    car_textures: Option<(std::path::PathBuf, std::sync::Arc<ob_studio::looks::cars::CarTextures>)>,
     /// The game's records of each record kind (the Data page's Cars, Parts and Preset cars), read once per game
     /// folder.
     /// The car registry over the game's data for the open mod's list: what it was built for, and it.
@@ -317,6 +319,7 @@ impl Studio {
             bench: bench::Page::new(),
             bench_stage: Default::default(),
             game: None,
+            car_textures: None,
             cars_registry: None,
             record_originals: Vec::new(),
             text_originals: None,
@@ -1698,6 +1701,13 @@ impl Studio {
             std::fs::read_to_string(self.maps.join(folder).join(ob_assets::car::addon_parts::FILE)).ok()
         });
         self.cars.cars.feed_parts(parts.as_deref());
+        // The add-on vinyls likewise, with the mod's folder for their pictures.
+        if let Some(folder) = self.open_mod().map(|m| self.maps.join(&m.folder)) {
+            let vinyls = std::fs::read_to_string(folder.join(ob_assets::car::addon_vinyls::FILE)).ok();
+            self.cars.cars.feed_vinyls(vinyls.as_deref(), &folder);
+        } else {
+            self.cars.cars.feed_vinyls(None, std::path::Path::new(""));
+        }
         let reg = self.pack_registry(text.clone());
         self.cars.cars.set_registry(reg);
         let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
@@ -1803,9 +1813,10 @@ impl Studio {
         let career::Ask::Data { kind, row } = a;
         match ob_studio::data::all_kinds().into_iter().find(|k| *k == kind) {
             Some(k) => {
+                // Coming to the page first: it opens on the first kind with values, which the asked kind then replaces.
+                self.open_on(Workspace::Data);
                 let rows = self.data_rows(k);
                 self.data.set_kind(k, &rows);
-                self.open_on(Workspace::Data);
                 self.data.focus_key(&row);
             }
             None => self.career.note = Some(words::t(words::CAREER_NO_KIND).into()),
@@ -1924,6 +1935,7 @@ impl Studio {
                 self.workspace(Workspace::World);
             }
             looks::Act::Open { id, blank } => {
+                let cars = self.cars_for_looks();
                 let Studio { editor, looks, .. } = self;
                 let Some(s) = editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
                 let dir = s.maps.join(&s.session.folder);
@@ -1932,6 +1944,7 @@ impl Studio {
                 let src = looks::Source {
                     region: &s.session.region,
                     world: &s.session.world,
+                    cars: cars.as_deref(),
                     mod_props: s.session.map.props.len(),
                     dir: &dir,
                     edir: &edir,
@@ -1945,6 +1958,16 @@ impl Studio {
     }
 
     /// Is the 3D view waiting for a click that picks a texture?
+    /// The car textures of the game folder in use (None without one).
+    fn cars_for_looks(&mut self) -> Option<std::sync::Arc<ob_studio::looks::cars::CarTextures>> {
+        let root = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone()?;
+        if self.car_textures.as_ref().is_none_or(|c| c.0 != root) {
+            let cars = std::sync::Arc::new(ob_studio::looks::cars::CarTextures::new(&root));
+            self.car_textures = Some((root, cars));
+        }
+        self.car_textures.as_ref().map(|c| c.1.clone())
+    }
+
     pub fn pick_armed(&self) -> bool {
         self.editor.as_ref().and_then(|h| h.app.state.as_ref()).is_some_and(|s| s.pick_texture.armed)
     }
@@ -4495,6 +4518,7 @@ impl Studio {
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 let typing = self.on_looks_rows();
                 let has_mod_open = self.open_mod().is_some();
+                let cars = if has_mod_open { self.cars_for_looks() } else { None };
                 let a = {
                     let Studio { editor, looks, .. } = self;
                     match editor.as_ref().and_then(|h| h.app.state.as_ref()) {
@@ -4506,6 +4530,7 @@ impl Studio {
                             let src = looks::Source {
                                 region: &s.session.region,
                                 world: &s.session.world,
+                                cars: cars.as_deref(),
                                 mod_props: s.session.map.props.len(),
                                 dir: &dir,
                                 edir: &edir,

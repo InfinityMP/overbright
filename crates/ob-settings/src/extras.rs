@@ -261,7 +261,7 @@ pub fn on_battery() -> bool {
 
 /// [`on_battery`] over a power-supply folder (tests).
 pub fn on_battery_in(dir: &std::path::Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    let Ok(entries) = ob_core::dir_order::read_dir(dir) else { return false };
     let mut mains = false;
     for e in entries.flatten() {
         let read = |name: &str| std::fs::read_to_string(e.path().join(name)).map(|v| v.trim().to_string()).unwrap_or_default();

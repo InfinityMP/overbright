@@ -83,13 +83,13 @@ mod tests {
     /// preset is recognised as that preset (`Enhancements::preset` re-applies it).
     #[test]
     fn presets_follow_the_gpu_class() {
-        use wgpu::DeviceType as D;
-        assert_eq!(classify_gpu(D::IntegratedGpu, 0), GpuClass::Integrated);
+        use ob_core::adapter::DeviceKind as D;
+        assert_eq!(classify_gpu(D::Integrated, 0), GpuClass::Integrated);
         assert_eq!(classify_gpu(D::Cpu, 64 << 30), GpuClass::Integrated);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 16 << 30), GpuClass::High);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 12 << 30), GpuClass::High);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 8 << 30), GpuClass::Mid);
-        assert_eq!(classify_gpu(D::DiscreteGpu, 0), GpuClass::High, "unknown memory: as before");
+        assert_eq!(classify_gpu(D::Discrete, 16 << 30), GpuClass::High);
+        assert_eq!(classify_gpu(D::Discrete, 12 << 30), GpuClass::High);
+        assert_eq!(classify_gpu(D::Discrete, 8 << 30), GpuClass::Mid);
+        assert_eq!(classify_gpu(D::Discrete, 0), GpuClass::High, "unknown memory: as before");
         assert_eq!(gpu_class(), GpuClass::High, "the default until a GPU is made");
         let of = |p: Preset, c: GpuClass| {
             let mut e = Enhancements::default();
@@ -239,6 +239,57 @@ mod tests {
         Preset::Original.apply(&mut e);
         assert!(e.outrun_variety);
         assert!(e.parse("enh.outrun_variety", "0"));
+        assert!(e.is_native());
+    }
+
+    /// Free Nitrous Purge: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn free_purge_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.free_purge);
+        assert!(e.parse("enh.free_purge", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.free_purge 1\n");
+        assert_eq!(e.deviations(), ["free nitrous purge"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.free_purge);
+        assert!(e.parse("enh.free_purge", "0"));
+        assert!(e.is_native());
+    }
+
+    /// Hood View Shift Volume: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn hood_shift_volume_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.hood_shift_volume);
+        assert!(e.parse("enh.hood_shift_volume", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.hood_shift_volume 1\n");
+        assert_eq!(e.deviations(), ["hood view shift volume"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.hood_shift_volume);
+        assert!(e.parse("enh.hood_shift_volume", "0"));
+        assert!(e.is_native());
+    }
+
+    /// Outrun Road Gap: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn outrun_road_gap_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.outrun_road_gap);
+        assert!(e.parse("enh.outrun_road_gap", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.outrun_road_gap 1\n");
+        assert_eq!(e.deviations(), ["outrun road gap"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.outrun_road_gap);
+        assert!(e.parse("enh.outrun_road_gap", "0"));
         assert!(e.is_native());
     }
 
@@ -489,6 +540,9 @@ mod tests {
             skip_movies: true,
             car_sound_tuner: true,
             own_music: true,
+            free_purge: true,
+            hood_shift_volume: true,
+            outrun_road_gap: true,
         };
         let mut out = String::new();
         e.write(&mut out);
@@ -498,7 +552,7 @@ mod tests {
             assert!(back.parse(k, v));
         }
         assert_eq!(back, e);
-        assert_eq!(e.deviations().len(), 87);
+        assert_eq!(e.deviations().len(), 90);
         assert!(!back.parse("detail", "3"));
         // Volumetric Fog's Next-Gen tier (3) and the Sky row round-trip, clamped.
         let mut n = Enhancements::default();
@@ -734,7 +788,7 @@ mod tests {
             ob_core::platform::fs::write_atomic(&path, b"second", durable).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), b"second");
             // No temporary file is left.
-            let entries: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().collect();
+            let entries: Vec<_> = ob_core::dir_order::read_dir(path.parent().unwrap()).unwrap().collect();
             assert_eq!(entries.len(), 1);
         }
         // A failed rename (the target is a folder) keeps what was there
@@ -765,7 +819,7 @@ mod tests {
         let contents: Vec<Vec<u8>> = kept.iter().map(|p| std::fs::read(p).unwrap()).collect();
         assert_eq!(contents, vec![b"v2".to_vec(), b"v3".to_vec(), b"v4".to_vec()], "the newest three, oldest first");
         // The profile's folder holds the profile alone.
-        assert_eq!(std::fs::read_dir(profile.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(ob_core::dir_order::read_dir(profile.parent().unwrap()).unwrap().count(), 1);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

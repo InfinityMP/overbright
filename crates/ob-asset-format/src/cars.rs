@@ -1049,11 +1049,15 @@ impl Kind for Cars {
         3
     }
 
-    fn claims(&self, unit: &str) -> bool {
-        unit == "global"
+    fn scope(&self) -> crate::graduate::multi::Scope {
+        crate::graduate::multi::Scope::new(&["global"]).files(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc"])
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
+        self.decode_plugged(input, &crate::graduate::multi::NoPlug)
+    }
+
+    fn decode_plugged(&self, input: &UnitInput, plug: &dyn crate::graduate::multi::Plug) -> Result<Decoded, String> {
         let mut d = Decoded::default();
         for f in &input.files {
             let content_digest = Alg::Xxh3_128.of(&f.bytes);
@@ -1062,12 +1066,11 @@ impl Kind for Cars {
                 let items = &mut d.items;
                 let mut reg = reg;
                 let mut texts: Vec<(String, Vec<u8>)> = Vec::new();
-                let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| match reg.classify(
-                    c.path,
-                    c.id,
-                    c.is_container,
-                    c.body,
-                ) {
+                let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| {
+                    if let Some(claim) = plug.claim(f, c) {
+                        return claim;
+                    }
+                    match reg.classify(c.path, c.id, c.is_container, c.body) {
                     Some(cl) => {
                         for (p, payload) in &cl.entries {
                             items.push(Item { path: p.clone(), bytes: reg.item_bytes(p, payload), stored: true });
@@ -1078,6 +1081,7 @@ impl Kind for Cars {
                         Claim::Decode { count: 1, items: cl.items, proof: Proof::Bytes, patches: vec![] }
                     }
                     None => Claim::Default,
+                    }
                 })
                 .map_err(|r| r.to_string())?;
                 let by_path: HashMap<&str, &[u8]> = d.items.iter().map(|i| (i.path.as_str(), &i.bytes[..])).collect();

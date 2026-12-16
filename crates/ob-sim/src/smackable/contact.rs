@@ -271,6 +271,7 @@ pub(super) fn against_wall(b: &Body, impulse: Vec3) -> Vec3 {
 /// it plays unless quiet (under 10 without a car) or another record of
 /// the prop is sounding (inferred: sounding while that record lives).
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::disallowed_methods, reason = "any/count over the records: order-free")]
 pub(super) fn prop_sound(prop: &Prop, b: &mut Body, partner: Partner, point: Vec3, impulse: Vec3, kind: usize, sounds: &mut crate::drive::ContactSounds) {
     use crate::audio::world::impacts as sound;
     if b.sounds.contains_key(&partner) {

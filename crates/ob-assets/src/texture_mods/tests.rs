@@ -61,12 +61,12 @@ fn a_package_installs_into_its_own_folder() {
     assert_eq!(info.source, "Test Roads.tpf");
     let road = game()[0].tex.hash;
     assert!(packages.join("test-roads/world").join(format!("{road:08X}.png")).is_file());
-    assert_eq!(std::fs::read_dir(packages.join("test-roads/car")).unwrap().count(), 1);
+    assert_eq!(ob_core::dir_order::read_dir(packages.join("test-roads/car")).unwrap().count(), 1);
     assert!(line.ok && line.line.contains("2 of 3 textures") && line.line.contains("1 not found"), "{}", line.line);
     // The player's package is only read; nothing else is left behind.
     assert_eq!(std::fs::read(&src).unwrap(), package_bytes());
     let names: Vec<String> =
-        std::fs::read_dir(&packages).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        ob_core::dir_order::read_dir(&packages).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["test-roads"], "no temporary folder left");
     // A second import of the same file gets its own id.
     let (again, _) = install(&pkg, &src, &game(), &packages, &|_, _| {}).unwrap();
@@ -120,7 +120,7 @@ fn broken_and_foreign_packages_install_nothing() {
     let o = outcome_line("broken.tpf", &r);
     assert_eq!(r.as_ref().unwrap().1.unsupported, 1);
     assert!(!o.ok && o.id.is_none(), "{}", o.line);
-    assert_eq!(std::fs::read_dir(&packages).map_or(0, |d| d.count()), 0, "no package folder, no leftover");
+    assert_eq!(ob_core::dir_order::read_dir(&packages).map_or(0, |d| d.count()), 0, "no package folder, no leftover");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -246,4 +246,62 @@ fn a_texwizard_pack_installs() {
     assert!(read_source(&broken).is_err());
     // (The launcher's browser listing these files: launcher::texture_mod_tests.)
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Issue #804: a flare replacement (additive in the game, TPK +0x56 = 2) in
+/// each format a TexMod pack stores it in goes through the launcher's
+/// import as authored, so its black edge adds nothing, as under TexMod in
+/// the original (which swaps the texture and keeps the blend). The import
+/// used to tone-match it like an alpha-blended texture: the mean move
+/// lifted the black edge and the whole sprite showed as a square.
+#[test]
+fn flare_replacements_keep_their_black_edge_in_every_format() {
+    let orig = flare_original();
+    let g = vec![Source { file: "GLOBAL/GLOBALB.BUN".into(), domain: Domain::Other, tex: orig.clone() }];
+    let brake = [128, 25, 25, 240];
+    for format in FLARE_FORMATS {
+        let dir = scratch(&format!("flare-{format:?}"));
+        let pkg: Package = tpf::read(&flare_package(format)).unwrap().into();
+        let (info, sum) = install(&pkg, Path::new("flare.tpf"), &g, &dir, &|_, _| {}).unwrap();
+        assert_eq!(sum.matched, 1, "{format:?}");
+        let world = dir.join(info.unwrap().id).join("world");
+        let file = ob_core::dir_order::read_dir(&world).unwrap().next().unwrap().unwrap().path();
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let img = crate::tpf_import::read_image(&name, &std::fs::read(&file).unwrap()).unwrap();
+        let (w, h) = img.size();
+        assert_eq!((w, h), (FLARE_SIZE, FLARE_SIZE), "{format:?}");
+        let out = img.top_rgba();
+        // What the package carries, decoded as the game would sample it.
+        let authored = crate::tpf_import::read_image("flare.dds", &flare_dds(format)).unwrap().top_rgba();
+        let half = FLARE_SIZE as f32 / 2.0;
+        let mut core = 0.0f32;
+        for (i, (p, a)) in out.chunks_exact(4).zip(authored.chunks_exact(4)).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5 - half, (i as u32 / w) as f32 + 0.5 - half);
+            let c = additive_contribution([p[0], p[1], p[2], p[3]], brake);
+            if (x * x + y * y).sqrt() > FLARE_EDGE + 3.0 {
+                assert_eq!(c, [0.0; 3], "{format:?}: texel {i} of the black edge adds {p:?}");
+            }
+            // The channels the blend reads are the pack's: colour as stored,
+            // alpha as stored (the DXT1 mask, the DXT5 ramp, opaque).
+            assert_eq!(p, a, "{format:?}: texel {i}");
+            core = core.max(c[0]);
+        }
+        assert!(core > 0.5, "{format:?}: the glow itself is drawn ({core})");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Tone matching skips only additive textures: an alpha-blended or opaque
+/// original is still matched (`tpf_import::match_tone`).
+#[test]
+fn only_additive_originals_skip_the_tone_match() {
+    use ob_formats::formats::texture::Blend;
+    let mut orig = flare_original();
+    for (blend, toned) in [(Blend::Additive, false), (Blend::DestAlphaAdditive, false), (Blend::Alpha, true), (Blend::None, true)] {
+        orig.blend = blend;
+        let mut rgba = flare_rgba(FlareFormat::Dxt1Opaque);
+        let t = crate::tpf_import::match_tone(&orig, &mut rgba, FLARE_SIZE, FLARE_SIZE, true);
+        assert_eq!(t.is_some(), toned, "{blend:?}");
+        assert_eq!(rgba == flare_rgba(FlareFormat::Dxt1Opaque), !toned, "{blend:?}");
+    }
 }

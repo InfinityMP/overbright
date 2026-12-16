@@ -105,7 +105,12 @@ impl Studio {
         app.panels.tabs.push((
             "performance",
             words::t(words::PERFORMANCE),
-            Box::new(crate::editor::sim::perf::PerfTab::new(sim)),
+            Box::new(crate::editor::sim::perf::PerfTab::new(sim.clone())),
+        ));
+        app.panels.tabs.push((
+            "difference",
+            words::t(words::DIFFERENCE),
+            Box::new(crate::editor::sim::difference::DifferenceTab::new(sim)),
         ));
         self.editor = Some(Hosted { app, asked: None, region: None, tools_for: None, seen_tab, kept: Vec::new() });
     }
@@ -144,6 +149,17 @@ impl Studio {
             return;
         }
         self.open_in_editor();
+        // The places layer: the Career board's selected event lights its start; a place that was clicked opens its
+        // row in Data (the board's own jump).
+        let lit = self.career.card().map(|c| c.row.clone()).filter(|r| !r.is_empty());
+        let ask = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).and_then(|s| {
+            s.places.board_event = lit;
+            s.places.ask.take()
+        });
+        if let Some(crate::editor::places::Ask::Data(d)) = ask {
+            self.career_ask(super::career::Ask::Data { kind: d.kind, row: d.row });
+            return;
+        }
         let Some(h) = self.editor.as_mut() else { return };
         if let Some(s) = h.app.state.as_mut()
             && !matches!(ws, Workspace::Browser | Workspace::Looks)
@@ -635,15 +651,15 @@ impl Studio {
                     .app
                     .tab_titles()
                     .into_iter()
-                    .filter(|t| t.0 != "log" && (runs || !matches!(t.0, "telemetry" | "performance")))
+                    .filter(|t| t.0 != "log" && (runs || !matches!(t.0, "telemetry" | "performance" | "difference")))
                     .filter(|t| !(ws == Workspace::World && t.0 == crate::editor::sim::TAB))
                     .filter(|t| !(ws == Workspace::Races && t.0 == "browser"))
                     .filter(|t| !(ws == Workspace::World && t.0 == crate::editor::race_strip::TAB))
                     .collect();
-                // Runs: its graphs first, so the tab strip's room is not spent before it.
-                if runs && let Some(k) = v.iter().position(|t| t.0 == "telemetry") {
-                    let t = v.remove(k);
-                    v.insert(0, t);
+                // Runs: its own tabs first (Telemetry, Performance, Difference), so the tab strip's room is not
+                // spent before them.
+                if runs {
+                    v.sort_by_key(|t| ["telemetry", "performance", "difference"].iter().position(|k| *k == t.0).unwrap_or(3));
                 }
                 v
             }

@@ -276,7 +276,7 @@ impl Bot {
                 p.intro,
                 p.car.clone()
             )),
-            game.scenes.shop.as_ref().map(|s| s.frame as i32 / 30),
+            game.sim.scene.as_ref().map(|s| s.frame as i32 / 30),
         )
     }
 }
@@ -284,7 +284,7 @@ impl Bot {
 /// The car put in a trigger's box (a teleport): the marker test runs on
 /// the next frame.
 fn put(game: &mut Game, at: Vec3) {
-    game.scenes.shop = None;
+    game.sim.scene = None;
     if let Some(d) = game.sim.drive.as_mut() {
         d.place(at + Vec3::Z * 0.5, d.state.heading());
     }
@@ -551,7 +551,7 @@ fn run(game: &mut Game, bot: &mut Bot) -> Result<()> {
         let stage = game.profile.as_ref().map_or(0, |p| p.stage);
         if stage != bot.checked_stage
             && matches!(game.mode, Mode::Explore)
-            && game.scenes.shop.is_none()
+            && game.sim.scene.is_none()
             && !game.career_world.dday.running()
         {
             if stage >= 2 {
@@ -569,7 +569,7 @@ fn run(game: &mut Game, bot: &mut Bot) -> Result<()> {
         if done
             && (bot.ending_seen || bot.ending_skipped)
             && matches!(game.mode, Mode::Explore)
-            && game.scenes.shop.is_none()
+            && game.sim.scene.is_none()
         {
             break;
         }
@@ -1060,9 +1060,9 @@ fn explore_break(game: &mut Game, bot: &mut Bot) -> Result<bool> {
 
 fn explore_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
     // A drive-in, drive-out or the career's start scene: Enter skips it.
-    if game.scenes.shop.is_some() {
+    if game.sim.scene.is_some() {
         bot.steps(game, 3)?;
-        if game.scenes.shop.is_some() {
+        if game.sim.scene.is_some() {
             bot.tap(game, KeyCode::Enter)?;
         }
         return Ok(());
@@ -1366,9 +1366,9 @@ fn outrun(game: &mut Game, bot: &mut Bot) -> Result<()> {
 
 /// Drive the race: the countdown, then the car moved along the race's road.
 fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
-    if game.scenes.shop.is_some() {
+    if game.sim.scene.is_some() {
         bot.steps(game, 3)?;
-        if game.scenes.shop.is_some() {
+        if game.sim.scene.is_some() {
             bot.tap(game, KeyCode::Enter)?;
         }
         return Ok(());

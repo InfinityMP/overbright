@@ -122,7 +122,7 @@ fn unzip(zip: &Path, into: &Path) -> Result<PathBuf, String> {
         }
         std::fs::write(&out, z.read(e).map_err(|x| at(&format!("{x:#}")))?).map_err(|x| at(&x))?;
     }
-    let tops: Vec<PathBuf> = std::fs::read_dir(into).map_err(|e| at(&e))?.flatten().map(|e| e.path()).collect();
+    let tops: Vec<PathBuf> = ob_core::dir_order::read_dir(into).map_err(|e| at(&e))?.flatten().map(|e| e.path()).collect();
     let is_pack = |d: &Path| ["world", "car", "any"].iter().any(|s| d.join(s).is_dir());
     Ok(match tops.as_slice() {
         [one] if one.is_dir() && !is_pack(into) => one.clone(),
@@ -147,7 +147,7 @@ fn collect(root: &Path, folder: &'static str, out: &mut Vec<Image>, skipped: &mu
         out: &mut Vec<Image>,
         skipped: &mut Vec<String>,
     ) -> Result<(), String> {
-        let mut es: Vec<_> = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().collect();
+        let mut es: Vec<_> = ob_core::dir_order::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().collect();
         es.sort_by_key(|e| e.file_name());
         for e in es {
             let name = e.file_name().to_string_lossy().to_string();

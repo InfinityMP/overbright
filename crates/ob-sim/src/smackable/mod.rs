@@ -98,18 +98,22 @@ const SETTLE_DAMPING: f32 = 0.95;
 pub use ob_assets::world::Prop;
 
 /// Every prop's state in a running world.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Props {
     bodies: Vec<Option<Body>>,
     /// This frame: the props that moved, and how many contacts each
     /// prop–polygon and car–prop pair has had (at most 2, 0x802084).
     moved: Vec<usize>,
+    #[serde(with = "ob_core::state_serde::entries")]
     track_done: HashMap<(usize, (usize, usize)), usize>,
+    #[serde(with = "ob_core::state_serde::entries")]
     car_done: HashMap<(usize, usize), usize>,
     /// The prop–prop pairs (lower index first) made by a moving
     /// prop's sweep, with their distance cache and place in the pair list,
     /// and this frame's contacts per pair.
+    #[serde(with = "ob_core::state_serde::entries")]
     pairs: std::collections::BTreeMap<(usize, usize), PropPair>,
+    #[serde(with = "ob_core::state_serde::entries")]
     pair_done: HashMap<(usize, usize), usize>,
     /// The car name in each slot at the last contact step. A body's car
     /// pair caches index the hull of the car they were made against, so
@@ -119,6 +123,7 @@ pub struct Props {
     /// A grid over the unhit props' rest boxes, built at the first
     /// sweep and again whenever `world.smackables` is a different list
     /// (`World::reset_to_loaded` replaces it), shared between clones.
+    #[serde(with = "grid::built")]
     grid: Option<std::sync::Arc<PropGrid>>,
     /// The woken props (`bodies[k]` is `Some`), ascending; bodies
     /// are only ever woken, never put back to sleep.
@@ -129,7 +134,7 @@ pub struct Props {
 
 /// A prop–prop pair (0x5A0350): the distance query's cache and when it
 /// was made.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct PropPair {
     cache: Option<narrow::PairCache>,
     made: u64,

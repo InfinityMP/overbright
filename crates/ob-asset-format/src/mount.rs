@@ -16,6 +16,8 @@ use crate::digest::Digest;
 use crate::import::{self, kept_path, unit_of};
 use crate::{Refusal, Rule};
 
+mod world_open;
+
 /// How the set holds a game file: kept (stage 0: a slice of the bundle) or rebuilt on first use from a graduated
 /// unit's maps, residual and items (the original's bytes, byte for byte).
 enum Held {
@@ -49,13 +51,84 @@ struct Rebuilt {
     original: String,
     size: u64,
     cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+    /// The file as an open-file reader gets it ([`Rebuilt::get_open`]).
+    open_cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+}
+
+/// Whether the game file `key` (upper case) is a route file: `Routes*.BIN`, `Paths*.BIN` or `TrackPosMarkers*.BIN` of
+/// a `TRACKS/ROUTES<REGION>/` folder, the files of the roads, route-paths and track-markers kinds.
+fn is_route_key(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('/').collect();
+    let [top, dir, file] = parts[..] else { return false };
+    top == "TRACKS"
+        && dir.len() > 6
+        && dir.starts_with("ROUTES")
+        && file.ends_with(".BIN")
+        && (file.starts_with("ROUTES") || file.starts_with("PATHS") || file.starts_with("TRACKPOSMARKERS"))
 }
 
 impl Rebuilt {
+    /// The stored entries the open read of this route file touches: its items under `world/<R>/routes/` (`ai/<name>.*`,
+    /// `roads/<trk>.*`, `markers/<name>.*`, the region's `paths.toml`) and its residual map and kept bytes.
+    fn parts(&self) -> Option<Vec<ob_core::game_fs::Mapped>> {
+        if !self.kind.serves_original_file(&self.original) {
+            return None;
+        }
+        let map = self.bundle.shared_map()?;
+        let parts: Vec<&str> = self.original.split('/').collect();
+        let [_, dir, file] = parts[..] else { return None };
+        let region = dir.get(6..)?;
+        let stem = file.strip_suffix(".bin").or_else(|| file.strip_suffix(".BIN"))?;
+        let name = ["Routes", "Paths", "TrackPosMarkers"]
+            .iter()
+            .find_map(|p| stem.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &stem[p.len()..]))?;
+        let prefix = format!("world/{region}/routes/");
+        let own = |e: &crate::bundle::Entry| {
+            let rest = e.path.strip_prefix(&prefix)?;
+            let (sub, base) = rest.rsplit_once('/').unwrap_or(("", rest));
+            let first = base.split('.').next()?;
+            Some((sub.is_empty() && base == "paths.toml") || (first.eq_ignore_ascii_case(name) && !sub.is_empty()))
+        };
+        let (kept, mapf) = (crate::import::kept_path(&self.original), crate::import::map_path(&self.original));
+        let entries = self.bundle.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        let chosen = entries[from..]
+            .iter()
+            .take_while(|e| e.path.starts_with(&prefix))
+            .filter(|e| own(e) == Some(true))
+            .chain([&kept, &mapf].into_iter().filter_map(|p| self.bundle.get(p)));
+        for e in chosen.filter(|e| e.mapped()) {
+            let start = e.data_offset as usize;
+            out.extend(ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize));
+        }
+        Some(out)
+    }
+
+    /// The route file from its open items: the same bytes as [`Rebuilt::get`] without the digest passes over them
+    /// (the bundle was verified at mount). The file the original's rebuild already made is shared, not made twice.
+    fn get_open(&self) -> Option<ob_core::game_fs::Mapped> {
+        if let Some(m) = self.cell.get() {
+            return m.clone();
+        }
+        self.open_cell
+            .get_or_init(|| {
+                if !self.kind.serves_original_file(&self.original) {
+                    return None;
+                }
+                let bytes = crate::graduate::rebuild_open(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
+                let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
+                m[..bytes.len()].copy_from_slice(&bytes);
+                let m = std::sync::Arc::new(m.make_read_only().ok()?);
+                ob_core::game_fs::Mapped::new(m, 0..bytes.len())
+            })
+            .clone()
+    }
+
     fn get(&self) -> Option<ob_core::game_fs::Mapped> {
         self.cell
             .get_or_init(|| {
-                if !self.kind.serves_original() {
+                if !self.kind.serves_original_file(&self.original) {
                     return None;
                 }
                 let bytes = crate::graduate::rebuild_original(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
@@ -65,6 +138,75 @@ impl Rebuilt {
                 ob_core::game_fs::Mapped::new(m, 0..bytes.len())
             })
             .clone()
+    }
+}
+
+/// The open collision items of one track file and what decides whether they are the whole of it.
+struct CollisionFile {
+    bundle: std::sync::Arc<Bundle>,
+    original: String,
+    /// The chunk ids the kind graduated in this file (`collision::PACK`, or `GROUPS` and `VOLUMES`).
+    ids: &'static [u32],
+    /// Whether the file's map shows no chunk of those ids left whole in the residual (made on first use).
+    whole: std::sync::OnceLock<bool>,
+}
+
+impl CollisionFile {
+    /// The file's map holds a chunk of each of `ids` only as a decoded node (a chunk the kind did not take is a kept or
+    /// container node, so the items would not be the whole of the file's collision).
+    fn whole(&self) -> bool {
+        *self.whole.get_or_init(|| {
+            let Some(e) = self.bundle.get(&import::map_path(&self.original)) else { return false };
+            let Ok(text) = self.bundle.read(e) else { return false };
+            let Ok(map) = crate::residual::FileMap::parse(&String::from_utf8_lossy(&text)) else { return false };
+            only_decoded(&map, self.ids)
+        })
+    }
+
+    /// The items under `world/<region>/collision/` of the bundle as slices of its map, named by the rest of the path.
+    fn items(&self, region: &str, keep: impl Fn(&str) -> bool) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        let Some(map) = self.bundle.shared_map() else { return Vec::new() };
+        let prefix = format!("world/{region}/collision/");
+        let entries = self.bundle.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        for e in entries[from..].iter().take_while(|e| e.path.starts_with(&prefix)) {
+            let rest = &e.path[prefix.len()..];
+            if !keep(rest) {
+                continue;
+            }
+            let start = e.data_offset as usize;
+            let Some(m) = e.mapped().then(|| ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize)).flatten()
+            else {
+                return Vec::new();
+            };
+            out.push((rest.to_string(), m));
+        }
+        out
+    }
+}
+
+/// Whether the file's map holds every chunk of one of `ids` (at the top level) as a decoded node: a chunk the kind
+/// did not take is a kept or container node (the whole chunk, or its children kept), so the items would not be all of it.
+fn only_decoded(map: &crate::residual::FileMap, ids: &[u32]) -> bool {
+    map.nodes.iter().all(|n| {
+        let first = n.path.split('/').next().unwrap_or("");
+        let id = first.strip_prefix("0x").and_then(|h| u32::from_str_radix(h.split('#').next().unwrap_or(""), 16).ok());
+        !id.is_some_and(|id| ids.contains(&id)) || (n.fate == crate::residual::Fate::Decoded && !n.path.contains('/'))
+    })
+}
+
+impl Rebuilt {
+    /// The file without the bodies of the whole chunks of the ids `skip` (not kept: each call rebuilds).
+    fn sparse(&self, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
+        if !self.kind.serves_original_file(&self.original) {
+            return None;
+        }
+        let bytes = crate::graduate::rebuild_sparse(self.kind, &self.unit, &self.bundle, &self.original, skip).ok()?;
+        let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
+        m[..bytes.len()].copy_from_slice(&bytes);
+        let m = std::sync::Arc::new(m.make_read_only().ok()?);
+        ob_core::game_fs::Mapped::new(m, 0..bytes.len())
     }
 }
 
@@ -83,6 +225,15 @@ pub struct BaseSet {
     /// The mesh items of the graduated car units by their upper-case logical path
     /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
     mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
+    /// The track files of the units the collision kind graduated (upper-case key): their open items
+    /// (`<n>.toml`, `<n>.bin`, `shared.toml`, as slices of the mapped bundle), served only when the kind took every
+    /// chunk of its ids in the file.
+    collision_files: HashMap<String, CollisionFile>,
+    /// The game files whose texture packs are items (upper-case key): the bundle that holds them and the folder
+    /// `textures/<file>/` of their items (the textures kinds).
+    texture_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
+    /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
+    world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
     pub hashed: u64,
     /// Game files added to a content folder after the import, or changed there ([`BaseSet::follow_folder`]): read
@@ -145,6 +296,13 @@ fn whole_kept(b: &std::sync::Arc<Bundle>, path: &str, size: u64) -> Option<ob_co
 }
 
 impl BaseSet {
+    /// Whether the set holds solid-list items of the game file `key` (upper case).
+    fn has_mesh_items(&self, key: &str) -> bool {
+        let Some((dir, name)) = key.rsplit_once('/') else { return false };
+        let prefix = format!("{dir}/MESHES/{name}.");
+        self.mesh_items.range(prefix.clone()..).next().is_some_and(|(k, _)| k.starts_with(&prefix))
+    }
+
     /// Opens and verifies the finished base set in `set` (`<base>/<id>/`). `stamps`: the folder for the
     /// verification stamps (the cache folder); None verifies every bundle's digest at every mount.
     pub fn open(set: &Path, stamps: Option<&Path>) -> Result<BaseSet, Refusal> {
@@ -212,8 +370,14 @@ impl BaseSet {
             if stamp.0 != size {
                 return Err(lay3(format!("{} is {} bytes; the record says {size}", path.display(), stamp.0)));
             }
-            let b = Bundle::open_shared(&path, bundle::Kind::Bundle).map_err(|r| r.in_pack(&rec.id))?;
             let trusted = kept.get(name).is_some_and(|k| (k.0, k.1, k.2) == stamp && k.3 == digest.to_string());
+            // A stamped bundle was verified in full: its directory is read without the checks it has passed.
+            let b = if trusted {
+                Bundle::open_shared_trusted(&path, bundle::Kind::Bundle)
+            } else {
+                Bundle::open_shared(&path, bundle::Kind::Bundle)
+            }
+            .map_err(|r| r.in_pack(&rec.id))?;
             if !trusted {
                 let got = b.digest();
                 if got != *digest {
@@ -258,9 +422,11 @@ impl BaseSet {
         let mut digests = HashMap::new();
         let mut items = std::collections::HashSet::new();
         let mut mesh_items = std::collections::BTreeMap::new();
+        let mut collision_files = HashMap::new();
+        let mut world_files = HashMap::new();
         for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
-                if ur.kind.as_deref() == Some(crate::graduate::Kind::name(&crate::meshes::MESHES))
+                if ur.has_kind(crate::graduate::Kind::name(&crate::meshes::MESHES))
                     && let Some(dir) = unit.strip_prefix("cars-")
                     && let Some(map) = b.shared_map()
                 {
@@ -271,11 +437,61 @@ impl BaseSet {
                         }
                     }
                 }
+                if ur.has_kind(crate::graduate::Kind::name(&crate::collision::COLLISION))
+                    && let Some(region) = unit.strip_prefix("world-")
+                {
+                    for (file, ids) in [
+                        (format!("TRACKS/STREAM{region}.BUN"), &[crate::collision::PACK][..]),
+                        (format!("TRACKS/{region}.BUN"), &[crate::collision::GROUPS, crate::collision::VOLUMES][..]),
+                    ] {
+                        collision_files.insert(
+                            file.to_ascii_uppercase(),
+                            CollisionFile { bundle: b.clone(), original: file, ids, whole: std::sync::OnceLock::new() },
+                        );
+                    }
+                }
+                // The solid lists of the other files: by the folder of the original file that holds them.
+                if crate::meshes::LIST_KINDS.iter().any(|k| ur.has_kind(k)) {
+                    let names: Vec<(String, String)> = rec
+                        .scan
+                        .files
+                        .iter()
+                        .filter(|f| unit_of(&f.path) == *unit)
+                        .filter_map(|f| {
+                            let p = f.path.replace('\\', "/");
+                            let (dir, name) = p.rsplit_once('/')?;
+                            Some((name.to_ascii_uppercase(), dir.to_string()))
+                        })
+                        .collect();
+                    if let Some(map) = b.shared_map() {
+                        for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                            let rest = e.path["meshes/".len()..].to_ascii_uppercase();
+                            let Some((_, dir)) = names.iter().find(|(n, _)| rest.starts_with(&format!("{n}."))) else {
+                                continue;
+                            };
+                            let start = e.data_offset as usize;
+                            if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                                mesh_items.insert(format!("{dir}/MESHES/{rest}").to_ascii_uppercase(), m);
+                            }
+                        }
+                    }
+                }
+                if ur.has_kind(crate::graduate::Kind::name(&crate::world::WORLD))
+                    && let Some(region) = unit.strip_prefix("world-")
+                {
+                    let stream = format!("TRACKS/STREAM{region}.BUN");
+                    let w = std::sync::Arc::new(world_open::WorldOpen::new(b.clone(), region, stream.clone()));
+                    world_files.insert(format!("TRACKS/{region}.BUN"), w.clone());
+                    world_files.insert(stream, w);
+                }
                 items.extend(
                     b.entries().iter().map(|e| e.path.as_str()).filter(|p| p.starts_with("global/career/")).map(str::to_string),
                 );
             }
         }
+        // The files of the units a textures kind graduated, by the folder their items are in. Two files with one
+        // folder (the compressed copy of a file next to it) are not told apart: neither is served from items.
+        let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
             let lay3 = |m: String| Refusal::new(Rule::Lay3, m).in_pack(&rec.id);
@@ -285,24 +501,39 @@ impl BaseSet {
                 digests.insert(key.clone(), d);
             }
             if let Some(ur) = rec.units.get(&unit).filter(|u| u.decoded) {
+                if (ur.has_kind(crate::graduate::Kind::name(&crate::textures::TEXTURES))
+                    || ur.has_kind(crate::graduate::Kind::name(&crate::textures::TEXTURES_GLOBALB)))
+                    && !key.ends_with(".LZC")
+                {
+                    let id = crate::textures::file_id(&f.path);
+                    texture_files
+                        .entry((unit.clone(), id))
+                        .and_modify(|v| *v = None)
+                        .or_insert_with(|| Some((key.clone(), b.clone())));
+                }
                 // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
                 if let Some(m) = whole_kept(b, &f.path, f.size) {
                     files.insert(key, Held::Kept(m));
                     continue;
                 }
-                let kind = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
-                    Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this Overbright does not have", ur.kind))
+                let kind = crate::graduate::multi::compose_recorded(kinds, ur, &unit)
+                    .map_err(|_| {
+                        Refusal::new(
+                            Rule::Ver4,
+                            format!("graduated by {:?}, which this Overbright does not have", ur.kind),
+                        )
                         .in_pack(&rec.id)
-                })?;
+                    })?;
                 files.insert(
                     key,
                     Held::Rebuilt(std::sync::Arc::new(Rebuilt {
                         bundle: b.clone(),
-                        kind: *kind,
+                        kind,
                         unit: unit.clone(),
                         original: f.path.clone(),
                         size: f.size,
                         cell: std::sync::OnceLock::new(),
+                        open_cell: std::sync::OnceLock::new(),
                     })),
                 );
                 continue;
@@ -331,6 +562,10 @@ impl BaseSet {
                 let _ = std::fs::remove_file(&tmp);
             }
         }
+        let texture_files = texture_files
+            .into_iter()
+            .filter_map(|((_, id), v)| v.map(|(key, b)| (key, (b, format!("textures/{id}/")))))
+            .collect();
         let skipped = rec.scan.skipped.iter().map(|(p, _)| p.replace('\\', "/").to_ascii_uppercase()).collect();
         Ok(BaseSet {
             id: rec.id,
@@ -340,6 +575,9 @@ impl BaseSet {
             dirs: std::sync::OnceLock::new(),
             items,
             mesh_items,
+            collision_files,
+            texture_files,
+            world_files,
             hashed,
             added: Default::default(),
             added_dirs: Default::default(),
@@ -453,12 +691,89 @@ impl BaseSet {
     }
 }
 
+impl BaseSet {
+    /// The collision items of the track file `key`: a stream file's packs (`<n>.toml`, `<n>.bin`) or a track
+    /// file's `shared.toml`; empty when the file was replaced in the game folder after the import, is not graduated,
+    /// or the kind left a chunk of its ids whole in the residual (the loader never mixes items with original bytes).
+    fn collision_items_of(&self, key: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        if self.added.contains(key) || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let Some(c) = self.collision_files.get(key) else { return Vec::new() };
+        let stem = key.rsplit('/').next().unwrap_or("").trim_end_matches(".BUN");
+        let (stream, region) = match stem.strip_prefix("STREAM") {
+            Some(r) => (true, r),
+            None => (false, stem),
+        };
+        if !c.whole() {
+            return Vec::new();
+        }
+        c.items(region, |rest| if stream { rest != "shared.toml" } else { rest == "shared.toml" })
+    }
+
+    /// A file changed in the game folder after the import (tests).
+    #[cfg(test)]
+    pub(crate) fn mark_added_for_test(&mut self, key: &str) {
+        self.added.insert(key.to_string());
+    }
+
+    /// The texture items of the game file `key`: `<n>.TOML` and `<n>/<HASH>.DDS|PNG`, slices of the bundle (empty
+    /// when the file was replaced in the game folder, is not graduated, or an item is not stored in place).
+    fn texture_items_of(&self, key: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        if self.added.contains(key) || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let Some((b, prefix)) = self.texture_files.get(key) else { return Vec::new() };
+        let Some(map) = b.shared_map() else { return Vec::new() };
+        let entries = b.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        for e in entries[from..].iter().take_while(|e| e.path.starts_with(prefix.as_str())) {
+            let start = e.data_offset as usize;
+            let Some(m) = e.mapped().then(|| ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize)).flatten()
+            else {
+                return Vec::new();
+            };
+            out.push((e.path[prefix.len()..].to_ascii_uppercase(), m));
+        }
+        out
+    }
+}
+
 impl ob_core::game_fs::Layer for BaseSet {
     fn get(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
         self.files.get(key).and_then(Held::get)
     }
+    fn size(&self, key: &str) -> Option<u64> {
+        match self.files.get(key)? {
+            Held::Rebuilt(r) if !r.kind.serves_original_file(&r.original) => None,
+            h => Some(h.len() as u64),
+        }
+    }
     fn digest(&self, key: &str) -> Option<[u8; 32]> {
         self.digests.get(key).copied()
+    }
+    fn open_route(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
+        // A copy in the game folder that replaced the file wins.
+        if !is_route_key(key) || self.added.contains(key) {
+            return None;
+        }
+        match self.files.get(key)? {
+            Held::Rebuilt(r) => r.get_open(),
+            Held::Kept(_) => None,
+        }
+    }
+    fn opens_route(&self, key: &str) -> bool {
+        is_route_key(key)
+            && !self.added.contains(key)
+            && matches!(self.files.get(key), Some(Held::Rebuilt(r)) if r.kind.serves_original_file(&r.original))
+    }
+    fn open_route_parts(&self, key: &str) -> Option<Vec<ob_core::game_fs::Mapped>> {
+        if !is_route_key(key) || self.added.contains(key) {
+            return None;
+        }
+        let Held::Rebuilt(r) = self.files.get(key)? else { return None };
+        r.parts()
     }
     fn has_item(&self, item: &str) -> bool {
         // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
@@ -467,8 +782,25 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
         let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        if folder.eq_ignore_ascii_case("collision") {
+            return self.collision_items_of(key);
+        }
+        if folder.eq_ignore_ascii_case("textures") {
+            return self.texture_items_of(key);
+        }
+        if folder.eq_ignore_ascii_case("world") {
+            // The region's table and scenery files, served with the track file when the kind took every scenery
+            // chunk of the stream file (the loader never mixes items with the original's bytes).
+            let Some(w) = self.world_files.get(key).filter(|w| key != format!("TRACKS/STREAM{}.BUN", w.region).as_str())
+            else {
+                return Vec::new();
+            };
+            let stream = format!("TRACKS/STREAM{}.BUN", w.region);
+            let held = |k: &str| self.files.contains_key(k) && !self.added.contains(k);
+            return if held(key) && held(&stream) && w.whole() { w.items() } else { Vec::new() };
+        }
         // A copy in the game folder that replaced the file wins.
-        if self.mesh_items.is_empty() || !self.files.contains_key(key) {
+        if self.mesh_items.is_empty() || !self.files.contains_key(key) || self.added.contains(key) {
             return Vec::new();
         }
         let prefix = format!("{dir}/{}/{name}.", folder.to_ascii_uppercase());
@@ -477,6 +809,29 @@ impl ob_core::game_fs::Layer for BaseSet {
             .take_while(|(k, _)| k.starts_with(&prefix))
             .map(|(k, m)| (k[prefix.len()..].to_string(), m.clone()))
             .collect()
+    }
+    fn sparse(&self, key: &str, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
+        const SOLID: u32 = 0x8013_4010;
+        if skip.is_empty() || self.added.contains(key) || skip.iter().any(|id| !world_open::SCENERY_CHUNKS.contains(id) && *id != SOLID)
+        {
+            return None;
+        }
+        // The scenery chunks, only when the items hold all of the file's scenery.
+        if skip.iter().any(|id| world_open::SCENERY_CHUNKS.contains(id)) {
+            let w = self.world_files.get(key).filter(|w| key == format!("TRACKS/STREAM{}.BUN", w.region))?;
+            let track = format!("TRACKS/{}.BUN", w.region);
+            if self.added.contains(&track) || !w.whole() {
+                return None;
+            }
+        }
+        // The solid runs, only when the set holds the file's lists as items (the others stay as they are).
+        if skip.contains(&SOLID) && !self.has_mesh_items(key) {
+            return None;
+        }
+        match self.files.get(key)? {
+            Held::Rebuilt(r) => r.sparse(skip),
+            Held::Kept(_) => None,
+        }
     }
     fn name(&self) -> &str {
         &self.id
@@ -532,13 +887,15 @@ pub fn resolve(spec: &str, base: &Path) -> Result<PathBuf, Refusal> {
                 Refusal::new(Rule::Lay5, format!("{} names no base set", base.join("active.txt").display()))
             })?,
             Err(_) => {
-                let sets: Vec<String> = std::fs::read_dir(base)
+                let sets: Vec<String> = ob_core::dir_order::read_dir(base)
                     .into_iter()
                     .flatten()
                     .flatten()
                     .filter(|e| e.path().join("import.toml").is_file())
                     .map(|e| e.file_name().to_string_lossy().into_owned())
                     .collect();
+                let mut sets = sets;
+                sets.sort();
                 match &sets[..] {
                     [one] => one.clone(),
                     [] => return Err(Refusal::new(Rule::Lay5, format!("no base set in {}", base.display()))),

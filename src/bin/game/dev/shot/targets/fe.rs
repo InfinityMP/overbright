@@ -48,6 +48,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("mc_name", mc_name),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
+    Target::name("online_pick_modes", online_pick_modes),
+    Target::name("online_pick_options", online_pick_options),
     Target::name("qrcars", qrcars),
     Target::name("qrsponsor", qrsponsor),
     Target::name("custcars", custcars),
@@ -315,6 +317,19 @@ pub(super) fn quickrace(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 pub(super) fn qropts(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     game.quick.tracks = game.quick_track_select(screens::QrMode::Circuit, 0.0);
     Ok(game.quick_options_screen(screens::QrMode::Circuit, 0.0))
+}
+
+/// The host's Online Race pick, first screen: the Quick Race mode strip cut to the modes that race online.
+pub(super) fn online_pick_modes(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    game.online_play.picking = true;
+    Ok(game.icon_menu(MenuKind::QrMode))
+}
+
+/// The host's Online Race pick, last screen: the laps (and the direction of a track that runs both ways) of a circuit.
+pub(super) fn online_pick_options(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    game.online_play.picking = true;
+    game.quick.tracks = game.quick_track_select(screens::QrMode::Circuit, 0.0);
+    game.online_options_screen(screens::QrMode::Circuit, 0.0).context("no options for the circuit pick")
 }
 
 pub(super) fn qrcars(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {

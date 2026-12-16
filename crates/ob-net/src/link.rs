@@ -165,3 +165,18 @@ pub(crate) fn wrap_socket(
         _ => inner,
     })
 }
+
+/// [`wrap_socket`] for a layer that rewrites packets (the relay's): quinn's own UDP layer may hand over several packets
+/// at once, so this one always takes them one by one.
+pub(crate) fn wrap_socket_plain(
+    socket: std::net::UdpSocket,
+    link: Option<LinkProfile>,
+) -> io::Result<Arc<dyn AsyncUdpSocket>> {
+    let inner = crate::plain_socket::PlainSocket::wrap(socket)?;
+    Ok(match link {
+        Some(profile) if !profile.is_perfect() => {
+            Arc::new(LossySocket { inner, rng: Mutex::new(Rng(profile.seed)), profile })
+        }
+        _ => inner,
+    })
+}

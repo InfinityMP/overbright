@@ -51,9 +51,11 @@ fn client_msgs() -> Vec<ClientMsg> {
         },
         ClientMsg::SetProfile(profile("Bob")),
         ClientMsg::Say { phrase: 14 },
-        ClientMsg::PickSprint { sprint: 12 },
+        ClientMsg::PickRace(RaceSetup::sprint(12)),
+        ClientMsg::PickRace(RaceSetup { mode: RaceMode::Url, track: 4100, laps: 4, options: race_options::REVERSE }),
         ClientMsg::RaceReady,
-        ClientMsg::FinishReport { time_ms: 61_234 },
+        ClientMsg::FinishReport(RaceValue::Time(61_234)),
+        ClientMsg::FinishReport(RaceValue::Score(9_000)),
         ClientMsg::AbortRace,
         ClientMsg::Leave,
     ]
@@ -64,18 +66,35 @@ fn server_msgs() -> Vec<ServerMsg> {
         room: "lobby".into(),
         host: 1,
         players: vec![PlayerInfo { id: 1, profile: profile("Ann"), in_race: false }],
-        race: RacePhase::Countdown { sprint: 3, go_at_us: 5_000_000 },
+        race: RacePhase::Countdown { setup: RaceSetup::sprint(3), go_at_us: 5_000_000 },
     };
     vec![
-        ServerMsg::Hello { version: 1, server_time_us: 99, pose_hz: 30 },
+        ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: 99, pose_hz: 30 },
         ServerMsg::Joined { player: 1, token: [1; 16] },
         ServerMsg::Refused(RefuseReason::Other("full".into())),
         ServerMsg::Room(room),
         ServerMsg::Said { player: 2, phrase: 5 },
         ServerMsg::Race(RaceEvent::Results {
-            sprint: 3,
-            entries: vec![ResultEntry { player: 1, place: 1, status: FinishStatus::Finished, time_ms: Some(1000) }],
+            setup: RaceSetup::sprint(3),
+            entries: vec![
+                ResultEntry {
+                    player: 1,
+                    place: 1,
+                    status: FinishStatus::Finished,
+                    value: Some(RaceValue::Time(1000)),
+                    flagged: false,
+                },
+                ResultEntry {
+                    player: 2,
+                    place: 2,
+                    status: FinishStatus::Finished,
+                    value: Some(RaceValue::Score(500)),
+                    flagged: true,
+                },
+            ],
         }),
+        ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(3), racers: vec![1, 2] }),
+        ServerMsg::Error(ErrorCode::BadRace),
         ServerMsg::Error(ErrorCode::NotHost),
         ServerMsg::Kicked(KickReason::RateLimit),
     ]
@@ -183,6 +202,15 @@ fn caps_and_validation() {
     p.orientation = [0.0; 4];
     let b = postcard::to_stdvec(&DatagramUp::Pose(p)).unwrap();
     assert!(decode_datagram::<DatagramUp>(&b).is_err());
+    let bad = |m: ClientMsg| {
+        let b = postcard::to_stdvec(&m).unwrap();
+        assert!(matches!(decode_control::<ClientMsg>(&b), Err(DecodeError::Invalid(_))), "{m:?}");
+    };
+    bad(ClientMsg::PickRace(RaceSetup { laps: 0, ..RaceSetup::sprint(1) }));
+    bad(ClientMsg::PickRace(RaceSetup { laps: limits::MAX_LAPS + 1, ..RaceSetup::sprint(1) }));
+    bad(ClientMsg::PickRace(RaceSetup { options: 2, ..RaceSetup::sprint(1) }));
+    bad(ClientMsg::FinishReport(RaceValue::Time(limits::MAX_RACE_MS + 1)));
+    bad(ClientMsg::FinishReport(RaceValue::Score(limits::MAX_SCORE + 1)));
     let mut b = postcard::to_stdvec(&ClientMsg::Leave).unwrap();
     b.push(0);
     assert_eq!(decode_control::<ClientMsg>(&b), Err(DecodeError::Trailing));

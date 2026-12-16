@@ -92,6 +92,15 @@ pub fn texture_packs(file: &[u8]) -> Vec<Result<Vec<Texture>>> {
     packs.into_iter().map(parse_texture_pack).collect()
 }
 
+/// The chunks of the stream file the reader takes from the open items: the scenery's and the solid lists' (`SOLID`
+/// runs; a list the set does not hold keeps its bytes).
+const OPEN_STREAM_CHUNKS: [u32; 4] = [
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[0],
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[1],
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[2],
+    0x8013_4010,
+];
+
 /// One streaming section's contents, as pass 1 of [`World::load`] reads
 /// them (each list in the section's chunk order).
 #[derive(Default)]
@@ -117,15 +126,40 @@ fn loads(section: &StreamingSection) -> bool {
     section.number != 0
 }
 
+/// The stream file's solid lists as the base set's open files hold them: the lists by their number in the file, and
+/// where each list chunk's body lies (the file's top-level list chunks, in file order, are numbered as the importer
+/// numbered them).
+struct OpenLists {
+    lists: std::collections::BTreeMap<usize, ob_asset_format::meshes::OpenList>,
+    by_offset: std::collections::HashMap<usize, usize>,
+}
+
+impl OpenLists {
+    fn of(path: &Path, stream: &[u8]) -> Option<OpenLists> {
+        let lists = ob_asset_format::meshes::open_numbered(path)?;
+        let by_offset = bundle::chunks(stream, 0)
+            .filter(|c| c.id == id::SOLID_LIST)
+            .enumerate()
+            .map(|(n, c)| (c.offset, n))
+            .collect();
+        Some(OpenLists { lists, by_offset })
+    }
+}
+
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
         for chunk in bundle::chunks(&stream[start..end], start) {
             match chunk.id {
                 id::SOLID_LIST => {
-                    d.solids.extend(parse_solid_list(chunk).with_context(|| format!("section {}", section.name))?)
+                    let open = lists.and_then(|l| l.by_offset.get(&chunk.offset).and_then(|n| l.lists.get(n)));
+                    let solids = match open {
+                        Some(l) => l.solids(None).map_err(anyhow::Error::msg),
+                        None => parse_solid_list(chunk),
+                    };
+                    d.solids.extend(solids.with_context(|| format!("section {}", section.name))?)
                 }
                 id::TEXTURE_PACK => {
                     d.textures.extend(parse_texture_pack(chunk).with_context(|| format!("section {}", section.name))?)
@@ -139,7 +173,7 @@ impl SectionData {
                     d.placed_emitters.extend(crate::particles::parse_placed(chunk.aligned(16)))
                 }
                 smack::OBJECT_INSTANCES => d.objects.extend(smack::parse_instances(chunk)),
-                id::SCENERY_SECTION => d.scenery.push((
+                id::SCENERY_SECTION if scenery => d.scenery.push((
                     section.number,
                     parse_scenery_section(chunk).with_context(|| format!("section {}", section.name))?,
                 )),
@@ -200,20 +234,48 @@ impl World {
         // The two track files and the shared texture files are read side
         // by side (each its own allocation; the reads themselves are cheap,
         // the first touch of the pages is not).
-        let ((track_bun, stream), shared_files) = rayon::join(
+        // The scenery from the open files when the mounted base set holds every scenery chunk of the region as items
+        // (docs/modding/asset-format/world.md §6): the stream file is then read without those chunks' bodies, which
+        // are never rebuilt.
+        let track_path = ob_core::game_fs::path(game_root, &format!("TRACKS/{name}.BUN"));
+        let stream_path = ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN"));
+        // The scenery items are read beside the other files; the stream file is the layer's sparse one when the
+        // scenery comes from the items, else the whole file.
+        let (open_scenery, ((track_bun, stream), shared_files)) = rayon::join(
+            || {
+                let _t = ob_core::prof::span("World::load: scenery items");
+                ob_asset_format::world::open_scenery(&track_path)
+            },
             || {
                 rayon::join(
-                    || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
-                    || ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN"))),
+                    || {
+                        rayon::join(
+                            || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
+                            || match ob_core::game_fs::sparse(&stream_path, &OPEN_STREAM_CHUNKS).or_else(|| ob_core::game_fs::sparse(&stream_path, &ob_asset_format::world::OPEN_SCENERY_CHUNKS)) {
+                                Some(m) => Ok((ob_core::cache::SourceBytes::Layer(m), true)),
+                                None => ob_core::cache::SourceBytes::open(&stream_path).map(|b| (b, false)),
+                            },
+                        )
+                    },
+                    || {
+                        use rayon::prelude::*;
+                        shared_texture_files().par_iter().map(|shared| ob_core::game_fs::read(game_root, shared)).collect::<Vec<_>>()
+                    },
                 )
             },
-            || {
-                use rayon::prelude::*;
-                shared_texture_files().par_iter().map(|shared| ob_core::game_fs::read(game_root, shared)).collect::<Vec<_>>()
-            },
         );
-        let track_bun = track_bun.with_context(|| format!("reading {name}.BUN"))?;
+        let open_scenery = open_scenery
+            .transpose()
+            .map_err(|m| anyhow::anyhow!("{name}: the base set's scenery files are refused: {m}"))?;
+        let (stream, is_sparse) = stream.with_context(|| format!("reading STREAM{name}.BUN"))?;
+        // Both or neither: items without the sparse file (or the sparse file without items) read the original's bytes.
+        let (open_scenery, stream) = match (open_scenery, is_sparse) {
+            (Some(o), true) => (Some(o), Ok(stream)),
+            (None, true) => (None, ob_core::cache::SourceBytes::open(&stream_path)),
+            (_, false) => (None, Ok(stream)),
+        };
         let stream = stream.with_context(|| format!("reading STREAM{name}.BUN"))?;
+        let track_bun = track_bun.with_context(|| format!("reading {name}.BUN"))?;
         drop(t_read);
         let t_head = ob_core::prof::span("World::load: track bundle");
         let sections = parse_streaming_sections(&track_bun)?;
@@ -230,12 +292,20 @@ impl World {
         // file order with the same rules as one pass in that order: the
         // first solid and texture of a hash win, the last flip-book of a
         // hash wins, the rest are appended in order.
+        let open_lists = OpenLists::of(&stream_path, &stream);
+        if let Some(l) = &open_lists {
+            log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
+        }
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section)).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref())).collect()
         };
         let mut scenery = Vec::new();
+        if let Some(open) = open_scenery {
+            log::info!("{name}: {} scenery sections read from the base set's open items", open.len());
+            scenery = open;
+        }
         let mut objects = Vec::new();
         for data in parsed {
             let data = data?;
@@ -263,15 +333,33 @@ impl World {
         // kept; a face of a group other than 0 counts while its group is
         // on. All are off once the track is in (0x5D8360); a race or free
         // roam switches its own on (`set_up_barriers`).
-        world.barrier_groups = bundle::chunks(&track_bun, 0)
-            .find(|c| c.id == BARRIER_GROUPS)
-            .map(parse_barrier_groups)
-            .unwrap_or_default();
+        // From the open files when the mounted base set holds them (collision.md §5), else from the original's chunk.
+        let open_shared = ob_asset_format::collision::open_shared(&ob_core::game_fs::path(game_root, &format!("TRACKS/{name}.BUN")))
+            .transpose()
+            .map_err(|r| anyhow::anyhow!("{name}: the base set's collision file is refused: {r}"))?;
+        fn open_chunk(id: u32, body: &[u8]) -> bundle::Chunk<'_> {
+            bundle::Chunk { id, body, offset: 8 }
+        }
+        world.barrier_groups = match open_shared.as_ref().and_then(|s| s.groups.as_deref()) {
+            Some(body) => parse_barrier_groups(open_chunk(BARRIER_GROUPS, body)),
+            None => bundle::chunks(&track_bun, 0).find(|c| c.id == BARRIER_GROUPS).map(parse_barrier_groups).unwrap_or_default(),
+        };
         world.barriers = Arc::new(BarrierSwitches::new(world.barrier_groups.len()));
 
         // Collision packs sit at the top level of the stream file (parsed
         // side by side, merged in file order).
-        let pack_chunks: Vec<_> = bundle::chunks(&stream, 0).filter(|c| c.id == COLLISION_PACK).collect();
+        // The packs come from the open files when the mounted base set holds every one of them (in the original's
+        // order, ascending sections), checked as at import.
+        let open_bodies = ob_asset_format::collision::open_packs(&ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN")))
+            .transpose()
+            .map_err(|r| anyhow::anyhow!("{name}: the base set's collision packs are refused: {r}"))?;
+        if let Some(b) = &open_bodies {
+            log::info!("{name}: {} collision packs read from the base set's open items", b.len());
+        }
+        let pack_chunks: Vec<_> = match &open_bodies {
+            Some(bodies) => bodies.iter().map(|b| open_chunk(COLLISION_PACK, b)).collect(),
+            None => bundle::chunks(&stream, 0).filter(|c| c.id == COLLISION_PACK).collect(),
+        };
         let parsed_packs: Vec<_> = {
             use rayon::prelude::*;
             pack_chunks
@@ -393,11 +481,18 @@ impl World {
         let mut infos = Vec::new();
         let mut links = Vec::new();
         let mut volumes = Vec::new();
+        let open_volumes = open_shared.as_ref().and_then(|s| s.volumes.as_deref());
+        if let Some(body) = open_volumes {
+            volumes.extend(ob_formats::formats::collision::parse_collision_volumes(open_chunk(
+                ob_formats::formats::collision::COLLISION_VOLUMES,
+                body,
+            )));
+        }
         bundle::walk(bundle::chunks(&track_bun, 0), &mut |c| match c.id {
             smack::OBJECT_INFOS => infos.extend(smack::parse_infos(c)),
             smack::SCENERY_LINKS => links = smack::parse_scenery_links(c),
             smack::SCENERY_GROUPS => world.scenery_groups = smack::parse_scenery_groups(c),
-            ob_formats::formats::collision::COLLISION_VOLUMES => {
+            ob_formats::formats::collision::COLLISION_VOLUMES if open_volumes.is_none() => {
                 volumes.extend(ob_formats::formats::collision::parse_collision_volumes(c))
             }
             _ => {}
@@ -447,8 +542,9 @@ impl World {
             }
         });
         let hash = bin_hash("MARKER_GPS_AID");
+        let mut open = crate::open_lists::Lists::of(&ob_core::game_fs::path(game_root, "GLOBAL/InGameCommon.bun"));
         for list in lists {
-            let Ok(solids) = parse_solid_list(list) else { continue };
+            let Ok(solids) = open.next(list) else { continue };
             for solid in solids.into_iter().filter(|s| s.hash == hash) {
                 let radius = solid.vertices.iter().map(|v| Vec3::from(v.position).length()).fold(0.0f32, f32::max);
                 self.add_solid(solid);

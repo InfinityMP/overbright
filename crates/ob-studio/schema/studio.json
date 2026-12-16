@@ -430,6 +430,48 @@
               "type": "u8",
               "required": "no",
               "merge": false
+            },
+            {
+              "key": "math",
+              "type": "u8",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "build",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "data",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "settings",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "garage",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "rules",
+              "type": "u8",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "inputs",
+              "type": "u8",
+              "required": "no",
+              "merge": false
             }
           ]
         },
@@ -881,6 +923,12 @@
               "type": "text",
               "required": "yes",
               "merge": false
+            },
+            {
+              "key": "root",
+              "type": "text",
+              "required": "no",
+              "merge": false
             }
           ]
         },
@@ -1166,6 +1214,69 @@
       ]
     },
     {
+      "name": "lamps.put",
+      "kind": "edit",
+      "summary": "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+      "args": [
+        {
+          "key": "id",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Lamp"
+        },
+        {
+          "key": "position",
+          "type": "vec3",
+          "required": "no",
+          "merge": false,
+          "label": "Position"
+        },
+        {
+          "key": "colour",
+          "type": "list of u8",
+          "required": "no",
+          "merge": false,
+          "label": "Colour (red, green, blue, 0 to 255)"
+        },
+        {
+          "key": "radius",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Reach in metres"
+        },
+        {
+          "key": "inner",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Full-strength radius in metres"
+        },
+        {
+          "key": "intensity",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Strength (0 to 4)"
+        }
+      ]
+    },
+    {
+      "name": "lamps.remove",
+      "kind": "edit",
+      "summary": "Take a placed lamp away",
+      "args": [
+        {
+          "key": "id",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Lamp"
+        }
+      ]
+    },
+    {
       "name": "collision.remove",
       "kind": "edit",
       "summary": "Take out a wall of the original's collision, or a drawn wall or ground",
@@ -1246,6 +1357,41 @@
           "required": "no",
           "merge": false,
           "label": "Id"
+        }
+      ]
+    },
+    {
+      "name": "collision.mesh",
+      "kind": "edit",
+      "summary": "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+      "args": [
+        {
+          "key": "key",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Object"
+        },
+        {
+          "key": "surface",
+          "type": "u8",
+          "required": "no",
+          "merge": false,
+          "label": "Surface (default what the last build used, else 16)"
+        },
+        {
+          "key": "levels",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Floors compete by height, for overpasses (default as the last build)"
+        },
+        {
+          "key": "flip",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "The mesh winds clockwise (default as the last build)"
         }
       ]
     },
@@ -2108,7 +2254,7 @@
     {
       "name": "looks.find",
       "kind": "read",
-      "summary": "Find the region's world textures by name or hash, with where each is used (words after the command or --text)",
+      "summary": "Find the region's world textures by name or hash, with where each is used, or with --cars the car textures (words after the command or --text)",
       "args": [
         {
           "key": "text",
@@ -2116,6 +2262,13 @@
           "required": "yes",
           "merge": false,
           "label": "Words of the name, or the hash (0x1A2B3C4D)"
+        },
+        {
+          "key": "cars",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Search the car textures (the car files, no region) instead of the region's world textures"
         }
       ]
     },
@@ -3209,6 +3362,48 @@
           "required": "no",
           "merge": false,
           "label": "Car number (default 0)"
+        }
+      ]
+    },
+    {
+      "name": "runs.diff",
+      "kind": "read",
+      "summary": "Where two runs part ways: the first tick where any record differs (the player's inputs, every car's pose, speed, lap, wheels and drive channels, events, AI) with each value that differs, and the first tick whose state hash differs; two runs that match say so",
+      "args": [
+        {
+          "key": "run",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The run's name (`runs list`)"
+        },
+        {
+          "key": "with",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The run to compare it with"
+        }
+      ]
+    },
+    {
+      "name": "runs.diffstates",
+      "kind": "read",
+      "summary": "Every field that differs between two world state files (ob.state), each with its part of the world, its path and both values (the first 40 are listed, the count is complete); files of the same moment of a run match",
+      "args": [
+        {
+          "key": "state",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The first state file"
+        },
+        {
+          "key": "with",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The state file to compare it with"
         }
       ]
     },

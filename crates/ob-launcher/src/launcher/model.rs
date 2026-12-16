@@ -486,7 +486,12 @@ pub struct Model {
     /// The Online page's choices (off by default; [`super::online`]).
     pub online: super::online::OnlinePrefs,
     /// The hosted game's join code (or why there is none), read when the Online page opens in Host mode.
-    pub online_code: Option<Result<String, String>>,
+    /// The hosted game's join code and its room code (for the same network).
+    pub online_code: Option<Result<(String, String), String>>,
+    /// What the last hosting game learned from the router (the Online page shows it).
+    pub online_report: Option<super::online::PortmapReport>,
+    /// How the running (or last) game is connected, as the game wrote it (the Online page shows it).
+    pub online_conn: Option<ob_net::ConnStatus>,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -1574,9 +1579,21 @@ pub trait Env {
         Ok(())
     }
     /// The join code a hosted game gets with these choices.
-    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<(String, String), String> {
         let ip = p.address.trim().parse().unwrap_or(std::net::IpAddr::from([192, 168, 1, 20]));
-        Ok(ob_net::JoinCode::new(std::net::SocketAddr::new(ip, super::online::PORT), [0x5A; ob_net::FINGERPRINT_LEN]).to_text())
+        let code = ob_net::RoomCode { room: ob_net::RoomId::from_bits(0x9_ABCD), secret: ob_net::Secret::from_bits(0x1234_5678) };
+        Ok((
+            ob_net::JoinCode::with_secret(std::net::SocketAddr::new(ip, super::online::PORT), code.secret).to_text(),
+            code.to_text(),
+        ))
+    }
+    /// The last port-mapping report a hosting game wrote.
+    fn online_report(&self) -> Option<super::online::PortmapReport> {
+        None
+    }
+    /// The connection status the game kept in its file.
+    fn online_connection(&self) -> Option<ob_net::ConnStatus> {
+        None
     }
     /// Support files are written on a worker (the window's); else at once.
     fn background_support(&self) -> bool {
@@ -2156,6 +2173,8 @@ impl Env for RealEnv {
             prefs: self.prefs(),
             online: self.online(),
             online_code: None,
+            online_report: None,
+            online_conn: None,
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
             support_busy: false,
@@ -2430,8 +2449,16 @@ impl Env for RealEnv {
         ob_core::platform::fs::write_atomic(&f, p.text().as_bytes(), false).map_err(|e| e.to_string())
     }
 
-    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<(String, String), String> {
         super::online::host_code(p, &super::online::identity_file(&super::dirs::data_dir()))
+    }
+
+    fn online_report(&self) -> Option<super::online::PortmapReport> {
+        super::online::read_report(&super::online::identity_file(&super::dirs::data_dir()))
+    }
+
+    fn online_connection(&self) -> Option<ob_net::ConnStatus> {
+        super::online::read_connection(&super::online::identity_file(&super::dirs::data_dir()))
     }
 
     fn background_support(&self) -> bool {
@@ -2939,6 +2966,8 @@ impl Env for FakeEnv {
             prefs: self.prefs(),
             online: self.online(),
             online_code: None,
+            online_report: None,
+            online_conn: None,
             update: Default::default(),
             just_found: false,
             support_busy: false,

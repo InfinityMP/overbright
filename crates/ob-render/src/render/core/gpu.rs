@@ -3,6 +3,35 @@
 use crate::render::*;
 use crate::render::core::backend;
 
+/// The plain device kind (ob-core) for an adapter's device type.
+pub fn device_kind(t: wgpu::DeviceType) -> ob_core::adapter::DeviceKind {
+    use ob_core::adapter::DeviceKind as K;
+    match t {
+        wgpu::DeviceType::Other => K::Other,
+        wgpu::DeviceType::IntegratedGpu => K::Integrated,
+        wgpu::DeviceType::DiscreteGpu => K::Discrete,
+        wgpu::DeviceType::VirtualGpu => K::Virtual,
+        wgpu::DeviceType::Cpu => K::Cpu,
+    }
+}
+
+/// The adapter facts a crash report names.
+pub fn adapter_facts(info: &wgpu::AdapterInfo) -> ob_core::adapter::AdapterFacts {
+    ob_core::adapter::AdapterFacts {
+        name: info.name.clone(),
+        vendor: info.vendor,
+        device: info.device,
+        backend: format!("{:?}", info.backend),
+        driver: info.driver.clone(),
+        driver_info: info.driver_info.clone(),
+    }
+}
+
+/// Tells the settings and asset crates which adapter this is (their classes and the pack choice follow it).
+pub fn publish_adapter(info: &wgpu::AdapterInfo) {
+    ob_assets::upscale_pack::set_adapter(device_kind(info.device_type), info.vendor, info.device);
+}
+
 /// Pipelines built so far (a measuring aid: the benches count the
 /// ones built after a load's first frame, each a first-use hitch). Counted
 /// where a pipeline is made: [`Gpu::pipeline_cache`] (asked once per
@@ -118,7 +147,7 @@ impl GpuAhead {
             log::info!("gpu ahead: {} cannot show the window; another opened with it", gpu.adapter.get_info().name);
             return None;
         }
-        ob_settings::qol::crash::set_adapter(&gpu.adapter.get_info());
+        ob_settings::qol::crash::set_adapter(&adapter_facts(&gpu.adapter.get_info()));
         log_adapter(&gpu.adapter);
         gpu.publish();
         Some(gpu)
@@ -221,7 +250,7 @@ impl Gpu {
     /// The device and queue on `adapter`, with every optional feature it
     /// offers (each has a fallback, `backend::FALLBACKS`).
     async fn open(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<Gpu> {
-        ob_settings::qol::crash::set_adapter(&adapter.get_info());
+        ob_settings::qol::crash::set_adapter(&adapter_facts(&adapter.get_info()));
         log_adapter(&adapter);
         let gpu = Self::open_quiet(instance, adapter).await?;
         gpu.publish();
@@ -382,10 +411,10 @@ impl Gpu {
         });
         ob_settings::qol::set_rt_support(device.features().contains(rt::FEATURE));
         ob_settings::qol::set_rt_offered(rt::adapter_can(adapter));
-        ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, adapter.get_info().device_type);
-        ob_assets::upscale_pack::set_adapter(&adapter.get_info());
+        ob_settings::qol::set_gpu_caps(device.limits().max_texture_dimension_2d, device_kind(adapter.get_info().device_type));
+        publish_adapter(&adapter.get_info());
         ob_settings::qol::set_gpu_class(ob_settings::qol::classify_gpu(
-            adapter.get_info().device_type,
+            device_kind(adapter.get_info().device_type),
             ob_assets::upscale_pack::vram_bytes(),
         ));
         log::info!("GPU class: {} (the presets' effect tiers)", ob_settings::qol::gpu_class().name());
@@ -403,6 +432,26 @@ impl Gpu {
             }
         }
         ob_settings::qol::set_msaa_support(mask);
+        // The sample-mask forms (LOD Fade with MSAA, alpha-to-coverage):
+        // not on AMD's own Vulkan driver, which crashes building them (#682;
+        // asked of the device where each pipeline is made).
+        let info = adapter.get_info();
+        let mask_ok = backend::sample_mask_writes_ok(
+            info.backend,
+            &info.driver,
+            &info.driver_info,
+            std::env::var("NFSU2_SAMPLE_MASK").ok().as_deref(),
+        );
+        if !mask_ok {
+            log::info!(
+                "{} ({:?}, {} {}): no sample-mask shaders (LOD Fade dithers per pixel with MSAA, \
+                 the MSAA override keeps the alpha test)",
+                info.name,
+                info.backend,
+                info.driver,
+                info.driver_info
+            );
+        }
         ob_settings::qol::set_hdr_support(hdr_supported(adapter, specific, mask));
     }
 
@@ -444,6 +493,14 @@ impl Gpu {
     }
 
     /// The device's [`WorldShared`].
+    /// (LOD Fade forms, sample-mask forms) this device's world and car
+    /// sets have made into pipelines so far (a measuring aid, #682).
+    pub fn fragment_forms_built(&self) -> (u64, u64) {
+        let w = self.world.get().map_or((0, 0), |w| w.forms.built());
+        let c = self.car.get().map_or((0, 0), |c| c.forms.built());
+        (w.0 + c.0, w.1 + c.1)
+    }
+
     pub(crate) fn world_shared(&self) -> &WorldShared {
         self.world.get_or_init(|| WorldShared::new(self.disk_pipeline_cache().cloned(), self.tag))
     }

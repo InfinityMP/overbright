@@ -1,14 +1,16 @@
-//! The sprint race flow of a room: host picks, everybody loads, a server-timed countdown, finish reports, results.
+//! The race flow of a room, for every mode: host picks, everybody loads, a server-timed countdown, finish reports
+//! (a time or a score, as the mode says), results.
 //!
 //! The server does not run the race: each client drives itself (ghost sync). The server only decides who takes part,
 //! when "go" is, which reported times it believes, and the order.
 
 use crate::hub::{ConnId, Hub};
+use crate::plausible::{Limits, Watch};
 use ob_net_proto::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
-    Finished { time_ms: u32 },
+    Finished { value: RaceValue },
     TimedOut,
     Left,
 }
@@ -19,6 +21,9 @@ struct Racer {
     ready: bool,
     /// The outcome and when it was decided (server microseconds; ties and the order of non-finishers).
     outcome: Option<(Outcome, u64)>,
+    /// The server doubts this racer's positions or finish (#724); shown in the results.
+    flagged: bool,
+    watch: Watch,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +35,7 @@ enum Stage {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ActiveRace {
-    sprint: u32,
+    setup: RaceSetup,
     stage: Stage,
     racers: Vec<Racer>,
 }
@@ -42,9 +47,9 @@ impl ActiveRace {
 
     pub fn phase(&self) -> RacePhase {
         match self.stage {
-            Stage::Loading { .. } => RacePhase::Loading { sprint: self.sprint },
-            Stage::Countdown { go_at } => RacePhase::Countdown { sprint: self.sprint, go_at_us: go_at },
-            Stage::Running { go_at, .. } => RacePhase::Running { sprint: self.sprint, go_at_us: go_at },
+            Stage::Loading { .. } => RacePhase::Loading { setup: self.setup },
+            Stage::Countdown { go_at } => RacePhase::Countdown { setup: self.setup, go_at_us: go_at },
+            Stage::Running { go_at, .. } => RacePhase::Running { setup: self.setup, go_at_us: go_at },
         }
     }
 
@@ -54,7 +59,21 @@ impl ActiveRace {
 }
 
 impl Hub {
-    pub(crate) fn pick_sprint(&mut self, cid: ConnId, pid: u32, room: &str, sprint: u32, now: u64) {
+    /// Whether this server can run the picked race: laps only where the mode laps, and, where it has the track data,
+    /// a known track and the reverse option only on tracks that run both ways.
+    fn setup_allowed(&self, setup: &RaceSetup) -> bool {
+        if setup.laps != 1 && !setup.mode.lapped() {
+            return false;
+        }
+        match &self.cfg.tracks {
+            None => true,
+            Some(t) => {
+                t.0.get(&setup.track).is_some_and(|r| setup.options & race_options::REVERSE == 0 || r.reversible)
+            }
+        }
+    }
+
+    pub(crate) fn pick_race(&mut self, cid: ConnId, pid: u32, room: &str, setup: RaceSetup, now: u64) {
         let Some(r) = self.rooms.get(room) else { return };
         if r.host != pid {
             return self.send(cid, ServerMsg::Error(ErrorCode::NotHost));
@@ -62,13 +81,17 @@ impl Hub {
         if r.race.is_some() {
             return self.send(cid, ServerMsg::Error(ErrorCode::RaceBusy));
         }
-        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None }).collect();
+        if !self.setup_allowed(&setup) {
+            return self.send(cid, ServerMsg::Error(ErrorCode::BadRace));
+        }
+        let Some(r) = self.rooms.get(room) else { return };
+        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default() }).collect();
         let ids: Vec<u32> = racers.iter().map(|r| r.player).collect();
         let deadline = now + self.cfg.load_timeout_us;
         if let Some(r) = self.rooms.get_mut(room) {
-            r.race = Some(ActiveRace { sprint, stage: Stage::Loading { deadline }, racers });
+            r.race = Some(ActiveRace { setup, stage: Stage::Loading { deadline }, racers });
         }
-        self.send_to_room(room, ServerMsg::Race(RaceEvent::Load { sprint, racers: ids }));
+        self.send_to_room(room, ServerMsg::Race(RaceEvent::Load { setup, racers: ids }));
         self.send_room(room);
     }
 
@@ -82,30 +105,53 @@ impl Hub {
         self.advance_room(room, now);
     }
 
-    pub(crate) fn finish_report(&mut self, cid: ConnId, pid: u32, room: &str, time_ms: u32, now: u64) {
+    pub(crate) fn finish_report(&mut self, cid: ConnId, pid: u32, room: &str, value: RaceValue, now: u64) {
         let (min_ms, tol, drift) = (self.cfg.min_race_ms, self.cfg.finish_tolerance_ms, self.cfg.finish_drift_permille);
-        let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else {
+        let Some(race) = self.rooms.get(room).and_then(|r| r.race.as_ref()) else {
             return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
         };
         let Stage::Running { go_at, .. } = race.stage else {
             return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
         };
+        let setup = race.setup;
+        let floor_ms = self.cfg.tracks.as_ref().and_then(|t| t.min_race_ms(&setup)).unwrap_or(0).max(min_ms);
         let elapsed_ms = now.saturating_sub(go_at) / 1000;
-        // A time cannot be shorter than the shortest sprint, nor reach beyond what has passed since go. Only the
-        // server's own clock is read: its go time and the moment this report arrived. The client's wall clock never
-        // enters (the report is a duration), and the allowance (a fixed part for the start offset and the network,
-        // a part per thousand for a fast client clock) keeps an honest client with a drifting clock from a strike.
-        if !finish_believable(time_ms, elapsed_ms, min_ms, tol, drift) {
+        // The report must be the kind the mode ranks by. A time cannot be shorter than the shortest race (the first
+        // check, everywhere: `min_race_ms`; the second only where the server has the track's data: laps times the
+        // track's minimum lap time), nor reach beyond what has passed since go. Only the server's own clock is read:
+        // its go time and the moment this report arrived. The client's wall clock never enters (the report is a
+        // duration), and the allowance (a fixed part for the start offset and the network, a part per thousand for a
+        // fast client clock) keeps an honest client with a drifting clock from a strike.
+        let believable = match (setup.mode.scoring(), value) {
+            (Scoring::Time, RaceValue::Time(t)) => finish_believable(t, elapsed_ms, floor_ms, tol, drift),
+            (Scoring::Score, RaceValue::Score(_)) => true,
+            _ => false,
+        };
+        if !believable {
             self.send(cid, ServerMsg::Error(ErrorCode::BadFinish));
+            self.flag_player(pid, room, now);
             return self.strike_conn(cid, now);
         }
+        // With the track's length: a time finish must be backed by ground covered in the positions (inferred: half
+        // of laps times the route length; the finish still counts, flagged).
+        let need_m = match (&self.cfg.tracks, value) {
+            (Some(t), RaceValue::Time(_)) => t.0.get(&setup.track).map(|r| {
+                f64::from(r.length_m) * f64::from(setup.laps) * f64::from(self.cfg.progress_permille) / 1000.0
+            }),
+            _ => None,
+        };
+        let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else { return };
         let Some(r) = race.racer(pid) else { return };
         if r.outcome.is_some() {
             return; // reported already
         }
-        r.outcome = Some((Outcome::Finished { time_ms }, now));
+        let short = need_m.is_some_and(|need| r.watch.path_m() < need);
+        r.outcome = Some((Outcome::Finished { value }, now));
         if let Stage::Running { first_finish, .. } = &mut race.stage {
             first_finish.get_or_insert(now);
+        }
+        if short {
+            self.flag_player(pid, room, now);
         }
         self.advance_room(room, now);
         self.send_room_if_exists(room);
@@ -115,6 +161,73 @@ impl Hub {
         if self.rooms.contains_key(room) {
             self.send_room(room);
         }
+    }
+
+    /// Holds a pose a racer sent against the checks, while the race runs.
+    pub(crate) fn watch_pose(&mut self, pid: u32, pose: &Pose, now: u64) {
+        let lim = Limits {
+            max_speed_mps: self.cfg.max_speed_mps,
+            slack_m: self.cfg.jump_slack_m,
+            max_resets: self.cfg.max_resets,
+        };
+        let window = self.cfg.watch_window_us;
+        let Some(room) = self.players.get(&pid).map(|p| p.room.clone()) else { return };
+        let Some(race) = self.rooms.get_mut(&room).and_then(|r| r.race.as_mut()) else { return };
+        if !matches!(race.stage, Stage::Running { .. }) {
+            return;
+        }
+        let Some(r) = race.racer(pid) else { return };
+        if r.outcome.is_some() {
+            return;
+        }
+        if let Some(why) = r.watch.pose(pose, now, window, &lim) {
+            log::info!("flag: player {pid} in {room}: {why:?}");
+            self.flag_player(pid, &room, now);
+        }
+    }
+
+    /// Marks the player's result flagged and counts it; repeated flags take the player out of the room (no ban: the
+    /// host can let it back in).
+    pub(crate) fn flag_player(&mut self, pid: u32, room: &str, now: u64) {
+        if let Some(r) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()).and_then(|r| r.racer(pid)) {
+            r.flagged = true;
+        }
+        let (max, cooldown) = (self.cfg.max_flags, self.cfg.flag_cooldown_us);
+        let Some(p) = self.players.get_mut(&pid) else { return };
+        if p.flags > 0 && now.saturating_sub(p.last_flag_us) < cooldown {
+            return;
+        }
+        p.flags += 1;
+        p.last_flag_us = now;
+        if p.flags < max {
+            return;
+        }
+        let (cid, name) = (p.conn, p.profile.name.to_lowercase());
+        self.send(cid, ServerMsg::Removed(RemovedReason::Flagged));
+        if let Some(r) = self.rooms.get_mut(room) {
+            r.barred.push((name, cid));
+        }
+        self.remove_player(pid, now, false);
+        self.greeted_again(cid);
+        self.send_barred(room);
+    }
+
+    fn send_barred(&mut self, room: &str) {
+        let Some(r) = self.rooms.get(room) else { return };
+        let names: Vec<String> = r.barred.iter().map(|(n, _)| n.clone()).collect();
+        let Some(host) = self.players.get(&r.host).map(|p| p.conn) else { return };
+        self.send(host, ServerMsg::Barred { names });
+    }
+
+    /// The host lets a removed player join again.
+    pub(crate) fn let_rejoin(&mut self, cid: ConnId, pid: u32, room: &str, name: &str) {
+        let Some(r) = self.rooms.get_mut(room) else { return };
+        if r.host != pid {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NotHost));
+        }
+        let lower = name.to_lowercase();
+        r.barred.retain(|(n, _)| *n != lower);
+        self.send_barred(room);
     }
 
     pub(crate) fn abort_race(&mut self, cid: ConnId, pid: u32, room: &str, _now: u64) {
@@ -160,7 +273,7 @@ impl Hub {
         let mut start_countdown = None;
         let mut finished = false;
         let mut aborted = false;
-        let sprint = race.sprint;
+        let setup = race.setup;
         match race.stage {
             Stage::Loading { deadline } => {
                 let all_ready = race.racers.iter().filter(|r| r.outcome.is_none()).all(|r| r.ready);
@@ -208,7 +321,7 @@ impl Hub {
         }
         if finished {
             let entries = self.rooms.get(room).and_then(|r| r.race.as_ref()).map(results).unwrap_or_default();
-            return self.end_race(room, Some((sprint, entries)));
+            return self.end_race(room, Some((setup, entries)));
         }
         if changed {
             self.send_room_if_exists(room);
@@ -216,12 +329,12 @@ impl Hub {
     }
 
     /// Ends the race: results (or an abort notice) to the room, the room is idle again.
-    fn end_race(&mut self, room: &str, results: Option<(u32, Vec<ResultEntry>)>) {
+    fn end_race(&mut self, room: &str, results: Option<(RaceSetup, Vec<ResultEntry>)>) {
         if let Some(r) = self.rooms.get_mut(room) {
             r.race = None;
         }
         let ev = match results {
-            Some((sprint, entries)) => RaceEvent::Results { sprint, entries },
+            Some((setup, entries)) => RaceEvent::Results { setup, entries },
             None => RaceEvent::Aborted,
         };
         self.send_to_room(room, ServerMsg::Race(ev));
@@ -231,37 +344,54 @@ impl Hub {
 
 /// Whether a reported race time can be true when `elapsed_ms` have passed on the server since the go time.
 pub(crate) fn finish_believable(time_ms: u32, elapsed_ms: u64, min_ms: u32, tol_ms: u32, drift_permille: u32) -> bool {
-    let allowed =
-        elapsed_ms.saturating_add(u64::from(tol_ms)) + elapsed_ms.saturating_mul(u64::from(drift_permille)) / 1000;
+    let allowed = elapsed_ms
+        .saturating_add(u64::from(tol_ms))
+        .saturating_add(elapsed_ms.saturating_mul(u64::from(drift_permille)) / 1000);
     time_ms >= min_ms && u64::from(time_ms) <= allowed
 }
 
-/// The final order: finishers by time (the earlier report first on a tie), then the others in the order they dropped.
+/// The final order: finishers by time (lowest first) or by score (highest first), the earlier report first on a tie,
+/// then the others in the order they dropped.
 fn results(race: &ActiveRace) -> Vec<ResultEntry> {
-    let mut fin: Vec<(u32, u64, u32)> = Vec::new(); // (time, when, player)
+    let mut fin: Vec<(u64, u64, u32, RaceValue)> = Vec::new(); // (rank key, when, player, value)
     let mut rest: Vec<(u64, u32, FinishStatus)> = Vec::new();
     for r in &race.racers {
         match r.outcome {
-            Some((Outcome::Finished { time_ms }, at)) => fin.push((time_ms, at, r.player)),
+            Some((Outcome::Finished { value }, at)) => {
+                let key = match value {
+                    RaceValue::Time(t) => u64::from(t),
+                    RaceValue::Score(s) => u64::from(u32::MAX - s),
+                };
+                debug_assert!((race.setup.mode.scoring() == Scoring::Score) == matches!(value, RaceValue::Score(_)));
+                fin.push((key, at, r.player, value));
+            }
             Some((Outcome::TimedOut, at)) => rest.push((at, r.player, FinishStatus::TimedOut)),
             Some((Outcome::Left, at)) => rest.push((at, r.player, FinishStatus::Left)),
             None => {}
         }
     }
-    fin.sort();
+    fin.sort_by_key(|&(key, at, player, _)| (key, at, player));
     rest.sort_by_key(|&(at, player, _)| (at, player));
+    let flagged: Vec<u32> = race.racers.iter().filter(|r| r.flagged).map(|r| r.player).collect();
     let mut out = Vec::new();
-    for (i, (time_ms, _, player)) in fin.into_iter().enumerate() {
+    for (i, (_, _, player, value)) in fin.into_iter().enumerate() {
         out.push(ResultEntry {
             player,
             place: (i + 1).min(255) as u8,
             status: FinishStatus::Finished,
-            time_ms: Some(time_ms),
+            value: Some(value),
+            flagged: flagged.contains(&player),
         });
     }
     let base = out.len();
     for (i, (_, player, status)) in rest.into_iter().enumerate() {
-        out.push(ResultEntry { player, place: (base + i + 1).min(255) as u8, status, time_ms: None });
+        out.push(ResultEntry {
+            player,
+            place: (base + i + 1).min(255) as u8,
+            status,
+            value: None,
+            flagged: flagged.contains(&player),
+        });
     }
     out
 }

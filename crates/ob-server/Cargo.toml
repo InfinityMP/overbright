@@ -13,6 +13,10 @@ name = "ob_server"
 name = "ob-server"
 path = "src/main.rs"
 
+[[bin]]
+name = "ob-rv-probe"
+path = "src/rv_probe.rs"
+
 [dependencies]
 ob-net-proto = { path = "../ob-net-proto" }
 ob-net = { path = "../ob-net" }

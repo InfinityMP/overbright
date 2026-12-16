@@ -65,6 +65,45 @@ impl Validate for Profile {
     }
 }
 
+impl Validate for RaceSetup {
+    fn validate(&self) -> Result<(), &'static str> {
+        if !(1..=MAX_LAPS).contains(&self.laps) {
+            return Err("laps");
+        }
+        if self.options & !race_options::ALL != 0 {
+            return Err("race options");
+        }
+        Ok(())
+    }
+}
+
+impl Validate for RaceValue {
+    fn validate(&self) -> Result<(), &'static str> {
+        match *self {
+            RaceValue::Time(t) if t > MAX_RACE_MS => Err("finish time"),
+            RaceValue::Score(s) if s > MAX_SCORE => Err("score"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for ResultEntry {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.value.map_or(Ok(()), |v| v.validate())
+    }
+}
+
+impl Validate for RacePhase {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            RacePhase::Idle => Ok(()),
+            RacePhase::Loading { setup } | RacePhase::Countdown { setup, .. } | RacePhase::Running { setup, .. } => {
+                setup.validate()
+            }
+        }
+    }
+}
+
 impl Validate for ClientMsg {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
@@ -75,7 +114,9 @@ impl Validate for ClientMsg {
             }
             ClientMsg::SetProfile(p) => p.validate(),
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
-            ClientMsg::FinishReport { time_ms } if *time_ms > MAX_RACE_MS => Err("finish time"),
+            ClientMsg::PickRace(setup) => setup.validate(),
+            ClientMsg::FinishReport(v) => v.validate(),
+            ClientMsg::LetRejoin { name } => text_ok(name, NAME_CHARS, false),
             _ => Ok(()),
         }
     }
@@ -105,6 +146,7 @@ impl Validate for RoomState {
         if self.players.len() > MAX_PLAYERS {
             return Err("too many players");
         }
+        self.race.validate()?;
         self.players.iter().try_for_each(|p| p.profile.validate())
     }
 }
@@ -113,7 +155,12 @@ impl Validate for RaceEvent {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
             RaceEvent::Load { racers, .. } if racers.len() > MAX_PLAYERS => Err("too many racers"),
+            RaceEvent::Load { setup, .. } => setup.validate(),
             RaceEvent::Results { entries, .. } if entries.len() > MAX_PLAYERS => Err("too many results"),
+            RaceEvent::Results { setup, entries } => {
+                setup.validate()?;
+                entries.iter().try_for_each(Validate::validate)
+            }
             _ => Ok(()),
         }
     }
@@ -128,6 +175,8 @@ impl Validate for ServerMsg {
         match self {
             ServerMsg::Room(r) => r.validate(),
             ServerMsg::Race(r) => r.validate(),
+            ServerMsg::Barred { names } if names.len() > MAX_PLAYERS => Err("too many names"),
+            ServerMsg::Barred { names } => names.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false)),
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
             _ => Ok(()),
         }

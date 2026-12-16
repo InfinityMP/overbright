@@ -3221,6 +3221,27 @@ fn check_without_the_music_says_so() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #802: a copy without an in-game speech bank is usable with its own
+/// title and a plain detail row; a language's own bank is named.
+#[test]
+fn check_without_the_voices_says_so() {
+    use super::check::{self, CheckState};
+    let mut r = super::headless::fake_check(&[], &[], &[], false);
+    let s = r.summary.as_mut().unwrap();
+    assert_eq!(s.state(), CheckState::Ready);
+    s.speech = Some("SDATA/sdat.viv holds no in-game speech bank".into());
+    assert_eq!(s.state(), CheckState::MoviesMissing);
+    assert_eq!(check::verdict(&s, false).title, check::VOICES_MISSING);
+    assert!(check::verdict(&s, false).text.contains("Rachel and the other voices stay silent"));
+    let rows = s.rows();
+    assert!(rows.iter().any(|r| r.0 == "sum_files" && r.1 == super::ui::Mark::Warn && r.3.ends_with("· no voices")));
+    assert!(s.details().iter().any(|(m, t)| *m == super::ui::Mark::Warn && t.starts_with("No in-game voices: SDATA")));
+    s.speech = None;
+    s.speech_bank = Some("German voices (speech/UG2_Speech_GR)".into());
+    assert_eq!(s.state(), CheckState::Ready);
+    assert!(s.details().iter().any(|(m, t)| *m == super::ui::Mark::Ok && t == "In-game voices: German voices (speech/UG2_Speech_GR)"));
+}
+
 /// docs/troubleshooting.md's game check table names the screen's titles.
 #[test]
 fn troubleshooting_table_matches_the_check_screen() {
@@ -3241,6 +3262,7 @@ fn troubleshooting_table_matches_the_check_screen() {
         check::MOVIES_MISSING.to_string(),
         check::MENUS_MISSING.to_string(),
         check::MUSIC_MISSING.to_string(),
+        check::VOICES_MISSING.to_string(),
         check::CHANGED.to_string(),
         check::UNKNOWN.to_string(),
         super::model::Issue::NoText { others: Vec::new() }.words().title,
@@ -3941,4 +3963,93 @@ fn a_dropped_run_note_is_free_while_processes_start() {
     for h in hs { h.join().unwrap(); }
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(miss, 0, "missed {miss}");
+}
+
+/// A text field's clipboard keys: Ctrl+V pastes the clipboard's text into the focused field (whitespace and line
+/// breaks around and inside a code dropped), Ctrl+C copies the field's whole text, Ctrl+A then a paste replaces it, and
+/// Ctrl+X cuts it. The model's fake clipboard stands in for the system's.
+#[test]
+fn text_fields_paste_copy_cut_and_select_all() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = super::headless::state_app(&env, &fonts, "online-join", 1280, 720, 1.0).unwrap();
+    let code = ob_net::JoinCode::with_secret("203.0.113.7:27020".parse().unwrap(), ob_net::Secret::from_bits(0x1357_9BDF));
+    let text = code.to_text();
+    assert_eq!(text.len(), 17, "{text}");
+    click(&mut a, &fonts, "online_code");
+    super::model::COPIED.with(|c| *c.borrow_mut() = Some(format!("  \r\n{}\n{}\r\n ", &text[..9], &text[10..])));
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, format!("{}{}", &text[..9], &text[10..]), "pasted as one line");
+    assert!(a.model.online.problem().is_none(), "a pasted code is accepted: {:?}", a.model.online.problem());
+    assert_eq!(ob_net::JoinTarget::parse(&a.model.online.code).unwrap(), ob_net::JoinTarget::Direct(code));
+    // Copy takes the field's whole text.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    key(&mut a, &fonts, Key::Copy);
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some(a.model.online.code.as_str()));
+    // Select all, then a paste replaces the text.
+    super::model::COPIED.with(|c| *c.borrow_mut() = Some("K7Q2-9XMB".into()));
+    key(&mut a, &fonts, Key::SelectAll);
+    assert!(a.st.field_all);
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, "K7Q2-9XMB");
+    // Cut copies and empties.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    key(&mut a, &fonts, Key::Cut);
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some("K7Q2-9XMB"));
+    assert_eq!(a.model.online.code, "");
+    // Nothing to paste: the field is kept and the page says so.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    a.model.online.code = "ABC".into();
+    a.rebuild(&fonts);
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, "ABC");
+}
+
+/// The Online page's meeting-server field, relay switch, room code and connection line (#715).
+#[test]
+fn the_online_page_takes_a_meeting_server_and_shows_how_the_game_is_connected() {
+    use super::ui::Edit;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let texts = |a: &App| -> Vec<String> { a.ui.widgets.iter().flat_map(|w| w.texts.iter().map(|t| t.text.clone())).collect() };
+    let has = |a: &App, s: &str| texts(a).iter().any(|t| t.contains(s));
+    // Off by default: no field, nothing shown.
+    let off = super::headless::state_app(&env, &fonts, "online-off", 1280, 720, 1.0).unwrap();
+    assert!(!off.ui.widgets.iter().any(|w| w.id == Some("online_rv")));
+    // On, the field is empty and there is no relay switch; typing an address brings the switch and the status.
+    let mut a = super::headless::state_app(&env, &fonts, "online-join", 1280, 720, 1.0).unwrap();
+    assert!(a.model.online.rendezvous.is_empty());
+    assert!(a.ui.widgets.iter().any(|w| w.id == Some("online_rv")));
+    assert!(!a.ui.widgets.iter().any(|w| w.id == Some("online_relay")));
+    a.event(&Event::Edit("online_rv", Edit::Insert("203.0.113.5:27030".into())));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.rendezvous, "203.0.113.5:27030");
+    assert!(a.ui.widgets.iter().any(|w| w.id == Some("online_relay")));
+    a.event(&Event::Toggle("online_relay"));
+    assert!(!a.model.online.relay);
+    // A wrong address is explained in plain words.
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.rebuild(&fonts);
+    assert!(has(&a, "needs a port"), "{:?}", texts(&a));
+    // Each state's line names the path.
+    for (state, words) in [
+        ("online-join-punched", "Connected, punched through the routers, ping 31 ms"),
+        ("online-join-relayed", "Connected, relayed, ping 84 ms"),
+        ("online-join-failed", "Failed: The host could not be reached directly or by punching, and no relay is set"),
+        ("online-host-rv", "Waiting for players, port mapped, on the meeting server"),
+    ] {
+        let a = super::headless::state_app(&env, &fonts, state, 1280, 720, 1.0).unwrap();
+        assert!(has(&a, words) || has(&a, &words[..words.len().min(60)]), "{state}: {:?}", texts(&a));
+    }
+    // A hosting game's room code is the one the game says it has; Copy copies that one.
+    let mut h = super::headless::state_app(&env, &fonts, "online-host-rv", 1280, 720, 1.0).unwrap();
+    assert!(has(&h, "K7Q2-9XMB"));
+    assert!(!h.ui.widgets.iter().any(|w| w.id == Some("online_copy")), "with a meeting server there is no address to give out");
+    h.event(&Event::Activate("online_copy_lan"));
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some("K7Q2-9XMB"));
 }

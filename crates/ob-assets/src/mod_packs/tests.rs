@@ -219,6 +219,7 @@ fn full_mod() -> MapMod {
                 tint: Some([0.5, 0.5, 2.0]),
             },
         ],
+        lamps: vec![ob_map::tools::map::format::PlacedLamp::new("lamp-1", "L4RA", Vec3::new(5.0, 6.0, 7.0))],
     }
 }
 
@@ -1111,6 +1112,44 @@ fn an_added_car_unit_is_read_by_the_car_load() {
     }
 }
 
+/// A pack carries its add-on vinyls: `vinyls/vinyls.toml` and the pictures of each declared vinyl (and nothing the
+/// file does not declare), marked as affecting play; a file that does not read is not carried.
+#[test]
+fn a_pack_carries_add_on_vinyls_and_their_pictures() {
+    let _serial = serial();
+    let _c = ob_core::cache::override_dir(scratch("vinyls_text-cache"));
+    let maps = scratch("vinyls_text");
+    make(&maps, "stripes", &MapMod { name: "Stripes".into(), ..Default::default() }, false);
+    let dir = maps.join("stripes");
+    let toml = "[[vinyl]]\nid = \"stripe\"\ngroup = \"Stripes\"\nremap = true\n";
+    std::fs::create_dir_all(dir.join("vinyls/images/STRIPE")).unwrap();
+    std::fs::create_dir_all(dir.join("vinyls/images/OTHER")).unwrap();
+    std::fs::write(dir.join("vinyls/vinyls.toml"), toml).unwrap();
+    for f in ["STRIPE/PEUGOT.png", "STRIPE/PEUGOT.mask.png", "OTHER/PEUGOT.png"] {
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([1, 2, 3, 255])).save(dir.join("vinyls/images").join(f)).unwrap();
+    }
+    let out = scratch("vinyls_text-out");
+    let e = export_map_mod(&maps, "stripes", &out, None, &opts()).unwrap();
+    let root = scratch("vinyls_text-root");
+    unpack(&e.to, &root);
+    assert_eq!(std::fs::read_to_string(root.join("vinyls/vinyls.toml")).unwrap(), toml);
+    assert!(root.join("vinyls/images/STRIPE/PEUGOT.png").is_file() && root.join("vinyls/images/STRIPE/PEUGOT.mask.png").is_file());
+    assert!(!root.join("vinyls/images/OTHER").exists(), "a picture of an undeclared vinyl is not carried");
+    let manifest = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(manifest.contains("\"cars\"") && manifest.contains("affects_play = true"), "{manifest}");
+    // The unpacked folder reads as the mod does.
+    let v = crate::car::addon_vinyls::read_declarations(toml, "x", &root).unwrap();
+    assert_eq!(v[0].art_cars(), ["PEUGOT"]);
+    std::fs::write(dir.join("vinyls/vinyls.toml"), "[[vinyl]\nnot toml").unwrap();
+    let e = export_map_mod(&maps, "stripes", &out, None, &opts()).unwrap();
+    let r2 = scratch("vinyls_text-root2");
+    unpack(&e.to, &r2);
+    assert!(!r2.join("vinyls").exists());
+    for d in [maps, out, root, r2] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
 /// The example mod (`examples/mod-pack/garage-example`): exported as a pack, switched on, its car unit is the one the
 /// test car's generator writes and reads through the car load, and its record overlays read.
 #[test]
@@ -1134,6 +1173,11 @@ fn the_example_pack_exports_mounts_and_reads() {
     let unit = crate::car::UnitFiles::load(&game, "OBGARAGE").unwrap();
     let names: Vec<&str> = unit.solids.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, crate::car::sample_unit::solid_names("OBGARAGE"));
+    // Its vinyl is declared and listed for the added car, the one it has a picture for.
+    let declared = crate::car::addon_parts::declared();
+    assert_eq!(declared.vinyls.len(), 1);
+    assert_eq!(declared.vinyls[0].art_cars(), ["OBGARAGE"]);
+    assert!(crate::car::addon_vinyls::images(&declared.vinyls[0], "OBGARAGE").is_some());
     // The overlays read for the kinds they name and no other.
     let roots = overlay_roots();
     assert!(roots.iter().any(|r| r.0 == "garage-example"));

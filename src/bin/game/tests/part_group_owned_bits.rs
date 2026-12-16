@@ -246,7 +246,7 @@ fn record_rival_trails() {
         e.races.clear();
     }
     game.start_race(event, true, false).unwrap();
-    while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
         game.advance_for(1.0 / 60.0).unwrap();
     }
     let mut text = String::new();

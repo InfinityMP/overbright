@@ -7,7 +7,7 @@ use glam::{Mat4, Vec2, Vec3};
 const GAME_FOV_X: f32 = 1.1;
 const GAME_FOV_Y: f32 = 1.1 / 0.869_565_2;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub position: Vec3,
     /// Heading around +Z, radians; 0 looks down +Y.
@@ -37,7 +37,7 @@ pub struct Camera {
 
 /// A headset eye's orientation (in world space) and field of view (OpenXR's four half-angles, radians: left and
 /// down negative), for [`Camera::eye`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EyeView {
     pub forward: Vec3,
     pub up: Vec3,
@@ -54,7 +54,7 @@ impl Camera {
 
     pub fn looking_at(eye: Vec3, target: Vec3) -> Camera {
         let d = (target - eye).normalize();
-        Camera::new(eye, d.x.atan2(d.y), d.z.asin())
+        Camera::new(eye, crate::detmath::atan2(d.x, d.y), crate::detmath::asin(d.z))
     }
 
     /// A camera at `eye` looking at `target`, with `up` leaning the horizon.
@@ -66,8 +66,8 @@ impl Camera {
     }
 
     pub fn forward(&self) -> Vec3 {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
+        let (sy, cy) = crate::detmath::sin_cos(self.yaw);
+        let (sp, cp) = crate::detmath::sin_cos(self.pitch);
         Vec3::new(sy * cp, cy * cp, sp)
     }
 
@@ -88,8 +88,8 @@ impl Camera {
         let f = eye.forward.normalize_or(Vec3::Y);
         Camera {
             position,
-            yaw: f.x.atan2(f.y),
-            pitch: f.z.clamp(-1.0, 1.0).asin(),
+            yaw: crate::detmath::atan2(f.x, f.y),
+            pitch: crate::detmath::asin(f.z.clamp(-1.0, 1.0)),
             up: eye.up,
             jitter: Vec2::ZERO,
             eye: Some(eye),
@@ -136,8 +136,8 @@ impl Camera {
             // The h / w and m00 factor of the aspect mode (Hor+ by
             // default, `display::view_aspect`; native at 4:3).
             let (hw, across) = super::aspect::view_aspect(aspect);
-            proj.x_axis.x = across / (fov * GAME_FOV_X * 0.5).tan();
-            proj.y_axis.y = 1.0 / (fov * GAME_FOV_Y * hw * 0.5).tan();
+            proj.x_axis.x = across / crate::detmath::tan(fov * GAME_FOV_X * 0.5);
+            proj.y_axis.y = 1.0 / crate::detmath::tan(fov * GAME_FOV_Y * hw * 0.5);
         }
         #[cfg(feature = "dev-harness")]
         projections::record(aspect, self.game_fov, self.fov_y, proj.x_axis.x, proj.y_axis.y, (GAME_FOV_X, GAME_FOV_Y));
@@ -157,8 +157,8 @@ impl Camera {
 /// An off-centre perspective projection from a headset eye's four half-angles, right-handed with depth 0..1 like
 /// `Mat4::perspective_rh` (`near` to 0 and `far` to 1, either way round): the symmetric case equals it.
 fn off_centre(e: &EyeView, near: f32, far: f32) -> Mat4 {
-    let (l, r) = (e.angle_left.tan(), e.angle_right.tan());
-    let (d, u) = (e.angle_down.tan(), e.angle_up.tan());
+    let (l, r) = (crate::detmath::tan(e.angle_left), crate::detmath::tan(e.angle_right));
+    let (d, u) = (crate::detmath::tan(e.angle_down), crate::detmath::tan(e.angle_up));
     let (w, h) = (r - l, u - d);
     let range = far / (near - far);
     glam::Mat4::from_cols(

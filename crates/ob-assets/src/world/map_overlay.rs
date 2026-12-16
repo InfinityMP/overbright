@@ -184,7 +184,12 @@ impl World {
         let drawn = super::DrawnCollision::of(region, mods.iter().flat_map(|(_, m)| &m.collision));
         let looks: Vec<(&str, &crate::tools::map::PropLook)> =
             mods.iter().flat_map(|(f, m)| m.looks.iter().map(move |l| (f.as_str(), l))).collect();
-        if edits.is_empty() && drawn.is_empty() && looks.iter().all(|(_, l)| !l.region.eq_ignore_ascii_case(region)) {
+        let lamps: Vec<&crate::tools::map::PlacedLamp> = mods.iter().flat_map(|(_, m)| m.lamps.iter()).collect();
+        if edits.is_empty()
+            && drawn.is_empty()
+            && looks.iter().all(|(_, l)| !l.region.eq_ignore_ascii_case(region))
+            && lamps.iter().all(|l| !l.region.eq_ignore_ascii_case(region))
+        {
             return;
         }
         let _t = ob_core::prof::span("World: map mods");
@@ -279,6 +284,7 @@ impl World {
         if applied.collision.unmatched > 0 {
             log::warn!("map mods: {} removed collision face(s) for {region} are not in its collision", applied.collision.unmatched);
         }
+        self.apply_lamps(region, &lamps);
         self.apply_looks(region, &looks);
         self.light_placements = Default::default();
         self.light_by_section = Default::default();
@@ -595,6 +601,7 @@ impl Grid {
     /// Hand `f` every placement that could be nearer to `at` than `best`
     /// (rings of cells outwards until the next ring is farther than the
     /// best found).
+    #[allow(clippy::disallowed_methods, reason = "the keys are sorted before use")]
     fn visit(&self, at: Vec3, best: &mut Best, mut f: impl FnMut(u32, &mut Best)) {
         for &i in &self.odd {
             f(i, best);
@@ -609,8 +616,10 @@ impl Grid {
             .max()
             .unwrap_or(0);
         if !at.is_finite() || reach > 512 {
-            for l in self.cells.values() {
-                for &i in l {
+            let mut keys: Vec<&(i32, i32)> = self.cells.keys().collect();
+            keys.sort_unstable();
+            for k in keys {
+                for &i in &self.cells[k] {
                     f(i, best);
                 }
             }
@@ -898,6 +907,7 @@ impl World {
     /// before the call is the original, which this keeps at hand ([`Base`])
     /// for every later call: an edit then re-derives the placements from
     /// original and mod without a reload.
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
     pub fn reapply_map_mod(&mut self, region: &str, folder: &str, map: &MapMod) -> bool {
         // The looks come off first (the edits below work on the models as loaded) and are made again at the end.
         let looks_before = self.look_state();
@@ -1253,6 +1263,8 @@ impl World {
         (live.entries, live.adds, live.order) = (entries, adds, order);
         self.map_overlay.index.live = Some(live);
         let looks: Vec<(&str, &crate::tools::map::PropLook)> = map.looks.iter().map(|l| (folder, l)).collect();
+        let lamps: Vec<&crate::tools::map::PlacedLamp> = map.lamps.iter().collect();
+        self.apply_lamps(region, &lamps);
         self.apply_looks(region, &looks);
         if self.look_state() != looks_before {
             any = true;

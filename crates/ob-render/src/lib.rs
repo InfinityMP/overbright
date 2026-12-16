@@ -1,5 +1,5 @@
 //! Overbright's render layer (ARCHITECTURE.md "Layers"): the GPU renderer with its native and enhanced passes and
-//! WGSL shaders, the sky, the rear-view mirror, the GPU timing scopes and the monitor facts. On ob-core, ob-formats,
+//! WGSL shaders, the rear-view mirror, the GPU timing scopes and the monitor facts. On ob-core, ob-formats,
 //! ob-settings, ob-assets and ob-sim.
 
 /// This crate's build id (build_support/build_id.rs): the caches its code makes are named and checked by it.
@@ -55,5 +55,4 @@ pub(crate) mod qol {
 }
 
 pub mod rear_view;
-pub mod sky;
 pub mod render;

@@ -293,7 +293,7 @@ pub fn summarize(ms: &[f32]) -> Option<Summary> {
 /// launcher's prepare step's stamp is there (docs/developing/prepare.md).
 pub fn cache_state(dir: Option<&std::path::Path>) -> String {
     let Some(dir) = dir else { return "no cache folder".into() };
-    let Ok(entries) = std::fs::read_dir(dir) else { return "cache folder empty (new)".into() };
+    let Ok(entries) = ob_core::dir_order::read_dir(dir) else { return "cache folder empty (new)".into() };
     let (mut files, mut bytes, mut pipelines, mut stamp) = (0u64, 0u64, 0u64, false);
     for e in entries.flatten() {
         let Ok(meta) = e.metadata() else { continue };

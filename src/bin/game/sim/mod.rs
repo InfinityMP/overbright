@@ -1,16 +1,21 @@
-pub(crate) mod ai;
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
+
+pub(crate) use ob_world::{ai, race, traffic};
 pub(crate) mod car_id;
-pub(crate) mod drive;
-pub(crate) mod effects;
 pub(crate) mod encounters;
 pub(crate) mod event_camera;
 pub(crate) mod explore;
-pub(crate) mod race;
-pub(crate) mod replay;
+pub(crate) mod drive;
+pub(crate) mod effects;
+
+
+
+
+
 pub(crate) mod rng;
 pub(crate) mod session;
 pub(crate) mod tick_settings;
-pub(crate) mod traffic;
+
 
 use crate::*;
 pub(crate) use tick_settings::TickSettings;
@@ -21,6 +26,15 @@ pub(crate) use tick_settings::TickSettings;
 /// (were `Game` fields).
 pub(crate) struct SimSession {
     pub(crate) drive: Option<Drive>,
+    /// What only the drawing reads of the drive (`Some` exactly when
+    /// `drive` is).
+    pub(crate) view: Option<DriveView>,
+    /// The scene holding the cars: a shop's drive-in or drive-out, a race's start or ending, the career's start, the
+    /// dyno (`ob_sim::shop_scene`); the world's tick plays it (`ob_world::session::Session`).
+    pub(crate) scene: Option<ShopRun>,
+    /// The race start scene's characters (`ob_assets::character`): the starter and the crowd, played on to the
+    /// scene's end (header +0x28) after the green light ends the scene's camera.
+    pub(crate) crowd: Option<SceneCrowd>,
     /// A race paused by the pause menu.
     pub(crate) paused_race: Option<Race>,
     /// The last finished race with its recording, for the post-race
@@ -71,6 +85,10 @@ pub(crate) struct SimSession {
     /// posted, waiting for the audio's `impact_sounds` (were process-wide
     /// queues in `ob_audio::audio`); the tick's come in `TickEvents::contacts`.
     pub(crate) contact_sounds: ob_sim::drive::ContactSounds,
+    /// The world's collision stamp counters (the pair list's order, the
+    /// contact records' identities): the game's one world numbers its
+    /// pairs and records from these, lent to each tick (`Game::update`).
+    pub(crate) collision_stamps: ob_sim::drive::CollisionStamps,
     /// The map editor's custom race being raced (its route in place of
     /// its base track's, `Game::map_race_route`); None outside one.
     pub(crate) map_race: Option<ob_map::tools::map::format::CustomRace>,
@@ -82,6 +100,9 @@ impl SimSession {
     pub(crate) fn new(route_triggers: career::RouteTriggers, ai: Option<AiData>) -> SimSession {
         SimSession {
             drive: None,
+            view: None,
+            scene: None,
+            crowd: None,
             paused_race: None,
             replay: None,
             race_globals: Default::default(),
@@ -98,6 +119,7 @@ impl SimSession {
             traffic_paints: Vec::new(),
             menu_car_pending: false,
             contact_sounds: Default::default(),
+            collision_stamps: Default::default(),
             map_race: None,
         }
     }

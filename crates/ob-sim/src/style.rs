@@ -53,7 +53,7 @@ use ob_assets::nitrous::refill_fraction;
 
 /// A push that passed the contact callback's gate (0x56FB30; see
 /// `CarState::style_contact`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hit {
     /// The record's summed pushes (+0x60).
     pub strength: f32,
@@ -65,7 +65,7 @@ pub struct Hit {
 
 /// One of the car's pairs with another car (the pair list 0x86B490 as
 /// 0x56F180 walks it).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NearPair {
     /// The pair's identity (when it was made; the list's order).
     pub id: u64,
@@ -87,7 +87,7 @@ pub struct NearPair {
 }
 
 /// The misc style manager (0x56CE00, racer +0x1DC): the detectors' state.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Misc {
     /// +0x08 / +0x09: no hit over 10 since the last section / lap
     /// (1 from the constructor; a hit over 10 clears them and +0x0A, whose

@@ -16,20 +16,27 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 exclude = ["fuzz"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
 [workspace.dependencies]
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
-glam = { version = "0.32", features = ["bytemuck"] }
+# glam's `libm` feature: its own sin/cos/atan2 (Quat::from_rotation_z, Vec2::from_angle, ...) come from the pure-Rust
+# libm, the same bits on every system, as ob_core::detmath's (#701, the one math rebase: docs/developing/checks.md,
+# "The same-everywhere math rebase"). scripts/checks/detmath.sh fails without it.
+glam = { version = "0.32", features = ["bytemuck", "libm", "serde"] }
+# The pure-Rust math ob_core::detmath is made of (issue #700).
+libm = "0.2"
 wgpu = "30"
 winit = "0.30"
 pollster = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# The PNG items of the textures kind (ob-asset-format); already in the tree through image.
+png = "0.18"
 log = "0.4"
 env_logger = "0.11"
 rayon = "1"
@@ -44,13 +51,15 @@ toml = { version = "1.1.4", default-features = false, features = ["parse", "serd
 serde = { version = "1.0.229", features = ["derive"] }
 semver = "1.0.28"
 serde_json = { version = "1.0.137", features = ["float_roundtrip"] }
+# The world state file's body (ob-world `state_file`, docs/developing/state-file.md).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 libc = "0.2"
 ab_glyph = "0.2.32"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # One version for every package of the workspace (the release's).
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -66,6 +75,10 @@ ob-settings = { path = "crates/ob-settings" }
 ob-assets = { path = "crates/ob-assets" }
 # The simulation layer (crates/ob-sim: the driving physics, the AI, contacts, weather, opponents, the scenes' per-tick rules).
 ob-sim = { path = "crates/ob-sim" }
+# The world crate (crates/ob-world: the player's car and its world stepped with no window, graphics, audio or pad).
+ob-world = { path = "crates/ob-world" }
+# The controller layer (crates/ob-pad: gamepad and wheel input, force feedback and rumble output).
+ob-pad = { path = "crates/ob-pad" }
 # The audio layer (crates/ob-audio: the sound banks, the engine and car voices, the music and speech, the mix map and the mixer).
 ob-audio = { path = "crates/ob-audio" }
 # The render layer (crates/ob-render: the GPU renderer and its shaders, the sky, the rear-view mirror, the GPU timing scopes, the monitor facts).
@@ -110,8 +123,6 @@ profiling.workspace = true
 # the system allocator on small machines; `--no-default-features` builds
 # with the system allocator only.
 mimalloc = { version = "0.1", optional = true, default-features = false }
-# Gamepads and joysticks (the DirectInput 8 path of the original, `pad`).
-gilrs = "0.11"
 # SHA-256 of the game's key files (`fingerprint`: --check-game, crash
 # reports). RustCrypto, MIT OR Apache-2.0.
 sha2.workspace = true
@@ -136,18 +147,6 @@ serde_json.workspace = true
 # The allocator's memory probe (/proc/meminfo, sysctl) before main.
 libc.workspace = true
 
-# Force feedback on Windows (`pad::ff_out::dinput`): the DirectInput 8 calls
-# of the original through Microsoft's `windows` bindings, MIT OR Apache-2.0,
-# already in the tree through cpal and gilrs (no new crate).
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.62"
-features = [
-    "Win32_Devices_HumanInterfaceDevice",
-    "Win32_Foundation",
-    "Win32_System_LibraryLoader",
-    "Win32_UI_WindowsAndMessaging",
-]
-
 [dev-dependencies]
 # Property-based fuzzing of the file readers (tests/fuzz_readers.rs).
 # MIT OR Apache-2.0.
@@ -170,7 +169,7 @@ vr = ["ob-render/vr", "ob-launcher/vr"]
 # error. The checks, the gate, perf.sh and pgo.sh build with it:
 # `cargo build --release --features dev-harness`; the game's tests need it
 # too (`cargo test --release --features dev-harness`).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness"]
+dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness", "ob-assets/dev-harness", "ob-sim/dev-harness", "ob-world/dev-harness", "ob-audio/dev-harness", "ob-render/dev-harness", "ob-menus/dev-harness", "ob-launcher/dev-harness", "ob-look/dev-harness", "ob-presence/dev-harness"]
 
 # Integration tests that use the developer harness's library aids
 # (`frontend::drawn_texts`): built only with `dev-harness`.

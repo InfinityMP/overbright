@@ -39,8 +39,7 @@ mod layer;
 pub use layer::TEST_MOUNT;
 pub use added::{AddedUnit, NAME_MAX as ADDED_NAME_MAX, Refusal as AddedRefusal, added_names, added_reads, mount_added, unmount_added, valid_name as valid_added_name};
 pub use layer::{
-    FileBytes, FileReader, Layer, Lookup, Mapped, Presence, absent_count, counts, has_item, identity, items_of, layered, lookup, misses, mount, mounted, peek,
-    open_file, open_reader, read_file, unmount,
+    FileBytes, FileReader, Layer, Lookup, Mapped, Presence, absent_count, counts, has_item, identity, items_of, layered, lookup, misses, mount, mounted, open_file, open_reader, open_route, open_route_file, open_route_parts, ROUTE_CACHE, peek, read_file, read_route, sparse, unmount,
 };
 
 /// Why a name was refused.
@@ -122,7 +121,7 @@ fn listing(dir: &Path, fresh: bool) -> Option<Arc<Listing>> {
     // Listed outside the lock (directories with thousands of entries);
     // two threads listing the same directory keep the later result.
     let mut l = Listing::new();
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
+    for e in crate::dir_order::read_dir(dir).ok()?.flatten() {
         let name = e.file_name();
         l.entry(name.to_string_lossy().to_ascii_lowercase()).or_default().push(name);
     }
@@ -223,7 +222,7 @@ pub fn list(root: &Path, rel: &str) -> Option<Vec<String>> {
     }
     let dir = find(root, rel)?;
     // Listed afresh (as the callers did): a file added meanwhile is seen.
-    let mut v: Vec<String> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> = crate::dir_order::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     Some(v)
 }

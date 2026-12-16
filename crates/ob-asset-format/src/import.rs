@@ -50,7 +50,7 @@ pub const EXE: &str = "SPEED2.EXE";
 /// kind joins the registry or an existing kind's decoder changes ([`crate::graduate::Kind::since_epoch`]; a test
 /// fails when a registered kind is newer than this). A base set records the epoch of the importer that last wrote
 /// it; a set newer than the running build is refused (`VER.4`), an older one is offered the graduations it lacks.
-pub const EPOCH: u32 = 3;
+pub const EPOCH: u32 = 4;
 
 /// The version of every stage-0 import unit: a whole-file copy.
 pub const UNIT_VERSION: u32 = 1;
@@ -149,7 +149,7 @@ pub(crate) fn io_err(what: &str, p: &Path, e: std::io::Error) -> Refusal {
 
 /// Lists the content folders of `root` (§2). Reads only.
 pub fn scan(root: &Path) -> Result<Scan, Refusal> {
-    let top = std::fs::read_dir(root).map_err(|e| io_err("cannot read the game folder", root, e))?;
+    let top = ob_core::dir_order::read_dir(root).map_err(|e| io_err("cannot read the game folder", root, e))?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let mut exe = None;
@@ -179,6 +179,7 @@ pub fn scan(root: &Path) -> Result<Scan, Refusal> {
         )));
     }
     files.sort_by_key(|f: &SourceFile| f.path.to_ascii_uppercase());
+    skipped.sort();
     if let Some(w) = files.windows(2).find(|w| w[0].path.eq_ignore_ascii_case(&w[1].path)) {
         return Err(imp1(format!("{} and {} differ only in case", w[0].path, w[1].path)));
     }
@@ -191,7 +192,7 @@ fn walk(
     files: &mut Vec<SourceFile>,
     skipped: &mut Vec<(String, String)>,
 ) -> Result<(), Refusal> {
-    let rd = std::fs::read_dir(dir).map_err(|e| io_err("cannot read", dir, e))?;
+    let rd = ob_core::dir_order::read_dir(dir).map_err(|e| io_err("cannot read", dir, e))?;
     for e in rd {
         let e = e.map_err(|e| io_err("cannot read", dir, e))?;
         let name = e.file_name().to_string_lossy().into_owned();
@@ -1025,6 +1026,24 @@ pub struct UnitRecord {
     pub kind: Option<String>,
     /// The Eq1 reference hash (`model`).
     pub model: Option<Digest>,
+    /// The kinds and versions of a unit of several kinds (`parts = "cars:4,ai-tuning:1"`); empty for one kind.
+    pub parts: Vec<(String, u32)>,
+}
+
+impl UnitRecord {
+    /// Every kind that graduated the unit with its version, in record order: `parts`, or the one `kind`
+    /// (`kind` is the names joined by `+` for a unit of several).
+    pub fn recorded(&self) -> Vec<(String, u32)> {
+        if !self.parts.is_empty() {
+            return self.parts.clone();
+        }
+        self.kind.iter().map(|k| (k.clone(), self.version)).collect()
+    }
+
+    /// Whether `kind` is among the kinds that graduated the unit.
+    pub fn has_kind(&self, kind: &str) -> bool {
+        self.recorded().iter().any(|(n, _)| n == kind)
+    }
 }
 
 /// Reads `<set>/import.toml`.
@@ -1081,6 +1100,13 @@ pub fn read_record(set: &Path) -> Result<Record, Refusal> {
                 decoded: u.get("state").and_then(|v| v.as_str()) == Some("decoded"),
                 kind: u.get("kind").and_then(|v| v.as_str()).map(str::to_string),
                 model: u.get("model").and_then(|v| v.as_str()).and_then(|d| Digest::parse(d).ok()),
+                parts: u
+                    .get("parts")
+                    .and_then(|v| v.as_str())
+                    .into_iter()
+                    .flat_map(|s| s.split(','))
+                    .filter_map(|p| p.split_once(':').and_then(|(n, v)| Some((n.to_string(), v.parse().ok()?))))
+                    .collect(),
             },
         );
     }

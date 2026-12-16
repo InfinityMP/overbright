@@ -9,9 +9,11 @@ pub mod browser;
 pub mod camera;
 pub mod collision;
 pub mod crash_note;
+pub mod lamps;
 pub mod menu;
 pub mod modes;
 pub mod overlay;
+pub mod places;
 pub mod props;
 pub mod race_strip;
 pub mod races;
@@ -37,6 +39,8 @@ pub mod worklight;
 
 #[cfg(test)]
 mod docs_tests;
+#[cfg(test)]
+pub(crate) mod places_tests;
 #[cfg(test)]
 mod views_tests;
 

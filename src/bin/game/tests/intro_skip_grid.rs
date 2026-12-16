@@ -30,7 +30,7 @@ fn run(scene_number: u8, skip: Option<f32>, hz: f32) -> Handoff {
     let event =
         game.game_data.career.stage_events(&game.game_data.root, 1).into_iter().find(|e| e.kind == career::EventKind::Drag).unwrap().index;
     game.start_race(event, false, false).unwrap();
-    let scene = game.scenes.shop.as_ref().unwrap();
+    let scene = game.sim.scene.as_ref().unwrap();
     assert_eq!(
         scene.scene.kind,
         ob_sim::shop_scene::SceneKind::Intro(scene_number),
@@ -47,7 +47,7 @@ fn run(scene_number: u8, skip: Option<f32>, hz: f32) -> Handoff {
     let mut at_cut = None;
     let mut cut_centres = None;
     for _ in 0..(30.0 * hz) as usize {
-        if !skipped && skip_frame.is_some_and(|f| game.scenes.shop.as_ref().is_some_and(|s| s.frame >= f)) {
+        if !skipped && skip_frame.is_some_and(|f| game.sim.scene.as_ref().is_some_and(|s| s.frame >= f)) {
             let controller_state = |game: &Game| {
                 let Mode::Race(race) = &game.mode else { panic!("race") };
                 race.racers.rivals
@@ -66,7 +66,7 @@ fn run(scene_number: u8, skip: Option<f32>, hz: f32) -> Handoff {
             assert_eq!(controller_state(&game), before, "seek must preserve existing route/driver state");
             let Mode::Race(race) = &game.mode else { panic!("race") };
             let d = game.sim.drive.as_ref().unwrap();
-            let run = game.scenes.shop.as_ref().unwrap();
+            let run = game.sim.scene.as_ref().unwrap();
             for (car, state, slot) in std::iter::once((&d.car, &d.state, race.grid_slot + 1))
                 .chain(race.racers.rivals.iter().map(|r| (&r.car, &r.state, r.slot + 1)))
             {
@@ -93,7 +93,7 @@ fn run(scene_number: u8, skip: Option<f32>, hz: f32) -> Handoff {
         game.advance(1.0 / hz).unwrap();
         let Mode::Race(race) = &game.mode else { panic!("race changed") };
         let poses = || race.racers.rivals.iter().map(|r| r.state.position).collect::<Vec<_>>();
-        if at_cut.is_none() && game.scenes.shop.as_ref().is_some_and(|s| s.frame >= cut) {
+        if at_cut.is_none() && game.sim.scene.as_ref().is_some_and(|s| s.frame >= cut) {
             at_cut = Some(poses());
             cut_centres = Some(
                 race.racers.rivals

@@ -1,7 +1,8 @@
 //! Bundles (`.obz`) and pack files (`.obpk`) (layout.md §4): ZIP archives of a restricted profile (APPNOTE.TXT
 //! 6.3.10) that any ZIP tool opens and Overbright memory-maps.
 //!
-//! The reader reads the central directory once and checks the whole profile (`LAY.1`); a stored entry is a slice
+//! The reader reads the central directory once and checks the whole profile (`LAY.1`; the game's open of a base
+//! set's bundle reads the directory alone and leaves the local headers to `verify`); a stored entry is a slice
 //! of the mapped file (zero copy), a deflated one is inflated on use with its CRC-32 checked. The writer is
 //! deterministic: entries' data in the order they are added (the unit's load order), the central directory
 //! sorted by logical path, every stored entry's data aligned to 64 bytes through the alignment extra field
@@ -29,7 +30,7 @@ pub const DOS_TIME: u16 = 0;
 /// The manifest's logical path, the first data of a `.obpk`.
 pub const MANIFEST: &str = "pack.toml";
 /// Extensions of payload entries a base set's bundle stores, never deflates (outside `residual/`).
-pub const PAYLOAD_EXTENSIONS: &[&str] = &["bin", "ktx2", "png", "eagl", "ivf"];
+pub const PAYLOAD_EXTENSIONS: &[&str] = &["bin", "ktx2", "png", "dds", "eagl", "ivf"];
 
 const LOCAL_SIG: u32 = 0x0403_4B50;
 const CENTRAL_SIG: u32 = 0x0201_4B50;
@@ -170,7 +171,38 @@ impl Bundle {
         let f = std::fs::File::open(path).map_err(io)?;
         // SAFETY: as in `open`.
         let map = unsafe { memmap2::Mmap::map(&f) }.map_err(io)?;
-        Bundle::new(Backing::Shared(std::sync::Arc::new(map)), kind)
+        // A bundle's local headers repeat its central directory (checked when it was written and by `verify`),
+        // so the game's open reads the directory alone: one contiguous run of the map, not a page per entry.
+        let local = if kind == Kind::Bundle { Local::Trusted } else { Local::Checked };
+        let entries = directory(&map, kind, local)?;
+        Ok(Bundle { data: Backing::Shared(std::sync::Arc::new(map)), kind, entries })
+    }
+
+    /// [`Bundle::open`] for the game's own reading of a base set's bundle ([`Bundle::open_shared`]'s check, the map
+    /// not shared): the directory alone is read, the local headers are left to [`Bundle::verify`].
+    pub fn open_index(path: &std::path::Path, kind: Kind) -> Result<Bundle, Refusal> {
+        let io = |e: std::io::Error| lay1(format!("cannot read {}: {e}", path.display()));
+        let f = std::fs::File::open(path).map_err(io)?;
+        // SAFETY: as in `open`.
+        let map = unsafe { memmap2::Mmap::map(&f) }.map_err(io)?;
+        let local = if kind == Kind::Bundle { Local::Trusted } else { Local::Checked };
+        let entries = directory(&map, kind, local)?;
+        Ok(Bundle { data: Backing::Mapped(map), kind, entries })
+    }
+
+    /// [`Bundle::open_shared`] for a bundle already verified in full (its digest checked, or its size, time and inode
+    /// as a stamp of that check): the central directory is read and bounds-checked, but the checks that a verified
+    /// bundle has passed are not repeated: no name rule, no case clash, no comparison with the local headers (which
+    /// would touch a page of the file per entry), no overlap sort. A bundle that is not what was verified gives
+    /// wrong bytes, as with a trusted digest.
+    pub fn open_shared_trusted(path: &std::path::Path, kind: Kind) -> Result<Bundle, Refusal> {
+        let io = |e: std::io::Error| lay1(format!("cannot read {}: {e}", path.display()));
+        let f = std::fs::File::open(path).map_err(io)?;
+        // SAFETY: as in `open`.
+        let map = unsafe { memmap2::Mmap::map(&f) }.map_err(io)?;
+        let data = Backing::Shared(std::sync::Arc::new(map));
+        let entries = directory(&data, kind, Local::Verified)?;
+        Ok(Bundle { data, kind, entries })
     }
 
     /// The shared map of a bundle opened with [`Bundle::open_shared`].
@@ -187,7 +219,7 @@ impl Bundle {
     }
 
     fn new(data: Backing, kind: Kind) -> Result<Bundle, Refusal> {
-        let entries = directory(&data, kind)?;
+        let entries = directory(&data, kind, Local::Checked)?;
         Ok(Bundle { data, kind, entries })
     }
 
@@ -231,6 +263,10 @@ impl Bundle {
 
     /// Checks every entry's CRC-32 (stored ones in place, deflated ones inflated).
     pub fn verify(&self) -> Result<(), Refusal> {
+        // A bundle opened by its directory alone: every local header is read and compared now.
+        if directory(&self.data, self.kind, Local::Checked)? != self.entries {
+            return Err(lay1("the local headers differ from the central directory"));
+        }
         for e in &self.entries {
             let data = self.read(e)?;
             if e.method == Method::Stored && ob_formats::formats::tpf::zip_crc(&data) != e.crc {
@@ -257,8 +293,21 @@ impl Bundle {
     }
 }
 
-/// Reads and checks the central directory and every local header.
-fn directory(b: &[u8], kind: Kind) -> Result<Vec<Entry>, Refusal> {
+/// Whether the local headers are read when the directory is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Local {
+    /// Every local header is read and compared with the central one.
+    Checked,
+    /// The directory alone (a bundle of a base set, `Kind::Bundle`): its entries' data offsets follow from the
+    /// central extra field, which a bundle writes identically in both headers.
+    Trusted,
+    /// A bundle verified in full ([`Bundle::open_shared_trusted`]): as `Trusted`, and the checks that a verified
+    /// bundle has passed are not repeated either (name rule, case clash, overlap sort).
+    Verified,
+}
+
+/// Reads and checks the central directory and, when `local` says so, every local header.
+fn directory(b: &[u8], kind: Kind, local: Local) -> Result<Vec<Entry>, Refusal> {
     let len = b.len() as u64;
     if len >= MAX_BUNDLE {
         return Err(lay1("a bundle of 4 GiB or more"));
@@ -289,7 +338,7 @@ fn directory(b: &[u8], kind: Kind) -> Result<Vec<Entry>, Refusal> {
     let mut entries = Vec::with_capacity(count as usize);
     let mut at = cd_offset;
     for _ in 0..count {
-        let e = central_entry(b, at, cd_offset, kind)?;
+        let e = central_entry(b, at, cd_offset, kind, local)?;
         at = e.1;
         entries.push(e.0);
     }
@@ -305,6 +354,9 @@ fn directory(b: &[u8], kind: Kind) -> Result<Vec<Entry>, Refusal> {
             };
             return Err(lay1(why).at_path(&w[1].path));
         }
+    }
+    if local == Local::Verified {
+        return Ok(entries);
     }
     names::case_unique(entries.iter().map(|e| e.path.as_str())).map_err(|r| lay1(r.message))?;
     // No two entries' bytes overlap, and none starts before the previous one ends.
@@ -323,7 +375,7 @@ fn directory(b: &[u8], kind: Kind) -> Result<Vec<Entry>, Refusal> {
 
 /// One central directory header at `at`, checked against its local header; returns the entry and where the next
 /// header starts.
-fn central_entry(b: &[u8], at: u64, cd_offset: u64, kind: Kind) -> Result<(Entry, u64), Refusal> {
+fn central_entry(b: &[u8], at: u64, cd_offset: u64, kind: Kind, local: Local) -> Result<(Entry, u64), Refusal> {
     if u32_at(b, at)? != CENTRAL_SIG {
         return Err(lay1("a broken central directory").at_offset(at));
     }
@@ -368,6 +420,16 @@ fn central_entry(b: &[u8], at: u64, cd_offset: u64, kind: Kind) -> Result<(Entry
     if path.ends_with('/') {
         return fail("a directory entry");
     }
+    if local == Local::Verified {
+        // The local header repeats the central one (verified): its extra field is the central one's, so the data
+        // starts after both names and extras, and no page of the entry is touched.
+        let data_offset = header + 30 + n + m;
+        if data_offset + csize > cd_offset {
+            return fail("the entry's data runs past the central directory");
+        }
+        let entry = Entry { path, method, crc, stored_size: csize, size, header_offset: header, data_offset };
+        return Ok((entry, next));
+    }
     names::logical_path(&path, false).map_err(|r| lay1(r.message).at_path(&path))?;
     if method == Method::Stored && csize != size {
         return fail("a stored entry whose two sizes differ");
@@ -376,41 +438,42 @@ fn central_entry(b: &[u8], at: u64, cd_offset: u64, kind: Kind) -> Result<(Entry
         return fail("a stored entry over 1 GiB");
     }
     let central_align = alignment_field(extra).map_err(|r| r.at_path(&path))?;
-    // The local header repeats the central one.
-    if u32_at(b, header)? != LOCAL_SIG {
-        return fail("no local header where the directory says");
-    }
-    let same = u16_at(b, header + 6)? == flags
-        && u16_at(b, header + 8)? == method.code()
-        && u16_at(b, header + 10)? == time
-        && u16_at(b, header + 12)? == date
-        && u32_at(b, header + 14)? == crc
-        && u64::from(u32_at(b, header + 18)?) == csize
-        && u64::from(u32_at(b, header + 22)?) == size
-        && u16_at(b, header + 26)? as u64 == n
-        && b.get((header + 30) as usize..(header + 30 + n) as usize) == Some(name_bytes);
-    if !same {
-        return fail("the local header differs from the central directory");
-    }
-    let local_m = u16_at(b, header + 28)? as u64;
-    let local_extra = b
-        .get((header + 30 + n) as usize..(header + 30 + n + local_m) as usize)
-        .ok_or_else(|| lay1("truncated").at_path(&path))?;
-    let data_offset = header + 30 + n + local_m;
+    let data_offset = if local == Local::Trusted {
+        header + 30 + n + m
+    } else {
+        // The local header repeats the central one.
+        if u32_at(b, header)? != LOCAL_SIG {
+            return fail("no local header where the directory says");
+        }
+        let same = u16_at(b, header + 6)? == flags
+            && u16_at(b, header + 8)? == method.code()
+            && u16_at(b, header + 10)? == time
+            && u16_at(b, header + 12)? == date
+            && u32_at(b, header + 14)? == crc
+            && u64::from(u32_at(b, header + 18)?) == csize
+            && u64::from(u32_at(b, header + 22)?) == size
+            && u16_at(b, header + 26)? as u64 == n
+            && b.get((header + 30) as usize..(header + 30 + n) as usize) == Some(name_bytes);
+        if !same {
+            return fail("the local header differs from the central directory");
+        }
+        let local_m = u16_at(b, header + 28)? as u64;
+        let local_extra = b
+            .get((header + 30 + n) as usize..(header + 30 + n + local_m) as usize)
+            .ok_or_else(|| lay1("truncated").at_path(&path))?;
+        if kind == Kind::Bundle && local_extra != extra {
+            return fail("the local and central extra fields differ");
+        }
+        header + 30 + n + local_m
+    };
     if data_offset + csize > cd_offset {
         return fail("the entry's data runs past the central directory");
     }
     if method == Method::Stored && !data_offset.is_multiple_of(ALIGN) && kind == Kind::Bundle {
         return fail("a stored entry not aligned to 64 bytes");
     }
-    if kind == Kind::Bundle {
-        // Written identically in both headers, so each entry's data offset follows from the directory alone.
-        if local_extra != extra {
-            return fail("the local and central extra fields differ");
-        }
-        if method == Method::Stored && central_align != Some(ALIGN as u16) {
-            return fail("a stored entry without the 64-byte alignment field");
-        }
+    if kind == Kind::Bundle && method == Method::Stored && central_align != Some(ALIGN as u16) {
+        return fail("a stored entry without the 64-byte alignment field");
     }
     let entry = Entry { path, method, crc, stored_size: csize, size, header_offset: header, data_offset };
     Ok((entry, next))
@@ -589,6 +652,28 @@ mod tests {
         );
     }
 
+    /// The trusted open of a verified bundle gives the entries the full open gives, without reading the local headers.
+    #[test]
+    fn a_trusted_open_gives_the_same_entries() {
+        let dir = std::env::temp_dir().join(format!("ob-bundle-trusted-{}", ob_core::unique_tag()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("x.obz");
+        std::fs::write(&path, sample(Kind::Bundle)).unwrap();
+        let full = Bundle::open_shared(&path, Kind::Bundle).unwrap();
+        let trusted = Bundle::open_shared_trusted(&path, Kind::Bundle).unwrap();
+        assert_eq!(full.entries(), trusted.entries());
+        for e in trusted.entries() {
+            assert_eq!(full.read(full.get(&e.path).unwrap()).unwrap(), trusted.read(e).unwrap(), "{}", e.path);
+        }
+        // Still bounds-checked: a directory that runs past its file is refused even when trusted.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let end = bytes.len() - 22;
+        bytes[end + 16..end + 20].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(Bundle::open_shared_trusted(&path, Kind::Bundle).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn pack_file_puts_the_manifest_first() {
         let b = Bundle::from_bytes(sample(Kind::PackFile), Kind::PackFile).unwrap();
@@ -664,6 +749,37 @@ mod tests {
             Kind::Bundle,
         );
         assert!(msg.contains("extra") || msg.contains("alignment"), "{msg}");
+    }
+
+    #[test]
+    fn index_open_reads_the_directory_and_verify_the_local_headers() {
+        let ok = sample(Kind::Bundle);
+        let dir = std::env::temp_dir().join(format!("ob-bundle-index-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.obz");
+        std::fs::write(&good, &ok).unwrap();
+        // The same entries as the checked open, and the same bytes from each.
+        let (full, idx) =
+            (Bundle::open(&good, Kind::Bundle).unwrap(), Bundle::open_index(&good, Kind::Bundle).unwrap());
+        assert_eq!(full.entries(), idx.entries());
+        idx.verify().unwrap();
+        // A local header's name broken (the first entry's, at offset 30): the checked open refuses it; the index
+        // open does not read it, `verify` does.
+        let mut bad = ok.clone();
+        bad[30] ^= 1;
+        let badf = dir.join("bad.obz");
+        std::fs::write(&badf, &bad).unwrap();
+        assert!(Bundle::open(&badf, Kind::Bundle).is_err());
+        let b = Bundle::open_index(&badf, Kind::Bundle).unwrap();
+        assert_eq!(b.verify().err().unwrap().rule, Rule::Lay1);
+        // A directory that runs a stored entry past the central directory is refused by the index open too.
+        let c = cd(&ok);
+        let mut long = ok;
+        long[c + 24..c + 28].copy_from_slice(&u32::MAX.to_le_bytes());
+        let longf = dir.join("long.obz");
+        std::fs::write(&longf, &long).unwrap();
+        assert!(Bundle::open_index(&longf, Kind::Bundle).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

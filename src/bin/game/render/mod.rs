@@ -6,4 +6,5 @@ pub(crate) mod native;
 pub(crate) mod snapshot;
 pub(crate) mod state;
 pub(crate) mod streak;
+pub(crate) mod drive_view;
 pub(crate) mod visuals;

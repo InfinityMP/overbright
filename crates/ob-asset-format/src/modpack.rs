@@ -46,6 +46,23 @@ pub struct Installed {
 }
 
 impl Installed {
+    /// Whether the pack holds a file of the collision page (`world/<REGION>/collision/…`): collision is not
+    /// changed by mod packs in this version (collision.md §4, `COL.7`).
+    fn holds_collision(&self) -> bool {
+        let is = |p: &str| {
+            let mut c = p.split('/');
+            c.next() == Some("world") && c.next().is_some_and(|r| !r.is_empty()) && c.next() == Some("collision") && c.next().is_some()
+        };
+        match &self.source {
+            Source::Folder(d) => ob_core::dir_order::read_dir(d.join("world"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|r| r.path().join("collision").read_dir().is_ok_and(|mut e| e.next().is_some())),
+            Source::File(f) => Bundle::open(f, bundle::Kind::PackFile).is_ok_and(|b| b.entries().iter().any(|e| is(&e.path))),
+        }
+    }
+
     /// Whether the pack holds a file or folder at the logical path `rel` (`residual`, `import.toml`).
     fn has(&self, rel: &str) -> bool {
         match &self.source {
@@ -75,7 +92,7 @@ pub fn mods_dir(app: &Path) -> PathBuf {
 /// not `.obpk` are not mod packs of this kind and are skipped silently; a pack that is broken is reported.
 pub fn scan(dir: &Path) -> Scan {
     let mut out = Scan::default();
-    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return out };
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
@@ -264,6 +281,8 @@ pub fn plan_with(dir: &Path, base: Option<&BaseId>, engine: &semver::Version, ex
             .and_then(|()| {
                 if p.has("residual") || p.has("import.toml") {
                     Err("holds residual data or an import record, which only a base set may (MRG.6)".to_string())
+                } else if p.holds_collision() {
+                    Err("holds collision files, which a mod pack may not change in this version (COL.7)".to_string())
                 } else {
                     Ok(())
                 }

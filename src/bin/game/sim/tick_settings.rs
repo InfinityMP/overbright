@@ -51,6 +51,11 @@ pub(crate) struct TickSettings {
     /// The Enhancements page's Field Of View offset (radians, 0 native):
     /// the chase camera's angle.
     pub(crate) fov_offset: f32,
+    /// Free Nitrous Purge (opt-in; the player's car; forced off online by
+    /// `Game::update_world`).
+    pub(crate) free_purge: bool,
+    /// Outrun Road Gap (opt-in; forced off online by `Game::update_world`).
+    pub(crate) outrun_road_gap: bool,
 }
 
 impl TickSettings {
@@ -73,6 +78,8 @@ impl TickSettings {
             ambient_detail: ob_settings::qol::ambient_detail(),
             sky: ob_settings::qol::sky(),
             fov_offset: ob_settings::qol::fov_offset(),
+            free_purge: ob_settings::qol::free_purge(),
+            outrun_road_gap: ob_settings::qol::outrun_road_gap(),
         }
     }
 }
@@ -98,6 +105,8 @@ impl Default for TickSettings {
             ambient_detail: 0,
             sky: 0,
             fov_offset: 0.0,
+            free_purge: false,
+            outrun_road_gap: false,
         }
     }
 }

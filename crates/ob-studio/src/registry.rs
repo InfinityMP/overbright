@@ -200,6 +200,7 @@ pub fn kind(short: &str) -> Option<&'static Kind> {
 const TEXT: Ty = Ty::Str { min: 0, max: usize::MAX, pattern: None };
 const F32: Ty = Ty::Def("f32", &Ty::F32);
 const VEC3: Ty = Ty::Def("vec3", &Ty::Array { item: &F32, min: 3, max: Some(3), unique: false });
+const RGB: Ty = Ty::Def("rgb", &Ty::Array { item: &U8, min: 3, max: Some(3), unique: false });
 const MAT3: Ty = Ty::Def("mat3", &Ty::Array { item: &F32, min: 9, max: Some(9), unique: false });
 const U8: Ty = Ty::Def("u8", &Ty::Int { min: 0, max: 255 });
 const OUTLINE: Ty = Ty::Array { item: &VEC3, min: 3, max: Some(32), unique: false };
@@ -292,6 +293,25 @@ pub const COMMANDS: &[Command] = &[
         args: &[KEY],
     },
     Command {
+        name: "lamps.put",
+        kind: CommandKind::Edit,
+        summary: "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+        args: &[
+            f("id", TEXT, Req::Yes, "Lamp"),
+            f("position", VEC3, Req::No, "Position"),
+            f("colour", RGB, Req::No, "Colour (red, green, blue, 0 to 255)"),
+            f("radius", F32, Req::No, "Reach in metres"),
+            f("inner", F32, Req::No, "Full-strength radius in metres"),
+            f("intensity", F32, Req::No, "Strength (0 to 4)"),
+        ],
+    },
+    Command {
+        name: "lamps.remove",
+        kind: CommandKind::Edit,
+        summary: "Take a placed lamp away",
+        args: &[f("id", TEXT, Req::Yes, "Lamp")],
+    },
+    Command {
         name: "collision.remove",
         kind: CommandKind::Edit,
         summary: "Take out a wall of the original's collision, or a drawn wall or ground",
@@ -317,6 +337,17 @@ pub const COMMANDS: &[Command] = &[
             f("outline", OUTLINE, Req::Yes, "Outline"),
             f("surface", U8, Req::Yes, "Surface"),
             f("id", TEXT, Req::No, "Id"),
+        ],
+    },
+    Command {
+        name: "collision.mesh",
+        kind: CommandKind::Edit,
+        summary: "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+        args: &[
+            KEY,
+            f("surface", U8, Req::No, "Surface (default what the last build used, else 16)"),
+            f("levels", Ty::Bool, Req::No, "Floors compete by height, for overpasses (default as the last build)"),
+            f("flip", Ty::Bool, Req::No, "The mesh winds clockwise (default as the last build)"),
         ],
     },
     Command {
@@ -612,8 +643,11 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "looks.find",
         kind: CommandKind::Read,
-        summary: "Find the region's world textures by name or hash, with where each is used (words after the command or --text)",
-        args: &[f("text", TEXT, Req::Yes, "Words of the name, or the hash (0x1A2B3C4D)")],
+        summary: "Find the region's world textures by name or hash, with where each is used, or with --cars the car textures (words after the command or --text)",
+        args: &[
+            f("text", TEXT, Req::Yes, "Words of the name, or the hash (0x1A2B3C4D)"),
+            f("cars", Ty::Bool, Req::No, "Search the car textures (the car files, no region) instead of the region's world textures"),
+        ],
     },
     Command {
         name: "vcs.init",
@@ -1025,6 +1059,21 @@ pub const COMMANDS: &[Command] = &[
         args: &[RUN_NAME, f("with", TEXT, Req::Yes, "The run to compare it with"), f("car", U32, Req::No, "Car number (default 0)")],
     },
     Command {
+        name: "runs.diff",
+        kind: CommandKind::Read,
+        summary: "Where two runs part ways: the first tick where any record differs (the player's inputs, every car's pose, speed, lap, wheels and drive channels, events, AI) with each value that differs, and the first tick whose state hash differs; two runs that match say so",
+        args: &[RUN_NAME, f("with", TEXT, Req::Yes, "The run to compare it with")],
+    },
+    Command {
+        name: "runs.diffstates",
+        kind: CommandKind::Read,
+        summary: "Every field that differs between two world state files (ob.state), each with its part of the world, its path and both values (the first 40 are listed, the count is complete); files of the same moment of a run match",
+        args: &[
+            f("state", TEXT, Req::Yes, "The first state file"),
+            f("with", TEXT, Req::Yes, "The state file to compare it with"),
+        ],
+    },
+    Command {
         name: "runs.check",
         kind: CommandKind::Read,
         summary: "Whether a run file is complete (header, end, every tick, every channel it says it has) and can be raced against as a ghost in a race of the mod, with every reason when it is not",
@@ -1405,9 +1454,12 @@ pub fn command_of(op: &Op) -> &'static str {
         Op::SwapTexture { .. } => "props.swap",
         Op::TintProp { .. } => "props.tint",
         Op::RevertLook { .. } => "props.look.reset",
+        Op::PutLamp { .. } => "lamps.put",
+        Op::RemoveLamp { .. } => "lamps.remove",
         Op::RemoveCollision { .. } => "collision.remove",
         Op::DrawWall { .. } => "collision.wall",
         Op::DrawGround { .. } => "collision.ground",
+        Op::BuildMeshCollision { .. } => "collision.mesh",
         Op::NewRace { .. } => "race.create",
         Op::DeleteRace { .. } => "race.delete",
         Op::RenameRace { .. }

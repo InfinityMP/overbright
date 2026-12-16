@@ -1,8 +1,9 @@
-//! The system clipboard through the system's own tools, never through a linked library: copying runs Windows `clip`,
-//! macOS `pbcopy`, Wayland `wl-copy` or X11 `xclip` / `xsel`; pasting runs PowerShell's `Get-Clipboard`, `pbpaste`,
-//! `wl-paste` or `xclip -o` / `xsel -o`. The launcher's "Copy for a bug report" and the text fields of Studio and the
-//! map editor use the same two functions. A clipboard library would bring its platform crates into the release's
-//! licence list (docs/developing/building-releases.md); the tools are the system's own and add nothing to ship.
+//! The system clipboard. On Linux and the BSDs it is spoken natively first (`arboard`: the Wayland data-control
+//! protocols and X11 selections, pure Rust, no tool needed; MIT OR Apache-2.0, in the release's licence list), and the
+//! system's own tools are the fallback; on Windows the Win32 clipboard functions paste and `clip` copies; on macOS
+//! `pbcopy` / `pbpaste`. Tools: copying runs `clip`, `pbcopy`, `wl-copy` or `xclip` / `xsel`; pasting runs PowerShell's
+//! `Get-Clipboard`, `pbpaste`, `wl-paste` or `xclip -o` / `xsel -o`. The launcher's text fields and "Copy for a bug
+//! report" and the text fields of Studio and the map editor use the same two functions.
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -11,8 +12,39 @@ use std::time::{Duration, Instant};
 /// How long a paste tool may take before the paste is given up (a hung selection owner must not freeze a window).
 const PASTE_LIMIT: Duration = Duration::from_millis(800);
 
-/// Puts `text` on the clipboard. Err with the words when no tool could be used.
+/// The native clipboard, kept for the life of the process: on X11 and Wayland the program that copied serves the
+/// text to whoever pastes, so the connection must outlive the copy.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn native() -> &'static std::sync::Mutex<Option<arboard::Clipboard>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<Option<arboard::Clipboard>>> = std::sync::OnceLock::new();
+    C.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Runs `f` on the native clipboard (opened on first use; opened again after a failure).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn with_native<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, String> {
+    let mut g = native().lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_none() {
+        *g = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    let r = f(g.as_mut().expect("opened above"));
+    if r.is_err() {
+        *g = None;
+    }
+    r.map_err(|e| e.to_string())
+}
+
+/// Puts `text` on the clipboard. Err with the words when it could not be done.
 pub fn copy_text(text: &str) -> Result<(), String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    match with_native(|c| c.set_text(text.to_string())) {
+        Ok(()) => return Ok(()),
+        Err(e) => log::debug!("clipboard: native copy failed ({e}); trying the system's tools"),
+    }
+    copy_with_tools(text)
+}
+
+fn copy_with_tools(text: &str) -> Result<(), String> {
     let tools: Vec<(&str, &[&str])> = if cfg!(windows) {
         vec![("clip", &[][..])]
     } else if cfg!(target_os = "macos") {
@@ -51,11 +83,21 @@ pub fn copy_text(text: &str) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err("no clipboard tool answered".into())
+    Err("the clipboard could not be reached (no clipboard service answered, and none of wl-copy, xclip or xsel is installed)".into())
 }
 
 /// The clipboard's text, or None when there is none or no tool could be used (the caller then keeps what it has).
 pub fn paste_text() -> Option<String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    match with_native(|c| c.get_text()) {
+        Ok(t) if !t.is_empty() => return Some(t),
+        Ok(_) => {}
+        Err(e) => log::debug!("clipboard: native paste failed ({e}); trying the system's tools"),
+    }
+    paste_with_tools()
+}
+
+fn paste_with_tools() -> Option<String> {
     // Windows: the clipboard itself (no PowerShell start-up, no tool that can be missing).
     #[cfg(windows)]
     if let Some(t) = win32_paste() {
@@ -169,5 +211,20 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(300));
             assert_eq!(super::paste_text().as_deref(), Some("Overbright ü clipboard"));
         }
+    }
+}
+
+/// The native clipboard round trip, on a private X server only (never the player's own clipboard): run with
+/// `OB_TEST_PRIVATE_X11=1`, `DISPLAY` set to a throw-away Xvfb and `WAYLAND_DISPLAY` unset.
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod native_tests {
+    #[test]
+    fn a_copy_is_pasted_back_without_any_tool() {
+        if std::env::var_os("OB_TEST_PRIVATE_X11").is_none() {
+            return;
+        }
+        let t = "Overbright K7Q2-9XMB ü";
+        super::copy_text(t).expect("copied");
+        assert_eq!(super::paste_text().as_deref(), Some(t));
     }
 }

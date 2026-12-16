@@ -186,6 +186,89 @@ pub fn behind(chaser: &Car, leader: &Car, node: Option<&Node>) -> f32 {
     out
 }
 
+/// Metres between the leader's recorded path points ([`RoadTrail`]).
+pub const TRAIL_STEP: f32 = 4.0;
+/// How near the chaser has to be to the leader's path for the road gap.
+pub const TRAIL_NEAR: f32 = 15.0;
+/// A one-frame jump of the leader longer than this (a reset, a teleport)
+/// ends the path: the distance driven would be a lie.
+const TRAIL_JUMP: f32 = 60.0;
+/// The path keeps this many points (the oldest go first).
+const TRAIL_MAX: usize = 1500;
+
+/// Opt-in road-distance gap (`enh.outrun_road_gap`, not native): the
+/// leader's path while an outrun runs, a point about every
+/// [`TRAIL_STEP`] metres with the distance driven so far. The original
+/// measures the straight car-to-car line ([`behind`]); with the option on, a
+/// chaser on the leader's path is that far behind as the leader has driven
+/// since the chaser's place on it ([`RoadTrail::gap`]).
+#[derive(Clone, Debug, Default)]
+pub struct RoadTrail {
+    /// (position, distance driven at it), oldest first.
+    points: Vec<(Vec3, f32)>,
+    /// The leader's distance driven since the path began.
+    driven: f32,
+    last: Option<Vec3>,
+}
+
+impl RoadTrail {
+    /// The path forgotten (a lead change, an outrun's start or end).
+    pub fn clear(&mut self) {
+        *self = RoadTrail::default();
+    }
+
+    /// The leader's place this frame. Frame-rate independent: points and
+    /// distance follow the metres driven, not the frames.
+    pub fn record(&mut self, leader: Vec3) {
+        let Some(last) = self.last else {
+            self.points.push((leader, 0.0));
+            self.last = Some(leader);
+            return;
+        };
+        let step = leader.distance(last);
+        if step > TRAIL_JUMP {
+            self.clear();
+            self.points.push((leader, 0.0));
+            self.last = Some(leader);
+            return;
+        }
+        self.driven += step;
+        self.last = Some(leader);
+        let (tip, at) = *self.points.last().expect("a first point");
+        if leader.distance(tip) >= TRAIL_STEP && self.driven > at {
+            if self.points.len() == TRAIL_MAX {
+                self.points.remove(0);
+            }
+            self.points.push((leader, self.driven));
+        }
+    }
+
+    /// The road gap of a chaser at `chaser`: the leader's distance driven
+    /// less the distance at the chaser's nearest place on the path (the
+    /// segments between the points, ending at the leader's own place), when
+    /// it is within [`TRAIL_NEAR`] of the path; else None (the native line).
+    pub fn gap(&self, chaser: Vec3) -> Option<f32> {
+        let leader = self.last?;
+        let mut best: Option<(f32, f32)> = None;
+        let mut consider = |a: (Vec3, f32), b: (Vec3, f32)| {
+            let ab = b.0 - a.0;
+            let len2 = ab.length_squared();
+            let t = if len2 > 0.0 { ((chaser - a.0).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            let d = chaser.distance(a.0 + ab * t);
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, a.1 + (b.1 - a.1) * t));
+            }
+        };
+        let mut prev: Option<(Vec3, f32)> = None;
+        for &p in self.points.iter().chain(std::iter::once(&(leader, self.driven))) {
+            consider(prev.unwrap_or(p), p);
+            prev = Some(p);
+        }
+        let (d, at) = best?;
+        (d <= TRAIL_NEAR).then_some((self.driven - at).max(0.0))
+    }
+}
+
 /// 0x5EEC10 in race state 7: of two racers not yet placed, the one with
 /// the smaller +0x24 goes first (a swap only when the first's is larger).
 /// Returns whether the second leads now.
@@ -430,6 +513,33 @@ mod tests {
     }
 
     #[test]
+    fn the_gap_is_the_straight_line_as_the_original_measures_it() {
+        // The original's 0x5FC520 run under Wine on the same cars and nodes
+        // (docs/evidence/outrun/behind-native.csv, native-behind-probe.py).
+        // Across a U bend the gap is the straight line, not the road between.
+        let mv = |x: f32, y: f32, z: f32, vy: f32| Car {
+            position: Vec3::new(x, y, z),
+            velocity: Vec3::new(0.0, vy, 0.0),
+            forward: Vec2::Y,
+            speed: vy.abs(),
+            forward_speed: vy.abs(),
+        };
+        let node = |x: f32, y: f32| Node { position: Vec3::new(x, y, 0.0), direction: Vec2::Y };
+        let cases = [
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 100.0, 0.0, 30.0), Some(node(70.0, 95.0)), 70.0),
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 100.0, 0.0, 30.0), None, 70.0),
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 260.0, 0.0, 30.0), Some(node(70.0, 255.0)), 174.6425),
+            (mv(0.0, 0.0, 0.0, 30.0), mv(0.0, 100.0, 20.0, 30.0), Some(node(0.0, 95.0)), 101.9804),
+            (mv(0.0, 0.0, 0.0, 30.0), mv(5.0, 25.0, 0.0, 30.0), Some(node(0.0, 10.0)), 25.0),
+            (mv(0.0, 0.0, 0.0, -30.0), mv(5.0, 25.0, 0.0, 30.0), Some(node(0.0, 10.0)), 25.4951),
+        ];
+        for (i, (chaser, leader, n, native)) in cases.iter().enumerate() {
+            let got = behind(chaser, leader, n.as_ref());
+            assert!((got - native).abs() < 1e-3, "case {i}: {got} vs native {native}");
+        }
+    }
+
+    #[test]
     fn the_meter_reads_the_gap() {
         // The player 120 m behind the opponent: the row rounds to
         // −479999 ticks (+0.5 then truncated), read back as 119.99975, so
@@ -446,6 +556,49 @@ mod tests {
         assert!(m.ahead && m.number == 196 && m.unit == 0x0015_78C3 && m.message == Some(HAVE_LEAD));
         // No lead change while not racing.
         assert_eq!(meter(v, 3.0, false, false).message, None);
+    }
+
+    #[test]
+    fn a_u_bend_path_gives_the_road_length() {
+        // A U bend: 100 m north, 70 m across, 100 m back south (270 m of
+        // road); the leader is at the end, the chaser at the start, 70 m
+        // away in a straight line.
+        let mut trail = RoadTrail::default();
+        let mut p = Vec3::ZERO;
+        let legs = [Vec3::Y, Vec3::X, -Vec3::Y];
+        let lens = [100.0, 70.0, 100.0];
+        trail.record(p);
+        for (dir, len) in legs.iter().zip(lens) {
+            // Uneven steps, as different frame rates would give.
+            for _ in 0..(len * 2.0) as u32 {
+                p += *dir * 0.5;
+                trail.record(p);
+            }
+        }
+        let chaser = Vec3::new(0.0, 2.0, 0.0);
+        let gap = trail.gap(chaser).unwrap();
+        assert!((gap - 268.0).abs() < 0.5, "{gap}");
+        assert!(chaser.distance(p) < 100.0);
+        // Half way along the first arm.
+        let gap = trail.gap(Vec3::new(1.0, 50.0, 0.0)).unwrap();
+        assert!((gap - 220.0).abs() < 0.5, "{gap}");
+    }
+
+    #[test]
+    fn a_chaser_off_the_path_has_no_road_gap() {
+        let mut trail = RoadTrail::default();
+        for i in 0..=100 {
+            trail.record(Vec3::new(0.0, i as f32, 0.0));
+        }
+        assert!(trail.gap(Vec3::new(14.0, 50.0, 0.0)).is_some());
+        assert!(trail.gap(Vec3::new(16.0, 50.0, 0.0)).is_none());
+        // A cleared path (a lead change) knows nothing.
+        trail.clear();
+        assert!(trail.gap(Vec3::new(0.0, 50.0, 0.0)).is_none());
+        // A jump (a reset) starts the path over.
+        trail.record(Vec3::ZERO);
+        trail.record(Vec3::new(0.0, 500.0, 0.0));
+        assert!(trail.gap(Vec3::ZERO).is_none());
     }
 
     #[test]

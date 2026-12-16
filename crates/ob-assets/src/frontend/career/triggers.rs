@@ -15,7 +15,7 @@ pub const TRIGGER_POINTS: usize = 16;
 
 /// A trigger the player drives into: its name, position, the box it
 /// covers on the ground and, for a route trigger, the polygon inside it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     pub name: u32,
     pub position: Vec3,
@@ -65,6 +65,7 @@ impl Trigger {
 /// +0x28) and the photo-shoot spots (milestone +0x2C, 0x533320) are kind
 /// 13; the shops (their +0x3C) are kind 14 as well as world triggers.
 /// +0x0C / +0x10 (1, 0 for `EV_01`) are not traced.
+#[derive(Default)]
 pub struct RouteTriggers {
     records: Vec<Trigger>,
     /// The kind-0x12 records: the engage tips (condition-15 messages by
@@ -79,6 +80,8 @@ pub struct RouteTriggers {
     /// The kind-0x11 records: the neighbourhoods (+0x30 the bin hash of a
     /// name in 0x5D3DF0's table, 0x800C38).
     zones: Vec<Trigger>,
+    /// The places the packs moved ([`super::places`]); the records above are already moved.
+    places: super::places::Places,
 }
 
 /// 0x5D3DF0's thirteen neighbourhood names (0x800C38..0x800CA0), with
@@ -107,19 +110,45 @@ pub fn neighbourhood_hash(name: u32) -> u32 {
     NEIGHBOURHOODS.iter().find(|n| bin_hash(n.0) == name).map_or(0, |n| bin_hash(&format!("NEIGHBOURHOOD_{}", n.0)))
 }
 
+/// `TRACKS/ROUTES<region>/<name>` through the open files ([`ob_core::game_fs::read_route`]).
+fn read_route_file(root: &Path, region: &str, name: &str) -> std::io::Result<Vec<u8>> {
+    ob_core::game_fs::read_route(&ob_core::game_fs::path(root, &format!("TRACKS/ROUTES{region}/{name}")))
+}
+
 impl RouteTriggers {
+    /// The career's triggers: free roam's route data, `TRACKS/ROUTESL4RA/PathsFreeRoam.bin` (the file a free-roam
+    /// track load reads, [`RouteTriggers::load_kind_for`]). The first `Paths*` file in directory order was read
+    /// before, which every file of the region agrees with (they carry the same triggers, a test); the name makes the
+    /// choice the same on every file system and lets the open files answer for it.
     pub fn load(root: &Path) -> RouteTriggers {
-        let file = ob_core::game_fs::list_paths(root, "TRACKS/ROUTESL4RA").and_then(|d| {
-            d.into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("paths")))
-        });
-        let data = file.and_then(|f| ob_core::game_fs::read_file(&f).ok()).unwrap_or_default();
+        let data = Self::paths_file(root);
+        let mut records = Self::parse(&data, 13..=15);
+        // Moved places (record overlay kind `place`): none mounted, nothing changes.
+        let places = super::places::Places::load(root);
+        places.apply_triggers(&mut records);
         RouteTriggers {
-            records: Self::parse(&data, 13..=15),
+            records,
             tips: Self::parse(&data, 0x12..=0x12),
             banks: Self::parse(&data, 0x13..=0x13),
             shortcuts: Self::parse(&data, 0xB..=0xB),
             zones: Self::parse(&data, 0x11..=0x11),
+            places,
         }
+    }
+
+    /// The region's free-roam Paths file, as the game reads it for the route data (through the open files).
+    fn paths_file(root: &Path) -> Vec<u8> {
+        read_route_file(root, "L4RA", "PathsFreeRoam.bin").unwrap_or_default()
+    }
+
+    /// The kind 13 to 15 records exactly as the game's file holds them (no pack's moved places), with their kind.
+    pub fn original_records(root: &Path) -> Vec<(u32, Trigger)> {
+        Self::parse_kinds(&Self::paths_file(root), 13..=15)
+    }
+
+    /// The moved places of the mounted packs (empty with no `place` overlay).
+    pub fn places(&self) -> &super::places::Places {
+        &self.places
     }
 
     /// The first kind-0x11 trigger holding a point (0x5D9C00(point, 0x11,
@@ -172,7 +201,7 @@ impl RouteTriggers {
     /// 15 kind-6 records and the one kind-0x14 zone around the dyno, the
     /// same chunk in every Paths47xx.bin of the region).
     pub fn load_kind_in(root: &Path, region: &str, kind: u32) -> Vec<Trigger> {
-        let data = ob_core::game_fs::read(root, &format!("TRACKS/ROUTES{region}/PathsFreeRoam.bin")).unwrap_or_default();
+        let data = read_route_file(root, region, "PathsFreeRoam.bin").unwrap_or_default();
         Self::parse(&data, kind..=kind)
     }
 
@@ -183,7 +212,7 @@ impl RouteTriggers {
     /// one `kind` (the cover zones 0x61E710 tests: kinds 5 and 6, so a
     /// race's covered drift lot or speedway garage keeps out the rain).
     pub fn load_kind_for(root: &Path, region: &str, race_track: Option<u32>, kind: u32) -> Vec<Trigger> {
-        let own = race_track.and_then(|t| ob_core::game_fs::read(root, &format!("TRACKS/ROUTES{region}/Paths{t}.bin")).ok());
+        let own = race_track.and_then(|t| read_route_file(root, region, &format!("Paths{t}.bin")).ok());
         match own {
             Some(data) => Self::parse(&data, kind..=kind),
             None => Self::load_kind_in(root, region, kind),
@@ -192,6 +221,11 @@ impl RouteTriggers {
 
     /// The `kinds` records of the first 0x3414A chunk.
     fn parse(d: &[u8], kinds: std::ops::RangeInclusive<u32>) -> Vec<Trigger> {
+        Self::parse_kinds(d, kinds).into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// [`RouteTriggers::parse`] with each record's kind (+0x00).
+    fn parse_kinds(d: &[u8], kinds: std::ops::RangeInclusive<u32>) -> Vec<(u32, Trigger)> {
         let key = 0x3414Au32.to_le_bytes();
         let Some(at) = d.windows(4).position(|w| w == key) else {
             return Vec::new();
@@ -215,7 +249,7 @@ impl RouteTriggers {
                         *v = Vec2::new(read_f32(d, p + 0x44 + k * 8), read_f32(d, p + 0x48 + k * 8));
                     }
                 }
-                out.push(Trigger {
+                out.push((kind, Trigger {
                     name: read_u32(d, p + 0x30),
                     position: Vec3::new(read_f32(d, p + 4), read_f32(d, p + 8), read_f32(d, p + 0x14)),
                     gps: Vec3::new(
@@ -227,7 +261,7 @@ impl RouteTriggers {
                     max: Vec2::new(read_f32(d, p + 0x28), read_f32(d, p + 0x2C)),
                     polygon,
                     points: if fits { n as u8 } else { 0 },
-                });
+                }));
             }
             p += size;
         }
@@ -323,5 +357,50 @@ mod cover_zone_tests {
         // A track without its own file (none in the game; a missing one):
         // the region's PathsFreeRoam.bin.
         assert_eq!(names(&RouteTriggers::load_kind_for(&root, "L4RC", Some(4399), 5)), names(&RouteTriggers::load_kind_in(&root, "L4RC", 5)));
+    }
+
+    /// The career's triggers are PathsFreeRoam.bin's, whichever `Paths*` file a directory lists first: every file of
+    /// L4RA carries the same triggers (the region's file is the one the kinds are read from, and the first file
+    /// in directory order, which a file system chooses, was read before).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn every_paths_file_of_the_career_region_carries_free_roams_triggers() {
+        // `load` applies the mounted packs' moved places, which are process-wide: without the lock a parallel test's
+        // pack (the places tests move the garage) shows up here as a trigger no Paths file holds.
+        let _l = crate::mod_packs::test_lock();
+        let root = crate::testkit::game_root();
+        let career = RouteTriggers::load(&root);
+        assert!(career.iter().count() > 0 && career.tips().count() > 0, "the career's triggers are read");
+        let key = |t: &super::Trigger| (t.name, t.position.to_array(), t.points);
+        let shape = |r: &RouteTriggers| {
+            (
+                r.iter().map(key).collect::<Vec<_>>(),
+                r.tips().map(key).collect::<Vec<_>>(),
+                r.banks().map(key).collect::<Vec<_>>(),
+                r.shortcuts.iter().map(key).collect::<Vec<_>>(),
+                r.zones.iter().map(key).collect::<Vec<_>>(),
+            )
+        };
+        let want = shape(&career);
+        let dir = ob_core::game_fs::path(&root, "TRACKS/ROUTESL4RA");
+        let mut n = 0;
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if !name.starts_with("paths") {
+                continue;
+            }
+            let data = std::fs::read(e.path()).unwrap();
+            let r = RouteTriggers {
+                records: RouteTriggers::parse(&data, 13..=15),
+                tips: RouteTriggers::parse(&data, 0x12..=0x12),
+                banks: RouteTriggers::parse(&data, 0x13..=0x13),
+                shortcuts: RouteTriggers::parse(&data, 0xB..=0xB),
+                zones: RouteTriggers::parse(&data, 0x11..=0x11),
+                places: Default::default(),
+            };
+            assert_eq!(shape(&r), want, "{name}");
+            n += 1;
+        }
+        assert!(n > 20, "{n} Paths files of L4RA");
     }
 }

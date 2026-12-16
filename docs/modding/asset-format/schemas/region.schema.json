@@ -8,6 +8,10 @@
     "schema": { "type": "string", "pattern": "^ob\\.region/1\\.[0-9]+$" },
     "region": { "type": "string", "pattern": "^[A-Za-z0-9]{2,8}$" },
     "detail_limit": { "$ref": "common.schema.json#/$defs/u32" },
+    "u_0x04": {
+      "description": "the bytes of 0x34151 after the detail limit (open meaning), kept as found",
+      "$ref": "common.schema.json#/$defs/bytes"
+    },
     "section": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/streamSection" } },
     "effects": {
       "description": "world.md 3.8: the region's particle effect descriptions (0x35021), opaque (stopgap)",

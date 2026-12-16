@@ -83,11 +83,8 @@ fn resolve_ci(dir: &Path, rel: &str) -> Option<PathBuf> {
             p = exact;
             continue;
         }
-        let found = std::fs::read_dir(&p)
-            .ok()?
-            .flatten()
-            .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(part)))?;
-        p = found.path();
+        // The exact spelling is handled above; of several spellings differing in case the smallest name.
+        p = ob_core::dir_order::find_ci(&p, part, ob_core::dir_order::Kind::Any)?;
     }
     Some(p)
 }
@@ -134,7 +131,7 @@ impl Source {
         let mut v = match self {
             Source::Dir(d) => {
                 let p = resolve_ci(d, rel_dir).filter(|p| p.is_dir())?;
-                std::fs::read_dir(p)
+                ob_core::dir_order::read_dir(p)
                     .ok()?
                     .flatten()
                     .filter(|e| e.path().is_file())
@@ -169,7 +166,7 @@ impl Source {
         match self {
             Source::Dir(d) => {
                 fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
-                    let Ok(rd) = std::fs::read_dir(dir) else { return };
+                    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return };
                     for e in rd.flatten() {
                         let Ok(name) = e.file_name().into_string() else { continue };
                         let r = format!("{rel}/{name}");
@@ -306,7 +303,7 @@ impl Parts {
 
 /// The folders and archives in `dir` the HUD mod may be in.
 fn candidates(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return Vec::new() };
     let mut v: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())

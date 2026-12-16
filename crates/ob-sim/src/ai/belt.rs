@@ -8,6 +8,7 @@
 //! being u's rate over the knots per metre. See docs/formats.md, "Racer
 //! movers" → "BeltMover".
 
+use ob_core::detmath;
 use glam::{Vec2, Vec3};
 
 /// The share of the driver's target speed the belt aims at (0x5916A0:
@@ -35,7 +36,7 @@ pub const DROP_LIMIT: f32 = 1.0;
 /// frame the value is not at its target (0x574BA0 restarts it) a cubic
 /// Hermite from (value, rate) to (target, 0) over the blend time is
 /// started and stepped by dt / blend time.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Blend {
     pub value: f32,
     pub rate: f32,
@@ -73,7 +74,7 @@ pub struct CarNow {
 }
 
 /// The belt (BeltMover +0x0C … +0x2C).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Belt {
     /// The resampled path, the spline's knots (+0x14 → +0x24).
     knots: Vec<Vec3>,
@@ -320,7 +321,7 @@ impl Belt {
         let ahead = self.velocity(self.t + HEADING_AHEAD);
         self.look[0].step(ahead.x, HEADING_BLEND, dt);
         self.look[1].step(ahead.y, HEADING_BLEND, dt);
-        let heading = self.look[1].value.atan2(self.look[0].value);
+        let heading = detmath::atan2(self.look[1].value, self.look[0].value);
         let tangent = self.velocity(self.t).normalize_or(Vec3::X);
         let side = tangent.cross(Vec3::Z);
         self.offset.step(0.0, OFFSET_BLEND, dt);

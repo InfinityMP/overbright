@@ -38,7 +38,7 @@ fn furthest(hz: u32, wall: bool, seconds: u32) -> f32 {
             let (a, b) = (mid - side - Vec3::Z * 5.0, mid + side - Vec3::Z * 5.0);
             let up = Vec3::Z * (HEIGHT + 5.0);
             let face = DrawnFace { corners: [b, a, a + up, b + up], quad: true, wall: true, surface: 0 };
-            let done = d.world.apply_map_collision(&[], &DrawnCollision { remove: Vec::new(), faces: vec![face] });
+            let done = d.world.apply_map_collision(&[], &DrawnCollision { remove: Vec::new(), faces: vec![face], meshes: Vec::new() });
             assert!(done.added > 0, "the wall was written into a pack: {done:?}");
         }
     }

@@ -137,7 +137,7 @@ impl StageSkill {
 }
 
 /// One opponent as 0x5260C0 lines it up.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Entrant {
     pub name: String,
     /// Car type index.
@@ -238,9 +238,18 @@ impl GridOrder {
 }
 
 /// 0x5264B0 offline with one human (racer 0) and `ai` AI racers: each
-/// racer's grid slot, 0-based (the human first). The online and LAN
-/// branches (0x850078 = 1 / 4) and the debug slots 0x864FE0 / 0x864FE4
-/// (0 in the file, never written) are left out.
+/// racer's grid slot, 0-based (the human first). The branches on the game
+/// mode 0x850078 (1, career: the tournament record 0x85BA64; 4 with 0x83AAB4
+/// = 8, split screen) and the debug slots 0x864FE0 / 0x864FE4 (0 in the file,
+/// never written) are left out.
+///
+/// With several humans the same code numbers them in racer order, humans
+/// first for orders 1 and 3, after the AI for order 2 (**traced** in the
+/// disassembly, 0x5264E6-0x526559: one pass per owner kind, the slot counter
+/// +1 each); Overbright's online races give each human its place in the
+/// server's racer list as its slot (`online_race.rs`, no shuffle: the order-3
+/// swap draws a random racer and the games' draws would not agree; that
+/// choice is **inferred**, the PC build has no online play to observe).
 pub fn grid_slots(order: GridOrder, ai: usize, rng: &mut GameRng) -> Vec<usize> {
     let mut slots: Vec<usize> = match order {
         GridOrder::AiFirst => std::iter::once(ai).chain(0..ai).collect(),

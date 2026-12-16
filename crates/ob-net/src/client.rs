@@ -3,11 +3,9 @@
 
 use crate::clock::ClockSync;
 use crate::stats::NetStats;
-use crate::tls;
 use crate::{JoinCode, LinkProfile, NetError};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
 use ob_net_proto::*;
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -31,23 +29,38 @@ pub struct ClientOptions {
     pub link: Option<LinkProfile>,
     /// How long the handshake may take.
     pub connect_timeout: Duration,
+    /// Connect through a relay (`ob-server --relay`) instead of straight to the host: the code's address is not used.
+    pub relay: Option<crate::RelayVia>,
+    /// Find the host of a room code through a meeting server: direct, then punched, then relayed
+    /// ([`crate::connect_room`]); the code's address is not used.
+    pub meet: Option<Meet>,
+}
+
+/// A room code joined through a meeting server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Meet {
+    pub rendezvous: std::net::SocketAddr,
+    pub code: crate::RoomCode,
+    /// Fall back to the relay on the meeting server's port.
+    pub relay: bool,
 }
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: Duration::from_secs(5) }
+        Self { build: String::new(), link: None, connect_timeout: Duration::from_secs(5), relay: None, meet: None }
     }
 }
 
 /// What the connection reports, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientEvent {
-    /// The QUIC connection is up and the certificate matched the pin.
+    /// The QUIC connection is up and the host is proven: the certificate matched the pin (long code), or both ends
+    /// proved the secret over this connection (short or room code).
     Connected,
     /// A control message from the server (hello, joined, room state, race events, errors, refusal, kick).
     Msg(ServerMsg),
-    /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Poses of one player
-    /// arrive in `seq` order (older ones that overtook are dropped here).
+    /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Every pose is passed
+    /// on, also one that overtook a newer one on the way: the receiver orders them by `seq` and `sent_us`.
     Pose { player: u32, pose: Pose, local_us: u64 },
     /// The connection ended (the text is for the player; no secrets). The last event.
     Closed(String),
@@ -68,6 +81,11 @@ pub(crate) struct Shared {
     next_seq: AtomicU64,
     /// The latest server time handed out: the estimate never goes back (see [`Client::server_time_us`]).
     last_server_us: AtomicU64,
+    /// The host's address and the fingerprint of its certificate, once the connection proved it (the secret's
+    /// exchange for a short code, the pin for a long one).
+    host: Mutex<Option<(std::net::SocketAddr, [u8; crate::FINGERPRINT_LEN])>>,
+    /// How the connection reached the host, once it is up.
+    path: Mutex<Option<crate::PathKind>>,
 }
 
 /// A connection to a server.
@@ -92,14 +110,16 @@ impl Client {
             pose_hz: AtomicU8::new(30),
             next_seq: AtomicU64::new(0),
             last_server_us: AtomicU64::new(0),
+            host: Mutex::new(None),
+            path: Mutex::new(None),
         });
         let (cmd, cmd_rx) = tmpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::channel();
-        let (addr, pin) = (code.addr, code.fingerprint);
+        let code = *code;
         let sh = shared.clone();
         let thread = std::thread::Builder::new().name("ob-net-client".into()).spawn(move || {
             let tx = ev_tx.clone();
-            let r = rt.block_on(run(addr, pin, join, opts, sh, cmd_rx, ev_tx));
+            let r = rt.block_on(run(code, join, opts, sh, cmd_rx, ev_tx));
             if let Err(e) = r {
                 let _ = tx.send(ClientEvent::Closed(e));
             }
@@ -132,7 +152,7 @@ impl Client {
         self.cmd.send(Cmd::Pose(pose)).is_ok()
     }
 
-    /// Sends a control message (`Say`, `PickSprint`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
+    /// Sends a control message (`Say`, `PickRace`, `RaceReady`, `FinishReport`, `AbortRace`, `SetProfile`, `Leave`).
     pub fn send(&self, msg: ClientMsg) {
         let _ = self.cmd.send(Cmd::Control(msg));
     }
@@ -141,19 +161,19 @@ impl Client {
         self.send(ClientMsg::Say { phrase });
     }
 
-    /// Host: pick the sprint everybody loads.
-    pub fn pick_sprint(&self, sprint: u32) {
-        self.send(ClientMsg::PickSprint { sprint });
+    /// Host: pick the race everybody loads.
+    pub fn pick_race(&self, setup: RaceSetup) {
+        self.send(ClientMsg::PickRace(setup));
     }
 
-    /// This client has loaded the picked sprint.
+    /// This client has loaded the picked race.
     pub fn race_ready(&self) {
         self.send(ClientMsg::RaceReady);
     }
 
-    /// This client crossed the line `time_ms` after the countdown's go.
-    pub fn finish(&self, time_ms: u32) {
-        self.send(ClientMsg::FinishReport { time_ms });
+    /// This client finished: its time from the countdown's go, or its score.
+    pub fn finish(&self, value: RaceValue) {
+        self.send(ClientMsg::FinishReport(value));
     }
 
     /// Closes the connection politely (the last event is `Closed`).
@@ -191,6 +211,24 @@ impl Client {
         self.shared.clock.lock().unwrap_or_else(|e| e.into_inner()).samples()
     }
 
+    /// The fingerprint of the host's certificate, once the connection proved the host (after
+    /// [`ClientEvent::Connected`]).
+    pub fn host_fingerprint(&self) -> Option<[u8; crate::FINGERPRINT_LEN]> {
+        lock(&self.shared.host).map(|(_, f)| f)
+    }
+
+    /// The code to come back with after a dropped connection, together with the resume token of
+    /// [`ServerMsg::Joined`]: the same address, pinned to the certificate this connection proved. A host that renewed
+    /// its room code meanwhile still takes it; a different host (another certificate) is refused.
+    pub fn resume_code(&self) -> Option<JoinCode> {
+        lock(&self.shared.host).map(|(a, f)| JoinCode::new(a, f))
+    }
+
+    /// How the connection reached the host (`None` until it is up).
+    pub fn path(&self) -> Option<crate::PathKind> {
+        *lock(&self.shared.path)
+    }
+
     pub fn stats(&self) -> NetStats {
         *self.shared.stats.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -215,18 +253,33 @@ async fn write_frame(send: &mut quinn::SendStream, msg: &ClientMsg) -> Result<()
 }
 
 async fn run(
-    addr: SocketAddr,
-    pin: [u8; tls::FINGERPRINT_LEN],
+    code: JoinCode,
     join: JoinRequest,
     opts: ClientOptions,
     sh: Arc<Shared>,
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
     ev: mpsc::Sender<ClientEvent>,
 ) -> Result<(), String> {
-    let (endpoint, conn) = crate::connect_raw(&JoinCode::new(addr, pin), opts.link, opts.connect_timeout)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (endpoint, conn, host_addr, path) = match opts.meet {
+        Some(m) => crate::connect_room(m.code, m.rendezvous, m.relay, opts.link, opts.connect_timeout)
+            .await
+            .map_err(|e| e.to_string())?,
+        None => {
+            let (e, c) = crate::connect_raw_via(&code, opts.relay, opts.link, opts.connect_timeout)
+                .await
+                .map_err(|e| e.to_string())?;
+            let path = if opts.relay.is_some() { crate::PathKind::Relayed } else { crate::PathKind::Direct };
+            (e, c, code.addr, path)
+        }
+    };
     let connected_at = Instant::now();
+    *lock(&sh.path) = Some(path);
+    if let Some(fp) = crate::pake::peer_fingerprint(&conn) {
+        // A relayed host's address is a synthetic one of this socket: no long code can resume through it.
+        if !crate::relay::is_synthetic(host_addr) {
+            *lock(&sh.host) = Some((host_addr, fp));
+        }
+    }
     let _ = ev.send(ClientEvent::Connected);
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
     write_frame(&mut send, &ClientMsg::Hello { version: PROTOCOL_VERSION, build: opts.build.clone() }).await?;
@@ -335,8 +388,11 @@ async fn run(
                 if let Ok(b) = encode_datagram(&DatagramUp::ClockPing { id: ping_id, client_us: t0 }) {
                     let _ = conn.send_datagram(b.into());
                 }
-                // Four pings a second for the first two seconds, then one every two.
-                if slow_pings_from.elapsed() > Duration::from_secs(2) {
+                // Four pings a second for the first two seconds and until eight answers are in (a lossy link loses
+                // some, and the first ones queue behind the handshake), at most ten seconds; then one every two.
+                let fast_for = slow_pings_from.elapsed();
+                let answers = lock(&sh.clock).samples();
+                if (fast_for > Duration::from_secs(2) && answers >= 8) || fast_for > Duration::from_secs(10) {
                     ping = tokio::time::interval(Duration::from_secs(2));
                     ping.reset();
                     slow_pings_from = Instant::now() + Duration::from_secs(100_000);
