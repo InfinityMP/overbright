@@ -279,6 +279,9 @@ impl Old for Enhancements {
         if self.hood_shift_volume {
             v.push("hood view shift volume".into());
         }
+        if self.outrun_road_gap {
+            v.push("outrun road gap".into());
+        }
         v
     }
 
@@ -507,6 +510,9 @@ impl Old for Enhancements {
         if self.hood_shift_volume != d.hood_shift_volume {
             out.push_str(&format!("enh.hood_shift_volume {}\n", u8::from(self.hood_shift_volume)));
         }
+        if self.outrun_road_gap != d.outrun_road_gap {
+            out.push_str(&format!("enh.outrun_road_gap {}\n", u8::from(self.outrun_road_gap)));
+        }
     }
 
     /// An options.txt line's key and value; false when the key is not one
@@ -531,6 +537,7 @@ impl Old for Enhancements {
             "enh.own_music" => self.own_music = value != "0",
             "enh.free_purge" => self.free_purge = value != "0",
             "enh.hood_shift_volume" => self.hood_shift_volume = value != "0",
+            "enh.outrun_road_gap" => self.outrun_road_gap = value != "0",
             "enh.boot_loading_min_ms" => {
                 self.boot_loading_min_ms = value
                     .parse::<u32>()
@@ -766,6 +773,7 @@ impl Old for Enhancements {
             ob_core::draw::ui_frame::set_hud_full_width(e.hud_full_width)
         );
         old_store!(FREE_PURGE, e.free_purge);
+        old_store!(OUTRUN_ROAD_GAP, e.outrun_road_gap);
         if stored.crash_reports {
             old_call!("crash::keep_log", (), crash::keep_log());
         }
@@ -802,6 +810,7 @@ pub(super) fn old_preset_base(e: &mut Enhancements) {
         own_music: qol.own_music,
         free_purge: qol.free_purge,
         hood_shift_volume: qol.hood_shift_volume,
+        outrun_road_gap: qol.outrun_road_gap,
         lists_open_installed: qol.lists_open_installed,
         fix_models: qol.fix_models,
         pad: qol.pad,

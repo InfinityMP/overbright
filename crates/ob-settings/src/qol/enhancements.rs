@@ -950,6 +950,16 @@ options! {
         dev [69 flag "hood view shift volume"],
         apply none,
         parse bool;
+
+    /// Outrun Road Gap (docs/notes/outrun/gap-measure.md, docs/playing/native-deviations.md, gameplay, opt-in): the
+    /// outrun's lead gap (the meter and the 300 m win) is the road the leader drove since the chaser's place on its
+    /// path, when the chaser is on that path; off it, and for the lead swap, the original's straight line. Off =
+    /// native (the straight car-to-car line, 0x5FC520). Forced off in online sessions. Presets leave it alone.
+    outrun_road_gap: bool = false,
+        key "enh.outrun_road_gap", presets keep, write 77,
+        dev [70 flag "outrun road gap"],
+        apply [69 store OUTRUN_ROAD_GAP],
+        parse bool;
 }
 
 impl Enhancements {

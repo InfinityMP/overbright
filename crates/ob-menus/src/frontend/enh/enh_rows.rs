@@ -63,6 +63,7 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         row(RowId::ListsOpenInstalled, LISTS_OPEN_INSTALLED, Kind::Cycle, on_off(e.lists_open_installed)),
         row(RowId::OutrunVariety, OUTRUN_VARIETY, Kind::Cycle, on_off(e.outrun_variety)),
         row(RowId::FixModels, FIX_MODELS, Kind::Cycle, on_off(e.fix_models)),
+        row(RowId::OutrunRoadGap, OUTRUN_ROAD_GAP, Kind::Cycle, on_off(e.outrun_road_gap)),
         row(
             RowId::TrafficDensity,
             TRAFFIC_DENSITY,
@@ -315,6 +316,9 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         RowId::ListsOpenInstalled => "Part lists open on the fitted part instead of the first.",
         RowId::OutrunVariety => "Outrun racers change car between encounters (same class and performance).",
         RowId::FixModels => "Corrects errors in the original car models (applies to cars loaded next).",
+        RowId::OutrunRoadGap => {
+            "The outrun gap (the meter and the 300 m win) follows the road you both drove, not the straight line between the cars. Online: always off."
+        }
         RowId::TrafficDensity => {
             "More traffic cars in free roam (More 1.5x, Dense 2x; applies when free roam loads). Races keep the original's traffic."
         }

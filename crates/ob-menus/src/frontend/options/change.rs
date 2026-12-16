@@ -255,6 +255,7 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::OwnMusic => s.enh.own_music = !s.enh.own_music,
         RowId::FreePurge => s.enh.free_purge = !s.enh.free_purge,
         RowId::HoodShiftVolume => s.enh.hood_shift_volume = !s.enh.hood_shift_volume,
+        RowId::OutrunRoadGap => s.enh.outrun_road_gap = !s.enh.outrun_road_gap,
         // The Graphics group rows: one tier left or right among the
         // offered ones, wrapping (`graphics_table::step`).
         RowId::RenderScale

@@ -406,6 +406,11 @@
         "hash": {
           "type": "string",
           "pattern": "^[0-9a-f]{16}$"
+        },
+        "root": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "x-since": 4
         }
       },
       "required": [

@@ -50,6 +50,7 @@ mod career_stages_1_2;
 mod part_group_owned_bits;
 // Photo mode's picture in every window format.
 mod photo_formats;
+mod outrun_road_gap;
 mod free_purge;
 mod hood_shift_volume;
 mod physics_ai;

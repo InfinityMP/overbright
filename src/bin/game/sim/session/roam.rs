@@ -68,6 +68,7 @@ impl Session<'_> {
                         })
                         .collect()
                 });
+                e.road_gap = input.settings.outrun_road_gap;
                 let ended = e.frame(
                     d,
                     &traffic,

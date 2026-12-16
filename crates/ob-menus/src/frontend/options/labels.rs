@@ -45,6 +45,7 @@ pub(crate) const RELOAD_PACKS: u32 = 0xC1_04E0_D4;
 pub(crate) const OWN_MUSIC: u32 = 0xC1_04E0_F0;
 pub(crate) const FREE_PURGE: u32 = 0xC1_04E0_FE;
 pub(crate) const HOOD_SHIFT_VOLUME: u32 = 0xC1_04E0_FF;
+pub(crate) const OUTRUN_ROAD_GAP: u32 = 0xC1_04E1_03;
 pub(crate) const LOD_FADE: u32 = 0xC1_04E0_23;
 pub(crate) const KEEP_LOADED: u32 = 0xC1_04E0_24;
 pub(crate) const TEXTURE_FILTERING: u32 = 0xC1_04E0_25;
@@ -236,6 +237,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         OWN_MUSIC => "Your Own Music",
         FREE_PURGE => "Free Nitrous Purge",
         HOOD_SHIFT_VOLUME => "Hood View Shift Volume",
+        OUTRUN_ROAD_GAP => "Outrun Road Gap",
         HD_UI_PACK_STATUS => "Pack",
         HD_UI_ACTIVATION_STATUS => "Activation",
         LOD_FADE => "LOD Fade",

@@ -881,6 +881,12 @@
               "type": "text",
               "required": "yes",
               "merge": false
+            },
+            {
+              "key": "root",
+              "type": "text",
+              "required": "no",
+              "merge": false
             }
           ]
         },

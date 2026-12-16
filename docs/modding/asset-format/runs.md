@@ -85,6 +85,7 @@ Generated from the code (crates/ob-asset-format/src/kinds/run.rs, `RUN`):
 |  | `az` | f32 m | no |  |
 | `H`: The state hash, every 60 ticks and after the last tick: the same seed gives the same hashes, so a replay or a second run shows the tick where it parted. | `tick` | u64 | yes | The last tick it covers. |
 |  | `hash` | hex u64 | yes | FNV-1a 64 over every tick so far: per car its id and the exact bits of its position, rotation, velocity and spin (runs.md 3.2). |
+|  | `root` | hex u64 | no | The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed order; written with the hash channel, every tick). |
 | `R`: A racer's result at the end. | `car` | u32 | yes | The racer. |
 |  | `place` | u32 | yes | 1-based; 0 did not finish. |
 |  | `time` | f32 s or `-` | yes | The race time. |
@@ -163,7 +164,7 @@ simulation's or a recording's; no flag, and the file is as it was, `ob.run/1.0`,
   own, read after each update (`AiView` in the game: the target speed and the path's last point its think made); they
   are never written back.
 
-A file with `drive` or `hash` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
+A file with `hash` says `schema=ob.run/1.4`: its `H` lines end with the root hash, a second 16-digit hex number, the game's own state hash over every part of the world after the tick (globals, car, race, rivals, traffic, encounters, HUD, front end, effects, visuals, the env cube's schedule, audio; the same function as the developer state hash columns, `docs/developing/checks.md`). A reader of 1.3 or older skips it, and a run file without it plays as before. A file with `drive` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
 reader of 1.0 skips the trailing fields, a reader of 1.1 the `I` lines, the new header keys and the `mark` event, and a
 reader of 1.2 the `A` records, and reads the rest (§9). The example `examples/runs/ai.obrun` has the `A` records. The channels are read from the car after each update and never written back: the run is the same with them
 on or off (the same seed gives the same poses and the same `H` lines at the ticks both write).

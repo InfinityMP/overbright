@@ -18,7 +18,7 @@ use crate::{Refusal, Rule};
 /// The kind's name in a schema id, and the major and highest minor version this reader knows.
 pub const KIND: &str = "run";
 pub const MAJOR: u32 = 1;
-pub const MINOR: u32 = 3;
+pub const MINOR: u32 = 4;
 /// The schema id a writer of this version puts in the header (`schema=`).
 pub const SCHEMA: &str = "ob.run/1.0";
 /// The schema id of a run written with the drive channels or a state hash at another interval.
@@ -27,6 +27,8 @@ pub const SCHEMA_DRIVE: &str = "ob.run/1.1";
 pub const SCHEMA_AI: &str = "ob.run/1.3";
 /// The schema id of a run written with the inputs channel (replayed from them).
 pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
+/// The schema id of a run written with the hash channel (the `H` record's root hash).
+pub const SCHEMA_ROOT: &str = "ob.run/1.4";
 
 /// One record of the run file.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +54,11 @@ const fn rf1(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meanin
 /// A field added in minor version 2.
 const fn rf2(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meaning: &'static str) -> Field {
     Field { key, ty, req, doc_type, doc_meaning: meaning, since: 2, ..Field::BLANK }
+}
+
+/// A field added in minor version 4.
+const fn rf4(key: &'static str, ty: Ty, req: Req, doc_type: &'static str, meaning: &'static str) -> Field {
+    Field { key, ty, req, doc_type, doc_meaning: meaning, since: 4, ..Field::BLANK }
 }
 
 /// A field added in minor version 3.
@@ -404,6 +411,14 @@ pub const RUN: &[Record] = &[
                 "hex u64",
                 "FNV-1a 64 over every tick so far: per car its id and the exact bits of its position, rotation, \
                  velocity and spin (runs.md 3.2).",
+            ),
+            rf4(
+                "root",
+                text(pat("^[0-9a-f]{16}$", is_hash, Rule::Conv8)),
+                Req::No,
+                "hex u64",
+                "The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed \
+                 order; written with the hash channel, every tick).",
             ),
         ],
         named_from: None,

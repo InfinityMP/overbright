@@ -161,6 +161,7 @@ pub static MODEL: &[RowModel] = &[
     m(RowId::PadStickShift, Controller, Enhanced, Live),
     m(RowId::ListsOpenInstalled, GameplayAccessibility, Enhanced, Live),
     m(RowId::OutrunVariety, GameplayAccessibility, Enhanced, Live),
+    m(RowId::OutrunRoadGap, GameplayAccessibility, Enhanced, Live),
     m(RowId::TrafficDensity, GameplayAccessibility, Enhanced, NextLoad("free roam")),
     m(RowId::FreePurge, GameplayAccessibility, Enhanced, Live),
     m(RowId::HoodShiftVolume, GameplayAccessibility, Enhanced, Live),

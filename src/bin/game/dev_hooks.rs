@@ -6,7 +6,7 @@
 #[cfg(feature = "dev-harness")]
 pub(crate) use crate::dev::hooks::{
     audio_capture_frame, audio_tick_end, check_tick_dt, frame_trace, headless_size, instant_forward, parity_grid, rain_clock_override, record_state, replay_controls,
-    rng_pin, teleport, unknown_flag,
+    rng_pin, root_hash, teleport, unknown_flag,
 };
 /// `--shot-list`'s table (called only under the feature: no stub).
 #[cfg(feature = "dev-harness")]
@@ -34,6 +34,11 @@ mod stubs {
 
     /// No NFSU2_RNG_PIN.
     pub(crate) fn rng_pin(_game: &mut Game, _at: &str) {}
+
+    /// The shipping binary has no state hash: the run file's root hash column stays empty.
+    pub(crate) fn root_hash(_game: &Game) -> Option<u64> {
+        None
+    }
 
     /// No NFSU2_STATE_HASH sink.
     pub(crate) fn record_state(_game: &Game, _dt: f32) {}

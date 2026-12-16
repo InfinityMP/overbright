@@ -1,13 +1,9 @@
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use ob_assets::car::sample_unit;
 
 use super::*;
 use crate::import::{self, importable};
-
-/// The tests that mount added cars share the process-wide mount.
-static MOUNT: Mutex<()> = Mutex::new(());
 
 fn base() -> Vec<String> {
     ["PEUGOT", "TAXI", "350Z"].iter().map(|s| s.to_string()).collect()
@@ -187,7 +183,9 @@ fn two_packs_adding_one_car_are_flagged_in_the_verdicts_and_in_the_checks() {
 
 #[test]
 fn an_imported_car_loads_in_the_game_as_an_added_car() {
-    let _g = MOUNT.lock().unwrap_or_else(|e| e.into_inner());
+    // The mounted added cars are process-wide, shared with every test that mounts packs (the career test in
+    // `builds` mounts one): take the same lock they take, not a private one.
+    let _g = ob_assets::mod_packs::test_lock();
     let (maps, m, car) = scratch("load", "OBFIX");
     importer().import(&car, &m).unwrap();
     // The mod is a pack: its folder is what the game mounts.

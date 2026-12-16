@@ -18,6 +18,25 @@
       "NFSU2_DATA_DIR": "{data}"
     }
   },
+  "settings": [
+    {
+      "id": "language",
+      "label": "Game language",
+      "help": "The text language of the game. It needs that language's file in your game folder; a language that is not installed starts in English. The first choice leaves it to the Overbright launcher's own Game language setting.",
+      "in": "args",
+      "choices": [
+        { "label": "As chosen in the Overbright launcher (English at first)", "args": [] },
+        { "label": "English", "args": ["--language", "English"] },
+        { "label": "French", "args": ["--language", "French"] },
+        { "label": "German", "args": ["--language", "German"] },
+        { "label": "Italian", "args": ["--language", "Italian"] },
+        { "label": "Spanish", "args": ["--language", "Spanish"] },
+        { "label": "Dutch", "args": ["--language", "Dutch"] },
+        { "label": "Swedish", "args": ["--language", "Swedish"] },
+        { "label": "Danish", "args": ["--language", "Danish"] }
+      ]
+    }
+  ],
   "saves": ["{data}/NFS Underground 2", "{data}/options.txt"],
   "folders": {
     "logs": [{ "path": "{data}/logs" }]

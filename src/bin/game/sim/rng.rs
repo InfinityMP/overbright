@@ -18,6 +18,8 @@ impl Game {
     /// [`Game::menu_car_draw`]). Made again when the window reseeds the
     /// generator from the clock.
     pub(crate) fn boot_draws(&mut self) {
+        // The impact sounds' round-robin counters are process globals (0x82CBxx): at 0 as the process starts.
+        ob_audio::audio::collision::reset_round_robin();
         self.sim.traffic_paints = ob_sim::rng_sites::traffic_paints(&self.game_data.parts, &self.game_data.car_types);
         self.sim.lens = ob_sim::weather::LensSetup::boot(&mut self.rng);
         ob_sim::rng_sites::input_bind(&mut self.rng);

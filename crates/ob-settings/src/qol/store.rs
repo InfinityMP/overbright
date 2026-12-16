@@ -461,6 +461,11 @@ pub fn lists_open_installed() -> bool {
 pub fn free_purge() -> bool {
     read(|s| s.values.free_purge)
 }
+/// Outrun Road Gap in force (see [`Enhancements::outrun_road_gap`]).
+pub fn outrun_road_gap() -> bool {
+    read(|s| s.values.outrun_road_gap)
+}
+
 
 /// Outrun Variety in force (see [`Enhancements::outrun_variety`]).
 pub fn outrun_variety() -> bool {

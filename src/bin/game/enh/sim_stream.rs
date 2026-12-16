@@ -15,7 +15,7 @@
 use crate::*;
 
 use ob_map::tools::map::sim::detect::{Tick, Watch, checkpoints_passed};
-use ob_map::tools::map::sim::format::{AiSample, CarInfo, CarKind, CarLook, CarSample, Drive, Event, EventKind, Frame, Header, Input, LIGHT_BRAKE, LIGHT_HEAD, Line, ResultRow, SCHEMA, SCHEMA_AI, SCHEMA_DRIVE, SCHEMA_INPUTS, SimMode, StateHash, VERSION, Wheels};
+use ob_map::tools::map::sim::format::{AiSample, CarInfo, CarKind, CarLook, CarSample, Drive, Event, EventKind, Frame, Header, Input, LIGHT_BRAKE, LIGHT_HEAD, Line, ResultRow, SCHEMA, SCHEMA_AI, SCHEMA_DRIVE, SCHEMA_INPUTS, SCHEMA_ROOT, SimMode, StateHash, VERSION, Wheels};
 use ob_map::tools::map::sim::live;
 
 /// The stream's ids: the player's slot 0, opponents from 1, traffic from
@@ -62,7 +62,9 @@ impl Channels {
 
     /// The schema id of a file written with these channels (1.0 when none: the file is as it was).
     fn schema(self) -> &'static str {
-        if self.ai {
+        if self.hash {
+            SCHEMA_ROOT
+        } else if self.ai {
             SCHEMA_AI
         } else if self.inputs {
             SCHEMA_INPUTS
@@ -148,6 +150,9 @@ pub(crate) struct Streamer<W: std::io::Write> {
     /// The state hash over every tick so far, and the last tick it covers
     /// when that is not written yet.
     hash: StateHash,
+    /// The root hash over every part of the world after the last tick (the hash channel only: it reads the
+    /// whole game state every tick).
+    root: Option<u64>,
     unwritten: Option<u64>,
     /// Each car's action and goal as last written (the `A` record is written when they change, and every sixth tick).
     ai_seen: HashMap<u32, (String, String)>,
@@ -173,7 +178,7 @@ pub(crate) struct Streamer<W: std::io::Write> {
 
 impl<W: std::io::Write> Streamer<W> {
     pub(crate) fn new(out: W) -> Streamer<W> {
-        Streamer { out, tick: 0, named: Default::default(), looks: HashMap::new(), seen: HashMap::new(), road: None, green: false, hash: StateHash::default(), unwritten: None, ai_seen: HashMap::new(), lines: 0, channels: Channels::default(), raced: false, windowed: false, telemetry: None, input: None, marks: 0, marked: 0, held_header: None }
+        Streamer { out, tick: 0, named: Default::default(), looks: HashMap::new(), seen: HashMap::new(), road: None, green: false, hash: StateHash::default(), root: None, unwritten: None, ai_seen: HashMap::new(), lines: 0, channels: Channels::default(), raced: false, windowed: false, telemetry: None, input: None, marks: 0, marked: 0, held_header: None }
     }
 
     pub(crate) fn with_channels(out: W, channels: Channels) -> Streamer<W> {
@@ -213,8 +218,8 @@ impl<W: std::io::Write> Streamer<W> {
     /// The state hash after the last tick, when not written yet.
     fn last_hash(&mut self) -> Result<()> {
         if let Some(tick) = self.unwritten.take() {
-            let hash = self.hash;
-            self.put(&Line::Hash { tick, hash })?;
+            let (hash, root) = (self.hash, self.root);
+            self.put(&Line::Hash { tick, hash, root })?;
         }
         Ok(())
     }
@@ -388,6 +393,9 @@ impl<W: std::io::Write> Streamer<W> {
             }
         }
         self.hash.tick(self.tick);
+        if self.channels.hash {
+            self.root = crate::dev_hooks::root_hash(game);
+        }
         self.unwritten = Some(self.tick);
         let mut frame = Frame { tick: self.tick, time, cars: cars.into_iter().map(|c| c.0).collect() };
         if let Some(t) = self.telemetry.as_mut() {
@@ -987,16 +995,16 @@ mod tests {
         let off = simulate_channels(7, 30.0, Channels::default());
         let on = simulate_channels(7, 30.0, Channels { drive: true, hash: true, inputs: false, ai: false });
         assert!(off.starts_with("OBSIM 1 schema=ob.run/1.0 ") && !off.lines().next().unwrap().contains("hash="), "{}", off.lines().next().unwrap());
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.1 ") && on.lines().next().unwrap().ends_with(" hash=1"));
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().ends_with(" hash=1"));
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.1", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
         // Every line but the header, the drive fields and the extra hashes is the same.
         let keep = |s: &str| -> Vec<String> {
             s.lines().skip(1).filter(|l| !l.starts_with("H ")).map(without_drive).collect()
         };
         assert!(keep(&off) == keep(&on), "poses, events and results are the same with the channels on");
         let hashes = |s: &str| -> Vec<(u64, String)> {
-            s.lines().filter_map(|l| l.strip_prefix("H ")).map(|h| h.split_once(' ').map(|(t, x)| (t.parse().unwrap(), x.to_string())).unwrap()).collect()
+            s.lines().filter_map(|l| l.strip_prefix("H ")).map(|h| h.split_once(' ').map(|(t, x)| (t.parse().unwrap(), x.split(' ').next().unwrap().to_string())).unwrap()).collect()
         };
         let (h_off, h_on) = (hashes(&off), hashes(&on));
         assert!(h_on.len() > 1000 && h_off.len() < h_on.len() / 30, "{} / {} hashes", h_off.len(), h_on.len());
@@ -1025,9 +1033,9 @@ mod tests {
         let base = Channels { drive: true, hash: true, inputs: false, ai: false };
         let off = simulate_channels(7, 30.0, base);
         let on = simulate_channels(7, 30.0, Channels { ai: true, ..base });
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.3 "), "{}", on.lines().next().unwrap());
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 "), "{}", on.lines().next().unwrap());
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.3", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
         let keep = |s: &str| -> Vec<String> { s.lines().skip(1).filter(|l| !l.starts_with("A ")).map(str::to_string).collect() };
         assert!(keep(&off) == keep(&on), "poses, events, hashes and results are the same with the AI channel on");
         let ai: Vec<ob_map::tools::map::sim::format::AiSample> = on
@@ -1081,7 +1089,7 @@ mod tests {
         let sum = ob_asset_format::kinds::run::check_run(&base).unwrap();
         assert!(sum.records.iter().find(|r| r.0 == "F").unwrap().1 > 300, "{:?}", sum.records);
         assert_eq!(sum.ended, true);
-        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.1") && base.contains(" hash=1"));
+        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.4") && base.contains(" hash=1"));
         let (_, off_bits) = recorded(60.0, 12.0, false);
         assert_eq!(base_bits, off_bits, "the player's car is the same with the recording on and off");
         let frames = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("F ") || l.starts_with("H ")).map(String::from).collect() };
@@ -1154,7 +1162,7 @@ mod tests {
                         run.insert(f.tick, (f.time, *c));
                     }
                 }
-                Line::Hash { tick, hash } => {
+                Line::Hash { tick, hash, .. } => {
                     hashes.insert(tick, format!("{:016x}", hash.0));
                 }
                 _ => {}
@@ -1336,14 +1344,16 @@ mod tests {
         let run = driven_record(14.0);
         let info = ob_map::tools::map::sim::complete::check_complete(&run).unwrap();
         assert!(info.inputs && info.hash_every_tick, "the inputs channel in every tick");
-        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.2") && run.lines().next().unwrap().ends_with(" sound=1"));
+        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().ends_with(" sound=1"));
         ob_asset_format::kinds::run::check_run(&run).unwrap();
         assert_eq!(run.lines().filter(|l| l.contains(" mark 0 ")).count(), 1, "the problem mark");
         assert!(run.lines().any(|l| l.starts_with("I ") && l.ends_with(" 8")), "a camera press noted");
         let moved = run.lines().filter(|l| l.starts_with("F ")).last().unwrap().split(' ').nth(5).unwrap().parse::<f32>().unwrap();
         assert!(moved.abs() > 0.0, "the car drove");
         let keep = |t: &str| -> Vec<String> {
-            t.lines().filter(|l| l.starts_with("F ") || l.starts_with("H ") || l.starts_with("I ")).map(String::from).collect()
+            t.lines().filter(|l| l.starts_with("F ") || l.starts_with("H ") || l.starts_with("I "))
+                .map(str::to_string)
+                .collect()
         };
         let a = keep(&run);
         assert!(a.len() > 1500, "{} lines", a.len());
@@ -1381,7 +1391,7 @@ mod tests {
         game.end_recording("quit");
         let text = std::fs::read_to_string(&rec).unwrap();
         let _ = (std::fs::remove_file(&src), std::fs::remove_file(&rec));
-        let hashes = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("H ")).map(String::from).collect() };
+        let hashes = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("H ")).map(str::to_string).collect() };
         let (a, b) = (hashes(&run), hashes(&text));
         assert_eq!(a[..500], b[..500], "the ticks before the take-over are the run's");
         assert!(b.len() >= 540 && a.len() > 540, "the player drove on: {} of {}", b.len(), a.len());

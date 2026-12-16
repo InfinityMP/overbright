@@ -249,6 +249,7 @@ mod tests {
             OWN_MUSIC,
             FREE_PURGE,
             HOOD_SHIFT_VOLUME,
+            OUTRUN_ROAD_GAP,
             LOD_FADE,
             KEEP_LOADED,
             TEXTURE_FILTERING,
@@ -689,6 +690,7 @@ mod tests {
                 RowId::ListsOpenInstalled,
                 RowId::OutrunVariety,
                 RowId::FixModels,
+                RowId::OutrunRoadGap,
                 RowId::TrafficDensity,
                 RowId::FreePurge,
                 RowId::HoodShiftVolume,
@@ -757,6 +759,24 @@ mod tests {
         s.restore_native();
         assert!(s.enh.is_native() && s.deviations().is_empty());
         assert_eq!(clone_label(OUTRUN_VARIETY), Some("Outrun Variety"));
+    }
+
+    /// Outrun Road Gap: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by Restore Native.
+    #[test]
+    fn outrun_road_gap_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::OutrunRoadGap).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::OutrunRoadGap, &mut s, 0, true, false);
+        assert!(s.enh.outrun_road_gap);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("outrun road gap"));
+        change(RowId::OutrunRoadGap, &mut s, 0, false, false);
+        assert!(!s.enh.outrun_road_gap);
+        s.enh.outrun_road_gap = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(OUTRUN_ROAD_GAP), Some("Outrun Road Gap"));
     }
 
     /// Free Nitrous Purge: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by
