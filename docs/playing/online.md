@@ -1,7 +1,7 @@
 # Online play (experimental)
 
 Two or more players drive in the same free roam and race each other, on a local network or over
-the internet. One player hosts the game; the others join it with a join code.
+the internet. One player hosts the game; the others join it with a short room code, a join code or through a meeting server your group runs.
 
 Online play is **experimental** and **off by default**. With it off, Overbright opens no network connection,
 writes no online files and the game plays exactly as without this feature. It is not part of the original game
@@ -81,6 +81,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
    mode (Sprint, Circuit, Street X or URL), then the track; for a lapped mode or a track that runs both ways a
    last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
+   pause menu has **Let Player Back In** while somebody is removed.
 
 ## Join a game
 
@@ -93,7 +95,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    when the code has a typo.
 5. If your group runs a meeting server, type its address into **Meeting server** (the same one the host used) and
    paste the host's **room code**. Press **Play**, then start free roam. You see the host and the other players there.
-   When the host picks a race, your game loads it and the race starts on its own.
+   When the host picks a race, your game loads it and the race starts on its own. If you are busy (in a career race,
+   a shop or a scene) when it is picked, you sit that one out and join the next from free roam.
 
 To play offline again, switch **Online play** off on the same page.
 
@@ -197,20 +200,39 @@ host, not the joiner: whoever can reach a host that takes long codes may join, a
 not offer long codes and takes no new player with one. The dedicated server still takes them unless started with
 `--no-long-codes`; a server that should be protected by the room code's secret must use that option.
 
+## Fair play
+
+Online races are checked by the room's server, never by banning anybody. It looks at the positions and finish times
+the games send: a jump across the map, a speed no car reaches, too many resets or a time shorter than the track can
+be driven. A result that fails is marked **(flagged)** in the results list, and after repeated flagged results in one
+session (three by default) the server removes that player from the room. The host can let the player back in from the pause menu
+(**Let Player Back In**). A player who is busy when a race is picked (in a
+career race, a shop, the garage or a scene) is never pulled into it: that game sits the race out and joins the
+next one from free roam.
+
+## Good to know
+
+- One room per host, up to eight players.
+- All players need a release with the same online protocol; a game with another one is refused with a message
+  that names the server's version.
+- Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
+  public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
+  the meeting server's relay, still encrypted end to end; with **Relay as a last resort** off they cannot join.
+  Your group's meeting server needs the relay switched on for that.
+- If you can run neither a meeting server nor open a port, forward UDP port 27020 by hand as above.
+
 ## What is not there yet (#616)
 
-- One room per host, up to eight players. No server list and no matchmaking: players share the join code.
-- Joining without a forwarded port needs a meeting server (`ob-server --relay`) that you or your group run. Behind
-  routers that change the port for each destination (symmetric routers, carrier-grade NAT) hole punching cannot work
-  and the traffic goes through that server's relay, still encrypted end to end; with the relay switched off those
-  players cannot join.
-- PCP and IPv6 pinholes are not asked for (#616).
-- Sprint, Circuit, URL and Street X races online. Drag and drift races (#725, #726), outrun and the career are
-  offline.
-- No collisions between players, and no text or voice chat in the game.
-- All players need a release with the same online protocol; a game with another one is refused with a
-  message that names the server's version.
-- If the host leaves, the session ends for everybody.
+- If the host leaves, the session ends for everybody. Preparing a successor and keeping the session alive when the
+  host leaves, in free roam and during a race: #718, #719, #720.
+- Drag and Drift races online: #725, #726. Outrun races online are not planned yet: #616.
+- Your career online, with your own car and progress in the shared free roam: #739.
+- Lobby races started from the game's LAN tab: #6. A list of servers, Quick match and an Online tab: #738.
+- Many players at once, beyond eight: #793, #794.
+- Verified time trials and a daily run: #689.
+- Text chat in the game: #756, #757.
+- No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
+  opening: #616.
 
 ## When something does not work
 

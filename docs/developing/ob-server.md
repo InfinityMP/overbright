@@ -57,8 +57,8 @@ Nothing is stored except the identity file. Logging follows `RUST_LOG` (default 
   out of the room (`ServerMsg::Removed`, the connection stays) and the host gets the list of removed names
   (`ServerMsg::Barred`); that name or connection cannot rejoin the room until the host sends `LetRejoin`. Nothing is
   banned. The room-logic tests (`tests/hub.rs`) cover teleport, speed, resets, removal and rejoin, and drive honest
-  racers in every mode at 30, 60 and 200 fps on a 40 ms / 10 ms jitter / 2 % loss link without a flag. The game has
-  no menu entry for `LetRejoin` yet (`Net::let_rejoin`).
+  racers in every mode at 30, 60 and 200 fps on a 40 ms / 10 ms jitter / 2 % loss link without a flag. The host's pause menu has
+  **Let Player Back In** while somebody is removed (`Net::let_rejoin`).
 
 ## Meeting server (`--rendezvous`)
 
