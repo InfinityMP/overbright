@@ -39,6 +39,8 @@ mod rules;
 mod shops;
 mod slots;
 mod sms_rules;
+#[cfg(test)]
+mod marker_trace_tests;
 pub mod stats;
 use ob_assets::frontend::career::triggers;
 
