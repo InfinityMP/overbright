@@ -536,13 +536,15 @@ pub fn resolve(spec: &str, base: &Path) -> Result<PathBuf, Refusal> {
                 Refusal::new(Rule::Lay5, format!("{} names no base set", base.join("active.txt").display()))
             })?,
             Err(_) => {
-                let sets: Vec<String> = std::fs::read_dir(base)
+                let sets: Vec<String> = ob_core::dir_order::read_dir(base)
                     .into_iter()
                     .flatten()
                     .flatten()
                     .filter(|e| e.path().join("import.toml").is_file())
                     .map(|e| e.file_name().to_string_lossy().into_owned())
                     .collect();
+                let mut sets = sets;
+                sets.sort();
                 match &sets[..] {
                     [one] => one.clone(),
                     [] => return Err(Refusal::new(Rule::Lay5, format!("no base set in {}", base.display()))),

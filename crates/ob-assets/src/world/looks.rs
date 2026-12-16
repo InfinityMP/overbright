@@ -51,8 +51,9 @@ fn edge_class(t: &Texture) -> (bool, ob_formats::formats::texture::Blend) {
 
 impl World {
     /// The region's texture of this name.
+    #[allow(clippy::disallowed_methods, reason = "min over every match: order-free")]
     pub fn texture_named(&self, name: &str) -> Option<&Texture> {
-        self.textures.get(&bin_hash(name)).filter(|t| t.name == name).or_else(|| self.textures.values().find(|t| t.name == name))
+        self.textures.get(&bin_hash(name)).filter(|t| t.name == name).or_else(|| self.textures.iter().filter(|(_, t)| t.name == name).min_by_key(|(h, _)| **h).map(|(_, t)| t))
     }
 
     /// The name of the texture with hash `h` when the region has it.
@@ -78,6 +79,7 @@ impl World {
     /// The region's textures that can stand where `from` is on a prop without changing its edges (the same
     /// cut-out and blend), sorted by name, `from` itself left out. All of the region's textures when `from`
     /// is not one of them.
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
     pub fn swap_choices(&self, from: &str) -> Vec<String> {
         let class = self.texture_named(from).map(edge_class);
         let mut v: Vec<String> = self

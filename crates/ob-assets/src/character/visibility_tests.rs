@@ -51,7 +51,7 @@ fn bounds_keep_camera_intersections_and_finite_cancellation() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn authored_skin_bounds_contain_vertices_and_only_reject_offscreen_geometry() {
     let root = crate::testkit::game_root();
-    let mut paths:Vec<_>=std::fs::read_dir(std::path::Path::new(&root).join("NIS")).unwrap()
+    let mut paths:Vec<_>=ob_core::dir_order::read_dir(std::path::Path::new(&root).join("NIS")).unwrap()
         .filter_map(Result::ok).map(|e|e.path()).filter(|p|p.extension().is_some_and(|e|e.eq_ignore_ascii_case("bun"))).collect();
     paths.sort();
     let (mut scenes,mut instances,mut corners,mut culled)=(0,0,0,0);

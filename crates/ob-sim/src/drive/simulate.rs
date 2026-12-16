@@ -102,6 +102,7 @@ impl CarState {
     /// the constructor's. Live (2026-10-31): a 240SX that hits a wall, or a
     /// Corolla reversing off a kerb, shows drive torque on its front wheels
     /// (+0x108) until it leaves the wall.
+    #[allow(clippy::disallowed_methods, reason = "any/count over the records: order-free")]
     pub(super) fn wall_drive(&self, h: &Handling, drivetrain: &mut Drivetrain) {
         let share = h.gearbox.rear_split;
         if share > 0.8 {

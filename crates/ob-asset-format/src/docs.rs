@@ -32,7 +32,7 @@ pub type Tree = BTreeMap<String, String>;
 pub fn load(dir: &Path) -> std::io::Result<Tree> {
     let mut tree = Tree::new();
     fn walk(base: &Path, dir: &Path, tree: &mut Tree) -> std::io::Result<()> {
-        for e in std::fs::read_dir(dir)? {
+        for e in ob_core::dir_order::read_dir(dir)? {
             let p = e?.path();
             let rel = p.strip_prefix(base).expect("under base").to_string_lossy().replace('\\', "/");
             if p.is_dir() {

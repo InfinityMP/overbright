@@ -169,7 +169,7 @@ fn the_downloads_become_a_complete_pack() {
     // Again: the older pack is replaced, no leftovers.
     convert(parts.hud.as_ref().unwrap(), parts.map.as_ref().unwrap(), &packs, &|_, _| {}).unwrap();
     let names: Vec<String> =
-        std::fs::read_dir(&packs).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        ob_core::dir_order::read_dir(&packs).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names, [PACK_DIR]);
     let _ = std::fs::remove_dir_all(&root);
 }

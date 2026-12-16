@@ -523,7 +523,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn vinyl_packs_filtered_parse_matches_full() {
         let root = crate::testkit::game_root();
-        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(root.join("CARS")).unwrap().flatten().map(|e| e.path().join("VINYLS.BIN")).filter(|p| p.exists()).collect();
+        let mut files: Vec<std::path::PathBuf> = ob_core::dir_order::read_dir(root.join("CARS")).unwrap().flatten().map(|e| e.path().join("VINYLS.BIN")).filter(|p| p.exists()).collect();
         files.sort();
         files.push(root.join("CARS/TEXTURES.BIN"));
         assert!(files.len() > 10, "{files:?}");

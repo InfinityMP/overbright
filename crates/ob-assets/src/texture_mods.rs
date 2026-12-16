@@ -216,7 +216,7 @@ pub fn info(packages: &Path, id: &str) -> Option<Info> {
 /// end (off). Leftovers of an unfinished import are removed.
 pub fn installed(packages: &Path, list: &[Entry]) -> Vec<(Entry, Info)> {
     let mut out: Vec<(Entry, Info)> = list.iter().filter_map(|e| Some((e.clone(), info(packages, &e.id)?))).collect();
-    if let Ok(rd) = std::fs::read_dir(packages) {
+    if let Ok(rd) = ob_core::dir_order::read_dir(packages) {
         let mut extra: Vec<String> = Vec::new();
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();

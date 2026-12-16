@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 //! Loading a whole track into memory: every streaming section's solids,
 //! textures and scenery, resolved into a flat list of placed meshes.
 //!
@@ -545,3 +546,6 @@ mod lookahead_tests {
         assert_eq!(lookahead_admits(&set, 2405, &|_, _| false, &all), Ok(()));
     }
 }
+
+#[cfg(test)]
+mod order_tests;

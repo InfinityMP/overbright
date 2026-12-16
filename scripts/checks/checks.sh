@@ -59,6 +59,9 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} NFSU2_HEADLESS_ONLY=1
 # output a program of this run opens anyway is written to the sink record, which must stay empty ("no sound output"
 # below; the harness's own captures use the offline mixer and NFSU2_AUDIO_WAV files).
 export NFSU2_AUDIO_HOST=none NFSU2_AUDIO_SINK_LOG="$O/audio-sinks.log"
+# The floating-point control state is checked at the start of every simulation tick in release builds too
+# (ob_core::float_env, docs/developing/determinism.md): a change by foreign code fails the run.
+export NFSU2_FLOAT_ENV_CHECK=${NFSU2_FLOAT_ENV_CHECK:-1}
 rm -f "$NFSU2_AUDIO_SINK_LOG"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$REPO/target}
 # The shots', flows' and selftest's own data folders (std::env::temp_dir) under OUTDIR, removed at the end.
@@ -417,6 +420,14 @@ if [ "$SET" != shots ]; then
   run reexports 60 "$HERE/reexports.sh" "$REPO"
   say "reexports rc=$RC: $(grep -E '^REEXPORTS: ok' "$O/reexports.log" | cut -c12-160)"
   [ $RC = 0 ] || { grep -vE '^REEXPORTS: ok' "$O/reexports.log" | head -20 | tee -a "$OUT"; fail reexports; }
+  # The environment checks of the simulation (determinism.sh, docs/developing/determinism.md): no wall-clock read in
+  # the simulation crates, no direct directory listing in code that loads data, the release toolchain pinned, and no
+  # hash-map iteration in the simulation whose order is not sorted away (clippy's disallowed_methods, a check build).
+  for r in clock dirs pin maps; do
+    run det_$r 900 "$HERE/determinism.sh" $r "$REPO"
+    say "determinism $r rc=$RC: $(grep -E '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | cut -c14-160)"
+    [ $RC = 0 ] || { grep -vE '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | head -20 | tee -a "$OUT"; fail det_$r; }
+  done
   # The stray-open lint (stray_opens.py, stray-opens.txt): a game file is read through game_fs (the asset layer), so
   # no file holds a direct std::fs open beyond its listed count.
   run stray_opens 60 "$HERE/stray_opens.sh" "$REPO"

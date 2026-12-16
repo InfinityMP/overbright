@@ -122,7 +122,7 @@ fn listing(dir: &Path, fresh: bool) -> Option<Arc<Listing>> {
     // Listed outside the lock (directories with thousands of entries);
     // two threads listing the same directory keep the later result.
     let mut l = Listing::new();
-    for e in std::fs::read_dir(dir).ok()?.flatten() {
+    for e in crate::dir_order::read_dir(dir).ok()?.flatten() {
         let name = e.file_name();
         l.entry(name.to_string_lossy().to_ascii_lowercase()).or_default().push(name);
     }
@@ -223,7 +223,7 @@ pub fn list(root: &Path, rel: &str) -> Option<Vec<String>> {
     }
     let dir = find(root, rel)?;
     // Listed afresh (as the callers did): a file added meanwhile is seen.
-    let mut v: Vec<String> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> = crate::dir_order::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     Some(v)
 }

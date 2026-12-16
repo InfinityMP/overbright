@@ -89,7 +89,7 @@ pub fn texmod_hash(t: &Texture) -> Option<u32> {
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return };
     let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
@@ -804,7 +804,7 @@ pub fn entry_program(name: &str) -> Option<String> {
 pub fn read_folder(dir: &Path) -> Result<tpf::Package> {
     let mut entries = Vec::new();
     let mut total = 0usize;
-    let rd = std::fs::read_dir(dir).with_context(|| dir.display().to_string())?;
+    let rd = ob_core::dir_order::read_dir(dir).with_context(|| dir.display().to_string())?;
     let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     paths.sort();
     ensure!(

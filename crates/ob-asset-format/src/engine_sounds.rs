@@ -523,7 +523,7 @@ pub fn load(roots: &[(String, PathBuf)]) -> (Loaded, Vec<Refusal>) {
     let mut refused = Vec::new();
     for (id, root) in roots {
         let dir = root.join(RECORDINGS_DIR);
-        if let Ok(entries) = std::fs::read_dir(&dir) {
+        if let Ok(entries) = ob_core::dir_order::read_dir(&dir) {
             let mut stems: Vec<String> = entries
                 .filter_map(|e| e.ok()?.file_name().into_string().ok())
                 .filter_map(|n| n.strip_suffix(".toml").map(str::to_string))

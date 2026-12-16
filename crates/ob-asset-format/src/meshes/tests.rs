@@ -181,8 +181,8 @@ fn every_solid_of_the_cars_round_trips() {
     let mut total = (0, 0, 0);
     let cars = ob_core::game_fs::path(&root, "CARS");
     let mut files = Vec::new();
-    for dir in std::fs::read_dir(&cars).unwrap().flatten().filter(|d| d.path().is_dir()) {
-        for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
+    for dir in ob_core::dir_order::read_dir(&cars).unwrap().flatten().filter(|d| d.path().is_dir()) {
+        for f in ob_core::dir_order::read_dir(dir.path()).unwrap().flatten() {
             let name = f.file_name().to_string_lossy().to_string();
             if is_geometry(&name) {
                 files.push((format!("CARS/{}/{name}", dir.file_name().to_string_lossy()), f.path()));

@@ -134,7 +134,7 @@ pub fn provenance_text(
 pub fn texture_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut out = Vec::new();
     for d in ["world", "car"] {
-        let Ok(rd) = std::fs::read_dir(dir.join(store::TEXTURES).join(d)) else { continue };
+        let Ok(rd) = ob_core::dir_order::read_dir(dir.join(store::TEXTURES).join(d)) else { continue };
         let mut names: Vec<_> = rd.flatten().collect();
         names.sort_by_key(|e| e.file_name());
         for e in names {
@@ -321,7 +321,7 @@ fn car_and_record_files(dir: &Path) -> (Vec<(String, Vec<u8>)>, bool, bool) {
             // as declared.
             let unit = format!("cars/{}", car.name);
             let Some(folder) = unit_folder(&dir.join("cars"), &car.name) else { continue };
-            let Ok(rd) = std::fs::read_dir(&folder) else { continue };
+            let Ok(rd) = ob_core::dir_order::read_dir(&folder) else { continue };
             let mut names: Vec<_> = rd.flatten().filter(|e| e.path().is_file()).map(|e| e.file_name()).collect();
             names.sort();
             for n in names {
@@ -360,7 +360,7 @@ fn unit_folder(cars: &Path, name: &str) -> Option<PathBuf> {
     if exact.is_dir() {
         return Some(exact);
     }
-    let mut found: Vec<PathBuf> = std::fs::read_dir(cars)
+    let mut found: Vec<PathBuf> = ob_core::dir_order::read_dir(cars)
         .ok()?
         .flatten()
         .filter(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)) && e.path().is_dir())
@@ -374,7 +374,7 @@ fn unit_folder(cars: &Path, name: &str) -> Option<PathBuf> {
 /// `text/<language>/language.toml` for each language folder whose key is a pack folder's (lower case). A file that
 /// does not read is left out (Studio's checks name it); a language's fonts are not carried yet.
 fn string_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
-    let Ok(rd) = std::fs::read_dir(dir.join("text")) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir.join("text")) else { return Vec::new() };
     let mut keys: Vec<String> = rd
         .flatten()
         .filter(|e| e.path().is_dir())

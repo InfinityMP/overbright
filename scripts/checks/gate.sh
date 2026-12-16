@@ -40,6 +40,8 @@ rm -rf "$G"; mkdir -p "$G"; G=$(cd "$G" && pwd)
 cd "$REPO" || exit 2
 echo "gate: $(date -Is) repo $REPO base $B local env $CK_LOCAL_ENV"
 export RATE=${RATE:-strict}
+# Every tick of every run of the gate checks the floating-point control state (ob_core::float_env).
+export NFSU2_FLOAT_ENV_CHECK=${NFSU2_FLOAT_ENV_CHECK:-1}
 # The checks step builds with the gate profile (CHECKS_PROFILE, docs/developing/build-times.md); the parity's base and
 # candidate are both built by perf.sh build with the shipped release profile, so the parity compares like with like.
 export CHECKS_PROFILE=$CK_PROFILE

@@ -1,0 +1,24 @@
+# Where the determinism checks look (determinism.sh, docs/developing/determinism.md). Format: <rule><TAB><path><TAB><why>
+# A path is a file or a folder (everything under it); test code (tests.rs, tests/ folders, a trailing `#[cfg(test)] mod`)
+# is never looked at.
+#   sim      the simulation: no wall-clock read inside (clock)
+#   sim-skip left out of "sim"
+#   load     code that loads data or builds the world: no direct std::fs::read_dir (dirs)
+#   load-skip left out of "load"
+sim	crates/ob-sim/src	the simulation layer
+sim	crates/ob-assets/src/world	the world
+sim	src/bin/game/sim	the game's simulation glue and session
+sim	src/bin/game/update	the tick's update phases
+sim	crates/ob-core/src/game_clock.rs	the tick clocks
+sim-skip	crates/ob-sim/src/pad	controller devices: input, read before the tick, not simulation
+sim-skip	crates/ob-sim/src/pad.rs	controller devices
+sim-skip	crates/ob-sim/src/latency.rs	the latency probe measures the machine
+load	crates/ob-assets/src	asset and mod loading
+load	crates/ob-formats/src	file formats
+load	crates/ob-asset-format/src	the asset format and its importer
+load	crates/ob-sim/src	the simulation layer
+load	crates/ob-settings/src	settings and saves
+load	crates/ob-core/src/game_fs.rs	the game's files
+load	crates/ob-core/src/game_fs	the game's files
+load	src/bin/game	the game
+load-skip	src/bin/game/dev	the developer harness

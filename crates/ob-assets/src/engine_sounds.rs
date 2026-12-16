@@ -140,7 +140,7 @@ mod tests {
         let root = crate::testkit::game_root();
         let dir = ob_core::game_fs::path(&root, "SOUND/ENGINE");
         let mut n = 0;
-        for e in std::fs::read_dir(&dir).unwrap() {
+        for e in ob_core::dir_order::read_dir(&dir).unwrap() {
             let p = e.unwrap().path();
             if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gin")) {
                 continue;

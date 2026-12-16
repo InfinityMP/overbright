@@ -52,6 +52,7 @@ impl World {
     /// textures (sorted by hash) in parts, and the rest. The collision
     /// triangles, built on first use, are left out; the ground shares the
     /// stored barrier switches.
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
     pub fn to_sections(&self) -> Vec<(String, ob_core::cache::Bytes)> {
         use ob_core::cache::{Persist, Writer};
         use rayon::prelude::*;

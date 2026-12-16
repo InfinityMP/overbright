@@ -995,6 +995,7 @@ mod tests {
 /// seen, the kinds of the two cars (P the player, R an encounter car, T
 /// traffic) and its largest summed pushes (+0x60). `encounters` is the
 /// count of encounter slots (their identities follow the player's).
+#[allow(clippy::disallowed_methods, reason = "sorted right after")]
 pub(crate) fn traffic_contact_log(clock: f32, field: &ob_sim::drive::CarField, encounters: usize) {
     use std::collections::HashMap;
     use std::io::Write;
@@ -1031,7 +1032,8 @@ pub(crate) fn traffic_contact_log(clock: f32, field: &ob_sim::drive::CarField, e
         let e = live.entry(rec).or_insert((format!("{}-{}", k[0], k[1]), 0.0, clock));
         e.1 = e.1.max(imp);
     }
-    let gone: Vec<u64> = live.keys().copied().filter(|r| !seen.contains(r)).collect();
+    let mut gone: Vec<u64> = live.keys().copied().filter(|r| !seen.contains(r)).collect();
+    gone.sort_unstable();
     for r in gone {
         if let Some((k, imp, t0)) = live.remove(&r) {
             let _ = writeln!(f, "rec\t{t0:.2}\t{k}\t{imp:.1}");

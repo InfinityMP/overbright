@@ -400,6 +400,8 @@ impl World {
         true
     }
 
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
+    #[allow(clippy::disallowed_methods, reason = "a count: no order reaches a result")]
     fn scenery_collision(
         &mut self,
         edits: &[SceneryEdit],
@@ -609,6 +611,7 @@ impl std::error::Error for WriteError {}
 /// it ([`packs_of`]); the result is every touched pack's chunk bytes with
 /// its section number, in pack order. Each is parsed again and compared
 /// with what was written, and no two packs may share a section.
+#[allow(clippy::disallowed_methods, reason = "sorted right after")]
 pub fn write_edited_packs(
     base: &[CollisionPack],
     cut: &HashMap<usize, HashSet<u16>>,

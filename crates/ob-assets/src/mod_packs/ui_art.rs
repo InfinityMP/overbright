@@ -111,7 +111,7 @@ fn is_font_file(p: &Path) -> bool {
 }
 
 fn sorted(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| keep(p)).collect();
+    let mut v: Vec<PathBuf> = ob_core::dir_order::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| keep(p)).collect();
     v.sort();
     v
 }

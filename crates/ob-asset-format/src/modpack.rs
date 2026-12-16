@@ -75,7 +75,7 @@ pub fn mods_dir(app: &Path) -> PathBuf {
 /// not `.obpk` are not mod packs of this kind and are skipped silently; a pack that is broken is reported.
 pub fn scan(dir: &Path) -> Scan {
     let mut out = Scan::default();
-    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return out };
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {

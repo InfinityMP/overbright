@@ -5,6 +5,7 @@ impl Game {
     /// `update_world`'s first phase: the pads, the mouse (or photo mode),
     /// the FE car's hydraulics sounds, the headless audio capture's hook,
     /// and this frame's driving controls (with the look-back and rumble).
+    #[allow(clippy::disallowed_methods, reason = "any(): order-free")]
     pub(super) fn tick_input(&mut self, dt: f32) -> Result<TickControls> {
         self.pad_frame();
         self.fe_repeat();

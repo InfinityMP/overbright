@@ -98,7 +98,7 @@ pub struct Added {
 pub fn added_languages(game_languages: &[String]) -> Vec<Added> {
     let mut by_key: HashMap<String, Added> = HashMap::new();
     for (pack, root) in packs() {
-        let Ok(rd) = std::fs::read_dir(root.join("text")) else { continue };
+        let Ok(rd) = ob_core::dir_order::read_dir(root.join("text")) else { continue };
         for e in rd.flatten() {
             let key = e.file_name().to_string_lossy().into_owned();
             if !fmt::valid_language_key(&key) || game_languages.iter().any(|g| g.eq_ignore_ascii_case(&key)) {
