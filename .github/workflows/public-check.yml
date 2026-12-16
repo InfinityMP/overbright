@@ -1,0 +1,42 @@
+# The public determinism check (issue #705, docs/developing/checks.md "The public determinism check"): the same-everywhere
+# math's test vectors and a synthetic car on a generated flat world, one hash per tick, with no game files. The tests pin
+# their digests, so a run on any system that differs fails. Ready for hosted Linux and Windows runners; it stays off until
+# the maintainer enables hosted runners (#691): it runs only by hand (workflow_dispatch) for now.
+name: Public determinism check
+
+on:
+  workflow_dispatch:
+  # To run it on every pull request once hosted runners are wanted, add:
+  # pull_request:
+  #   paths: ["crates/ob-core/**", "crates/ob-world/**", "crates/ob-sim/**", "Cargo.lock"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@1.98.0
+      - name: The same-everywhere math vectors (detmath)
+        shell: bash
+        run: cargo test --release --locked -p ob-core --test detmath -- --test-threads 1
+      - name: The synthetic car, a hash per tick
+        shell: bash
+        env:
+          PUBLIC_CHECK_OUT: ticks-${{ matrix.os }}.txt
+        run: cargo test --release --locked -p ob-world --test public_check -- --test-threads 1 --nocapture
+      - name: Keep the per-tick hashes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticks-${{ matrix.os }}
+          path: ticks-${{ matrix.os }}.txt
+          if-no-files-found: ignore

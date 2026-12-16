@@ -13,6 +13,7 @@ pub mod drive_style;
 pub mod event_camera;
 pub mod player;
 pub mod progress;
+pub mod public_check;
 pub mod race;
 pub mod replay;
 pub mod rules;
