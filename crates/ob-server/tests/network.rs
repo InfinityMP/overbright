@@ -166,19 +166,74 @@ fn three_bots(code: &JoinCode, seed: u64, link: fn(u64) -> LinkProfile) -> (Bot,
     (a, b, c)
 }
 
-fn check_relay(bots: &[&Bot], sent: u32, min_share: f64) {
+/// The chances of 0..=n out of `n` with chance `p` each.
+fn binomial(n: u32, p: f64) -> Vec<f64> {
+    let mut d = vec![(1.0 - p).powi(n as i32)];
+    for k in 0..n {
+        let next = d[k as usize] * (n - k) as f64 / (k + 1) as f64 * p / (1.0 - p);
+        d.push(next);
+    }
+    d
+}
+
+/// The distribution of the sum of two independent counts.
+fn convolve(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let mut r = vec![0.0; a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            r[i + j] += x * y;
+        }
+    }
+    r
+}
+
+/// The most losses the link itself makes plausible: more than this happens by chance less than once in ten million.
+fn plausible_max(d: &[f64]) -> usize {
+    let mut tail = 0.0;
+    for k in (0..d.len()).rev() {
+        tail += d[k];
+        if tail >= 1e-7 {
+            return k;
+        }
+    }
+    0
+}
+
+/// Every pose crosses two legs of the lossy link (sender to server, server to receiver), each losing a packet with
+/// chance `loss` (plus half a percent for the server's rate cap seeing poses bunched up by a jittery link or a loaded
+/// machine). That loss is random: how many of `sent` poses one bot misses varies from run to run, so the checks allow
+/// what the link makes plausible and no more. A relay that loses poses on top shows in the total over all six
+/// sender-receiver pairs, whose spread is much smaller relative to its size than one pair's (one that dropped
+/// overtaken poses again misses about a quarter of them on the poor link, three times what the link loses). Returns the most one pair and all six pairs may miss.
+fn link_losses(sent: u32, link: LinkProfile) -> (usize, usize) {
+    let leg = link.loss as f64 + 0.005;
+    let pair_max = plausible_max(&binomial(sent, 1.0 - (1.0 - leg) * (1.0 - leg)));
+    // One sender's way up is shared by both its receivers: a pose lost there counts twice.
+    let up = binomial(sent, leg);
+    let mut up_twice = vec![0.0; 2 * sent as usize + 1];
+    for (k, x) in up.iter().enumerate() {
+        up_twice[2 * k] = *x;
+    }
+    let one_sender = convolve(&convolve(&up_twice, &binomial(sent, leg)), &binomial(sent, leg));
+    (pair_max, plausible_max(&convolve(&convolve(&one_sender, &one_sender), &one_sender)))
+}
+
+/// Each bot got the others' poses, at most `pair_max` missing from one sender and `total_max` in all.
+fn check_relay(bots: &[&Bot], sent: u32, (pair_max, total_max): (usize, usize)) {
+    let mut total_missed = 0;
     for me in bots {
         for other in bots.iter().filter(|o| o.player != me.player) {
             let got = me.poses.get(&other.player.unwrap()).map(|v| v.as_slice()).unwrap_or(&[]);
-            eprintln!("relay: {} got {} of {} poses from {}", me.name, got.len(), sent, other.name);
-            assert!(
-                got.len() as f64 >= sent as f64 * min_share,
-                "{} got {} of {} poses from {}",
+            let missed = sent as usize - got.len().min(sent as usize);
+            total_missed += missed;
+            eprintln!(
+                "relay: {} got {} of {} poses from {} (at most {pair_max} may go missing)",
                 me.name,
                 got.len(),
                 sent,
                 other.name
             );
+            assert!(missed <= pair_max, "{} got {} of {} poses from {}", me.name, got.len(), sent, other.name);
             // Every pose is relayed (also one that overtook a newer one): no seq twice, and sorted by seq the
             // sender's clock never goes back. The receiver (ob-presence) does that ordering.
             let mut by_seq: Vec<&Pose> = got.iter().map(|(p, _)| p).collect();
@@ -193,11 +248,26 @@ fn check_relay(bots: &[&Bot], sent: u32, min_share: f64) {
         }
         assert!(!me.poses.contains_key(&me.player.unwrap()), "own pose came back");
     }
+    eprintln!("relay: {total_missed} poses missing in all (at most {total_max} may)");
+    assert!(
+        total_missed <= total_max,
+        "{total_missed} poses went missing in all; the link explains at most {total_max}"
+    );
 }
 
 fn clocks_agree(bots: &[&Bot], max_ms: i64) {
-    let t: Vec<i64> = bots.iter().map(|b| b.c.server_time_us() as i64).collect();
+    // Each read is taken back to the moment of the first, so a test thread that is put aside between two reads (a
+    // loaded machine) does not count as a clock difference.
+    let first = Instant::now();
+    let t: Vec<i64> = bots
+        .iter()
+        .map(|b| {
+            let (at, server) = (Instant::now(), b.c.server_time_us() as i64);
+            server - at.duration_since(first).as_micros() as i64
+        })
+        .collect();
     let spread = (t.iter().max().unwrap() - t.iter().min().unwrap()) / 1000;
+    eprintln!("clock: the bots' server clocks differ by {spread} ms");
     assert!(spread <= max_ms, "server clocks of the bots differ by {spread} ms");
     for b in bots {
         assert!(b.c.clock_samples() >= 2, "{} has no clock samples", b.name);
@@ -206,14 +276,14 @@ fn clocks_agree(bots: &[&Bot], max_ms: i64) {
     }
 }
 
-fn relay_over(link: fn(u64) -> LinkProfile, seed: u64, min_share: f64) {
+fn relay_over(link: fn(u64) -> LinkProfile, seed: u64) {
     let (h, code) = start(Some(link(seed)), cfg());
     let (mut a, mut b, mut c) = three_bots(&code, seed * 10, link);
     assert_eq!(a.room.as_ref().unwrap().host, a.player.unwrap(), "the first one in is the host");
     // Let the clock sync settle (a ping every 250 ms at first).
     wait(&mut [&mut a, &mut b, &mut c], 3, |x| x.iter().all(|b| b.c.clock_samples() >= 4));
     pose_exchange(&mut [&mut a, &mut b, &mut c], 90);
-    check_relay(&[&a, &b, &c], 90, min_share);
+    check_relay(&[&a, &b, &c], 90, link_losses(90, link(seed)));
     clocks_agree(&[&a, &b, &c], 60);
     // A pose's own clock matches the receiver's: its age on arrival is about the two legs' latency.
     let mut ages: Vec<i64> = Vec::new();
@@ -231,22 +301,22 @@ fn relay_over(link: fn(u64) -> LinkProfile, seed: u64, min_share: f64) {
 
 #[test]
 fn join_pose_relay_and_clock_over_lan() {
-    relay_over(LinkProfile::lan, 1, 0.95);
+    relay_over(LinkProfile::lan, 1);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_broadband() {
-    relay_over(LinkProfile::broadband, 2, 0.95);
+    relay_over(LinkProfile::broadband, 2);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_a_poor_link() {
-    relay_over(LinkProfile::poor, 3, 0.85);
+    relay_over(LinkProfile::poor, 3);
 }
 
 #[test]
 fn join_pose_relay_and_clock_over_an_awful_link() {
-    relay_over(LinkProfile::awful, 4, 0.6);
+    relay_over(LinkProfile::awful, 4);
 }
 
 fn sprint_race_over(link: fn(u64) -> LinkProfile, seed: u64) {
@@ -483,7 +553,8 @@ fn a_flood_of_bad_messages_removes_the_flooder_and_does_not_hurt_the_others() {
         assert!(rooms_with_evil || h.kicks() >= 5);
     }
     // Flood or not, the honest poses kept coming: at least 70 % over the whole run, in order.
-    check_relay(&[&a, &b, &c], sent, 0.7);
+    let most = sent as usize * 3 / 10;
+    check_relay(&[&a, &b, &c], sent, (most, most * 6));
     // And the server takes a new player.
     let mut d = Bot::join(&code, "dan", "lobby", None, None);
     assert!(wait(&mut [&mut a, &mut d], 10, |x| x[1].player.is_some() && room_has(x[0], 4)));
