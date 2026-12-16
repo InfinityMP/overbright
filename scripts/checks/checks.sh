@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check harness (docs/developing/checks.md). Repo-relative; everything goes to OUTDIR (never /tmp).
 #
-#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
+#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), the cross-build gate (crossbuild.sh), selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
 #   checks.sh full    OUTDIR   nightly set: + every --shot target (shot_targets.py), each twice (determinism),
 #                              intro GPS, rain flow, showcase, 1080p shot, drive bench, playthrough, combination matrix, resolution matrix,
 #                              Studio's World and Races shot matrix (STUDIO_SHOTS=1 runs it in fast too)
@@ -238,6 +238,23 @@ if [ "$SNAP_ON" = 1 ]; then
   [ $RC = 0 ] || { grep -E '^FAIL: snapshot ' "$O/snapshot.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail snapshot; }
   "$HERE/home_mask.sh" verify "$HMD" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
 else say "snapshot: not run (scope: the world crate is not affected)"; fi
+
+# ---- cross-build determinism gate (crossbuild.sh, docs/developing/checks.md "Cross-build determinism gate") ----
+# The world crate's runner built against glibc, against musl and for Windows (run under Wine; Wine is not Windows):
+# every world flow of the rate gate at every schedule and the recorded runs give every tick the same hashes in all
+# three, and no simulation code calls a C library math function. Scoped (part crossbuild: ob-world and what it is
+# built from); CROSSBUILD=off leaves it out (recorded as skipped); no podman / wine: skipped.
+if [ "$SET" != shots ] && part_on crossbuild; then
+  if [ "${CROSSBUILD:-}" = off ]; then say "crossbuild: SKIP (CROSSBUILD=off)"; SKIPPED+=(crossbuild)
+  else
+    # Not under the home mask: its user namespace maps your account to root, where rootless podman cannot reach the
+    # user's images; crossbuild.sh puts its runs under a home mask of their own and verifies it.
+    run crossbuild 5400 "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
+    say "crossbuild rc=$RC ${STEP_S[crossbuild]} s: $(grep -E '^CROSSBUILD: ' "$O/crossbuild.log" | tail -1 | cut -c13-330)"
+    if [ $RC = 77 ]; then SKIPPED+=(crossbuild)
+    elif [ $RC != 0 ]; then grep -E '^(FAIL: |[a-z].*: calls the C library)' "$O/crossbuild.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail crossbuild; fi
+  fi
+elif [ "$SET" != shots ]; then say "crossbuild: not run (scope: the world crate and the simulation are not affected)"; fi
 
 # ---- selftest ----------------------------------------------------------------
 if [ "$BIN_ON" = 1 ]; then

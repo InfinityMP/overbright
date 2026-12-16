@@ -84,3 +84,6 @@ mod state_tests;
 
 #[cfg(test)]
 mod restore_tests;
+
+#[cfg(test)]
+mod crossbuild_tests;

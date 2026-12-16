@@ -1,0 +1,19 @@
+# The cross-build determinism gate's build image (scripts/checks/crossbuild.sh, issue #704): the release build image
+# (scripts/release/container/Containerfile: Ubuntu 22.04, the pinned Rust toolchain, the Linux and Windows standard
+# libraries, mingw-w64) plus the standard library for x86_64-unknown-linux-musl, so the gate's runner links against
+# musl's C library (and its math library) instead of glibc's. Same Rust version as the base image; the component is
+# pinned by SHA-256 (https://static.rust-lang.org/dist/<file>.sha256). crossbuild.sh passes BASE (the release image's
+# tag) and builds this image when it is missing; that one build needs the network, the gate's builds do not.
+ARG BASE
+FROM ${BASE}
+
+ARG RUST_VERSION=1.98.0
+ARG SHA_STD_MUSL=1a76f782db2d540e1cd16ea47829b323f4a8f4dda64bca4b23be189109c510f8
+
+# The musl target is self-contained: its crt objects and musl's libc.a ship in the component, linked by the gcc
+# already in the image.
+RUN set -e; cd /tmp; f=rust-std-$RUST_VERSION-x86_64-unknown-linux-musl; \
+    curl -fsSL -o "$f.tar.xz" "https://static.rust-lang.org/dist/$f.tar.xz"; \
+    echo "$SHA_STD_MUSL  $f.tar.xz" | sha256sum -c -; \
+    tar xJf "$f.tar.xz"; "$f/install.sh" --prefix=/usr/local --disable-ldconfig >/dev/null; \
+    rm -rf "$f" "$f.tar.xz"; ls /usr/local/lib/rustlib

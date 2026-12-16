@@ -22,17 +22,17 @@ const NAME: &str = "restore_tests::a_state_file_restores_in_a_new_process_bit_fo
 
 /// A flow of the gate: a rate gate flow's world, how long it runs before the state is written, and its input.
 #[derive(Clone, Copy, Debug)]
-struct Flow {
+pub(crate) struct Flow {
     /// The rate gate's flow it stands for (`perf.sh rate`, RATE_FLOWS), or `drift`.
-    name: &'static str,
-    kind: Kind,
+    pub(crate) name: &'static str,
+    pub(crate) kind: Kind,
     /// Seconds of drawn frames before the state is written; None: until the race has ended, and a second more.
-    write_after: Option<u64>,
+    pub(crate) write_after: Option<u64>,
     /// The throttle held (the flows whose player's car has no AI controller).
-    throttle: bool,
+    pub(crate) throttle: bool,
 }
 
-const FLOWS: [Flow; 6] = [
+pub(crate) const FLOWS: [Flow; 6] = [
     // The first race: a sprint with three rivals, the player's car on the AI racer controller.
     Flow { name: "firstrace", kind: Kind::Finished, write_after: Some(12), throttle: false },
     // The drag race: the player's DragCarController.
@@ -48,7 +48,7 @@ const FLOWS: [Flow; 6] = [
 ];
 
 /// The rate gate's flows with no world state of their own, and why.
-const NO_WORLD: [(&str, &str); 5] = [
+pub(crate) const NO_WORLD: [(&str, &str); 5] = [
     ("menus", "the front end, no world"),
     ("garage", "the front end, no world"),
     ("scenes", "a scene running has no snapshot"),
@@ -57,21 +57,21 @@ const NO_WORLD: [(&str, &str); 5] = [
 ];
 
 /// Display schedules (the rate gate's RATES and a jittered one).
-const SCHEDS: [&str; 5] = ["30", "60", "120", "200", "jitter:7"];
+pub(crate) const SCHEDS: [&str; 5] = ["30", "60", "120", "200", "jitter:7"];
 
 /// Seconds the runs go on after the write.
-const ON_SECS: u64 = 4;
+pub(crate) const ON_SECS: u64 = 4;
 
 /// A schedule's drawn frames (ns), from the run's first frame: `<hz>` exactly 1/hz s each; `jitter:<seed>` 4–40 ms
 /// (xorshift from the seed) and a 120 ms stall every 4–6 s, as the rate gate's jittered schedule.
-struct Frames {
-    hz: Option<u64>,
+pub(crate) struct Frames {
+    pub(crate) hz: Option<u64>,
     x: u64,
     stall_in: u64,
 }
 
 impl Frames {
-    fn new(sched: &str) -> Frames {
+    pub(crate) fn new(sched: &str) -> Frames {
         match sched.strip_prefix("jitter:") {
             Some(seed) => {
                 let mut f = Frames { hz: None, x: seed.parse::<u64>().unwrap().max(1), stall_in: 0 };
@@ -94,7 +94,7 @@ impl Frames {
     }
 
     /// The next frame's length.
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         if let Some(hz) = self.hz {
             return 1_000_000_000 / hz;
         }
@@ -108,7 +108,7 @@ impl Frames {
     }
 
     /// The first frames' lengths over a run of `secs` seconds (at least one frame).
-    fn frames_of(&mut self, secs: u64) -> Vec<u64> {
+    pub(crate) fn frames_of(&mut self, secs: u64) -> Vec<u64> {
         let mut out = Vec::new();
         let mut t = 0;
         while t < secs * 1_000_000_000 {
@@ -121,7 +121,7 @@ impl Frames {
 }
 
 /// The flow's input.
-fn input(flow: &Flow) -> LoopInput {
+pub(crate) fn input(flow: &Flow) -> LoopInput {
     LoopInput { held: if flow.throttle { 1 << ob_sim::pad::act::THROTTLE } else { 0 }, ..Default::default() }
 }
 

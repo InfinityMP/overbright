@@ -18,3 +18,6 @@ parity.sim        @nfsu2
 parity.rate       @nfsu2
 # Studio's World and Races shot matrix (STUDIO_SHOTS=1 in fast).
 studio_shots      @ob-studio-gui
+# The cross-build determinism gate (crossbuild.sh): the world crate's runner built against glibc, musl and for Windows
+# (under Wine); it runs on a change to the world crate or anything it is built from (the simulation and its loaders).
+crossbuild        @ob-world
