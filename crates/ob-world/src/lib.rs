@@ -63,6 +63,7 @@ pub(crate) use drive_style::*;
 pub use player::Drive;
 pub use rules::{CATCH_UP_CAP, SessionRules, Verdict};
 pub use replay::snapshot::{DriveSnapshot, RaceExtra, RaceKey, RaceSnapshot, SetupKey, TrafficExtra, WorldSnapshot};
+pub use replay::state_diff::FieldDifference;
 pub use replay::state_file::StateFile;
 pub use sim_world::{DriveSlot, RaceEnv, RaceSettings, TickInputs, TickReport, World, WorldSetup, step_drive};
 

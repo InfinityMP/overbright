@@ -2261,6 +2261,46 @@
       "words": "runs compare"
     },
     {
+      "command": "runs.diff",
+      "flags": [
+        {
+          "flag": "--run",
+          "label": "The run's name (`runs list`)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--with",
+          "label": "The run to compare it with",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Where two runs part ways: the first tick where any record differs (the player's inputs, every car's pose, speed, lap, wheels and drive channels, events, AI) with each value that differs, and the first tick whose state hash differs; two runs that match say so",
+      "words": "runs diff"
+    },
+    {
+      "command": "runs.diffstates",
+      "flags": [
+        {
+          "flag": "--state",
+          "label": "The first state file",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--with",
+          "label": "The state file to compare it with",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Every field that differs between two world state files (ob.state), each with its part of the world, its path and both values (the first 40 are listed, the count is complete); files of the same moment of a run match",
+      "words": "runs diffstates"
+    },
+    {
       "command": "runs.check",
       "flags": [
         {

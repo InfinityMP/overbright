@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::{Done, FAILED, Mod, OK, USAGE, args, fail};
 use ob_map::tools::map::sim::format::{CarKind, EventKind};
+use crate::runs::difference;
 use crate::runs::library::{self, Entry};
 use crate::runs::record::Recording;
 use crate::runs::telemetry::{self, Line};
@@ -21,6 +22,7 @@ pub(super) fn run(name: &str, line: &args::Line, m: &Mod) -> Done {
         "runs.profile" => perf_export(line, &dir),
         "runs.findings" => findings(line, m, &dir),
         "runs.compare" => compare(line, &dir),
+        "runs.diff" => diff(line, &dir),
         "runs.check" => check(line, &dir),
         "runs.rename" => rename(line, &dir),
         "runs.note" => note(line, &dir),
@@ -581,6 +583,61 @@ fn compare(line: &args::Line, dir: &std::path::Path) -> Done {
         "hash_tick": p.hash_tick, "time": p.time, "apart": p.apart,
     });
     Done { code: OK, text, doc }
+}
+
+/// `runs diff`: the first tick where two runs part ways and what differs there ([`crate::runs::difference`]).
+fn diff(line: &args::Line, dir: &std::path::Path) -> Done {
+    let (a, b) = (arg(line, "run"), arg(line, "with"));
+    let (ra, rb) = match (read(dir, a, "run"), read(dir, b, "with")) {
+        (Ok(x), Ok(y)) => (x, y),
+        (Err(d), _) | (_, Err(d)) => return d,
+    };
+    let d = difference::runs(&ra, &rb);
+    let doc = json!({
+        "run": a, "with": b, "same": d.same(), "tick": d.tick, "time": d.time, "parts_at": d.parts_at(),
+        "hash_tick": d.hash_tick, "hash_every": d.hash_every, "whole_world": d.whole_world,
+        "only_in_the_hash": d.hidden(), "changes": d.changes.iter().map(change_json).collect::<Vec<_>>(), "more": d.more,
+        "last_tick": [d.last.0, d.last.1],
+    });
+    Done { code: OK, text: difference::lines(a, b, &d), doc }
+}
+
+fn change_json(c: &difference::Change) -> Value {
+    json!({ "part": c.part, "field": c.field, "a": c.a, "b": c.b })
+}
+
+/// `runs diffstates`: every field that differs between two world state files.
+pub(super) fn diff_states(line: &args::Line) -> Done {
+    let (a, b) = (arg(line, "state"), arg(line, "with"));
+    for (key, v) in [("state", a), ("with", b)] {
+        if v.is_empty() {
+            return fail(USAGE, format!("--{key}: the state file's path is needed"));
+        }
+    }
+    match difference::states(std::path::Path::new(a), std::path::Path::new(b)) {
+        Err(e) => {
+            let mut d = fail(FAILED, e);
+            d.doc["error"]["reason"] = json!("no_state");
+            d
+        }
+        Ok(d) => {
+            let mut text = vec![format!("{a} and {b}")];
+            if d.total == 0 {
+                text.push("  no difference: every field matches".into());
+            } else {
+                text.push(format!("  {} fields differ", d.total));
+                text.extend(d.changes.iter().map(|c| format!("  {}: {}: {} instead of {}", c.part, c.field, c.b, c.a)));
+                if d.total > d.changes.len() {
+                    text.push(format!("  and {} more", d.total - d.changes.len()));
+                }
+            }
+            let doc = json!({
+                "state": a, "with": b, "same": d.total == 0, "count": d.total,
+                "changes": d.changes.iter().map(change_json).collect::<Vec<_>>(),
+            });
+            Done { code: OK, text, doc }
+        }
+    }
 }
 
 /// `runs check`: the run read whole ([`ob_map::tools::map::sim::complete`]) and whether it fits as a ghost.

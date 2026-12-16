@@ -20,6 +20,8 @@ ob-formats = { path = "../ob-formats" }
 ob-map = { path = "../ob-map" }
 ob-menus = { path = "../ob-menus" }
 ob-sim = { path = "../ob-sim" }
+# The world state file: two of them compared field by field (runs::difference).
+ob-world = { path = "../ob-world" }
 ob-render = { path = "../ob-render" }
 anyhow.workspace = true
 glam.workspace = true

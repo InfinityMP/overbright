@@ -177,6 +177,33 @@ pub const AI_GOAL_PURSUIT: &str = "Pursuit";
 pub const PERFORMANCE: &str = "Performance";
 pub const PROFILE_RUNS: &str = "Profile test runs";
 pub const PROFILE_RUNS_HOVER: &str = "A kept test run also writes its frame times and the game's profiler spans beside the run, for the Performance tab. Off unless you turn it on; it changes nothing in the run";
+/// Runs' Difference tab (docs/modding/studio.md, "Runs"): where two runs part ways.
+pub const DIFFERENCE: &str = "Difference";
+pub const DIFF_NO_RUN: &str = "No run shown. Open one in the list on the left, then Compare it with a second run.";
+pub const DIFF_NO_SECOND: &str = "Compare the run with a second one (C on a row of the list) to see where they part ways.";
+pub const DIFF_NONE: &str = "The two runs are the same: every record and every state hash they share match. State hashes compared:";
+pub const DIFF_PART_AT: &str = "The runs part ways at";
+pub const DIFF_HASH_ONLY: &str = "Every record matches, but the state hash differs from";
+pub const DIFF_GO_TO: &str = "Go to it";
+pub const DIFF_GO_TO_HOVER: &str = "Move the timeline to that moment";
+pub const DIFF_MORE_AT_TICK: &str = "More values differ at that tick:";
+pub const DIFF_PART: &str = "Part of the world";
+pub const DIFF_FIELD: &str = "Field";
+pub const DIFF_HASH_FIRST: &str = "The state hash, which covers the whole world, first differs at tick";
+pub const DIFF_HASH_EARLIER: &str = "The state hash already differs at tick";
+pub const DIFF_HASH_EARLIER_WHY: &str = "A part of the world the run file does not record changed first.";
+pub const DIFF_HASH_WINDOW: &str = "The change is in a part of the world the run file does not record. It began within this many ticks up to the hash:";
+pub const DIFF_SEE_STATE_FILES: &str = "To see which field, compare the two runs' state files below.";
+pub const DIFF_TICKS_HELD: &str = "Ticks held by the first and the second run:";
+pub const DIFF_STATE_FILES: &str = "State files";
+pub const DIFF_STATE_FILES_HOW: &str = "Two world state files (ob.state), compared field by field: every field that differs, in the part of the world it belongs to.";
+pub const DIFF_STATE_A: &str = "First state file";
+pub const DIFF_STATE_B: &str = "Second state file";
+pub const DIFF_STATES_SAME: &str = "The two state files hold the same state: no field differs.";
+pub const DIFF_FIELDS_DIFFER: &str = "Fields that differ:";
+pub const DIFF_MORE_FIELDS: &str = "More fields differ:";
+pub const DIFF_FIRST_FILE: &str = "First file";
+pub const DIFF_SECOND_FILE: &str = "Second file";
 pub const NO_PERF: &str = "This run has no performance trace. Turn on Profile test runs on the Runs list, then Drive to record.";
 pub const FRAME_TIMES: &str = "Frame times";
 pub const WORST_FRAMES: &str = "Worst frames";
@@ -1927,6 +1954,32 @@ pub const ALL: &[&str] = &[
     PROFILE_RUNS,
     PROFILE_RUNS_HOVER,
     NO_PERF,
+    DIFFERENCE,
+    DIFF_NO_RUN,
+    DIFF_NO_SECOND,
+    DIFF_NONE,
+    DIFF_PART_AT,
+    DIFF_HASH_ONLY,
+    DIFF_GO_TO,
+    DIFF_GO_TO_HOVER,
+    DIFF_MORE_AT_TICK,
+    DIFF_PART,
+    DIFF_FIELD,
+    DIFF_HASH_FIRST,
+    DIFF_HASH_EARLIER,
+    DIFF_HASH_EARLIER_WHY,
+    DIFF_HASH_WINDOW,
+    DIFF_SEE_STATE_FILES,
+    DIFF_TICKS_HELD,
+    DIFF_STATE_FILES,
+    DIFF_STATE_FILES_HOW,
+    DIFF_STATE_A,
+    DIFF_STATE_B,
+    DIFF_STATES_SAME,
+    DIFF_FIELDS_DIFFER,
+    DIFF_MORE_FIELDS,
+    DIFF_FIRST_FILE,
+    DIFF_SECOND_FILE,
     FRAME_TIMES,
     WORST_FRAMES,
     PROFILER_SPANS,
