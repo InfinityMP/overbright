@@ -1,7 +1,7 @@
 # Settings of studio_checks.py (docs/developing/checks.md "Studio checks").
 # budget PACKAGE N: the most distinct crates in the package's dependency tree (normal and build edges, host target).
 budget ob-studio 240
-budget ob-studio-gui 320  # +25: the screen reader hookup (accesskit_winit, with zbus and atspi on Linux); +15: MP3, Ogg Vorbis and FLAC decoding (symphonia, only those codecs; own music, FLAC engine recordings)
+budget ob-studio-gui 325  # +5: the native clipboard for paste and copy on Linux (arboard with its Wayland data-control and X11 backends, shared through ob-menus); +25: the screen reader hookup (accesskit_winit, with zbus and atspi on Linux); +15: MP3, Ogg Vorbis and FLAC decoding (symphonia, only those codecs; own music, FLAC engine recordings)
 # print-ok FILE REASON: a production file that may print (a program's own output).
 print-ok crates/ob-studio/src/bin/overbright-studio-cli.rs the command-line tool's output
 print-ok crates/ob-studio-gui/src/bin/overbright-studio.rs a program's own output

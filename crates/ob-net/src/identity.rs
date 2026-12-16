@@ -63,6 +63,11 @@ impl ServerIdentity {
     pub fn fingerprint(&self) -> [u8; tls::FINGERPRINT_LEN] {
         tls::fingerprint_of(&self.cert_der)
     }
+
+    /// The certificate's whole SHA-256, which a short code's proof covers ([`crate::pake`]).
+    pub fn cert_hash(&self) -> [u8; 32] {
+        tls::cert_hash(&self.cert_der)
+    }
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {

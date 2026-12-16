@@ -1,4 +1,5 @@
-//! Overbright's online wire protocol, version 1.
+//! Overbright's online wire protocol, version 2 (the messages of version 1; version 2 changed the join exchange that
+//! comes before them, see ob-net's `pake`).
 //!
 //! Two channels carry it (the transport, `ob-net`, is not this crate's business):
 //! - one reliable ordered stream for control: [`ClientMsg`] up, [`ServerMsg`] down, each as a frame (a `u16`
@@ -25,10 +26,15 @@ pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
 pub use validate::Validate;
 
-/// The protocol version both sides must speak. The server refuses another one in the first message.
-pub const PROTOCOL_VERSION: u16 = 1;
+/// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
+/// exchange carries it too), with the words to update.
+///
+/// 1: 0.10.0. 2: 0.11, the room code (the join exchange covers the certificate and starts with this version).
+pub const PROTOCOL_VERSION: u16 = 2;
 
-/// The ALPN name of the QUIC connection (it carries the protocol version too).
+/// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It stays `/1` across
+/// protocol versions, so an older build still reaches the hello and is refused with words instead of a failed
+/// handshake.
 pub const ALPN: &[u8] = b"overbright/1";
 
 /// The most bytes of one control message (without its 2-byte frame header).

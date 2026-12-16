@@ -1,5 +1,6 @@
-//! Golden bytes: the wire format of protocol version 1. If one of these fails, the layout changed: bump
-//! `PROTOCOL_VERSION` and write the new vectors, do not just edit them.
+//! Golden bytes: the wire format of the messages since protocol version 1. If one of these fails, the layout changed:
+//! bump `PROTOCOL_VERSION` and write the new vectors, do not just edit them. Version 2 (0.11) kept the messages and
+//! changed the join exchange before them (the room code's proof, ob-net's pake.rs).
 
 use ob_net_proto::*;
 
@@ -72,7 +73,7 @@ const GOLDEN: &[(&str, &str)] = &[
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 1);
+    assert_eq!(PROTOCOL_VERSION, 2);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
         for (n, b) in &v {

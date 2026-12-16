@@ -99,4 +99,5 @@ crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link
+crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only

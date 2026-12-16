@@ -434,3 +434,48 @@ fn a_game_without_online_ticks_without_a_network_attempt() {
     assert!(game.online_play.net.is_none());
     assert_eq!(ob_net::network_attempts(), before, "no socket was opened");
 }
+
+/// A stranger burns the hosted game's code: the host is told the new code and keeps its own connection.
+#[test]
+fn the_host_is_told_when_its_code_is_renewed() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.discovery = None;
+    s.accept_long_codes = false;
+    // All tries come from 127.0.0.1 here; through a relay they would come from one address too.
+    s.limits = ob_net::Limits { failures_per_address: 100, ..ob_net::Limits::default() };
+    let h = s.start().unwrap();
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let own = h.join_code(lo);
+    let text = own.to_text();
+    let (mut net, _rx) =
+        Net::connect("Host", own, 0, 0, vec!["CAR".into()], Some((h, lo)), Some(text.clone())).unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while net.link != Link::Online && std::time::Instant::now() < end {
+        net.poll();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(net.link, Link::Online);
+    let ob_net::Auth::Secret(sec) = own.auth else { panic!() };
+    for i in 1..=ob_net::pake::MAX_FAILURES {
+        let wrong = JoinCode::with_secret(own.addr, ob_net::Secret::from_bits(sec.bits() ^ i));
+        assert!(ob_net::discovery::probe(&wrong).is_err());
+    }
+    let mut notice = None;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while notice.is_none() && std::time::Instant::now() < end {
+        notice = net.poll().into_iter().find_map(|e| match e {
+            NetEvent::Notice(t) if t.starts_with("Code renewed") => Some(t),
+            _ => None,
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let notice = notice.expect("the host is told");
+    assert!(notice.contains("(5 failed tries)"), "{notice}");
+    let new = net.code.clone().unwrap();
+    assert_ne!(new, text);
+    assert!(notice.contains(&new), "{notice}");
+    assert_eq!(net.link, Link::Online, "the host's own connection stays");
+    net.close();
+}
+

@@ -1,19 +1,21 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--max-players N] [--room-capacity N] [--countdown SECS]
+//!   ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]
 //!
-//! Prints the join code players enter. Nothing is stored except the identity file, when `--identity` is given
-//! (it keeps the join code the same across restarts). Stop with Ctrl-C.
+//! Prints the codes players enter, and a new one when five wrong tries renewed it. Nothing is stored except the
+//! identity file, when `--identity` is given (it and a `FILE.secret` beside it keep the codes the same across restarts;
+//! a renewed code is written there). Stop with Ctrl-C.
 
 use ob_server::{Server, ServerConfig};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
+        "usage: ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --identity FILE    keep the server's key and certificate in FILE (a stable join code); made if missing\n  \
+         --no-long-codes    long codes only take a dropped player's slot back (a long code lets in anybody who\n                     can reach the server; the room code's secret is checked only without them)\n  \
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)"
     );
@@ -26,6 +28,8 @@ fn main() {
     let mut bind = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     let mut advertise: Option<IpAddr> = None;
     let mut identity: Option<std::path::PathBuf> = None;
+    let mut long_codes = true;
+    let mut code_file: Option<std::path::PathBuf> = None;
     let mut cfg = ServerConfig::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -35,6 +39,7 @@ fn main() {
             "--bind" => bind = val().parse().unwrap_or_else(|_| usage()),
             "--advertise" => advertise = Some(val().parse().unwrap_or_else(|_| usage())),
             "--identity" => identity = Some(val().into()),
+            "--no-long-codes" => long_codes = false,
             "--max-players" => cfg.max_players = val().parse().unwrap_or_else(|_| usage()),
             "--room-capacity" => cfg.room_capacity = val().parse().unwrap_or_else(|_| usage()),
             "--countdown" => {
@@ -49,9 +54,23 @@ fn main() {
     }
     let mut server = Server::new(SocketAddr::new(bind, port));
     server.config = cfg;
+    server.accept_long_codes = long_codes;
     if let Some(p) = identity {
         match ob_net::ServerIdentity::load_or_create(&p) {
-            Ok(i) => server.identity = Some(i),
+            Ok(i) => {
+                server.identity = Some(i);
+                let f = ob_net::RoomCode::file_beside(&p);
+                match ob_net::RoomCode::load_or_create(&f) {
+                    Ok(c) => {
+                        server.code = Some(c);
+                        code_file = Some(f);
+                    }
+                    Err(e) => {
+                        eprintln!("ob-server: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             Err(e) => {
                 eprintln!("ob-server: {e}");
                 std::process::exit(1);
@@ -68,11 +87,42 @@ fn main() {
     let ip = advertise.unwrap_or(if bind.is_unspecified() { IpAddr::V4(Ipv4Addr::LOCALHOST) } else { bind });
     println!("ob-server listening on {}", handle.local_addr());
     println!("join code: {}", handle.join_code(ip).to_text());
+    println!("room code (same network): {}", handle.room_code().to_text());
+    if long_codes {
+        println!("0.10.0 long code (also accepted): {}", handle.long_join_code(ip).to_text());
+    }
     if advertise.is_none() && bind.is_unspecified() {
         println!("(the code names {ip}; give --advertise PUBLIC_IP for the address players reach you at)");
     }
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
-    rt.block_on(wait_for_stop());
+    rt.block_on(async {
+        let stop = wait_for_stop();
+        tokio::pin!(stop);
+        let mut seen = 0;
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                _ = &mut stop => break,
+                _ = every.tick() => {
+                    let st = handle.code_status();
+                    if st.renewals != seen {
+                        seen = st.renewals;
+                        println!(
+                            "code renewed ({} failed tries): join code {}, room code {}",
+                            st.failed_tries,
+                            handle.join_code(ip).to_text(),
+                            st.code.to_text()
+                        );
+                        if let Some(f) = &code_file {
+                            if let Err(e) = st.code.save(f) {
+                                eprintln!("ob-server: {}: {e}", f.display());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
     println!("stopping");
     handle.stop();
 }

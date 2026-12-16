@@ -331,7 +331,9 @@ impl Run<'_> {
         };
         let mut env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
         // Online play (experimental): the game is told only with Online on and the choices usable.
-        env.extend(super::online::game_env(&self.app.model.online, &super::online::identity_file(&super::dirs::data_dir())));
+        let identity = super::online::identity_file(&super::dirs::data_dir());
+        env.extend(super::online::game_env(&self.app.model.online, &identity));
+        super::online::session_started(&self.app.model.online, &identity);
         match game.start_with(&env) {
             Ok(r) => {
                 self.trial = trial;
@@ -1217,6 +1219,9 @@ impl ApplicationHandler for Run<'_> {
                         NamedKey::Escape => Some(Key::Escape),
                         NamedKey::Backspace => Some(Key::Backspace),
                         NamedKey::Delete => Some(Key::Delete),
+                        // A text field's clipboard: Shift+Insert pastes, Ctrl+Insert copies.
+                        NamedKey::Insert if shift && self.focused_is_field() => Some(Key::Paste),
+                        NamedKey::Insert if self.mods.control_key() && self.focused_is_field() => Some(Key::Copy),
                         NamedKey::F2 => Some(Key::Rename),
                         NamedKey::Home => Some(Key::Home),
                         NamedKey::End => Some(Key::End),
@@ -1225,6 +1230,18 @@ impl ApplicationHandler for Run<'_> {
                         NamedKey::Space if !self.focused_is_field() => Some(Key::Space),
                         _ => None,
                     },
+                    // A text field's clipboard: Ctrl+V (also with Shift, as a terminal has it), C, X and A.
+                    WKey::Character(c)
+                        if self.mods.control_key() && !self.mods.alt_key() && self.focused_is_field() =>
+                    {
+                        match c.to_ascii_lowercase().as_str() {
+                            "v" => Some(Key::Paste),
+                            "c" if !shift => Some(Key::Copy),
+                            "x" if !shift => Some(Key::Cut),
+                            "a" if !shift => Some(Key::SelectAll),
+                            _ => None,
+                        }
+                    }
                     // Ctrl+B / Ctrl+E / Ctrl+Z: the Saves page's back up,
                     // export and undo.
                     WKey::Character(c) if self.mods.control_key() && !shift => match c.to_ascii_lowercase().as_str() {

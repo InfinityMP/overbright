@@ -40,7 +40,7 @@ pub mod launch;
 /// Diagnostics (`ob_core::diag`) and the support file the game and the launcher write.
 pub mod diag {
     pub use ob_core::diag::*;
-    /// The system clipboard through the system's own tools (no linked clipboard library).
+    /// The system clipboard (natively on Linux and the BSDs, Win32 / the system's own tools elsewhere).
     pub mod clipboard;
     pub mod support;
 }

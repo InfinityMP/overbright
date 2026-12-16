@@ -231,8 +231,9 @@ impl Hub {
 
 /// Whether a reported race time can be true when `elapsed_ms` have passed on the server since the go time.
 pub(crate) fn finish_believable(time_ms: u32, elapsed_ms: u64, min_ms: u32, tol_ms: u32, drift_permille: u32) -> bool {
-    let allowed =
-        elapsed_ms.saturating_add(u64::from(tol_ms)) + elapsed_ms.saturating_mul(u64::from(drift_permille)) / 1000;
+    let allowed = elapsed_ms
+        .saturating_add(u64::from(tol_ms))
+        .saturating_add(elapsed_ms.saturating_mul(u64::from(drift_permille)) / 1000);
     time_ms >= min_ms && u64::from(time_ms) <= allowed
 }
 

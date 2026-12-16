@@ -31,6 +31,12 @@ image.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# The Linux / BSD clipboard, spoken natively (X11 selections and the Wayland data-control protocols: MIT OR
+# Apache-2.0, pure Rust, no system library linked), so copy and paste work on a Wayland desktop with no wl-clipboard
+# installed. The system's own tools stay a fallback (`src/diag/clipboard.rs`). Default features (image data) off.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }

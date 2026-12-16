@@ -397,6 +397,11 @@ pub enum Key {
     Rename,
     Export,
     Undo,
+    /// A text field's clipboard keys: Ctrl+V / Shift+Insert, Ctrl+C / Ctrl+Insert, Ctrl+X, Ctrl+A.
+    Paste,
+    Copy,
+    Cut,
+    SelectAll,
     /// The Mods list's move keys: Alt+Up / Alt+Down, the pad's triggers.
     MoveUp,
     MoveDown,
