@@ -53,7 +53,7 @@ The **Career board** (Ctrl+W) shows the same career as one column per stage, one
 
 An imported base set that was graduated by this version holds the career as text files under `global/career/`
 (`events.toml`, `stages.toml`, `pool.toml` and the others, [asset-format/career.md](asset-format/career.md)). The game then
-reads the career from them; without such a set it reads the original file as before. The magazine setups stay in the original file.
+reads the career from them; without such a set it reads the original file as before. The magazine setups (`frontend/magazines/magazines.toml`, `showcase.toml`) are open files the same way, and Studio's Data page edits their cameras, setups, environment maps and lights as `records/magazine-*.toml` and `records/showcase-*.toml` overlays.
 
 A pack that holds `records/event.toml` or another career file is tagged **affects play**. The [example pack](example-pack.md) raises the purse of one event.
 

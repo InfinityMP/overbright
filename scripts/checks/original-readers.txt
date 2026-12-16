@@ -23,8 +23,9 @@ depends ob-studio-gui
 uses examples ai_routes bundle jdlz texture tpf
 uses nfsu2 ai_routes bundle camera_tracks huff jdlz lights magazines parts solid texture viv
 # the roads kind's Eq1 model runs today's parsers on the original (graduate::Kind::load_original), as the meshes kind does with solid; the same for the world kind (scenery), the textures kind (texture) and the track-markers kind (track)
-uses ob-asset-format ai_routes bundle roads scenery solid texture tpf track
-uses ob-assets bundle collision eagl huff jdlz lights parameter_map parts scenery smackable solid texture texture_anim tpf track visibility viv vp6 world_anim zam
+# the magazines kind's Eq1 model and its open-file reader run the magazine parser on the original's chunks (the files are still read in the original encoding where no set is mounted; #97)
+uses ob-asset-format ai_routes bundle magazines roads scenery solid texture tpf track
+uses ob-assets bundle collision eagl huff jdlz lights magazines parameter_map parts scenery smackable solid texture texture_anim tpf track visibility viv vp6 world_anim zam
 uses ob-audio bundle viv
 uses ob-launcher bundle jdlz texture
 uses ob-map bundle collision roads tpf

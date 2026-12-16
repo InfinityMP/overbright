@@ -92,6 +92,15 @@ pub fn texture_packs(file: &[u8]) -> Vec<Result<Vec<Texture>>> {
     packs.into_iter().map(parse_texture_pack).collect()
 }
 
+/// The chunks of the stream file the reader takes from the open items: the scenery's and the solid lists' (`SOLID`
+/// runs; a list the set does not hold keeps its bytes).
+const OPEN_STREAM_CHUNKS: [u32; 4] = [
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[0],
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[1],
+    ob_asset_format::world::OPEN_SCENERY_CHUNKS[2],
+    0x8013_4010,
+];
+
 /// One streaming section's contents, as pass 1 of [`World::load`] reads
 /// them (each list in the section's chunk order).
 #[derive(Default)]
@@ -117,15 +126,40 @@ fn loads(section: &StreamingSection) -> bool {
     section.number != 0
 }
 
+/// The stream file's solid lists as the base set's open files hold them: the lists by their number in the file, and
+/// where each list chunk's body lies (the file's top-level list chunks, in file order, are numbered as the importer
+/// numbered them).
+struct OpenLists {
+    lists: std::collections::BTreeMap<usize, ob_asset_format::meshes::OpenList>,
+    by_offset: std::collections::HashMap<usize, usize>,
+}
+
+impl OpenLists {
+    fn of(path: &Path, stream: &[u8]) -> Option<OpenLists> {
+        let lists = ob_asset_format::meshes::open_numbered(path)?;
+        let by_offset = bundle::chunks(stream, 0)
+            .filter(|c| c.id == id::SOLID_LIST)
+            .enumerate()
+            .map(|(n, c)| (c.offset, n))
+            .collect();
+        Some(OpenLists { lists, by_offset })
+    }
+}
+
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
         for chunk in bundle::chunks(&stream[start..end], start) {
             match chunk.id {
                 id::SOLID_LIST => {
-                    d.solids.extend(parse_solid_list(chunk).with_context(|| format!("section {}", section.name))?)
+                    let open = lists.and_then(|l| l.by_offset.get(&chunk.offset).and_then(|n| l.lists.get(n)));
+                    let solids = match open {
+                        Some(l) => l.solids(None).map_err(anyhow::Error::msg),
+                        None => parse_solid_list(chunk),
+                    };
+                    d.solids.extend(solids.with_context(|| format!("section {}", section.name))?)
                 }
                 id::TEXTURE_PACK => {
                     d.textures.extend(parse_texture_pack(chunk).with_context(|| format!("section {}", section.name))?)
@@ -217,7 +251,7 @@ impl World {
                     || {
                         rayon::join(
                             || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
-                            || match ob_core::game_fs::sparse(&stream_path, &ob_asset_format::world::OPEN_SCENERY_CHUNKS) {
+                            || match ob_core::game_fs::sparse(&stream_path, &OPEN_STREAM_CHUNKS).or_else(|| ob_core::game_fs::sparse(&stream_path, &ob_asset_format::world::OPEN_SCENERY_CHUNKS)) {
                                 Some(m) => Ok((ob_core::cache::SourceBytes::Layer(m), true)),
                                 None => ob_core::cache::SourceBytes::open(&stream_path).map(|b| (b, false)),
                             },
@@ -258,10 +292,14 @@ impl World {
         // file order with the same rules as one pass in that order: the
         // first solid and texture of a hash win, the last flip-book of a
         // hash wins, the rest are appended in order.
+        let open_lists = OpenLists::of(&stream_path, &stream);
+        if let Some(l) = &open_lists {
+            log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
+        }
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none())).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref())).collect()
         };
         let mut scenery = Vec::new();
         if let Some(open) = open_scenery {
@@ -479,8 +517,9 @@ impl World {
             }
         });
         let hash = bin_hash("MARKER_GPS_AID");
+        let mut open = crate::open_lists::Lists::of(&ob_core::game_fs::path(game_root, "GLOBAL/InGameCommon.bun"));
         for list in lists {
-            let Ok(solids) = parse_solid_list(list) else { continue };
+            let Ok(solids) = open.next(list) else { continue };
             for solid in solids.into_iter().filter(|s| s.hash == hash) {
                 let radius = solid.vertices.iter().map(|v| Vec3::from(v.position).length()).fold(0.0f32, f32::max);
                 self.add_solid(solid);

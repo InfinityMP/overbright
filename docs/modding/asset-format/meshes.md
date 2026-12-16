@@ -18,7 +18,7 @@ original chunks can be rebuilt exactly (Eq2). Outside tools (Blender, any glTF v
 | `CARS/WHEELS/GEOMETRY*.BIN` (rims) | 24 / 5,074 / 5,074 | `src/car/assets.rs:203` |
 | `NIS/Scene_<NAME>_BundleB.bun` (skinned characters) | 140 / 140 / 140 | `src/character.rs:313-353` |
 | `FRONTEND/PLATFORMS/*.BIN` (garage platforms) | 8 / 48 / 48 | `src/garage.rs:578` |
-| `FRONTEND/FrontB.lzc` | 1 / 15 / 15 | – (not read) |
+| `FRONTEND/FrontB.lzc` | 1 / 15 / 15 | – (not read; whole-file JDLZ, kept as bytes) |
 | `GLOBAL/InGameCommon.bun` (and its JDLZ twin `InGameCommon.lzc`, same content), `GLOBAL/GLOBALB.BUN`, `GLOBAL/GlobalB.lzc` | 4 / 30 / 30 | `src/world/parse.rs:429` (`MARKER_GPS_AID`) |
 | **total** | **2,937 / 53,020 / 52,941** | |
 
@@ -825,6 +825,38 @@ every `GEOMETRY*.BIN` of them: the 56 car and part-group files and the 24 rim fi
 - **glTF files are stored, not deflated** (choice, performance.md §7): inflating the JSON cost more than the
   rest of a car's load.
 - Not yet stored in the file as the sections above ask: the list header chunks (0x80134001: info, hash table, offset
-  table) stay in the residual as kept bytes; `OB_material` and glTF materials are not written; placeholders and
-  `skinned60` solids are not read (cars have none). The world, global, scene and platform lists are the next units of
-  this kind (#97).
+  table) stay in the residual as kept bytes; `OB_material` and glTF materials are not written; skinned solids' bones
+  are the attributes `_WEIGHTS3` and `_BONES3` as §3.2 says. (#97)
+
+### 8.1 The other files' lists (kinds `meshes-lists`, `meshes-globalb`)
+
+The lists of the files that are not car files are the same format and the same writer, taken by chunk because their
+files are shared with other kinds (scenery, texture packs, the career):
+
+| Files | Unit | Lists / solids (reference install) | Read from the open files by |
+|---|---|---|---|
+| `TRACKS/STREAM<REGION>.BUN` | `world-<REGION>` | 2,704 / 28,985 (79 placeholders) | `World::parse` (the sections' solid lists) |
+| `FRONTEND/PLATFORMS/*.BIN` | `frontend` | 8 / 48 | `Platform::load` |
+| `NIS/Scene_*_BundleB.bun` | `scenes` | 140 / 140 (skinned) | `SceneCharacters::parse_at` |
+| `GLOBAL/InGameCommon.bun` | `global` | 1 / 14 | the GPS aid (`add_gps_aid`) |
+| `GLOBAL/GLOBALB.BUN` (a plug-in of the cars kind) | `global` | 1 / 1 | nothing reads these (the original does not either); they are open files all the same |
+
+- A list is taken **whole or not at all**: when the writer reproduces every solid of it and the run comes back byte
+  for byte, it becomes `meshes/<FILE>.<n>.gltf`, `.bin` and `.tab`; `<n>` counts the list chunks of the file in file
+  order (the lists that are not taken included). On the reference install every list is taken, the 79 placeholders
+  with them. A list that is not taken stays kept bytes in the residual; the loader finds a list either as an item or,
+  with its number missing, in the file.
+- **Placeholders** (§3.4): a solid whose mesh header says 0 vertices has no mesh, no bufferViews and no accessors in
+  the glTF file; its node says `layout = "none"`. The three array chunks of the original hold only their alignment
+  fill, which the writer reproduces.
+- **The game reads them** (choice, as for the cars): with a base set that holds the lists, the stream file is read
+  without the bodies of those lists' solids (a sparse read like the scenery's: the rebuild writes zeros where the
+  lists were, which no reader walks), and each section's lists come from the glTF files through the loader index.
+  Without a set, with a file replaced in the game folder, or for a list the set does not hold, the original's parser
+  reads the chunk exactly as before (observed: the world, a platform and a scene's characters are equal from the
+  files and from the set, `tests/open_lists_from_base_set.rs`).
+- The characters of a scene (`skinned60`) read their vertices from the glTF file's attributes; the engine's own parser
+  reads such a mesh as a run of 36-byte vertices, and Eq1's model of the open files does the same to stay equal to it.
+- Not here: `FrontB.lzc` and `InGameCommon.lzc` (whole-file JDLZ, kept as bytes: no compressor; the original's
+  `InGameCommon.lzc` twin is not read, `FrontB.lzc`'s 15 solids are not read by the original, not traced) and
+  `GlobalB.lzc` (the cars kind's: its content is `GLOBALB.BUN`).

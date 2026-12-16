@@ -122,71 +122,78 @@ pub fn write_list(solids: &[Solid], bin_uri: &str) -> Result<(String, Vec<u8>), 
     let mut solid_nodes = Vec::<String>::new();
     for s in solids {
         let m = &s.mesh;
+        // A placeholder has no views, accessors or mesh: its node holds the solid's header and tables only.
+        let placeholder = m.is_placeholder();
         let stride = m.layout.stride();
         let vcount = m.vertex_count();
-        let (vo, vl) = bin.add(&m.vertices);
-        let vview = views.len();
-        views.push(format!(
-            "{{\"buffer\":0,\"byteOffset\":{vo},\"byteLength\":{vl},\"byteStride\":{stride},\"target\":34962}}"
-        ));
-        let (io, il) = bin.add(&m.indices);
-        let iview = views.len();
-        views.push(format!("{{\"buffer\":0,\"byteOffset\":{io},\"byteLength\":{il},\"target\":34963}}"));
-        // Vertex attributes.
-        let mut attrs = Vec::<(String, usize)>::new();
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
-        for v in m.vertices.chunks_exact(stride) {
-            for k in 0..3 {
-                let x = f32::from_le_bytes([v[k * 4], v[k * 4 + 1], v[k * 4 + 2], v[k * 4 + 3]]);
-                if !x.is_finite() {
-                    return Err(format!("solid {} has a vertex position that is not finite", s.name));
+        let mesh_index = if placeholder {
+            None
+        } else {
+            let (vo, vl) = bin.add(&m.vertices);
+            let vview = views.len();
+            views.push(format!(
+                "{{\"buffer\":0,\"byteOffset\":{vo},\"byteLength\":{vl},\"byteStride\":{stride},\"target\":34962}}"
+            ));
+            let (io, il) = bin.add(&m.indices);
+            let iview = views.len();
+            views.push(format!("{{\"buffer\":0,\"byteOffset\":{io},\"byteLength\":{il},\"target\":34963}}"));
+            // Vertex attributes.
+            let mut attrs = Vec::<(String, usize)>::new();
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            for v in m.vertices.chunks_exact(stride) {
+                for k in 0..3 {
+                    let x = f32::from_le_bytes([v[k * 4], v[k * 4 + 1], v[k * 4 + 2], v[k * 4 + 3]]);
+                    if !x.is_finite() {
+                        return Err(format!("solid {} has a vertex position that is not finite", s.name));
+                    }
+                    lo[k] = lo[k].min(x);
+                    hi[k] = hi[k].max(x);
                 }
-                lo[k] = lo[k].min(x);
-                hi[k] = hi[k].max(x);
             }
-        }
-        let mut acc = |attr: &str, off: usize, ct: u32, ty: &str, extra: String| {
-            attrs.push((attr.to_string(), accessors.len()));
-            accessors.push(format!(
-                "{{\"bufferView\":{vview},\"byteOffset\":{off},\"componentType\":{ct},\"count\":{vcount},\"type\":\"{ty}\"{extra}}}"
-            ));
-        };
-        let bounds = format!(",\"min\":{},\"max\":{}", f_list(lo.map(f32::to_bits))?, f_list(hi.map(f32::to_bits))?);
-        acc("POSITION", 0, F32, "VEC3", bounds);
-        let (color, uv) = match m.layout {
-            Layout::World24 => (12, 16),
-            Layout::Lit36 | Layout::Skinned60 => (24, 28),
-        };
-        if m.layout != Layout::World24 {
-            acc("NORMAL", 12, F32, "VEC3", String::new());
-        }
-        acc("_COLOR_BGRA", color, U8, "VEC4", ",\"normalized\":true".into());
-        acc("TEXCOORD_0", uv, F32, "VEC2", String::new());
-        if m.layout == Layout::Skinned60 {
-            acc("_WEIGHTS3", 36, F32, "VEC3", String::new());
-            acc("_BONES3", 48, F32, "VEC3", String::new());
-        }
-        // Primitives: one per draw range that draws.
-        let mut prims = Vec::<String>::new();
-        for (k, r) in m.ranges.iter().enumerate() {
-            let (count, first) = (word(r, 0x0C), word(r, 0x34));
-            if count == 0 {
-                continue;
+            let mut acc = |attr: &str, off: usize, ct: u32, ty: &str, extra: String| {
+                attrs.push((attr.to_string(), accessors.len()));
+                accessors.push(format!(
+                    "{{\"bufferView\":{vview},\"byteOffset\":{off},\"componentType\":{ct},\"count\":{vcount},\"type\":\"{ty}\"{extra}}}"
+                ));
+            };
+            let bounds = format!(",\"min\":{},\"max\":{}", f_list(lo.map(f32::to_bits))?, f_list(hi.map(f32::to_bits))?);
+            acc("POSITION", 0, F32, "VEC3", bounds);
+            let (color, uv) = match m.layout {
+                Layout::World24 => (12, 16),
+                Layout::Lit36 | Layout::Skinned60 => (24, 28),
+            };
+            if m.layout != Layout::World24 {
+                acc("NORMAL", 12, F32, "VEC3", String::new());
             }
-            let a = accessors.len();
-            accessors.push(format!(
-                "{{\"bufferView\":{iview},\"byteOffset\":{},\"componentType\":{U16},\"count\":{count},\"type\":\"SCALAR\"}}",
-                u64::from(first) * 2
-            ));
-            let at: Vec<String> = attrs.iter().map(|(n, i)| format!("\"{n}\":{i}")).collect();
-            prims.push(format!(
-                "{{\"attributes\":{{{}}},\"indices\":{a},\"mode\":4,\"extras\":{{\"ob_range\":{k}}}}}",
-                at.join(",")
-            ));
-        }
-        let mesh_index = meshes.len();
-        meshes.push(format!("{{\"name\":{},\"primitives\":[{}]}}", json_str(&s.name), prims.join(",")));
+            acc("_COLOR_BGRA", color, U8, "VEC4", ",\"normalized\":true".into());
+            acc("TEXCOORD_0", uv, F32, "VEC2", String::new());
+            if m.layout == Layout::Skinned60 {
+                acc("_WEIGHTS3", 36, F32, "VEC3", String::new());
+                acc("_BONES3", 48, F32, "VEC3", String::new());
+            }
+            // Primitives: one per draw range that draws.
+            let mut prims = Vec::<String>::new();
+            for (k, r) in m.ranges.iter().enumerate() {
+                let (count, first) = (word(r, 0x0C), word(r, 0x34));
+                if count == 0 {
+                    continue;
+                }
+                let a = accessors.len();
+                accessors.push(format!(
+                    "{{\"bufferView\":{iview},\"byteOffset\":{},\"componentType\":{U16},\"count\":{count},\"type\":\"SCALAR\"}}",
+                    u64::from(first) * 2
+                ));
+                let at: Vec<String> = attrs.iter().map(|(n, i)| format!("\"{n}\":{i}")).collect();
+                prims.push(format!(
+                    "{{\"attributes\":{{{}}},\"indices\":{a},\"mode\":4,\"extras\":{{\"ob_range\":{k}}}}}",
+                    at.join(",")
+                ));
+            }
+            let mesh_index = meshes.len();
+            meshes.push(format!("{{\"name\":{},\"primitives\":[{}]}}", json_str(&s.name), prims.join(",")));
+            Some(mesh_index)
+        };
         // Extra chunks.
         let mut extras = Vec::<String>::new();
         for (id, body) in &s.extras {
@@ -201,7 +208,7 @@ pub fn write_list(solids: &[Solid], bin_uri: &str) -> Result<(String, Vec<u8>), 
         // The OB_solid extension.
         let h = &s.header;
         let mut e = String::new();
-        let _ = write!(e, "\"hash\":{},\"layout\":\"{}\"", hex32(h[4]), m.layout.name());
+        let _ = write!(e, "\"hash\":{},\"layout\":\"{}\"", hex32(h[4]), if placeholder { "none" } else { m.layout.name() });
         if s.name_truncated {
             e.push_str(",\"name_truncated\":true");
         }
@@ -306,8 +313,9 @@ pub fn write_list(solids: &[Solid], bin_uri: &str) -> Result<(String, Vec<u8>), 
             format!(",\"children\":[{}]", kids.iter().map(usize::to_string).collect::<Vec<_>>().join(","))
         };
         solid_nodes.push(format!(
-            "{{\"name\":{},\"mesh\":{mesh_index}{kids_s},\"extensions\":{{\"OB_solid\":{{{e}}}}}}}",
-            json_str(&s.name)
+            "{{\"name\":{}{}{kids_s},\"extensions\":{{\"OB_solid\":{{{e}}}}}}}",
+            json_str(&s.name),
+            mesh_index.map_or(String::new(), |i| format!(",\"mesh\":{i}"))
         ));
     }
     let root_kids: Vec<String> = (1..=n).map(|i| i.to_string()).collect();

@@ -33,8 +33,9 @@ is re-derived by the next `graduate`). What is implemented differs from the full
 - An event's goal or opponent area is one of three views, named by `area = "opponents"` (the five opponent slots as
   `opp.<k>.name`, `.mode`, `.skill`, `.car`, `.difficulty.<d>`, `.block`), `area = "goals"` (`goal.<k>.kind`,
   `.target`) or no key (the area as hex). In the reference install 212 events have opponents, 2 goals, 10 neither.
-- The kind takes the first career container only (the game loads only that one); the second container,
-  `0x34202` and the magazines (`FRONTEND/MAGAZINES_*.BIN`) stay as they were: kept bytes. It takes none of it unless
+- The kind takes the first career container only (the game loads only that one); the second container and
+  `0x34202` stay as they were: kept bytes. (The magazines, `FRONTEND/MAGAZINES_*.BIN`, are the `magazines` kind of the
+  `frontend` unit, §3.4.) It takes none of it unless
   `GlobalB.lzc` unpacks to as many bytes as `GLOBALB.BUN` has (**verified** on the reference install: the unpacked file is
   `GLOBALB.BUN`, byte for byte).
 - Reading: a line reader for the writer's own shape; any other spelling goes through the TOML parser.
@@ -123,7 +124,8 @@ global/career/
 global/maps/
   track-maps.toml      ob.track-maps   per track number: the minimap and World Map calibration
 frontend/magazines/
-  magazines.toml       ob.magazines    photo-shoot cameras, cover setups, environment maps, showcase
+  magazines.toml       ob.magazines    photo-shoot cameras, cover setups, environment maps
+  showcase.toml        ob.magazines    the showcase's cameras, lights and setups (a `[showcase]` table)
 ```
 
 A pack may split its overrides of one kind over several files of the same kind in the same folder (e.g.
@@ -419,7 +421,11 @@ window_size = 200.0
 
 (an override as the HUD mod's legacy pack gives it; a base set's entry has every required field).
 
-### 3.4 `ob.magazines` (`frontend/magazines/magazines.toml`)
+### 3.4 `ob.magazines` (`frontend/magazines/magazines.toml`, `showcase.toml`)
+
+Kind `magazines`, unit `frontend`: one item a file, `magazines.toml` from `MAGAZINES_FRONTEND.BIN` and `showcase.toml`
+(the `showcase` table below) from `MAGAZINES_SHOWCASE.BIN`. Every field is written; a name is `"0x<HASH>"` (a plain name
+is hashed on reading); `car`, `target`, `eye` and `extra` are float lists. Floats are written as `float::write_f32`.
 
 From `MAGAZINES_FRONTEND.BIN` (`0x30230`: three counts, then 64 camera slots of 0x38, 32 environment-map slots of
 0x18, 32 setup slots of 0x68; `crates/ob-formats/src/formats/magazines.rs:1`) and `MAGAZINES_SHOWCASE.BIN` (`0x30231`: three counts,
@@ -549,7 +555,7 @@ active (`crates/ob-menus/src/frontend/career/data.rs:350`); the Eq1 reference ha
 | `ob.career` string pool, events, sponsors, brands, messages, challenges | **Eq1** | the model from the original equals the model from the base set (`values`) | 47,668 bytes (six chunks; ≈ 18 KB deflated [guess]) |
 | `trick` | **Eq2** | the encoder rebuilds `0x34A07` (fill + records) | none |
 | `ob.tracks` + `ob.track-maps` | **Eq2** | the encoder writes each 0x128-byte record from both files | none |
-| `ob.magazines` | **Eq2** | the encoder writes both files, unused slots as checked | none |
+| `ob.magazines` | **Eq2** | the encoder writes both files, unused slots as checked; a file it does not reproduce byte for byte stays kept bytes | none (both reference files are taken) |
 
 Why not `patched` for all of them (measured on the reference install): the string pool holds 218 strings no table
 reads (2,243 of its 10,492 bytes; RES.6 allows 655), the events hold old values in unused race, goal and opponent

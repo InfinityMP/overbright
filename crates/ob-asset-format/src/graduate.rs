@@ -250,11 +250,14 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
     vec![
         &crate::cars::CARS,
         &crate::meshes::MESHES,
+        &crate::meshes::MESH_LISTS,
+        &crate::meshes::MESH_LISTS_GLOBALB,
         &crate::world::WORLD,
         &crate::roads::ROADS,
         &crate::route_paths::ROUTE_PATHS,
         &crate::track_markers::TRACK_MARKERS,
         &crate::ai_tuning::AI_TUNING,
+        &crate::magazines::MAGAZINES,
         &crate::textures::TEXTURES,
         &crate::textures::TEXTURES_GLOBALB,
     ]
@@ -347,6 +350,15 @@ impl Source for Rebuild<'_> {
             out.extend_from_slice(&id.to_le_bytes());
             out.extend_from_slice(&((node.size - 8) as u32).to_le_bytes());
             out.resize(out.len() + node.size as usize - 8, 0);
+            return Ok(());
+        }
+        // A run of several chunks (the solids of a list with the padding between them): zero, no chunk headers inside;
+        // the reader that skips it never walks it (its list chunk's own header and size stay).
+        if !self.skip.is_empty()
+            && node.count > 1
+            && residual::last_id(&node.path).is_some_and(|id| self.skip.contains(&id))
+        {
+            out.resize(out.len() + node.size as usize, 0);
             return Ok(());
         }
         self.kind.encode(self.unit, self.items, self.file, node, out)

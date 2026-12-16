@@ -90,6 +90,10 @@ pub struct Mesh<'a> {
 }
 
 impl Mesh<'_> {
+    /// A solid with no geometry (79 in the world's stream files).
+    pub fn is_placeholder(&self) -> bool {
+        self.vertices.is_empty() && self.indices.is_empty() && self.ranges.is_empty()
+    }
     pub fn flags(&self) -> u32 {
         self.words[3]
     }
@@ -263,7 +267,19 @@ fn parse_mesh<'a>(buf: &'a [u8], abs: usize, off: usize, len: usize) -> Option<M
     }
     let vcount = words[13] as usize;
     let verts = aligned_body(buf, abs, kids[1].1, kids[1].2, 128)?;
-    if vcount == 0 || verts.len() % vcount != 0 {
+    if vcount == 0 {
+        // A placeholder (meshes.md §3.4): no vertices, no draw ranges, no indices; the chunks hold only their fill.
+        let rb = aligned_body(buf, abs, kids[2].1, kids[2].2, 16)?;
+        let ib = aligned_body(buf, abs, kids[3].1, kids[3].2, 16)?;
+        return (verts.is_empty() && rb.is_empty() && ib.is_empty() && words[4] == 0).then_some(Mesh {
+            words,
+            layout: Layout::World24,
+            vertices: Cow::Borrowed(verts),
+            ranges: Vec::new(),
+            indices: Cow::Borrowed(ib),
+        });
+    }
+    if verts.len() % vcount != 0 {
         return None;
     }
     let layout = Layout::of(words[3], verts.len() / vcount)?;
