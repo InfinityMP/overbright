@@ -95,6 +95,7 @@ impl Game {
         self.tick_fe_lines();
         self.tick_showcase(dt, &input);
         // The simulation's tick (`sim::Session::step`): the world's
+            self.pacing.tick_settings.outrun_road_gap = false;
         // animations, the camera director's draw (in the world update
         // before the frame's rain: 0x5FB060 in the world's update, 0x61F130
         // in the draw) and a race's update; its events handed on

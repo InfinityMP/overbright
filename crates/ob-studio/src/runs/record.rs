@@ -85,7 +85,7 @@ impl Recording {
                 self.ai.entry(a.car).or_default().push((at, a));
             }
             Line::Result(r) => self.results.push(r),
-            Line::Hash { tick, hash } => self.hashes.push((tick, hash.0)),
+            Line::Hash { tick, hash, .. } => self.hashes.push((tick, hash.0)),
             Line::Input(i) => self.inputs.push(i),
             Line::End(why) => self.end = Some(why),
         }

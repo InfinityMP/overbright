@@ -735,7 +735,7 @@ velocity, tint, fog, horizon fog, flare blink, screen flash), `envf` (the
 env cube's per-tick schedule: the tick's schedule index, the faces due at
 it and the eye they are rendered from; not the drawn-frame counter) and `aud` (what has been posted
 to the mixer: voices started, each live voice's source, handle, gain, pitch,
-pan and send). `hashdiff.py` (the sim gate) matches columns by name, compares
+pan and send). The same function gives the root hash: `state_hash::parts` is the twelve sub-hashes (every column above except `step`, `dt`, `rate`, `all`, `global` and `clk`, which are not state, hold the drawn-frame counter or follow the wall clock) and `state_hash::root` folds them in that order; run files written with the hash channel carry it on every `H` line (`ob.run/1.4`, runs.md). It adds no column, so the rate and sim gates are unchanged. `hashdiff.py` (the sim gate) matches columns by name, compares
 the common ones and says which only one side prints; the policy file's
 `parity` field: legacy columns `fail`, v2 columns `report`. `clk` also holds
 the GameClock (tick, package clock, real-time clock, sim clock, world

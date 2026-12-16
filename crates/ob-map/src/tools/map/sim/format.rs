@@ -56,6 +56,9 @@ pub const SCHEMA_AI: &str = "ob.run/1.3";
 /// player's controls of that tick as exact numbers, and the header's `car=`, `clock=` and `at=`), so the run can
 /// be replayed from its inputs.
 pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
+/// The schema id of a run written with the hash channel (`ob.run/1.4`: the `H` record's root hash over every part
+/// of the world).
+pub const SCHEMA_ROOT: &str = "ob.run/1.4";
 
 /// What runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -490,7 +493,13 @@ pub enum Line {
     Ai(AiSample),
     Result(ResultRow),
     /// The state hash after a tick.
-    Hash { tick: u64, hash: StateHash },
+    Hash {
+        tick: u64,
+        hash: StateHash,
+        /// The root hash over every part of the world (`ob.run/1.4`; none in an older file or a run written
+        /// without the hash channel).
+        root: Option<u64>,
+    },
     /// The player's inputs of the tick after it (`I`, the inputs channel).
     Input(Input),
     /// The end: `finish`, `quit`, `limit` or `error <why>`.
@@ -620,8 +629,11 @@ impl Line {
                 let laps = if laps.is_empty() { "-".to_string() } else { laps.join(",") };
                 let _ = write!(o, "R {} {} {} {} {laps}", r.car, r.place, opt(r.time), opt(r.best));
             }
-            Line::Hash { tick, hash } => {
+            Line::Hash { tick, hash, root } => {
                 let _ = write!(o, "H {tick} {:016x}", hash.0);
+                if let Some(r) = root {
+                    let _ = write!(o, " {r:016x}");
+                }
             }
             Line::Input(i) => {
                 let wheel = i.wheel.map_or_else(|| "-".to_string(), |w| w.to_string());
@@ -809,7 +821,11 @@ impl Line {
                 let tick = int(w.next(), "tick")? as u64;
                 let h = w.next().ok_or("H: no hash")?;
                 let hash = u64::from_str_radix(h, 16).map_err(|_| format!("H: bad hash `{h}`"))?;
-                Line::Hash { tick, hash: StateHash(hash) }
+                let root = match w.next() {
+                    Some(r) => Some(u64::from_str_radix(r, 16).map_err(|_| format!("H: bad root hash `{r}`"))?),
+                    None => None,
+                };
+                Line::Hash { tick, hash: StateHash(hash), root }
             }
             "I" => {
                 let mut w = rest.split_whitespace();
@@ -960,8 +976,8 @@ mod tests {
             Line::Ai(AiSample { tick: 16, car: 0, action: "just-drive".into(), goal: "race".into(), target_speed: 0.0, aim: None }),
             Line::Result(ResultRow { car: 0, place: 1, time: Some(83.41), best: Some(41.2), laps: vec![42.21, 41.2] }),
             Line::Result(ResultRow { car: 3, place: 0, time: None, best: None, laps: Vec::new() }),
-            Line::Hash { tick: 659, hash: StateHash(0x5c1c_3ad4_e8f2_0b17) },
-            Line::Hash { tick: 0, hash: StateHash(7) },
+            Line::Hash { tick: 659, hash: StateHash(0x5c1c_3ad4_e8f2_0b17), root: Some(0x0123_4567_89ab_cdef) },
+            Line::Hash { tick: 0, hash: StateHash(7), root: None },
             Line::End("finish".into()),
         ]
     }

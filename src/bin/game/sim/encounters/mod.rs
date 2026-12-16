@@ -109,6 +109,12 @@ pub(crate) struct Encounters {
     /// if still parked when the load is in.
     pub(crate) variety: Vec<bool>,
     pub(crate) variety_load: Option<(usize, usize, u32, std::thread::JoinHandle<Result<Car>>, u64)>,
+    /// Outrun Road Gap (`enh.outrun_road_gap`, opt-in, off online; set by
+    /// the tick each frame): the outrun's gap follows the leader's path.
+    pub(crate) road_gap: bool,
+    /// The leader's path while an outrun runs with `road_gap` on; empty
+    /// (and untouched) otherwise, so the option off is native.
+    pub(crate) road_trail: ob_sim::outrun::RoadTrail,
 }
 
 pub(crate) type PendingCars = (
@@ -249,6 +255,8 @@ impl Encounters {
             throttle,
             variety: Vec::new(),
             variety_load: None,
+            road_gap: false,
+            road_trail: Default::default(),
         })
     }
 
@@ -740,6 +748,9 @@ impl Encounters {
         metric: bool,
         dt: f32,
     ) -> Option<bool> {
+        if !self.road_gap || self.outrun.is_none() {
+            self.road_trail.clear();
+        }
         let o = self.outrun.as_mut()?;
         o.clock += dt;
         let rival = &self.cars[o.opponent];
@@ -752,14 +763,24 @@ impl Encounters {
             let n = player_node.map(node);
             o.player = 0.0;
             o.rival = ob_sim::outrun::behind(&rv, &pv, n.as_ref());
+            if self.road_gap {
+                self.road_trail.record(pv.position);
+                o.rival = Self::road_gap_of(&self.road_trail, rv.position, o.rival);
+            }
         } else {
             let n = rival.route.as_ref().and_then(|r| r.node()).map(node);
             o.rival = 0.0;
             o.player = ob_sim::outrun::behind(&pv, &rv, n.as_ref());
+            if self.road_gap {
+                self.road_trail.record(rv.position);
+                o.player = Self::road_gap_of(&self.road_trail, pv.position, o.player);
+            }
         }
         let (first, second) = if o.player_leads { (o.player, o.rival) } else { (o.rival, o.player) };
         if ob_sim::outrun::second_leads(first, second) {
             o.player_leads = !o.player_leads;
+            // A new leader, a new path.
+            self.road_trail.clear();
         }
         let lead = if o.player_leads { o.player } else { o.rival };
         o.player -= lead;
@@ -773,6 +794,16 @@ impl Encounters {
         self.ended = self.outrun.take();
         self.result = Some((won, None, time, self.clock));
         Some(won)
+    }
+
+    /// Outrun Road Gap: the chaser's gap along the leader's path when it is
+    /// on it and still behind (a lead swap, `native` at most 0, stays the
+    /// original's), never less than the straight line; else `native`.
+    fn road_gap_of(trail: &ob_sim::outrun::RoadTrail, chaser: Vec3, native: f32) -> f32 {
+        if native <= 0.0 {
+            return native;
+        }
+        trail.gap(chaser).map_or(native, |road| road.max(native))
     }
 
     /// The Enter Race / Shop key with no event or shop in reach (0x602BE0

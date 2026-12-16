@@ -252,7 +252,7 @@ mod tests {
             };
             r.push(L::Frame(Frame { tick, time: tick as f32 / 60.0, cars: vec![car] }));
             if (tick + 1) % every == 0 {
-                r.push(L::Hash { tick, hash: ob_map::tools::map::sim::format::StateHash(hash(tick)) });
+                r.push(L::Hash { tick, hash: ob_map::tools::map::sim::format::StateHash(hash(tick)), root: None });
             }
         }
         r

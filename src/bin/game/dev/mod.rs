@@ -7,6 +7,8 @@ pub(crate) mod playthrough;
 pub(crate) mod post_race;
 pub(crate) mod rate;
 pub(crate) mod state_hash;
+#[cfg(test)]
+mod state_hash_tests;
 // The harness on the tick cadence.
 pub(crate) mod ticks;
 pub(crate) mod shot;

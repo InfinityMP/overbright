@@ -237,6 +237,7 @@ fn every_ui_value_is_kept_by_the_table() {
         RowId::CrashReports,
         RowId::ListsOpenInstalled,
         RowId::OutrunVariety,
+        RowId::OutrunRoadGap,
         RowId::FixModels,
         RowId::TrafficDensity,
         RowId::FreePurge,

@@ -54,6 +54,8 @@ pub(crate) struct TickSettings {
     /// Free Nitrous Purge (opt-in; the player's car; forced off online by
     /// `Game::update_world`).
     pub(crate) free_purge: bool,
+    /// Outrun Road Gap (opt-in; forced off online by `Game::update_world`).
+    pub(crate) outrun_road_gap: bool,
 }
 
 impl TickSettings {
@@ -77,6 +79,7 @@ impl TickSettings {
             sky: ob_settings::qol::sky(),
             fov_offset: ob_settings::qol::fov_offset(),
             free_purge: ob_settings::qol::free_purge(),
+            outrun_road_gap: ob_settings::qol::outrun_road_gap(),
         }
     }
 }
@@ -103,6 +106,7 @@ impl Default for TickSettings {
             sky: 0,
             fov_offset: 0.0,
             free_purge: false,
+            outrun_road_gap: false,
         }
     }
 }

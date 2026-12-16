@@ -253,7 +253,7 @@ pub(crate) mod tests {
             o.push(Line::Frame(Frame { tick: t, time: -3.0 + t as f32 / 60.0, cars }));
             hash.tick(t);
             if channels || (t + 1) % 60 == 0 || t + 1 == ticks {
-                o.push(Line::Hash { tick: t, hash });
+                o.push(Line::Hash { tick: t, hash, root: None });
             }
         }
         if let Some(why) = end {

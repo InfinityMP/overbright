@@ -426,6 +426,34 @@ fn rate_letter(game: &Game) -> char {
     }
 }
 
+/// The names of the parts of the world, in the order of [`parts`]: every column of the state hash that is a
+/// part of the simulation and does not depend on how the run is driven. Left out: `step`, `dt`, `rate` (not
+/// state), `all` (their legacy fold), `global` (it holds the drawn-frame counter, which differs by design) and
+/// `clk` (the wall clock outside a rate run).
+pub(crate) const PARTS: [&str; 12] = ["gsim", "player", "race", "rivals", "traffic", "enc", "hud", "fe", "fx", "vis", "envf", "aud"];
+
+/// The sub-hash of every part of the world (see [`PARTS`]).
+pub(crate) fn parts(game: &Game) -> [u64; 12] {
+    let c = components(game);
+    let v = components_v2(game);
+    [v[0], c[1], c[2], c[3], c[4], v[2], v[3], v[4], v[5], v[6], v[7], v[8]]
+}
+
+/// The root hash: one value over every part, in [`PARTS`] order. The one function run files, the rate gate's
+/// columns and tests agree on.
+pub(crate) fn root(parts: &[u64; 12]) -> u64 {
+    let mut h = Xxh3::new();
+    for &p in parts {
+        h.u(p);
+    }
+    h.digest()
+}
+
+/// The root hash of the world as it stands.
+pub(crate) fn root_of(game: &Game) -> u64 {
+    root(&parts(game))
+}
+
 /// After a step: its line (no-op unless `NFSU2_STATE_HASH` is set).
 pub(crate) fn record(game: &Game, dt: f32) {
     super::rate::count_tick();

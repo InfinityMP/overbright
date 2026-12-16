@@ -99,6 +99,7 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::MarkSpot => e.extras.mark_spot = d.extras.mark_spot,
         RowId::ListsOpenInstalled => e.lists_open_installed = d.lists_open_installed,
         RowId::OutrunVariety => e.outrun_variety = d.outrun_variety,
+        RowId::OutrunRoadGap => e.outrun_road_gap = d.outrun_road_gap,
         RowId::FixModels => e.fix_models = d.fix_models,
         RowId::TrafficDensity => e.traffic_density = d.traffic_density,
         RowId::FreePurge => e.free_purge = d.free_purge,

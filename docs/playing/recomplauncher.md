@@ -14,6 +14,7 @@ here is native; SPEED2.EXE has no launcher.
 | Data folder | `NFSU2_DATA_DIR` set to RecompLauncher's `{data}` folder | The same override portable mode uses ([Portable mode](platform-dirs.md#portable-mode)): settings, saves, logs, crash reports, screenshots and the cache all live in that one folder. |
 | Saves | `{data}/NFS Underground 2` (the profiles) and `{data}/options.txt` | [Folders](platform-dirs.md#folders-platformdirs): the profiles' folder and Overbright's settings file under that override. |
 | Logs | `{data}/logs`, with an "Open Logs Folder" button | The game's log files (`logs`). |
+| Game language | A "Game language" setting with the eight languages the engine can show (English, French, German, Italian, Spanish, Dutch, Swedish, Danish), handed to the program as `--language <name>`; its first choice passes nothing, so the launcher's own Game language (`language.txt`) stays in force | The game's `--language` flag ([Native deviations](native-deviations.md), Language); the list is `language_support`. A language whose file is not in the game folder starts in English (a log line says so). |
 | Needs | Windows 10, glibc 2.28 | README.md, Requirements. |
 
 ## What differs from a normal start
@@ -26,11 +27,18 @@ here is native; SPEED2.EXE has no launcher.
 
 ## What the file leaves out
 
-- Settings: the options file (`options.txt`) is one `key value` per line, not TOML, INI or JSON, so
-  RecompLauncher cannot edit it; the launcher's Settings page does.
-- `check`, `dumps` and verified-copy ids: the game folder is checked by the launcher's own game check, which does
-  not depend on one executable (`SPEED2.EXE` is not read), so there is no hash list.
+- `config` and the other settings: the options file (`options.txt`) is one `key value` per line, not TOML, INI or
+  JSON, so RecompLauncher cannot edit it; the launcher's Settings page does. The game language is the one setting
+  that has a command-line flag, so it is the one setting the file offers. Anything else would need a flag or a
+  file format the game does not have.
+- `check`, `dumps` and verified-copy ids: RecompLauncher's verified tick comes from a disc or title id, a Switch build
+  id or the CRC32 of one whole file. A PC game folder has no id of that kind, and `dumps` reads one file, not a folder.
+  The game folder is checked by the launcher's own game check, which does not depend on one executable
+  (`SPEED2.EXE` is not read, only fingerprinted for reports), so there is no hash list to state.
 - A setup step (`prepare`): Overbright needs none; the asset cache builds itself on first run.
+
+Test: `crates/ob-launcher/tests/recomplauncher_json.rs` (valid JSON, the language choices equal the supported
+languages, the flag is spelled as the game spells it, no `config`, `dumps` or `check`).
 
 The file is `recomplauncher.json` in the repository's top folder; the release package copies it into both
 archives and checks it ([building-releases.md](../developing/building-releases.md)).

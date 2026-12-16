@@ -86,7 +86,6 @@ use glam::Vec3;
 pub use super::impacts::*;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 /// The level curve (0x7ECB78).
@@ -96,12 +95,25 @@ static LEVELS: ob_formats::exe_tables::Table<[f32; 20]> = ob_formats::exe_tables
 pub(crate) static GAIN: ob_formats::exe_tables::Table<[u16; 289]> = ob_formats::exe_tables::Table::new(|t| &t.collision_gain);
 
 /// The round-robin counters per kind (0x82CBD8, 0x82CBDC, 0x82CBE8,
-/// 0x82CBEC, 0x82CBE0, 0x82CBE4).
-static COUNTERS: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+/// 0x82CBEC, 0x82CBE0, 0x82CBE4). Per thread, as [`SEED`]: the game thread's sounds draw on them, and parallel
+/// tests keep theirs.
+thread_local! {
+    static COUNTERS: [std::cell::Cell<u32>; 6] = const { [const { std::cell::Cell::new(0) }; 6] };
+}
 
 /// The props' counters: kind 7 (0x82CBA4..0x82CBD4) and kind 8
 /// (0x82CB70..0x82CBA0), one per material group.
-static PROP_COUNTERS: [[AtomicU32; 13]; 2] = [const { [const { AtomicU32::new(0) }; 13] }; 2];
+thread_local! {
+    static PROP_COUNTERS: [[std::cell::Cell<u32>; 13]; 2] = const { [const { [const { std::cell::Cell::new(0) }; 13] }; 2] };
+}
+
+/// The round-robin counters back at 0, as at a process start: the original keeps them in globals (see
+/// [`COUNTERS`]) that nothing resets, so a game that starts its world again in the same process (a test, a
+/// replay beside a recording) must start them again, or its impacts pick other layers than the first run's.
+pub fn reset_round_robin() {
+    COUNTERS.with(|c| c.iter().for_each(|c| c.set(0)));
+    PROP_COUNTERS.with(|c| c.iter().flatten().for_each(|c| c.set(0)));
+}
 
 /// By material (0 = outside 1..18): kind 7's base index and the counter
 /// group (0x47A4BC / 0x47A504 jump tables; kind 8's base is 6 more).
@@ -216,7 +228,7 @@ fn level(volume: u8) -> u32 {
 }
 
 fn next(counter: usize, members: u32) -> u32 {
-    COUNTERS[counter].fetch_add(1, Ordering::Relaxed) % members
+    COUNTERS.with(|c| c[counter].replace(c[counter].get().wrapping_add(1))) % members
 }
 
 /// The stitch index a kind plays at a volume (0x47A610 / 0x47A770),
@@ -245,7 +257,7 @@ pub fn prop_index(kind: usize, material: usize, volume: u8) -> usize {
         8 => (1, base + 6, 3.0),
         _ => return 0,
     };
-    let n = PROP_COUNTERS[k][group].fetch_add(1, Ordering::Relaxed) % 3;
+    let n = PROP_COUNTERS.with(|c| c[k][group].replace(c[k][group].get().wrapping_add(1))) % 3;
     (base + 3 * (x * levels) as u32 + n) as usize
 }
 
@@ -588,6 +600,21 @@ mod tests {
         // A farther one waits for none: it is dropped.
         let n = pool.flush(q(&[50.0]), &mut |id| live.contains(&id) || id == 100, &mut |_| {}, &mut |_| 101);
         assert_eq!(n, 0);
+    }
+
+    /// The round-robin counters are the game thread's own and start again at a world's start: the same impacts pick
+    /// the same stitches in a second run of one process (a replay beside its recording).
+    #[test]
+    fn round_robin_counters_start_again_with_a_run() {
+        let run = || (0..9).map(|i| index(i % 6, 100)).chain((0..5).map(|_| prop_index(7, 3, 90))).collect::<Vec<_>>();
+        reset_round_robin();
+        let first = run();
+        assert_ne!(first, run(), "a second run beside it goes on from the counters");
+        reset_round_robin();
+        assert_eq!(first, run());
+        let other = std::thread::spawn(|| (0..4).map(|_| index(0, 100)).collect::<Vec<_>>()).join().unwrap();
+        reset_round_robin();
+        assert_eq!(other, (0..4).map(|_| index(0, 100)).collect::<Vec<_>>(), "another thread starts at 0");
     }
 
     /// A water drum's splash level is its object's start volume
