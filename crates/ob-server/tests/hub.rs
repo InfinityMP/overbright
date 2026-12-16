@@ -260,10 +260,14 @@ fn go_at(t: &mut T, c: u64) -> u64 {
 }
 
 fn results(t: &mut T, c: u64) -> Vec<ResultEntry> {
-    t.take(c)
-        .into_iter()
-        .find_map(|m| if let ServerMsg::Race(RaceEvent::Results { entries, .. }) = m { Some(entries) } else { None })
-        .expect("results")
+    let msgs = t.take(c);
+    let found = msgs
+        .iter()
+        .find_map(|m| if let ServerMsg::Race(RaceEvent::Results { entries, .. }) = m { Some(entries.clone()) } else { None })
+        .expect("results");
+    // Put the messages back: a test may look at the room that followed.
+    t.log.extend(msgs.into_iter().map(|m| Out::Control(c, m)));
+    found
 }
 
 #[test]
@@ -462,6 +466,57 @@ fn the_default_countdown_has_room_for_the_start_scene() {
     assert!(ServerConfig::default().countdown_us >= 12_000_000, "{}", ServerConfig::default().countdown_us);
 }
 
+/// The link between a game and the server in `drive`.
+#[derive(Clone, Copy)]
+enum Link {
+    Clean,
+    /// The `linux-netem` case: 40 ms delay with 10 ms jitter and 2 % loss.
+    Netem,
+}
+
+/// `racers` drive along a straight road at `mps` metres per second from the go time for `dur` microseconds, each
+/// sending a pose every `interval` microseconds (the frame time). `cheat` = (racer index, at microsecond after
+/// start, metres to jump). The poses arrive in the order the link delivers them; the clock follows the arrivals.
+#[allow(clippy::too_many_arguments)]
+fn drive(t: &mut T, conns: &[u64], start: u64, dur: u64, interval: u64, mps: f32, link: Link, cheat: &[(usize, u64, f32)]) {
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut rnd = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let mut events: Vec<(u64, u64, Pose)> = Vec::new();
+    for (k, &c) in conns.iter().enumerate() {
+        let mut jumped = 0.0f32;
+        for i in 0..dur / interval {
+            let ts = i * interval;
+            for &(who, at, metres) in cheat {
+                if who == k && ts >= at && ts < at + interval {
+                    jumped += metres;
+                }
+            }
+            let (delay, lost) = match link {
+                Link::Clean => (0, false),
+                Link::Netem => (30 * MS + rnd(20 * MS), rnd(100) < 2),
+            };
+            if lost {
+                continue;
+            }
+            let x = mps * (ts as f32 / 1e6) + 50.0 * k as f32 + jumped;
+            let p = Pose { position: [x, 0.0, 0.0], velocity: [mps, 0.0, 0.0], speed: mps, ..pose(i as u16) };
+            events.push((start + ts + delay, c, p));
+        }
+    }
+    events.sort_by_key(|e| e.0);
+    for (at, c, p) in events {
+        t.now = t.now.max(at);
+        t.hub.tick(t.now);
+        t.hub.datagram(c, DatagramUp::Pose(p), t.now);
+        t.log.extend(t.hub.drain().into_iter().filter(|o| !matches!(o, Out::Datagram(..))));
+    }
+}
+
 const MODES: [RaceMode; 6] =
     [RaceMode::Sprint, RaceMode::Circuit, RaceMode::Url, RaceMode::StreetX, RaceMode::Drag, RaceMode::Drift];
 
@@ -494,7 +549,7 @@ fn run_every_mode(cfg: ServerConfig) {
         let setup = setup_for(mode);
         start_race_with(&mut t, &["ann", "bob", "cat"], setup);
         let go = go_at(&mut t, 1);
-        t.advance(go - t.now + 60 * S);
+        drive(&mut t, &[1, 2, 3], go, 60 * S, 16_667, 100.0, Link::Clean, &[]);
         t.take(1);
         for (c, v) in reports(mode).into_iter().enumerate() {
             t.ctl(c as u64 + 1, ClientMsg::FinishReport(v));
@@ -603,4 +658,168 @@ fn an_older_build_is_refused_with_the_server_version() {
     t.hub.connect(1, 0);
     t.ctl(1, ClientMsg::Hello { version: 1, build: "ob 0.10".into() });
     assert!(t.take(1).contains(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: PROTOCOL_VERSION })));
+}
+
+fn racing_with_data(names: &[&str], mode: RaceMode, cfg: ServerConfig) -> (T, u64) {
+    let mut t = T::new(cfg);
+    start_race_with(&mut t, names, setup_for(mode));
+    let go = go_at(&mut t, 1);
+    (t, go)
+}
+
+fn flagged(r: &[ResultEntry], player: u32) -> bool {
+    r.iter().find(|e| e.player == player).expect("in the results").flagged
+}
+
+#[test]
+fn an_honest_drive_is_never_flagged_in_any_mode_at_30_60_and_200_fps_on_a_bad_link() {
+    // 30, 60 and 200 frames per second; with and without the track's data; the netem link; several top speeds.
+    for (data, label) in [(None, "no data"), (Some(tracks()), "track data")] {
+        for mode in MODES {
+            for frame_us in [33_333u64, 16_667, 5_000] {
+                for mps in [60.0f32, 110.0] {
+                    let (mut t, go) = racing_with_data(&["ann", "bob", "cat"], mode, ServerConfig { tracks: data.clone(), ..cfg() });
+                    drive(&mut t, &[1, 2, 3], go, 60 * S, frame_us, mps, Link::Netem, &[]);
+                    t.take(1);
+                    for (c, v) in reports(mode).into_iter().enumerate() {
+                        t.ctl(c as u64 + 1, ClientMsg::FinishReport(v));
+                    }
+                    let r = results(&mut t, 1);
+                    let what = format!("{label} {mode:?} {frame_us} us {mps} m/s");
+                    assert!(r.iter().all(|e| e.status == FinishStatus::Finished && !e.flagged), "{what}");
+                    assert_eq!(t.last_room(1).players.len(), 3, "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_teleport_marks_the_result_flagged_and_the_player_stays() {
+    for mode in MODES {
+        let (mut t, go) = racing_with_data(&["ann", "bob"], mode, cfg());
+        // bob jumps 900 m at 10 s; no track data.
+        drive(&mut t, &[1, 2], go, 50 * S, 33_333, 100.0, Link::Clean, &[(1, 10 * S, 900.0)]);
+        t.take(1);
+        t.ctl(1, ClientMsg::FinishReport(reports(mode)[0]));
+        t.ctl(2, ClientMsg::FinishReport(reports(mode)[1]));
+        let r = results(&mut t, 1);
+        assert!(flagged(&r, 2) && !flagged(&r, 1), "{mode:?}");
+        // Both finished: a flagged result stays in the list, in its place.
+        assert!(r.iter().all(|e| e.status == FinishStatus::Finished), "{mode:?}");
+        assert_eq!(t.last_room(1).players.len(), 2);
+    }
+}
+
+#[test]
+fn a_claimed_speed_no_car_reaches_is_flagged() {
+    let (mut t, go) = racing_with_data(&["ann", "bob"], RaceMode::Sprint, cfg());
+    drive(&mut t, &[1, 2], go, 20 * S, 33_333, 100.0, Link::Clean, &[]);
+    // bob's poses now say 400 m/s while the road is only 100 m/s long per second: the claim alone is enough.
+    let at = t.now;
+    t.hub.datagram(2, DatagramUp::Pose(Pose { velocity: [400.0, 0.0, 0.0], speed: 400.0, ..pose(60_000) }), at + MS);
+    t.collect();
+    t.now = at + 2 * S;
+    t.hub.tick(t.now);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(21_000)));
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time(22_000)));
+    let r = results(&mut t, 1);
+    assert!(flagged(&r, 2) && !flagged(&r, 1));
+}
+
+#[test]
+fn a_finish_the_server_refuses_is_flagged_too() {
+    let (mut t, go) = racing_with_data(&["ann", "bob"], RaceMode::Circuit, cfg());
+    drive(&mut t, &[1, 2], go, 20 * S, 33_333, 100.0, Link::Clean, &[]);
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time(500)));
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(21_000)));
+    t.advance(9 * S); // the straggler time runs out
+    let r = results(&mut t, 1);
+    assert!(flagged(&r, 2) && !flagged(&r, 1));
+    assert_eq!(r.iter().find(|e| e.player == 2).unwrap().status, FinishStatus::TimedOut);
+}
+
+#[test]
+fn with_track_data_a_finish_needs_ground_covered_and_without_it_the_check_is_off() {
+    // ann sends no positions at all and reports a finish; bob drives.
+    for (data, expect) in [(Some(tracks()), true), (None, false)] {
+        let (mut t, go) = racing_with_data(&["ann", "bob"], RaceMode::Circuit, ServerConfig { tracks: data, ..cfg() });
+        drive(&mut t, &[2], go, 50 * S, 33_333, 100.0, Link::Clean, &[]);
+        t.take(1);
+        t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(40_000)));
+        t.ctl(2, ClientMsg::FinishReport(RaceValue::Time(41_000)));
+        let r = results(&mut t, 1);
+        assert_eq!(flagged(&r, 1), expect);
+        assert!(!flagged(&r, 2));
+    }
+}
+
+#[test]
+fn repeated_flags_remove_the_player_and_only_the_host_lets_it_back() {
+    let (mut t, go) = racing_with_data(&["ann", "bob", "cat"], RaceMode::Sprint, cfg());
+    // cat teleports at 5 s, 8 s and 11 s: three flags (more than a second apart).
+    drive(
+        &mut t,
+        &[1, 2, 3],
+        go,
+        30 * S,
+        33_333,
+        100.0,
+        Link::Clean,
+        &[(2, 5 * S, 900.0), (2, 8 * S, 900.0), (2, 11 * S, 900.0)],
+    );
+    let m = t.take(3);
+    assert!(m.contains(&ServerMsg::Removed(RemovedReason::Flagged)), "{m:?}");
+    assert!(!t.closed(3), "the connection stays");
+    // The host is told whom it can let in.
+    let for_host = t.take(1);
+    assert!(for_host.contains(&ServerMsg::Barred { names: vec!["cat".into()] }));
+    let room = for_host.into_iter().rev().find_map(|m| if let ServerMsg::Room(r) = m { Some(r) } else { None }).unwrap();
+    assert_eq!(room.players.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2]);
+    // cat cannot come back, not under another name on the same connection either.
+    t.ctl(3, ClientMsg::Join { room: "r".into(), profile: profile("cat"), resume: None });
+    assert!(t.take(3).contains(&ServerMsg::Refused(RefuseReason::Removed)));
+    // A player that is not the host cannot let anybody in.
+    t.ctl(2, ClientMsg::LetRejoin { name: "Cat".into() });
+    assert!(t.take(2).contains(&ServerMsg::Error(ErrorCode::NotHost)));
+    t.ctl(1, ClientMsg::LetRejoin { name: "Cat".into() });
+    assert!(t.take(1).contains(&ServerMsg::Barred { names: vec![] }));
+    t.join(4, "cat", "r");
+    assert!(t.take(4).iter().any(|m| matches!(m, ServerMsg::Joined { .. })));
+    // The race is over for the room: the removed racer shows as left and flagged in the results.
+}
+
+#[test]
+fn a_few_resets_are_fine_and_a_flood_of_them_is_flagged() {
+    let (mut t, go) = racing_with_data(&["ann"], RaceMode::Sprint, cfg());
+    let mut seq = 0u16;
+    let mut send = |t: &mut T, at: u64, epoch: u8, x: f32| {
+        seq += 1;
+        t.now = t.now.max(at);
+        t.hub.tick(t.now);
+        t.hub.datagram(1, DatagramUp::Pose(Pose { epoch, position: [x, 0.0, 0.0], ..pose(seq) }), t.now);
+        t.collect();
+    };
+    send(&mut t, go + 100 * MS, 0, 0.0);
+    for i in 1..=10u8 {
+        send(&mut t, go + 100 * MS + u64::from(i) * 200 * MS, i, 1000.0 * f32::from(i));
+    }
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(3_000)));
+    assert!(!flagged(&results(&mut t, 1), 1));
+
+    let (mut t, go) = racing_with_data(&["ann"], RaceMode::Sprint, cfg());
+    let mut seq = 0u16;
+    let mut send = |t: &mut T, at: u64, epoch: u8, x: f32| {
+        seq += 1;
+        t.now = t.now.max(at);
+        t.hub.tick(t.now);
+        t.hub.datagram(1, DatagramUp::Pose(Pose { epoch, position: [x, 0.0, 0.0], ..pose(seq) }), t.now);
+        t.collect();
+    };
+    send(&mut t, go + 100 * MS, 0, 0.0);
+    for i in 1..=11u8 {
+        send(&mut t, go + 100 * MS + u64::from(i) * 200 * MS, i, 1000.0 * f32::from(i));
+    }
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(3_000)));
+    assert!(flagged(&results(&mut t, 1), 1));
 }

@@ -5,6 +5,7 @@
 //! when "go" is, which reported times it believes, and the order.
 
 use crate::hub::{ConnId, Hub};
+use crate::plausible::{Limits, Watch};
 use ob_net_proto::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,9 @@ struct Racer {
     ready: bool,
     /// The outcome and when it was decided (server microseconds; ties and the order of non-finishers).
     outcome: Option<(Outcome, u64)>,
+    /// The server doubts this racer's positions or finish (#724); shown in the results.
+    flagged: bool,
+    watch: Watch,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -81,7 +85,7 @@ impl Hub {
             return self.send(cid, ServerMsg::Error(ErrorCode::BadRace));
         }
         let Some(r) = self.rooms.get(room) else { return };
-        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None }).collect();
+        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default() }).collect();
         let ids: Vec<u32> = racers.iter().map(|r| r.player).collect();
         let deadline = now + self.cfg.load_timeout_us;
         if let Some(r) = self.rooms.get_mut(room) {
@@ -125,16 +129,29 @@ impl Hub {
         };
         if !believable {
             self.send(cid, ServerMsg::Error(ErrorCode::BadFinish));
+            self.flag_player(pid, room, now);
             return self.strike_conn(cid, now);
         }
+        // With the track's length: a time finish must be backed by ground covered in the positions (inferred: half
+        // of laps times the route length; the finish still counts, flagged).
+        let need_m = match (&self.cfg.tracks, value) {
+            (Some(t), RaceValue::Time(_)) => t.0.get(&setup.track).map(|r| {
+                f64::from(r.length_m) * f64::from(setup.laps) * f64::from(self.cfg.progress_permille) / 1000.0
+            }),
+            _ => None,
+        };
         let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else { return };
         let Some(r) = race.racer(pid) else { return };
         if r.outcome.is_some() {
             return; // reported already
         }
+        let short = need_m.is_some_and(|need| r.watch.path_m() < need);
         r.outcome = Some((Outcome::Finished { value }, now));
         if let Stage::Running { first_finish, .. } = &mut race.stage {
             first_finish.get_or_insert(now);
+        }
+        if short {
+            self.flag_player(pid, room, now);
         }
         self.advance_room(room, now);
         self.send_room_if_exists(room);
@@ -144,6 +161,73 @@ impl Hub {
         if self.rooms.contains_key(room) {
             self.send_room(room);
         }
+    }
+
+    /// Holds a pose a racer sent against the checks, while the race runs.
+    pub(crate) fn watch_pose(&mut self, pid: u32, pose: &Pose, now: u64) {
+        let lim = Limits {
+            max_speed_mps: self.cfg.max_speed_mps,
+            slack_m: self.cfg.jump_slack_m,
+            max_resets: self.cfg.max_resets,
+        };
+        let window = self.cfg.watch_window_us;
+        let Some(room) = self.players.get(&pid).map(|p| p.room.clone()) else { return };
+        let Some(race) = self.rooms.get_mut(&room).and_then(|r| r.race.as_mut()) else { return };
+        if !matches!(race.stage, Stage::Running { .. }) {
+            return;
+        }
+        let Some(r) = race.racer(pid) else { return };
+        if r.outcome.is_some() {
+            return;
+        }
+        if let Some(why) = r.watch.pose(pose, now, window, &lim) {
+            log::info!("flag: player {pid} in {room}: {why:?}");
+            self.flag_player(pid, &room, now);
+        }
+    }
+
+    /// Marks the player's result flagged and counts it; repeated flags take the player out of the room (no ban: the
+    /// host can let it back in).
+    pub(crate) fn flag_player(&mut self, pid: u32, room: &str, now: u64) {
+        if let Some(r) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()).and_then(|r| r.racer(pid)) {
+            r.flagged = true;
+        }
+        let (max, cooldown) = (self.cfg.max_flags, self.cfg.flag_cooldown_us);
+        let Some(p) = self.players.get_mut(&pid) else { return };
+        if p.flags > 0 && now.saturating_sub(p.last_flag_us) < cooldown {
+            return;
+        }
+        p.flags += 1;
+        p.last_flag_us = now;
+        if p.flags < max {
+            return;
+        }
+        let (cid, name) = (p.conn, p.profile.name.to_lowercase());
+        self.send(cid, ServerMsg::Removed(RemovedReason::Flagged));
+        if let Some(r) = self.rooms.get_mut(room) {
+            r.barred.push((name, cid));
+        }
+        self.remove_player(pid, now, false);
+        self.greeted_again(cid);
+        self.send_barred(room);
+    }
+
+    fn send_barred(&mut self, room: &str) {
+        let Some(r) = self.rooms.get(room) else { return };
+        let names: Vec<String> = r.barred.iter().map(|(n, _)| n.clone()).collect();
+        let Some(host) = self.players.get(&r.host).map(|p| p.conn) else { return };
+        self.send(host, ServerMsg::Barred { names });
+    }
+
+    /// The host lets a removed player join again.
+    pub(crate) fn let_rejoin(&mut self, cid: ConnId, pid: u32, room: &str, name: &str) {
+        let Some(r) = self.rooms.get_mut(room) else { return };
+        if r.host != pid {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NotHost));
+        }
+        let lower = name.to_lowercase();
+        r.barred.retain(|(n, _)| *n != lower);
+        self.send_barred(room);
     }
 
     pub(crate) fn abort_race(&mut self, cid: ConnId, pid: u32, room: &str, _now: u64) {
@@ -288,6 +372,7 @@ fn results(race: &ActiveRace) -> Vec<ResultEntry> {
     }
     fin.sort_by_key(|&(key, at, player, _)| (key, at, player));
     rest.sort_by_key(|&(at, player, _)| (at, player));
+    let flagged: Vec<u32> = race.racers.iter().filter(|r| r.flagged).map(|r| r.player).collect();
     let mut out = Vec::new();
     for (i, (_, _, player, value)) in fin.into_iter().enumerate() {
         out.push(ResultEntry {
@@ -295,12 +380,18 @@ fn results(race: &ActiveRace) -> Vec<ResultEntry> {
             place: (i + 1).min(255) as u8,
             status: FinishStatus::Finished,
             value: Some(value),
-            flagged: false,
+            flagged: flagged.contains(&player),
         });
     }
     let base = out.len();
     for (i, (_, player, status)) in rest.into_iter().enumerate() {
-        out.push(ResultEntry { player, place: (base + i + 1).min(255) as u8, status, value: None, flagged: false });
+        out.push(ResultEntry {
+            player,
+            place: (base + i + 1).min(255) as u8,
+            status,
+            value: None,
+            flagged: flagged.contains(&player),
+        });
     }
     out
 }

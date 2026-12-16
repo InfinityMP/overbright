@@ -160,6 +160,9 @@ pub enum ClientMsg {
     AbortRace,
     /// Leave the room (the connection stays).
     Leave,
+    /// The host lets a player the server removed (for repeated flagged results) join the room again. Takes the
+    /// name as the host's list ([`ServerMsg::Barred`]) shows it.
+    LetRejoin { name: String },
 }
 
 /// Why the server turned a client away.
@@ -176,6 +179,8 @@ pub enum RefuseReason {
     /// Sent a message out of order (Join before Hello, a second Hello, ...).
     Protocol,
     Other(String),
+    /// The server removed this player from the room (repeated flagged results); the host can let it in again.
+    Removed,
 }
 
 /// Why the server removed a client.
@@ -315,6 +320,18 @@ pub enum ServerMsg {
     Error(ErrorCode),
     /// The server is about to close this connection.
     Kicked(KickReason),
+    /// The server took this player out of its room (the connection stays). Only the host can let it join again.
+    Removed(RemovedReason),
+    /// To the host: the names of the players the server removed from this room and that cannot join until the host
+    /// lets them ([`ClientMsg::LetRejoin`]). Sent whenever the list changes.
+    Barred { names: Vec<String> },
+}
+
+/// Why the server took a player out of its room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemovedReason {
+    /// Too many flagged results (impossible speed, jumps, finish times) in this session.
+    Flagged,
 }
 
 /// Client to server, as datagrams.

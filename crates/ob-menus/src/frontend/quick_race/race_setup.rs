@@ -332,6 +332,17 @@ pub fn rows(race_type: usize, track: Option<&Track>, open: bool, r: &QrRecord) -
     v
 }
 
+/// The rows of an online race pick (clone extra): the direction (for a track that runs both ways) and, in the lapped
+/// types, the laps; the rest of [`rows`] (opponents, traffic, difficulty, catch up, Lap KO) belongs to a race against
+/// the game's own drivers and an online race has none. Laps are shown as for a record with Lap KO off.
+pub fn online_rows(race_type: usize, track: Option<&Track>, open: bool, r: &QrRecord) -> Vec<Row> {
+    let shown = QrRecord { lap_ko: false, ..*r };
+    rows(race_type, track, open, &shown)
+        .into_iter()
+        .filter(|row| matches!(row.id, RowId::QrDirection | RowId::QrLaps))
+        .collect()
+}
+
 /// An item's Left / Right (0x9120409E / 0xB5971BF1) on the record:
 /// Direction toggles (0x4B40E0, also the race's reverse flag 0x89E7A4);
 /// Lap KO toggles and, on, sets 3 laps and 3 opponents (0x4B4020); Laps

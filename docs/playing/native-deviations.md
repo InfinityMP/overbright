@@ -214,7 +214,7 @@ Online play ([online.md](online.md), experimental): the original's PC online and
 own online play is switched on in the launcher (**Settings → Advanced → Online**, off by default). With it off the game
 opens no network connection, writes no online file and its pause menus are the original's; with it on, other players'
 cars appear in free roam (render-only: no collisions, never in the simulation), the free-roam pause menu of the host
-gains **Online Sprint**, and an online sprint runs without AI rivals and traffic.
+gains **Online Race** (a Sprint, Circuit, URL or Street X race, with the laps), and an online race runs without AI rivals and traffic, each player on a grid slot of its own.
 
 ## 4. Speed-ups that change neither the look nor the play
 

@@ -29,6 +29,9 @@ pub struct QrOptions {
     /// The row that lost the highlight at `moved`.
     pub left: Option<usize>,
     pub blink: Option<(bool, f32)>,
+    /// The host's pick of an online race: only the rows an online race has (direction and laps), shown as for a
+    /// record with Lap KO off. Never set outside the online pick.
+    pub online: bool,
 }
 
 /// Rows shown at once (the option list's default).
@@ -38,14 +41,29 @@ impl QrOptions {
     /// On the first enabled row (0x539660(0)).
     pub fn new(mode: QrMode, rows: &[Row], now: f32) -> QrOptions {
         let selected = rows.iter().position(|r| r.enabled).unwrap_or(0);
-        QrOptions { mode, selected, top: 0, opened: now, moved: now, left: None, blink: None }
+        QrOptions { mode, selected, top: 0, opened: now, moved: now, left: None, blink: None, online: false }
+    }
+
+    /// The options of an online race pick: the same screen with the rows an online race has (see [`online_rows`]).
+    pub fn new_online(mode: QrMode, rows: &[Row], now: f32) -> QrOptions {
+        QrOptions { online: true, ..QrOptions::new(mode, rows, now) }
+    }
+
+    /// The rows now shown for the record `r` (of the track `data` has).
+    pub fn rows(&self, data: &CareerData, r: &QrRecord, open: bool) -> Vec<Row> {
+        let ty = race_type(self.mode);
+        if self.online {
+            online_rows(ty, data.tracks.get(&r.track), open, r)
+        } else {
+            rows(ty, data.tracks.get(&r.track), open, r)
+        }
     }
 
     /// Up / Down move between enabled rows without wrapping (0x5390F0);
     /// Left / Right change the row; Accept continues, Back goes back.
     pub fn key(&mut self, key: Key, data: &CareerData, r: &mut QrRecord, open: bool, now: f32) -> QrOptionsKey {
         let ty = race_type(self.mode);
-        let rows = rows(ty, data.tracks.get(&r.track), open, r);
+        let rows = self.rows(data, r, open);
         match key {
             Key::Up | Key::Down => {
                 let down = key == Key::Down;
@@ -101,7 +119,7 @@ impl QrOptions {
         // The list's masters only place the rows.
         state.hidden.insert(fe_ids::TITLE_MASTER);
         state.hidden.insert(fe_ids::DATA_MASTER);
-        let rows = rows(race_type(self.mode), data.tracks.get(&r.track), open, r);
+        let rows = self.rows(data, r, open);
         draw_rows(
             assets,
             package,

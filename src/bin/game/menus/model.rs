@@ -279,6 +279,8 @@ pub(crate) enum MenuKind {
     QrMode,
     /// Clone extra: the race presets mods supply, opened from the Quick Race mode strip.
     SavedRaces,
+    /// The online host's list of removed players, opened from the pause menu.
+    RemovedPlayers,
     Options,
     Rewards,
     Profile,
@@ -318,7 +320,7 @@ impl MenuKind {
             MenuKind::Main => "UI_Main",
             MenuKind::Career => "UI_StartCareer",
             MenuKind::Crib => "UI_CareerCrib",
-            MenuKind::QrMode | MenuKind::SavedRaces => "UI_QRModeSelect",
+            MenuKind::QrMode | MenuKind::SavedRaces | MenuKind::RemovedPlayers => "UI_QRModeSelect",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

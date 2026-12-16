@@ -5,10 +5,7 @@ impl Game {
         let real = self.real_now();
         let Mode::Menu(Menu::QuickRace(qr)) = &mut self.mode else { unreachable!() };
         if key == Key::Back {
-            if std::mem::take(&mut self.online_play.picking) {
-                self.mode = self.icon_menu(MenuKind::ExplorePause);
-                return Ok(());
-            }
+            // An online pick goes back to its own mode strip (the modes that race online).
             self.mode = self.icon_menu(MenuKind::QrMode);
             return Ok(());
         }
@@ -16,7 +13,13 @@ impl Game {
         let ty = ob_menus::frontend::quick_race::race_type(qr.mode);
         if qr.key(key, &mut self.settings.qr[ty], now, real).is_some() {
             if self.online_play.picking {
-                self.online_pick_done();
+                // The options of the pick (laps, direction), when the track has any; else the pick is done.
+                let mode = qr.mode;
+                self.quick.tracks = Some(qr.clone());
+                match self.online_options_screen(mode, now) {
+                    Some(screen) => self.mode = screen,
+                    None => self.online_pick_done(mode),
+                }
                 return Ok(());
             }
             self.quick.tracks = Some(qr.clone());
@@ -47,6 +50,11 @@ impl Game {
                     }
                     None => self.icon_menu(MenuKind::QrMode),
                 };
+            }
+            ob_menus::frontend::quick_race::QrOptionsKey::Continue if self.online_play.picking => {
+                let _ = self.settings.save();
+                let mode = o.mode;
+                self.online_pick_done(mode);
             }
             ob_menus::frontend::quick_race::QrOptionsKey::Continue => {
                 let _ = self.settings.save();

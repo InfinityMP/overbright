@@ -72,6 +72,21 @@ impl Game {
         Mode::Menu(Menu::QrOptions(ob_menus::frontend::quick_race::QrOptions::new(mode, &rows, now)))
     }
 
+    /// The options of the host's online race pick: laps and direction, as Quick Race shows them; `None` when the mode
+    /// and track have neither.
+    pub(crate) fn online_options_screen(&self, mode: screens::QrMode, now: f32) -> Option<Mode> {
+        let ty = ob_menus::frontend::quick_race::race_type(mode);
+        let r = &self.settings.qr[ty];
+        let rows = ob_menus::frontend::quick_race::online_rows(
+            ty,
+            self.game_data.career.tracks.get(&r.track),
+            self.quick_track_open(r.track),
+            r,
+        );
+        (!rows.is_empty())
+            .then(|| Mode::Menu(Menu::QrOptions(ob_menus::frontend::quick_race::QrOptions::new_online(mode, &rows, now))))
+    }
+
     /// The race the mode's record sets up (0x53F160 / 0x53EEA0), as an
     /// event at the end of the event table (the one slot Quick Race
     /// reuses): its opponents' names (0x4FE970) and skill rows (0x4FED00

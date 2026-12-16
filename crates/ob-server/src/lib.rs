@@ -11,6 +11,7 @@
 //! garbage or floods is removed.
 
 mod hub;
+mod plausible;
 mod race;
 mod server;
 
