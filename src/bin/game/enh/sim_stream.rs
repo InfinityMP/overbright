@@ -96,6 +96,7 @@ impl Game {
             mode,
             seed,
             hash_every: if channels.hash { 1 } else { 0 },
+            math: ob_map::tools::map::sim::format::MATH,
             ..Default::default()
         };
         // What a replay starts the same run with (the inputs channel's; a file without it is as it was).
@@ -557,7 +558,7 @@ mod tests {
         let off = simulate_channels(7, 30.0, Channels::default());
         let on = simulate_channels(7, 30.0, Channels { drive: true, hash: true, inputs: false, ai: false });
         assert!(off.starts_with("OBSIM 1 schema=ob.run/1.0 ") && !off.lines().next().unwrap().contains("hash="), "{}", off.lines().next().unwrap());
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().ends_with(" hash=1"));
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().ends_with(" hash=1 math=1"));
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
         assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
         // Every line but the header, the drive fields and the extra hashes is the same.
@@ -907,7 +908,7 @@ mod tests {
         assert!(!root_hashes(&with_sound).is_empty(), "{}", with_sound.lines().take(3).collect::<Vec<_>>().join("\n"));
         assert_eq!(root_hashes(&with_sound), root_hashes(&sound_off));
         assert!(with_sound == sound_off, "the whole run file is the same");
-        assert!(sound_off.lines().next().unwrap().ends_with(" sound=1"), "the run says it had sound");
+        assert!(sound_off.lines().next().unwrap().ends_with(" sound=1 math=1"), "the run says it had sound");
         // Offline: no mixer, no draws; the run is not the one with sound.
         let offline = driven_record_with(8.0, ob_world::SessionRules::OFF, false);
         assert!(!offline.lines().next().unwrap().contains("sound=1"));
@@ -957,7 +958,7 @@ mod tests {
         let run = driven_record(14.0);
         let info = ob_map::tools::map::sim::complete::check_complete(&run).unwrap();
         assert!(info.inputs && info.hash_every_tick, "the inputs channel in every tick");
-        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().ends_with(" sound=1"));
+        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().ends_with(" sound=1 math=1"));
         ob_asset_format::kinds::run::check_run(&run).unwrap();
         assert_eq!(run.lines().filter(|l| l.contains(" mark 0 ")).count(), 1, "the problem mark");
         assert!(run.lines().any(|l| l.starts_with("I ") && l.ends_with(" 8")), "a camera press noted");

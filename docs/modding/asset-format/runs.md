@@ -49,6 +49,7 @@ Generated from the code (crates/ob-asset-format/src/kinds/run.rs, `RUN`):
 |  | `clock=` | f32 s | no | The world clock the run was asked to start at (`--map-clock`). |
 |  | `at=` | x,y,z,heading | no | Free roam's start: the spot (world m) and heading (degrees around +z from +x). |
 |  | `sound=` | u8 | no | 1: the run had sound (the tick's sounds draw on the game's random numbers; a replay runs them too). |
+|  | `math=` | u32 | no | 1: recorded with the same-everywhere math (0.11 on); absent: an earlier release's run, which plays as a ghost but no longer re-simulates. |
 | `C`: A car's first appearance. | `id` | u32 | yes | The car. |
 |  | `kind` | enum | yes | Its role. |
 |  | `name` | text | no | Its name (the rest of the line). |
@@ -266,6 +267,12 @@ by itself, when the race ends first). Studio's Replay check and `studio runs rep
 120 and 200 frames a second and compare every tick's state hash (3.2) with the run's: the run passes when every
 replay has every tick with the same hashes; otherwise the first rate and tick where it differs is named. A run
 without inputs (older files, a simulation's) reads as before and is not replayed.
+
+Since 0.11 the simulation computes with the same-everywhere math (`ob_core::detmath`), so a run re-simulates to the
+same bits on any PC, and the game writes `math=1` in the header. A run recorded by an earlier release (no `math=`)
+was computed with the system's own math library: it still reads, shows in Studio and plays as a ghost from its
+recorded positions (a verdict it got from the check before keeps it raceable), but it no longer re-simulates, so
+the check and `studio runs replay` refuse it with that reason; record it again to replay it.
 
 `--replay <run> --take-over <tick>` is the window's test run taken over at a tick (Studio's Take over here): the
 game replays the run's first `tick` ticks before its window opens (as fast as they compute), then the player

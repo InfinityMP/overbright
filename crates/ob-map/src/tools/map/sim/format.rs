@@ -56,6 +56,11 @@ pub const SCHEMA_AI: &str = "ob.run/1.3";
 /// player's controls of that tick as exact numbers, and the header's `car=`, `clock=` and `at=`), so the run can
 /// be replayed from its inputs.
 pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
+/// The simulation's math the game writes in the header (`math=`): 1, the same-everywhere math (`ob_core::detmath`,
+/// #701), whose ticks give the same bits on every PC. A run without it was recorded by an earlier release, on the
+/// system's own math library: it still reads and plays as a ghost from its recorded positions, but it no longer
+/// re-simulates (a replay of its inputs parts from it).
+pub const MATH: u32 = 1;
 /// The schema id of a run written with the hash channel (`ob.run/1.4`: the `H` record's root hash over every part
 /// of the world).
 pub const SCHEMA_ROOT: &str = "ob.run/1.4";
@@ -95,6 +100,8 @@ pub struct Header {
     /// Whether the run had sound (`sound=1`): the tick's sounds draw on the game's random numbers, so a replay
     /// runs them too (with no device).
     pub sound: Option<bool>,
+    /// The simulation's math the run was recorded with (`math=`, [`MATH`]); 0: absent, an earlier release's run.
+    pub math: u32,
 }
 
 impl Header {
@@ -560,6 +567,9 @@ impl Line {
                 if let Some(on) = h.sound {
                     let _ = write!(o, " sound={}", u8::from(on));
                 }
+                if h.math != 0 {
+                    let _ = write!(o, " math={}", h.math);
+                }
             }
             Line::Car(c) => {
                 let _ = write!(o, "C {} {} {}", c.id, c.kind.letter(), clean(&c.name));
@@ -688,6 +698,7 @@ impl Line {
                         "hash" => h.hash_every = v.parse().map_err(|_| format!("OBSIM: bad hash interval `{v}`"))?,
                         "car" => h.car = v.to_string(),
                         "sound" => h.sound = Some(v == "1"),
+                        "math" => h.math = v.parse().map_err(|_| format!("OBSIM: bad math `{v}`"))?,
                         "clock" => h.clock = Some(v.parse().map_err(|_| format!("OBSIM: bad clock `{v}`"))?),
                         "at" => {
                             let n: Vec<f32> = v.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|_| format!("OBSIM: bad spot `{v}`"))?;
@@ -931,6 +942,7 @@ mod tests {
                 clock: Some(1234.5),
                 at: Some((Vec3::new(-310.25, 88.125, 4.5), 92.5)),
                 sound: Some(true),
+                math: MATH,
                 ..Default::default()
             }),
             Line::Input(Input {

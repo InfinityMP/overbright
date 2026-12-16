@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 impl CarState {
@@ -385,7 +386,7 @@ impl CarState {
         for i in 0..4 {
             let arm = wheel_hub_arm(rot, self.mount(table[i].position, i), com_local, self.wheels[i].compression);
             let angle = if i < 2 { self.front_wheel_angle(table, i) } else { 0.0 };
-            let (sa, ca) = angle.sin_cos();
+            let (sa, ca) = detmath::sin_cos(angle);
             let wf = rot * Vec3::new(ca, sa, 0.0);
             let v = wheel_hub_velocity(self.velocity, self.spin, arm);
             let w = &mut self.wheels[i];

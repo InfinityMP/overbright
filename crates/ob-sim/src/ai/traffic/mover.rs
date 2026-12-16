@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 /// TrafficMover's top speed (0x7845A4, 55 mph): its speed is held within
@@ -53,7 +54,7 @@ impl TrafficMover {
     /// 0..`MOVER_TOP_SPEED`.
     pub fn step(&mut self, rear: f32, wheelbase: f32, steer: f32, gas: f32, brake: f32, dt: f32) {
         let d = dt * self.speed;
-        let (sin, cos) = self.heading.sin_cos();
+        let (sin, cos) = detmath::sin_cos(self.heading);
         let forward = Vec2::new(cos, sin);
         let left = Vec2::new(-sin, cos);
         let mut steer = steer.rem_euclid(std::f32::consts::TAU);
@@ -64,7 +65,7 @@ impl TrafficMover {
             let radius = wheelbase / steer;
             let pivot = self.position + forward * rear + left * radius;
             let turn = d / radius;
-            let (s, c) = turn.sin_cos();
+            let (s, c) = detmath::sin_cos(turn);
             let r = self.position - pivot;
             self.position = pivot + Vec2::new(r.x * c - r.y * s, r.y * c + r.x * s);
             self.heading += turn;

@@ -10,10 +10,11 @@
 //! `crates/ob-core/tests/detmath.rs`, run on Linux and on the Windows build).
 //!
 //! The simulation crates and the handling code call these instead of the
-//! standard methods; `scripts/checks/detmath.sh` fails on a standard call there
-//! (the calls not yet converted are listed in `scripts/checks/detmath-allow.txt`,
-//! which #701 empties). `sqrt`, `abs`, `floor`, `ceil`, `round`, `trunc`,
-//! `min`, `max` and `+ - * /` are exact by IEEE 754 and stay as they are.
+//! standard methods (#701), and write integer powers as explicit products (`powi`'s
+//! helper differs between compilers and targets); glam's own trigonometry comes
+//! from `libm` too (its `libm` feature). `scripts/checks/detmath.sh` fails on a
+//! standard call or a `powi` there. `sqrt`, `abs`, `floor`, `ceil`, `round`,
+//! `trunc`, `min`, `max` and `+ - * /` are exact by IEEE 754 and stay as they are.
 //!
 //! The `f32` functions are at the top level; the `f64` ones are in [`f64`].
 

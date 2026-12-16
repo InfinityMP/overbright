@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// The player's DragCarController (0x4299C0, controller type 2 while the
@@ -29,7 +30,7 @@ impl DragSteer {
             // The player's car (number 0): no start hold (0x5EF000); the
             // route's clock is never set here, so a 12 s hold blocked every
             // branch for good.
-            route: ob_sim::ai::route::RacerRoute::start_in(routes, state.position, Vec2::new(heading.cos(), heading.sin()), true)
+            route: ob_sim::ai::route::RacerRoute::start_in(routes, state.position, Vec2::new(detmath::cos(heading), detmath::sin(heading)), true)
                 .map(|mut r| {
                     r.branch_hold = ob_sim::ai::route::start_hold(0);
                     r

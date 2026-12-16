@@ -3,6 +3,7 @@
 //! This component reproduces the bounded native search; it is deliberately not
 //! wired into the controller until its think cadence and cache lifecycle are
 //! established. See the maintainer's private notes for capture limits.
+use ob_core::detmath;
 use ob_formats::formats::ai_routes::{ControlPoint, RouteFile};
 use glam::{Vec2, Vec3};
 use std::collections::VecDeque;
@@ -240,7 +241,7 @@ pub fn search(
             }
             let dx = p.position.x as f64 - position.x as f64;
             let dy = p.position.y as f64 - position.y as f64;
-            c += ((dx.hypot(dy) * 0.02f32 as f64) as usize).max(1);
+            c += ((detmath::f64::hypot(dx, dy) * 0.02f32 as f64) as usize).max(1);
         }
         if successes == 6 {
             break;

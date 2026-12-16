@@ -19,4 +19,6 @@ repairs it) and `dir_order`, and the game's `float_env_tick` (a real tick stops 
 Adding a new simulation thread (the world crate, a server): call `float_env::set_default()` as its first line and
 `float_env::assert_tick()` at the start of each of its ticks.
 
-Not covered here: the math functions themselves (#700, #701) and the cross-build gate (#704).
+The math functions themselves are `ob_core::detmath` (#700), used by every simulation crate since #701 (lint
+`scripts/checks/detmath.sh`; the one rebase it took: checks.md, "The same-everywhere math rebase"). Not covered
+here: the cross-build gate (#704).

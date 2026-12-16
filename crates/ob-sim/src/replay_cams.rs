@@ -10,6 +10,7 @@
 //! six); the extras are the trackside cameras placed along the race's
 //! road, a helicopter, a wheel camera and an orbit.
 
+use ob_core::detmath;
 use glam::{Mat4, Vec2, Vec3};
 
 use ob_formats::formats::roads::RoadRoute;
@@ -78,7 +79,7 @@ pub struct State {
 /// A trackside camera's field of view: the car about 9 m across the
 /// frame's height wherever it is (zooming in as it goes away), 10°–50°.
 pub fn zoom(distance: f32) -> f32 {
-    (2.0 * (4.5 / distance.max(1.0)).atan()).clamp(10f32.to_radians(), 50f32.to_radians())
+    (2.0 * detmath::atan(4.5 / distance.max(1.0))).clamp(10f32.to_radians(), 50f32.to_radians())
 }
 
 impl State {
@@ -135,7 +136,7 @@ impl State {
             }
             Extra::Orbit => {
                 let a = 0.35 * t;
-                let eye = car.position() + Vec3::new(a.cos() * 7.0, a.sin() * 7.0, 1.8);
+                let eye = car.position() + Vec3::new(detmath::cos(a) * 7.0, detmath::sin(a) * 7.0, 1.8);
                 let mut c = Camera::look_at(eye, at, Vec3::Z, 50f32.to_radians());
                 c.near = 0.2;
                 c

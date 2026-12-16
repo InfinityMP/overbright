@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// One race frame after the green light, live or replayed: the cars, the
@@ -148,7 +149,7 @@ pub fn reset_to_road(d: &mut Drive, race: &Race) {
         if let Some(z) = routes.resets.iter().find(|z| z.trigger.contains(at.truncate())) {
             // The game passes z 0 (0x600B37); the clone drops the car
             // from the trigger's own height (+0x14) onto the road.
-            placed = Some((z.trigger.position, z.direction.y.atan2(z.direction.x), RESET_SPEED));
+            placed = Some((z.trigger.position, detmath::atan2(z.direction.y, z.direction.x), RESET_SPEED));
         } else {
             let f = &routes.file;
             let node = race.autopilot.as_ref().and_then(|a| a.route.as_ref()).and_then(|r| r.node()).or_else(|| {
@@ -156,7 +157,7 @@ pub fn reset_to_road(d: &mut Drive, race: &Race) {
                 ob_sim::ai::route::RacerRoute::find_flagged(
                     routes,
                     at,
-                    Vec2::new(h.cos(), h.sin()),
+                    Vec2::new(detmath::cos(h), detmath::sin(h)),
                     Some(race.racers.me.along),
                     true,
                     0x0800_0000,
@@ -167,7 +168,7 @@ pub fn reset_to_road(d: &mut Drive, race: &Race) {
                 if p.distance(at - Vec3::Z) < 150.0 {
                     let backward = if routes.race_coords { f.records[record].flags >> 1 & 1 != 0 } else { backward };
                     let dir = f.direction(record, cp, backward);
-                    placed = Some((p, dir.y.atan2(dir.x), kept));
+                    placed = Some((p, detmath::atan2(dir.y, dir.x), kept));
                 }
             }
         }
@@ -177,7 +178,7 @@ pub fn reset_to_road(d: &mut Drive, race: &Race) {
         if race.racers.me.place_index == 0 {
             // No place saved yet: the race road under the car.
             let a = race.route.road.point_at(race.racers.me.along);
-            (a.extend(at.z), road.y.atan2(road.x), 0.0)
+            (a.extend(at.z), detmath::atan2(road.y, road.x), 0.0)
         } else {
             (p, h, 0.0)
         }
@@ -211,7 +212,7 @@ pub fn reset_rival(world: &Region, r: &mut Rival, routes: &ob_sim::ai::route::Ai
     let ground = world.road_height_below(p + Vec3::Z * 3.0).unwrap_or(p.z);
     let barriers = std::mem::take(&mut r.state.ground.barriers);
     let (manual, held, stability_off) = (r.state.manual, r.state.held, r.state.stability_off);
-    r.state = CarState::placed(&r.car.car_type, world, Vec3::new(p.x, p.y, ground), dir.y.atan2(dir.x));
+    r.state = CarState::placed(&r.car.car_type, world, Vec3::new(p.x, p.y, ground), detmath::atan2(dir.y, dir.x));
     r.state.ground.barriers = barriers;
     r.state.manual = manual;
     r.state.held = held;

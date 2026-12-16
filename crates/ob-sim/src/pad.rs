@@ -267,7 +267,7 @@ fn exact_byte(v: i32, sign: i32, base: u8) -> u8 {
 /// up (1) when cos > 0 else down (0), right (3) when sin > 0 else left (2).
 pub fn pov_direction(v: u32) -> usize {
     let a = v as f32 * 0.01 * std::f32::consts::PI * (1.0 / 180.0);
-    let (c, s) = ((a + std::f32::consts::FRAC_PI_2).sin(), a.sin());
+    let (c, s) = (ob_core::detmath::sin(a + std::f32::consts::FRAC_PI_2), ob_core::detmath::sin(a));
     if c.abs() > s.abs() {
         if c > 0.0 { 1 } else { 0 }
     } else if s > 0.0 {
@@ -388,7 +388,7 @@ impl PadMap {
             }
             // f32 arithmetic as the game's: × 0.01 × π × 1/180.
             let a = p as f32 * 0.01 * std::f32::consts::PI * (1.0 / 180.0);
-            let (c, s) = ((a + std::f32::consts::FRAC_PI_2).sin(), a.sin());
+            let (c, s) = (ob_core::detmath::sin(a + std::f32::consts::FRAC_PI_2), ob_core::detmath::sin(a));
             let o = 16 + 4 * k;
             for t in &self.tables {
                 if c < -0.1 {

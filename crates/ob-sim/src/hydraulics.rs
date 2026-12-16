@@ -42,6 +42,7 @@
 //!   height), once a frame at the mover's update (0x5B72E0), which also
 //!   clears the kick flags (car +0x408 + i).
 
+use ob_core::detmath;
 use glam::Vec3;
 
 /// The pressure input's height, m (0x7FC09C).
@@ -462,7 +463,7 @@ pub const GARAGE_MODES: [GarageMode; 3] = [
 /// 0x43C350: the sine through the 16-bit binary angle.
 fn sin16(x: f32) -> f32 {
     let a = (x * (65536.0 / std::f32::consts::TAU)) as i32 as u16;
-    (a as f32 * (std::f32::consts::TAU / 65536.0)).sin()
+    detmath::sin(a as f32 * (std::f32::consts::TAU / 65536.0))
 }
 
 /// The garage car's hydraulics (0x4A6030, each frame from 0x4D82D0;

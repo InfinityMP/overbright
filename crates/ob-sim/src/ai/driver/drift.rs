@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 /// The DriftDriver (0x425E40, vtable 0x784F40, 0x250 bytes): the car
@@ -124,7 +125,7 @@ impl DriftDriver {
         let look = if path.is_empty() {
             let f = car.forward();
             let h = angle16(f.x, f.y) as f32 * k;
-            pos + Vec3::new(h.cos(), h.sin(), 0.0) * 10.0
+            pos + Vec3::new(detmath::cos(h), detmath::sin(h), 0.0) * 10.0
         } else {
             let d1 = clamp_lo_hi(cross_track(path, pos).abs() * 0.75 + 0.04 * v + 15.0, 15.0, 30.0);
             let p1 = path_point(car, pos, path, d1, since_green);

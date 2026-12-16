@@ -179,6 +179,11 @@ pub fn replayable(text: &str) -> Result<Header, String> {
     if info.header.race.is_empty() && info.header.at.is_none() {
         return Err("the run does not say where it started".into());
     }
+    if info.header.math < ob_map::tools::map::sim::format::MATH {
+        return Err("the run was recorded by an earlier release, before the same-everywhere math (0.11): it still \
+                    plays as a ghost from its recorded positions but no longer re-simulates; record it again"
+            .into());
+    }
     Ok(info.header)
 }
 
@@ -366,5 +371,22 @@ mod tests {
             |_| {},
         );
         assert!(matches!(v, Verdict::Cannot(_)));
+    }
+
+    #[test]
+    fn a_run_from_before_the_same_everywhere_math_plays_as_a_ghost_but_is_not_replayed() {
+        let text = |math: u32| -> String {
+            let mut lines = crate::runs::fixtures::sprint(20.0, 0.0, 4);
+            if let Some(super::super::format::Line::Header(h)) = lines.first_mut() {
+                h.math = math;
+            }
+            lines.iter().map(|l| l.write() + "\n").collect()
+        };
+        assert!(replayable(&text(super::super::format::MATH)).is_ok(), "a run of this release replays");
+        let old = text(0);
+        assert!(!old.lines().next().unwrap().contains("math="), "an earlier release wrote no math=");
+        let why = replayable(&old).unwrap_err();
+        assert!(why.contains("earlier release") && why.contains("no longer re-simulates"), "{why}");
+        assert!(ob_map::tools::map::sim::ghost::GhostRun::read(&old).is_ok(), "it still reads as a ghost");
     }
 }

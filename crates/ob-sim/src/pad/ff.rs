@@ -24,6 +24,7 @@
 //! Units are DirectInput's: levels, coefficients and saturations in
 //! ±10000, periods and durations in ms.
 
+use ob_core::detmath;
 use super::DevType;
 
 /// DirectInput's full scale (DI_FFNOMINALMAX).
@@ -252,7 +253,7 @@ fn min(a: f32, b: f32) -> f32 {
 /// × 1000)` with π as a float, so 90° gives 999 and 270° −999.
 fn sine_table(degrees: usize) -> i32 {
     let pi = f64::from(std::f32::consts::PI);
-    ftol((pi * degrees as f64 * (1.0 / 180.0)).sin() * 1000.0)
+    ftol(detmath::f64::sin(pi * degrees as f64 * (1.0 / 180.0)) * 1000.0)
 }
 
 /// The surface table of 0x406460 (jump tables 0x4069E4 / 0x406A0C).

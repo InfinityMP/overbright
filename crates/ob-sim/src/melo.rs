@@ -22,6 +22,7 @@
 //! runs the pass on the rows as the Euler step left them, then 0x5BB0E0
 //! cleans the rows.
 
+use ob_core::detmath;
 use glam::{Mat3, Vec3};
 
 use ob_assets::car::Car;
@@ -446,7 +447,7 @@ impl Melo {
         torque: &mut Vec3,
     ) {
         let BodyFrame { rot, fwd, left, up, com_local, omega, .. } = *frame;
-        let heading = fwd.y.atan2(fwd.x);
+        let heading = detmath::atan2(fwd.y, fwd.x);
         for i in 0..4 {
             let w = &table[i];
             let arm = rot * (w.position - com_local);
@@ -455,16 +456,16 @@ impl Melo {
             if self.contact[i] {
                 let vx = state.velocity.x - arm.y * omega.z;
                 let vy = arm.x * omega.z + state.velocity.y;
-                let (sa, ca) = (heading + steer).sin_cos();
+                let (sa, ca) = detmath::sin_cos(heading + steer);
                 let lat = ca * vy - sa * vx;
                 let lon = ca * vx + sa * vy - w.radius * self.spin[i];
                 self.slip[i] = (lon, lat);
-                let s = lon.hypot(lat);
+                let s = detmath::hypot(lon, lat);
                 let gain = if TYRE_SOFT * self.grip < s { self.skill_grip * self.grip } else { 1.0 };
                 self.skid[i] = s > 6.0;
                 let along = -(gain * self.load[i] * lon * TYRE_GAIN);
                 let across = -(gain * self.load[i] * lat * TYRE_GAIN);
-                let (ss, cs) = steer.sin_cos();
+                let (ss, cs) = detmath::sin_cos(steer);
                 fx = along * cs - across * ss;
                 fy = across * cs + along * ss;
             } else {
@@ -472,10 +473,10 @@ impl Melo {
             }
             let mut f = rot * Vec3::new(fx, fy, self.load[i]);
             let (cx, cy) = (fx, fy);
-            let scale = 50.0 / cx.hypot(cy).max(50.0);
+            let scale = 50.0 / detmath::hypot(cx, cy).max(50.0);
             self.tyre_force[i] = (cx * scale, cy * scale);
             if self.contact[i] {
-                let horizontal = f.x.hypot(f.y);
+                let horizontal = detmath::hypot(f.x, f.y);
                 let cap = TYRE_CAP * self.load[i] * self.grip;
                 if cap < horizontal {
                     f.x *= cap / horizontal;
@@ -575,7 +576,7 @@ fn aero_forces(
     apply(force, torque, drag, drag_arm);
     if speed_now > 1e-4 && p.aero > 0.0 {
         let along = (state.velocity / speed_now).dot(fwd).max(0.0);
-        let shape = if h.race.drift() { along.powi(4) } else { (along * along).max(0.4) };
+        let shape = if h.race.drift() { (along * along) * (along * along) } else { (along * along).max(0.4) };
         let tilt = if p.down_share >= 0.5 { 1.0 } else { up.z.max(0.0) };
         let k = shape * tilt * speed_now / p.scale * p.aero;
         let (front, rear) = if p.down_share == 0.0 {

@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// The route cameras of a track's bundle (0x44A6C0's chunk 0x8003B200);
@@ -29,7 +30,7 @@ pub fn replay_typed_input(
         if a.length() < 0.5 {
             return None;
         }
-        let turn = a.perp_dot(b).atan2(a.dot(b));
+        let turn = detmath::atan2(a.perp_dot(b), a.dot(b));
         Some(turn / (b.length() * dt))
     });
     ob_sim::track_camera::TypedInput {

@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// Puts a car moved by its TrafficMover on the road (0x5F5020 → 0x5F4A00):
@@ -53,7 +54,7 @@ pub fn place_on_road(
     let m = M { position, heading, speed };
     let from_z = z_from;
     let wheels = &car.car_type.wheels;
-    let forward = Vec3::new(m.heading.cos(), m.heading.sin(), 0.0);
+    let forward = Vec3::new(detmath::cos(m.heading), detmath::sin(m.heading), 0.0);
     let left = Vec3::new(-forward.y, forward.x, 0.0);
     let ground: Vec<Option<Vec3>> = wheels
         .iter()
@@ -88,7 +89,7 @@ pub fn place_on_road(
     // ground-placement approximation produces a different velocity projection.
     state.set_exported_forward_speed(m.speed);
     let turn = m.heading - old;
-    state.spin = Vec3::Z * turn.sin().atan2(turn.cos()) / dt.max(1e-6);
+    state.spin = Vec3::Z * detmath::atan2(detmath::sin(turn), detmath::cos(turn)) / dt.max(1e-6);
     state.angular_momentum = Vec3::ZERO;
     state.position = to;
     // Each wheel rolls at speed / radius and is set down (0x592050 /

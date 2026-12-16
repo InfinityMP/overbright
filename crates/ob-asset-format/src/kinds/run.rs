@@ -181,6 +181,14 @@ const HEADER: &[Field] = &[
         "u8",
         "1: the run had sound (the tick's sounds draw on the game's random numbers; a replay runs them too).",
     ),
+    rf(
+        "math",
+        Ty::Int { min: 0, max: 1 },
+        Req::No,
+        "u32",
+        "1: recorded with the same-everywhere math (0.11 on); absent: an earlier release's run, which plays as a \
+         ghost but no longer re-simulates.",
+    ),
 ];
 
 const CAR: &[Field] = &[

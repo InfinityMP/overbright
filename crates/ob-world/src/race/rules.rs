@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// The wrong-way test (0x600720, run each frame with the last answer):
@@ -8,11 +9,11 @@ use crate::*;
 /// (car +0x900, see [`road_heading`]).
 pub fn wrong_way(was: bool, heading: f32, road: Vec2, velocity: Vec2, wheels_down: usize) -> bool {
     let off = |dir: Vec2| {
-        let a = road.y.atan2(road.x) - dir.y.atan2(dir.x);
-        a.sin().atan2(a.cos()).abs().to_degrees()
+        let a = detmath::atan2(road.y, road.x) - detmath::atan2(dir.y, dir.x);
+        detmath::atan2(detmath::sin(a), detmath::cos(a)).abs().to_degrees()
     };
     let slack = if was { 10.0 } else { 0.0 };
-    if off(Vec2::new(heading.cos(), heading.sin())) + slack < 110.0 {
+    if off(Vec2::new(detmath::cos(heading), detmath::sin(heading))) + slack < 110.0 {
         return false;
     }
     if velocity.length() * 2.237 <= 10.0 {
