@@ -87,6 +87,7 @@ mod post_race_pacing;
 mod garage_between;
 mod garage_drag;
 mod garage_lot_turn;
+mod garage_trunk_steps;
 // The garage scenes draw no weather.
 mod garage_drive_ticks;
 mod garage_weather;

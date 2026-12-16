@@ -250,3 +250,46 @@ fn customize_shows_each_tuned_car_of_one_model_as_its_record_has_it() {
         }
     }
 }
+
+/// #685. Quick Race's and Customize's car selects rate a My Cars record's
+/// ride (0x497CD0: 0x511E00's ride +0x10 into 0x5B53B0 / 0x5B6A30 /
+/// 0x5B54A0), as the crib's select rates a slot's (0x4962F0). Wine (the
+/// save `mycar_perf_only.sav`: a 206 record with only the Engine Street
+/// Package): its Acceleration bar sits ~11 px past the stock 206's in
+/// both selects. The record's bars are the shop's ratings of the car with
+/// that package; the stock entry's stay the car as it comes.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn car_selects_rate_a_tuned_record_with_its_performance_parts() {
+    testkit::game();
+    let mut game = Game::new().unwrap();
+    let mut p = Profile::new("RATED");
+    p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    let mut m = career::MyCar { id: career::tuned_car_id(0), car: "PEUGOT".into(), ..Default::default() };
+    // The Engine Street Package (the shop's 0..=3).
+    m.perf.extend([0u8, 1, 2, 3]);
+    p.my_cars[0] = Some(m.clone());
+    game.profile = Some(p);
+    let rate = |perf: &std::collections::BTreeSet<u8>| {
+        let (_, r) = game.game_data.car_records.iter().find(|(n, _)| n == "PEUGOT").expect("the 206's record");
+        let mut r = r.clone();
+        ob_assets::performance::upgrade(&mut r, &game.game_data.career.packages, &|id| perf.contains(&id));
+        let x = ob_assets::performance::ratings(&r, &game.game_data.career.stat_ranges);
+        [x.acceleration, x.top_speed, x.handling]
+    };
+    let stock = rate(&Default::default());
+    let tuned = rate(&m.perf);
+    assert!(tuned[0] > stock[0], "the package raises the 206's acceleration: {stock:?} → {tuned:?}");
+    for (what, mode) in [("Quick Race", game.quick_car_select(None)), ("Customize", game.customize_select())] {
+        let Mode::Menu(Menu::CarLot(mut lot)) = mode else { panic!("{what}: a car select") };
+        let at = |lot: &CarLot, my: Option<usize>| {
+            lot.cars.iter().position(|c| c.name == "PEUGOT" && c.my_car == my).unwrap_or_else(|| panic!("{what}: the 206 {my:?}"))
+        };
+        lot.selected = at(&lot, Some(0));
+        assert_eq!(game.lot_stats(&lot), Some(tuned), "{what}: the tuned record's bars");
+        if lot.cars.iter().any(|c| c.name == "PEUGOT" && c.my_car.is_none()) {
+            lot.selected = at(&lot, None);
+            assert_eq!(game.lot_stats(&lot), Some(stock), "{what}: the stock 206's bars");
+        }
+    }
+}

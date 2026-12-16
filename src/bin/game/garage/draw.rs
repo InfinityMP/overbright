@@ -280,8 +280,7 @@ fn garage_take_built(g: &mut GarageScene, request: &GarageRequest, display: Disp
         let old = match job.handle.join().ok().flatten() {
             Some((car, r)) => {
                 let old_perf = std::mem::replace(&mut g.car_perf, job.key.2);
-                // A new FE car starts with everything shut.
-                (g.channels, g.applied) = (Default::default(), [false; 4]);
+                part_change_channels(g, &job.key.0);
                 // The car it replaces is kept for a step back.
                 match g.car.replace((job.key.0, job.key.1, car, Some(r))) {
                     Some((n, installed, old, Some(old_r))) => {
@@ -378,7 +377,7 @@ fn garage_car_change(
                 log::info!("preview: {name} {:x?}", request.installed);
             }
             g.car_perf = key.2.clone();
-            (g.channels, g.applied) = (Default::default(), [false; 4]);
+            part_change_channels(g, &key.0);
             if let Some((n, installed, old, Some(old_r))) = g.car.replace((key.0, key.1, car, Some(r))) {
                 g.ready.insert(0, ((n, installed, request.perf.clone()), old, old_r, env_rate));
             }
@@ -441,13 +440,27 @@ fn garage_car_change(
             }) else {
                 return;
             };
+            part_change_channels(g, name);
             g.car = built.map(|c| (name.clone(), request.installed.clone(), c, None));
             g.car_perf = request.perf.clone();
-            // A new FE car starts with everything shut.
-            (g.channels, g.applied) = (Default::default(), [false; 4]);
         }
         Some(_) => {}
         None => (g.car, g.car_job) = (None, None),
+    }
+}
+
+/// The hood, trunk and doors as the FE car is put in place by a part
+/// change (`name`: the car type coming in). A car of another type starts
+/// with everything shut; the same type keeps them as they stand, so an
+/// open trunk stays open while the trunk audio lists step through
+/// layouts and components (Wine, #679: the finished-career save's RX-7,
+/// TRUNK AUDIO: the hatch stays up across every layout and component
+/// step, the parts swapping in place; the clone shut it and opened it
+/// again on each). The Split Hoods / Doors toggle shuts its parts at once
+/// on a step itself (`garage_request`, 0x560930 → 0x438030).
+fn part_change_channels(g: &mut GarageScene, name: &str) {
+    if g.car.as_ref().is_none_or(|(n, ..)| n != name) {
+        (g.channels, g.applied) = (Default::default(), [false; 4]);
     }
 }
 
