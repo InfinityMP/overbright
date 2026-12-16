@@ -617,9 +617,7 @@ pub(super) fn shopenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     let name = std::env::var("NFSU2_SHOP").unwrap_or_else(|_| "CC_CAR_LOT_1".into());
     if name == "list" {
-        let markers =
-            career::load_markers(&ob_core::game_fs::path(&game.game_data.root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/TrackPosMarkersFreeRoam.bin")))
-                .unwrap_or_default();
+        let markers = ob_assets::frontend::career::places::load_free_roam_markers(&game.game_data.root).unwrap_or_default();
         for s in &game.game_data.career.shops {
             eprintln!("shop {} {:?}", s.name, markers.iter().find(|m| m.name == s.hash).map(|m| m.position));
         }

@@ -79,6 +79,8 @@ pub struct RouteTriggers {
     /// The kind-0x11 records: the neighbourhoods (+0x30 the bin hash of a
     /// name in 0x5D3DF0's table, 0x800C38).
     zones: Vec<Trigger>,
+    /// The places the packs moved ([`super::places`]); the records above are already moved.
+    places: super::places::Places,
 }
 
 /// 0x5D3DF0's thirteen neighbourhood names (0x800C38..0x800CA0), with
@@ -109,17 +111,37 @@ pub fn neighbourhood_hash(name: u32) -> u32 {
 
 impl RouteTriggers {
     pub fn load(root: &Path) -> RouteTriggers {
-        let file = ob_core::game_fs::list_paths(root, "TRACKS/ROUTESL4RA").and_then(|d| {
-            d.into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("paths")))
-        });
-        let data = file.and_then(|f| ob_core::game_fs::read_file(&f).ok()).unwrap_or_default();
+        let data = Self::paths_file(root);
+        let mut records = Self::parse(&data, 13..=15);
+        // Moved places (record overlay kind `place`): none mounted, nothing changes.
+        let places = super::places::Places::load(root);
+        places.apply_triggers(&mut records);
         RouteTriggers {
-            records: Self::parse(&data, 13..=15),
+            records,
             tips: Self::parse(&data, 0x12..=0x12),
             banks: Self::parse(&data, 0x13..=0x13),
             shortcuts: Self::parse(&data, 0xB..=0xB),
             zones: Self::parse(&data, 0x11..=0x11),
+            places,
         }
+    }
+
+    /// The region's first Paths file, as the game reads it for the route data.
+    fn paths_file(root: &Path) -> Vec<u8> {
+        let file = ob_core::game_fs::list_paths(root, "TRACKS/ROUTESL4RA").and_then(|d| {
+            d.into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("paths")))
+        });
+        file.and_then(|f| ob_core::game_fs::read_file(&f).ok()).unwrap_or_default()
+    }
+
+    /// The kind 13 to 15 records exactly as the game's file holds them (no pack's moved places), with their kind.
+    pub fn original_records(root: &Path) -> Vec<(u32, Trigger)> {
+        Self::parse_kinds(&Self::paths_file(root), 13..=15)
+    }
+
+    /// The moved places of the mounted packs (empty with no `place` overlay).
+    pub fn places(&self) -> &super::places::Places {
+        &self.places
     }
 
     /// The first kind-0x11 trigger holding a point (0x5D9C00(point, 0x11,
@@ -192,6 +214,11 @@ impl RouteTriggers {
 
     /// The `kinds` records of the first 0x3414A chunk.
     fn parse(d: &[u8], kinds: std::ops::RangeInclusive<u32>) -> Vec<Trigger> {
+        Self::parse_kinds(d, kinds).into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// [`RouteTriggers::parse`] with each record's kind (+0x00).
+    fn parse_kinds(d: &[u8], kinds: std::ops::RangeInclusive<u32>) -> Vec<(u32, Trigger)> {
         let key = 0x3414Au32.to_le_bytes();
         let Some(at) = d.windows(4).position(|w| w == key) else {
             return Vec::new();
@@ -215,7 +242,7 @@ impl RouteTriggers {
                         *v = Vec2::new(read_f32(d, p + 0x44 + k * 8), read_f32(d, p + 0x48 + k * 8));
                     }
                 }
-                out.push(Trigger {
+                out.push((kind, Trigger {
                     name: read_u32(d, p + 0x30),
                     position: Vec3::new(read_f32(d, p + 4), read_f32(d, p + 8), read_f32(d, p + 0x14)),
                     gps: Vec3::new(
@@ -227,7 +254,7 @@ impl RouteTriggers {
                     max: Vec2::new(read_f32(d, p + 0x28), read_f32(d, p + 0x2C)),
                     polygon,
                     points: if fits { n as u8 } else { 0 },
-                });
+                }));
             }
             p += size;
         }

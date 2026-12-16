@@ -83,3 +83,41 @@ fn every_track_of_the_eight_regions_has_its_start_grid() {
         }
     }
 }
+
+/// #183, moved places: every shop emitter (glow, ring, smoke, icon) belongs to the shop whose route trigger is nearest, and
+/// that shop is the kind its name says; a moved shop takes exactly its own with it. The stage-0 and stage-0A sets
+/// are the garage's and the first car lot's.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn every_shop_emitter_has_one_owner_of_its_kind() {
+    use std::collections::BTreeMap;
+    let root = testkit::game_root();
+    let data = CareerData::load(&root).expect("career");
+    let world = ob_assets::world::World::load(&root, "L4RA").expect("L4RA");
+    let originals = triggers::RouteTriggers::original_records(&root);
+    let shops: Vec<(u32, glam::Vec2)> = originals.iter().filter(|(k, _)| *k == 14).map(|(_, t)| (t.name, t.position.truncate())).collect();
+    // The family's shop kind (0x4ABFE0's prompt kinds: 0 garage, 1 graphics, 2 body, 3 performance, 4 car lot,
+    // 5 specialties).
+    let family = [("GARAGE", 0u8), ("GRAPHICS", 1), ("BODYSHOP", 2), ("PERFORMANCE", 3), ("CARLOT", 4), ("SPECIALTIES", 5)];
+    let switches: Vec<u32> = ["FREE_ROAM", "FREE_ROAM_STAGE0", "FREE_ROAM_STAGE0A"].iter().map(|n| bin_hash(n)).collect();
+    let mut owned: BTreeMap<(String, u32), usize> = BTreeMap::new();
+    let mut total = 0;
+    for p in world.placed_emitters.iter().filter(|p| switches.contains(&p.switch)) {
+        let Some(i) = world.emitters.by_hash(p.description) else { continue };
+        let name = &world.emitters.descriptions[i].name;
+        let Some(&(_, kind)) = family.iter().find(|(f, _)| name.starts_with(&format!("XEE_Event_{f}_"))) else { continue };
+        let at = p.transform.w_axis.truncate().truncate();
+        let (owner, dist) = shops.iter().map(|(h, q)| (*h, q.distance(at))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        assert!(dist <= ob_assets::frontend::career::places::EMITTER_REACH, "{name} is {dist} m from its shop");
+        let shop = data.shops.iter().find(|s| s.trigger == owner).expect("a shop for the trigger");
+        assert_eq!(shop.kind, kind, "{name} at {at:?} belongs to {} (kind {})", shop.name, shop.kind);
+        *owned.entry((shop.name.clone(), p.switch)).or_default() += 1;
+        total += 1;
+    }
+    // 24 + 16 + 16 + 20 + 12 + 4 on FREE_ROAM, the garage's 4 and the lot's 4 on stage 0, the lot's 4 on stage 0A.
+    assert_eq!(total, 92 + 12);
+    let garage = bin_hash("FREE_ROAM");
+    assert_eq!(owned[&("CRIB_1".to_string(), garage)], 4, "the garage's glow on FREE_ROAM");
+    assert_eq!(owned[&("CRIB_1".to_string(), bin_hash("FREE_ROAM_STAGE0"))], 4);
+    assert_eq!(owned[&("CC_CAR_LOT_1".to_string(), bin_hash("FREE_ROAM_STAGE0A"))], 4);
+}

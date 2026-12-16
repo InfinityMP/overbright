@@ -77,6 +77,9 @@ impl Game {
         let order = v.effects.order;
         v.effects.rain = d.weather.amount;
         v.effects.knocked = d.props.knocked_poses(&d.world);
+        if v.effects.placed.is_none() {
+            v.effects.places = self.sim.route_triggers.places().clone();
+        }
         v.effects.step_in_order(&d.world, d.camera.position, &cars, &scene_flames, order, dt, settings);
     }
 }

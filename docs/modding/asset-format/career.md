@@ -690,6 +690,32 @@ the GPS (0x529490) drives to +0x34..+0x3C. A moved place must move all of them t
 
 Tests that read these records: `crates/ob-menus/src/frontend/career/marker_trace_tests.rs` (needs the game files).
 
+### 12.5 Moved places: the `place` overlay
+
+Status: **implemented** for the game side (#183; Studio's drag and the reachability explanation come later). The
+record overlay kind `place` ([records.md](records.md)) moves a place; `records/place.toml` names it by its shop's name
+(`CRIB_1`, `CC_CAR_LOT_1`, `CC_BODYSHOP_1`) or the name of its race start's trigger (`EV_12`, `EVENT_LOCATOR_01`). The game finds the
+route trigger named `bin_hash("TRIGGER_" + name)` (the garage `CRIB_1`: `TRIGGER_CRIB`) or `bin_hash(name)`, and for a
+shop the free-roam marker named `bin_hash(name)`.
+
+| Field | Meaning | Moved with it |
+|---|---|---|
+| `x`, `y`, `z` | where the trigger's point (+0x04, +0x08, +0x14) stands, metres, ±100,000 | the ground box (+0x20..+0x2C) and the polygon move by the same amount, so the prompt (the car in the box), the minimap and World Map icon (the box centre) and the effects follow; the free-roam marker (the shop's drive-in and drive-out scene origin, so the car is placed there) and the shop's placed emitters (glow, ring, smoke, icon) too |
+| `heading` | degrees 0 to 360, the marker's turn (the car's heading in the drive-in); shops only (a race start has no marker; the field is then ignored, with a log line) | the scene origin's rotation |
+| `gps.x`, `gps.y`, `gps.z` | where the GPS aims, as an offset from the place (the original's offset by default) | the trigger's +0x34..+0x3C: the GPS follows the place; give another offset to aim at another road point |
+
+**Which emitters are a shop's** (**verified**, `marker_trace_tests.rs`): a placed emitter whose description is
+`XEE_Event_<KIND>_…` (`GARAGE`, `CARLOT`, `BODYSHOP`, `GRAPHICS`, `PERFORMANCE`, `SPECIALTIES`) on one of the
+three switches (`FREE_ROAM`, `FREE_ROAM_STAGE0`, `FREE_ROAM_STAGE0A`) belongs to the shop whose original trigger is
+nearest, at most 40 m away; all 104 emitters of the original belong to a shop of their own kind, 4 per set. A race
+start's world effect (the XEE_EVENT slot, 0x605790) reads the trigger, so it follows without being moved.
+
+What it does not move: a race's start grid and start line (`TrackPosMarkersAll.bin`; a race on a track has its own),
+the shop's world-animation instance (the doors), scenery around the old place (a new place in the middle of a wall
+is the author's to clear), and the road under the GPS point. Entries follow the usual rules: a stale `guard`
+(`REC.5`) or an unknown place (`REC.6`) leaves that entry out with a log line, and with no `place` overlay nothing
+here runs: every trigger, marker and emitter is the original's, bit for bit.
+
 ### 12.4 Open
 
 1. The 22 kind-13 triggers in L4RA (and one in L4RD) that no event, shop, milestone or challenge names, and no
