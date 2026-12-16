@@ -221,3 +221,77 @@ fn a_free_roam_snapshot_restores_into_a_new_world_and_runs_on_identically() {
     a.restore(&snap);
     assert_eq!(step(&mut a, 400, drive), straight, "restored in place");
 }
+
+/// The world driven in drawn frames of `fps` for `seconds` under `rules`: the (world tick, hash) after every frame,
+/// and the verdict. Throttle held.
+fn frames_run(rules: &crate::SessionRules, fps: u64, seconds: u64) -> (Vec<(u32, u64)>, crate::Verdict) {
+    use crate::setup_tests::world_hash;
+    let mut w = world(7);
+    let mut clock = ob_core::frame_clock::TickClock::default();
+    let input = crate::world_loop::LoopInput { held: 1 << ob_sim::pad::act::THROTTLE, ..Default::default() };
+    let mut verdict = crate::Verdict::default();
+    let mut out = Vec::new();
+    for _ in 0..fps * seconds {
+        w.advance_frame_under(&mut clock, 1_000_000_000 / fps, &input, rules, &mut verdict);
+        out.push((w.drive.world_clock.tick, world_hash(&w)));
+    }
+    (out, verdict)
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_verified_run_at_15_fps_reaches_the_hash_of_200_fps_at_the_same_tick() {
+    testkit::game();
+    let on = crate::SessionRules::VERIFIED;
+    let (slow, vs) = frames_run(&on, 15, 8);
+    let (fast, vf) = frames_run(&on, 200, 8);
+    assert!(vs.is_verifiable() && vf.is_verifiable());
+    let &(tick, hash) = slow.last().unwrap();
+    assert!(tick > 0);
+    let at = fast.iter().find(|(t, _)| *t == tick).expect("200 fps passes the same world tick");
+    assert_eq!(at.1, hash, "same tick, same state");
+    // Every slow frame's state is one the fast run passed through.
+    for (t, h) in &slow {
+        assert_eq!(fast.iter().find(|(ft, _)| ft == t).map(|x| x.1), Some(*h), "tick {t}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn offline_frames_are_unchanged_by_the_rules_being_off() {
+    testkit::game();
+    // `advance_frame` (the offline call) and the same under the OFF rules are the same run at every rate.
+    for fps in [15u64, 30, 60, 200] {
+        let mut a = world(7);
+        let mut clock = ob_core::frame_clock::TickClock::default();
+        let input = crate::world_loop::LoopInput { held: 1 << ob_sim::pad::act::THROTTLE, ..Default::default() };
+        let mut hashes = Vec::new();
+        for _ in 0..fps * 3 {
+            a.advance_frame(&mut clock, 1_000_000_000 / fps, &input);
+            hashes.push((a.drive.world_clock.tick, crate::setup_tests::world_hash(&a)));
+        }
+        let (b, v) = frames_run(&crate::SessionRules::OFF, fps, 3);
+        assert_eq!(hashes, b, "{fps} fps");
+        assert!(v.is_verifiable());
+    }
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_game_forced_past_the_catch_up_cap_is_not_verifiable() {
+    testkit::game();
+    // A frame of 2 s: 120 ticks wanted, the cap lets 60.
+    let slow = |rules: &crate::SessionRules| {
+        let mut w = world(7);
+        let mut clock = ob_core::frame_clock::TickClock::default();
+        let input = crate::world_loop::LoopInput { held: 1 << ob_sim::pad::act::THROTTLE, ..Default::default() };
+        let mut verdict = crate::Verdict::default();
+        for _ in 0..3 {
+            w.advance_frame_under(&mut clock, 2_000_000_000, &input, rules, &mut verdict);
+        }
+        verdict
+    };
+    let (v, w) = (slow(&crate::SessionRules::VERIFIED), slow(&crate::SessionRules::OFF));
+    assert!(!v.is_verifiable() && v.dropped_units > 0);
+    assert!(w.is_verifiable());
+}

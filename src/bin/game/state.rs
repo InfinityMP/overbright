@@ -87,6 +87,11 @@ pub(crate) struct Game {
     /// The game's sounds: opened with the window, so headless runs
     /// (`--shot`, `--selftest`) stay silent.
     pub(crate) audio: Option<Audio>,
+    /// The rules a verified session runs under ([`ob_world::SessionRules`]); off, and never switched on, in
+    /// single-player: the offline game is unchanged.
+    pub(crate) session_rules: ob_world::SessionRules,
+    /// Whether the run kept to those rules (never marked while they are off).
+    pub(crate) session_verdict: ob_world::Verdict,
 }
 
 /// The game's data read at the start (read-only after boot; were
@@ -277,6 +282,8 @@ impl Game {
             rumble_travel: None,
             showcase: Default::default(),
             audio: None,
+            session_rules: ob_world::SessionRules::OFF,
+            session_verdict: ob_world::Verdict::default(),
         };
         game.boot_draws();
         Ok((game, early, beside))

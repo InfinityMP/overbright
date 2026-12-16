@@ -341,3 +341,14 @@ mod tick_clock_tests {
         assert_eq!(n, [367, 368, 367, 368]);
     }
 }
+
+impl Game {
+    /// A verified session's rule: the sound part of every tick (its draws on the game's random numbers) runs
+    /// whether a sound device plays or not, so a mixer with no device stands in where none is open (sound off, no
+    /// device): nothing is heard, the shared sequence is the same. Off in single-player: nothing changes.
+    pub(crate) fn ensure_session_audio(&mut self) {
+        if self.session_rules.needs_silent_mixer(self.audio.is_some()) {
+            self.audio = Some(self.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
+        }
+    }
+}

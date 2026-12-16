@@ -634,6 +634,7 @@ impl ApplicationHandler for Game {
                 None => Mixer::new(),
             };
             self.audio = mixer.map(|mixer| self.new_audio(mixer));
+            self.ensure_session_audio();
         }
         self.platform.ahead = None;
         self.loads.waits.start_part("audio");

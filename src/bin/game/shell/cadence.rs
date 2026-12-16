@@ -47,7 +47,10 @@ impl Game {
         // way at RACE (the original runs 0x57EAE0 in the
         // menus too, measured under Wine): one accumulator and one carry
         // from boot through menu → load → world → menu.
-        let rate_now = |g: &Game| if g.scene_frame_cap() { ob_core::frame_clock::SCENE } else { ob_core::frame_clock::RACE };
+        // A verified session's rules (`ob_world::SessionRules`) lift the catch-up cap; off, the rate is the rate.
+        let rate_now = |g: &Game| {
+            g.session_rules.cap_of(if g.scene_frame_cap() { ob_core::frame_clock::SCENE } else { ob_core::frame_clock::RACE })
+        };
         self.pacing.frame_began = Instant::now();
         let mut frame = self.pacing.cadence.begin(units);
         let (mut updates, mut world) = (0usize, 0.0f32);
@@ -62,6 +65,7 @@ impl Game {
             world += dt;
             self.advance_tick(dt)?;
         }
+        self.session_verdict.note_frame(&self.session_rules, frame.dropped);
         self.pacing.frame_updates = updates;
         self.pacing.frame_world = world;
         self.pacing.frame_dropped = frame.dropped as f32 / ob_core::frame_clock::UNITS as f32;
