@@ -192,6 +192,58 @@ fn the_layer_answers_listings_and_existence() {
     assert!(list(&r.0, "SOUND").is_none(), "the folder has no SOUND now");
 }
 
+/// A route file the layer holds as open items is read from them ([`read_route`], [`open_route`]); every other file,
+/// and a route file the layer has no items for, is the plain read, with or without a layer.
+#[test]
+fn a_route_file_is_read_from_the_open_items_else_from_the_file() {
+    let _mount = TEST_MOUNT.lock().unwrap_or_else(PoisonError::into_inner);
+    fn mapped(b: &[u8]) -> Mapped {
+        let mut m = memmap2::MmapMut::map_anon(b.len()).unwrap();
+        m[..].copy_from_slice(b);
+        Mapped::new(Arc::new(m.make_read_only().unwrap()), 0..b.len()).unwrap()
+    }
+    struct Items;
+    impl Layer for Items {
+        fn get(&self, key: &str) -> Option<Mapped> {
+            (key == "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN").then(|| mapped(b"the original, rebuilt whole"))
+        }
+        fn open_route(&self, key: &str) -> Option<Mapped> {
+            (key == "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN").then(|| mapped(b"from the items"))
+        }
+        fn opens_route(&self, key: &str) -> bool {
+            key == "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN"
+        }
+        fn digest(&self, key: &str) -> Option<[u8; 32]> {
+            // The set records the original's digest: the asset cache keys the route data by it, without reading the
+            // file through the layer (which would count as a second file served).
+            (key == "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN").then_some([7; 32])
+        }
+        fn open_route_parts(&self, key: &str) -> Option<Vec<Mapped>> {
+            (key == "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN").then(|| vec![mapped(b"part")])
+        }
+        fn name(&self) -> &str {
+            "items-layer"
+        }
+    }
+    let r = root(&["TRACKS/ROUTESL4RA/RoutesFreeRoam.bin", "TRACKS/ROUTESL4RA/PathsFreeRoam.bin"]);
+    let (free, other) = (path(&r.0, "TRACKS/ROUTESL4RA/PathsFreeRoam.bin"), path(&r.0, "TRACKS/ROUTESL4RA/RoutesFreeRoam.bin"));
+    // No layer: the file.
+    assert!(open_route(&free).is_none() && open_route_parts(&free).is_none());
+    assert_eq!(read_route(&free).unwrap(), b"TRACKS/ROUTESL4RA/PathsFreeRoam.bin");
+    mount(&r.0, Arc::new(Items));
+    let before = counts().0;
+    assert_eq!(read_route(&free).unwrap(), b"from the items");
+    assert_eq!(&open_route_file(&free).unwrap()[..], b"from the items");
+    assert_eq!(counts().0, before + 2, "each open read counts as one file from the layer");
+    assert_eq!(open_route_parts(&free).unwrap().len(), 1);
+    // The plain read of the same name is the layer's whole file, not the items.
+    assert_eq!(read_file(&free).unwrap(), b"the original, rebuilt whole");
+    // A route file the layer holds no items for: the file's own bytes.
+    assert_eq!(read_route(&other).unwrap(), b"TRACKS/ROUTESL4RA/RoutesFreeRoam.bin");
+    assert!(open_route(&other).is_none());
+    unmount();
+}
+
 #[test]
 fn a_mapped_slice_becomes_shared_bytes_without_a_copy() {
     let mut m = memmap2::MmapMut::map_anon(64).unwrap();

@@ -177,7 +177,7 @@ impl MapAssets for GameAssets {
 
     fn free_roam_lines(&self, region: &str) -> Vec<Vec<glam::Vec3>> {
         let path = ob_core::game_fs::path(&self.root, &format!("TRACKS/ROUTES{region}/RoutesFreeRoam.bin"));
-        let Ok(data) = ob_core::game_fs::read_file(&path) else { return Vec::new() };
+        let Ok(data) = ob_core::game_fs::read_route(&path) else { return Vec::new() };
         let routes = ob_formats::formats::ai_routes::RouteFile::parse(&data);
         routes.records.iter().map(|r| r.points.iter().map(|p| p.position).collect()).collect()
     }

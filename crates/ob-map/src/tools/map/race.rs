@@ -14,7 +14,7 @@ use crate::frontend::career::tracks::Track;
 /// The base track's road network with its race barriers closed.
 pub fn road_net(root: &std::path::Path, track: &Track) -> Result<RoadNet> {
     let path = route_path(root, track);
-    let data = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+    let data = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
     Ok(net_from(&data, track.number))
 }
 

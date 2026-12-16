@@ -25,6 +25,7 @@ With nothing graduated and no pack on, the game reads the original files exactly
 | `cars` | car types, preset rides, performance packages and the part database (`global/cars/`, `global/parts/`): one record per file, every byte of the record written | [cars.md](asset-format/cars.md) |
 | `meshes` | the cars' and rims' solid lists as glTF 2.0 files (open them in a 3D program); the vertex and index data is the original's bytes | [meshes.md](asset-format/meshes.md) |
 | `world` | the regions' stream-section tables and their scenery placements (`world/<REGION>/region.toml`, `sections/<n>.toml` + `.bin`), each placement keyed `placement:<REGION>/<scenery>/<index>`; the game still reads the original's bytes rebuilt from them, its own loader of the files comes next | [world.md](asset-format/world.md) |
+| `roads` (with `route-paths` and `track-markers`) | the regions' road networks, AI route files, route triggers, barriers, checkpoint lists and track position markers (`world/<REGION>/routes/`): arrays in `.bin` files with a text description, the region's triggers and barriers in one `paths.toml`; the game reads the route files from them | [roads-ai.md](asset-format/roads-ai.md) |
 | `career` | events, stages, sponsors, milestones, shops, messages, challenges, cash pickups, car unlocks, style tricks and track records as text files (`global/career/`); the game reads the career from them | [career.md](asset-format/career.md) |
 
 Every other kind stays in the encoding of the game folder inside the base set (stage 0). Each kind's page says what is

@@ -89,6 +89,24 @@ pub trait Layer: Send + Sync {
     fn items_of(&self, _key: &str, _folder: &str) -> Vec<(String, Mapped)> {
         Vec::new()
     }
+    /// The route data of the game file `key` (`TRACKS/ROUTES<R>/Routes<n>F.BIN`, `Paths<n>.BIN`,
+    /// `TrackPosMarkers<n>.BIN`) read from the open items of its graduated unit: the chunks the engine's route parsers
+    /// read, made from the items without the original's residual (docs/modding/asset-format/roads-ai.md §6). None
+    /// when the set does not hold the file as items, or the file was replaced in the game folder after the import:
+    /// the file itself is read then ([`read_route`]).
+    fn open_route(&self, _key: &str) -> Option<Mapped> {
+        None
+    }
+    /// Whether [`Layer::open_route`] can answer for `key` (decided without making the data).
+    fn opens_route(&self, _key: &str) -> bool {
+        false
+    }
+    /// The stored parts of the bundle that [`Layer::open_route`] reads for the game file `key` (the file's items, its
+    /// map and the bytes the kind keeps), as slices of the mapping: what a read-ahead brings into memory for a file
+    /// that is never rebuilt as a whole. None when `open_route` would not answer for `key`.
+    fn open_route_parts(&self, _key: &str) -> Option<Vec<Mapped>> {
+        None
+    }
     /// The game file `key` with the bodies of its whole chunks of the ids `skip` left out (their headers stay, the
     /// bodies are zero): for a reader that takes those chunks from the open items instead
     /// ([`Layer::items_of`]). None when the layer cannot give it (the file is not graduated, a chunk of those ids
@@ -162,6 +180,74 @@ pub fn items_of(path: &Path, folder: &str) -> Vec<(String, Mapped)> {
     match key_of_path(m, path) {
         Some(k) => m.layer.items_of(&k, folder),
         None => Vec::new(),
+    }
+}
+
+/// The route data of the game file at `path` from the open items of the mounted base set ([`Layer::open_route`]);
+/// None without a layer, outside the game folder, for a file of an added car unit, or when the set holds no items
+/// for it. Counts as one file served by the layer.
+pub fn open_route(path: &Path) -> Option<Mapped> {
+    if super::added::peek(path).is_some() {
+        return None;
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.as_ref()?;
+    let k = key_of_path(m, path)?;
+    m.layer.open_route(&k)
+}
+
+/// What a read-ahead of the game file at `path` brings in when the mounted base set holds it as open items
+/// ([`Layer::open_route_parts`]): the bundle's parts the open read touches. Reads and counts nothing.
+pub fn open_route_parts(path: &Path) -> Option<Vec<Mapped>> {
+    if super::added::peek(path).is_some() {
+        return None;
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.as_ref()?;
+    m.layer.open_route_parts(&key_of_path(m, path)?)
+}
+
+/// The route data of the game file at `path` as the asset cache keeps it: the open items' data ([`open_route`]) made
+/// once and left in the cache, keyed by the original file's recorded digest (the data is the original's bytes, so the
+/// key and the content cannot part). None when the mounted set holds no items for the file.
+fn route_cached(path: &Path) -> Option<crate::cache::Bytes> {
+    let held = {
+        let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let m = g.as_ref()?;
+        key_of_path(m, path).is_some_and(|k| m.layer.opens_route(&k))
+    };
+    if !held || super::added::peek(path).is_some() {
+        return None;
+    }
+    let b = crate::cache::file_cached(crate::BUILD_ID, path, ROUTE_CACHE, || {
+        open_route(path)
+            .map(|m| crate::cache::Bytes::from(m.to_vec()))
+            .ok_or_else(|| anyhow::anyhow!("{}: the base set has no open items for it", path.display()))
+    })
+    .ok()?;
+    FROM_LAYER.fetch_add(1, Ordering::Relaxed);
+    LAYER_BYTES.fetch_add(b.len() as u64, Ordering::Relaxed);
+    Some(b)
+}
+
+/// The name of the asset cache's entry of [`read_route`] (`cache::file_cached`'s `what`).
+pub const ROUTE_CACHE: &str = "open-route";
+
+/// The route file at `path` as the engine's route parsers read it: the open items' data when the mounted base set
+/// holds them (made once, then read from the asset cache), else the game file ([`read_file`]). The same bytes the
+/// parsers see either way.
+pub fn read_route(path: &Path) -> std::io::Result<Vec<u8>> {
+    match route_cached(path) {
+        Some(b) => Ok(b.to_vec()),
+        None => read_file(path),
+    }
+}
+
+/// [`read_route`] as [`open_file`] gives a file.
+pub fn open_route_file(path: &Path) -> std::io::Result<FileBytes> {
+    match route_cached(path) {
+        Some(b) => Ok(FileBytes::Read(b.to_vec())),
+        None => open_file(path),
     }
 }
 

@@ -206,9 +206,12 @@ impl AiRoutes {
             track.number,
             if backward { "B" } else { "F" }
         ));
-        let data = ob_core::game_fs::read_file(&path).with_context(|| format!("reading {}", path.display()))?;
-        let paths = ob_core::game_fs::read(root, &format!("TRACKS/ROUTES{}/Paths{}.bin", track.region, track.number))
-            .unwrap_or_default();
+        let data = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
+        let paths = ob_core::game_fs::read_route(&ob_core::game_fs::path(
+            root,
+            &format!("TRACKS/ROUTES{}/Paths{}.bin", track.region, track.number),
+        ))
+        .unwrap_or_default();
         Ok(AiRoutes {
             file: RouteFile::parse(&data),
             track: u32::from(track.number),
