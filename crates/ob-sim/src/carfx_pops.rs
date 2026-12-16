@@ -202,3 +202,9 @@ mod tests {
         assert_eq!(p.rev(&car(2, false, 6000.0, 2.0)), None);
     }
 }
+
+/// Whether the nitrous `stage` is purging (blowing off) rather than burning: the stage's shot runs with the gas off or
+/// below 5 mph (0x59FA40 on car +0x40 set, 0x5ECDC0 zero; `ob_audio::audio::carfx::purging` is the same test).
+pub fn purging(stage: usize, speed: f32, gas: f32) -> bool {
+    stage != 0 && (gas.abs() <= 0.001 || !(speed.abs() * 2.237 >= 5.0))
+}

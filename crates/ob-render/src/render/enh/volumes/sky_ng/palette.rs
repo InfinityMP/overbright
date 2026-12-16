@@ -96,7 +96,7 @@ pub fn cap_stats(rgba: &[u8], w: u32, h: u32) -> Stats {
     std::array::from_fn(|r| stats_of(std::mem::take(&mut rings[r]), true))
 }
 
-/// The sky table's palettes ([`crate::sky::SKY_TABLE`] order: main, cap per pair).
+/// The sky table's palettes ([`ob_sim::sky::SKY_TABLE`] order: main, cap per pair).
 #[derive(Clone)]
 pub struct Palette {
     pub main: [Stats; PAIRS],
@@ -109,7 +109,7 @@ impl Palette {
         let get = |name: &str| {
             world.textures.get(&ob_formats::formats::hash::bin_hash(name)).map(|t| (t.decode_rgba(), t.width, t.height))
         };
-        let table = crate::sky::SKY_TABLE;
+        let table = ob_sim::sky::SKY_TABLE;
         Palette {
             main: std::array::from_fn(|p| {
                 get(table[2 * p]).map(|(d, w, h)| main_stats(&d, w, h)).unwrap_or([[[0.0; 4]; 3]; ROWS])

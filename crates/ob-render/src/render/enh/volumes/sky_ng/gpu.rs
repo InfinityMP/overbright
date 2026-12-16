@@ -128,7 +128,7 @@ pub const PANORAMA: (u32, u32) = (1024, 256);
 pub const GLOW: f32 = 0.9;
 
 /// Design choice: the Next-Gen sky is a night sky.
-/// Its weight this frame from the game's own sky state ([`crate::sky`]: the
+/// Its weight this frame from the game's own sky state ([`ob_sim::sky`]: the
 /// table's pairs 2 and 6 are `SKY_NIGHT_A`, 0 sunrise and 4 sunset; while the
 /// dome morphs (0x5CF687, SKYMORPHALPHA = t / 20 s) the weight follows the
 /// same fade from the pair faded from to the pair drawn). 0: the native

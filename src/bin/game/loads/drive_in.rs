@@ -299,7 +299,7 @@ impl Game {
         let drive = self.sim.drive.as_mut().unwrap();
         let view = self.sim.view.as_mut().unwrap();
         if reuse {
-            drive.restart_clock(self.test_clock);
+            drive.restart_clock(rain_clock().or(self.test_clock));
         }
         drive.barriers = barriers;
         drive.world.set_up_barriers(&barriers);
@@ -607,43 +607,22 @@ impl Game {
     fn build_drive(&self, region: &str, at: Vec3, heading: f32, world: World, car: Car) -> Drive {
         // The camera the player's Camera option names (0x5F2FB0 →
         // 0x502500).
-        let chase = ChaseCamera::new(&car, VIEW_ORDER[self.settings.players[0].camera.min(4) as usize]);
-        let state = CarState::new(at, heading);
-        let fov_offset = ob_settings::qol::fov_offset();
-        let camera = chase.clone().update(&state, 0.0, fov_offset);
+        let camera_kind = VIEW_ORDER[self.settings.players[0].camera.min(4) as usize];
         // The new world starts with no contact bursts: one the last
         // world's physics posted and its effects never took would fire in
         // this one, at the old spot, on the new drive's random numbers.
         ob_assets::particles::drain();
-        let mut drive = Drive {
+        let _t = ob_core::prof::span("drive_in: props");
+        Drive::new(ob_world::WorldSetup {
             region: region.into(),
             world,
             car,
-            car_id: CarId::new(),
-            state,
-            chase,
-            fov_offset,
-            camera,
-            screen_flash: Default::default(),
-            time_of_day: rain_clock().or(self.test_clock).map_or_else(TimeOfDay::default, |c| TimeOfDay::default().after(c - 1.0)),
-            clock: rain_clock().or(self.test_clock).unwrap_or(1.0),
-            world_clock: Default::default(),
-            weather: ob_sim::weather::Weather::with_lens(&self.sim.lens),
-            human_road: Default::default(),
-            event_mover: 0,
-            node_counts: (0, 0),
-            props: Props::default(),
-            posed: Default::default(),
-            barriers: BarrierSetup::default(),
-            hydro: Default::default(),
-            steer_ramp: Default::default(),
-            placed_stamp: None,
-            roam: Default::default(),
-            impact: Default::default(),
-        };
-        let _t = ob_core::prof::span("drive_in: props");
-        drive.props = Props::new(&drive.world);
-        drop(_t);
-        drive
+            at,
+            heading,
+            camera_kind,
+            fov_offset: ob_settings::qol::fov_offset(),
+            clock: rain_clock().or(self.test_clock),
+            lens: Some(self.sim.lens),
+        })
     }
 }

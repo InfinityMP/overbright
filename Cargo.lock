@@ -2453,6 +2453,7 @@ dependencies = [
  "ob-settings",
  "ob-sim",
  "ob-testkit",
+ "ob-world",
  "pollster 0.4.0",
  "profiling",
  "proptest",
@@ -2875,7 +2876,6 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "wgpu",
  "xxhash-rust",
 ]
 
@@ -2941,6 +2941,20 @@ dependencies = [
 [[package]]
 name = "ob-testkit"
 version = "0.10.0"
+
+[[package]]
+name = "ob-world"
+version = "0.10.0"
+dependencies = [
+ "glam",
+ "ob-assets",
+ "ob-core",
+ "ob-formats",
+ "ob-map",
+ "ob-settings",
+ "ob-sim",
+ "ob-testkit",
+]
 
 [[package]]
 name = "objc-sys"

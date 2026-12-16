@@ -17,6 +17,7 @@ depends ob-menus
 depends ob-render
 depends ob-settings
 depends ob-sim
+depends ob-world
 depends ob-studio
 depends ob-studio-gui
 uses examples ai_routes bundle jdlz texture tpf
@@ -27,6 +28,8 @@ uses ob-assets bundle collision eagl huff jdlz lights parameter_map parts scener
 uses ob-audio bundle viv
 uses ob-launcher bundle jdlz texture
 uses ob-map bundle collision roads tpf
+# ob-world carries the simulation code moved out of the game, which read roads before
+uses ob-world roads
 uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
 uses ob-render ai_routes bundle lights solid texture
 uses ob-sim ai_routes bundle camera_tracks eagl jdlz parts roads texture

@@ -1160,7 +1160,7 @@ impl Viewport {
         let Some(target) = self.target.as_ref() else { return false };
         let size = target.size;
         let aspect = size.0 as f32 / size.1 as f32;
-        let time_of_day = ob_render::sky::TimeOfDay::default();
+        let time_of_day = ob_sim::sky::TimeOfDay::default();
         let game_fog =
             self.fog.update_weighted(&s.session.world, s.camera.position.truncate(), time_of_day.fog_weight());
         let look = self.look;

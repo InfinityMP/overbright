@@ -6,7 +6,7 @@
 /// zero with a shot running the nitrous proper (the flame, kind 10 at
 /// 0x5F5F5A). So a shot held off the gas purges at any speed.
 pub fn purging(stage: usize, speed: f32, gas: f32) -> bool {
-    stage != 0 && (gas.abs() <= 0.001 || !(speed.abs() * 2.237 >= 5.0))
+    ob_sim::carfx_pops::purging(stage, speed, gas)
 }
 
 /// The ramp 0x459990 / 0x4599E0 (+0xCC: elapsed, duration, from, to; the

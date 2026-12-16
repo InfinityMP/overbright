@@ -10,7 +10,7 @@
 //! * per mesh, from its header flags (0x5C58B0): 0x40 → worldreflect;
 //! * per draw (0x5C5940): an additive texture (+0x56 == 2) on the plain world
 //!   effect switches to worldnofog; the SKYDOME switches to skymorph only
-//!   while the time of day is fading ([`crate::sky`]); in the main view,
+//!   while the time of day is fading ([`ob_sim::sky`]); in the main view,
 //!   instances the headlight projector (view 9) takes switch world and
 //!   worldreflect to worldheadlight / worldheadlightreflect, which the
 //!   shader applies per instance ([`headlight_uniform`]).
@@ -137,7 +137,7 @@ use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use ob_assets::fog::Fog;
-use crate::sky::{SKY_TABLE, SkyFrame};
+use ob_sim::sky::{SKY_TABLE, SkyFrame};
 use ob_formats::formats::hash::bin_hash;
 use ob_formats::formats::solid::{MESH_FLAG_REFLECTIVE, Vertex};
 use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};

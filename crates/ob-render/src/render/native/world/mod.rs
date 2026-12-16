@@ -57,7 +57,7 @@ pub struct FrameParams<'a> {
     /// Local receiving road height for enhanced planar capture. None keeps the
     /// authored capture (frontend floors and callers without ground data).
     pub road_reflection_plane: Option<f32>,
-    /// The dome's sky pair ([`crate::sky::TimeOfDay::sky`]).
+    /// The dome's sky pair ([`ob_sim::sky::TimeOfDay::sky`]).
     pub sky: SkyFrame,
     /// The race runs backward (0x89E7A4): picks which direction-only
     /// scenery the views cull (see [`WorldView::cull_flags`]).

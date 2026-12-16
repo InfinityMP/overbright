@@ -1,21 +1,26 @@
-use crate::*;
+use glam::{Vec2, Vec3};
+use ob_assets::car::Car;
+use ob_core::draw::camera::Camera;
+use ob_sim::drive::CarState;
+
+use super::Drive;
 
 /// The player's impact shake (`ob_sim::chase::impact`) on the tick.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Impact {
+pub struct Impact {
     /// Slot 0 (0x865360): triggered after the player's world update
     /// (`Drive::impact_trigger`), stepped once a world frame after the
     /// cameras (`Drive::tick_clock`, as 0x5728D0 at 0x5814C2).
-    pub(crate) shake: ob_sim::chase::impact::ImpactShake,
+    pub shake: ob_sim::chase::impact::ImpactShake,
     /// The world's time scale (+0x108, the slow motion's rate) as the
     /// cameras read it; set by the sessions from their event cameras.
-    pub(crate) time_scale: f32,
+    pub time_scale: f32,
     /// The player's event kind (+0x58) is 7 (the jump camera's second
     /// shot), as the trigger reads it.
-    pub(crate) kind7: bool,
+    pub kind7: bool,
     /// The offset this tick's chase view applied: the rear-view mirror's
     /// (0x44BE7B, view 3 on the same slot).
-    pub(crate) applied: Vec3,
+    pub applied: Vec3,
 }
 
 impl Default for Impact {
@@ -27,7 +32,7 @@ impl Default for Impact {
 impl Impact {
     /// The event cameras' state as the shake reads it: the slow motion's
     /// rate and whether kind 7 runs.
-    pub(crate) fn follow(&mut self, events: &ob_sim::event_camera::EventCameras) {
+    pub fn follow(&mut self, events: &ob_sim::event_camera::EventCameras) {
         self.time_scale = events.slow.rate;
         self.kind7 = events.kind == 7;
     }
@@ -37,7 +42,7 @@ impl Drive {
     /// 0x572E60 for the player's car (World_UpdateControllers' loop at
     /// 0x60A154, after the car's 0x604750 wrote car +0x80): a hard enough
     /// acceleration starts a shake.
-    pub(crate) fn impact_trigger(&mut self) {
+    pub fn impact_trigger(&mut self) {
         self.impact.shake.trigger(self.state.world_acceleration, self.impact.kind7);
     }
 
@@ -62,7 +67,7 @@ impl Drive {
     /// `carfx::purging` false; `ChaseCamera::set_nitrous_flame`). Both are
     /// read per world update, as the camera itself is stepped (drawn frames
     /// between updates blend the camera, docs/original/uncapped-fps.md).
-    pub(crate) fn chase_view(&mut self, dt: f32) {
+    pub fn chase_view(&mut self, dt: f32) {
         self.chase_view_lifted(dt, &[]);
     }
 
@@ -72,13 +77,12 @@ impl Drive {
     /// world list's traffic cars that are drawn ([`lift_car`]). The flow
     /// state is never 6 on the paths that hand traffic (free roam and the
     /// race: 4, or 7 after the finish), so the moving-car test runs.
-    pub(crate) fn chase_view_lifted(&mut self, dt: f32, traffic: &[ob_sim::chase::LiftCar]) {
+    pub fn chase_view_lifted(&mut self, dt: f32, traffic: &[ob_sim::chase::LiftCar]) {
         self.chase.set_race(self.car.car_type.handling.race);
         self.chase.set_clock(self.world_clock.tick);
         let stage = self.state.drivetrain.as_ref().map_or(0, |t| t.nitrous);
-        self.chase.set_nitrous_flame(
-            stage != 0 && !ob_audio::audio::carfx::purging(stage, self.state.speed(), self.state.gas()),
-        );
+        self.chase
+            .set_nitrous_flame(stage != 0 && !ob_sim::carfx_pops::purging(stage, self.state.speed(), self.state.gas()));
         // The impact shake as this update's views read it (0x572A60: only
         // at a time scale of 1 or more); the mirror takes the same.
         self.impact.applied = if self.impact.time_scale >= 1.0 { self.impact.shake.offset() } else { Vec3::ZERO };
@@ -95,7 +99,7 @@ impl Drive {
     }
 
     /// The world push (0x444530) of this frame's camera from the car.
-    pub(crate) fn push_camera(&mut self) {
+    pub fn push_camera(&mut self) {
         let com = Vec3::from(self.car.car_type.handling.centre_of_mass);
         // Without a hull (no body) the centre is the car's +0x50, 0x4445DE.
         let (middle, lift) =
@@ -109,7 +113,7 @@ impl Drive {
 
     /// The world polygons 0x5E6FB0 gathers around a segment (its midpoint,
     /// half-size (length + 1) / 2 + 0.5), with the car's barrier groups.
-    pub(crate) fn polygons_around(&self, a: Vec3, b: Vec3) -> Vec<ob_assets::ground::TrackPolygon> {
+    pub fn polygons_around(&self, a: Vec3, b: Vec3) -> Vec<ob_assets::ground::TrackPolygon> {
         let mid = (a + b) * 0.5;
         let r = ((b - a).length() + 1.0) * 0.5 + 0.5;
         let mut q = ob_assets::ground::GroundQuery::default();
@@ -119,7 +123,7 @@ impl Drive {
 
     /// 0x444530's push of a camera from a point (`chase::keep_out_with`);
     /// whether the sweep hit.
-    pub(crate) fn push_from(&self, camera: &mut Camera, centre: Vec3, wall: f32) -> bool {
+    pub fn push_from(&self, camera: &mut Camera, centre: Vec3, wall: f32) -> bool {
         let polygons = self.polygons_around(centre, camera.position);
         ob_sim::chase::keep_out_with(camera, centre, &polygons, wall)
     }
@@ -136,7 +140,7 @@ impl Drive {
     /// next section at the camera's place is not seen (the clone once
     /// chose a pack per piece and was blocked by such walls where the
     /// original's crash camera ran, Wine logs b1 and j2).
-    pub(crate) fn sight_blocked(&self, from: Vec3, to: Vec3) -> bool {
+    pub fn sight_blocked(&self, from: Vec3, to: Vec3) -> bool {
         let len = (to - from).length();
         let n = if len < 30.0 { 1 } else { (len / 30.0) as usize + 1 };
         // The factory's own cache (0x5E0B50 at 0x5F2945), with no barrier
@@ -161,10 +165,10 @@ impl Drive {
                 Vec2::ZERO,
             );
             let hit = ob_sim::chase::crosses(a, b, &polys, 0.5);
-            if debug_env().sight_debug {
+            if sight_debug() {
                 eprintln!("sight: piece {i}/{n} mid {mid:?} pack {:?} polys {}", q.pack(), polys.len());
             }
-            if hit && debug_env().sight_debug {
+            if hit && sight_debug() {
                 for p in &polys {
                     if ob_sim::chase::crosses(a, b, std::slice::from_ref(p), 0.5) {
                         eprintln!(
@@ -184,7 +188,7 @@ impl Drive {
 /// velocity (+0x70), rows (+0x90) and its body's box about the centre of
 /// mass (`chase::LiftCar::new` from the hull and the record's centre of
 /// mass); None without a hull.
-pub(crate) fn lift_car(car: &Car, state: &CarState) -> Option<ob_sim::chase::LiftCar> {
+pub fn lift_car(car: &Car, state: &CarState) -> Option<ob_sim::chase::LiftCar> {
     ob_sim::chase::LiftCar::new(
         state.position,
         state.velocity,
@@ -194,12 +198,8 @@ pub(crate) fn lift_car(car: &Car, state: &CarState) -> Option<ob_sim::chase::Lif
     )
 }
 
-/// The drawn traffic cars (placed in a lane, as the frame draws them) for
-/// the chase lift.
-pub(crate) fn traffic_lift_cars(traffic: Option<&Traffic>) -> Vec<ob_sim::chase::LiftCar> {
-    traffic
-        .into_iter()
-        .flat_map(|t| t.cars.iter().filter(|c| c.lane.is_some()))
-        .filter_map(|c| lift_car(&c.car, &c.state))
-        .collect()
+/// `NFSU2_SIGHT_DEBUG` is set: the sight test prints its pieces (read once).
+fn sight_debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("NFSU2_SIGHT_DEBUG").is_some())
 }
