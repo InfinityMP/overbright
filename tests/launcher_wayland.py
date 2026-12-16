@@ -80,23 +80,60 @@ def drive(log, scale):
         print("RESULT FAIL " + why)
         sys.exit(1)
 
+    # The window must be up before the pointer is put on it (a pointer resting where a window then maps gets no
+    # motion event from the compositor), and a window under load is placed and sized in more than one step, so
+    # its origin is not taken once: every move is checked against the cursor line the launcher logs for it, and
+    # when the launcher saw the pointer elsewhere than expected (the window moved meanwhile) the origin is taken
+    # again and the move repeated.
+    if not until(screen, 90):
+        fail("the launcher showed no screen in 90 s")
     pos = [0.0, 0.0]
+    org = [None, None]
+    sc = [None]
     call("NotifyPointerMotionRelative", "(dd)", (-5000.0, -5000.0), 0.15)
-    call("NotifyPointerMotionRelative", "(dd)", (960.0, 540.0), 0.4)
-    pos[:] = [960.0, 540.0]
-    c = until(cursor)
-    if not c:
+
+    def ncursors():
+        return len(re.findall(r"cursor ([\d.]+),([\d.]+) scale", text()))
+
+    def move(tx, ty, wait=0.2):
+        """Moves the pointer to the logical screen point and returns the launcher's cursor line for it (or None)."""
+        n = ncursors()
+        if (tx, ty) == tuple(pos):  # no motion, no event: step off first
+            call("NotifyPointerMotionRelative", "(dd)", (1.0, 1.0), 0.1)
+            pos[:] = [tx + 1.0, ty + 1.0]
+            n = ncursors()
+        call("NotifyPointerMotionRelative", "(dd)", (tx - pos[0], ty - pos[1]), wait)
+        pos[:] = [tx, ty]
+        until(lambda: ncursors() > n, 4)
+        return cursor() if ncursors() > n else None
+
+    def locate():
+        """Finds the window's origin from where the launcher sees a pointer put on the screen's middle."""
+        for i in range(12):
+            c = move(960.0 + (i % 3), 540.0 + (i % 2), 0.4)
+            if c:
+                sc[0] = c[2]
+                org[:] = [pos[0] - c[0] / c[2], pos[1] - c[1] / c[2]]
+                return True
+        return False
+
+    if not locate():
         fail("the launcher saw no pointer (the window is not under the screen's middle)")
-    got = c[2]
-    if abs(got - scale) > 0.01:
-        fail("winit reports scale %s, the monitor has %s" % (got, scale))
-    ox, oy = 960 - c[0] / got, 540 - c[1] / got
-    print("scale %s: the window's origin at %.1f,%.1f (logical); cursor in physical pixels %s" % (got, ox, oy, c[:2]))
+    if abs(sc[0] - scale) > 0.01:
+        fail("winit reports scale %s, the monitor has %s" % (sc[0], scale))
+    print("scale %s: the window's origin at %.1f,%.1f (logical); cursor in physical pixels %s"
+          % (sc[0], org[0], org[1], cursor()[:2]))
 
     def goto(px, py):
-        tx, ty = ox + px / got, oy + py / got
-        call("NotifyPointerMotionRelative", "(dd)", (tx - pos[0], ty - pos[1]), 0.2)
-        pos[:] = [tx, ty]
+        """The pointer to the physical window point (px, py); checked, and the origin taken again if it moved."""
+        for _ in range(6):
+            c = move(org[0] + px / sc[0], org[1] + py / sc[0])
+            if c and abs(c[0] - px) < 1.5 and abs(c[1] - py) < 1.5:
+                return
+            print("the window moved (expected the cursor at %.1f,%.1f, saw %s): locating it again" % (px, py, c and c[:2]))
+            if not locate():
+                fail("the launcher saw no pointer after the window moved")
+        fail("the window kept moving")
 
     def click(n=1):
         for _ in range(n):
@@ -104,12 +141,17 @@ def drive(log, scale):
                 call("NotifyPointerButton", "(ib)", (272, st), 0.04)
         time.sleep(0.5)
 
-    b = until(lambda: box("button", "browse"), 20)
-    if not b:
-        fail("no Browse… button")
-    goto(b[0] + b[2] / 2, b[1] + b[3] / 2)
-    click()
-    if until(lambda: screen() == "browse") is not True:
+    # The window may still be laid out again after the first frame (a loaded machine): the button is looked up
+    # again for each try, and a click that opened nothing is repeated.
+    for _ in range(4):
+        b = until(lambda: box("button", "browse"), 20)
+        if not b:
+            fail("no Browse… button")
+        goto(b[0] + b[2] / 2, b[1] + b[3] / 2)
+        click()
+        if until(lambda: screen() == "browse", 4):
+            break
+    if screen() != "browse":
         fail("a click on Browse… did not open the browser (screen %s)" % screen())
     print("a click on Browse… opened the browser")
     lb = box("list", "dirs")
@@ -126,7 +168,7 @@ def drive(log, scale):
         call("NotifyPointerAxis", "(ddu)", (0.0, 10.0, 0), 0.02)
     call("NotifyPointerAxis", "(ddu)", (0.0, 0.0, 1), 0.5)
     r2 = rows()
-    want = int(100 * got // r2[4])
+    want = int(100 * sc[0] // r2[4])
     r2 = until(lambda: (lambda r: r if r and r[0] - r1[0] == want else None)(rows()), 15) or rows()
     if r2[0] - r1[0] != want:
         fail("100 logical px of touchpad scrolling moved %d rows (%d expected at %d px a row)"
