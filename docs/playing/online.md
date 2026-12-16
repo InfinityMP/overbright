@@ -1,6 +1,6 @@
 # Online play (experimental)
 
-Two or more players drive in the same free roam and race each other in a sprint, on a local network or over
+Two or more players drive in the same free roam and race each other, on a local network or over
 the internet. One player hosts the game; the others join it with a join code.
 
 Online play is **experimental** and **off by default**. With it off, Overbright opens no network connection,
@@ -11,10 +11,16 @@ writes no online files and the game plays exactly as without this feature. It is
 
 - The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
-- A **sprint race** between you. The host picks a sprint, every game loads it, and the race starts at the same
-  moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI rivals,
-  no traffic); the others show as cars on the track. After the finish you go back to free roam and the results
-  list shows everybody's time.
+- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race or a Street X race. The host
+  picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
+  the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
+  rivals, no traffic); the others show as cars on the track, and the cars line up on the track's own grid slots,
+  one each, in the order the server lists the players (the host first).
+- A **live order** while you race: your place and, in the lapped modes, your lap, with the racers listed in order
+  at the top left of the screen. It is worked out in your game from the positions the others send, so it can lag
+  by a fraction of a second, and two cars that cross the line within that time may show the other way round. The
+  **results list** after the race is final: it comes from the server's clock and lists everybody's time.
+  Your own time and the place the live order gave you at the line show while the others finish.
 - The start and the finish are the same at any frame rate: a player at 30 fps and one at 200 fps get the green
   at the same moment, to within one 1/60 s step of the game.
 
@@ -56,8 +62,9 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 8. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
-9. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Sprint**, then
-   the sprint track.
+9. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
+   mode (Sprint, Circuit, Street X or URL), then the track; for a lapped mode or a track that runs both ways a
+   last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
 
 ## Join a game
 
@@ -69,7 +76,7 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    network as the host, the 11-character room code is enough: the game finds the host by itself. The page says
    when the code has a typo.
 5. Press **Play**, then start free roam. You see the host and the other players there. When the host picks a
-   sprint, your game loads it and the race starts on its own.
+   race, your game loads it and the race starts on its own.
 
 To play offline again, switch **Online play** off on the same page.
 
@@ -156,7 +163,8 @@ not offer long codes and takes no new player with one. The dedicated server stil
 
 - One room per host, up to eight players. No server list and no matchmaking: players share the join code.
 - No connection through routers that neither forward the port by hand nor allow UPnP / NAT-PMP (no hole punching or relay yet). PCP and IPv6 pinholes are not asked for (#616).
-- Only sprint races online. Circuit, drift, drag, street X, URL and outrun races and the career are offline.
+- Sprint, Circuit, URL and Street X races online. Drag and drift races (#725, #726), outrun and the career are
+  offline.
 - No collisions between players, and no text or voice chat in the game.
 - All players need a release with the same online protocol; a game with another one is refused with a
   message that names the server's version.
@@ -188,7 +196,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
   sprint race flow; a library the hosting game runs in-process, and the `ob-server` program, see
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
-  `online_presence.rs` (the other players' cars, render-only), `online_sprint.rs` (the sprint flow).
+  `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
 - Port mapping (`crates/ob-net/src/portmap.rs`, no extra dependency: NAT-PMP is one UDP datagram and UPnP an SSDP search plus
   three SOAP calls): only a host with `OVERBRIGHT_ONLINE_PORTMAP` set (`on`, `upnp`, `natpmp`; the launcher sets `on`) asks the
   router. The result goes to the log, to stdout (`online: port mapping: ...`) and to the file named by
@@ -200,7 +208,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
 - The held start is released by simulation ticks, counted from the moment the tick that learned the go time
   stands for (the clock less the time the tick clock has not given the world yet, so a slow frame does not start
   the race early). The green falls on the same tick at every display rate
-  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps`, which also stalls the game as the go time
-  arrives). The server refuses a finish time longer than its own clock has run since the go time, plus a drift
+  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps` and its circuit, URL and Street X twins, which
+  also stall the game as the go time arrives). The server refuses a finish time longer than its own clock has run since the go time, plus a drift
   allowance.
 - `scripts/checks/online_two_hosts.sh` races games on a test network of containers and simulated routers over real UDP (docs/developing/online-test-network.md).

@@ -61,12 +61,16 @@ impl Game {
             MenuKind::QrMode => {
                 let mut options = screens::QR_MODE_MENU.to_vec();
                 // Clone extra: with no mod supplying a preset the strip is the original's seven.
-                if !self.saved_races().is_empty() {
+                if self.online_play.picking {
+                    // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X).
+                    options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
+                } else if !self.saved_races().is_empty() {
                     options.push(screens::SAVED_RACES_OPTION);
                 }
                 (None, options)
             }
             MenuKind::SavedRaces => return self.saved_races_menu(),
+            MenuKind::RemovedPlayers => return self.removed_players_menu(),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
             // 0x4C3000 also sets Header_text "PAUSE OPTIONS", Back_button
             // and Select_button.
@@ -163,6 +167,7 @@ impl Game {
                         self.profile.is_some() && !self.race_flow.quick_free_run,
                         garage,
                         self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
+                        self.online_play.net.as_ref().is_some_and(|n| !n.barred().is_empty()),
                     ))
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY

@@ -16,7 +16,7 @@ It prints the address it listens on, the short **join code**, the **room code** 
 and the 0.10.0 long code. After five wrong tries it makes a new code and prints `code renewed (n failed tries)` with
 the new codes. Players paste a code on the launcher's Online page
 in **Join a game** mode. The first player in the room is its host: that game's free-roam pause menu offers
-**Online Sprint**. Stop the server with Ctrl-C (or SIGTERM).
+**Online Race**. Stop the server with Ctrl-C (or SIGTERM).
 
 | Option | Default | What it does |
 |---|---|---|
@@ -46,6 +46,19 @@ Nothing is stored except the identity file. Logging follows `RUST_LOG` (default 
   picks of tracks it does not have. A standalone `ob-server` has no track data until it reads the operator's copy
   (#729, 0.12): until then it applies only the `min_race_ms` and time-since-go checks, and accepts any track number.
   A build speaking another protocol version is refused at the hello with the server's version.
+- Plausibility checks (#724) run on the poses a racer sends while a race runs, on the server's own clock (the
+  moment a pose arrived), and need no track data. A pose claiming more than `max_speed_mps` (150) is flagged; so is a
+  car farther from its reference position than `max_speed_mps` times the time passed plus `jump_slack_m` (30 m)
+  allows (a teleport; the reference moves on once a second, so the slack cannot be spent with every pose); so are
+  more than `max_resets` (10) announced resets (an epoch change) in one race. A refused finish is flagged too, and,
+  where the server has the track's length, a finish that the positions did not cover half of laps times the route
+  length for (inferred value). A flag marks the racer's entry in the results (`ResultEntry::flagged`); the entry
+  stays in its place. After `max_flags` (3) flags in one stay (at most one per second) the server takes the player
+  out of the room (`ServerMsg::Removed`, the connection stays) and the host gets the list of removed names
+  (`ServerMsg::Barred`); that name or connection cannot rejoin the room until the host sends `LetRejoin`. Nothing is
+  banned. The room-logic tests (`tests/hub.rs`) cover teleport, speed, resets, removal and rejoin, and drive honest
+  racers in every mode at 30, 60 and 200 fps on a 40 ms / 10 ms jitter / 2 % loss link without a flag. The game has
+  no menu entry for `LetRejoin` yet (`Net::let_rejoin`).
 
 ## Tests
 

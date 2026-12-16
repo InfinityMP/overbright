@@ -65,7 +65,11 @@ pub enum Action {
     /// with the Enhancements row "Photo Mode in Pause Menu" on).
     PhotoMode,
     /// The host picks the online sprint (the explore pause menu, only while hosting online).
-    OnlineSprint,
+    OnlineRace,
+    /// The host opens the list of players the server removed (the explore pause menu, only while there are any).
+    LetBackIn,
+    /// The host lets the nth listed player back in.
+    LetBackInPlayer(usize),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,
     // paint 2, specialties 3.
     CustomizeCategory(u8),

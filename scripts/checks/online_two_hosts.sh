@@ -17,6 +17,10 @@
 #   wine-60-144      the Windows client under Wine (this machine, published port), host 60 fps, client 144 fps
 #   linux-netem      client behind a cone router, 60 / 60 fps, the host's link delayed 40 ms ± 10 ms with 2 % loss
 #                    (tc netem inside the container: a FAIL when the container cannot set it, the reason in the log)
+#   circuit-30-200   a Circuit of OB_ONLINE_LAPS (default 2) laps, three games: host 30 fps, clients 200 and 60 fps
+#   url-60-144       the same URL race: host 60 fps, clients 144 and 30 fps
+#   streetx-60-120   the same Street X race: host 60 fps, clients 120 and 200 fps
+#                    (the lapped cases make each game drive another car, so the finishes are well apart)
 #   three-games      two clients (cone router 144 fps, symmetric router 30 fps) and the host (60 fps): three games
 #   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
 #                    negative check (the client must fail with a connection error, no race, no report)
@@ -41,6 +45,8 @@
 #   game, all Finished (the server took every time: none reached beyond its own clock plus its allowance); each game's
 #   race time at the line agrees with the server's clock since the go time within 250 ms, and the time it reported is
 #   that race time (± a tick). The report itself goes out after the race-over hold (report_after_ms, about 3 s).
+#   Every race case also checks: every game ran the asked mode and laps (the game's own lap code counted them), the
+#   games stood on different grid slots, and the live order's place at the line is the place the results give.
 #
 # Environment: NFSU2_ROOT (the game; required), PODMAN (default podman), LINUX_DEV_GAME (a dev-harness game built for
 # glibc 2.28, so it runs in the container), WIN_DEV_GAME (the Windows dev-harness game.exe), NATIVE_GAME (default
@@ -65,7 +71,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -239,6 +245,13 @@ kv() { sed -n "s/^$2=//p" "$1" | head -1; }
 # fail NAME REASON: a case that cannot run or does not hold is a failure, never a skip
 fail() { say "$1: FAIL ($2)"; FAIL+=("$1"); }
 RACE_MODE=${OB_ONLINE_MODE:-sprint}
+RACE_LAPS=${OB_ONLINE_LAPS:-2}
+# CAR_MIX=1: the games drive two different cars (240SX and COROLLA, alternating from the host), so they finish apart
+# and the order at the line is not a coin toss; the 350Z the other cases use is left out because the test's AI driver
+# is slow with it on Street X's track (a 2 lap run takes it about 100 s, the others about 60 s, and the server's time-out
+# after the first finish counts it out). Otherwise all drive the 350Z.
+CAR_MIX=0
+car_of() { local cars=(240SX COROLLA 240SX COROLLA 240SX COROLLA); [ "$CAR_MIX" = 1 ] && echo "${cars[$1]}" || echo 350Z; }
 run_case() {
   local name=$1 hfps=$2 htopo=$3 netem=$4 expect=$5; shift 5
   local clients=("$@") nclients=$#
@@ -286,11 +299,11 @@ run_case() {
   say "$name: host (container, $hfps fps, $htopo) port $port$desc"
   CONTAINERS+=("$hname")
   local cenvc=(-e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info
-    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_REPORT=/work/report.txt)
+    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_LAPS="$RACE_LAPS" -e OB_ONLINE_REPORT=/work/report.txt)
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
     -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id ${adv:+-e OVERBRIGHT_ONLINE_ADVERTISE="$adv"} "${henv[@]}" \
-    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" -e OB_ONLINE_CAR="$(car_of 0)" \
     "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
   local code=""
@@ -339,20 +352,20 @@ run_case() {
       mkdir -p "$cd/tmp"
       W NFSU2_ROOT="$(winpath "$NFSU2_ROOT")" NFSU2_CACHE_DIR="$(winpath "$cd/cache")" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none \
         OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" RUST_LOG=info \
-        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" \
+        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" OB_ONLINE_LAPS="$RACE_LAPS" OB_ONLINE_CAR="$(car_of "$n")" \
         OB_ONLINE_REPORT="$(winpath "$cd/report.txt")" TMP="$(winpath "$cd/tmp")" TEMP="$(winpath "$cd/tmp")" \
         timeout 900 wine "$WIN_DEV_GAME" --flow online > "$d/client$n.log" 2>&1 &
     elif [ "$topo" = legacy ]; then
       env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_CACHE_DIR="$cd/cache" \
         NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" \
-        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" RUST_LOG=info OB_ONLINE_REPORT="$cd/report.txt" \
+        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" OB_ONLINE_LAPS="$RACE_LAPS" OB_ONLINE_CAR="$(car_of "$n")" RUST_LOG=info OB_ONLINE_REPORT="$cd/report.txt" \
         timeout 900 "$HERE/home_mask.sh" run "$cd/mask" "$NATIVE_GAME" --flow online > "$d/client$n.log" 2>&1 &
     else
       local tmo=(); [ "$expect" = no-join ] && tmo=(-e OB_ONLINE_TIMEOUT="${NOJOIN_TIMEOUT:-40}")
       clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
       "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
         -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$cd:/work" "${cenvc[@]}" "${tmo[@]}" \
-        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" -e OB_ONLINE_CAR="$(car_of "$n")" \
         "$IMG" sh -c "$gw; exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
     fi
     cpids+=($!)
@@ -420,6 +433,21 @@ run_case() {
       [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
     done
     [ "$(grep -c '^result=.*|Finished|' "$h")" = "$players" ] || why+=("not $players finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    # The mode: every game ran the mode asked for, a lapped mode its laps (counted by the game's own lap code, the
+    # laps the setup named), each game on its own grid slot, and the live order's place at the line is the place the
+    # server's results give (a finish within 400 ms of another's may be seen either way: the results are final).
+    local slots=""
+    for r in "${reps[@]}"; do
+      who=${r%%:*}; f=${r#*:}
+      [ "$(kv "$f" mode)" = "$RACE_MODE" ] || why+=("$who raced $(kv "$f" mode), not $RACE_MODE")
+      [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps)" = "$RACE_LAPS" ] || why+=("$who ran $(kv "$f" laps) laps, not $RACE_LAPS")
+      [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps_done)" = "$RACE_LAPS" ] || why+=("$who counted $(kv "$f" laps_done) laps, not $RACE_LAPS")
+      slots="$slots $(kv "$f" grid_slot)"
+      [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
+        || awk -v g="$(kv "$f" neighbour_gap_ms)" 'BEGIN { exit !(g == g + 0 && g < 400) }' \
+        || why+=("$who: the live order said place $(kv "$f" line_place) at the line, the results $(kv "$f" result_place) ($(kv "$f" neighbour_gap_ms) ms from the next)")
+    done
+    [ "$(echo $slots | tr ' ' '\n' | sort -u | wc -l)" = "$players" ] || why+=("the games did not take $players different grid slots:$slots")
   fi
   local sum
   sum="go $(kv "$h" go_at_us 2> /dev/null); green host $(kv "$h" green_err_ms 2> /dev/null) ms; finish host $(kv "$h" finish_ms 2> /dev/null) (drift $(kv "$h" finish_drift_ms 2> /dev/null)) ms; held host $(kv "$h" held_ticks 2> /dev/null) ticks"
@@ -578,6 +606,11 @@ for c in $CASES; do
   case $c in
     linux-60-144) run_case "$c" 60 public 0 race linux:144:cone ;;
     linux-30-200) run_case "$c" 30 public 0 race linux:200:symmetric ;;
+    # The lapped modes, three games each (the host and two clients), each driving another car (see CAR_MIX). The name is the mode,
+    # the host's frame rate and the first client's.
+    circuit-30-200) RACE_MODE=circuit CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    url-60-144) RACE_MODE=url CAR_MIX=1; run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    streetx-60-120) RACE_MODE=streetx CAR_MIX=1; run_case "$c" 60 public 0 race linux:120:cone linux:200:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     wine-60-144) run_case "$c" 60 legacy 0 race wine:144:legacy ;;
     linux-netem) run_case "$c" 60 public 1 race linux:60:cone ;;
     three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;

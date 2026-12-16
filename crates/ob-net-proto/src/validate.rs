@@ -116,6 +116,7 @@ impl Validate for ClientMsg {
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
             ClientMsg::PickRace(setup) => setup.validate(),
             ClientMsg::FinishReport(v) => v.validate(),
+            ClientMsg::LetRejoin { name } => text_ok(name, NAME_CHARS, false),
             _ => Ok(()),
         }
     }
@@ -174,6 +175,8 @@ impl Validate for ServerMsg {
         match self {
             ServerMsg::Room(r) => r.validate(),
             ServerMsg::Race(r) => r.validate(),
+            ServerMsg::Barred { names } if names.len() > MAX_PLAYERS => Err("too many names"),
+            ServerMsg::Barred { names } => names.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false)),
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
             _ => Ok(()),
         }

@@ -4,7 +4,7 @@
 //! (`ob_server`), and translates between them and the game's own pieces: the server's join / car / pose / gone
 //! messages become [`ob_presence::Feed`] values (the remote cars of `online_presence`), the local car becomes
 //! [`ob_net_proto::Pose`]s sent at the server's rate, and the room's race messages become [`NetEvent`]s for the
-//! sprint flow (`online_sprint`). It has no game state in it, so the end-to-end test drives it on its own.
+//! sprint flow (`online_race`). It has no game state in it, so the end-to-end test drives it on its own.
 //!
 //! Nothing here runs unless a [`Net`] was made: the game holds `None` by default and `Game::online_net_tick` returns
 //! at once. A `Net` is made only from [`OnlineConfig::from_env`], which reads variables the launcher sets with its
@@ -146,6 +146,8 @@ pub(crate) struct ResultLine {
     pub(crate) value: Option<RaceValue>,
     /// The time, for the lines that carry one.
     pub(crate) time_ms: Option<u32>,
+    /// The server doubts this result (impossible speed, a jump, a finish that does not fit).
+    pub(crate) flagged: bool,
 }
 
 /// What the game must act on.
@@ -154,6 +156,9 @@ pub(crate) enum NetEvent {
     /// Load this race (the host's pick), then answer [`Net::race_ready`].
     Load {
         setup: RaceSetup,
+        /// The racers' player ids in the order the server lists them (the same for every game): a racer's place in
+        /// this list is its grid slot.
+        racers: Vec<u32>,
     },
     /// The green light is at this server time.
     Go {
@@ -266,7 +271,24 @@ pub(crate) struct Net {
     out: Vec<NetEvent>,
     /// The last race phase the room reported (to tell a new one).
     phase: RacePhase,
+    /// The poses that came in since the game last took them: who, where (the game's world axes) and when the sender
+    /// took it (its clock as the server's, modulo 2^32 microseconds). The live race order follows them.
+    seen: Vec<PoseSeen>,
+    /// The players the server removed for flagged results, as it last told the host.
+    barred: Vec<String>,
 }
+
+/// One pose as the race order reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PoseSeen {
+    pub(crate) player: u32,
+    pub(crate) position: [f32; 3],
+    /// The server clock when the sender took it, microseconds modulo 2^32.
+    pub(crate) sent_us: u32,
+}
+
+/// The most poses kept for the game to take (about 16 players at 30 Hz for a second).
+const SEEN_MAX: usize = 512;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -380,6 +402,8 @@ impl Net {
             ticks: 0,
             out: Vec::new(),
             phase: RacePhase::Idle,
+            seen: Vec::new(),
+            barred: Vec::new(),
         };
         Ok((net, rx))
     }
@@ -404,6 +428,11 @@ impl Net {
             .as_ref()
             .and_then(|r| r.players.iter().find(|p| p.id == id))
             .map_or_else(|| format!("Player {id}"), |p| p.profile.name.clone())
+    }
+
+    /// The poses that came in since the last call, in the order they arrived.
+    pub(crate) fn take_seen(&mut self) -> Vec<PoseSeen> {
+        std::mem::take(&mut self.seen)
     }
 
     /// The server's clock now, microseconds.
@@ -452,8 +481,19 @@ impl Net {
     }
 
     /// The host picks the sprint everybody loads.
+    #[cfg(test)]
     pub(crate) fn pick_sprint(&self, sprint: u32) {
         self.pick_race(RaceSetup::sprint(sprint));
+    }
+
+    /// The removed players the host can let back in (empty for a guest).
+    pub(crate) fn barred(&self) -> &[String] {
+        &self.barred
+    }
+
+    /// Host: lets a player the server removed for flagged results join the room again.
+    pub(crate) fn let_rejoin(&self, name: &str) {
+        self.client.send(ob_net_proto::ClientMsg::LetRejoin { name: name.to_string() });
     }
 
     /// This client has loaded the picked sprint.
@@ -520,6 +560,7 @@ impl Net {
             self.feed.send(Feed::Gone { id });
         }
         self.clocks.clear();
+        self.seen.clear();
     }
 
     fn on_msg(&mut self, m: ServerMsg) {
@@ -538,6 +579,7 @@ impl Net {
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
                     RefuseReason::BadName => "that name is not allowed".to_string(),
                     RefuseReason::Protocol => "protocol error".to_string(),
+                    RefuseReason::Removed => "the host's server removed you from that room for flagged results".to_string(),
                     RefuseReason::Other(s) => s,
                 };
                 self.link = Link::Closed(why.clone());
@@ -555,6 +597,19 @@ impl Net {
                 self.link = Link::Closed(why.clone());
                 self.forget_all();
                 self.out.push(NetEvent::Closed(why));
+            }
+            ServerMsg::Removed(ob_net_proto::RemovedReason::Flagged) => {
+                // Out of the room, still connected: the host can let this player in again.
+                self.forget_all();
+                self.room = None;
+                self.out.push(NetEvent::Notice("Removed from the room: too many flagged results".to_string()));
+            }
+            ServerMsg::Barred { names } => {
+                let grew = names.len() > self.barred.len();
+                self.barred = names.clone();
+                if let Some(n) = names.last().filter(|_| grew) {
+                    self.out.push(NetEvent::Notice(format!("{n} was removed for flagged results (pause menu: Let Player Back In)")));
+                }
             }
             ServerMsg::Room(rs) => self.on_room(rs),
             ServerMsg::Said { .. } => {}
@@ -608,7 +663,10 @@ impl Net {
 
     fn on_race(&mut self, ev: RaceEvent) {
         match ev {
-            RaceEvent::Load { setup, .. } => self.out.push(NetEvent::Load { setup }),
+            RaceEvent::Load { setup, racers } => {
+                self.seen.clear();
+                self.out.push(NetEvent::Load { setup, racers });
+            }
             RaceEvent::Countdown { go_at_us } => self.out.push(NetEvent::Go { go_at_us }),
             RaceEvent::Aborted => self.out.push(NetEvent::Aborted),
             RaceEvent::Results { setup, entries } => {
@@ -619,6 +677,7 @@ impl Net {
                         place: e.place,
                         status: e.status,
                         value: e.value,
+                        flagged: e.flagged,
                         time_ms: match e.value {
                             Some(RaceValue::Time(t)) => Some(t),
                             _ => None,
@@ -633,6 +692,9 @@ impl Net {
     fn on_pose(&mut self, player: u32, p: &Pose) {
         if Some(player) == self.me || !self.told.contains_key(&player) {
             return;
+        }
+        if self.seen.len() < SEEN_MAX {
+            self.seen.push(PoseSeen { player, position: p.position, sent_us: p.sent_us });
         }
         let time_s = self.clocks.entry(player).or_default().seconds(p.sent_us);
         self.feed.send(Feed::Pose {

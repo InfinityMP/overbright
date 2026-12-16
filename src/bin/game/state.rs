@@ -49,7 +49,7 @@ pub(crate) struct Game {
     /// Other players' cars (`online_presence`): inert unless a feed is attached; never in the sim.
     pub(crate) online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
-    pub(crate) online_play: crate::online_sprint::OnlinePlay,
+    pub(crate) online_play: crate::online_race::OnlinePlay,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,

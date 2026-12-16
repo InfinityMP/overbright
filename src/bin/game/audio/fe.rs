@@ -272,7 +272,7 @@ impl Game {
         let open = ob_menus::frontend::quick_race::unlocked(data, q.track, &|e| {
             profile.is_some_and(|p| p.won(data, e.unlock))
         });
-        let rows = ob_menus::frontend::quick_race::rows(ty, data.tracks.get(&q.track), open, q);
+        let rows = o.rows(data, q, open);
         r::list_screen(key, rows.get(o.selected).map(|row| (r::RowClass::Toggle, row.enabled)))
     }
 

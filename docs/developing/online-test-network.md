@@ -27,6 +27,7 @@ rules inside a container with two interfaces.
 | case | what it proves |
 |---|---|
 | `linux-60-144`, `linux-30-200`, `linux-netem`, `three-games` | a race to the results with each client behind a router; the third game is a second client |
+| `circuit-30-200`, `url-60-144`, `streetx-60-120` | a lapped race of three games (the host and two clients, each in another car so the finishes are well apart): every game ran the mode and counted its laps, the games took different grid slots, the live order's place at the line is the results' place (unless two finishes are within 400 ms), and the green falls on the go time at 30, 60, 120 and 200 fps |
 | `wine-60-144` | the Windows client under Wine, still on this machine through a published port (#709 moves it behind a router) |
 | `nat-blocked` | a host behind a router without a forwarded port cannot be reached: the client fails with a connection error, no race (a passing negative check) |
 | `nat-forwarded` | the same topology with the port forwarded: the race is played, so `nat-blocked` fails only because of the router |
@@ -35,8 +36,9 @@ rules inside a container with two interfaces.
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call; the check passes only if a planted socket and the game with online on are seen by the same tracer |
 
-The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint` is the only one; another value is an error, so a
-case naming a mode the room cannot play yet fails instead of racing a sprint).
+The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url` or `streetx`; another value is an
+error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode
+from `OB_ONLINE_LAPS` (default 2). `OB_ONLINE_CAR` picks each game's car.
 
 ## No skips
 

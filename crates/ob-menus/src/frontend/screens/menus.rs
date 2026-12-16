@@ -181,15 +181,28 @@ pub fn explore_pause_menu(career: bool, garage: bool) -> Vec<IconOption> {
     explore_pause_menu_with(career, garage, ob_settings::qol::photo_mode())
 }
 
-/// [`explore_pause_menu`] with the host's "Online Sprint" item before Quit when `online` (never otherwise: the native
-/// list is unchanged).
-pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool) -> Vec<IconOption> {
+/// [`explore_pause_menu`] with the host's "Online Race" item before Quit when `online`, and "Let Player Back In" after
+/// it while the server holds removed players (`removed`) (never otherwise: the native list is unchanged).
+pub fn explore_pause_menu_online(career: bool, garage: bool, online: bool, removed: bool) -> Vec<IconOption> {
     let mut v = explore_pause_menu(career, garage);
     if online {
         let at = v.len().saturating_sub(1);
-        v.insert(at, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::ONLINE_SPRINT, Action::OnlineSprint));
+        v.insert(at, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::ONLINE_RACE, Action::OnlineRace));
+        if removed {
+            v.insert(at + 1, opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::LET_BACK_IN, Action::LetBackIn));
+        }
     }
     v
+}
+
+/// The strip of removed players (the host's way to let one back in): one entry per name, titled with the name (as
+/// the saved-race strip titles its entries).
+pub fn removed_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..names.len())
+        .map(|i| opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::REMOVED_PLAYER, Action::LetBackInPlayer(i)))
+        .collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
 }
 
 /// [`explore_pause_menu`] with the Photo Mode item listed or not.

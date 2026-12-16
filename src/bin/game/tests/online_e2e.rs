@@ -2,7 +2,7 @@
 //! `Game` where the player's files are there), poses through ob-presence, and a sprint from the pick to the results.
 
 use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
-use crate::online_sprint::Sprint;
+use crate::online_race::Stage;
 use crate::*;
 use ob_net::JoinCode;
 use ob_net_proto::{Activity, FinishStatus, RaceMode, RaceSetup, RaceValue};
@@ -105,7 +105,7 @@ fn two_clients_see_each_other_and_run_a_sprint_to_the_results() {
         "bob is not the host"
     );
     a.net.pick_sprint(4021);
-    assert!(run(&mut [&mut a, &mut b], 10, |x| x.iter().all(|k| k.events.contains(&NetEvent::Load { setup: RaceSetup::sprint(4021) }))));
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Load { setup, .. } if *setup == RaceSetup::sprint(4021))))));
     a.net.race_ready();
     b.net.race_ready();
     let mut go = None;
@@ -177,7 +177,7 @@ fn two_clients_see_each_other_and_run_a_sprint_to_the_results() {
 fn race_two(a: &mut Bot, b: &mut Bot, setup: RaceSetup, ann: RaceValue, bob: RaceValue) -> Vec<ResultLine> {
     let (na, nb) = (a.events.len(), b.events.len());
     a.net.pick_race(setup);
-    assert!(run(&mut [a, b], 10, |x| x.iter().all(|k| k.events.contains(&NetEvent::Load { setup }))), "{setup:?} loads");
+    assert!(run(&mut [a, b], 10, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Load { setup: s, .. } if *s == setup)))), "{setup:?} loads");
     a.net.race_ready();
     b.net.race_ready();
     let mut go = None;
@@ -265,27 +265,27 @@ fn the_game_hosts_a_sprint_with_a_bot() {
         && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
         && b.players.drawn().count() == 1));
     assert!(game.online_play.net.as_ref().unwrap().is_host());
-    // The pause menu offers Online Sprint to the host.
+    // The pause menu offers Online Race to the host.
     let menu = game.icon_menu(MenuKind::ExplorePause);
     assert!(
-        matches!(&menu, Mode::Menu(Menu::Icons(m, _)) if m.options.iter().any(|o| o.action == Action::OnlineSprint))
+        matches!(&menu, Mode::Menu(Menu::Icons(m, _)) if m.options.iter().any(|o| o.action == Action::OnlineRace))
     );
     let track = game.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
     game.online_play.net.as_ref().unwrap().pick_sprint(u32::from(track));
     assert!(pump(&mut game, &mut bot, 30.0, &mut |g, b| matches!(g.mode, Mode::Race(_))
         && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
     bot.net.race_ready();
-    assert!(pump(&mut game, &mut bot, 20.0, &mut |g, _| matches!(g.online_play.sprint, Sprint::Armed { .. })));
-    let Sprint::Armed { go_at_us, .. } = game.online_play.sprint else { unreachable!() };
+    assert!(pump(&mut game, &mut bot, 20.0, &mut |g, _| matches!(g.online_play.stage, Stage::Armed { .. })));
+    let Stage::Armed { go_at_us, .. } = game.online_play.stage else { unreachable!() };
     // Held on the grid until the go time is near: the race clock does not run.
     let clock = |g: &Game| if let Mode::Race(r) = &g.mode { r.timing.clock } else { f32::NAN };
     let c0 = clock(&game);
     assert!(pump(&mut game, &mut bot, 3.0, &mut |_, _| false) || true);
-    let held = matches!(game.online_play.sprint, Sprint::Armed { .. });
+    let held = matches!(game.online_play.stage, Stage::Armed { .. });
     if held {
         assert_eq!(clock(&game), c0, "the race waits for the go time");
     }
-    assert!(pump(&mut game, &mut bot, 30.0, &mut |g, _| g.online_play.sprint == Sprint::Running));
+    assert!(pump(&mut game, &mut bot, 30.0, &mut |g, _| g.online_play.stage == Stage::Running));
     // Finish (the server believes no time from the future): wait for the go time and a little more.
     // This game hosts with its own track data, so its server also refuses a time under the track's minimum lap time:
     // an implausible 2 s is turned down for the bot; the real finish waits for that minimum.
@@ -329,12 +329,12 @@ struct StartAt {
     longest_frame_ms: f64,
 }
 
-/// Hosts a sprint in the real game with a bot, drawing at `fps` (the world ticks on its own fixed cadence, so a
+/// Hosts a race of `mode` (laps for the lapped modes) in the real game with a bot, drawing at `fps` (the world ticks on its own fixed cadence, so a
 /// frame holds 0, 1 or more ticks), and records when the held race is released against the server's go time.
 /// `stall_ms`: the game stops for that long right after the guest says it is ready, so the go time arrives while
 /// the game is away and the frame after holds many ticks at once (as after a slow frame).
-fn sprint_start_at(fps: u32, stall_ms: u64) -> StartAt {
-    let dir = std::env::temp_dir().join(format!("ob-online-fps-{}-{fps}", std::process::id()));
+fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
+    let dir = std::env::temp_dir().join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
     game.quick.car = Some("350Z".into());
@@ -386,13 +386,13 @@ fn sprint_start_at(fps: u32, stall_ms: u64) -> StartAt {
             }
             game.step_for_each(elapsed.as_secs_f32(), |g, _| {
                 let tick = g.next_tick();
-                match g.online_play.sprint {
-                    Sprint::Armed { go_at_us, lead, arm_us, .. } if seen.arm_tick.is_none() => {
+                match g.online_play.stage {
+                    Stage::Armed { go_at_us, lead, arm_us, .. } if seen.arm_tick.is_none() => {
                         seen.arm_tick = Some(tick);
                         seen.go = go_at_us;
                         seen.need_s = (go_at_us as f64 - f64::from(lead) * 1.0e6 - arm_us as f64) / 1.0e6;
                     }
-                    Sprint::Running if seen.run_tick.is_none() => seen.run_tick = Some(tick),
+                    Stage::Running if seen.run_tick.is_none() => seen.run_tick = Some(tick),
                     _ => {}
                 }
                 if let (Mode::Race(r), Some(_)) = (&g.mode, seen.run_tick) {
@@ -418,8 +418,10 @@ fn sprint_start_at(fps: u32, stall_ms: u64) -> StartAt {
     assert!(play(&mut game, &mut bot, 30.0, &mut |g, b, _| g.online.active()
         && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
         && b.players.drawn().count() == 1));
-    let track = game.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
-    game.online_play.net.as_ref().unwrap().pick_sprint(u32::from(track));
+    let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
+    let kind = crate::online_race::race_mode(mode).unwrap();
+    let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
+    game.online_play.net.as_ref().unwrap().pick_race(setup);
     assert!(play(&mut game, &mut bot, 40.0, &mut |g, b, _| matches!(g.mode, Mode::Race(_))
         && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
     bot.net.race_ready();
@@ -440,18 +442,16 @@ fn sprint_start_at(fps: u32, stall_ms: u64) -> StartAt {
     out
 }
 
-/// The held start of an online sprint is the same at every display rate: the race is released on the tick the go
+/// The held start of an online race is the same at every display rate: the race is released on the tick the go
 /// time falls on (its length in ticks is the wait, whatever the frames did), the green comes at the go time, and the
 /// race clock reads the same afterwards.
-#[test]
-#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
-fn the_online_sprint_starts_the_same_at_30_60_120_and_200_fps() {
+fn the_start_is_the_same_at_every_rate(mode: screens::QrMode) {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut runs: Vec<StartAt> = [30, 60, 120, 200].into_iter().map(|fps| sprint_start_at(fps, 0)).collect();
+    let mut runs: Vec<StartAt> = [30, 60, 120, 200].into_iter().map(|fps| race_start_at(mode, fps, 0)).collect();
     // A slow frame as the go time arrives: the ticks the next frame catches up on stand for the time before it.
-    runs.push(sprint_start_at(60, 400));
+    runs.push(race_start_at(mode, 60, 400));
     for r in &runs {
-        eprintln!("{r:?}");
+        eprintln!("{mode:?} {r:?}");
         // The wait in whole ticks: the one the go time falls in (a tick is 1/60 s on average; the native pattern
         // alternates 30, 29, 31 of 1/1800 s, so allow a tick of slack).
         let ticks = r.held_ticks as f64;
@@ -482,16 +482,385 @@ fn the_online_sprint_starts_the_same_at_30_60_120_and_200_fps() {
     }
 }
 
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_sprint_starts_the_same_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::Sprint);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_circuit_starts_the_same_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::Circuit);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_url_race_starts_the_same_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::Url);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_street_x_race_starts_the_same_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::StreetX);
+}
+
+/// A real game hosting in its own room with a bot guest in it, both drawn (the games' tests below start from here).
+fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("ob-online-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.race_flow.quick_free_run = true;
+    game.explore(None).unwrap();
+    let cfg = OnlineConfig {
+        name: "Host".into(),
+        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+    };
+    game.online_net_begin(cfg);
+    let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
+    for _ in 0..1000 {
+        game.step_for(1.0 / 60.0).unwrap();
+        if game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut bot = Bot::join("Guest", &code, 2);
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end {
+        game.step_for(1.0 / 60.0).unwrap();
+        bot.pump(Some(&car_at(5.0)));
+        if game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2) && bot.players.drawn().count() == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2), "both are in the room");
+    (game, bot, dir)
+}
+
+/// Steps the game and the bot at 60 Hz for up to `secs` or until `done`.
+fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&mut Game, &mut Bot) -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs_f32(secs);
+    while Instant::now() < end {
+        game.step_for(1.0 / 60.0).unwrap();
+        bot.pump(Some(&car_at(5.0)));
+        if done(game, bot) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    false
+}
+
+/// The host's pause menu, "Online Race": the mode strip with the four modes that race online, the track list, the
+/// options of the race (laps and direction, nothing of the single-player field), and the room is told the pick. Back
+/// walks the same way out, to the pause menu.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_pause_menu_picks_a_circuit_with_its_laps() {
+    use ob_menus::frontend::options::RowId;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = host_with_bot("menu");
+    game.mode = game.icon_menu(MenuKind::ExplorePause);
+    game.act(Action::OnlineRace, MenuKind::ExplorePause).unwrap();
+    let strip = |g: &Game| match &g.mode {
+        Mode::Menu(Menu::Icons(m, MenuKind::QrMode)) => Some(m.options.iter().map(|o| o.action).collect::<Vec<_>>()),
+        _ => None,
+    };
+    assert_eq!(
+        strip(&game).expect("the mode strip"),
+        vec![
+            Action::QrMode(screens::QrMode::Circuit),
+            Action::QrMode(screens::QrMode::Sprint),
+            Action::QrMode(screens::QrMode::StreetX),
+            Action::QrMode(screens::QrMode::Url),
+        ],
+        "the modes that race online, in the strip's own order"
+    );
+    // Back out the same way it came: the track list, the mode strip, the pause menu.
+    game.act(Action::QrMode(screens::QrMode::Circuit), MenuKind::QrMode).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::QuickRace(_))), "the circuit track list");
+    game.menu_key(Key::Back).unwrap();
+    assert!(strip(&game).is_some(), "Back from the track list: the mode strip");
+    game.menu_key(Key::Back).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "Back from the strip: the pause menu");
+    assert!(!game.online_play.picking);
+    // Again, to the end: Circuit, its first track, laps up by one.
+    game.act(Action::OnlineRace, MenuKind::ExplorePause).unwrap();
+    game.act(Action::QrMode(screens::QrMode::Circuit), MenuKind::QrMode).unwrap();
+    game.menu_key(Key::Accept).unwrap();
+    let Mode::Menu(Menu::QrOptions(o)) = &game.mode else { panic!("the options screen, not {}", "another") };
+    assert!(o.online);
+    let ty = ob_menus::frontend::quick_race::race_type(screens::QrMode::Circuit);
+    let rows = o.rows(&game.game_data.career, &game.settings.qr[ty], true);
+    assert!(
+        rows.iter().all(|r| matches!(r.id, RowId::QrDirection | RowId::QrLaps)) && rows.iter().any(|r| r.id == RowId::QrLaps),
+        "only the rows an online race has: {:?}",
+        rows.iter().map(|r| r.id).collect::<Vec<_>>()
+    );
+    game.settings.qr[ty].lap_ko = true;
+    let laps = game.settings.qr[ty].laps;
+    // The Laps row is the first enabled row after Direction (if any): walk to it.
+    for _ in 0..2 {
+        let Mode::Menu(Menu::QrOptions(o)) = &game.mode else { unreachable!() };
+        let rows = o.rows(&game.game_data.career, &game.settings.qr[ty], true);
+        if rows.get(o.selected).is_some_and(|r| r.id == RowId::QrLaps) {
+            break;
+        }
+        game.menu_key(Key::Down).unwrap();
+    }
+    game.menu_key(Key::Right).unwrap();
+    let want = if laps >= 10 { 1 } else { laps + 1 };
+    assert_eq!(game.settings.qr[ty].laps, want, "Right raises the laps");
+    game.menu_key(Key::Accept).unwrap();
+    assert!(!game.online_play.picking);
+    // The room is told: the bot sees a circuit with those laps (Lap KO is not part of an online race).
+    let mut setup = None;
+    assert!(play_until(&mut game, &mut bot, 60.0, |_, b| {
+        setup = b.events.iter().find_map(|e| if let NetEvent::Load { setup, .. } = e { Some(*setup) } else { None });
+        setup.is_some()
+    }));
+    let setup = setup.unwrap();
+    assert_eq!((setup.mode, u16::from(setup.laps)), (RaceMode::Circuit, want));
+    assert!(play_until(&mut game, &mut bot, 60.0, |g, _| matches!(g.mode, Mode::Race(_))), "the host loads it too");
+    let Mode::Race(r) = &game.mode else { unreachable!() };
+    assert_eq!(u16::from(r.laps as u8), want, "the race runs those laps");
+    assert!(r.route.loops, "a circuit");
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Each racer starts on its own grid slot (the humans in the server's racer order): a game that joined second takes
+/// slot 1, and its car stands where the track's second slot is.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_guest_game_starts_on_its_own_grid_slot() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (server, code) = start_server();
+    let mut ann = Bot::join("Ann", &code, 0);
+    assert!(run(&mut [&mut ann], 10, |b| b[0].net.link == Link::Online));
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.race_flow.quick_free_run = true;
+    game.explore(None).unwrap();
+    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)) });
+    assert!(play_until(&mut game, &mut ann, 30.0, |g, _| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)));
+    assert!(!game.online_play.net.as_ref().unwrap().is_host());
+    let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
+    ann.net.pick_race(RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 });
+    assert!(play_until(&mut game, &mut ann, 60.0, |g, _| matches!(g.online_play.stage, Stage::Ready { .. })));
+    let Mode::Race(r) = &game.mode else { panic!("in the race") };
+    assert!(r.route.grid.len() > 1, "the track has more than one slot");
+    assert_eq!(r.grid_slot, 1, "second in the server's list: the second slot");
+    let (at, _) = r.route.grid[1];
+    let car = game.sim.drive.as_ref().unwrap().state.position;
+    assert!(car.truncate().distance(at.truncate()) < 1.0, "the car stands on slot 1: {car:?} vs {at:?}");
+    drop(ann);
+    drop(game);
+    server.stop();
+}
+
+/// The live order follows the others' poses: a bot driving the route ahead of the host is first, the host second;
+/// once the host is across the line first (its own finish time earlier), the order reads the other way and the place
+/// at the line is the first.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_live_order_follows_the_others_poses() {
+    use crate::online_race::ME;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = host_with_bot("order");
+    let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 };
+    game.online_play.net.as_ref().unwrap().pick_race(setup);
+    assert!(play_until(&mut game, &mut bot, 60.0, |g, b| matches!(g.mode, Mode::Race(_))
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
+    let (road, z, start_at, len) = {
+        let Mode::Race(r) = &game.mode else { unreachable!() };
+        (r.route.road.clone(), r.route.grid[0].0.z, r.route.start_at, r.route.road.length)
+    };
+    let bot_id = game.online_play.net.as_ref().unwrap().others()[0].0;
+    // The bot drives two laps at 300 m/s from the start line, the host stands still.
+    let t0 = Instant::now();
+    let total = 2.0 * len;
+    let done = play_until_with(
+        &mut game,
+        &mut bot,
+        120.0,
+        |_, b| {
+            let along = (300.0 * t0.elapsed().as_secs_f32()).min(total + 50.0);
+            let p = road.point_at((start_at + along) % len);
+            let mut car = car_at(0.0);
+            car.position = [p.x, p.y, z];
+            car.speed = 300.0;
+            b.pump(Some(&car));
+        },
+        // Ready once the bot has been driven past its two laps and seen across the line.
+        |_| 300.0 * t0.elapsed().as_secs_f32() >= total + 30.0,
+    );
+    assert!(done, "the bot's two laps were seen");
+    let o = &game.online_play.order;
+    assert_eq!(o.order, vec![bot_id, ME], "the bot is ahead, the host second");
+    assert_eq!(o.me_place, Some(2));
+    // The host crosses its own line at an earlier race time than the bot did: it is first at the line.
+    if let Mode::Race(r) = &mut game.mode {
+        r.racers.me.finished = Some(0.5);
+    }
+    assert!(play_until(&mut game, &mut bot, 10.0, |g, _| g.online_play.order.at_line.is_some()));
+    assert_eq!(game.online_play.order.order, vec![ME, bot_id]);
+    assert_eq!(game.online_play.order.at_line, Some(1));
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Like [`play_until`] with the bot's pose chosen by `drive` (called once per step before the check).
+fn play_until_with(
+    game: &mut Game,
+    bot: &mut Bot,
+    secs: f32,
+    mut drive: impl FnMut(&mut Game, &mut Bot),
+    mut done: impl FnMut(&mut Game) -> bool,
+) -> bool {
+    let end = Instant::now() + Duration::from_secs_f32(secs);
+    while Instant::now() < end {
+        game.step_for(1.0 / 60.0).unwrap();
+        drive(game, bot);
+        if done(game) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    false
+}
+
+#[test]
+fn the_order_ranks_finishers_by_time_then_the_rest_by_progress() {
+    use crate::online_race::rank_racers;
+    // Two across the line (the earlier time first), then by laps done.
+    let runs = [(1, 2.0, None), (2, 3.0, Some(95.0)), (3, 2.5, None), (4, 3.0, Some(90.0))];
+    assert_eq!(rank_racers(&runs), vec![4, 2, 3, 1]);
+    assert_eq!(rank_racers(&[]), Vec::<u32>::new());
+    assert_eq!(crate::online_race::ordinal(1), "1st");
+    assert_eq!(crate::online_race::ordinal(2), "2nd");
+    assert_eq!(crate::online_race::ordinal(3), "3rd");
+    assert_eq!(crate::online_race::ordinal(4), "4th");
+    assert_eq!(crate::online_race::ordinal(11), "11th");
+    assert_eq!(crate::online_race::ordinal(12), "12th");
+}
+
+/// A game hosting a sprint with a bot guest, both loaded and the race running (the green has passed on the server).
+fn running_sprint(tag: &str) -> (Game, Bot, std::path::PathBuf, u16, u64) {
+    let (mut game, mut bot, dir) = host_with_bot(tag);
+    let track = game.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
+    game.online_play.net.as_ref().unwrap().pick_sprint(u32::from(track));
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, b| matches!(g.mode, Mode::Race(_))
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 20.0, |g, _| matches!(g.online_play.stage, Stage::Armed { .. })));
+    let Stage::Armed { go_at_us, .. } = game.online_play.stage else { unreachable!() };
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
+    (game, bot, dir, track, go_at_us)
+}
+
+/// The game's own server holds a finish against the ground covered (it has the track's length from the game's data):
+/// a guest that reports a believable time without having driven is flagged in the results. With no track data the
+/// check would be off (`ob-server`'s own test covers that), so a flag here shows the game fills `ServerConfig::tracks`.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_game_hosted_server_checks_the_ground_covered() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir, track, go_at_us) = running_sprint("progress");
+    let min_ms = game.online_track_table().min_race_ms(&RaceSetup::sprint(u32::from(track))).expect("the track is known");
+    let ms = min_ms.max(2_000) + 500;
+    assert!(play_until(&mut game, &mut bot, 60.0, |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
+        >= go_at_us + u64::from(ms) * 1000 + 1_500_000));
+    bot.net.finish(ms + 1_000);
+    assert!(game.online_race_finished(ms as f32 / 1000.0).is_some());
+    assert!(play_until(&mut game, &mut bot, 20.0, |_, b| b.events.iter().any(|e| matches!(e, NetEvent::Results { .. }))));
+    let lines = bot.events.iter().find_map(|e| if let NetEvent::Results { lines, .. } = e { Some(lines.clone()) } else { None }).unwrap();
+    let guest = lines.iter().find(|l| l.name == "Guest").expect("the guest is listed");
+    assert_eq!(guest.status, FinishStatus::Finished);
+    assert!(guest.flagged, "a finish with no ground covered is flagged: {lines:?}");
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The host's pause menu lists the players the server removed for flagged results and lets one back in: keyboard
+/// (Accept, Back) and the pause menu's entry only while there is somebody to let in; the player can then join again.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_host_lets_a_removed_player_back_in_from_the_pause_menu() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir, _track, _go) = running_sprint("letin");
+    let has_entry = |g: &Game| matches!(&g.icon_menu(MenuKind::ExplorePause),
+        Mode::Menu(Menu::Icons(m, _)) if m.options.iter().any(|o| o.action == Action::LetBackIn));
+    assert!(!has_entry(&game), "nobody was removed: no entry");
+    // The guest claims a speed no car reaches, over several seconds: flagged three times, more than a second apart.
+    let mut fast = car_at(5.0);
+    fast.speed = 400.0;
+    fast.velocity = [400.0, 0.0, 0.0];
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut host_told = false;
+    while Instant::now() < end && !host_told {
+        game.step_for(1.0 / 60.0).unwrap();
+        bot.pump(Some(&fast));
+        host_told = game.online_play.net.as_ref().is_some_and(|n| n.barred() == ["guest"]);
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(host_told, "the host is told whom the server removed");
+    assert!(bot.events.iter().any(|e| matches!(e, NetEvent::Notice(t) if t.contains("Removed from the room"))));
+    assert!(has_entry(&game), "the pause menu offers it");
+    // Open the list, back out, open again.
+    game.mode = game.icon_menu(MenuKind::ExplorePause);
+    game.act(Action::LetBackIn, MenuKind::ExplorePause).unwrap();
+    let Mode::Menu(Menu::Icons(m, MenuKind::RemovedPlayers)) = &game.mode else { panic!("the list of removed players") };
+    assert_eq!(m.options.iter().map(|o| o.action).collect::<Vec<_>>(), vec![Action::LetBackInPlayer(0)]);
+    assert_eq!(m.extra[0].iter().map(|e| e.1.as_str()).collect::<Vec<_>>(), vec!["guest"], "titled with the name");
+    game.menu_key(Key::Back).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "Back: the pause menu");
+    game.act(Action::LetBackIn, MenuKind::ExplorePause).unwrap();
+    game.menu_key(Key::Accept).unwrap();
+    // Accept plays the strip's FORWARD first, then acts.
+    for _ in 0..120 {
+        if !matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::RemovedPlayers))) {
+            break;
+        }
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "the pause menu again");
+    let mut told = false;
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end && !told {
+        game.step_for(1.0 / 60.0).unwrap();
+        told = game.online_play.net.as_ref().is_some_and(|n| n.barred().is_empty());
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert!(told, "the server cleared the list");
+    assert!(!has_entry(&game), "nobody left to let in: the entry is gone");
+    // The player joins again.
+    drop(bot);
+    let code = JoinCode::parse(game.online_play.net.as_ref().unwrap().code.as_deref().unwrap()).unwrap();
+    let mut again = Bot::join("Guest", &code, 2);
+    assert!(play_until(&mut game, &mut again, 30.0, |g, b| b.net.link == Link::Online
+        && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)));
+    drop(again);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// With Online off nothing opens a socket: no `Net`, no network attempt, in the game and in building its menus.
 #[test]
 fn online_off_makes_no_network_attempt() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let before = ob_net::network_attempts();
     assert!(OnlineConfig::from_vars(|_| None).is_none());
-    let p = crate::online_sprint::OnlinePlay::default();
+    let p = crate::online_race::OnlinePlay::default();
     assert!(p.net.is_none());
-    let v = screens::explore_pause_menu_online(false, false, false);
-    assert!(v.iter().all(|o| o.action != Action::OnlineSprint), "the native list is unchanged");
+    let v = screens::explore_pause_menu_online(false, false, false, true);
+    assert!(v.iter().all(|o| o.action != Action::OnlineRace), "the native list is unchanged");
     assert_eq!(ob_net::network_attempts(), before);
 }
 
@@ -507,6 +876,161 @@ fn a_game_without_online_ticks_without_a_network_attempt() {
     }
     assert!(game.online_play.net.is_none());
     assert_eq!(ob_net::network_attempts(), before, "no socket was opened");
+}
+
+/// A player busy in a career race, a shop or a shop scene is never pulled into the host's online race: its game does
+/// not load it, its screen and its career stay as they were, the server counts it out after the load time-out, the
+/// race runs with the others (the results show who sat out), and back in free roam the same player loads the next one.
+fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> bool) {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config.countdown_us = 600_000;
+    s.config.load_timeout_us = 3_000_000;
+    let server = s.start().expect("server starts");
+    let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let mut ann = Bot::join("Ann", &code, 0);
+    assert!(run(&mut [&mut ann], 10, |b| b[0].net.link == Link::Online));
+    let mut cid = Bot::join("Cid", &code, 1);
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.race_flow.quick_free_run = true;
+    game.profile = Some(Profile::new("Guest"));
+    game.explore(None).unwrap();
+    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)) });
+    let mut step = |game: &mut Game, ann: &mut Bot, cid: &mut Bot| {
+        game.step_for(1.0 / 60.0).unwrap();
+        ann.pump(Some(&car_at(5.0)));
+        cid.pump(Some(&car_at(9.0)));
+        std::thread::sleep(Duration::from_millis(8));
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3) {
+        step(&mut game, &mut ann, &mut cid);
+    }
+    assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "all three are in the room");
+    enter(&mut game);
+    assert!(busy_still(&game), "the guest is busy");
+    let before = format!("{:?}", game.profile);
+    let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 };
+    let (na, nc) = (ann.events.len(), cid.events.len());
+    ann.net.pick_race(setup);
+    let (mut go, mut loaded) = (None, false);
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end && go.is_none() {
+        step(&mut game, &mut ann, &mut cid);
+        assert_eq!(game.online_play.stage, Stage::None, "the busy guest is not pulled in");
+        assert!(busy_still(&game), "its screen is untouched");
+        if !loaded && ann.events[na..].iter().any(|e| matches!(e, NetEvent::Load { .. })) && cid.events[nc..].iter().any(|e| matches!(e, NetEvent::Load { .. })) {
+            loaded = true;
+            ann.net.race_ready();
+            cid.net.race_ready();
+        }
+        go = ann.events[na..].iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+    }
+    let go = go.expect("the race goes ahead without the guest");
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && ann.net.server_time_us() < go + 2_000_000 {
+        step(&mut game, &mut ann, &mut cid);
+    }
+    ann.net.finish_value(RaceValue::Time(1_900));
+    cid.net.finish_value(RaceValue::Time(2_100));
+    let mut lines = Vec::new();
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end && lines.is_empty() {
+        step(&mut game, &mut ann, &mut cid);
+        lines = ann.events[na..]
+            .iter()
+            .find_map(|e| if let NetEvent::Results { lines, .. } = e { Some(lines.clone()) } else { None })
+            .unwrap_or_default();
+    }
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let sat = lines.iter().find(|l| l.name == "Guest").expect("the guest is listed");
+    assert_eq!(sat.status, FinishStatus::Left, "shown as having sat out");
+    assert_eq!(lines.iter().filter(|l| l.status == FinishStatus::Finished).count(), 2);
+    assert_eq!(game.online_play.stage, Stage::None);
+    assert!(busy_still(&game));
+    assert_eq!(format!("{:?}", game.profile), before, "the guest's career is untouched");
+
+    // Back in free roam it joins the next race.
+    game.explore(None).unwrap();
+    let nc = cid.events.len();
+    ann.net.pick_race(setup);
+    let end = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < end && !matches!(game.online_play.stage, Stage::Ready { .. }) {
+        step(&mut game, &mut ann, &mut cid);
+        if cid.events[nc..].iter().any(|e| matches!(e, NetEvent::Load { .. })) {
+            cid.net.race_ready();
+        }
+    }
+    assert!(matches!(game.online_play.stage, Stage::Ready { .. }), "joins the next race from free roam");
+    drop((ann, cid, game));
+    server.stop();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_guest_in_a_career_race_is_not_pulled_into_the_online_race() {
+    busy_guest_sits_out(
+        |g| {
+            let race = g
+                .game_data
+                .career
+                .stage_events(&g.game_data.root, 1)
+                .iter()
+                .find(|e| {
+                    e.kind == career::EventKind::Circuit
+                        && g.game_data.career.tracks.get(&e.races[0].0).is_some_and(|t| t.region == EXPLORE_REGION)
+                })
+                .map(|e| e.index)
+                .expect("a city circuit");
+            g.start_race(race, false, false).unwrap();
+        },
+        |g| matches!(g.mode, Mode::Race(_)) && g.race_flow.event.is_some(),
+    );
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_guest_in_a_shop_is_not_pulled_into_the_online_race() {
+    busy_guest_sits_out(
+        |g| g.mode = g.icon_menu(MenuKind::Graphics),
+        |g| matches!(g.mode, Mode::Menu(Menu::Icons(_, MenuKind::Graphics))),
+    );
+}
+
+/// A shop's drive-in scene plays out on its own in a few seconds, so it is checked at the load itself: while it
+/// plays the game is busy, and a load that arrives then is not answered.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_guest_in_a_shop_scene_is_not_pulled_into_the_online_race() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.explore(None).unwrap();
+    let n = game.game_data.career.shops.len();
+    assert!((0..n).any(|i| game.start_shop_scene(ob_sim::shop_scene::SceneKind::Enter, i)), "a shop scene starts");
+    assert!(game.scenes.shop.is_some() && !game.online_free_roam(), "busy while the scene plays");
+    let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 };
+    game.online_event(NetEvent::Load { setup, racers: vec![1, 2] });
+    assert_eq!(game.online_play.stage, Stage::None, "the load is not answered");
+    assert!(game.scenes.shop.is_some(), "the scene plays on");
+}
+
+/// The busy test: what counts as free roam.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn only_free_roam_and_its_pause_can_be_loaded_into_a_race() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut game = Game::new().unwrap();
+    game.quick.car = Some("350Z".into());
+    game.explore(None).unwrap();
+    assert!(game.online_free_roam());
+    game.mode = game.icon_menu(MenuKind::ExplorePause);
+    assert!(game.online_free_roam(), "the pause menu over free roam");
+    game.mode = game.icon_menu(MenuKind::Graphics);
+    assert!(!game.online_free_roam(), "a shop");
 }
 
 /// A stranger burns the hosted game's code: the host is told the new code and keeps its own connection.

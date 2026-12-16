@@ -87,6 +87,22 @@ pub struct ServerConfig {
     /// Quick-chat phrases per `say_window_us`.
     pub say_burst: u32,
     pub say_window_us: u64,
+    /// Plausibility (#724): the fastest speed believed, in metres per second (a claim above it, or ground covered
+    /// faster than it). Far above any car with nitrous (the lap floor above assumes 120).
+    pub max_speed_mps: f32,
+    /// Plausibility: metres a pose may be ahead of what `max_speed_mps` allows (jitter, a burst after a stall).
+    pub jump_slack_m: f32,
+    /// Plausibility: how often the reference position moves forward while racing.
+    pub watch_window_us: u64,
+    /// Plausibility: resets a racer may announce in one race.
+    pub max_resets: u32,
+    /// Flags (one per incident, at most one per `flag_cooldown_us`) in one stay in a room before the player is
+    /// removed from it.
+    pub max_flags: u32,
+    pub flag_cooldown_us: u64,
+    /// With track data: a finish needs at least this part per thousand of laps times the route length driven, as the
+    /// positions showed it (inferred: half; a shortcut or a reset takes some off).
+    pub progress_permille: u32,
 }
 
 impl Default for ServerConfig {
@@ -111,6 +127,13 @@ impl Default for ServerConfig {
             resume_grace_us: 30_000_000,
             say_burst: 4,
             say_window_us: 5_000_000,
+            max_speed_mps: 150.0,
+            jump_slack_m: 30.0,
+            watch_window_us: 1_000_000,
+            max_resets: 10,
+            max_flags: 3,
+            flag_cooldown_us: 1_000_000,
+            progress_permille: 500,
         }
     }
 }
@@ -152,6 +175,8 @@ enum Stage {
 pub(crate) struct Conn {
     stage: Stage,
     connected_us: u64,
+    /// Taken out of its room by the server: it may stay connected without joining (the hello timeout is off).
+    parked: bool,
     strikes: u32,
     overflow: u32,
     control: Bucket,
@@ -171,6 +196,9 @@ pub(crate) struct Player {
     pub profile: Profile,
     pub room: String,
     say: Bucket,
+    /// Flags in this stay in the room, and when the last one was.
+    pub flags: u32,
+    pub last_flag_us: u64,
 }
 
 pub(crate) struct Room {
@@ -179,6 +207,8 @@ pub(crate) struct Room {
     pub players: Vec<u32>,
     pub host: u32,
     pub race: Option<ActiveRace>,
+    /// Players the server removed for flags: (lower-case name, connection) until the host lets them in.
+    pub barred: Vec<(String, ConnId)>,
 }
 
 struct Reservation {
@@ -253,6 +283,7 @@ impl Hub {
         let conn = Conn {
             stage: Stage::New,
             connected_us: now,
+            parked: false,
             strikes: 0,
             overflow: 0,
             control: Bucket::new(c.control_per_sec * 2.0, c.control_per_sec, now),
@@ -320,7 +351,7 @@ impl Hub {
             .conns
             .iter()
             .filter(|(_, c)| {
-                !matches!(c.stage, Stage::Joined(_)) && now.saturating_sub(c.connected_us) > self.cfg.hello_timeout_us
+                !c.parked && !matches!(c.stage, Stage::Joined(_)) && now.saturating_sub(c.connected_us) > self.cfg.hello_timeout_us
             })
             .map(|(&id, _)| id)
             .collect();
@@ -363,6 +394,7 @@ impl Hub {
                     }
                     return;
                 }
+                self.watch_pose(pid, &pose, now);
                 let Some(p) = self.players.get(&pid) else { return };
                 // Every pose is relayed, also one that overtook a newer one on a jittery link: the receiver orders
                 // by time and uses what is still useful (the rate cap above is what bounds the traffic).
@@ -454,6 +486,9 @@ impl Hub {
             if r.players.iter().any(|p| self.players.get(p).is_some_and(|p| p.profile.name.to_lowercase() == lower)) {
                 return self.refuse(cid, RefuseReason::NameTaken, now);
             }
+            if r.barred.iter().any(|(n, c)| *n == lower || *c == cid) {
+                return self.refuse(cid, RefuseReason::Removed, now);
+            }
         }
         let id = reuse_id.unwrap_or_else(|| {
             let id = self.next_player;
@@ -463,7 +498,7 @@ impl Hub {
         let token = fresh_token();
         let c = &self.cfg;
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
-        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say });
+        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say, flags: 0, last_flag_us: 0 });
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);
         }
@@ -472,6 +507,7 @@ impl Hub {
             players: Vec::new(),
             host: id,
             race: None,
+            barred: Vec::new(),
         });
         r.players.push(id);
         self.send(cid, ServerMsg::Joined { player: id, token });
@@ -551,6 +587,15 @@ impl Hub {
             ClientMsg::RaceReady => self.race_ready(cid, pid, &room, now),
             ClientMsg::FinishReport(value) => self.finish_report(cid, pid, &room, value, now),
             ClientMsg::AbortRace => self.abort_race(cid, pid, &room, now),
+            ClientMsg::LetRejoin { name } => self.let_rejoin(cid, pid, &room, &name),
+        }
+    }
+
+    /// A removed player's connection goes back to "greeted": it may join another room, not this one.
+    pub(crate) fn greeted_again(&mut self, cid: ConnId) {
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.stage = Stage::Greeted;
+            c.parked = true;
         }
     }
 
@@ -559,7 +604,7 @@ impl Hub {
     }
 
     /// Takes a player out of its room (a leave, a drop or a kick). With `reserve` its slot can be taken back.
-    fn remove_player(&mut self, pid: u32, now: u64, reserve: bool) {
+    pub(crate) fn remove_player(&mut self, pid: u32, now: u64, reserve: bool) {
         let Some(p) = self.players.remove(&pid) else { return };
         if reserve && p.token != [0; 16] {
             self.reservations.insert(

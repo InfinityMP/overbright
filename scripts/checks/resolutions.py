@@ -69,6 +69,8 @@ SCREENS = {
     "settings_main_enhanced": ("settings_main_enhanced", "fe"),
     "settings_advanced": ("settings_advanced", "fe"),
     "car_select": ("qrcars", "fe"),
+    "online_modes": ("online_pick_modes", "fe"),
+    "online_options": ("online_pick_options", "fe"),
     "parts_browser": ("parts", "fe"),
     "world_map": ("worldmap", "game"),
     "race_hud": ("lapko", "game"),

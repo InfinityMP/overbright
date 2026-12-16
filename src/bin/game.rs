@@ -248,6 +248,6 @@ mod update;
 mod online_presence;
 #[path = "game/online_net.rs"]
 mod online_net;
-#[path = "game/online_sprint.rs"]
-mod online_sprint;
+#[path = "game/online_race.rs"]
+mod online_race;
 

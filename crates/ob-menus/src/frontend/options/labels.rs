@@ -78,7 +78,7 @@ pub(crate) const FIX_MODELS: u32 = 0xC1_04E0_7A;
 pub(crate) const PHOTO_MODE_ROW: u32 = 0xC1_04E0_90;
 pub const PHOTO_MODE: u32 = 0xC1_04E0_91;
 /// The explore pause menu's item for the host of an online game.
-pub const ONLINE_SPRINT: u32 = 0xC1_04E1_00;
+pub const ONLINE_RACE: u32 = 0xC1_04E1_00;
 // Modern extras (docs/playing/modern-extras.md); 0xC0.., clear of the ids above.
 pub(crate) const LOW_LATENCY: u32 = 0xC1_04E0_C0;
 pub(crate) const REPLAY_CAMERAS: u32 = 0xC1_04E0_C1;
@@ -196,6 +196,10 @@ pub(crate) const RAIN_ON_LENS: u32 = 0xC1_04E0_6A;
 pub const SAVED_RACES: u32 = 0xC1_04E1_01;
 /// The title the saved-race strip gives an entry before the preset's own name is set.
 pub const SAVED_RACE: u32 = 0xC1_04E1_02;
+/// The host's pause menu item that lists the players the server removed.
+pub const LET_BACK_IN: u32 = 0xC1_04E1_03;
+/// The title the removed-players strip gives an entry before the player's name is set.
+pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -263,7 +267,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         FIX_MODELS => "Fix Original Model Errors",
         PHOTO_MODE_ROW => "Photo Mode in Pause Menu",
         PHOTO_MODE => "Photo Mode",
-        ONLINE_SPRINT => "Online Sprint",
+        ONLINE_RACE => "Online Race",
         LOW_LATENCY => "Low Latency",
         REPLAY_CAMERAS => "Replay Cameras",
         HUD_PALETTE => "HUD Colours",
@@ -343,6 +347,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         RAIN_ON_LENS => "Rain on the Lens",
         SAVED_RACES => "Saved Races",
         SAVED_RACE => "Saved Race",
+        LET_BACK_IN => "Let Player Back In",
+        REMOVED_PLAYER => "Removed Player",
         _ => return None,
     })
 }
