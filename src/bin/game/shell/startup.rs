@@ -43,6 +43,9 @@ fn malloc_with_huge_pages() {
 const EXIT_FLUSH: std::time::Duration = std::time::Duration::from_millis(1000);
 
 pub(crate) fn main() -> Result<()> {
+    // This thread runs the simulation's ticks: the floating-point control state is the default from here on and
+    // nothing changes it again (`ob_core::float_env`).
+    ob_core::float_env::set_default();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     malloc_with_huge_pages();
     // The start's clock for the log's waits (`qol::waits`).

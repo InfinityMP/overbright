@@ -61,12 +61,12 @@ fn a_package_installs_into_its_own_folder() {
     assert_eq!(info.source, "Test Roads.tpf");
     let road = game()[0].tex.hash;
     assert!(packages.join("test-roads/world").join(format!("{road:08X}.png")).is_file());
-    assert_eq!(std::fs::read_dir(packages.join("test-roads/car")).unwrap().count(), 1);
+    assert_eq!(ob_core::dir_order::read_dir(packages.join("test-roads/car")).unwrap().count(), 1);
     assert!(line.ok && line.line.contains("2 of 3 textures") && line.line.contains("1 not found"), "{}", line.line);
     // The player's package is only read; nothing else is left behind.
     assert_eq!(std::fs::read(&src).unwrap(), package_bytes());
     let names: Vec<String> =
-        std::fs::read_dir(&packages).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        ob_core::dir_order::read_dir(&packages).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(names, ["test-roads"], "no temporary folder left");
     // A second import of the same file gets its own id.
     let (again, _) = install(&pkg, &src, &game(), &packages, &|_, _| {}).unwrap();
@@ -120,7 +120,7 @@ fn broken_and_foreign_packages_install_nothing() {
     let o = outcome_line("broken.tpf", &r);
     assert_eq!(r.as_ref().unwrap().1.unsupported, 1);
     assert!(!o.ok && o.id.is_none(), "{}", o.line);
-    assert_eq!(std::fs::read_dir(&packages).map_or(0, |d| d.count()), 0, "no package folder, no leftover");
+    assert_eq!(ob_core::dir_order::read_dir(&packages).map_or(0, |d| d.count()), 0, "no package folder, no leftover");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -198,7 +198,7 @@ pub struct Listed {
 pub fn list_in(packs: &Path) -> Vec<Listed> {
     let order = load_order(packs);
     let mut found: BTreeMap<String, std::result::Result<Pack, String>> = BTreeMap::new();
-    if let Ok(rd) = std::fs::read_dir(packs) {
+    if let Ok(rd) = ob_core::dir_order::read_dir(packs) {
         for e in rd.flatten() {
             let Ok(name) = e.file_name().into_string() else { continue };
             if name.starts_with('.') || !e.file_type().is_ok_and(|t| t.is_dir()) {

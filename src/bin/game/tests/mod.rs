@@ -126,6 +126,9 @@ mod waits_log;
 // The start's and the menus' waits (docs/original/start-and-menus.md).
 #[cfg(test)]
 mod start_and_menus;
+// The floating-point control state is checked at the start of every tick (#702).
+#[cfg(test)]
+mod float_env_tick;
 #[cfg(test)]
 pub(crate) mod test_isolation;
 mod traffic;

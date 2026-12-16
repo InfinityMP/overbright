@@ -141,7 +141,7 @@ pub fn fingerprint(domain: Domain, slots: &[(u32, &str)], max_dimension: u32) ->
         let _ = writeln!(out, "root {}", root.display());
         // File names as the file system matches them (case-blind on Windows).
         let fold = |n: &str| if cfg!(windows) { n.to_ascii_lowercase() } else { n.to_string() };
-        let names: HashMap<String, String> = std::fs::read_dir(root)
+        let names: HashMap<String, String> = ob_core::dir_order::read_dir(root)
             .ok()?
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())

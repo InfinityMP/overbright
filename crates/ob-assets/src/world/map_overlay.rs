@@ -595,6 +595,7 @@ impl Grid {
     /// Hand `f` every placement that could be nearer to `at` than `best`
     /// (rings of cells outwards until the next ring is farther than the
     /// best found).
+    #[allow(clippy::disallowed_methods, reason = "the keys are sorted before use")]
     fn visit(&self, at: Vec3, best: &mut Best, mut f: impl FnMut(u32, &mut Best)) {
         for &i in &self.odd {
             f(i, best);
@@ -609,8 +610,10 @@ impl Grid {
             .max()
             .unwrap_or(0);
         if !at.is_finite() || reach > 512 {
-            for l in self.cells.values() {
-                for &i in l {
+            let mut keys: Vec<&(i32, i32)> = self.cells.keys().collect();
+            keys.sort_unstable();
+            for k in keys {
+                for &i in &self.cells[k] {
                     f(i, best);
                 }
             }
@@ -898,6 +901,7 @@ impl World {
     /// before the call is the original, which this keeps at hand ([`Base`])
     /// for every later call: an edit then re-derives the placements from
     /// original and mod without a reload.
+    #[allow(clippy::disallowed_methods, reason = "sorted right after")]
     pub fn reapply_map_mod(&mut self, region: &str, folder: &str, map: &MapMod) -> bool {
         // The looks come off first (the edits below work on the models as loaded) and are made again at the end.
         let looks_before = self.look_state();

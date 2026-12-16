@@ -618,7 +618,7 @@ pub fn recover(set: &Path) -> Result<bool, Refusal> {
         std::fs::remove_file(&journal).map_err(|e| import::io_err("cannot write", &journal, e))?;
     } else {
         // No journal: nothing was committed; what is left is an unfinished preparation.
-        for p in std::fs::read_dir(&bundles).into_iter().flatten().flatten().map(|e| e.path()) {
+        for p in ob_core::dir_order::read_dir(&bundles).into_iter().flatten().flatten().map(|e| e.path()) {
             if p.extension().is_some_and(|x| x == "new") {
                 found = true;
                 let _ = std::fs::remove_file(&p);

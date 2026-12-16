@@ -25,7 +25,7 @@ fn is_font(name: &str) -> bool {
 /// The files of `dir/rel` (recursively, sorted) that `keep` accepts, as logical paths with their bytes. A file that is
 /// not a valid logical path, is a link or is too large to share is left out.
 fn walk(dir: &Path, rel: &str, depth: usize, keep: &dyn Fn(&str, &Path) -> bool, out: &mut Vec<(String, Vec<u8>)>) {
-    let Ok(rd) = std::fs::read_dir(dir.join(rel)) else { return };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir.join(rel)) else { return };
     let mut names: Vec<_> = rd.flatten().collect();
     names.sort_by_key(|e| e.file_name());
     for e in names {
@@ -70,7 +70,7 @@ pub(super) fn ui_art_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
 /// The fonts of each language the mod holds (`text/<language>/fonts/*.bin`, kept when they read), for the language
 /// folders whose key is a pack folder's.
 pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
-    let Ok(rd) = std::fs::read_dir(dir.join("text")) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir.join("text")) else { return Vec::new() };
     let mut keys: Vec<String> = rd
         .flatten()
         .filter(|e| e.path().is_dir())

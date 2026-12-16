@@ -280,7 +280,7 @@ fn set_dir(base: &Path, id: Option<&str>) -> Result<PathBuf, String> {
     {
         return Ok(base.join(id));
     }
-    let sets: Vec<PathBuf> = std::fs::read_dir(base)
+    let sets: Vec<PathBuf> = ob_core::dir_order::read_dir(base)
         .map_err(|e| format!("{}: {e}", base.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.join("import.toml").is_file())

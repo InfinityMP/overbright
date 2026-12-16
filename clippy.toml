@@ -1,0 +1,12 @@
+disallowed-methods = [
+  { path = "std::collections::HashMap::iter", reason = "hash order differs between PCs; sort, or use a BTreeMap (#702)" },
+  { path = "std::collections::HashMap::iter_mut", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::keys", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::values", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::values_mut", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::drain", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::into_keys", reason = "hash order; see #702" },
+  { path = "std::collections::HashMap::into_values", reason = "hash order; see #702" },
+  { path = "std::collections::HashSet::iter", reason = "hash order; see #702" },
+  { path = "std::collections::HashSet::drain", reason = "hash order; see #702" },
+]

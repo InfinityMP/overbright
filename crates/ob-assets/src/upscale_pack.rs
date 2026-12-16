@@ -676,7 +676,7 @@ mod tests {
         });
         let got = image::open(&path).unwrap().to_rgba8().into_raw();
         assert!(got == image(10) || got == image(200));
-        let names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = ob_core::dir_order::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["0000ABCD.png"], "only the picture is left");
         let reference = d.join("reference.png");
         image::save_buffer_with_format(&reference, &image(10), w, h, image::ColorType::Rgba8, image::ImageFormat::Png).unwrap();

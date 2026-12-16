@@ -325,7 +325,7 @@ pub fn text_source(root: &Path, language: &str) -> String {
 /// The language files of the game folder alone ([`installed_languages`] without what mod packs add).
 pub fn game_languages(root: &Path) -> Vec<String> {
     let Some(dir) = ob_formats::formats::viv::find_ci(root, "LANGUAGES") else { return Vec::new() };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return Vec::new() };
     let mut v: Vec<String> = rd
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
@@ -533,6 +533,13 @@ pub fn windows_candidates(
 }
 
 #[cfg_attr(windows, allow(dead_code))]
+/// The entries of `dir`, by name: the candidates are tried in one order on every machine.
+fn sorted_children(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = ob_core::dir_order::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    v.sort();
+    v
+}
+
 fn unix_candidates() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
     let game = "EA GAMES/Need for Speed Underground 2";
@@ -542,9 +549,7 @@ fn unix_candidates() -> Vec<PathBuf> {
         let lib = home.join(steam).join("steamapps");
         v.push(lib.join("common/Need for Speed Underground 2"));
         // Proton prefixes of non-Steam installs.
-        if let Ok(d) = std::fs::read_dir(lib.join("compatdata")) {
-            prefixes.extend(d.filter_map(|e| e.ok()).map(|e| e.path().join("pfx")));
-        }
+        prefixes.extend(sorted_children(&lib.join("compatdata")).into_iter().map(|p| p.join("pfx")));
     }
     for parent in [
         "Games",
@@ -554,9 +559,7 @@ fn unix_candidates() -> Vec<PathBuf> {
         "Games/Heroic/Prefixes",
         ".cxoffice",
     ] {
-        if let Ok(d) = std::fs::read_dir(home.join(parent)) {
-            prefixes.extend(d.filter_map(|e| e.ok()).map(|e| e.path()));
-        }
+        prefixes.extend(sorted_children(&home.join(parent)));
     }
     for p in prefixes {
         for pf in ["Program Files (x86)", "Program Files"] {

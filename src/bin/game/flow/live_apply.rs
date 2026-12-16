@@ -54,7 +54,7 @@ pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
         .iter()
         .map(|k| format!("{}/{k}.toml", ob_asset_format::records::DIR))
         .collect();
-    if let Ok(rd) = std::fs::read_dir(root.join("tables")) {
+    if let Ok(rd) = ob_core::dir_order::read_dir(root.join("tables")) {
         let mut tables: Vec<String> =
             rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.ends_with(".toml")).collect();
         tables.sort();

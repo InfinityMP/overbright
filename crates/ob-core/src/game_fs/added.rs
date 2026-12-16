@@ -69,7 +69,7 @@ pub fn valid_name(name: &str) -> bool {
 /// The files directly in `dir`, by upper-case name (sub-folders are not part of a unit).
 fn files_of(dir: &Path) -> std::io::Result<BTreeMap<String, PathBuf>> {
     let mut out = BTreeMap::new();
-    for e in std::fs::read_dir(dir)?.flatten() {
+    for e in crate::dir_order::read_dir(dir)?.flatten() {
         if e.file_type().is_ok_and(|t| t.is_file())
             && let Some(n) = e.file_name().to_str()
         {

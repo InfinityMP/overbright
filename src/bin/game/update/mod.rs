@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
 use crate::sim::session::{RaceTick, SceneTick, SimSound, TickEvents, WorldMode};
 

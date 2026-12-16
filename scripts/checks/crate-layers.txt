@@ -25,6 +25,7 @@ cache ob-core
 cache::verify ob-render
 console ob-core
 diag ob-core
+dir_order ob-core
 diag::support nfsu2
 draw ob-core
 failed_load ob-core

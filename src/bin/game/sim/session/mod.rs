@@ -141,6 +141,8 @@ impl Session<'_> {
     /// in a race the race's tick. What the rest of the game takes from it
     /// comes back in the [`TickEvents`], in the order it was produced.
     pub(crate) fn step(&mut self, input: &TickInput) -> TickEvents {
+        // The floating-point control state is the default (debug builds, the gates: `NFSU2_FLOAT_ENV_CHECK=1`).
+        ob_core::float_env::assert_tick();
         let mut events = TickEvents::default();
         // The chase camera's Field Of View offset, as the tick took it.
         if let Some(d) = self.drive.as_mut() {

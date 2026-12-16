@@ -1,3 +1,4 @@
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 pub(crate) mod ai;
 pub(crate) mod car_id;
 pub(crate) mod drive;

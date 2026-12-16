@@ -162,6 +162,7 @@ impl CarField {
         self.ids = ids.to_vec();
     }
 
+    #[allow(clippy::disallowed_methods, reason = "any(): order-free")]
     pub(in crate::drive) fn has_record(&self, i: usize) -> bool {
         self.pairs.iter().any(|(&(a, b), p)| (a == i || b == i) && p.record.is_some())
     }
@@ -175,12 +176,17 @@ impl CarField {
     /// Each live car-car contact record (probe use): the two cars'
     /// identities ([`CarField::bind`]), the record's identity and its
     /// summed pushes (+0x60).
+    #[allow(clippy::disallowed_methods, reason = "sorted by the record's identity right after")]
     pub fn records(&self) -> Vec<(u64, u64, u64, f32)> {
-        self.pairs
+        let mut out: Vec<(u64, u64, u64, f32)> = self
+            .pairs
             .iter()
             .filter(|(_, p)| p.record.is_some())
             .filter_map(|(&(a, b), p)| Some((*self.ids.get(a)?, *self.ids.get(b)?, p.id, p.impulse)))
-            .collect()
+            .collect();
+        // The record's identity is unique: the list does not depend on the map's order.
+        out.sort_unstable_by_key(|r| r.2);
+        out
     }
 
     /// The identities ([`CarField::bind`]) of the cars the car named `id`

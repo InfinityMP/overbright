@@ -149,7 +149,7 @@ pub(crate) fn io_err(what: &str, p: &Path, e: std::io::Error) -> Refusal {
 
 /// Lists the content folders of `root` (§2). Reads only.
 pub fn scan(root: &Path) -> Result<Scan, Refusal> {
-    let top = std::fs::read_dir(root).map_err(|e| io_err("cannot read the game folder", root, e))?;
+    let top = ob_core::dir_order::read_dir(root).map_err(|e| io_err("cannot read the game folder", root, e))?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
     let mut exe = None;
@@ -179,6 +179,7 @@ pub fn scan(root: &Path) -> Result<Scan, Refusal> {
         )));
     }
     files.sort_by_key(|f: &SourceFile| f.path.to_ascii_uppercase());
+    skipped.sort();
     if let Some(w) = files.windows(2).find(|w| w[0].path.eq_ignore_ascii_case(&w[1].path)) {
         return Err(imp1(format!("{} and {} differ only in case", w[0].path, w[1].path)));
     }
@@ -191,7 +192,7 @@ fn walk(
     files: &mut Vec<SourceFile>,
     skipped: &mut Vec<(String, String)>,
 ) -> Result<(), Refusal> {
-    let rd = std::fs::read_dir(dir).map_err(|e| io_err("cannot read", dir, e))?;
+    let rd = ob_core::dir_order::read_dir(dir).map_err(|e| io_err("cannot read", dir, e))?;
     for e in rd {
         let e = e.map_err(|e| io_err("cannot read", dir, e))?;
         let name = e.file_name().to_string_lossy().into_owned();

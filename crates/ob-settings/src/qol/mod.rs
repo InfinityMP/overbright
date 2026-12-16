@@ -770,7 +770,7 @@ mod tests {
             ob_core::platform::fs::write_atomic(&path, b"second", durable).unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), b"second");
             // No temporary file is left.
-            let entries: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().collect();
+            let entries: Vec<_> = ob_core::dir_order::read_dir(path.parent().unwrap()).unwrap().collect();
             assert_eq!(entries.len(), 1);
         }
         // A failed rename (the target is a folder) keeps what was there
@@ -801,7 +801,7 @@ mod tests {
         let contents: Vec<Vec<u8>> = kept.iter().map(|p| std::fs::read(p).unwrap()).collect();
         assert_eq!(contents, vec![b"v2".to_vec(), b"v3".to_vec(), b"v4".to_vec()], "the newest three, oldest first");
         // The profile's folder holds the profile alone.
-        assert_eq!(std::fs::read_dir(profile.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(ob_core::dir_order::read_dir(profile.parent().unwrap()).unwrap().count(), 1);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

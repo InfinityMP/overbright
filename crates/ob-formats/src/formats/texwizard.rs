@@ -333,11 +333,7 @@ fn file_in(dir: &Path, name: &str) -> Option<PathBuf> {
     if exact.is_file() {
         return Some(exact);
     }
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)))
+    ob_core::dir_order::find_ci(dir, name, ob_core::dir_order::Kind::File)
 }
 
 /// Reads the pack in `dir`.
@@ -396,7 +392,7 @@ fn scan(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth == 0 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return };
     let mut subs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     subs.sort_by_key(|p| p.to_string_lossy().to_lowercase());
     for s in subs {
@@ -420,11 +416,7 @@ fn file_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
     if exact.is_dir() {
         return Some(exact);
     }
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name)))
+    ob_core::dir_order::find_ci(dir, name, ob_core::dir_order::Kind::Dir)
 }
 
 /// A path of TexWizard.json (`\` or `/`, relative to the game folder) on

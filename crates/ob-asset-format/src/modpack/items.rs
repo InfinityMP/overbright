@@ -100,7 +100,7 @@ pub fn compare(listed: &BTreeMap<String, Digest>, actual: &BTreeMap<String, Dige
 }
 
 fn walk(root: &std::path::Path, rel: &str, out: &mut Vec<(String, std::path::PathBuf)>) -> std::io::Result<()> {
-    for e in std::fs::read_dir(root.join(rel))? {
+    for e in ob_core::dir_order::read_dir(root.join(rel))? {
         let e = e?;
         let name = e.file_name().to_string_lossy().to_string();
         let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
