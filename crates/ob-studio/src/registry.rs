@@ -1059,6 +1059,21 @@ pub const COMMANDS: &[Command] = &[
         args: &[RUN_NAME, f("with", TEXT, Req::Yes, "The run to compare it with"), f("car", U32, Req::No, "Car number (default 0)")],
     },
     Command {
+        name: "runs.diff",
+        kind: CommandKind::Read,
+        summary: "Where two runs part ways: the first tick where any record differs (the player's inputs, every car's pose, speed, lap, wheels and drive channels, events, AI) with each value that differs, and the first tick whose state hash differs; two runs that match say so",
+        args: &[RUN_NAME, f("with", TEXT, Req::Yes, "The run to compare it with")],
+    },
+    Command {
+        name: "runs.diffstates",
+        kind: CommandKind::Read,
+        summary: "Every field that differs between two world state files (ob.state), each with its part of the world, its path and both values (the first 40 are listed, the count is complete); files of the same moment of a run match",
+        args: &[
+            f("state", TEXT, Req::Yes, "The first state file"),
+            f("with", TEXT, Req::Yes, "The state file to compare it with"),
+        ],
+    },
+    Command {
         name: "runs.check",
         kind: CommandKind::Read,
         summary: "Whether a run file is complete (header, end, every tick, every channel it says it has) and can be raced against as a ghost in a race of the mod, with every reason when it is not",

@@ -2904,6 +2904,7 @@ dependencies = [
  "ob-render",
  "ob-sim",
  "ob-testkit",
+ "ob-world",
  "semver",
  "serde",
  "serde_json",

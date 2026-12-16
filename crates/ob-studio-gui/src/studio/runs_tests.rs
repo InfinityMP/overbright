@@ -657,3 +657,118 @@ fn make_a_race_from_a_run_is_one_undo_step_and_refuses_an_incomplete_run() {
     assert!(crate::editor::undo::undo(st), "one step");
     assert_eq!(st.session.map.races.len(), before);
 }
+
+/// The runs of [`ob_studio::runs::fixtures::sprint`] kept as `name`, each line changed by `edit` (the hash a root
+/// over the world that follows the records).
+fn keep_sprint(s: &Studio, name: &str, edit: impl Fn(&mut ob_studio::runs::format::Line)) {
+    use ob_studio::runs::format::Line;
+    let text: String = ob_studio::runs::fixtures::sprint(20.0, 0.0, 6)
+        .into_iter()
+        .map(|mut l| {
+            if let Line::Hash { tick, root, .. } = &mut l {
+                *root = Some(*tick * 7);
+            }
+            edit(&mut l);
+            l.write() + "\n"
+        })
+        .collect();
+    std::fs::write(library::path(&dir(s), name), text).unwrap();
+}
+
+fn plant_throttle(l: &mut ob_studio::runs::format::Line) {
+    use ob_studio::runs::format::Line;
+    if let Line::Input(i) = l
+        && i.tick == 100
+    {
+        i.throttle = 0.5;
+    }
+}
+
+/// The Difference tab: two runs that differ in one planted input name its tick, part and field; two that match say
+/// so.
+#[test]
+fn the_difference_tab_names_the_tick_the_part_and_the_field_and_equal_runs_say_so() {
+    use crate::editor::sim::difference;
+    let sc = Scratch::new("runs-difference");
+    let mut s = studio(&sc);
+    keep_sprint(&s, "plant-a", |_| {});
+    keep_sprint(&s, "plant-b", plant_throttle);
+    keep_sprint(&s, "plant-c", |_| {});
+    s.runs.changed();
+    enter(&mut s);
+    assert!(s.editor_tabs().iter().any(|t| t.0 == "difference"), "{:?}", s.editor_tabs());
+    let (d, sm, ctx) = (dir(&s), sim(&s), s.ctx.clone());
+    s.runs.open(&d, &sm, &ctx, "plant-a");
+    frames(&mut s, SIZE, 1.0, 3);
+    s.editor_pick_tab("difference");
+    frames(&mut s, SIZE, 1.0, 3);
+    assert!(difference::drawn(&s.ctx).headline.is_empty(), "no second run yet: nothing to report");
+    s.runs.compare(&d, &sm, "plant-b");
+    frames(&mut s, SIZE, 1.0, 3);
+    let shown = difference::drawn(&s.ctx);
+    assert!(shown.headline.contains("part ways at tick 100"), "{}", shown.headline);
+    assert_eq!(shown.rows, ["Your input | throttle | 1 | 0.5"]);
+    s.runs.compare(&d, &sm, "plant-b");
+    s.runs.compare(&d, &sm, "plant-c");
+    frames(&mut s, SIZE, 1.0, 3);
+    let shown = difference::drawn(&s.ctx);
+    assert!(shown.headline.contains("are the same"), "{}", shown.headline);
+    assert!(shown.rows.is_empty());
+}
+
+/// The Difference tab at the review sizes: the headline and the table inside the dock, whatever the window.
+#[test]
+fn the_difference_tab_draws_at_the_review_sizes() {
+    use crate::editor::sim::difference;
+    let scratches = std::cell::RefCell::new(vec![]);
+    let drawn = matrix::page(
+        "runs-difference",
+        3,
+        |size, input| {
+            let sc = Scratch::new(&format!("runs-diff-{}-{input:?}", size.label()));
+            let mut s = studio(&sc);
+            keep_sprint(&s, "plant-a", |_| {});
+            keep_sprint(&s, "plant-b", |l| {
+                use ob_studio::runs::format::Line;
+                plant_throttle(l);
+                if let Line::Frame(f) = l
+                    && f.tick >= 100
+                {
+                    f.cars[0].position.y = 1.5;
+                    f.cars[0].speed = 18.0;
+                }
+            });
+            s.runs.changed();
+            s.nav.workspace = Workspace::Runs;
+            let (px, scale) = ((size.w, size.h), matrix::scale_of(size));
+            s.nav.input = input;
+            frames(&mut s, px, scale, 3);
+            let (d, sm, ctx) = (dir(&s), sim(&s), s.ctx.clone());
+            s.runs.open(&d, &sm, &ctx, "plant-a");
+            frames(&mut s, px, scale, 3);
+            s.runs.compare(&d, &sm, "plant-b");
+            s.editor_pick_tab("difference");
+            scratches.borrow_mut().push(sc);
+            s
+        },
+        |s, l, _, _| {
+            let mut p = vec![];
+            if let Some(bottom) = l.bottom.filter(|_| matches!(l.bottom_dock, layout::Dock::Open(_))) {
+                let shown = difference::drawn(&s.ctx);
+                if shown.headline.is_empty() {
+                    p.push("the report did not draw".into());
+                }
+                for r in &shown.rects {
+                    if r.min.x < bottom.min.x - 1.0 || r.max.x > bottom.max.x + 1.0 {
+                        p.push(format!("{r:?} sticks out of the dock {bottom:?}"));
+                    }
+                }
+                if let Some(head) = shown.rects.first() {
+                    p.extend(ob_testkit::matrix::clipped(matrix::rect(bottom), &[("headline", matrix::rect(*head))]));
+                }
+            }
+            p
+        },
+    );
+    assert!(drawn >= 12, "{drawn}");
+}

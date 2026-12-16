@@ -32,6 +32,8 @@ pub struct Recording {
     /// The state hashes: the last tick each covers, the hash (a second run
     /// of the seed parts from this one at the first that differs).
     pub hashes: Vec<(u64, u64)>,
+    /// The root hash over every part of the world at the ticks that carry one (`ob.run/1.4`).
+    pub roots: Vec<(u64, u64)>,
     /// The end line (`finish`, `quit`, `limit`, `error …`).
     pub end: Option<String>,
     /// The player's inputs of each tick (`I`, the inputs channel; none in a run written without it).
@@ -85,7 +87,12 @@ impl Recording {
                 self.ai.entry(a.car).or_default().push((at, a));
             }
             Line::Result(r) => self.results.push(r),
-            Line::Hash { tick, hash, .. } => self.hashes.push((tick, hash.0)),
+            Line::Hash { tick, hash, root } => {
+                self.hashes.push((tick, hash.0));
+                if let Some(r) = root {
+                    self.roots.push((tick, r));
+                }
+            }
             Line::Input(i) => self.inputs.push(i),
             Line::End(why) => self.end = Some(why),
         }

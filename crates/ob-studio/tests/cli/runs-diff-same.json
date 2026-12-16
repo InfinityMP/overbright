@@ -1,0 +1,22 @@
+{
+  "changes": [],
+  "command": "runs.diff",
+  "exit": 0,
+  "format": 1,
+  "hash_every": 1,
+  "hash_tick": null,
+  "last_tick": [
+    359,
+    359
+  ],
+  "more": 0,
+  "ok": true,
+  "only_in_the_hash": false,
+  "parts_at": null,
+  "run": "same1",
+  "same": true,
+  "tick": null,
+  "time": null,
+  "whole_world": true,
+  "with": "same2"
+}

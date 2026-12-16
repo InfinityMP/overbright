@@ -1,0 +1,11 @@
+{
+  "command": "runs.diffstates",
+  "error": {
+    "kind": "failed",
+    "message": "reading <tmp>/docks/none.state: No such file or directory (os error 2)",
+    "reason": "no_state"
+  },
+  "exit": 1,
+  "format": 1,
+  "ok": false
+}

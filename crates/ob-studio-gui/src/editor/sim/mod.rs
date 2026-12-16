@@ -8,6 +8,7 @@
 
 pub mod cams;
 pub mod cars;
+pub mod difference;
 pub mod graphs;
 use ob_studio::runs::ai;
 pub use ob_studio::runs::library;

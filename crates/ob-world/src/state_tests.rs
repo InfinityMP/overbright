@@ -393,6 +393,29 @@ fn a_state_goes_only_into_a_world_of_its_setup() {
     assert!(why.contains("another setup") && why.contains("region"), "{why}");
 }
 
+/// A state file of `w` (its collision stamps are the world's own, so two snapshots of one world agree).
+fn file_of(w: &World) -> StateFile {
+    StateFile::new(w.snapshot().unwrap(), None)
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn two_state_files_name_the_fields_where_their_worlds_part() {
+    testkit::game();
+    let d = data();
+    let mut w = build(&d, Kind::Traffic);
+    let first = file_of(&w);
+    let again = file_of(&w);
+    let none = first.differences(&again).unwrap();
+    assert!(none.is_empty(), "the same state differs nowhere: {none:?}");
+    ticks(&mut w, 1);
+    let next = file_of(&w);
+    let parts = first.differences(&next).unwrap();
+    assert!(!parts.is_empty(), "a tick on changes fields");
+    assert!(parts.iter().all(|f| f.path.starts_with("world.")), "{parts:?}");
+    assert!(parts.iter().all(|f| f.a != f.b));
+}
+
 /// Two worlds stepped in turn in one process (a server's rooms, the cross-build gate, Studio's sample races) each
 /// run as they do alone: their collision stamps, their whole state (its state file's bytes) and every tick's hash.
 /// The stamp counters belong to each world; a process-wide counter let one world's collisions move the other's.

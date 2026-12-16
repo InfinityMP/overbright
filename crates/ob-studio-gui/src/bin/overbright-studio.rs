@@ -9,7 +9,7 @@
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -122,7 +122,7 @@ struct Cli {
     saves_apply: bool,
     /// Put the focus on the Saves page's last row, so the page is scrolled to it (`--saves-last`, a `--shot`).
     saves_last: bool,
-    /// Runs: the bottom tab shown (`--editor-tab telemetry|performance`, a `--shot`).
+    /// Runs: the bottom tab shown (`--editor-tab telemetry|performance|difference`, a `--shot`).
     editor_tab: Option<String>,
     /// The map editor's own shot options, as the editor reads them (`--tool`, `--view`, `--light`, `--tab`, `--sim`,
     /// `--hover`, `--dialog`, `--camera` with their values), for World and Races.
@@ -625,7 +625,7 @@ fn run_shot(cli: &Cli) -> Result<()> {
                 }
             }
         }
-        if let Some(t) = cli.editor_tab.as_deref().and_then(|t| ["telemetry", "performance"].into_iter().find(|k| *k == t)) {
+        if let Some(t) = cli.editor_tab.as_deref().and_then(|t| ["telemetry", "performance", "difference"].into_iter().find(|k| *k == t)) {
             s.editor_pick_tab(t);
         }
         shot::frames(&mut s, size, scale, 3);
