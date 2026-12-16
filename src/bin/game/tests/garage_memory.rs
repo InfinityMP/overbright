@@ -113,3 +113,132 @@ fn the_body_shop_garage_keeps_its_memory_bounded() {
     }
     assert!(rss1 < rss0 + 400, "resident memory {rss0} -> {rss1} MB");
 }
+
+/// The process's anonymous resident memory (MB; Linux): the heaps, without
+/// the mapped files.
+fn anon_mb() -> u64 {
+    let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    s.lines()
+        .find(|l| l.starts_with("RssAnon:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0)
+        / 1024
+}
+
+/// The GPU memory the game's allocations hold (MB, wgpu's allocator report).
+fn gpu_mb(game: &Game) -> u64 {
+    let gpu = &game.platform.window.as_ref().unwrap().gpu;
+    gpu.device.generate_allocator_report().map_or(0, |r| r.total_allocated_bytes) >> 20
+}
+
+/// A minute in the shops as a player spends it (report #678: the Windows
+/// build's memory grew with every part or colour looked at until Windows
+/// refused more): the body shop's part list shown, stepped through (each
+/// previewed car built on a thread), parts bought, the paint shop's colours
+/// stepped through and the doors' decals shown, at 60 frames a second;
+/// then the stepping again at 144. After the first steps (the cars kept
+/// around the shown one built, the pipelines made) the process's heap and
+/// the GPU memory stay flat, at either rate. The #678 growth itself was the
+/// Windows build's allocator keeping each ended thread's memory
+/// (`nfsu2::allocator`, the thread end): Linux never had it, the Windows
+/// build under Wine shows it with `--bench shops` (the `steps` screen).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_minute_in_the_shops_keeps_memory_flat() {
+    super::test_isolation::exclusive();
+    let mut game = Game::new().unwrap();
+    let mut p = Profile::new("SHOP_MINUTE");
+    p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    p.cash = 9_000_000;
+    game.profile = Some(p);
+    super::tick_effects::offscreen_window(&mut game, 640, 360);
+    for line in REPORTER.lines() {
+        if let Some((k, v)) = line.split_once(' ') {
+            game.settings.enh.parse(k, v);
+        }
+    }
+    game.settings.apply_enhancements();
+    let shop_of = |g: &Game, kind: u8| g.game_data.career.shops.iter().find(|s| s.kind == kind).map(|s| s.hash);
+    // `secs` seconds at `fps`, `keys` (each a menu key) spread over each
+    // second; the changes of the car shown counted. Each key waits (in real
+    // time) for the car its preview builds on a thread, as a player's pace
+    // would give it.
+    let shown = std::cell::RefCell::new((String::new(), 0usize));
+    let run = |game: &mut Game, secs: usize, fps: usize, keys: &dyn Fn(usize) -> Vec<Key>| {
+        for s in 0..secs {
+            let k = keys(s);
+            for f in 0..fps {
+                if !k.is_empty() && f % (fps / k.len()) == 0 && f / (fps / k.len()) < k.len() {
+                    game.menu_key(k[f / (fps / k.len())]).unwrap();
+                    for _ in 0..200 {
+                        if game.render.garage.as_ref().is_none_or(|g| g.car_job.is_none()) {
+                            break;
+                        }
+                        let a = game.advance(1.0 / fps as f32).unwrap();
+                        game.draw_at(a).unwrap();
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+                let a = game.advance(1.0 / fps as f32).unwrap();
+                game.draw_at(a).unwrap();
+                if let Some(c) = game.render.garage.as_ref().and_then(|g| g.car.as_ref()) {
+                    let now = format!("{} {:?}", c.0, c.1);
+                    let mut s = shown.borrow_mut();
+                    if s.0 != now {
+                        *s = (now, s.1 + 1);
+                    }
+                }
+            }
+        }
+    };
+    let step = |s: usize| if (s / 2) % 2 == 0 { Key::Down } else { Key::Up };
+    // The body shop's part list.
+    game.shop.visit = shop_of(&game, 2);
+    game.mode = game.parts_browser(0, None);
+    if let Mode::Menu(Menu::Parts(b)) = &mut game.mode {
+        b.category = b.categories.iter().position(|c| c.slot != 0xFF && c.parts.len() > 1).unwrap();
+    }
+    game.menu_key(Key::Accept).unwrap();
+    run(&mut game, 6, 60, &|_| vec![]);
+    // Stepped through, two part changes a second.
+    run(&mut game, 4, 60, &|s| vec![step(s); 2]);
+    let (anon0, gpu0) = (anon_mb(), gpu_mb(&game));
+    run(&mut game, 16, 60, &|s| vec![step(s + 4); 2]);
+    // Bought: a step, the part's question and its Yes.
+    run(&mut game, 10, 60, &|s| vec![step(s), Key::Accept, Key::Accept]);
+    let (anon1, gpu1) = (anon_mb(), gpu_mb(&game));
+    // The paint shop's colours, a step a second.
+    game.menu_key(Key::Back).unwrap();
+    game.shop.visit = shop_of(&game, 1);
+    game.mode = game.paint_shop(0, None, None);
+    game.menu_key(Key::Accept).unwrap();
+    run(&mut game, 12, 60, &|s| vec![step(s)]);
+    // The doors' decals.
+    game.shop.decal_node = 0x10001;
+    game.mode = game.decal_shop(0x10001, 1, Some(1));
+    run(&mut game, 12, 60, &|_| vec![]);
+    let (anon2, gpu2) = (anon_mb(), gpu_mb(&game));
+    // The part list stepped through again at 144 frames a second.
+    game.shop.visit = shop_of(&game, 2);
+    game.mode = game.parts_browser(0, None);
+    if let Mode::Menu(Menu::Parts(b)) = &mut game.mode {
+        b.category = b.categories.iter().position(|c| c.slot != 0xFF && c.parts.len() > 1).unwrap();
+    }
+    game.menu_key(Key::Accept).unwrap();
+    run(&mut game, 12, 144, &|s| vec![step(s); 2]);
+    let (anon3, gpu3) = (anon_mb(), gpu_mb(&game));
+    let cars = shown.borrow().1;
+    eprintln!(
+        "heap {anon0} -> {anon1} -> {anon2} -> {anon3} MB; GPU {gpu0} -> {gpu1} -> {gpu2} -> {gpu3} MB; the car shown changed {cars} times"
+    );
+    assert!(cars >= 60, "the car shown changed {cars} times");
+    // ~70 previews and 10 buys after the baseline: a leak of even 2 MB a
+    // preview passes these bounds; the #678 one was ~30 MB.
+    for (when, anon, gpu) in
+        [("after the buys", anon1, gpu1), ("after the paint shop", anon2, gpu2), ("at 144 fps", anon3, gpu3)]
+    {
+        assert!(anon <= anon0 + 220, "the heap grew {anon0} -> {anon} MB {when}");
+        assert!(gpu <= gpu0 + 96, "the GPU memory grew {gpu0} -> {gpu} MB {when}");
+    }
+}

@@ -78,6 +78,10 @@ pub(crate) fn bench(game: &mut Game, what: &str, frames: usize) -> Result<()> {
     if what == "soak" {
         return soak::bench_soak(game, bench_step, frames);
     }
+    #[cfg(feature = "mimalloc")]
+    if what == "shops" {
+        return soak::bench_shops(game, bench_step, frames);
+    }
     if what == "menu" {
         return menus::bench_menus(game, bench_step, frames);
     }

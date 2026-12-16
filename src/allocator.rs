@@ -92,6 +92,8 @@ fn mode_u8() -> u8 {
 
 #[cold]
 fn decide() -> u8 {
+    #[cfg(all(windows, target_env = "gnu"))]
+    thread_end::keep();
     #[cfg(feature = "dev-harness")]
     if env(c"NFSU2_ALLOC_COUNT").is_some_and(|v| v == b"1") {
         counting::ON.store(true, Relaxed);
@@ -105,6 +107,61 @@ fn decide() -> u8 {
     match MODE.compare_exchange(0, m as u8, Relaxed, Relaxed) {
         Ok(_) => m as u8,
         Err(prev) => prev,
+    }
+}
+
+/// mimalloc's end of a thread in the Windows GNU build
+/// (x86_64-pc-windows-gnu, the one the releases ship). mimalloc learns of a
+/// thread's end from TLS callbacks it places with MSVC-only pragmas
+/// (`#pragma const_seg(".CRT$XLB")` / `(".CRT$XLY")`, libmimalloc-sys
+/// 0.1.49 c_src/mimalloc/v3/src/prim/windows/prim.c); GCC ignores them, so
+/// in this build `_mi_thread_done` never ran: every thread that ended kept
+/// its heap, its pages never reused and the blocks other threads freed into
+/// them never collected. The shops build each previewed car on a thread of
+/// its own and free the old cars on short threads, so each part or colour
+/// looked at kept ~30 MB committed for good (the Windows build under Wine:
+/// +30 MB committed, +11 MB resident a preview; flat with NFSU2_ALLOC=system
+/// and in the Linux build), until Windows refused more (issue #678). The
+/// callback is placed here the way Rust's std places its own (a
+/// `.CRT$XL*` section, which the MinGW linker keeps and sorts by name):
+/// `.CRT$XLY`, after std's thread-local destructors (`.CRT$XLB`) have freed
+/// their memory, calling mimalloc's public `mi_thread_done`. An MSVC build
+/// has mimalloc's own callbacks and needs none.
+#[cfg(all(windows, target_env = "gnu"))]
+mod thread_end {
+    use super::{MODE, Mode, Relaxed};
+    use std::ffi::c_void;
+
+    unsafe extern "C" {
+        fn mi_thread_done();
+        /// The image's TLS directory (the MinGW runtime's tlssup), which
+        /// lists the `.CRT$XL*` callbacks.
+        static _tls_used: u8;
+    }
+
+    const DLL_THREAD_DETACH: u32 = 3;
+
+    unsafe extern "system" fn on_tls(_module: *mut c_void, reason: u32, _reserved: *mut c_void) {
+        let m = MODE.load(Relaxed);
+        if reason == DLL_THREAD_DETACH && m != 0 && m != Mode::System as u8 {
+            // SAFETY: mimalloc's thread end on the thread that ends; it
+            // returns at once on a thread it never set up.
+            unsafe { mi_thread_done() };
+        }
+    }
+
+    #[used]
+    #[unsafe(link_section = ".CRT$XLY")]
+    static CALLBACK: unsafe extern "system" fn(*mut c_void, u32, *mut c_void) = on_tls;
+
+    /// Keeps the callback and the TLS directory in the image (read once,
+    /// from the allocator's first call).
+    pub(super) fn keep() {
+        // SAFETY: plain reads of two statics.
+        unsafe {
+            std::ptr::from_ref(&CALLBACK).read_volatile();
+            (&raw const _tls_used).read_volatile();
+        }
     }
 }
 
