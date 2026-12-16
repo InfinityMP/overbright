@@ -253,7 +253,7 @@ impl Painter {
     /// each, and read them back.
     fn draw(&mut self, gpu: &Gpu, slots: &[usize]) -> Vec<Picture> {
         let opts = RenderOptions::in_force();
-        let time_of_day = ob_render::sky::TimeOfDay::default();
+        let time_of_day = ob_sim::sky::TimeOfDay::default();
         let bytes = u64::from(PX * PX * 4);
         for (n, &k) in slots.iter().enumerate() {
             let Some(p) = self.world.placements.get(k) else { continue };

@@ -69,6 +69,7 @@ pub mod smackable;
 pub mod standings;
 pub mod hydraulics;
 pub mod weather;
+pub mod sky;
 pub mod mark_spot;
 pub mod rng_sites;
 pub mod shop_scene;

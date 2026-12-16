@@ -9,6 +9,7 @@ crate ob-map crates/ob-map/src
 crate ob-settings crates/ob-settings/src
 crate ob-assets crates/ob-assets/src
 crate ob-sim crates/ob-sim/src
+crate ob-world crates/ob-world/src
 crate ob-pad crates/ob-pad/src
 crate ob-audio crates/ob-audio/src
 crate ob-render crates/ob-render/src
@@ -179,10 +180,16 @@ audio::car::scripted ob-sim
 audio::car::pushes ob-sim
 audio::world::impacts ob-sim
 
+# The world crate: the player's car and its world, stepped with no window, graphics, audio or pad.
+draw_id ob-world
+player ob-world
+progress ob-world
+sim_world ob-world
+
 audio ob-audio
 
 render ob-render
-sky ob-render
+sky ob-sim
 rear_view ob-render
 prof::gpu ob-render
 render::enh::assets::surface::gpu ob-render
@@ -216,6 +223,7 @@ package ob-map
 package ob-settings
 package ob-assets
 package ob-sim
+package ob-world
 package ob-pad
 package ob-audio
 package ob-render
@@ -233,7 +241,8 @@ forbid ob-asset-format wgpu winit cpal egui
 forbid ob-map wgpu winit cpal egui
 forbid ob-settings winit cpal egui wgpu
 forbid ob-assets winit cpal egui wgpu
-forbid ob-sim winit cpal egui gilrs
+forbid ob-sim winit cpal egui gilrs wgpu
+forbid ob-world wgpu winit cpal gilrs egui
 forbid ob-pad winit cpal egui
 forbid ob-audio winit egui
 forbid ob-render cpal egui

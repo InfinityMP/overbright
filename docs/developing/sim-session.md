@@ -13,6 +13,14 @@ preload_frame → fe_tick_before_sounds → audio_frame → particle_effects →
 fe_tick, then `advance_tick`'s snapshot capture. The Phase 4 tick hooks sit
 in that glue, beside the session, never inside it.
 
+The player's drive state (`Drive`, with its clock, the impact shake and the chase view) and
+the step of the player's car on its own (`ob_world::step_drive`, which `World::step` calls
+too) are in the window-free crate `crates/ob-world`; the game keeps the `Drive` in
+`SimSession::drive` and steps it through that function in free roam without traffic.
+`World::new(setup, seed)` and `World::step(&TickInputs) -> TickReport` drive a car with no
+window, graphics or sound (`crates/ob-world/src/tests.rs`); the races, rivals and free
+roam's other cars follow in their own steps (#693, #694).
+
 ## The types
 
 `Session<'a>`: the state the simulation owns, lent for one tick (a view:

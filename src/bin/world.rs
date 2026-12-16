@@ -23,7 +23,7 @@ use ob_render::render::car::CarRenderer;
 use ob_render::render::lighting::CarLighting;
 use ob_render::render::{Camera, FrameParams, Gpu, HeadlightPool, WorldRenderer, create_depth, overview_camera};
 use ob_assets::fog::FogState;
-use ob_render::sky::TimeOfDay;
+use ob_sim::sky::TimeOfDay;
 use ob_assets::world::World;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};

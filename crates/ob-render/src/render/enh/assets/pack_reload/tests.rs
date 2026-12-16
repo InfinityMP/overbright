@@ -304,7 +304,7 @@ fn renderers_follow_changes_on_the_gpu() {
     if !crate::render::debug_env::nfsu2_pack_test_gpu() {
         return;
     }
-    let sky = ob_formats::formats::hash::bin_hash(crate::sky::SKY_TABLE[0]);
+    let sky = ob_formats::formats::hash::bin_hash(ob_sim::sky::SKY_TABLE[0]);
     let file = format!("{sky:08X}.png");
     let dir = match crate::render::debug_env::test_child(CHILD) {
         Some(_) => PathBuf::from(crate::render::debug_env::nfsu2_world_texture_pack_raw().unwrap()),
@@ -328,7 +328,7 @@ fn renderers_follow_changes_on_the_gpu() {
     ob_assets::hd_ui_pack::initialize(false);
     use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
-        name: crate::sky::SKY_TABLE[0].into(),
+        name: ob_sim::sky::SKY_TABLE[0].into(),
         hash: sky,
         width: 4,
         height: 4,

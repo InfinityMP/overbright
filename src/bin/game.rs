@@ -21,9 +21,10 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 #[cfg_attr(not(feature = "dev-harness"), allow(unused_imports))] // used by the dev harness only
 use glam::{Quat, Vec2, Vec3};
+#[cfg(test)]
+use ob_formats::formats::roads::Locator;
 use ob_formats::formats::bundle::chunks;
 use ob_formats::formats::camera_tracks::{CameraGroup, ROUTE_CAMERAS, parse_camera_tracks};
-use ob_formats::formats::roads::Locator;
 use ob_sim::track_camera::TrackDirector;
 use ob_audio::audio::fe;
 use ob_audio::audio::mixer::Mixer;
@@ -34,7 +35,7 @@ use ob_sim::drive::{CarState, Controls};
 
 use ob_assets::fog::FogState;
 use ob_sim::screen_tint::ScreenTintState;
-use ob_render::sky::TimeOfDay;
+use ob_sim::sky::TimeOfDay;
 use ob_menus::frontend::career;
 use ob_menus::frontend::career::{CareerData, Profile, Route};
 use ob_menus::frontend::dday;

@@ -104,37 +104,17 @@ fn gb_nos_stream_ends_with_the_shot() {
 fn headless_drive(root: &std::path::Path, region: &str, car: &str) -> Drive {
     let world = World::load(root, region).unwrap();
     let car = Car::load(root, car).unwrap();
-    let chase = ChaseCamera::new(&car, VIEW_ORDER[0]);
-    let state = CarState::new(Vec3::ZERO, 0.0);
-    let camera = chase.clone().update(&state, 0.0, ob_settings::qol::fov_offset());
-    let mut d = Drive {
+    Drive::new(ob_world::WorldSetup {
         region: region.into(),
         world,
         car,
-        car_id: CarId::new(),
-        state,
-        chase,
+        at: Vec3::ZERO,
+        heading: 0.0,
+        camera_kind: VIEW_ORDER[0],
         fov_offset: ob_settings::qol::fov_offset(),
-        camera,
-        screen_flash: Default::default(),
-        time_of_day: TimeOfDay::default(),
-        clock: 1.0,
-        world_clock: Default::default(),
-        weather: ob_sim::weather::Weather::new(),
-        human_road: Default::default(),
-        event_mover: 0,
-        node_counts: (0, 0),
-        props: Props::default(),
-        posed: Default::default(),
-        barriers: BarrierSetup::default(),
-        hydro: Default::default(),
-        steer_ramp: Default::default(),
-        placed_stamp: None,
-        roam: Default::default(),
-        impact: Default::default(),
-    };
-    d.props = Props::new(&d.world);
-    d
+        clock: None,
+        lens: None,
+    })
 }
 
 /// Driving parity (the maintainer's private notes): the original's 240SX slalom
@@ -486,7 +466,7 @@ fn world_clock_runs_in_free_roam_and_races() {
     // rounding of the cycle's phase.
     assert!(d.world_clock.tick.abs_diff(4000 + 90 * 4000) <= 2, "the 1/4000 s clock after 90 s: {}", d.world_clock.tick);
     assert!((d.clock - 91.0).abs() < 0.5, "free-roam clock after 90 s: {}", d.clock);
-    assert_eq!(d.time_of_day.sky(), ob_render::sky::SkyFrame { set: 2, morph: None }, "night after the first fade");
+    assert_eq!(d.time_of_day.sky(), ob_sim::sky::SkyFrame { set: 2, morph: None }, "night after the first fade");
     assert_eq!(d.time_of_day.fog_weight(), 0.0);
     // A race loads the world again: the clock starts over, then runs.
     let race = game
@@ -525,5 +505,5 @@ fn world_clock_runs_in_free_roam_and_races() {
     game.explore(None).unwrap();
     let d = game.sim.drive.as_ref().unwrap();
     assert!((d.clock - 1.0).abs() < 0.01, "free roam after the race starts at 1 s: {}", d.clock);
-    assert_eq!(d.time_of_day.sky(), ob_render::sky::SkyFrame { set: 0, morph: None });
+    assert_eq!(d.time_of_day.sky(), ob_sim::sky::SkyFrame { set: 0, morph: None });
 }
