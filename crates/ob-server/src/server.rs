@@ -2,7 +2,7 @@
 
 use crate::hub::{ConnId, Hub, Out, ServerConfig};
 use ob_net::quinn;
-use ob_net::{AttemptGuard, CodeStatus, JoinCode, Limits, LinkProfile, RoomCode, ServerIdentity};
+use ob_net::{AttemptGuard, CodeStatus, JoinCode, Limits, LinkProfile, RoomCode, RoomId, ServerIdentity};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
 use ob_net_proto::*;
 use std::collections::HashMap;
@@ -66,6 +66,30 @@ pub struct Server {
     /// The UDP port that answers "who hosts here" on the local network (0: any free port; `None`: not at all). A
     /// port in use is skipped quietly.
     pub discovery: Option<u16>,
+    /// Meeting servers to register the room part with (see [`ob_net::rendezvous`]), dialled from the socket the server
+    /// listens on. The first one that answers grants the room part; the others (the same server's other address, an
+    /// IPv6 one beside the IPv4 one) add this host's address as seen from there. Empty: none (the default; the game
+    /// contains no address, the player types one).
+    pub rendezvous: Vec<SocketAddr>,
+    /// A relay (`ob-server --relay`; the first meeting server above, whose registration token the relay checks) that
+    /// players who cannot reach this host directly connect through. The same socket serves both: a relayed joiner
+    /// appears to the server under an address of its own, so [`Server::max_per_ip`] counts joiners, not the relay.
+    /// `None`: no relay (the default).
+    pub relay: Option<SocketAddr>,
+}
+
+/// How the registration with the meeting server stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RvStatus {
+    /// No meeting server is set.
+    Off,
+    /// Dialling (the first time, or again after the connection was lost or the code renewed).
+    Connecting,
+    /// Registered: the room part now in the code, the addresses the meeting server will hand out, and the handover
+    /// token ([`ob_net::rendezvous::Registered::token`]).
+    Registered { room: RoomId, seen_as: Vec<SocketAddr>, token: [u8; 16] },
+    /// The last attempt failed (it is repeated).
+    Failed(String),
 }
 
 impl Server {
@@ -80,6 +104,8 @@ impl Server {
             limits: Limits::default(),
             accept_long_codes: true,
             discovery: Some(ob_net::discovery::DISCOVERY_PORT),
+            rendezvous: Vec::new(),
+            relay: None,
         }
     }
 
@@ -102,10 +128,34 @@ impl Server {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (bind, cfg, link, per_ip, st) = (self.bind, self.config, self.link, self.max_per_ip, stats.clone());
         let (auth2, discovery) = (auth.clone(), self.discovery);
+        let rv_list = self.rendezvous;
+        let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
+        let rv_status2 = rv_status.clone();
+        let relay_via = self.relay;
+        let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
+        let relay_slot2 = relay_slot.clone();
         let (disc_tx, disc_rx) = std::sync::mpsc::channel();
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
-                match ob_net::listen(bind, &identity, link) {
+                // With a meeting server, the listening socket also punches (and relays when a relay is set); without
+                // one it is the plain endpoint of 0.10.0.
+                let mut punch: Option<ob_net::PunchHandle> = None;
+                let listened = if rv_list.is_empty() {
+                    match relay_via {
+                        None => ob_net::listen(bind, &identity, link),
+                        Some(via) => ob_net::listen_relayed(bind, &identity, link, via).map(|(ep, h)| {
+                            *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
+                            ep
+                        }),
+                    }
+                } else {
+                    ob_net::listen_meeting(bind, &identity, link, relay_via).map(|(ep, p, h)| {
+                        *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = h;
+                        punch = Some(p);
+                        ep
+                    })
+                };
+                match listened {
                     Ok(ep) => {
                         let addr = ep.local_addr();
                         let port = addr.as_ref().ok().map(|a| a.port());
@@ -115,8 +165,17 @@ impl Server {
                             _ => None,
                         };
                         let _ = disc_tx.send(disc.as_ref().map(|d| d.0));
+                        let rv_task = (!rv_list.is_empty())
+                            .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone())));
+                        let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
                         serve(ep, cfg, per_ip, st, auth2, stop_rx).await;
+                        if let Some(t) = hello {
+                            t.abort();
+                        }
                         if let Some((_, t)) = disc {
+                            t.abort();
+                        }
+                        if let Some(t) = rv_task {
                             t.abort();
                         }
                     }
@@ -128,7 +187,7 @@ impl Server {
         })?;
         let addr = ready_rx.recv().map_err(|_| std::io::Error::other("server thread ended"))??;
         let discovery_port = disc_rx.recv().ok().flatten();
-        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats })
+        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot })
     }
 }
 
@@ -159,6 +218,113 @@ fn answer_discovery(port: u16, listen_port: u16, auth: Arc<Auth>) -> Option<(u16
     Some((bound, task))
 }
 
+/// Keeps the room part registered with the meeting servers, from the socket the server listens on: registers, watches
+/// the connection and the code (a renewed code has a new room part: it is registered again), and tries again when
+/// the connection is lost.
+/// Tells the relay this socket is the host of the registered room: at once when the registration is new, then every
+/// few seconds (the relay forgets a host it has not heard from).
+async fn keep_relay_hello(slot: Arc<Mutex<Option<ob_net::RelayHandle>>>, status: Arc<Mutex<RvStatus>>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut since = 0u32;
+    let mut last: Option<(RoomId, [u8; 16])> = None;
+    loop {
+        tick.tick().await;
+        let now = match &*status.lock().unwrap_or_else(|e| e.into_inner()) {
+            RvStatus::Registered { room, token, .. } => Some((*room, *token)),
+            _ => None,
+        };
+        let Some(now) = now else {
+            last = None;
+            continue;
+        };
+        since += 1;
+        if last != Some(now) || since >= 5 {
+            let h = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(h) = h {
+                h.host_hello(now.0, now.1);
+            }
+            last = Some(now);
+            since = 0;
+        }
+    }
+}
+
+async fn keep_registered(
+    ep: quinn::Endpoint,
+    list: Vec<SocketAddr>,
+    fingerprint: [u8; ob_net::FINGERPRINT_LEN],
+    auth: Arc<Auth>,
+    status: Arc<Mutex<RvStatus>>,
+    punch: Option<ob_net::PunchHandle>,
+) {
+    use ob_net::rendezvous::{Mode, RegisterRequest, register};
+    let set = |s: RvStatus| *status.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    let timeout = Duration::from_secs(5);
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let renewals = auth.guard.status().renewals;
+        let mut held: Vec<ob_net::rendezvous::Registration> = Vec::new();
+        let mut last_err = String::new();
+        for rv in &list {
+            let req = match held.first() {
+                None => RegisterRequest { mode: Mode::New, room: auth.guard.code().room, fingerprint, token: [0; 16] },
+                Some(p) => RegisterRequest { mode: Mode::Add, room: p.granted.room, fingerprint, token: p.granted.token },
+            };
+            match register(&ep, *rv, req, timeout).await {
+                Ok(r) => {
+                    if held.is_empty() && r.granted.room != auth.guard.code().room {
+                        auth.guard.adopt_room(r.granted.room);
+                    }
+                    held.push(r);
+                }
+                Err(e) => {
+                    log::info!("online: meeting server {rv}: {e}");
+                    last_err = format!("{rv}: {e}");
+                }
+            }
+        }
+        if held.is_empty() {
+            set(RvStatus::Failed(last_err));
+            tokio::time::sleep(backoff).await;
+            backoff = (backoff * 2).min(Duration::from_secs(30));
+            continue;
+        }
+        backoff = Duration::from_secs(1);
+        // The meeting server tells this host when a joiner asks for a punch: punch towards it from the listening
+        // socket (the one the router maps for the address joiners were given).
+        let notices: Vec<_> = held
+            .iter()
+            .filter_map(|h| {
+                let p = punch.clone()?;
+                Some(tokio::spawn(ob_net::rendezvous::serve_notices(h.conn.clone(), move |n| {
+                    log::info!("online: punching towards a joiner at {}", n.peer);
+                    p.punch(n.id, vec![n.peer]);
+                })))
+            })
+            .collect();
+        set(RvStatus::Registered {
+            room: held[0].granted.room,
+            seen_as: held.iter().map(|h| h.granted.observed).collect(),
+            token: held[0].granted.token,
+        });
+        // Until a connection is lost (or the day is over: the meeting server ends it), or the code is renewed.
+        loop {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if held.iter().any(|h| h.conn.close_reason().is_some()) || auth.guard.status().renewals != renewals {
+                break;
+            }
+        }
+        for h in &held {
+            h.conn.close(0u32.into(), b"");
+        }
+        for t in notices {
+            t.abort();
+        }
+        set(RvStatus::Connecting);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
 /// Numbers for logs and the Host game's UI.
 #[derive(Default)]
 struct LiveStats {
@@ -177,9 +343,26 @@ pub struct ServerHandle {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
     stats: Arc<LiveStats>,
+    rv_status: Arc<Mutex<RvStatus>>,
+    relay: Arc<Mutex<Option<ob_net::RelayHandle>>>,
 }
 
 impl ServerHandle {
+    /// Whether the relay has accepted this host (`None`: no relay set).
+    pub fn relay_accepted(&self) -> Option<bool> {
+        self.relay.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.host_ok())
+    }
+
+    /// Relayed joiners this server has an address for (`None`: no relay set).
+    pub fn relay_channels(&self) -> Option<usize> {
+        self.relay.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.channels())
+    }
+
+    /// How the registration with the meeting server stands.
+    pub fn rendezvous_status(&self) -> RvStatus {
+        self.rv_status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// The address the server listens on (the real port when 0 was asked).
     pub fn local_addr(&self) -> SocketAddr {
         self.addr

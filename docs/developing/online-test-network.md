@@ -6,7 +6,7 @@ rules inside a container with two interfaces.
 
 ```
  public 10.NB.0.0/24 (the "internet")
-   .10 host game        .20 rendezvous / relay slot (a UDP echo today)      .30 a game placed directly on it
+   .10 host game        .20 meeting server (rendezvous case) / relay slot / UDP echo      .30 a game placed directly on it
    .41 router of client 1   .42 router of client 2   .43 router of the host
  lan-c1 10.NB.1.0/24   router .2, client 1 .10      (internal networks: no way out but the router)
  lan-c2 10.NB.2.0/24   router .2, client 2 .10
@@ -28,9 +28,16 @@ rules inside a container with two interfaces.
 |---|---|
 | `linux-60-144`, `linux-30-200`, `linux-netem`, `three-games` | a race to the results with each client behind a router; the third game is a second client |
 | `circuit-30-200`, `url-60-144`, `streetx-60-120` | a lapped race of three games (the host and two clients, each in another car so the finishes are well apart): every game ran the mode and counted its laps, the games took different grid slots, the live order's place at the line is the results' place (unless two finishes are within 400 ms), and the green falls on the go time at 30, 60, 120 and 200 fps |
-| `wine-60-144` | the Windows client under Wine, still on this machine through a published port (#709 moves it behind a router) |
+| `wine-60-144` | the Windows client under Wine in its own container, behind a cone router like the Linux clients; the host is on the public network. Wine is not Windows: the real Windows run is tracked in #691 |
 | `nat-blocked` | a host behind a router without a forwarded port cannot be reached: the client fails with a connection error, no race (a passing negative check) |
 | `nat-forwarded` | the same topology with the port forwarded: the race is played, so `nat-blocked` fails only because of the router |
+| `rendezvous` | `ob-server --rendezvous` on the public network: a host behind a router that forwards its port registers from its listening socket, the returned address is the router's mapped address, a joiner behind another router finds it and proves the room's secret, a planted meeting server naming an attacker is refused, lookups are rate limited, the room part is gone after the host left, and behind a symmetric router the address seen has the router's port for this destination (#712) |
+| `relay` | `ob-server --relay` on the public network, host and joiners each behind a symmetric router (nothing forwarded): a direct join fails, a joiner that did not look the room up is refused a channel, and three players join through the relay and sync their clocks with the host (#713; the race itself through the relay comes with #714) |
+| `nat-cone-punch` | `ob-server --relay` on the public network, host and client each behind a cone router that forwards nothing: the client joins by room code through the meeting server, the direct try fails, both punch, and a full race runs on the punched path (report `path=punched`) while the relay forwards nothing (#714) |
+| `relay-cone-symmetric` | the same with the client behind a symmetric router: the punch cannot come through, the race runs through the relay (`path=relayed`, the relay forwarded packets) |
+| `relay-symmetric` | host and client both behind symmetric routers, host 30 fps, client 200 fps: a full race through the relay |
+| `punch-wine` | `nat-cone-punch` with the Windows client under Wine (#709's container): punched, nothing relayed |
+| `lan-short-code` | host and client on one network, no meeting server: the client joins with the room code alone (the host answers the local "who hosts here" question) and races (`path=direct`) |
 | `nat-upnp` | the host behind a router with no forwarded port; the router container runs miniupnpd (UPnP and NAT-PMP, nftables build, rootless). The game with port mapping on asks, the join code takes the router's reported address, a client races it, the router holds the mapping while the host runs and none after it quits. Run once per protocol (`nat-upnp-upnp`, `nat-upnp-natpmp`; the game is forced to one protocol with `OVERBRIGHT_ONLINE_PORTMAP=upnp\|natpmp`). The test network has only private addresses, so the game is told (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1`, tests only) to accept one as the router's public one |
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
@@ -40,7 +47,14 @@ The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `u
 error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode
 from `OB_ONLINE_LAPS` (default 2). `OB_ONLINE_CAR` picks each game's car.
 
+## The wine image
+
+`wine-*` cases run the Windows dev-harness `game.exe` in `localhost/overbright-online-wine:<hash>`: the host image plus
+WineHQ (`WINE_PACKAGE`, default `winehq-stable`, from WineHQ's repository because Ubuntu 22.04's own Wine is too old)
+and Xvfb. It is built on the first run and kept. The container starts its own Xvfb on `:99`, makes a prefix in its work
+folder (sound drivers off) and runs the game; nothing of it touches the machine's Wine, display or home folder.
+
 ## No skips
 
-A case that cannot run (no `tc netem` in the container, no gdb, no Xvfb, no free network range, a router that did
+A case that cannot run (no `tc netem` in the container, no gdb, no Wine or no Xvfb in the container, the wine image not building, no free network range, a router that did
 not start) is reported as `FAIL (reason)` and fails the run: a skipped network case proves nothing.

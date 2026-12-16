@@ -236,6 +236,9 @@ fn the_game_hosts_a_sprint_with_a_bot() {
     let cfg = OnlineConfig {
         name: "Host".into(),
         role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+        rendezvous: None,
+        relay: true,
+        connection_file: None,
     };
     game.online_net_begin(cfg);
     let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
@@ -343,6 +346,9 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
     let cfg = OnlineConfig {
         name: "Host".into(),
         role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+        rendezvous: None,
+        relay: true,
+        connection_file: None,
     };
     game.online_net_begin(cfg);
     let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
@@ -517,6 +523,9 @@ fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
     let cfg = OnlineConfig {
         name: "Host".into(),
         role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+        rendezvous: None,
+        relay: true,
+        connection_file: None,
     };
     game.online_net_begin(cfg);
     let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
@@ -646,7 +655,7 @@ fn a_guest_game_starts_on_its_own_grid_slot() {
     game.quick.car = Some("350Z".into());
     game.race_flow.quick_free_run = true;
     game.explore(None).unwrap();
-    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)) });
+    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)), rendezvous: None, relay: true, connection_file: None });
     assert!(play_until(&mut game, &mut ann, 30.0, |g, _| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)));
     assert!(!game.online_play.net.as_ref().unwrap().is_host());
     let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
@@ -896,7 +905,7 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     game.race_flow.quick_free_run = true;
     game.profile = Some(Profile::new("Guest"));
     game.explore(None).unwrap();
-    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)) });
+    game.online_net_begin(OnlineConfig { name: "Guest".into(), role: Role::Join(ob_net::JoinTarget::Direct(code)), rendezvous: None, relay: true, connection_file: None });
     let mut step = |game: &mut Game, ann: &mut Bot, cid: &mut Bot| {
         game.step_for(1.0 / 60.0).unwrap();
         ann.pump(Some(&car_at(5.0)));

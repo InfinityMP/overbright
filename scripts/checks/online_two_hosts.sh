@@ -4,8 +4,8 @@
 # The host game runs in an Ubuntu 22.04 container; each client game runs in a container behind its own router
 # container (a "cone" router keeps a game's port for every destination, a "symmetric" one picks a new port per
 # destination); a public network segment holds the host and the slot for the rendezvous / relay (a UDP echo today).
-# Only the Windows client under Wine still runs on this machine, through a published port (#709 moves it behind a
-# router). Every game is the developer harness's `--flow online` (src/bin/game/dev/flow/online.rs): the host waits for
+# The Windows client runs under Wine in a container of its own (the wine image: the host image plus WineHQ and Xvfb),
+# behind a router like the Linux clients (#709). Every game is the developer harness's `--flow online` (src/bin/game/dev/flow/online.rs): the host waits for
 # the others, picks a race (OB_ONLINE_MODE, default sprint), all are held for the server's go time, an AI driver takes
 # each car to the finish, and each writes a report when the results arrive.
 #
@@ -14,7 +14,8 @@
 # Cases (default: all; name = client kind, host fps / client fps, link):
 #   linux-60-144     client behind a cone router, host 60 fps, client 144 fps
 #   linux-30-200     client behind a symmetric router, host 30 fps, client 200 fps
-#   wine-60-144      the Windows client under Wine (this machine, published port), host 60 fps, client 144 fps
+#   wine-60-144      the Windows client under Wine in a container behind a cone router, host 60 fps, client 144 fps
+#                    (no Wine or no display in the container is a FAIL with its reason, never a skip)
 #   linux-netem      client behind a cone router, 60 / 60 fps, the host's link delayed 40 ms ± 10 ms with 2 % loss
 #                    (tc netem inside the container: a FAIL when the container cannot set it, the reason in the log)
 #   circuit-30-200   a Circuit of OB_ONLINE_LAPS (default 2) laps, three games: host 30 fps, clients 200 and 60 fps
@@ -26,6 +27,24 @@
 #                    negative check (the client must fail with a connection error, no race, no report)
 #   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
 #                    shows nat-blocked fails because of the router and nothing else)
+#   rendezvous       the meeting server (ob-server --rendezvous, #712) on the public network: a host behind a router
+#                    that forwards its port registers from the socket it listens on, the address the meeting server
+#                    returns is the router's mapped address for that socket, a joiner behind another router looks
+#                    the room part up and proves the room's secret to it; a planted meeting server naming an
+#                    attacker's address fails the join; lookups from one address are rate limited; the room part is
+#                    gone once the host has left; behind a symmetric router the address seen is the router's port
+#                    for this destination, not the listening port
+#   relay            the relay (ob-server --relay, #713): host and joiner both behind SYMMETRIC routers (no forwarded port,
+#                    no hole punching possible): a direct join fails, a joiner that did not look the room up gets no
+#                    channel, and after a lookup three players join through the relay and sync their clocks with the host
+#   nat-cone-punch   the meeting server with its relay (ob-server --relay, #714) on the public network; host (60 fps) and
+#                    client (144 fps) each behind a cone router that forwards nothing; the client joins by room code:
+#                    direct fails, both punch, the race runs on the punched path and the relay forwards nothing
+#   relay-cone-symmetric  the same with the client behind a symmetric router: the race runs through the relay
+#   relay-symmetric  host (30 fps) and client (200 fps) both behind symmetric routers: the race runs through the relay
+#   punch-wine       nat-cone-punch with the Windows client under Wine (60 fps)
+#   lan-short-code   host and client on one network, no meeting server: the room code alone finds the host (the local
+#                    "who hosts here" answer) and the race runs on the direct path
 #   nat-upnp         the host behind a router that runs miniupnpd (UPnP and NAT-PMP, rootless in the router
 #                    container) and has no forwarded port: the game, with port mapping on, asks for it, takes the
 #                    router's address for its join code and races a client; run once per protocol (UPnP, then
@@ -50,15 +69,16 @@
 #
 # Environment: NFSU2_ROOT (the game; required), PODMAN (default podman), LINUX_DEV_GAME (a dev-harness game built for
 # glibc 2.28, so it runs in the container), WIN_DEV_GAME (the Windows dev-harness game.exe), NATIVE_GAME (default
-# $CARGO_TARGET_DIR/release/game, a dev-harness build; used by the socket trace and the Wine case's host-side client
-# path), NET_BASE (default 77: the networks are 10.NB.0-3.0/24), NOJOIN_TIMEOUT (seconds a client waits in nat-blocked,
+# $CARGO_TARGET_DIR/release/game, a dev-harness build; used by the socket trace), WINE_PACKAGE (the WineHQ
+# package the wine image installs, default winehq-stable), WINE_IMAGE (use this image instead), NET_BASE (default 77: the networks are 10.NB.0-3.0/24), NOJOIN_TIMEOUT (seconds a client waits in nat-blocked,
 # default 40). Without LINUX_DEV_GAME / WIN_DEV_GAME both are built with scripts/release/container/build.sh --linux
 # --windows --dev-harness --fast into $ONLINE_BUILD (default OUTDIR/build). PORT_BASE (default 27120): case n uses UDP
 # port PORT_BASE + n.
 # The player's folders: every case also checks that nothing in them changed (newer than the run's start); the socket
-# trace and the Wine case's native path run under home_mask.sh. Run the script itself outside the mask (rootless podman
+# trace runs under home_mask.sh. Run the script itself outside the mask (rootless podman
 # needs the real user). Nothing is heard: the games run with NFSU2_AUDIO_HOST=none, the containers have no /dev/snd,
-# the Wine prefix has its sound drivers off. Nothing is shown: the games are headless; Wine runs on a private Xvfb.
+# the Wine prefix has its sound drivers off. Nothing is shown: the games are headless; Wine runs on an Xvfb inside its
+# container.
 # Each game has its own data folder and its own NFSU2_CACHE_DIR under OUTDIR. Processes are waited for and stopped by
 # PID; containers and networks by their own names (all removed at the end).
 # Exit: 0 every case passed, 1 a case failed or could not run, 2 usage. Last line:
@@ -71,7 +91,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -84,8 +104,16 @@ say() { echo "$*" | tee -a "$REP"; }
 
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
-for c in $CASES; do case $c in routers | socket-trace) ;; *) RACE_CASES=1 ;; esac; done
-if [ $RACE_CASES = 1 ] && { [ -z "${LINUX_DEV_GAME:-}" ] || { [ -z "${WIN_DEV_GAME:-}" ] && [[ " $CASES " == *" wine-"* ]]; }; }; then
+RV_ONLY=1
+for c in $CASES; do case $c in routers | socket-trace) ;; rendezvous | relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay) ;; *) RV_ONLY=0 ;; esac; done
+if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
+  # Only the meeting server and its probe are needed: a build of those alone (no game).
+  B=${ONLINE_BUILD:-$O/build}
+  say "building the container meeting server into $B (log $B.log)"
+  ONLY_SERVER=1 JOBS=${JOBS:-8} FETCH_NETWORK=${FETCH_NETWORK:-default} "$REPO/scripts/release/container/build.sh" --linux --dev-harness --fast --no-check "$REPO" "$B" > "$B.log" 2>&1 \
+    || ck_die "the container build failed ($B.log)"
+  LINUX_DEV_GAME=$B/dist/linux-dev/game
+elif [ $RACE_CASES = 1 ] && { [ -z "${LINUX_DEV_GAME:-}" ] || { [ -z "${WIN_DEV_GAME:-}" ] && [[ " $CASES " == *" wine-"* ]]; }; }; then
   B=${ONLINE_BUILD:-$O/build}
   say "building the container dev games into $B (log $B.log)"
   JOBS=${JOBS:-8} FETCH_NETWORK=${FETCH_NETWORK:-default} "$REPO/scripts/release/container/build.sh" --linux --windows --dev-harness --fast --no-check "$REPO" "$B" > "$B.log" 2>&1 \
@@ -109,34 +137,52 @@ if ! "$PODMAN" image exists "$IMG"; then
   "$PODMAN" build -q -t "$IMG" -f "$CF" "$O" > "$O/image.log" 2>&1 || ck_die "image build failed ($O/image.log)"
 fi
 
-# ---- Wine (only for wine-* cases): a private prefix and Xvfb -----------------------------------------------------
-XPID="" DNUM="" PFX=$O/win-home
+CONTAINERS=()
 cleanup() {
-  [ -n "$DNUM" ] && env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" DISPLAY=":$DNUM" WINEPREFIX="$PFX" wineserver -k > /dev/null 2>&1
-  [ -n "$XPID" ] && kill "$XPID" 2> /dev/null && wait "$XPID" 2> /dev/null
+  local c
   for c in "${CONTAINERS[@]}"; do "$PODMAN" rm -f -t 1 "$c" > /dev/null 2>&1; done
   for c in "${NETS[@]}"; do "$PODMAN" network rm -f "$c" > /dev/null 2>&1; done
 }
-CONTAINERS=()
 trap cleanup EXIT
 mkdir -p "$O/xdg"; chmod 700 "$O/xdg"
-W() { env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" DISPLAY=":$DNUM" WINEPREFIX="$PFX" WINEDEBUG=-all \
-  WINEDLLOVERRIDES="mscoree=;mshtml=;winealsa.drv=;winepulse.drv=;wineoss.drv=;winecoreaudio.drv=" "$@"; }
-wine_up() {
-  [ -n "$DNUM" ] && return 0
-  local t
-  for t in wine Xvfb; do command -v "$t" > /dev/null 2>&1 || { WINE_WHY="$t is not installed: the Windows client cannot run"; return 1; }; done
-  [ -n "${WIN_DEV_GAME:-}" ] && [ -f "$WIN_DEV_GAME" ] || { WINE_WHY="no Windows game: ${WIN_DEV_GAME:-}"; return 1; }
-  exec 9> "$O/xvfb.display"
-  Xvfb -displayfd 9 -screen 0 1280x720x24 -nolisten tcp > "$O/xvfb.log" 2>&1 &
-  XPID=$!
-  for _ in $(seq 50); do DNUM=$(cat "$O/xvfb.display" 2> /dev/null); [ -n "$DNUM" ] && break; sleep 0.1; done
-  [ -n "$DNUM" ] || { WINE_WHY="Xvfb did not start ($O/xvfb.log)"; return 1; }
-  W wineboot -u > "$O/wineboot.log" 2>&1
-  W wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d x11 /f >> "$O/wineboot.log" 2>&1
-  W wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d '' /f >> "$O/wineboot.log" 2>&1
+
+# ---- the wine image (only for wine-* cases): the host image plus WineHQ and Xvfb -------------------------------------
+# Built on first use and kept by its content hash. WineHQ's own repository, because Ubuntu 22.04's Wine is too old.
+WINE_PACKAGE=${WINE_PACKAGE:-winehq-stable}
+WINE_IMG="" WINE_WHY=""
+wine_image() {
+  [ -n "$WINE_IMG" ] && return 0
+  [ -n "${WINE_IMAGE:-}" ] && { WINE_IMG=$WINE_IMAGE; return 0; }   # an image of your own (the check of the failure path uses one without Wine)
+  local wcf=$O/Containerfile.wine wi
+  cat > "$wcf" <<EOF
+FROM $IMG
+RUN dpkg --add-architecture i386 && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \\
+    ca-certificates wget gnupg xvfb xauth cabextract && mkdir -pm755 /etc/apt/keyrings \\
+    && wget -q -O /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \\
+    && wget -q -NP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/ubuntu/dists/jammy/winehq-jammy.sources \\
+    && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --install-recommends $WINE_PACKAGE \\
+    && rm -rf /var/lib/apt/lists/*
+EOF
+  wi=localhost/overbright-online-wine:$(sha256sum "$wcf" | cut -c1-12)
+  if ! "$PODMAN" image exists "$wi"; then
+    say "building image $wi (WineHQ $WINE_PACKAGE; log $O/image-wine.log)"
+    "$PODMAN" build -q -t "$wi" -f "$wcf" "$O" > "$O/image-wine.log" 2>&1 \
+      || { WINE_WHY="the wine image did not build, so the Windows client cannot run ($O/image-wine.log)"; return 1; }
+  fi
+  WINE_IMG=$wi
 }
-winpath() { local p=$1; printf 'Z:%s\n' "${p//\//\\}"; }
+# The command a Windows client container runs: an Xvfb on :99, a prefix on the mounted work folder, then the game under
+# Wine. Each step that can fail prints a line starting WINE-FAIL, which the case turns into the failure reason.
+WINE_RUN='command -v wine > /dev/null 2>&1 || { echo "WINE-FAIL: wine is not installed in the container"; exit 97; }
+command -v Xvfb > /dev/null 2>&1 || { echo "WINE-FAIL: Xvfb is not installed in the container"; exit 97; }
+Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > /work/xvfb.log 2>&1 &
+for _ in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
+[ -S /tmp/.X11-unix/X99 ] || { echo "WINE-FAIL: the display (Xvfb) did not start: $(head -c 300 /work/xvfb.log)"; exit 97; }
+export DISPLAY=:99 WINEPREFIX=/work/prefix WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winealsa.drv=;winepulse.drv=;wineoss.drv=;winecoreaudio.drv="
+wineboot -u > /work/wineboot.log 2>&1 || { echo "WINE-FAIL: wineboot failed: $(tail -c 300 /work/wineboot.log)"; exit 97; }
+wine reg add "HKCU\\Software\\Wine\\Drivers" /v Graphics /d x11 /f >> /work/wineboot.log 2>&1
+wine reg add "HKCU\\Software\\Wine\\Drivers" /v Audio /d "" /f >> /work/wineboot.log 2>&1
+exec wine /ob/game.exe --flow online'
 
 # ---- the player's own folders: nothing in them may change (the native client also runs under home_mask.sh; the
 # Windows client keeps its data in the prefix and OUTDIR; podman itself cannot run inside the mask) --------------
@@ -235,9 +281,9 @@ LAN_NO() { case $1 in lc1) echo 1 ;; lc2) echo 2 ;; lh) echo 3 ;; esac; }
 # ---- one race case ----------------------------------------------------------------------------------------------
 #   run_case NAME HOSTFPS HOSTTOPO NETEM EXPECT KIND:CLIENTFPS:CLIENTTOPO…
 # HOSTTOPO: public (on the public network), blocked (behind a router without a forwarded port), forwarded (behind a
-# router that maps the game's UDP port), legacy (the container's own network with the port published on 127.0.0.1, for
-# a client on this machine: the Windows client under Wine, #709 moves it behind a router too).
-# CLIENTTOPO: cone | symmetric (behind that kind of router), direct (on the public network), legacy (this machine).
+# router that maps the game's UDP port).
+# CLIENTTOPO: cone | symmetric (behind that kind of router), direct (on the public network).
+# KIND: linux or wine (the Windows game under Wine, in the wine image).
 # EXPECT: race (every game reaches the results) or no-join (the clients cannot reach the host: a passing negative check).
 FAIL=() N=0
 # kv FILE KEY: a report's value
@@ -260,17 +306,23 @@ run_case() {
   mkdir -p "$d/host"
   local c
   for c in $(seq "$nclients"); do mkdir -p "$d/client$c"; done
-  local legacy=0 spec
-  [ "$htopo" = legacy ] && legacy=1
-  for spec in "${clients[@]}"; do
-    [[ "$spec" == wine:* || "$spec" == *:legacy ]] && legacy=1
-  done
-  if [ $legacy = 0 ] || [ "$htopo" != legacy ]; then
-    net_up || { fail "$name" "$NET_WHY"; return; }
-  fi
+  local spec
+  net_up || { fail "$name" "$NET_WHY"; return; }
   local hname="ob-online-$$-$N-host" rname=""
-  local hnet=() hip adv pre=":" henv=()
+  local hnet=() hip adv pre=":" rvenv=() rvlog="" henv=()
   case $htopo in
+    cone-rv | symmetric-rv)
+      # A meeting server with its relay on the public network; the host behind a router that forwards nothing.
+      RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+      [ -x "$RV_DIR/ob-server" ] || { fail "$name" "no ob-server in $RV_DIR (the container build puts it in dist/linux-dev)"; return; }
+      rvlog=$d/rv.log; CONTAINERS+=("ob-online-$$-$N-rv")
+      rv_ctr "ob-online-$$-$N-rv" pub "10.$NB.0.20" : /ob/ob-server --relay --port 27032 > "$rvlog" 2>&1 &
+      rv_wait "$rvlog" 'listening on' 60 || { fail "$name" "the meeting server did not start ($rvlog)"; return; }
+      rvenv=(-e OVERBRIGHT_ONLINE_RENDEZVOUS="10.$NB.0.20:27032")
+      rname="ob-online-$$-$N-rh"
+      router_up "$rname" "10.$NB.0.43" lh "10.$NB.3.2" "${htopo%-rv}" \
+        || { fail "$name" "the host's router did not start (podman logs $rname)"; return; }
+      hnet=(--network "$(net lh):ip=10.$NB.3.10"); adv=10.$NB.0.43; pre="ip route replace default via 10.$NB.3.2" ;;
     public) hnet=(--network "$(net pub):ip=10.$NB.0.10"); adv=10.$NB.0.10 ;;
     blocked | forwarded)
       rname="ob-online-$$-$N-rh"
@@ -298,17 +350,24 @@ run_case() {
   for spec in "${clients[@]}"; do i=$((i + 1)); IFS=: read -r k f t <<< "$spec"; desc="$desc, client$i ($k $f fps, $t)"; done
   say "$name: host (container, $hfps fps, $htopo) port $port$desc"
   CONTAINERS+=("$hname")
+  # A Windows client first makes its Wine prefix, which takes minutes on a busy disk: the host waits for it longer
+  # than its default 600 s (the prefix's set-up is not under test).
+  local htmo=()
+  [[ " ${clients[*]}" == *" wine:"* ]] && htmo=(-e OB_ONLINE_TIMEOUT="${WINE_HOST_TIMEOUT:-1800}")
   local cenvc=(-e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info
     -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_LAPS="$RACE_LAPS" -e OB_ONLINE_REPORT=/work/report.txt)
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
     -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id ${adv:+-e OVERBRIGHT_ONLINE_ADVERTISE="$adv"} "${henv[@]}" \
-    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" -e OB_ONLINE_CAR="$(car_of 0)" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" "${rvenv[@]}" "${htmo[@]}" -e OB_ONLINE_CAR="$(car_of 0)" \
     "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
   local code=""
   for _ in $(seq 600); do
-    code=$(sed -n 's/^online: join code //p' "$d/host.log" | head -1)
+    # A LAN join takes the room code alone (the host found by its answer on the local network); a join through the
+    # meeting server gets the room code as the join code.
+    if [ "$expect" = race-lan ]; then code=$(sed -n 's/^online: room code //p' "$d/host.log" 2> /dev/null | head -1)
+    else code=$(sed -n 's/^online: join code //p' "$d/host.log" 2> /dev/null | head -1); fi
     [ -n "$code" ] && break
     kill -0 "$hpid" 2> /dev/null || break
     sleep 0.5
@@ -348,13 +407,16 @@ run_case() {
       direct) cnet=(--network "$(net pub):ip=10.$NB.0.$((29 + n))"); gw=":" ;;
     esac
     if [ "$kind" = wine ]; then
-      wine_up || { fail "$name" "$WINE_WHY"; stop_ctr "$hname"; wait "$hpid" 2> /dev/null; return; }
-      mkdir -p "$cd/tmp"
-      W NFSU2_ROOT="$(winpath "$NFSU2_ROOT")" NFSU2_CACHE_DIR="$(winpath "$cd/cache")" NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none \
-        OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" RUST_LOG=info \
-        OB_ONLINE_PLAYERS="$players" OB_ONLINE_MODE="$RACE_MODE" OB_ONLINE_LAPS="$RACE_LAPS" OB_ONLINE_CAR="$(car_of "$n")" \
-        OB_ONLINE_REPORT="$(winpath "$cd/report.txt")" TMP="$(winpath "$cd/tmp")" TEMP="$(winpath "$cd/tmp")" \
-        timeout 900 wine "$WIN_DEV_GAME" --flow online > "$d/client$n.log" 2>&1 &
+      wine_image || { fail "$name" "$WINE_WHY"; stop_ctr "$hname"; wait "$hpid" 2> /dev/null; return; }
+      clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
+      # The Windows game sees the container's folders as Z:\ paths; its environment is the container's.
+      "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
+        -v "$NFSU2_ROOT:/game:ro" -v "$WIN_DEV_GAME:/ob/game.exe:ro" -v "$cd:/work" \
+        -e NFSU2_ROOT='Z:\game' -e NFSU2_CACHE_DIR='Z:\work\cache' -e OB_ONLINE_REPORT='Z:\work\report.txt' \
+        -e TMP='Z:\work\tmp' -e TEMP='Z:\work\tmp' -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info \
+        -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_LAPS="$RACE_LAPS" -e OB_ONLINE_CAR="$(car_of "$n")" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" \
+        "$WINE_IMG" sh -c "$gw; mkdir -p /work/tmp /work/cache; $WINE_RUN" > "$d/client$n.log" 2>&1 &
     elif [ "$topo" = legacy ]; then
       env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_CACHE_DIR="$cd/cache" \
         NFSU2_HEADLESS_ONLY=1 NFSU2_AUDIO_HOST=none OVERBRIGHT_ONLINE_NAME="$cname" OVERBRIGHT_ONLINE_JOIN="$code" OB_ONLINE_FPS="$cfps" \
@@ -365,7 +427,7 @@ run_case() {
       clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
       "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
         -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$cd:/work" "${cenvc[@]}" "${tmo[@]}" \
-        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" -e OB_ONLINE_CAR="$(car_of "$n")" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" -e OB_ONLINE_CAR="$(car_of "$n")" \
         "$IMG" sh -c "$gw; exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
     fi
     cpids+=($!)
@@ -407,9 +469,7 @@ run_case() {
     reps+=("client$n:$d/client$n/report.txt")
     [ -s "$d/client$n/report.txt" ] || why+=("no client $n report (rc ${crcs[$((n - 1))]})")
     [ "$(ck_bad "$d/client$n.log")" = 0 ] || why+=("client $n log has panic/validation lines")
-    IFS=: read -r kind _ topo <<< "${clients[$((n - 1))]}"
-    [ "$topo" = legacy ] && [ "$kind" != wine ] && { "$HERE/home_mask.sh" verify "$d/client$n/mask" > "$d/client$n-mask.txt" 2>&1 \
-      || why+=("client $n wrote into the player's folders ($d/client$n-mask.txt)"); }
+    grep -q '^WINE-FAIL' "$d/client$n.log" 2> /dev/null && why+=("client $n: $(grep -m1 '^WINE-FAIL' "$d/client$n.log" | cut -c1-300)")
   done
   local touched; touched=$(player_touched)
   [ -z "$touched" ] || why+=("the player's folders changed: $touched")
@@ -433,6 +493,34 @@ run_case() {
       [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
     done
     [ "$(grep -c '^result=.*|Finished|' "$h")" = "$players" ] || why+=("not $players finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    # The path each client took, and what the relay carried (its last line: forwarded packets).
+    local want="" fwd
+    case $expect in race-punched) want=punched ;; race-relayed) want=relayed ;; race-lan) want=direct ;; esac
+    if [ -n "$want" ]; then
+      for n in $(seq "$nclients"); do
+        [ "$(kv "$d/client$n/report.txt" path)" = "$want" ] || why+=("client $n took the path '$(kv "$d/client$n/report.txt" path)', not $want")
+      done
+    fi
+    # The status line the game shows (and the launcher's page) names the path the case forces.
+    local wantword="" wantroute=""
+    case $expect in
+      race-punched) wantword="punched through the routers"; wantroute=punched ;;
+      race-relayed) wantword="relayed"; wantroute=relayed ;;
+      race-lan) wantword="local network"; wantroute=local ;;
+    esac
+    if [ -n "$wantroute" ]; then
+      for n in $(seq "$nclients"); do
+        [ "$(kv "$d/client$n/report.txt" route)" = "$wantroute" ] || why+=("client $n's status route is '$(kv "$d/client$n/report.txt" route)', not $wantroute")
+        grep -q "^status=Connected, $wantword" "$d/client$n/report.txt" || why+=("client $n's status line is '$(kv "$d/client$n/report.txt" status)', not 'Connected, $wantword...'")
+      done
+    fi
+    if [ -n "$rvlog" ]; then
+      fwd=$(sed -n 's/^relay: .* forwarded=\([0-9]*\) .*/\1/p' "$rvlog" | tail -1)
+      case $expect in
+        race-punched) [ "${fwd:-0}" = 0 ] || why+=("the relay forwarded $fwd packets of a punched race ($rvlog)") ;;
+        race-relayed) [ "${fwd:-0}" -gt 100 ] || why+=("the relay forwarded only ${fwd:-0} packets of a relayed race ($rvlog)") ;;
+      esac
+    fi
     # The mode: every game ran the mode asked for, a lapped mode its laps (counted by the game's own lap code, the
     # laps the setup named), each game on its own grid slot, and the live order's place at the line is the place the
     # server's results give (a finish within 400 ms of another's may be seen either way: the results are final).
@@ -456,6 +544,8 @@ run_case() {
     sum="$sum; client$n green $(kv "$cr" green_err_ms 2> /dev/null) ms finish $(kv "$cr" finish_ms 2> /dev/null) (drift $(kv "$cr" finish_drift_ms 2> /dev/null)) ms held $(kv "$cr" held_ticks 2> /dev/null) ticks"
   done
   [ "$netem" = 1 ] && sum="$sum; $(grep -m1 '^netem:' "$d/host.log")"
+  for n in $(seq "$nclients"); do sum="$sum; client$n path $(kv "$d/client$n/report.txt" path 2> /dev/null)"; done
+  [ -n "$rvlog" ] && sum="$sum; relay forwarded $(sed -n 's/^relay: .* forwarded=\([0-9]*\) .*/\1/p' "$rvlog" | tail -1) packets"
   if [ ${#why[@]} = 0 ]; then
     say "$name: PASS ($sum)"
   else
@@ -530,6 +620,133 @@ run_routers() {
   done
   stop_ctr "$echo"
   if [ ${#why[@]} = 0 ]; then say "$name: PASS (${sum#; })"; else fail "$name" "$(IFS=';'; echo "${why[*]}")"; fi
+}
+
+# ---- the meeting server (rendezvous) ------------------------------------------------------------------------------
+# ob-server --rendezvous runs on the public network (.20); the games are ob-rv-probe, which starts the game's own server
+# (ob_server::Server, the code that listens in Host game) on a fixed UDP port with the meeting server set, so it
+# registers from the very socket it listens on. The host's router forwards that port (cone: keeps the port for every
+# destination), so the address the meeting server sees must be the router's address and that port, and a joiner behind
+# another router can look it up and prove the room's secret to it.
+rv_wait() { # rv_wait FILE PATTERN SECONDS
+  local _
+  for _ in $(seq $(($3 * 5))); do grep -q "$2" "$1" 2> /dev/null && return 0; sleep 0.2; done
+  return 1
+}
+rv_ctr() { # rv_ctr NAME NET IP GATEWAYCMD CMD…: a container with the test binaries, in the foreground (call with &)
+  local name=$1 netw=$2 ip=$3 gw=$4; shift 4
+  "$PODMAN" run --rm --stop-timeout 1 --name "$name" --cap-add NET_ADMIN --network "$(net "$netw"):ip=$ip" -v "$RV_DIR:/ob:ro" "$IMG" sh -c "$gw; exec $*"
+}
+run_rendezvous() {
+  local name=rendezvous d=$O/rendezvous; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-server / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local port=$((PORT_BASE + 60)) rvp=27030 why=() pub="10.$NB.0" rv rogue
+  rv=$pub.20:$rvp; rogue=$pub.21:$rvp
+  local x
+  for x in rv rogue host evil j1 j2 j3 j4; do CONTAINERS+=("ob-online-$$-$N-$x"); done   # (started in background shells: named here so the cleanup finds them)
+  say "$name: meeting server on $rv; host behind a cone router (port $port forwarded), joiner behind another"
+  rv_ctr "ob-online-$$-$N-rv" pub $pub.20 : /ob/ob-server --rendezvous --port $rvp > "$d/rv.log" 2>&1 &
+  rv_ctr "ob-online-$$-$N-rogue" pub $pub.21 : /ob/ob-server --rendezvous --port $rvp > "$d/rogue.log" 2>&1 &
+  rv_wait "$d/rv.log" 'listening on' 60 && rv_wait "$d/rogue.log" 'listening on' 60 || { fail "$name" "a meeting server did not start ($d/rv.log)"; return; }
+  router_up "ob-online-$$-$N-rh" "$pub.43" lh "10.$NB.3.2" cone "$port" || { fail "$name" "the host's router did not start"; return; }
+  router_up "ob-online-$$-$N-rj" "$pub.41" lc1 "10.$NB.1.2" cone || { fail "$name" "the joiner's router did not start"; return; }
+  # The host: registers from its listening socket (the router forwards that port), leaves after 40 s.
+  rv_ctr "ob-online-$$-$N-host" lh 10.$NB.3.10 "ip route replace default via 10.$NB.3.2" /ob/ob-rv-probe host $rv $port 40 > "$d/host.log" 2>&1 &
+  local hpid=$!
+  rv_wait "$d/host.log" '^REGISTERED' 40 || { fail "$name" "the host did not register ($d/host.log)"; return; }
+  local line seen code room
+  line=$(grep -m1 '^REGISTERED' "$d/host.log"); seen=$(sed -n 's/.* seen_as=\([^ ]*\) .*/\1/p' <<< "$line"); code=${line##*code=}
+  room=$(sed -n 's/.* room=\([0-9]*\) .*/\1/p' <<< "$line")
+  [ "$seen" = "$pub.43:$port" ] || why+=("the meeting server saw the host as $seen, not the router's mapped address $pub.43:$port")
+  local jgw="ip route replace default via 10.$NB.1.2"
+  rv_ctr "ob-online-$$-$N-j1" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe join $rv "$code" > "$d/join.log" 2>&1
+  grep -q "^FOUND $pub.43:$port\$" "$d/join.log" || why+=("the lookup did not return the router's mapped address $pub.43:$port ($d/join.log)")
+  grep -q "^PROVEN $pub.43:$port\$" "$d/join.log" || why+=("the joiner did not prove the room's secret to the found address ($d/join.log)")
+  # A planted meeting server: it names an attacker's address (a game's server that wished for the same room part and
+  # has a secret of its own); the join through it must fail.
+  rv_ctr "ob-online-$$-$N-evil" pub $pub.50 : /ob/ob-rv-probe host $rogue $port 25 "$code" > "$d/attacker.log" 2>&1 &
+  local apid=$!
+  rv_wait "$d/attacker.log" '^REGISTERED' 40 || why+=("the planted host did not register ($d/attacker.log)")
+  rv_ctr "ob-online-$$-$N-j2" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe join $rogue "$code" > "$d/join-planted.log" 2>&1
+  grep -q "^FOUND $pub.50:$port\$" "$d/join-planted.log" || why+=("the planted meeting server did not name the attacker ($d/join-planted.log)")
+  grep -q '^PROVEN' "$d/join-planted.log" && why+=("the join through the planted meeting server succeeded")
+  grep -q "^REFUSED $pub.50:$port" "$d/join-planted.log" || why+=("the join through the planted meeting server was not refused ($d/join-planted.log)")
+  # Lookups from one address are rate limited (the joiner's router address): ten at once, then refused.
+  rv_ctr "ob-online-$$-$N-j3" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe flood $rogue "$code" 16 > "$d/flood.log" 2>&1
+  local ans lim
+  ans=$(sed -n 's/^FLOOD answered=\([0-9]*\) .*/\1/p' "$d/flood.log"); lim=$(sed -n 's/.*rate_limited=\([0-9]*\) .*/\1/p' "$d/flood.log")
+  [ "${ans:-0}" -ge 5 ] && [ "${ans:-0}" -le 12 ] && [ "${lim:-0}" -ge 3 ] || why+=("lookups were not rate limited as set (answered ${ans:-?}, refused ${lim:-?}: $d/flood.log)")
+  # The host leaves on its own after its 40 s: the room part is gone at once.
+  wait "$hpid" 2> /dev/null; wait "$apid" 2> /dev/null
+  grep -q '^LEAVING' "$d/host.log" || why+=("the host did not leave cleanly ($d/host.log)")
+  rv_ctr "ob-online-$$-$N-j4" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe look $rv "$code" > "$d/look-after.log" 2>&1
+  grep -q '^NOT-FOUND' "$d/look-after.log" || why+=("the room part is still listed after the host left ($d/look-after.log)")
+  # Behind a symmetric router the port the meeting server sees is the router's pick for this destination, not the
+  # listening port: the address it hands out is still what it saw (hole punching cannot use it, #714).
+  reap
+  for x in rv2 host2; do CONTAINERS+=("ob-online-$$-$N-$x"); done
+  rv_ctr "ob-online-$$-$N-rv2" pub $pub.20 : /ob/ob-server --rendezvous --port $rvp > "$d/rv2.log" 2>&1 &
+  router_up "ob-online-$$-$N-rs" "$pub.43" lh "10.$NB.3.2" symmetric || why+=("the symmetric router did not start")
+  rv_wait "$d/rv2.log" 'listening on' 60 || why+=("the second meeting server did not start")
+  rv_ctr "ob-online-$$-$N-host2" lh 10.$NB.3.10 "ip route replace default via 10.$NB.3.2" /ob/ob-rv-probe host $rv $port 2 > "$d/host-sym.log" 2>&1
+  local sseen; sseen=$(sed -n 's/^REGISTERED .* seen_as=\([^ ]*\) .*/\1/p' "$d/host-sym.log" | head -1)
+  { [ -n "$sseen" ] && [ "${sseen%%:*}" = "$pub.43" ] && [ "${sseen##*:}" != "$port" ]; } \
+    || why+=("symmetric: expected the router's address with a port other than $port, saw '${sseen:-nothing}' ($d/host-sym.log)")
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (host seen as $seen = the router's mapped address; found and proven by a joiner behind another router; planted meeting server refused; $ans lookups answered then $lim refused; gone after the host left; symmetric router: seen as $sseen)"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
+# ---- the relay ------------------------------------------------------------------------------------------------------
+# ob-server --relay on the public network (.20). The host (ob-rv-probe host ... relay) and the joiners sit behind
+# symmetric routers: the host's router forwards nothing and picks a new port for each destination, so nobody can reach
+# the host directly and hole punching cannot work. Everything has to go through the relay, which the host reaches from
+# the very socket it registered with.
+run_relay() {
+  local name=relay d=$O/relay; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-server / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local port=$((PORT_BASE + 61)) rvp=27031 why=() pub="10.$NB.0" rv x
+  rv=$pub.20:$rvp
+  for x in rv host j1 j2 j3 j4; do CONTAINERS+=("ob-online-$$-$N-$x"); done
+  say "$name: relay on $rv; host and joiners each behind a symmetric router"
+  rv_ctr "ob-online-$$-$N-rv" pub $pub.20 : /ob/ob-server --relay --port $rvp > "$d/rv.log" 2>&1 &
+  rv_wait "$d/rv.log" 'listening on' 60 || { fail "$name" "the relay did not start ($d/rv.log)"; return; }
+  grep -q 'relay on' "$d/rv.log" || why+=("the server did not say the relay is on ($d/rv.log)")
+  router_up "ob-online-$$-$N-rh" "$pub.43" lh "10.$NB.3.2" symmetric || { fail "$name" "the host's router did not start"; return; }
+  router_up "ob-online-$$-$N-rj" "$pub.41" lc1 "10.$NB.1.2" symmetric || { fail "$name" "the joiner's router did not start"; return; }
+  router_up "ob-online-$$-$N-rk" "$pub.42" lc2 "10.$NB.2.2" symmetric || { fail "$name" "the second joiner's router did not start"; return; }
+  rv_ctr "ob-online-$$-$N-host" lh 10.$NB.3.10 "ip route replace default via 10.$NB.3.2" /ob/ob-rv-probe host $rv $port 70 relay > "$d/host.log" 2>&1 &
+  local hpid=$!
+  rv_wait "$d/host.log" '^REGISTERED' 40 || { fail "$name" "the host did not register ($d/host.log)"; return; }
+  local line code seen
+  line=$(grep -m1 '^REGISTERED' "$d/host.log"); code=${line##*code=}; seen=$(sed -n 's/.* seen_as=\([^ ]*\) .*/\1/p' <<< "$line")
+  [ "${seen%%:*}" = "$pub.43" ] && [ "${seen##*:}" != "$port" ] || why+=("the host was not behind a symmetric router (seen as $seen)")
+  local jgw="ip route replace default via 10.$NB.1.2" kgw="ip route replace default via 10.$NB.2.2"
+  # 1. A joiner that did not look the room up gets no channel (from another address, so no lookup of its own).
+  rv_ctr "ob-online-$$-$N-j2" lc2 10.$NB.2.10 "$kgw" /ob/ob-rv-probe relay-nolookup $rv "$code" > "$d/nolookup.log" 2>&1
+  grep -q '^RELAY-REFUSED.*looked the room up' "$d/nolookup.log" || why+=("a joiner without a lookup was not refused with the relay's reason ($d/nolookup.log)")
+  # 2. Direct: the address the meeting server hands out is the host's router mapping for the meeting server only; a
+  # joiner behind another router cannot reach it, with or without the secret.
+  rv_ctr "ob-online-$$-$N-j3" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe join $rv "$code" > "$d/join-direct.log" 2>&1
+  grep -q '^PROVEN' "$d/join-direct.log" && why+=("a direct join behind symmetric routers worked, so this case does not need the relay ($d/join-direct.log)")
+  # 3. Through the relay: three players, after the lookup.
+  rv_ctr "ob-online-$$-$N-j1" lc1 10.$NB.1.10 "$jgw" /ob/ob-rv-probe relay-join $rv "$code" 3 > "$d/join-relay.log" 2>&1
+  grep -q '^RELAY-JOINED n=3' "$d/join-relay.log" || why+=("three joiners did not get through the relay ($d/join-relay.log)")
+  wait "$hpid" 2> /dev/null
+  grep -q '^LEAVING' "$d/host.log" || why+=("the host did not leave cleanly ($d/host.log)")
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (host and joiners behind symmetric routers: direct join failed, no channel without a lookup, three players joined and synced their clocks through the relay)"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
 }
 
 # ---- online off: not one socket call -------------------------------------------------------------------------------
@@ -611,11 +828,18 @@ for c in $CASES; do
     circuit-30-200) RACE_MODE=circuit CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     url-60-144) RACE_MODE=url CAR_MIX=1; run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     streetx-60-120) RACE_MODE=streetx CAR_MIX=1; run_case "$c" 60 public 0 race linux:120:cone linux:200:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
-    wine-60-144) run_case "$c" 60 legacy 0 race wine:144:legacy ;;
+    wine-60-144) run_case "$c" 60 public 0 race wine:144:cone ;;
     linux-netem) run_case "$c" 60 public 1 race linux:60:cone ;;
     three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;
     nat-blocked) run_case "$c" 60 blocked 0 no-join linux:60:cone ;;
     nat-forwarded) run_case "$c" 60 forwarded 0 race linux:60:cone ;;
+    nat-cone-punch) run_case "$c" 60 cone-rv 0 race-punched linux:144:cone ;;
+    relay-cone-symmetric) run_case "$c" 60 cone-rv 0 race-relayed linux:60:symmetric ;;
+    relay-symmetric) run_case "$c" 30 symmetric-rv 0 race-relayed linux:200:symmetric ;;
+    punch-wine) run_case "$c" 60 cone-rv 0 race-punched wine:60:cone ;;
+    lan-short-code) run_case "$c" 60 public 0 race-lan linux:120:direct ;;
+    rendezvous) run_rendezvous ;;
+    relay) run_relay ;;
     nat-upnp)
       run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
       run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;

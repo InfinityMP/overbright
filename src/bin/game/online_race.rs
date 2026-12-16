@@ -97,6 +97,7 @@ impl Game {
             Some(Ok(cfg)) => self.online_net_begin(cfg),
             Some(Err(e)) => {
                 log::error!("{e}");
+                crate::online_net::write_start_failure(crate::online_net::connection_file_from_env().as_deref(), false, &e);
                 self.online_play.note(e);
             }
         }

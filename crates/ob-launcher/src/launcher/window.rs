@@ -371,6 +371,9 @@ impl Run<'_> {
         let Some(r) = self.running.as_mut() else { return };
         let Some(e) = r.poll() else { return };
         self.running = None;
+        // The game's connection ended with it (a crash leaves its last status behind): the page says so.
+        super::online::game_ended(&super::online::identity_file(&super::dirs::data_dir()));
+        self.app.online_game_ended();
         let now = Instant::now();
         self.play_gate.ended(now);
         self.nav.rearm(now);
@@ -1387,6 +1390,9 @@ impl ApplicationHandler for Run<'_> {
             el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(16)));
         } else if let Some(t) = self.app.saves_wake() {
             // The Saves page's Undo goes away by itself.
+            el.set_control_flow(ControlFlow::WaitUntil(t));
+        } else if let Some(t) = self.app.online_wake() {
+            // The Online page reads the game's connection status again.
             el.set_control_flow(ControlFlow::WaitUntil(t));
         } else if let Some(t) = self.app.studio_wake() {
             // The Dev and Mods pages read Studio's state again.

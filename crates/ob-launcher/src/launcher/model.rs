@@ -490,6 +490,8 @@ pub struct Model {
     pub online_code: Option<Result<(String, String), String>>,
     /// What the last hosting game learned from the router (the Online page shows it).
     pub online_report: Option<super::online::PortmapReport>,
+    /// How the running (or last) game is connected, as the game wrote it (the Online page shows it).
+    pub online_conn: Option<ob_net::ConnStatus>,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -1589,6 +1591,10 @@ pub trait Env {
     fn online_report(&self) -> Option<super::online::PortmapReport> {
         None
     }
+    /// The connection status the game kept in its file.
+    fn online_connection(&self) -> Option<ob_net::ConnStatus> {
+        None
+    }
     /// Support files are written on a worker (the window's); else at once.
     fn background_support(&self) -> bool {
         false
@@ -2168,6 +2174,7 @@ impl Env for RealEnv {
             online: self.online(),
             online_code: None,
             online_report: None,
+            online_conn: None,
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
             support_busy: false,
@@ -2448,6 +2455,10 @@ impl Env for RealEnv {
 
     fn online_report(&self) -> Option<super::online::PortmapReport> {
         super::online::read_report(&super::online::identity_file(&super::dirs::data_dir()))
+    }
+
+    fn online_connection(&self) -> Option<ob_net::ConnStatus> {
+        super::online::read_connection(&super::online::identity_file(&super::dirs::data_dir()))
     }
 
     fn background_support(&self) -> bool {
@@ -2956,6 +2967,7 @@ impl Env for FakeEnv {
             online: self.online(),
             online_code: None,
             online_report: None,
+            online_conn: None,
             update: Default::default(),
             just_found: false,
             support_busy: false,

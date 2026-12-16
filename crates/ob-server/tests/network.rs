@@ -58,7 +58,7 @@ struct Bot {
 
 impl Bot {
     fn join(code: &JoinCode, name: &str, room: &str, link: Option<LinkProfile>, resume: Option<Resume>) -> Bot {
-        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10) };
+        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10), relay: None, meet: None };
         let req = JoinRequest { room: room.into(), profile: profile(name), resume };
         Bot {
             c: Client::connect(code, req, opts).expect("client starts"),

@@ -29,12 +29,19 @@ writes no online files and the game plays exactly as without this feature. It is
 - Every player needs Overbright of the same release and their own copy of the game.
 - Pick one player as the **host**. The host's computer runs the game's server inside the game, so it must stay
   in the game while others play.
-- The host's computer must be reachable on **UDP port 27020**:
+- The players must be able to reach the host's computer. Pick the first of these that fits:
   - **Same local network** (home, LAN party): nothing to set up on the router. If the host's computer has a
     firewall, allow incoming UDP on port 27020 for Overbright (on Windows, answer **Allow** when Windows asks
     the first time the game hosts).
-  - **Over the internet**: forward UDP port 27020 on the host's router to the host's computer, and allow it in
-    the host's firewall. The host types their public address in the launcher (see below).
+  - **Over the internet, with a meeting server**: somebody in your group runs a meeting server
+    ([Running a rendezvous for your group](../developing/ob-server.md#running-a-rendezvous-for-your-group)) and
+    gives you its address. Host and players type it into the launcher; nobody forwards a port. The games first try
+    each other directly, then punch through their routers at the same moment, and as a last resort the meeting
+    server relays the (still encrypted) game.
+  - **Over the internet, the host's router opens the port**: the game asks the router for it (UPnP or NAT-PMP,
+    see below).
+  - **Over the internet, forwarding by hand** (last resort): forward UDP port 27020 on the host's router to the
+    host's computer, allow it in the host's firewall and type your public address in the launcher.
 
 The connection is encrypted, and a game only plays with the host whose code it was given. How that works, in plain
 words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-wrong-host-out).
@@ -53,16 +60,25 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    (100.64.0.0/10, "carrier-grade NAT"), the page says that forwarding cannot work. It is off by default and
    only a host asks; with Online play off nothing is sent. Some routers switch UPnP off; then forward the port by
    hand as below.
-6. **Address others use**: leave it empty on a local network (the launcher uses this computer's local
-   address). For the internet, type your public IP address.
-7. The page shows the **Join code** (for example `K7Q2-9XMB-RT47-AB`: 14 characters for an IPv4 address on the
-   usual port) and, under it, the **Room code** that is enough for players on the same network (for example
-   `R7KQ-2XMB-T4A`: 11 characters). Press **Copy** and send the code to the other players. A new code is made for
-   every game you host, so copy the code again before you press Play, and again next time.
-8. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
+6. Optional, for the internet without a forwarded port: type the **Meeting server** your group runs
+   (`IP:PORT`, for example `203.0.113.5:27030`). The field is empty by default and Overbright knows no server of its
+   own. With it set you do not need an address: skip the next step. **Relay as a last resort** (on by default) lets
+   the meeting server's relay carry the game when neither a direct nor a punched connection works; switch it off if
+   you do not want your game to go through a server, and players behind routers that cannot be punched then fail to
+   join with a message that says so.
+7. **Address others use** (without a meeting server): leave it empty on a local network (the launcher uses this
+   computer's local address). For the internet, type your public IP address.
+8. The page shows the **Join code** (for example `K7Q2-9XMB-RT47-AB`: 14 characters for an IPv4 address on the
+   usual port) and, under it, the **Room code** (for example `R7KQ-2XMB-T4A`: 11 characters). The room code is
+   enough on the same network, and with a meeting server it is the only code you give out (the page then shows no
+   join code). Press **Copy** and send the code to the other players. A new code is made for every game you host,
+   so copy the code again before you press Play, and again next time. With a meeting server the room part of the
+   code can change when the game registers; the page then shows the final code under **Room code**, and **Copy**
+   copies that one.
+9. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
-9. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
+10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
    mode (Sprint, Circuit, Street X or URL), then the track; for a lapped mode or a track that runs both ways a
    last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
 
@@ -75,10 +91,32 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    breaks around the code, or inside it, do not matter, and upper or lower case does not either). On the same
    network as the host, the 11-character room code is enough: the game finds the host by itself. The page says
    when the code has a typo.
-5. Press **Play**, then start free roam. You see the host and the other players there. When the host picks a
-   race, your game loads it and the race starts on its own.
+5. If your group runs a meeting server, type its address into **Meeting server** (the same one the host used) and
+   paste the host's **room code**. Press **Play**, then start free roam. You see the host and the other players there.
+   When the host picks a race, your game loads it and the race starts on its own.
 
 To play offline again, switch **Online play** off on the same page.
+
+## The connection status
+
+The page's **Connection** line and the game's status line (top left in free roam) say how this game is connected,
+in the same words:
+
+- **Starting the game server**: the game that hosts is starting, or asking the meeting server to take its room.
+- **Waiting for players**: you host and nobody has joined yet. It adds **port mapped** when your router opened the
+  port by itself and **on the meeting server** when the meeting server holds your room.
+- **Hosting, N players**: players are in your room.
+- **Connected, local network**: you joined a host on the same network.
+- **Connected, direct**: straight to the host's address (a forwarded port or a public address).
+- **Connected, punched through the routers**: straight to the host after both games punched through their routers.
+- **Connected, relayed**: through the meeting server's relay. This works for every router but adds the relay's
+  distance to your ping.
+- **ping N ms**: the round trip to the host.
+- **Failed: reason**: it did not connect, or the connection was lost; the reason is in plain words, for example
+  "The meeting server did not answer" or "The meeting server knows no such room (is the host still there?)".
+
+The launcher is hidden while the game runs; the line shows how the last game's connection stood when you return,
+and while the page is open it follows the game's file once a second.
 
 ## Copy and paste
 
@@ -162,7 +200,11 @@ not offer long codes and takes no new player with one. The dedicated server stil
 ## What is not there yet (#616)
 
 - One room per host, up to eight players. No server list and no matchmaking: players share the join code.
-- No connection through routers that neither forward the port by hand nor allow UPnP / NAT-PMP (no hole punching or relay yet). PCP and IPv6 pinholes are not asked for (#616).
+- Joining without a forwarded port needs a meeting server (`ob-server --relay`) that you or your group run. Behind
+  routers that change the port for each destination (symmetric routers, carrier-grade NAT) hole punching cannot work
+  and the traffic goes through that server's relay, still encrypted end to end; with the relay switched off those
+  players cannot join.
+- PCP and IPv6 pinholes are not asked for (#616).
 - Sprint, Circuit, URL and Street X races online. Drag and drift races (#725, #726), outrun and the career are
   offline.
 - No collisions between players, and no text or voice chat in the game.
@@ -175,6 +217,14 @@ not offer long codes and takes no new player with one. The dedicated server stil
 - **The others cannot connect**: check that the host's game is running and in free roam, that UDP port 27020 is
   open in the host's firewall, and, over the internet, that the router forwards it and the code was made with
   the public address.
+- **Failed: the meeting server did not answer**: the address in **Meeting server** is wrong, the server is down or a
+  firewall blocks UDP to it. Ask whoever runs it, and check that the address has a port.
+- **Failed: the meeting server knows no such room**: the host has not started its game yet, has left, or used another
+  meeting server. The host gives a new room code every game.
+- **Failed: the host could not be reached directly or by punching, and no relay is set**: your routers could not be
+  punched and the relay switch is off, or the meeting server has no relay. Switch **Relay as a last resort** on, or
+  ask the host to forward a port.
+- **The meeting server is an IP address and a port**: the field takes `IP:PORT`; host names are not accepted.
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
 - **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
   or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
@@ -197,6 +247,12 @@ not offer long codes and takes no new player with one. The dedicated server stil
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
   `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
+- Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
+  `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
+  `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,
+  port mapped, registered, reason, ping, players, room code) in that file; the launcher, the game's status line and the
+  test network's reports (`status=`, `route=`) all read it, so there is one state for every entry that starts or shows
+  a session. Reading or writing it opens no socket.
 - Port mapping (`crates/ob-net/src/portmap.rs`, no extra dependency: NAT-PMP is one UDP datagram and UPnP an SSDP search plus
   three SOAP calls): only a host with `OVERBRIGHT_ONLINE_PORTMAP` set (`on`, `upnp`, `natpmp`; the launcher sets `on`) asks the
   router. The result goes to the log, to stdout (`online: port mapping: ...`) and to the file named by

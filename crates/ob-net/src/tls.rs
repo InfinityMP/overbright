@@ -32,7 +32,7 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(ring_provider::default_provider())
 }
 
-pub(crate) fn server_crypto(id: &ServerIdentity) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
+pub(crate) fn server_crypto(id: &ServerIdentity, rendezvous: bool) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key_der.clone()));
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -40,7 +40,12 @@ pub(crate) fn server_crypto(id: &ServerIdentity) -> Result<quinn::crypto::rustls
         .with_no_client_auth()
         .with_single_cert(vec![CertificateDer::from(id.cert_der.clone())], key)
         .map_err(|e| NetError::Tls(e.to_string()))?;
-    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()];
+    // A meeting server speaks only its own protocol; a game's server never answers it.
+    cfg.alpn_protocols = if rendezvous {
+        vec![crate::rendezvous::RV_ALPN.to_vec()]
+    } else {
+        vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()]
+    };
     quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
 }
 
@@ -101,6 +106,23 @@ pub(crate) fn client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn:
         .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
         .with_no_client_auth();
     cfg.alpn_protocols = vec![if pin.is_some() { ob_net_proto::ALPN.to_vec() } else { crate::pake::PAKE_ALPN.to_vec() }];
+    let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
+    let mut c = quinn::ClientConfig::new(Arc::new(q));
+    c.transport_config(Arc::new(crate::transport_config()));
+    Ok(c)
+}
+
+/// The client of the meeting-server protocol: any certificate (the meeting server holds no secret and is never
+/// trusted with one: whoever a lookup names is proven by the room's secret afterwards).
+pub(crate) fn rendezvous_client_config() -> Result<quinn::ClientConfig, NetError> {
+    let p = provider();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin: None, provider: p }))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![crate::rendezvous::RV_ALPN.to_vec()];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
     let mut c = quinn::ClientConfig::new(Arc::new(q));
     c.transport_config(Arc::new(crate::transport_config()));
