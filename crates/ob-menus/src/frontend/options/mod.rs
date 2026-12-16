@@ -247,6 +247,7 @@ mod tests {
             HD_UI_ACTIVATION_STATUS,
             RELOAD_PACKS,
             OWN_MUSIC,
+            FREE_PURGE,
             LOD_FADE,
             KEEP_LOADED,
             TEXTURE_FILTERING,
@@ -688,6 +689,7 @@ mod tests {
                 RowId::OutrunVariety,
                 RowId::FixModels,
                 RowId::TrafficDensity,
+                RowId::FreePurge,
                 RowId::PhotoMode,
                 RowId::SkipMovies,
                 RowId::SkipTitle,
@@ -753,6 +755,25 @@ mod tests {
         s.restore_native();
         assert!(s.enh.is_native() && s.deviations().is_empty());
         assert_eq!(clone_label(OUTRUN_VARIETY), Some("Outrun Variety"));
+    }
+
+    /// Free Nitrous Purge: an Enhancements (QoL) row, Off first, toggled by Left / Right, reset by
+    /// Restore Native.
+    #[test]
+    fn free_purge_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::FreePurge).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::FreePurge, &mut s, 0, true, false);
+        assert!(s.enh.free_purge);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("free nitrous purge"));
+        change(RowId::FreePurge, &mut s, 0, false, false);
+        assert!(!s.enh.free_purge);
+        s.enh.free_purge = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(FREE_PURGE), Some("Free Nitrous Purge"));
     }
 
     /// Fix Original Model Errors: an Enhancements row after Lists Open on

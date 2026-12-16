@@ -1247,6 +1247,14 @@ sound events). Clone shots `finished_specials_hydro3`, `finished_specials_purge`
   in-game rule, Nitrous_01 for nitrous level 2–3). Clone: C / a pad's
   Menu Customise press toggles, their release ends it (`Game::
   purge_test_set`, `key_released`; `Pads::released`).
+* **A purge is a nitrous shot** (**traced**, 0x5ECDC0 decompiled; research
+  `research/nitrous-purge-617.md`): the purge is the running shot while the
+  input block's gas is at most 0.001 or the speed is under 5 mph; nothing else
+  tests it, and the tank drains by the shot's clock (0x592490) as for boost.
+  The opt-in Free Nitrous Purge (`enh.free_purge`, not native, off by default,
+  off online) keeps the shot's clock still on the frames the gas is released
+  (`CarState::free_purge`, the player's car only); gas pressed under 5 mph
+  (the launch) still drains.
 * **The purge smoke** (**verified** unless marked): the car render's
   set-up CarModel_Build 0x634810 reads the ride's slot 0xA2 part (ride
   +0x818): HOODEMITTER / WHEELEMITTER name description groups; 0x48B8B0

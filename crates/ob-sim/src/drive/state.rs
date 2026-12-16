@@ -388,6 +388,11 @@ pub struct CarState {
     /// The Nitrous key's last state: the player's events act on a change
     /// (0x602BE0 cases 0xA3 / 0xA4 → 0x6034C6).
     pub nitrous_held: bool,
+    /// Free Nitrous Purge (`enh.free_purge`, opt-in, not native): a running
+    /// shot with the gas released does not use the tank (the shot's clock
+    /// stands still those frames). Set by the game for the player's car
+    /// only, never online; false = native (every car in every test).
+    pub free_purge: bool,
     /// The MeloMvr's chassis (0x5B6D10, mode 3) while that mover drives
     /// the car ([`Input::Melo`]); None on the physics mover.
     pub melo: Option<crate::melo::Melo>,
@@ -580,6 +585,7 @@ impl CarState {
             totaled: false,
             nitrous: None,
             nitrous_held: false,
+            free_purge: false,
             manual: false,
             stability_off: false,
             aero_down: 0,

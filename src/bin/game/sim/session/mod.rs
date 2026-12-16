@@ -145,6 +145,7 @@ impl Session<'_> {
         // The chase camera's Field Of View offset, as the tick took it.
         if let Some(d) = self.drive.as_mut() {
             d.fov_offset = input.settings.fov_offset;
+            d.state.free_purge = input.settings.free_purge;
         }
         self.world_anims(input.dt, input.world);
         self.director_draw(input.world);

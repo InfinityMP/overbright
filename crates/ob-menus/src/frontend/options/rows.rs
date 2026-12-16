@@ -75,6 +75,8 @@ pub enum RowId {
     /// Fix Original Model Errors (docs/notes/graphics/model-fixes.md).
     FixModels,
     TrafficDensity,
+    /// Free Nitrous Purge (opt-in): a purge with the gas released does not use the tank.
+    FreePurge,
     /// Skip Title Screen (docs/original/start-and-menus.md).
     SkipTitle,
     /// Skip Intro Movies (docs/original/start-and-menus.md).

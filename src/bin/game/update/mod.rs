@@ -87,6 +87,10 @@ impl Game {
         // and the mouse in `tick_input`. An option changed by any of them
         // is in force in this same tick.
         self.pacing.tick_settings = crate::sim::TickSettings::take(&self.settings.custom);
+        // Free Nitrous Purge is never in force in an online session.
+        if self.online_play.net.is_some() || self.online.active() {
+            self.pacing.tick_settings.free_purge = false;
+        }
         self.tick_fe_lines();
         self.tick_showcase(dt, &input);
         // The simulation's tick (`sim::Session::step`): the world's

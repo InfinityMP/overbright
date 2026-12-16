@@ -193,8 +193,13 @@ impl CarState {
         #[cfg(test)]
         native_export_lifetime::observe(self, false);
         // The shot's time is the clock's (0x592490), so a re-step adds none.
+        // Free Nitrous Purge (opt-in): a running shot with the gas released
+        // (0x5ECDC0's gas test) keeps its clock, so the tank stays as it is.
+        // Gas pressed under 5 mph is the launch, which drains as native.
+        let free = self.free_purge && self.gas().abs() <= 0.001;
         if let Some(t) = &mut self.nitrous
             && !self.restep
+            && !(free && t.running.is_some())
         {
             t.advance(dt);
         }
