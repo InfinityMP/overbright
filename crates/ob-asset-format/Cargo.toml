@@ -15,6 +15,8 @@ ob-formats = { path = "../ob-formats" }
 ob-core = { path = "../ob-core" }
 memmap2.workspace = true
 miniz_oxide.workspace = true
+# The PNG items of the textures kind (textures.md §3.3).
+png.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 glam.workspace = true

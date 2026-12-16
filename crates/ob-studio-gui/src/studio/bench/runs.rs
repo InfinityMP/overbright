@@ -141,7 +141,7 @@ impl State {
             return Err(words::t(words::BENCH_RATE_NEEDS).to_string());
         };
         let exe = env.exe.clone();
-        let work = std::env::temp_dir().join(format!("overbright-bench-{}", std::process::id()));
+        let work = rate_check_dir();
         self.proof = None;
         self.job = Some(Job::start(ctx, "bench rate check", move |h| {
             let p = bench_runs::proof(&exe, &root, &map, &a, &b, &work.join("rates"), &h.cancel, |f| h.rate(f));
@@ -387,4 +387,22 @@ impl Page {
 /// Where the mod's run file is, by name (the Find view's run choice reads the same list).
 pub fn run_path(dir: &Path, name: &str) -> PathBuf {
     library::path(dir, name)
+}
+
+/// A folder of its own for one rate check's replays. The check removes it when it ends, so two checks of one program
+/// (a second window, a test beside another) must not share one: the first to end would delete the replays the other's
+/// game is writing.
+pub(crate) fn rate_check_dir() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("overbright-bench-{}-{n}", std::process::id()))
+}
+
+#[cfg(test)]
+mod work_dir_tests {
+    #[test]
+    fn two_rate_checks_of_one_program_get_folders_of_their_own() {
+        let (a, b) = (super::rate_check_dir(), super::rate_check_dir());
+        assert_ne!(a, b, "a check that ends removes its folder: it must not be the other's");
+    }
 }

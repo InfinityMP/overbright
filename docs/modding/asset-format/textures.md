@@ -1,6 +1,6 @@
 # Asset format: textures (texture sets, texture records, palettes, texture animation, overrides)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — implemented for the decode and the exact re-encode of texture packs (§12); the loader, views, overrides and animation are design.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: [`schemas/texture-index.schema.json`](schemas/texture-index.schema.json),
 [`texture-set.schema.json`](schemas/texture-set.schema.json),
@@ -812,3 +812,41 @@ block records, 54,916 × 0x18 bytes ≈ 1.3 MB (§5.6). No shadow copies: every 
 HUFF and then Zstandard, in parallel per image), and about as long again for the verification (inflate, Eq1 hash);
 everything else is a copy of 240 MB of blocks plus 62,001 small records. Memory stays per image (at most about
 6 MB decoded: a 1,024 × 1,024 32-bit texture with its levels).
+
+## 12. What is implemented (texture packs, #97)
+
+`crates/ob-asset-format/src/textures.rs` (with `textures/{image,set}.rs`) is the `textures` kind. It decodes every
+texture pack (chunk `0xB3300000`) of a file into a set file and one image per texture, and writes the chunk back from
+them. Observed on the reference install (270 files: every `.bin`, `.bun` and the unpacked content of `FrontB.lzc`,
+`GlobalB.lzc`, `InGameCommon.lzc`): 921 packs, 62,001 textures.
+
+- **Plain packs** (every pack of the world, track maps, shops, scenes, the HUD files, `GLOBAL` and the unpacked `.lzc`
+  files): proof `bytes`. The encoder (§5.2 to §5.4, `set::encode_plain`) gives the chunk back byte for byte, padding
+  chunks and the `0x11` filler included; Eq1 holds. None of them falls back to a shadow copy.
+- **Block-compressed packs** (the 61 packs of the car textures, the vinyls, the magazines, the language file, the
+  dynamic textures and the HUD files; 54,522 textures in the car files alone): decoded to the same items, proof
+  `values`: the original chunk is kept as the shadow copy, because no compressor for the game's JDLZ and HUFF
+  streams exists here (§5.6 assumed Zstandard and dropping the streams; that is not done). Eq1 holds for each.
+- **Kept whole**: the five version-4 vinyl packs that hold both tables (`IMPREZA`, `LANCER`, `MIRRORS`, `NEON`,
+  `S2000`), which the engine's parser does not read as textures (§10), a pack the parser refuses, and any pack with
+  an entry the record cannot hold (a name that is not text, run-time bytes that are not zero) or a duplicate hash.
+  `FrontB.lzc` and the other whole-file JDLZ files stay as they are in a graduated unit (the original cannot be served
+  again from their decoded content); the importer's test unpacks them to prove their packs.
+- **Items** (choice, differs from §3.3): `textures/<file>/<n>.toml` (`ob.texture-set/1.0`, §3.2: the records with
+  `tpk` data) and `textures/<file>/<n>/<HASH>.dds` or `.png`, where `<file>` is the original path in lower case with
+  characters outside `[a-z0-9-]` as `_` and `<n>` counts the packs of the file. The image is **DDS** (DXT1/3/5 blocks,
+  A8R8G8B8, or P8 with its 1,024-byte palette after the header; every level) or, for a one-level 32-bit or P8 texture,
+  **PNG** (RGBA, or indexed with `PLTE` and `tRNS`): the original bytes in a form a paint program opens, with no new
+  dependency beyond the PNG codec. KTX 2.0 with Zstandard stays the target form (§3.3, §7); the index file and
+  stream-section names (§2.1, §3.1) come with the loader.
+- **Refusals** (observed, `textures/tests.rs`): a set file that does not parse, a duplicate hash (TEX.4), a missing or
+  doubled image (TEX.5), a record whose size is not its image's (TEX.7), a name that is too long (TEX.9), a DDS or PNG
+  that is damaged, truncated, of another format or size (TEX.11, TEX.12). A damaged pack in an original file is kept
+  or shadowed, never decoded by guesswork (every cut and byte flip of a test pack keeps Eq1 and the rebuild).
+- **Registered**: the kind is in `graduate::builtin()`, so an import graduates the packs; the game still reads the
+  original files (rebuilt from the items), the loader of the open items is the next slice. Two kinds share the
+  code. `textures` takes the packs of `frontend`, `scenes`, `cars-<NAME>` (`TEXTURES.BIN`, `VINYLS.BIN`; the car
+  folder's `cars-common` file too), `world-*` and `global` (every file but `GLOBALB.BUN`), as a chunk kind (the
+  framework walks each file once and asks it about every pack: [import.md](import.md) §4.4). `textures-globalb` takes
+  the packs inside `GLOBAL/GLOBALB.BUN`, a file the cars kind decodes: it is a plug-in of the cars kind. The meshes kind
+  keeps the other files of a car's folder. A file without a pack is kept whole, with the framework's reason.

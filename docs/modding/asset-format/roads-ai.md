@@ -1,6 +1,6 @@
 # Asset format: roads, AI routes, traffic data, track markers, custom races
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — `ob.road-net` and `ob.ai-routes` implemented** (kind `roads`, `crates/ob-asset-format/src/roads.rs`: encoder, decoder and a strict item reader, Eq2 over all 226 route files and 105 networks of the reference install; the game still reads the original files for them, loader: #97); `ob.route-paths`, `ob.track-markers` and `ob.ai-tuning` are implemented too (encoder and decoder, §12); the rest of this page is design only. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 This page defines how the original's route folders (`TRACKS/ROUTES<REGION>/`), the AI tuning of the global data,
@@ -574,7 +574,7 @@ A file whose fill, record size or constants (§3.5) differ is kept whole in the 
 
 ### 5.4 AI tuning
 
-From the unpacked `GLOBAL/GlobalB.lzc`: `0x34B00` (first 0xAE0 bytes; a longer body sends the rest to the residual)
+From the unpacked `GLOBAL/GlobalB.lzc`: `0x34B00` (exactly 0xAE0 bytes; a body of another size is kept whole in the residual)
 into `tuning`. `GLOBALB.BUN` is byte-identical to the unpacked `GlobalB.lzc` in known editions; its residual map
 points at the same items.
 
@@ -688,3 +688,20 @@ MRG.3 covers the refused operations of §4.
 
 Import: reading 31 MB and writing ≈ 22 MB, all Eq2 checks included, well under a second per region on one core
 [guess]. Custom races: a few kilobytes each.
+
+## 12. Implemented: route paths, track markers and AI tuning (#97, 0.11)
+
+What exists in `crates/ob-asset-format`: the codecs between the original chunks and the items of this page for three kinds. There is no loader yet (#97): the game still reads the original chunks, and the items reach no reader until the unit's loader takes them.
+
+| Kind | Module | Chunk | Items | Proof |
+|---|---|---|---|---|
+| `ob.route-paths` | `route_paths.rs` | `0x3414A` triggers, `0x3414D` barriers | `world/<REGION>/routes/paths.toml` | `bytes` (Eq2) |
+| `ob.route-paths` | `route_paths.rs` | `0x3414C` checkpoint lists | the same file | `values` (Eq1; every track file's chunk is the shadow) |
+| `ob.track-markers` | `track_markers.rs` | `0x34146` | `world/<REGION>/routes/markers/<All\|FreeRoam>.toml` | `bytes` |
+| `ob.ai-tuning` | `ai_tuning.rs` | `0x34B00` of `GLOBALB.BUN` | `global/ai/tuning.toml` + `tuning.bin` | `bytes` |
+
+- **Region sharing** (§5.2) is `route_paths::Plan`: built from all `Paths*.bin` of a region, it makes the one `paths.toml` and answers `claim` for each chunk. A file whose triggers, barriers or checkpoint read part differ from the shared ones gets `roads/<trk>.paths.toml`, and all its chunks point there. Setting the road network's `paths = "own"` (§3.3) is the road kind's job, from `Plan::items`.
+- **Not claimed, kept whole** (never refused): a trigger record whose size does not fit its point count, a kind above 20 or kinds out of order; a barrier with over 4 groups or a non-zero unused group slot; a checkpoint list over 33 points or a track twice; a markers chunk with a broken fill or constant; a tuning chunk of any size but 0xAE0 (the tail case of §5.4 is not implemented: the whole chunk stays).
+- **Reference install**: all 113 `Paths*` files, the 16 markers files (2,114 records) and `GLOBALB.BUN` rebuild byte for byte from the items. The tests are `route_paths/tests.rs`, `track_markers/tests.rs` and `ai_tuning/tests.rs`; the install tests skip when `NFSU2_ROOT` has no game.
+- **Tuning** joins unit `global` as the kind `ai-tuning`, a plug-in of the cars kind (`ai_tuning.rs`: it takes chunk `0x34B00` of `GLOBAL/GLOBALB.BUN`, the cars kind never sees it); route paths (`route-paths`) and track markers (`track-markers`) are kinds of the `world-*` units next to `world` and `roads`, each version 1.
+- The three are registered kinds (`graduate::builtin()`), each with its own scope; `route-paths` and `track-markers` share the files of `TRACKS/ROUTES<R>/` with `roads` by chunk id (`world`, `roads`, `route-paths` and `track-markers` together make a `world-<REGION>` unit, recorded as `parts`).

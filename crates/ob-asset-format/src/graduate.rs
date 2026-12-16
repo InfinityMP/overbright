@@ -224,8 +224,17 @@ pub trait Kind: Sync {
 
 /// The kinds this build can graduate. A kind's slice adds one line here.
 pub fn builtin() -> Vec<&'static dyn Kind> {
-
-    vec![&crate::cars::CARS, &crate::meshes::MESHES]
+    vec![
+        &crate::cars::CARS,
+        &crate::meshes::MESHES,
+        &crate::world::WORLD,
+        &crate::roads::ROADS,
+        &crate::route_paths::ROUTE_PATHS,
+        &crate::track_markers::TRACK_MARKERS,
+        &crate::ai_tuning::AI_TUNING,
+        &crate::textures::TEXTURES,
+        &crate::textures::TEXTURES_GLOBALB,
+    ]
 }
 
 fn lay3(msg: impl Into<String>) -> Refusal {
@@ -347,7 +356,7 @@ fn unit_files<'a>(rec: &'a Record, unit: &str) -> Vec<&'a import::SourceFile> {
 }
 
 /// A graduated or stage-0 unit's bundle, opened.
-fn open_unit(set: &Path, unit: &str) -> Result<Bundle, Refusal> {
+pub(crate) fn open_unit(set: &Path, unit: &str) -> Result<Bundle, Refusal> {
     Bundle::open(&set.join("bundles").join(format!("{unit}.obz")), bundle::Kind::Bundle).map_err(|r| r.in_pack(unit))
 }
 

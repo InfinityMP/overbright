@@ -161,6 +161,10 @@ for one kind its own).
 - **Disjoint.** Two kinds may not hold the same chunk of the same file of the same unit; a `Whole` kind holds all of
   its files' chunks. Overlap is refused when the kinds are registered (`IMP.3`, "kind registration"), by a test over
   `builtin()` and by `plan` / `graduate`.
+  The check compares the pattern sets of the units, the files and the chunks one axis at a time. A file pattern is
+  taken out of a comparison by an exception only when the exception covers the pattern whole (its text, stars as plain
+  characters, matches: `CARS/*/TEXTURES.BIN` is covered by itself or by `CARS/*`); a doubt is an overlap. So a
+  kind lists the folders it owns (`FRONTEND/*`, `CARS/*`) instead of `*` when another kind shares its units.
 - **Plug-ins.** A kind may name a host (`Scope::within`) when its scope lies inside the host's and it claims chunks.
   Its chunks are its alone: the host's decode asks `Plug::claim` first and returns the answer (`Kind::decode_plugged`).
 - **Order.** By name, plug-ins first; with disjoint scopes it only fixes the order of items and of the record's parts.

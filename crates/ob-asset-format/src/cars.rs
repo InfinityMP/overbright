@@ -1050,7 +1050,7 @@ impl Kind for Cars {
     }
 
     fn scope(&self) -> crate::graduate::multi::Scope {
-        crate::graduate::multi::Scope::new(&["global"])
+        crate::graduate::multi::Scope::new(&["global"]).files(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc"])
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {

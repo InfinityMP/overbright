@@ -196,6 +196,17 @@ pub fn parse_texture_pack(pack: Chunk<'_>) -> Result<Vec<Texture>> {
 /// textures). A damaged block of a block-compressed pack costs only its own
 /// texture, in either parse.
 pub fn parse_texture_pack_where(pack: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + Sync)) -> Result<Vec<Texture>> {
+    Ok(parse_texture_pack_entries_where(pack, keep)?.into_iter().map(|(t, _)| t).collect())
+}
+
+/// [`parse_texture_pack`] with each texture's own 0x7C-byte entry as the pack holds it (for a block-compressed pack
+/// the entry at the end of the unpacked block: its offsets are those of the uncompressed pack the files do not
+/// contain). The open-file importer (`ob-asset-format`, textures kind) writes the entry's fields into its records.
+pub fn parse_texture_pack_entries(pack: Chunk<'_>) -> Result<Vec<(Texture, Vec<u8>)>> {
+    parse_texture_pack_entries_where(pack, &|_| true)
+}
+
+fn parse_texture_pack_entries_where(pack: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + Sync)) -> Result<Vec<(Texture, Vec<u8>)>> {
     let header = pack.child(id::TPK_HEADER).context("TPK header")?;
     if let Some(blocks) = header.child(id::TPK_COMPRESSED_BLOCKS) {
         return parse_compressed_pack(pack, blocks, keep);
@@ -217,7 +228,7 @@ pub fn parse_texture_pack_where(pack: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + S
             continue;
         }
         if let Some(t) = parse_entry(&e, data)? {
-            out.push(t);
+            out.push((t, e.bytes_at(0, ENTRY_SIZE)?.to_vec()));
         }
     }
     Ok(out)
@@ -243,14 +254,14 @@ pub fn parse_texture_pack_where(pack: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + S
 /// No size of the shipped game bounds a block: replacement packs (HD sky
 /// mods) hold textures of 64 MB and more; [`Limits::max_texture_block`]
 /// is the bound.
-fn parse_compressed_pack(pack: Chunk<'_>, blocks: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + Sync)) -> Result<Vec<Texture>> {
+fn parse_compressed_pack(pack: Chunk<'_>, blocks: Chunk<'_>, keep: &(dyn Fn(u32) -> bool + Sync)) -> Result<Vec<(Texture, Vec<u8>)>> {
     const RECORD_SIZE: usize = 0x18;
     use rayon::prelude::*;
     // Whole records only (a cut-off tail is ignored, as before).
     let n = blocks.body.len() / RECORD_SIZE;
     Reader::new(blocks.body).count("TPK compressed blocks", n, RECORD_SIZE, Limits::DEFAULT.max_textures)?;
     // The blocks are independent: decoded in parallel, kept in order.
-    let decoded: Vec<Option<Texture>> = blocks
+    let decoded: Vec<Option<(Texture, Vec<u8>)>> = blocks
         .body
         .par_chunks_exact(RECORD_SIZE)
         .map(|r| {
@@ -271,7 +282,7 @@ fn parse_compressed_pack(pack: Chunk<'_>, blocks: Chunk<'_>, keep: &(dyn Fn(u32)
 }
 
 /// One record of [`parse_compressed_pack`]: its texture.
-fn compressed_block(pack: Chunk<'_>, record: &[u8]) -> Result<Option<Texture>> {
+fn compressed_block(pack: Chunk<'_>, record: &[u8]) -> Result<Option<(Texture, Vec<u8>)>> {
     const BLOCK_TAIL: usize = ENTRY_SIZE + 0x20;
     const COMPRESSED: u32 = 0x100;
     let r = Reader::new(record);
@@ -314,7 +325,8 @@ fn compressed_block(pack: Chunk<'_>, record: &[u8]) -> Result<Option<Texture>> {
     let palette_at = entry.u32_at(0x34)?.wrapping_sub(entry.u32_at(0x30)?);
     fields[0x30..0x34].fill(0);
     fields[0x34..0x38].copy_from_slice(&palette_at.to_le_bytes());
-    parse_entry(&Reader::new(&fields), pixels)
+    let own = entry.bytes_at(0, ENTRY_SIZE)?.to_vec();
+    Ok(parse_entry(&Reader::new(&fields), pixels)?.map(|t| (t, own)))
 }
 
 /// One 0x7C-byte texture entry; offsets in it are relative to `data`.
