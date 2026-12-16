@@ -1824,3 +1824,62 @@ sponsor listing their type and are bounded by the 4-entry sponsor list); always-
 counted only from the stage's own normal (not SUV) / sponsor / URL wins and needed milestones reachable; S5_CIRCUIT_36
 after S5_URL_9. Requirement kinds 0 to 2 gate nothing (above). **Open**: stage 0 and the D-Day flags +0x873E /
 +0x873F are the intro's (see **Career**).
+
+## Place markers: shops, garage, car lots, race starts (2026-12-14)
+
+The trace behind [asset-format/career.md §12](../modding/asset-format/career.md#12-place-markers-shops-garage-car-lots-race-starts)
+(#183, the markers). It gathers what Career "Markers" / "Triggers" (career-1), "Minimap items" (cars-2, career-3), "Marker
+effects" and "Placed emitters" (cars-1), the engage dialogs and the shop scenes (front-end) already hold, and adds
+the pieces below. **Verified** = read in the disassembly (REA did not connect for this round; `speed2.dis` and
+objdump on SPEED2.EXE), and the data checked on all eight regions; not observed under Wine in this round.
+
+* **Names** (**verified**, data): shop +0x3C = `bin_hash("TRIGGER_" + name)` for the 22 shops with a trigger, and
+  `bin_hash("TRIGGER_CRIB")` (0xF98D0C92) for the garage `CRIB_1`; `THE_UNIQUES_SHOP` (kind 6, +0x3C 0x27E5F2CA) has
+  no route trigger and no track marker in any region. Shop +0x38 = `bin_hash(name)` names its
+  TrackPosMarkersFreeRoam.bin marker (23 of 24) and its copy in L4RA's TrackPosMarkersAll.bin (track 4000).
+  Challenge starts (0x34A1B +0x02) are `TRIGGER_START_<challenge>`, except STAGE_2_VISUAL_1, which starts at
+  `EVENT_LOCATOR_01`, STAGE_1_CIRCUIT_1's marker.
+* **Marker type** (0x500DE0, entry {trigger, event, shop, milestone, challenge, flag}): a shop by 0x500340
+  (kind 1 → 9, 2 → 10, 5 → 11, 3 → 12, 4 → 13, 0 → 14, 6 → 10), a milestone 6, an event by 0x5002E0 (SUV 7, URL 5,
+  else by type), a challenge 15. **Minimap type** 0x4AC1E0 (jump table 0x4AC248): 0 → 12 CIRCUITEVENT, 1 → 13 DRAG,
+  2 → 14 STREET, 3 → 15 DRIFT, 4 → 16 SPRINT, 5 → 17 URL, 6 / 8 / 15 → 5 SHOWCASE, 7 → 18 SUV, 9 → 7 PAINTSHOP,
+  10 → 8 PARTSSHOP, 11 → 9 ICESHOP, 12 → 10 PERFORMANCESHOP, 13 → 11 CARLOT, 14 → 6 CRIB, other 0.
+  **World Map index** 0x4965F0 (jump table 0x496658) into 0x7F4348: 0–5 the same, 6 / 8 / 15 → 13 SHOWCASE,
+  7 → 6 SUV, 9 → 7 PAINTSHOP, 10 → 8 PARTSSHOP, 11 → 11 ICESHOP, 12 → 9 PERFORMANCESHOP, 13 → 10 CARLOT, 14 → 12
+  CRIB, other −1.
+* **Icon position** (**verified**): 0x4EC8C0 (minimap) and 0x4B0670 (World Map) both place the icon at the centre
+  of the route trigger's box, ((+0x20 + +0x28) × 0.5, (+0x24 + +0x2C) × 0.5) (0x784260 = 0.5); the World Map item
+  takes `<NAME>%d` from 0x7F4348 with a per-index counter (0x835F38) and swaps the texture to 0xB90F50BB
+  (`MINIMAP_ICON_CROSS`) when the entry's event has +0x34 = 1 (a sponsor event; this is the **event's** +0x34,
+  not the route trigger's, which is the GPS point). 0x4EC8C0 adds an event entry only when 0x532C30 holds
+  (event +0x7F clear, open by 0x5007E0, and for an SUV event 0x5278A0).
+* **Which show** (**verified**, 0x4CA6D0 cases 5–18, 0x533120): in a career offline (0x500B60); while the D-Day
+  script runs (0x502420) only a type-11 (CARLOT) item, and only when 0x5024D0; else with the GPS on (0x4AE930
+  false) every marker at stage 0, past it only the one 0x529420 finds the GPS aimed at (item +8 is the entry);
+  with the GPS off every marker while a world challenge runs (0x501690), else when its legend group shows (byte
+  0x8635A9 + marker type = 1) and 0x533120: a shop at stage 0 only when it is a car lot or the byte 0x86347D is
+  set, then shop +0x9D ≤ stage, an announced shop found (0x5003B0 +4 = 1) and 0x512870 (0x838441 opens all); an
+  event 0x532C30; a milestone 0x501150; a challenge 0x5135A0. The World Map list (0x4E0440) takes the entries
+  that pass 0x533120 or while a challenge runs.
+* **Prompt kind** (**verified**): shops 0x4ABFE0 (jump table 0x4AC01C): kind 0 → 0xC, 1 → 0xF, 2 → 0xD, 3 → 0xE,
+  4 → 0xB, 5 → 0x10, other 1; events 0x4ABF70 (table 0x4ABFBC) by +0x0F: 0 → 1, 1 → 4, 2 → 5, 3 → 1, 4 → 2,
+  5 → 3, other 5, then URL (+0x34 = 2) 7, else SUV (+0x0D = 1) 8. 0x4ABE50's texture hashes name `MODE_ICON_*`
+  (1 `MODE_ICON_CIRCUIT`) and for the shops `SHOP_ICON_CAR_LOT` (0xB), `SHOP_ICON_CRIB` (0xC), `SHOP_ICON_BODY`
+  (0xD), `SHOP_ICON_PERFORMANCE` (0xE), `SHOP_ICON_GRAPHIC` (0xF), `SHOP_ICON_INTERIORS` (0x10); the D-pad
+  texture 0x6FFF0767 is `ENGAGE_PHONE_ICON`, the event items' `MINIMAP_ICON_CIRCUIT` (0x25559384).
+* **In the world** (**verified**, data): the shops have no XEE_EVENT slot effect (0x500340's types 9–14 are not
+  in the table 0x802300); their glow, ring, smoke and icon are placed emitters in STREAML4RA (0x35020):
+  `XEE_Event_BODYSHOP` 24, `GRAPHICS` 16, `SPECIALTIES` 16, `PERFORMANCE` 20, `CARLOT` 12 and `GARAGE` 4 on switch
+  `FREE_ROAM` (0xEA5E404F), plus `GARAGE` 4 and `CC_CAR_LOT_1`'s `CARLOT` 4 on `FREE_ROAM_STAGE0` (0x8AB48F52) and
+  `CC_CAR_LOT_1`'s 4 more on `FREE_ROAM_STAGE0A` (0xE14679D3), the three switch names at 0x7A0754 / 0x7A0768 /
+  0x7A077C; each set stands within 40 m of its shop's route trigger (the garage's icon 2 m, the lot's 4 m). STREAML4RD holds 20 more on
+  `FREE_ROAM`; the other six streams none.
+* **Eight regions** (**verified**, data; `marker_trace_tests.rs`): only L4RA's 0x3414A holds kind 14 (23) and the
+  event markers (116 kind-13 triggers name 222 events: all but DDAY_EVENT_A / _B, whose +0x28 is 0xF and +0x06
+  empty); L4RD's holds 7 kind-13 copies. Every region's TrackPosMarkersAll.bin has, for each track with a
+  `ForwardStartLine`, a `ForwardStartingPosition` for slots 0–7 (L4RA 71 tracks, L4RB 9, L4RC 12, L4RD 4, L4RF 8,
+  L4RG 15, L4RH 1, L4RR 1); only L4RA's TrackPosMarkersFreeRoam.bin has records (8 grid slots, 1 start line, 23
+  shops). Every Paths file of a region repeats that region's 0x3414A chunk byte for byte.
+* **Open**: the 22 kind-13 triggers in L4RA (families 0x5A535BD7.., 0x5F16BAD2.., 0xA4928418.., …) and 0xF7AAC7F0
+  (also in L4RD) that no record, code constant or other game file names (**inferred** unused); `CC_MEGALOW`'s
+  second trigger (kind 13 named by +0x38, z 99999; **inferred** inert); who sets 0x86347D and 0x8022F8.
