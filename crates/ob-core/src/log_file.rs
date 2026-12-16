@@ -5,7 +5,8 @@
 //! `RUST_LOG` shows), home folders scrubbed to `~`. A thread of its own
 //! writes the file: the game's threads only hand a line to a channel.
 //!
-//! Written only for the plain game run (no arguments but `--no-boot`) and
+//! Written only for the plain game run (no arguments but `--no-boot`, `--vr`
+//! and `--language <name>`, which the launcher adds to a normal start) and
 //! not with `NFSU2_LOG_FILE=0`: the developer harness's runs, `--check-game`,
 //! `--set-root`, `--verify-cache` and the tests leave no file behind.
 
@@ -26,11 +27,31 @@ enum Msg {
 static SINK: OnceLock<Sender<Msg>> = OnceLock::new();
 
 /// Whether a run with these arguments (the program name left out) writes
-/// a log file: the plain game run (no arguments but `--no-boot`) and a test
+/// a log file: the plain game run (no arguments but `--no-boot`, `--vr` and
+/// `--language <name>`, the ones the launcher passes to a normal start) and a test
 /// run Studio linked (`--studio-link`: its test window shows the last lines
 /// when the game stops with an error), and `NFSU2_LOG_FILE` is not `0`.
 pub fn wanted(args: &[String], env_switch: Option<&str>) -> bool {
-    env_switch != Some("0") && (args.iter().all(|a| a == "--no-boot") || args.iter().any(|a| a == "--studio-link"))
+    env_switch != Some("0") && (plain_run(args) || args.iter().any(|a| a == "--studio-link"))
+}
+
+/// No argument but those a player's start has: `--no-boot`, `--vr`,
+/// `--language <name>` (also `--language=<name>`).
+fn plain_run(args: &[String]) -> bool {
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--no-boot" | "--vr" => {}
+            "--language" => {
+                if it.next().is_none() {
+                    return false;
+                }
+            }
+            s if s.starts_with("--language=") => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Whether the file is being written.
@@ -223,6 +244,16 @@ mod tests {
             assert!(!wanted(&a(&[flag]), None), "{flag}");
         }
         assert!(!wanted(&a(&["--no-boot", "--shot"]), None));
+        // The launcher's start (language, VR) is a plain run too (#803).
+        assert!(wanted(&a(&["--language", "German"]), None));
+        assert!(wanted(&a(&["--no-boot", "--language", "French"]), None));
+        assert!(wanted(&a(&["--language", "German", "--vr"]), None));
+        assert!(wanted(&a(&["--language=German"]), None));
+        assert!(!wanted(&a(&["--language", "German"]), Some("0")));
+        assert!(!wanted(&a(&["--language"]), None));
+        assert!(!wanted(&a(&["--editor", "--language", "German"]), None));
+        assert!(!wanted(&a(&["--language", "German", "--shot"]), None));
+        assert!(!wanted(&a(&["--language", "German", "--bench"]), None));
         // Studio's linked test run keeps one (the crash report in the test window reads it).
         let linked = a(&["--map-file", "m.obmap", "--map-race", "r", "--studio-link", "/l"]);
         assert!(wanted(&linked, None));
