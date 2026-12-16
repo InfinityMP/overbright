@@ -31,7 +31,7 @@ No game files are included: you need your own PC copy of the game.
 - **Opt-in VR.** Play in an OpenXR headset: stereo races, the HUD on a panel, recentring. Off until you turn it on
   in Settings › Advanced ([docs/playing/vr.md](docs/playing/vr.md)). The VR support was contributed by
   [i2ichardt](https://github.com/i2ichardt).
-- **Experimental online play.** Drive free roam and race a sprint with friends, hosted from your own game. Off by
+- **Experimental online play.** Drive free roam and race (Sprint, Circuit, URL, Street X) with friends, hosted from your own game. Off by
   default, and with it off the game opens no network connection ([docs/playing/online.md](docs/playing/online.md)).
 - **Linux and Windows**, with ready-made builds for both.
 
@@ -162,7 +162,7 @@ original, with its switch, is in [docs/playing/native-deviations.md](docs/playin
 - **The original's Online and LAN modes:** the menus are there, as in the original. Online shows the original's
   offline message; LAN's "Looking for LAN servers" search finds no games. (Split screen has no menu entry in the
   original PC game either.) Overbright has its own experimental online play instead, off by default: free roam
-  together and sprint races, one player hosts ([docs/playing/online.md](docs/playing/online.md)).
+  together and races (Sprint, Circuit, URL, Street X), one player hosts ([docs/playing/online.md](docs/playing/online.md)).
 
 **Deliberate changes you will notice**
 

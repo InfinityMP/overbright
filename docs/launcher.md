@@ -1100,7 +1100,10 @@ programs keep settings, saves, caches, logs, crash reports, screenshots and mods
 ## Online (experimental)
 
 Settings › Advanced › **Online (experimental)**: switch Online play on, type your name, then host a game (the page
-shows the join code with **Copy**) or join one (paste the host's code). The choices are kept in `online.txt` in
+shows the join code and the room code with **Copy**) or join one (paste the host's code). Optional rows: **Open the
+port on my router automatically**, the **Meeting server** your group runs (empty by default, `IP:PORT`) and **Relay as a
+last resort**; a **Connection** line says how the game is connected (local network, direct, punched through the routers or
+relayed). The choices are kept in `online.txt` in
 Overbright's own folder, written only when the page changes something; a hosted game's key is kept in
 `online-host.id`, made the first time Host is chosen. With Online play off (the default) the launcher passes the game
 nothing and the game opens no network connection. Player guide: [playing/online.md](playing/online.md). Headless
