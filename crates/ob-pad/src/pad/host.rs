@@ -1007,7 +1007,12 @@ impl Host {
             self.ff_skipped.push(source);
         }
         if let Some(d) = self.devices.iter().find(|d| d.source == source) {
-            log::warn!("pads: no force feedback for {:?} ({:04x}:{:04x}): {why}; its input is read as usual", d.name, d.caps.vid, d.caps.pid);
+            let path = match source {
+                Source::Gilrs(id) => self.pads.iter().find(|p| p.id == id).map(|p| p.path.as_str()),
+                Source::Script(_) => None,
+            };
+            let (level, line) = ff_skip_line(&d.name, d.caps.vid, d.caps.pid, why, path);
+            log::log!(level, "{line}");
         }
     }
 
@@ -1305,6 +1310,22 @@ impl Host {
                 }
             }
         }
+    }
+}
+
+/// The log line for a pad whose force-feedback lookup found nothing, with
+/// its level. That lookup is for the original's DirectInput force-feedback
+/// model; the rumble motors of an XInput pad are driven by XInput on their
+/// own, so for such a pad (its `path` as the reader reports it) the line
+/// says that, at Info: nothing is missing. Other pads keep the warning.
+fn ff_skip_line(name: &str, vid: u16, pid: u16, why: &str, path: Option<&str>) -> (log::Level, String) {
+    if path.is_some_and(|p| p.starts_with("XInput")) {
+        (
+            log::Level::Info,
+            format!("pads: {name:?} ({vid:04x}:{pid:04x}): no DirectInput force-feedback device ({why}); its rumble goes through XInput; its input is read as usual"),
+        )
+    } else {
+        (log::Level::Warn, format!("pads: no force feedback for {name:?} ({vid:04x}:{pid:04x}): {why}; its input is read as usual"))
     }
 }
 
@@ -1981,6 +2002,20 @@ mod tests {
         assert_eq!(h.ff_lookups, 1);
         assert!(!h.force_feedback() && !h.devices[0].caps.ff, "skipped at the deadline");
         assert!(h.ff_skipped.contains(&Source::Gilrs(0)));
+    }
+
+    /// A pad rumbling through XInput is not reported as lacking rumble when
+    /// the DirectInput force-feedback lookup finds nothing (#419).
+    #[test]
+    fn the_no_force_feedback_line_names_the_xinput_rumble_path() {
+        let why = "the device has no force-feedback actuators (looked up in 0.1 ms)";
+        let (lvl, line) = ff_skip_line("Xbox Controller", 0x045e, 0x0b12, why, Some("XInput slot 0 (Xbox-class pad)"));
+        assert_eq!(lvl, log::Level::Info);
+        assert!(line.contains("rumble goes through XInput") && !line.contains("no force feedback for"), "{line}");
+        let (lvl, line) = ff_skip_line("Pad", 0x28de, 0x11ff, why, Some("evdev"));
+        assert_eq!(lvl, log::Level::Warn);
+        assert!(line.starts_with("pads: no force feedback for"), "{line}");
+        assert_eq!(ff_skip_line("Pad", 1, 2, why, None).0, log::Level::Warn);
     }
 
     /// A lookup that answers in time gives force feedback; a pad without
