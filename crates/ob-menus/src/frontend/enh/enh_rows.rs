@@ -69,6 +69,7 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
             Kind::Cycle,
             or_native(e.traffic_density == 0, if e.traffic_density == 1 { "More".into() } else { "Dense".into() }),
         ),
+        row(RowId::FreePurge, FREE_PURGE, Kind::Cycle, on_off(e.free_purge)),
         row(RowId::PhotoMode, PHOTO_MODE_ROW, Kind::Cycle, on_off(e.photo_mode)),
         row(RowId::SkipMovies, SKIP_MOVIES, Kind::Cycle, on_off(e.skips_movies())),
         row(RowId::SkipTitle, SKIP_TITLE, Kind::Cycle, on_off(e.skips_title())),
@@ -315,6 +316,9 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         RowId::FixModels => "Corrects errors in the original car models (applies to cars loaded next).",
         RowId::TrafficDensity => {
             "More traffic cars in free roam (More 1.5x, Dense 2x; applies when free roam loads). Races keep the original's traffic."
+        }
+        RowId::FreePurge => {
+            "A nitrous purge (a shot held with the gas released) no longer uses up your nitrous. Gas pressed under 5 mph still does. Online: always off."
         }
         RowId::PhotoMode => {
             "Adds Photo Mode to the pause menu: a free camera, focus, filters and high-resolution pictures."

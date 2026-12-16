@@ -931,6 +931,16 @@ options! {
         dev [67 flag "own music"],
         apply none,
         parse bool;
+
+    /// Free Nitrous Purge (docs/playing/native-deviations.md, gameplay, opt-in): a nitrous shot held with the
+    /// gas released (the purge: smoke and sound, 0x5ECDC0) does not use up the tank, for the player's car only; a
+    /// purge with the gas pressed under 5 mph still does, and an empty tank still cannot start one. Off = native
+    /// (a purge drains the tank like boost). Forced off in online sessions. Presets leave it alone.
+    free_purge: bool = false,
+        key "enh.free_purge", presets keep, write 75,
+        dev [68 flag "free nitrous purge"],
+        apply [68 store FREE_PURGE],
+        parse bool;
 }
 
 impl Enhancements {

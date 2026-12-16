@@ -239,6 +239,7 @@ fn every_ui_value_is_kept_by_the_table() {
         RowId::OutrunVariety,
         RowId::FixModels,
         RowId::TrafficDensity,
+        RowId::FreePurge,
         RowId::SkipMovies,
         RowId::SkipTitle,
         RowId::PhotoMode,

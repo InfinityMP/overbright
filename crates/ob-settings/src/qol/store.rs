@@ -456,6 +456,11 @@ pub fn lists_open_installed() -> bool {
     read(|s| s.values.lists_open_installed)
 }
 
+/// Free Nitrous Purge in force (see [`Enhancements::free_purge`]).
+pub fn free_purge() -> bool {
+    read(|s| s.values.free_purge)
+}
+
 /// Outrun Variety in force (see [`Enhancements::outrun_variety`]).
 pub fn outrun_variety() -> bool {
     read(|s| s.values.outrun_variety)

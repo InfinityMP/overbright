@@ -101,6 +101,7 @@ fn reset_row_to(id: RowId, s: &mut Settings, native_of_s: Option<&Settings>) {
         RowId::OutrunVariety => e.outrun_variety = d.outrun_variety,
         RowId::FixModels => e.fix_models = d.fix_models,
         RowId::TrafficDensity => e.traffic_density = d.traffic_density,
+        RowId::FreePurge => e.free_purge = d.free_purge,
         RowId::PhotoMode => e.photo_mode = d.photo_mode,
         RowId::SkipMovies => {
             let title = e.skips_title();
