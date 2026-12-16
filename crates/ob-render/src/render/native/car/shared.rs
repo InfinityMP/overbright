@@ -46,6 +46,8 @@ pub struct CarShared {
     /// entry ([`draw_entry`]); without them the modules read the entry from
     /// the instance index as before.
     pub(crate) immediates: bool,
+    /// LOD Fade's and the sample-mask forms made so far (a measuring aid).
+    pub(crate) forms: crate::render::core::device_cache::FragmentForms,
 }
 
 /// The SSR mask's targets the cars draw into after the car pass
@@ -140,6 +142,7 @@ impl CarShared {
             surface_maps: Default::default(),
             glass: Default::default(),
             immediates,
+            forms: Default::default(),
         }
     }
 
@@ -187,6 +190,7 @@ impl CarShared {
         crate::render::note_pipeline(self.tag);
         let p = std::sync::Arc::new(car_pipelines(
             device,
+            &self.forms,
             self.module(device, mode),
             &self.layout,
             format,
@@ -244,6 +248,7 @@ impl CarShared {
         crate::render::note_pipeline(self.tag);
         let p = std::sync::Arc::new(car_pipelines(
             device,
+            &self.forms,
             self.module(device, mode),
             &self.layout,
             format,
@@ -384,6 +389,7 @@ fn ssr_mask_pipelines(
 /// `color_format`.
 fn car_pipelines(
     device: &wgpu::Device,
+    forms: &crate::render::core::device_cache::FragmentForms,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     color_format: wgpu::TextureFormat,
@@ -391,6 +397,10 @@ fn car_pipelines(
     cache: Option<&wgpu::PipelineCache>,
     fade: bool,
 ) -> HashMap<(Blend, bool), wgpu::RenderPipeline> {
+    // A driver that crashes on the sample-mask forms (#682) is given none:
+    // alpha-to-coverage keeps the plain alpha test (its constants too).
+    let mask_ok = crate::render::core::backend::sample_mask_writes(device);
+    let mode = crate::render::SceneMode { coverage: mode.coverage && mask_ok, ..mode };
     let constants = mode.fragment_constants();
     let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
     let make = |blend: Blend, alpha_test: bool| {
@@ -404,7 +414,7 @@ fn car_pipelines(
         // blend by the destination alpha, the world's bleach bypass mask).
         let color_blend =
             crate::render::native::world::pipelines::native_blend_factors(blend).and_then(|(s, d)| state(s, d));
-        crate::render::core::device_cache::timed_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+        crate::render::core::device_cache::timed_render_pipeline_counted(device, forms, &wgpu::RenderPipelineDescriptor {
             label: Some("car"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -442,7 +452,8 @@ fn car_pipelines(
                 // per-sample mask (`_ms`; ANDed with the coverage's). The
                 // mask forms are invalid Vulkan SPIR-V as naga writes them,
                 // so the 1-sample forms do not write it.
-                entry_point: Some(match (alpha_test, mode.coverage, fade, mode.samples > 1) {
+                // (The discard forms where the sample-mask forms are not built, #682.)
+                entry_point: Some(match (alpha_test, mode.coverage, fade, mode.samples > 1 && mask_ok) {
                     (true, true, false, _) => "fs_alpha_coverage",
                     (true, true, true, _) => "fs_alpha_coverage_fade",
                     (true, false, false, _) => "fs_alpha_test",

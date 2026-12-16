@@ -196,8 +196,64 @@ pub fn dx12_for_this_exe() -> Dx12Choice {
     dx12_compiler(env.as_deref(), dir, |p| p.is_file(), dxc_loads)
 }
 
+/// Whether the driver is given the shaders that write
+/// `@builtin(sample_mask)`: the MSAA forms of LOD Fade's dither
+/// (`*_fade_ms`, `*_fade_mrt_ms`) and alpha-to-coverage (`*coverage*`).
+/// naga writes that built-in as a scalar, which Vulkan rejects
+/// (VUID-SampleMask-SampleMask-04359, gfx-rs/wgpu#7311). Most drivers take it
+/// anyway; AMD's own Vulkan driver (amdvlk64.dll on Windows, the LLPC
+/// compiler, "AMD proprietary driver" / "AMD open-source driver") reads a
+/// null pointer while it builds such a pipeline (issues #155, #682: an
+/// access violation at amdvlk64.dll+0x2b1e2e8 in `vkCreateGraphicsPipelines`
+/// for `fs_*_fade_ms`). There the forms are not built: LOD Fade dithers per
+/// pixel with MSAA as it does at 1 sample (a discard, valid SPIR-V), and the
+/// alpha-tested draws keep the native alpha test under the MSAA override.
+/// `NFSU2_SAMPLE_MASK=0` avoids the forms on any driver, `=1` builds them
+/// on any (A/B and checks). Other backends (DX12, Metal) are unaffected.
+pub fn sample_mask_writes_ok(backend: wgpu::Backend, driver: &str, driver_info: &str, env: Option<&str>) -> bool {
+    match env.map(str::trim) {
+        Some("0") => return false,
+        Some("1") => return true,
+        _ => {}
+    }
+    if backend != wgpu::Backend::Vulkan {
+        return true;
+    }
+    let amd_own = driver.starts_with("AMD proprietary") || driver.starts_with("AMD open-source");
+    !(amd_own || driver_info.contains("LLPC"))
+}
+
+/// [`sample_mask_writes_ok`] for `device` (its adapter's driver) and
+/// `NFSU2_SAMPLE_MASK`: whether pipelines on it may use the entry points
+/// that write the sample mask. Asked where a pipeline is made (no state is
+/// kept: the device is the one it is made on).
+pub fn sample_mask_writes(device: &wgpu::Device) -> bool {
+    let info = device.adapter_info();
+    sample_mask_writes_ok(info.backend, &info.driver, &info.driver_info, std::env::var("NFSU2_SAMPLE_MASK").ok().as_deref())
+}
+
 #[cfg(test)]
 mod tests {
+    /// AMD's own Vulkan driver (the #682 and #155 crashes) is not given
+    /// the sample-mask forms; Mesa's RADV, NVIDIA, Intel and DX12 are; the
+    /// variable overrides either way.
+    #[test]
+    fn sample_mask_forms_are_kept_from_amds_own_vulkan_driver() {
+        use super::sample_mask_writes_ok as ok;
+        use wgpu::Backend::{Dx12, Vulkan};
+        // An adapter from a support file (RX 9060 XT, Windows).
+        assert!(!ok(Vulkan, "AMD proprietary driver", "26.11.2 (LLPC)", None));
+        // #155: a Ryzen handheld's integrated GPU, Windows.
+        assert!(!ok(Vulkan, "AMD proprietary driver", "25.30.44 (LLPC)", None));
+        assert!(!ok(Vulkan, "AMD open-source driver", "2025.Q2.1 (LLPC)", None));
+        assert!(ok(Vulkan, "radv", "Mesa 25.3.1", None));
+        assert!(ok(Vulkan, "NVIDIA", "621.47", None));
+        assert!(ok(Vulkan, "Intel open-source Mesa driver", "Mesa 25.3.1", None));
+        assert!(ok(Dx12, "", "32.0.32029.2010", None));
+        assert!(ok(Vulkan, "AMD proprietary driver", "26.11.2 (LLPC)", Some("1")));
+        assert!(!ok(Vulkan, "radv", "Mesa 25.3.1", Some("0")));
+        assert!(!ok(Vulkan, "radv", "Mesa 25.3.1", Some(" 0 ")));
+    }
     use super::*;
     use wgpu::{Backend::*, DeviceType::*};
 

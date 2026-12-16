@@ -403,6 +403,26 @@ impl Gpu {
             }
         }
         ob_settings::qol::set_msaa_support(mask);
+        // The sample-mask forms (LOD Fade with MSAA, alpha-to-coverage):
+        // not on AMD's own Vulkan driver, which crashes building them (#682;
+        // asked of the device where each pipeline is made).
+        let info = adapter.get_info();
+        let mask_ok = backend::sample_mask_writes_ok(
+            info.backend,
+            &info.driver,
+            &info.driver_info,
+            std::env::var("NFSU2_SAMPLE_MASK").ok().as_deref(),
+        );
+        if !mask_ok {
+            log::info!(
+                "{} ({:?}, {} {}): no sample-mask shaders (LOD Fade dithers per pixel with MSAA, \
+                 the MSAA override keeps the alpha test)",
+                info.name,
+                info.backend,
+                info.driver,
+                info.driver_info
+            );
+        }
         ob_settings::qol::set_hdr_support(hdr_supported(adapter, specific, mask));
     }
 
@@ -444,6 +464,14 @@ impl Gpu {
     }
 
     /// The device's [`WorldShared`].
+    /// (LOD Fade forms, sample-mask forms) this device's world and car
+    /// sets have made into pipelines so far (a measuring aid, #682).
+    pub fn fragment_forms_built(&self) -> (u64, u64) {
+        let w = self.world.get().map_or((0, 0), |w| w.forms.built());
+        let c = self.car.get().map_or((0, 0), |c| c.forms.built());
+        (w.0 + c.0, w.1 + c.1)
+    }
+
     pub(crate) fn world_shared(&self) -> &WorldShared {
         self.world.get_or_init(|| WorldShared::new(self.disk_pipeline_cache().cloned(), self.tag))
     }

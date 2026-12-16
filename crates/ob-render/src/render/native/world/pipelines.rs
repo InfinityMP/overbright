@@ -144,6 +144,8 @@ impl SceneMode {
         SceneMode {
             samples,
             reversed: opts.reversed_z,
+            // (Not built on a driver that crashes on the sample-mask forms,
+            // #682: `make_pipeline_with` there keeps the alpha test.)
             coverage: samples > 1 && opts.msaa_override().is_some(),
             hdr: opts.hdr_active,
             lamps,
@@ -426,6 +428,8 @@ pub(crate) struct WorldShared {
     cache: Option<wgpu::PipelineCache>,
     /// The device's [`crate::render::Gpu::build_tag`].
     tag: u64,
+    /// LOD Fade's and the sample-mask forms made so far (a measuring aid).
+    pub(crate) forms: crate::render::core::device_cache::FragmentForms,
 }
 
 pub(crate) struct WorldMode {
@@ -468,6 +472,7 @@ impl WorldShared {
             built_drops: Default::default(),
             cache,
             tag,
+            forms: Default::default(),
         }
     }
 
@@ -609,6 +614,7 @@ impl WorldShared {
                     note_pipeline_at(at, self.tag);
                     make_pipeline(
                         device,
+                        &self.forms,
                         layout,
                         &mode.shader,
                         k,
@@ -660,6 +666,7 @@ impl WorldShared {
                     note_pipeline_at(at, self.tag);
                     make_pipeline(
                         device,
+                        &self.forms,
                         layout,
                         &mode.shader,
                         k,
@@ -736,7 +743,7 @@ impl WorldShared {
             .map(|k| {
                 (k, {
                     note_pipeline_at(at, self.tag);
-                    make_depth_pipeline(device, &mode.layout, &mode.shader, k, scene, self.cache.as_ref())
+                    make_depth_pipeline(device, &self.forms, &mode.layout, &mode.shader, k, scene, self.cache.as_ref())
                 })
             })
             .collect();
@@ -790,6 +797,7 @@ impl WorldShared {
                     note_pipeline_at(at, self.tag);
                     make_pipeline_with(
                         device,
+                        &self.forms,
                         &mode.layout,
                         &mode.shader,
                         k,
@@ -839,6 +847,7 @@ impl WorldShared {
                 note_pipeline_at(at, self.tag);
                 let p = make_pipeline_with(
                     device,
+                    &self.forms,
                     &mode.layout,
                     &mode.shader,
                     k,
@@ -873,6 +882,7 @@ pub(crate) fn mrt_keys() -> Vec<PipelineKey> {
 /// ([`make_pipeline`]), its alpha test and LOD Fade mask, no colour.
 fn make_depth_pipeline(
     device: &wgpu::Device,
+    forms: &crate::render::core::device_cache::FragmentForms,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     key: DepthKey,
@@ -906,7 +916,8 @@ fn make_depth_pipeline(
         (true, true) => "vs_reflect_fade",
     };
     // LOD Fade's dither: discarded per pixel at 1 sample, a sample mask with MSAA (`_ms`, as the colour pass).
-    let fragment_entry = match (key.alpha_test, key.fade, mode.samples > 1) {
+    // (As the colour pass: the discard form where the sample-mask forms are not built, #682.)
+    let fragment_entry = match (key.alpha_test, key.fade, mode.samples > 1 && crate::render::core::backend::sample_mask_writes(device)) {
         (false, 2, false) => Some("fs_depth_fade"),
         (true, 2, false) => Some("fs_depth_alpha_test_fade"),
         (false, 2, true) => Some("fs_depth_fade_ms"),
@@ -916,7 +927,7 @@ fn make_depth_pipeline(
     };
     let mut constants = mode.fragment_constants();
     constants.extend(mode.lamp_constants());
-    crate::render::core::device_cache::timed_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+    crate::render::core::device_cache::timed_render_pipeline_counted(device, forms, &wgpu::RenderPipelineDescriptor {
         label: Some("depth pre-pass"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
@@ -951,6 +962,7 @@ fn make_depth_pipeline(
 
 pub(crate) fn make_pipeline(
     device: &wgpu::Device,
+    forms: &crate::render::core::device_cache::FragmentForms,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     key: PipelineKey,
@@ -964,7 +976,7 @@ pub(crate) fn make_pipeline(
     // 2 also the screen-door dither (a sample mask).
     fade: u8,
 ) -> wgpu::RenderPipeline {
-    make_pipeline_with(device, layout, shader, key, format, write_mask, multiview_mask, mode, cache, fade, false, false)
+    make_pipeline_with(device, forms, layout, shader, key, format, write_mask, multiview_mask, mode, cache, fade, false, false)
 }
 
 /// SRCBLEND / DESTBLEND for a texture's blend byte (+0x56), as 0x5BCC40
@@ -1064,6 +1076,7 @@ pub(crate) fn clear_skip(key: PipelineKey, mode: SceneMode, fade: u8, equal: boo
 #[allow(clippy::too_many_arguments)]
 fn make_pipeline_with(
     device: &wgpu::Device,
+    forms: &crate::render::core::device_cache::FragmentForms,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     key: PipelineKey,
@@ -1076,6 +1089,10 @@ fn make_pipeline_with(
     equal: bool,
     mrt: bool,
 ) -> wgpu::RenderPipeline {
+    // A driver that crashes on the sample-mask forms (#682) is given none:
+    // alpha-to-coverage keeps the plain alpha test (its constants too).
+    let mask_ok = crate::render::core::backend::sample_mask_writes(device);
+    let mode = SceneMode { coverage: mode.coverage && mask_ok, ..mode };
     let format = mode.target(format);
     // D3D blend factors as set by 0x5BCC40 ([`native_blend_factors`]). The back buffer is A8R8G8B8
     // (BackBufferFormat 0x7FEE68 = 21, 0x5B9AF1), and nothing enables
@@ -1131,8 +1148,11 @@ fn make_pipeline_with(
     let entry_point = if fade > 1 { format!("{entry_point}_fade") } else { entry_point.to_string() };
     let entry_point = if mrt { format!("{entry_point}_mrt") } else { entry_point };
     // (SkyMorph's fade form keeps every sample: no mask, one form.)
+    // (Not on a driver that crashes on the sample-mask forms, #682: there
+    // the 1-sample discard form, per pixel.)
     let ms = fade > 1
         && mode.samples > 1
+        && mask_ok
         && !entry_point.contains("coverage")
         && !entry_point.starts_with("fs_skymorph");
     let entry_point = if ms { format!("{entry_point}_ms") } else { entry_point };
@@ -1156,7 +1176,7 @@ fn make_pipeline_with(
             attributes: &fade_attributes,
         }),
     ];
-    crate::render::core::device_cache::timed_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+    crate::render::core::device_cache::timed_render_pipeline_counted(device, forms, &wgpu::RenderPipelineDescriptor {
         label: Some(&entry_point),
         layout: Some(layout),
         vertex: wgpu::VertexState {
