@@ -96,8 +96,17 @@ pub(crate) fn selftest_dday_paths(game: &mut Game) -> Result<()> {
     // and the player quits from there: the scene goes with the track, so
     // the main menu plays its songs (it stopped them while it lingered,
     // the reported "silent menus").
+    // In the start scene Esc does nothing (#676, as the original); the
+    // pause is opened directly there so the scene's teardown on a quit
+    // stays covered.
     fn quit(game: &mut Game) -> Result<()> {
+        let career_scene =
+            game.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career);
         press(game, KeyCode::Escape)?;
+        if career_scene {
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "Esc in the start scene opens no pause");
+            game.mode = game.icon_menu(MenuKind::ExplorePause);
+        }
         anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "Esc pauses");
         game.act(Action::QuitToMainMenu, MenuKind::ExplorePause)?;
         game.menu_key(Key::Left)?;

@@ -1174,3 +1174,74 @@ fn a_special_event_keeps_the_song() {
     assert!(game.loads.track_loads > loads);
     assert_ne!(track(&game), song, "a race does not keep free roam's song");
 }
+
+/// #676 (a new career's start scene, CareerNis1): the pause key during
+/// the camera flight opens no pause and does not cut the flight short
+/// (observed under Wine 2026-12-14: Esc three times in the flight, the
+/// flight its full ~14 s, no pause); afterwards the free-roam pause's
+/// Return to Explore Mode leaves Rachel's speech line playing
+/// (0x4C2510 → 0x5F4250(2) → 0x481210(2), no purge). Real assets through
+/// `Game::key` and `Game::step_for`, offline mixer, no GPU.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn career_scene_takes_no_pause_and_the_pause_keeps_rachels_line() {
+    use ob_sim::shop_scene::SceneKind;
+    testkit::game();
+    let mut game = Game::new().unwrap();
+    let mut profile = Profile::new("ISSUE676");
+    profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+    game.profile = Some(profile);
+    game.explore(None).unwrap();
+    game.audio = Some(game.new_audio(Mixer::offline(48000)));
+    game.scenes.shop = None;
+    assert!(game.start_career_scene());
+    let career = |g: &Game| g.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == SceneKind::Career);
+    let frame = |g: &Game| g.scenes.shop.as_ref().map_or(0.0, |r| r.frame);
+    for _ in 0..60 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    // The pause key in the flight: nothing (no menu, no skip).
+    for _ in 0..3 {
+        let before = frame(&game);
+        game.key(KeyCode::Escape, &mut || {}).unwrap();
+        assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+        assert!(career(&game), "the flight goes on");
+        for _ in 0..30 {
+            game.step_for(1.0 / 60.0).unwrap();
+        }
+        let after = frame(&game);
+        assert!(after > before && after < before + 0.6 * ob_assets::world::SCENE_FPS, "{before} → {after}");
+    }
+    // The flight plays out into the car's camera.
+    for _ in 0..60 * 60 {
+        if !career(&game) {
+            break;
+        }
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(!career(&game), "the flight ends");
+    assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+    // Rachel speaks; the pause and its Return to Explore Mode leave her line.
+    {
+        let a = game.audio.as_mut().unwrap();
+        a.streams.stop_speech(&a.mixer);
+        assert!(a.streams.say(&a.mixer, &ob_audio::audio::speech::lines::career(0x8000, 0x20)));
+    }
+    let pos = |g: &Game| g.audio.as_ref().and_then(|a| a.streams.speech_pos(&a.mixer));
+    for _ in 0..20 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some(), "Rachel's line plays");
+    game.key(KeyCode::Escape, &mut || {}).unwrap();
+    assert!(matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause))), "{}", flow_mode(&game.mode));
+    for _ in 0..10 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some_and(|(_, held)| held), "held under the pause");
+    game.act(Action::ReturnToExplore, MenuKind::ExplorePause).unwrap();
+    assert!(matches!(game.mode, Mode::Explore), "{}", flow_mode(&game.mode));
+    for _ in 0..10 {
+        game.step_for(1.0 / 60.0).unwrap();
+    }
+    assert!(pos(&game).is_some_and(|(_, held)| !held), "Rachel's line plays on after Return to Explore Mode");
+}

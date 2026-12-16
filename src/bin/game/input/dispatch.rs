@@ -262,7 +262,19 @@ impl Game {
         // While the D-Day script runs only pause (0xBD), skip (0xBE,
         // disabled) and Read SMS (0xC2) are bound (0x605C80(0xA)).
         let held = self.career_world.dday.holds_input();
-        if pause {
+        // The career's start scene (CareerNis1, the camera flight over the
+        // airport) takes no pause (#676): the pause key (0xBD) is dropped
+        // while the NIS manager holds a scene (0x5FA890: 0x430560, the
+        // manager's +0x40, 0x827EC8). Observed under Wine (2026-12-14, a new
+        // career): +0x40 is set through the flight, Esc pressed three
+        // times in it opened no pause and did not shorten it (14.1 s
+        // against 13.8 s untouched); the flight ends into the car's
+        // camera, then the pause opens as usual. Enter's skip (the agreed
+        // deviation) is the `dispatch` arm before this one.
+        let career_scene =
+            self.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::Career);
+        if pause && career_scene {
+        } else if pause {
             self.mode = self.icon_menu(MenuKind::ExplorePause);
         } else if held && !read_sms {
         } else if world_map {
