@@ -9,6 +9,7 @@ and the [developer guide](developer-guide.md).
 |---|---|
 | [Testing](testing.md) | The three kinds of tests, test data from your own game files, private test data. |
 | [Check harness](checks.md) | The checks every merge runs: build, tests, shots, flows, the rate check across frame rates. |
+| [Determinism of the simulation](determinism.md) | Environment checks and order audits; the snapshot, cross-build and public gates are in the checks page ("The determinism gates"). |
 | [Test determinism](test-determinism.md) | Keeping tests independent of order, threads and timing. |
 | [Fuzzing the file readers](fuzzing.md) | Fuzz targets for every parser that reads player-controlled bytes. |
 | [Software-GPU check](software-gpu.md) | The startup check on Mesa's lavapipe driver. |
