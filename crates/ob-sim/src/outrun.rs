@@ -430,6 +430,33 @@ mod tests {
     }
 
     #[test]
+    fn the_gap_is_the_straight_line_as_the_original_measures_it() {
+        // The original's 0x5FC520 run under Wine on the same cars and nodes
+        // (docs/evidence/outrun/behind-native.csv, native-behind-probe.py).
+        // Across a U bend the gap is the straight line, not the road between.
+        let mv = |x: f32, y: f32, z: f32, vy: f32| Car {
+            position: Vec3::new(x, y, z),
+            velocity: Vec3::new(0.0, vy, 0.0),
+            forward: Vec2::Y,
+            speed: vy.abs(),
+            forward_speed: vy.abs(),
+        };
+        let node = |x: f32, y: f32| Node { position: Vec3::new(x, y, 0.0), direction: Vec2::Y };
+        let cases = [
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 100.0, 0.0, 30.0), Some(node(70.0, 95.0)), 70.0),
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 100.0, 0.0, 30.0), None, 70.0),
+            (mv(0.0, 100.0, 0.0, -30.0), mv(70.0, 260.0, 0.0, 30.0), Some(node(70.0, 255.0)), 174.6425),
+            (mv(0.0, 0.0, 0.0, 30.0), mv(0.0, 100.0, 20.0, 30.0), Some(node(0.0, 95.0)), 101.9804),
+            (mv(0.0, 0.0, 0.0, 30.0), mv(5.0, 25.0, 0.0, 30.0), Some(node(0.0, 10.0)), 25.0),
+            (mv(0.0, 0.0, 0.0, -30.0), mv(5.0, 25.0, 0.0, 30.0), Some(node(0.0, 10.0)), 25.4951),
+        ];
+        for (i, (chaser, leader, n, native)) in cases.iter().enumerate() {
+            let got = behind(chaser, leader, n.as_ref());
+            assert!((got - native).abs() < 1e-3, "case {i}: {got} vs native {native}");
+        }
+    }
+
+    #[test]
     fn the_meter_reads_the_gap() {
         // The player 120 m behind the opponent: the row rounds to
         // −479999 ticks (+0.5 then truncated), read back as 119.99975, so
