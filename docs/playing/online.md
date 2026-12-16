@@ -97,4 +97,4 @@ To play offline again, switch **Online play** off on the same page.
   (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps`, which also stalls the game as the go time
   arrives). The server refuses a finish time longer than its own clock has run since the go time, plus a drift
   allowance.
-- `scripts/checks/online_two_hosts.sh` races two games on two separate network stacks over real UDP.
+- `scripts/checks/online_two_hosts.sh` races games on a test network of containers and simulated routers over real UDP (docs/developing/online-test-network.md).

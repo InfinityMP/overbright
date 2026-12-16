@@ -44,5 +44,5 @@ cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence
 
 `crates/ob-server/tests/hub.rs` drives the room logic without a network; `tests/network.rs` runs real
 connections on loopback, including a lossy link. The game's end-to-end tests are in
-`src/bin/game/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races two games on two separate
-network stacks.
+`src/bin/game/tests/online_e2e.rs`, and `scripts/checks/online_two_hosts.sh` races games on a test network of
+containers and routers (docs/developing/online-test-network.md).

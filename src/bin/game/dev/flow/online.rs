@@ -6,6 +6,7 @@
 //!   (`OB_ONLINE_TRACK`, default the first of Quick Race's sprint list);
 //! - every player loads it, is held for the server's go time, and the car is driven to the finish by the AI racer
 //!   controller that drives the player's car past the line (`Autopilot`);
+//! - the race mode comes from `OB_ONLINE_MODE` (only `sprint` exists today; any other value is an error);
 //! - the run ends when the results list arrives, and writes a report (`OB_ONLINE_REPORT`, key=value lines).
 //!
 //! Frames are paced like the window's frame loop at `OB_ONLINE_FPS` (default 60): each waits for its slot and steps
@@ -43,6 +44,13 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let players: usize = var("OB_ONLINE_PLAYERS", 2usize).max(1);
     let timeout = Duration::from_secs(var("OB_ONLINE_TIMEOUT", 600u64));
     let track_wanted: Option<u16> = std::env::var("OB_ONLINE_TRACK").ok().and_then(|v| v.trim().parse().ok());
+    // The race mode the host picks (`OB_ONLINE_MODE`, default and only value for now: `sprint`). A mode the room
+    // cannot play yet is an error, so a test case naming one fails instead of quietly racing a sprint.
+    let mode_wanted = std::env::var("OB_ONLINE_MODE").unwrap_or_else(|_| "sprint".into());
+    anyhow::ensure!(
+        mode_wanted.trim() == "sprint",
+        "online: unknown race mode {mode_wanted:?} (OB_ONLINE_MODE: sprint)"
+    );
     let report = std::env::var_os("OB_ONLINE_REPORT").map(std::path::PathBuf::from);
     game.quick.car = Some(std::env::var("OB_ONLINE_CAR").unwrap_or_else(|_| "350Z".into()));
     game.race_flow.quick_free_run = true;
