@@ -12,6 +12,7 @@ use crate::progress::Progress;
 
 mod camera;
 mod clock;
+mod input;
 mod step;
 pub use camera::{Impact, lift_car};
 pub use step::world_steps;

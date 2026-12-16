@@ -17,7 +17,7 @@ impl Game {
                 Mode::Menu(m) => {
                     menu_package(m).map_or_else(|| format!("{:?}", std::mem::discriminant(m)), str::to_string)
                 }
-                Mode::Explore => if self.scenes.shop.is_some() { "explore-scene" } else { "explore" }.to_string(),
+                Mode::Explore => if self.sim.scene.is_some() { "explore-scene" } else { "explore" }.to_string(),
                 _ => "other".to_string(),
             };
             let mut last = LAST.lock().unwrap();
@@ -29,7 +29,7 @@ impl Game {
         static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if DONE.load(std::sync::atomic::Ordering::Relaxed)
             || !matches!(self.mode, Mode::Explore)
-            || self.scenes.shop.is_some()
+            || self.sim.scene.is_some()
             || self.profile.is_none()
         {
             return;

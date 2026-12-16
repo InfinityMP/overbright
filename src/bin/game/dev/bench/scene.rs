@@ -6,7 +6,7 @@ use crate::*;
 /// measured time and draws, two frames in flight (the swap chain's
 /// latency). Prints the frame intervals in the capped part and after it.
 pub(crate) fn bench_scene_pacing(game: &mut Game, frames: usize) -> Result<()> {
-    if game.scenes.shop.is_none() {
+    if game.sim.scene.is_none() {
         anyhow::bail!("the race has no start scene");
     }
     game.pacing.clock = Some(0.0);

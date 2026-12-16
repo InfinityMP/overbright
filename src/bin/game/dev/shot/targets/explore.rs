@@ -631,7 +631,7 @@ pub(super) fn shopenter(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     anyhow::ensure!(game.start_shop_scene(kind, lot), "the shop scene");
     let frames = std::env::var("NFSU2_FRAMES").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(30);
     for _ in 0..frames {
-        if game.scenes.shop.is_none() {
+        if game.sim.scene.is_none() {
             break;
         }
         game.advance_for(1.0 / 30.0)?;

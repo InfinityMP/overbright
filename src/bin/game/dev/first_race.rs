@@ -162,7 +162,7 @@ pub(super) fn drive_race(
         if clock > secs {
             break;
         }
-        if skip && !skipped && game.scenes.shop.is_some() && super::rate::keyed(mark) > 30 {
+        if skip && !skipped && game.sim.scene.is_some() && super::rate::keyed(mark) > 30 {
             game.tap_next(KeyCode::Enter);
             skipped = true;
         }
@@ -272,7 +272,7 @@ pub(super) fn drive_race(
             let mut line = format!(
                 "{label} t {:7.3} scene {} me lat {:6.2} ({:7.2},{:6.2}) v {:5.2}",
                 race.timing.clock,
-                game.scenes.shop.as_ref().map_or(-1.0, |s| s.frame),
+                game.sim.scene.as_ref().map_or(-1.0, |s| s.frame),
                 road_lateral(race, d.state.position),
                 p.x,
                 p.y,
@@ -412,7 +412,7 @@ mod tests {
             game.advance_for(1.0 / 60.0).unwrap();
             let Mode::Race(r) = &game.mode else { panic!("left the race") };
             if r.timing.clock < 0.0 {
-                if game.scenes.shop.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32 - 2.0) {
+                if game.sim.scene.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32 - 2.0) {
                     scene_rpm.extend(r.racers.rivals.iter().map(|x| x.state.rpm()));
                 } else if r.timing.clock > -1.0 {
                     for x in &r.racers.rivals {
@@ -519,7 +519,7 @@ mod tests {
             if r.timing.clock >= 0.0 {
                 break;
             }
-            if !game.scenes.shop.as_ref().is_some_and(|run| run.frame >= run.scene.marks[1] as f32) {
+            if !game.sim.scene.as_ref().is_some_and(|run| run.frame >= run.scene.marks[1] as f32) {
                 continue;
             }
             let s = &game.sim.drive.as_ref().unwrap().state;

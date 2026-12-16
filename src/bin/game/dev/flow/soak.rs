@@ -70,7 +70,7 @@ pub(crate) fn soak(game: &mut Game) -> Result<()> {
             tap(game, KeyCode::Enter)?;
             run(game, 0.5, |_, _| Ok(()))?;
         }
-        if game.scenes.shop.is_some() {
+        if game.sim.scene.is_some() {
             run(game, 2.0, |_, _| Ok(()))?;
             if esc_in_scene {
                 return to_main(game);

@@ -190,7 +190,7 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
     g.f(game.sim.clock_ms);
     g.u(u64::from(game.pacing.clocks.world_counter));
     g.u(game.profile.as_ref().map_or(u64::MAX, |p| p.cash as u64));
-    g.f(game.scenes.shop.as_ref().map_or(f32::NAN, |s| s.frame));
+    g.f(game.sim.scene.as_ref().map_or(f32::NAN, |s| s.frame));
     if let (Some(d), Some(view)) = (game.sim.drive.as_ref(), game.sim.view.as_ref()) {
         g.u(u64::from(d.world_clock.tick));
         g.u(u64::from(view.effects.rng.0));

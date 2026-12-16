@@ -975,7 +975,7 @@ fn a_lost_race_ending_takes_the_companion_built_ahead() {
                     std::thread::sleep(std::time::Duration::from_millis(2));
                 }
             }
-            let companion = game.scenes.shop.as_ref().and_then(|s| s.companion.as_ref()).map(|c| c.id.key());
+            let companion = game.sim.scene.as_ref().and_then(|s| s.companion.as_ref()).map(|c| c.id.key());
             if let Some(id) = companion {
                 offered.get_or_insert(game.render.cars_ahead.has_ready(id));
             }

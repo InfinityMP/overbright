@@ -29,7 +29,7 @@ impl Game {
         // start counts as racing past its camera cut (**inferred**: the
         // status change taken as the cut, `holds_cars`).
         let scene_view = self
-            .scenes.shop
+            .sim.scene
             .as_ref()
             .is_some_and(|r| !matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_)) || r.holds_cars());
         // The dyno's race status (0x890118, read under Wine with
@@ -44,8 +44,8 @@ impl Game {
         // only.
         let on_dyno = self.dyno.tuning_session && self.on_dyno_track();
         let dyno_scene = on_dyno
-            && self.scenes.shop.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::DynoEnter);
-        let dyno_screen = on_dyno && self.scenes.shop.is_none();
+            && self.sim.scene.as_ref().is_some_and(|r| r.scene.kind == ob_sim::shop_scene::SceneKind::DynoEnter);
+        let dyno_screen = on_dyno && self.sim.scene.is_none();
         let root = self.game_data.root.clone();
         let Some(a) = self.audio.as_mut() else { return };
         if a.mix.as_ref().is_none_or(|m| m.0 != k) {
@@ -117,7 +117,7 @@ impl Game {
             d,
             &self.mode,
             &self.settings,
-            &self.scenes.shop,
+            &self.sim.scene,
             &self.sim.replay,
             self.sim.traffic.as_ref(),
             &remote,

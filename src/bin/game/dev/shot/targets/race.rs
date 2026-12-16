@@ -322,8 +322,8 @@ pub(super) fn ending(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             .context("an event of that kind")?,
     };
     game.start_race(e, false, false)?;
-    game.scenes.shop = None;
-    game.scenes.crowd = None;
+    game.sim.scene = None;
+    game.sim.crowd = None;
     if let Mode::Race(r) = &mut game.mode {
         r.timing.clock = 0.0;
     }
@@ -358,7 +358,7 @@ pub(super) fn ending(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             Mode::Race(_) => "race",
             _ => "other",
         },
-        game.scenes.shop.as_ref().map(|r| (r.scene.kind.name(), r.frame, r.camera.is_some()))
+        game.sim.scene.as_ref().map(|r| (r.scene.kind.name(), r.frame, r.camera.is_some()))
     );
     finish_scene(game, gpu, format);
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
@@ -385,8 +385,8 @@ pub(super) fn finish(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         .context("an event of that kind")?;
     game.start_race(e, false, false)?;
     // Past the start scene, from the green light (as "ending").
-    game.scenes.shop = None;
-    game.scenes.crowd = None;
+    game.sim.scene = None;
+    game.sim.crowd = None;
     if let Mode::Race(r) = &mut game.mode {
         r.timing.clock = 0.0;
         // The shot's drag runs without its traffic, so that the
@@ -464,8 +464,8 @@ pub(super) fn replay(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     // Past the start scene, from the green light (as "finish"):
     // 8 s from the load ended inside the scene, before any
     // recording, so no bar showed (round 3A).
-    game.scenes.shop = None;
-    game.scenes.crowd = None;
+    game.sim.scene = None;
+    game.sim.crowd = None;
     if let Mode::Race(r) = &mut game.mode {
         r.timing.clock = 0.0;
     }
@@ -552,7 +552,7 @@ pub(super) fn qrstart(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     }
     if let Some(f) = std::env::var("NFSU2_SCENE_FRAME").ok().and_then(|v| v.parse::<f32>().ok()) {
         let mut n = 0;
-        while game.scenes.shop.as_ref().is_some_and(|r| r.frame < f) && n < 6000 {
+        while game.sim.scene.as_ref().is_some_and(|r| r.frame < f) && n < 6000 {
             // The particles too (the window's `step`), for the
             // flares' sparks and smoke.
             game.advance_for_each(1.0 / 60.0, |g, dt| {
@@ -561,12 +561,12 @@ pub(super) fn qrstart(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
             })?;
             n += 1;
         }
-        eprintln!("qrstart: scene {:?}", game.scenes.shop.as_ref().map(|r| (r.scene.kind.name(), r.frame)));
+        eprintln!("qrstart: scene {:?}", game.sim.scene.as_ref().map(|r| (r.scene.kind.name(), r.frame)));
     }
     if screen.starts_with("race_pause") {
         // Past the start (scene / countdown), then Escape's pause.
         for _ in 0..30 * 60 {
-            if game.scenes.shop.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 1.0) {
+            if game.sim.scene.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 1.0) {
                 break;
             }
             game.advance_for(1.0 / 30.0)?;
@@ -612,7 +612,7 @@ pub(super) fn lapko(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.start_race(e, true, false)?;
     anyhow::ensure!(matches!(&game.mode, Mode::Race(r) if r.scoring.knockout), "a knockout race");
     for _ in 0..30 * 90 {
-        if game.scenes.shop.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 3.0) {
+        if game.sim.scene.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 3.0) {
             break;
         }
         game.platform.keys.insert(KeyCode::KeyW);
@@ -647,7 +647,7 @@ pub(super) fn crashcam(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         );
     }
     for _ in 0..30 * 90 {
-        if game.scenes.shop.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 4.0) {
+        if game.sim.scene.is_none() && matches!(&game.mode, Mode::Race(r) if r.timing.clock >= 4.0) {
             break;
         }
         game.platform.keys.insert(KeyCode::KeyW);

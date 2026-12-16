@@ -8,14 +8,14 @@ library's transcendental float functions, whose last bit depends on the system's
   detmath.py --selfcheck [REPO]  plant a standard call in a copy of the tree: the check must fail on it
 
 Banned (method or path form, f32 and f64): sin cos sin_cos tan asin acos atan atan2 hypot exp exp2 ln powf mul_add.
-Scope: crates/ob-sim, ob-core (except detmath.rs), ob-net-proto, ob-net, ob-server src/ and src/bin/game/sim/.
+Scope: crates/ob-sim, ob-core (except detmath.rs), ob-net-proto, ob-net, ob-server, ob-world src/ and src/bin/game/sim/.
 Skipped: comment lines, test files (tests.rs, *_tests.rs, tests/), and `#[cfg(test)]` items.
 Allow file: <file><TAB><the line's text, trimmed><TAB><number of hits on such lines><TAB><why>; #701 empties it.
 """
 import os, re, shutil, sys, tempfile
 
 DIRS = ["crates/ob-sim/src", "crates/ob-core/src", "crates/ob-net-proto/src", "crates/ob-net/src",
-        "crates/ob-server/src", "src/bin/game/sim"]
+        "crates/ob-server/src", "crates/ob-world/src", "src/bin/game/sim"]
 NAMES = "sin|cos|sin_cos|tan|asin|acos|atan|atan2|hypot|exp|exp2|ln|powf|mul_add"
 PAT = re.compile(r"(?:\.(?:%s)\s*\(|\bf(?:32|64)::(?:%s)\b)" % (NAMES, NAMES))
 SKIP_FILE = {"crates/ob-core/src/detmath.rs"}

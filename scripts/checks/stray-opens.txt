@@ -28,7 +28,7 @@ crates/ob-formats/src/formats/zip.rs	1	the player's packs, mods and importers (u
 src/bin/bundle_dump.rs	1	a developer tool or an override folder from the environment
 src/bin/car_inspect.rs	1	a developer tool or an override folder from the environment
 src/bin/game/shell/first_run.rs	2	the game-folder check (size and hash of key files before an import)
-src/bin/game/sim/session/replay.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
+crates/ob-world/src/session/replay.rs	1	the program's own data: settings, saves, logs, launcher state, the player's folders
 crates/ob-render/src/cache/verify.rs	3	the asset cache, shader cache and cache verification (own data)
 crates/ob-menus/src/diag/support.rs	15	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-settings/src/extras.rs	1	the player's packs, mods and importers (user-chosen paths)

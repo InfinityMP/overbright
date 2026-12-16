@@ -24,6 +24,7 @@ build_info ob-core
 cache ob-core
 cache::verify ob-render
 console ob-core
+debug_env ob-core
 diag ob-core
 dir_order ob-core
 diag::support nfsu2
@@ -186,6 +187,26 @@ draw_id ob-world
 player ob-world
 progress ob-world
 sim_world ob-world
+# The world crate's modules that share a name with a module of a lower crate (ai, race) are listed by their own paths.
+ai::autopilot ob-world
+ai::drag_steer ob-world
+ai::mover ob-world
+ai::racer ob-world
+ai::rival ob-world
+race::consts ob-world
+# The race's end on the world's side (the outcome the post-race screens read), moved out of the game's finish_race.
+race::finish ob-world
+race::frame ob-world
+race::progress ob-world
+race::rules ob-world
+race::scene ob-world
+race::step ob-world
+replay ob-world
+session ob-world
+traffic ob-world
+stream ob-world
+# A whole race run headless on the world alone (the map editor's --simulate of a race calls it).
+world_loop ob-world
 
 audio ob-audio
 

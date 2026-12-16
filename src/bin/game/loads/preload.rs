@@ -9,7 +9,7 @@ pub(crate) type CarKey =
 /// What a rival's car load is keyed on: `line_up_rivals`'
 /// `Car::load_upgraded` arguments (the car, its parts, its performance
 /// packages).
-pub(crate) type RivalKey = (String, std::collections::BTreeMap<u8, u32>, std::collections::BTreeSet<u8>);
+pub(crate) use ob_world::race::RivalKey;
 
 /// A career race's rivals loading ahead while its UI_EngageRaceDialog is
 /// up (background loading, as [`Preload`]): the line-up and the looks drawn

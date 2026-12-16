@@ -38,17 +38,17 @@ fn pad_engage_skips_the_race_start_scene() {
             .unwrap()
             .index;
         game.start_race(event, false, false).unwrap();
-        let cut = game.scenes.shop.as_ref().expect("a start scene").scene.marks[1] as f32;
+        let cut = game.sim.scene.as_ref().expect("a start scene").scene.marks[1] as f32;
         for _ in 0..3 {
             tick(&mut game);
         }
-        assert!(game.scenes.shop.as_ref().unwrap().frame < cut * 0.5, "still early in the scene");
+        assert!(game.sim.scene.as_ref().unwrap().frame < cut * 0.5, "still early in the scene");
         if press {
             game.platform.pads.devices[0].inputs.buttons[Btn::Up as usize] = true;
         }
         tick(&mut game);
         game.platform.pads.devices[0].inputs.buttons[Btn::Up as usize] = false;
-        (game.scenes.shop.as_ref().map_or(f32::MAX, |s| s.frame), cut)
+        (game.sim.scene.as_ref().map_or(f32::MAX, |s| s.frame), cut)
     };
     let (idle, cut) = frame_after(false);
     assert!(idle < cut * 0.5, "no press: the scene plays on");

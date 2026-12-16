@@ -103,7 +103,7 @@ pub(crate) fn selftest_resume_points(game: &mut Game) -> Result<()> {
             settle(game)?;
         }
         near(game, want, &format!("original {what}"))?;
-        anyhow::ensure!(game.career_world.dday.state == 9 && game.scenes.shop.is_none(), "{what}: the D-Day script over, no scene");
+        anyhow::ensure!(game.career_world.dday.state == 9 && game.sim.scene.is_none(), "{what}: the D-Day script over, no scene");
     }
     let _ = profiles::delete("NAME");
     game.settings = settings;
@@ -153,7 +153,7 @@ pub(crate) fn selftest_resume_points(game: &mut Game) -> Result<()> {
         Ok((shop, ((t.min + t.max) * 0.5).extend(t.position.z)))
     };
     let put = |g: &mut Game, at: Vec3| {
-        g.scenes.shop = None;
+        g.sim.scene = None;
         if let Some(d) = g.sim.drive.as_mut() {
             d.state.position = at;
         }

@@ -2,19 +2,19 @@ use crate::*;
 
 /// One encounter racer's draw (0x53F010's loop body): its car, looks,
 /// skill row and seed.
-pub(crate) type EncounterPick = (u8, std::collections::BTreeMap<u8, u32>, usize, u32);
+pub type EncounterPick = (u8, std::collections::BTreeMap<u8, u32>, usize, u32);
 
 /// What an encounter racer's draw is made against (0x4FEAF0's pool and
 /// ratings for the player's car).
-pub(crate) struct EncounterDraw {
-    pub(crate) player_car: usize,
-    pub(crate) ratings: Vec<f32>,
-    pub(crate) player_rating: f32,
-    pub(crate) pool: &'static [u8],
+pub struct EncounterDraw {
+    pub player_car: usize,
+    pub ratings: Vec<f32>,
+    pub player_rating: f32,
+    pub pool: &'static [u8],
 }
 
 impl EncounterDraw {
-    pub(crate) fn new(car_types: &[ob_assets::car::CarType], ai: &AiData, player: &Car) -> EncounterDraw {
+    pub fn new(car_types: &[ob_assets::car::CarType], ai: &AiData, player: &Car) -> EncounterDraw {
         EncounterDraw {
             player_car: car_types.iter().position(|t| t.name.eq_ignore_ascii_case(&player.car_type.name)).unwrap_or(0),
             ratings: car_types.iter().map(|t| ai.bounds.scale(t.handling.performance_rating)).collect(),
@@ -29,7 +29,7 @@ impl EncounterDraw {
     /// seed. `avoid` (Outrun Variety only, a clone deviation; empty =
     /// native): a car type drawn from it is drawn again, at most 8 times,
     /// with the same rule.
-    pub(crate) fn pick(
+    pub fn pick(
         &self,
         car_types: &[ob_assets::car::CarType],
         parts: &ob_formats::formats::parts::PartDb,
@@ -70,7 +70,7 @@ impl EncounterDraw {
     /// 0x532020(0) for one racer: its performance matched to the
     /// player's (0x5B7580, `match_to_human`; no draws), then dressed by
     /// the levels that leaves (0x6399E0(1, 1)). Returns the fitted parts.
-    pub(crate) fn dress(
+    pub fn dress(
         car_types: &[ob_assets::car::CarType],
         parts: &ob_formats::formats::parts::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),

@@ -369,7 +369,7 @@ pub(crate) fn selftest_dialogs_loading(game: &mut Game) -> Result<()> {
             game.mode = game.icon_menu(MenuKind::Crib);
             game.menu_key(Key::Back)?;
             anyhow::ensure!(
-                game.scenes.shop.as_ref().is_none_or(|r| r.scene.kind != ob_sim::shop_scene::SceneKind::Career),
+                game.sim.scene.as_ref().is_none_or(|r| r.scene.kind != ob_sim::shop_scene::SceneKind::Career),
                 "no career start scene out of the garage with a car"
             );
             game.career_world.career_scene_played = played;
@@ -384,18 +384,18 @@ pub(crate) fn selftest_dialogs_loading(game: &mut Game) -> Result<()> {
         );
         // Pausing and leaving the pause, twice: the city runs on, no load
         // and no career start scene again.
-        let scene = game.scenes.shop.as_ref().map(|r| r.scene.kind);
+        let scene = game.sim.scene.as_ref().map(|r| r.scene.kind);
         for _ in 0..2 {
             game.mode = game.icon_menu(MenuKind::ExplorePause);
             game.menu_key(Key::Back)?;
             anyhow::ensure!(
                 matches!(game.mode, Mode::Explore)
                     && game.loads.track_loads == loads
-                    && game.scenes.shop.as_ref().map(|r| r.scene.kind) == scene,
+                    && game.sim.scene.as_ref().map(|r| r.scene.kind) == scene,
                 "Back from the pause resumes free roam without a load or a scene (explore {}, loads {} vs {loads}, scene {})",
                 matches!(game.mode, Mode::Explore),
                 game.loads.track_loads,
-                game.scenes.shop.is_some()
+                game.sim.scene.is_some()
             );
         }
     }

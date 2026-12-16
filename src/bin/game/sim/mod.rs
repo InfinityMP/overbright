@@ -1,17 +1,21 @@
 #![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
-pub(crate) mod ai;
+
+pub(crate) use ob_world::{ai, race, traffic};
 pub(crate) mod car_id;
-pub(crate) mod drive;
-pub(crate) mod effects;
 pub(crate) mod encounters;
 pub(crate) mod event_camera;
 pub(crate) mod explore;
-pub(crate) mod race;
-pub(crate) mod replay;
+pub(crate) mod drive;
+pub(crate) mod effects;
+
+
+
+
+
 pub(crate) mod rng;
 pub(crate) mod session;
 pub(crate) mod tick_settings;
-pub(crate) mod traffic;
+
 
 use crate::*;
 pub(crate) use tick_settings::TickSettings;
@@ -25,6 +29,12 @@ pub(crate) struct SimSession {
     /// What only the drawing reads of the drive (`Some` exactly when
     /// `drive` is).
     pub(crate) view: Option<DriveView>,
+    /// The scene holding the cars: a shop's drive-in or drive-out, a race's start or ending, the career's start, the
+    /// dyno (`ob_sim::shop_scene`); the world's tick plays it (`ob_world::session::Session`).
+    pub(crate) scene: Option<ShopRun>,
+    /// The race start scene's characters (`ob_assets::character`): the starter and the crowd, played on to the
+    /// scene's end (header +0x28) after the green light ends the scene's camera.
+    pub(crate) crowd: Option<SceneCrowd>,
     /// A race paused by the pause menu.
     pub(crate) paused_race: Option<Race>,
     /// The last finished race with its recording, for the post-race
@@ -87,6 +97,8 @@ impl SimSession {
         SimSession {
             drive: None,
             view: None,
+            scene: None,
+            crowd: None,
             paused_race: None,
             replay: None,
             race_globals: Default::default(),

@@ -51,7 +51,7 @@ fn record_rival_pace() {
     // catch-up (as the earlier trail recorder started it).
     let quick = std::env::var_os("RIVAL_PACE_QUICK").is_some();
     game.start_race(event, quick, false).unwrap();
-    while game.scenes.shop.is_some() && matches!(game.mode, Mode::Race(_)) {
+    while game.sim.scene.is_some() && matches!(game.mode, Mode::Race(_)) {
         game.advance_for(1.0 / 60.0).unwrap();
     }
     let mut text = String::new();

@@ -1,32 +1,32 @@
 use crate::*;
 
-pub(crate) mod ai;
-pub(crate) mod draw;
+pub mod ai;
+pub mod draw;
 
 /// The class the encounter racers' racing lines are computed for
 /// (0x5DDFD0): the best (lowest) performance class of the loaded racers,
 /// whose performance is matched to the player's; 3 with none.
-pub(crate) fn encounter_class<'a>(cars: impl Iterator<Item = &'a Car>) -> usize {
+pub fn encounter_class<'a>(cars: impl Iterator<Item = &'a Car>) -> usize {
     cars.map(|c| c.car_type.handling.performance_class).min().unwrap_or(3)
 }
 
 /// The hold a racer done with an outrun keeps before it is parked (car
 /// +0x978 = 2.0 from 0x7A55C8, stored at 0x607144 in 0x606CC0, 0x607683 in
 /// 0x607190 and 0x608257 in 0x6076E0; read by 0x5EBFB0).
-pub(crate) const ENCOUNTER_HOLD: f32 = 2.0;
+pub const ENCOUNTER_HOLD: f32 = 2.0;
 
 /// An outrun (race state 0x89E7B0 = 7): the player against one encounter
 /// car.
-pub(crate) struct Outrun {
-    pub(crate) opponent: usize,
+pub struct Outrun {
+    pub opponent: usize,
     /// Seconds since it started (0x607190 starts the racers' clocks).
-    pub(crate) clock: f32,
-    pub(crate) start_tick: u32,
+    pub clock: f32,
+    pub start_tick: u32,
     /// The racers' distance behind the leader (racer +0x24, 0x5FC520) and
     /// whether the player is first in the race order (race status +0xBD0).
-    pub(crate) player: f32,
-    pub(crate) rival: f32,
-    pub(crate) player_leads: bool,
+    pub player: f32,
+    pub rival: f32,
+    pub player_leads: bool,
 }
 
 /// Career free roam's random encounters (docs/formats.md, "Outrun"): the
@@ -38,67 +38,67 @@ pub(crate) struct Outrun {
 /// type 9, with the slot's side offsets 0 / ±5 and action 0x13); in it
 /// the challenged car's goals 5 / 6 (0x4285A0 / 0x428510), and every other
 /// car out goal 5 on the race's leader (0x42EF04..0x42EF36).
-pub(crate) struct Encounters {
+pub struct Encounters {
     /// 0x42EDF0's state (+0x00): 0 NONE, 1 POLL_CAREER, 3 TRYING_TO_ENGAGE,
     /// 4 RACING, 5 DEACTIVATE_OPPONENT. POLL_CAREER goes straight to 3
     /// (0x42EE2C); LOADING_OPPONENTS (2) is not entered from it.
-    pub(crate) state: u8,
+    pub state: u8,
     /// The routes' points by place, for `player_node`.
-    pub(crate) grid: Option<ob_formats::formats::ai_routes::PointGrid>,
+    pub grid: Option<ob_formats::formats::ai_routes::PointGrid>,
     /// The career's state (+0x1AE8: 0 idle, 1 asking for opponents, 2 a
     /// car in reach, 3 none) and timer (+0x1AE4: 30 s from the career
     /// reset 0x532840, kept in `Profile::outrun_timer`; 0 after an
     /// outrun, 0x500CA0; less each frame's dt).
-    pub(crate) career: u8,
-    pub(crate) timer: f32,
-    pub(crate) routes: ob_sim::ai::route::AiRoutes,
-    pub(crate) cars: Vec<EncounterCar>,
+    pub career: u8,
+    pub timer: f32,
+    pub routes: ob_sim::ai::route::AiRoutes,
+    pub cars: Vec<EncounterCar>,
     /// The cars' collision state when explore mode has no traffic (the
     /// traffic's field otherwise). Its generator is the world generator
     /// (world +0xF8) for every encounter draw — the spawn searches, the
     /// racers' thinks: with traffic loaded the traffic's field holds it
     /// and [`Encounters::frame`] borrows it for the frame.
-    pub(crate) field: ob_sim::drive::CarField,
+    pub field: ob_sim::drive::CarField,
     /// The car the player may challenge (player +0x250) and whether the
     /// HUD's encounter icon is up (0x4DB890).
-    pub(crate) target: Option<usize>,
-    pub(crate) icon: bool,
+    pub target: Option<usize>,
+    pub icon: bool,
     /// The key was taken (race status +0xC30): the outrun starts the next
     /// frame (0x6076E0 → 0x607190).
-    pub(crate) start: bool,
-    pub(crate) outrun: Option<Outrun>,
+    pub start: bool,
+    pub outrun: Option<Outrun>,
     /// The outrun that just ended, while the manager deactivates (state
     /// 5). The end (0x5F84A0) calls 0x42EFB0, which first runs 0x42CD60:
     /// every AI racer out (0x5ED440) whose goal is not of type 1 gets goal
     /// 1, "Win road race" (0x42AA20(1) → 0x40CA20; 0x402070 drops the old
     /// goal and its action). The cars still out drive on with it until
     /// 0x40BF60 / 0x40BFB0 park them.
-    pub(crate) ended: Option<Outrun>,
+    pub ended: Option<Outrun>,
     /// The manager's clock, s, for the slots' stamps.
-    pub(crate) clock: f32,
+    pub clock: f32,
     /// `clock` at the last challenge (0x607190 restarts race status +0x14,
     /// the belt gate's race clock); 0 from the free-roam load (inferred).
-    pub(crate) race_clock_from: f32,
-    pub(crate) road_prev: HashMap<usize, Vec3>,
-    pub(crate) road_dt: Option<f32>,
+    pub race_clock_from: f32,
+    pub road_prev: HashMap<usize, Vec3>,
+    pub road_dt: Option<f32>,
     /// The player's road node direction flag (controller +0x10, 1 from the
     /// constructor 0x40F630, flipped by 0x40A390).
-    pub(crate) forward: bool,
+    pub forward: bool,
     /// The opt-in encounter variety's own generator (not the game's:
     /// no native draw reads or moves it).
-    pub(crate) rng: ob_core::game_rng::GameRng,
+    pub rng: ob_core::game_rng::GameRng,
     /// The last outrun's end for the race-over message (0x5FFF60 shows it
     /// 3 s from the finish tick): won, the bank shown, the race time and
     /// the manager's clock at the end.
-    pub(crate) result: Option<(bool, Option<i32>, f32, f32)>,
+    pub result: Option<(bool, Option<i32>, f32, f32)>,
     /// The racers' cars still loading (on threads of their own, so the
     /// free-roam load does not wait for them), with each one's skill row
     /// and seed and the throttle level (0x89E804): joined into `cars` by
     /// [`Encounters::ready`] before the first car is placed. Until then
     /// `cars` is empty, which every reader takes as all parked.
-    pub(crate) pending: Option<PendingCars>,
+    pub pending: Option<PendingCars>,
     /// The throttle level the cars were set up with (0x89E804).
-    pub(crate) throttle: usize,
+    pub throttle: usize,
     /// Outrun Variety (Enhancements, clone deviation; off = native, the
     /// three cars of the set-up until the next free-roam load): per
     /// racer, whether it has been on the road since it was drawn; once
@@ -107,17 +107,17 @@ pub(crate) struct Encounters {
     /// (`variety_load`: slot, skill row, seed, the load, the tick it was
     /// asked at), and swapped in
     /// if still parked when the load is in.
-    pub(crate) variety: Vec<bool>,
-    pub(crate) variety_load: Option<(usize, usize, u32, std::thread::JoinHandle<Result<Car>>, u64)>,
+    pub variety: Vec<bool>,
+    pub variety_load: Option<(usize, usize, u32, std::thread::JoinHandle<Result<Car>>, u64)>,
     /// Outrun Road Gap (`enh.outrun_road_gap`, opt-in, off online; set by
     /// the tick each frame): the outrun's gap follows the leader's path.
-    pub(crate) road_gap: bool,
+    pub road_gap: bool,
     /// The leader's path while an outrun runs with `road_gap` on; empty
     /// (and untouched) otherwise, so the option off is native.
-    pub(crate) road_trail: ob_sim::outrun::RoadTrail,
+    pub road_trail: ob_sim::outrun::RoadTrail,
 }
 
-pub(crate) type PendingCars = (
+pub type PendingCars = (
     std::thread::JoinHandle<(Vec<Result<Car>>, Result<std::sync::Arc<ob_sim::ai::route::AiRoutes>>)>,
     Vec<(usize, u32)>,
     usize,
@@ -146,7 +146,7 @@ impl Encounters {
     /// 0x6399E0(1, 1) → 0x6374C0 dresses by the levels that leaves
     /// (0x5995F0). The racer set-up 0x6373F0 is not traced.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub fn new(
         root: &std::path::Path,
         caches: &std::sync::Arc<Caches>,
         car_types: &[ob_assets::car::CarType],
@@ -264,7 +264,7 @@ impl Encounters {
     /// looks, skill row and seed, and its car's load (car, parts,
     /// performance).
     #[allow(clippy::type_complexity)]
-    pub(crate) fn picks(
+    pub fn picks(
         car_types: &[ob_assets::car::CarType],
         parts: &ob_formats::formats::parts::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
@@ -298,7 +298,7 @@ impl Encounters {
     /// The racers' cars, once their loads are in (waited for if not):
     /// each parked, with its skill row, driver and seed. A failed load
     /// leaves no racers (the set-up failed as a whole before).
-    pub(crate) fn ready(&mut self) {
+    pub fn ready(&mut self) {
         let Some((job, rows, throttle)) = self.pending.take() else { return };
         let _t = ob_core::prof::span("Encounters: cars joined");
         let (loaded, routes) = job.join().expect("the encounter cars");
@@ -326,7 +326,7 @@ impl Encounters {
     }
 
     /// A car as the encounter tests read it.
-    pub(crate) fn view(state: &CarState) -> ob_sim::outrun::Car {
+    pub fn view(state: &CarState) -> ob_sim::outrun::Car {
         let f = state.forward();
         ob_sim::outrun::Car {
             position: state.position,
@@ -342,7 +342,7 @@ impl Encounters {
     /// travelled by the direction flag, which 0x40A390 flips when the
     /// travel (the velocity above 10 mph, else the heading) is more than
     /// 135° off the point's direction (dot < −0.707).
-    pub(crate) fn player_node(&mut self, state: &CarState) -> Option<(usize, usize, bool)> {
+    pub fn player_node(&mut self, state: &CarState) -> Option<(usize, usize, bool)> {
         // (Called once a frame, as the controller's think, 0x42CAA0.)
         let f = &self.routes.file;
         let (record, cp) =
@@ -368,7 +368,7 @@ impl Encounters {
     /// on it (0x5FBEE0) facing the walk's way at its racing line's speed
     /// byte plus 0.1 m/s (0x5F52D0), the slot stamped, its mode 1 and held
     /// flag clear.
-    pub(crate) fn spawn(&mut self, d: &Drive, ai: &AiData, node: Option<(usize, usize, bool)>, traffic: &[Vec2]) {
+    pub fn spawn(&mut self, d: &Drive, ai: &AiData, node: Option<(usize, usize, bool)>, traffic: &[Vec2]) {
         use ob_sim::outrun::{SPAWN_CLEAR, SPAWN_END, SPAWN_FLAG, SPAWN_GAP, SPAWN_SPACING, SPAWN_SPEED_ADD, SPAWN_START, SPAWN_STEP};
         if let Some(newest) = self.cars.iter().filter_map(|c| c.placed).reduce(f32::max)
             && self.clock - newest <= SPAWN_GAP
@@ -474,7 +474,7 @@ impl Encounters {
 
     /// 0x40BEE0: a car placed over 30 s ago and 250 m or more from the
     /// player loses its held flag and is parked (0x5F6E30).
-    pub(crate) fn park_far(&mut self, me: Vec3) {
+    pub fn park_far(&mut self, me: Vec3) {
         for c in self.cars.iter_mut().filter(|c| c.active) {
             if c.placed.is_some_and(|t| self.clock - t > ob_sim::outrun::PARK_AGE)
                 && c.state.position.truncate().distance(me.truncate()) >= ob_sim::outrun::PARK_DISTANCE
@@ -487,7 +487,7 @@ impl Encounters {
 
     /// 0x40BF60: a car done with an outrun is parked once its 2 s hold has
     /// run (0x5EC070, 0x5EBFB0).
-    pub(crate) fn park_done(&mut self) {
+    pub fn park_done(&mut self) {
         for c in self.cars.iter_mut().filter(|c| c.active) {
             if c.done.is_some_and(|t| self.clock - t >= ENCOUNTER_HOLD) {
                 c.active = false;
@@ -497,7 +497,7 @@ impl Encounters {
 
     /// 0x40BFB0: the cars still out: done or within 250 m count; the rest
     /// are parked.
-    pub(crate) fn deactivate(&mut self, me: Vec3) -> usize {
+    pub fn deactivate(&mut self, me: Vec3) -> usize {
         let mut n = 0;
         for c in self.cars.iter_mut().filter(|c| c.active) {
             if c.done.is_some() || c.state.position.truncate().distance(me.truncate()) < ob_sim::outrun::PARK_DISTANCE {
@@ -512,7 +512,7 @@ impl Encounters {
     /// 0x413030 → 0x40C030: the car the player may challenge, then the
     /// career's state (0x500D20: 2 with the icon when the career allows,
     /// 0x513E00, else 3 and no icon); player +0x250 takes the car either way.
-    pub(crate) fn scan(&mut self, me: &CarState, stage: u8, closed: bool, challenge: bool) {
+    pub fn scan(&mut self, me: &CarState, stage: u8, closed: bool, challenge: bool) {
         let player = Encounters::view(me);
         let cars: Vec<Option<ob_sim::outrun::Car>> =
             self.cars.iter().map(|c| c.active.then(|| Encounters::view(&c.state))).collect();
@@ -529,7 +529,7 @@ impl Encounters {
 
     /// The racers' AI for a frame, as the race rivals' in `step_race`:
     /// route, target speed, JustDrive's path, GetUnstuck and the driver.
-    pub(crate) fn think(
+    pub fn think(
         &mut self,
         ai: &AiData,
         dt: f32,
@@ -630,7 +630,7 @@ impl Encounters {
     /// last), then the racers' AI; and the career's side (0x513DB0, outside
     /// an outrun). Returns an outrun's end: whether the player won.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn frame(
+    pub fn frame(
         &mut self,
         d: &Drive,
         traffic: &[ob_sim::ai::actions::RoadCar],
@@ -741,7 +741,7 @@ impl Encounters {
     /// point), the order (0x5EEC90 / 0x5EEC10: the smaller first), the
     /// leader's taken off both; the chaser more than the limit behind gets
     /// status 7, the leader 6, the AI racer its 2 s hold. Returns the end.
-    pub(crate) fn race(
+    pub fn race(
         &mut self,
         d: &Drive,
         player_node: Option<(usize, usize, bool)>,
@@ -812,7 +812,7 @@ impl Encounters {
     /// icon goes (0x4DB890(0)) and the outrun starts the next frame (race
     /// status +0xC30). The game also needs 0x85EF50 +0x1C clear (0x5012C0,
     /// not traced) and calls 0x838590 → 0x5010E0 (not traced).
-    pub(crate) fn engage(&mut self) {
+    pub fn engage(&mut self) {
         if self.outrun.is_none() && self.target.is_some() && self.career == 2 {
             self.icon = false;
             self.start = true;
@@ -821,7 +821,7 @@ impl Encounters {
 
     /// The race-over message's time and result while 0x5FFF60 holds (3 s
     /// from the finish tick, 0x5FFF9B).
-    pub(crate) fn race_over(&self) -> Option<(bool, Option<i32>, f32)> {
+    pub fn race_over(&self) -> Option<(bool, Option<i32>, f32)> {
         self.result.filter(|r| self.clock - r.3 <= 3.0).map(|r| (r.0, r.1, r.2))
     }
 }

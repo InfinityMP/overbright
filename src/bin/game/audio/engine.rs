@@ -16,7 +16,7 @@ impl Game {
 
     /// A race's ending scene is playing (behind the post-race screens).
     pub(crate) fn ending_scene(&self) -> bool {
-        self.scenes.shop.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)))
+        self.sim.scene.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_)))
     }
 
     /// The race's AI racers while its ending plays, by rival index: their
@@ -87,7 +87,7 @@ impl Game {
         let mut tail = self.scenes.audio_tail.take();
         // The racers bound in an ending (`ending_racers`): its rival indices.
         let ending_rivals: Vec<usize> = if ending {
-            Self::ending_racers(&self.scenes.shop, &self.sim.replay).iter().map(|r| r.0).collect()
+            Self::ending_racers(&self.sim.scene, &self.sim.replay).iter().map(|r| r.0).collect()
         } else {
             Vec::new()
         };
@@ -111,7 +111,7 @@ impl Game {
         // CareerNis1 has no audio events, but its contexts are scripted
         // (observed under Wine, 2026-11-04: 403 scripted updates of the
         // player's context at 1000 rpm / 0 throttle, `docs/evidence/s3-audio`).
-        let run = match self.scenes.shop.as_mut() {
+        let run = match self.sim.scene.as_mut() {
             Some(r) => Some(r),
             None => tail.as_mut(),
         };

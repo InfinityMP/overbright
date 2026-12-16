@@ -12,7 +12,7 @@ impl Game {
     /// and no profile is current).
     pub(crate) fn forget_session(&mut self) {
         self.drop_drive();
-        self.scenes.shop = None;
+        self.sim.scene = None;
         self.shop.visit = None;
         self.career_world.pending_explore = None;
         self.sim.paused_race = None;

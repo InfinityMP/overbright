@@ -2946,6 +2946,7 @@ version = "0.10.0"
 name = "ob-world"
 version = "0.10.0"
 dependencies = [
+ "anyhow",
  "glam",
  "ob-assets",
  "ob-core",

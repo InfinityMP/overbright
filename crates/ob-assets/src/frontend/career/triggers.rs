@@ -65,6 +65,7 @@ impl Trigger {
 /// +0x28) and the photo-shoot spots (milestone +0x2C, 0x533320) are kind
 /// 13; the shops (their +0x3C) are kind 14 as well as world triggers.
 /// +0x0C / +0x10 (1, 0 for `EV_01`) are not traced.
+#[derive(Default)]
 pub struct RouteTriggers {
     records: Vec<Trigger>,
     /// The kind-0x12 records: the engage tips (condition-15 messages by

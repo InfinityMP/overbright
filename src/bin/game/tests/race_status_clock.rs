@@ -13,13 +13,13 @@ fn quick_circuit() -> Game {
     let event = game.quick_event(mode);
     game.quick.car = Some("350Z".into());
     game.start_race(event, true, false).unwrap();
-    assert!(game.scenes.shop.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_))));
+    assert!(game.sim.scene.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Intro(_))));
     game
 }
 
 fn status(game: &Game) -> (i32, f32) {
     let Mode::Race(race) = &game.mode else { panic!("race") };
-    race.status(game.scenes.shop.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32))
+    race.status(game.sim.scene.as_ref().is_some_and(|run| run.frame < run.scene.marks[1] as f32))
 }
 
 fn armed(game: &Game) -> bool {
@@ -41,7 +41,7 @@ fn run(skip: bool) {
     let (mut saw2, mut saw3, mut green) = (false, false, None::<i32>);
     let mut pressed = false;
     for _ in 0..60 * 40 {
-        if skip && !pressed && game.scenes.shop.as_ref().is_some_and(|r| r.frame > 10.0) {
+        if skip && !pressed && game.sim.scene.as_ref().is_some_and(|r| r.frame > 10.0) {
             // Through the input queue at the next tick.
             game.tap_next(KeyCode::Enter);
             pressed = true;

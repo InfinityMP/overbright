@@ -22,12 +22,12 @@ impl Game {
             // docs/notes/graphics/smoke.md "Scene smoke"). Its cars: the player
             // and the AI winner it may bind (`ShopRun::companion`).
             _ if self
-                .scenes.shop
+                .sim.scene
                 .as_ref()
                 .is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_))) =>
             {
                 cars.extend(
-                    self.scenes.shop.as_ref().and_then(|r| r.companion.as_ref()).map(|c| Some((&c.car, &c.state))),
+                    self.sim.scene.as_ref().and_then(|r| r.companion.as_ref()).map(|c| Some((&c.car, &c.state))),
                 );
             }
             _ => {
@@ -50,7 +50,7 @@ impl Game {
         // prov: inferred game.particle_effects
         // **Inferred**: her flares fire before the world's particle update
         // (0x492E10) in the frame.
-        if let (Mode::Race(_), Some(c)) = (&self.mode, self.scenes.crowd.as_ref()) {
+        if let (Mode::Race(_), Some(c)) = (&self.mode, self.sim.crowd.as_ref()) {
             let flares = c.set.flares(c.frame / ob_assets::world::SCENE_FPS, c.origin, &c.lifts);
             v.effects.system.views = vec![d.camera.position];
             v.effects.flag_girl(&d.world.emitters, &flares);
@@ -60,7 +60,7 @@ impl Game {
         // prov: inferred game.particle_effects-2
         // clone's Car<n> = grid slot n; **inferred**, 0x827BA8's slot → car
         // binding is not traced).
-        let scene_flames: Vec<f32> = match (&self.mode, self.scenes.shop.as_ref()) {
+        let scene_flames: Vec<f32> = match (&self.mode, self.sim.scene.as_ref()) {
             (Mode::Race(r), Some(run)) if !run.scene.effect_events.is_empty() => {
                 let at = |slot: usize| {
                     ob_sim::shop_scene::effects::intensity(

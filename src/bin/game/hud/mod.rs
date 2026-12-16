@@ -366,8 +366,8 @@ impl Game {
             }
             Mode::Menu(_) => {}
             Mode::Race(r) if r.replay.playback.is_some() => self.hud_update(now),
-            Mode::Explore if self.scenes.shop.is_some() => {}
-            Mode::Race(_) if self.scenes.shop.as_ref().is_some_and(|r| r.frame <= r.scene.marks[1] as f32) => {}
+            Mode::Explore if self.sim.scene.is_some() => {}
+            Mode::Race(_) if self.sim.scene.as_ref().is_some_and(|r| r.frame <= r.scene.marks[1] as f32) => {}
             _ => self.hud_update(now),
         }
     }
@@ -397,13 +397,13 @@ impl Game {
             // scene show no HUD (both seen in the original under Wine,
             // scenes75 and 2026-10-29; the gate in the HUD's code is not
             // traced).
-            Mode::Explore if self.scenes.shop.is_some() => self.letterbox_quads(),
+            Mode::Explore if self.sim.scene.is_some() => self.letterbox_quads(),
             // A race's start scene: race status 2, the HUD's letterbox
             // only (0x6000A0 → 0x600525), through the scene frame at mark
             // 2 (header +0x30) inclusive — status 3 starts the frame after
             // the scene clock passes it (Wine, probe
             // at 0x437741: clock 6.02 > 6.0).
-            Mode::Race(_) if self.scenes.shop.as_ref().is_some_and(|r| r.frame <= r.scene.marks[1] as f32) => {
+            Mode::Race(_) if self.sim.scene.as_ref().is_some_and(|r| r.frame <= r.scene.marks[1] as f32) => {
                 self.letterbox_quads()
             }
             _ => {
@@ -426,7 +426,7 @@ impl Game {
     /// the 640 × 480 canvas: the 3D view is drawn full and covered, not
     /// narrowed (the projection 0x5C7ED0 and viewport 0x5BA3D0 ignore it).
     pub(crate) fn letterbox_quads(&self) -> Vec<Quad> {
-        let Some(run) = self.scenes.shop.as_ref() else { return Vec::new() };
+        let Some(run) = self.sim.scene.as_ref() else { return Vec::new() };
         let frame = match &self.mode {
             // The race start scene's camera runs over the frames up to
             // its second mark (`Game::update`'s race scene).

@@ -11,6 +11,10 @@ use ob_sim::smackable::Props;
 
 use crate::draw_id::CarId;
 use crate::player::Drive;
+use crate::replay::snapshot::WorldSnapshot;
+use crate::session::{RaceTick, Session, TickEvents, TickInput, WorldMode};
+use crate::{AiData, Race, SceneCrowd, ShopRun};
+use ob_assets::frontend::career::triggers::RouteTriggers;
 
 /// What a new drive starts from: the loaded region and car, where the car stands, the camera and the clock.
 pub struct WorldSetup {
@@ -48,15 +52,73 @@ pub struct TickInputs {
 pub struct TickReport {
     /// The impacts and scrapes the tick's collision step posted, in order.
     pub contacts: ContactSounds,
+    /// In a race: how its tick ended.
+    pub race: Option<RaceTick>,
+    /// In a race: the rest of what the tick produced (the sounds asked for, the scene's frame).
+    pub events: Option<TickEvents>,
 }
 
-/// The player's car and its world.
+/// What the AI racers and the route's triggers a race reads (`TickInput::ai`, `TickInput::route_triggers`).
+pub struct RaceEnv {
+    /// The AI racers' data.
+    pub ai: Option<AiData>,
+    /// The region's route triggers.
+    pub route_triggers: RouteTriggers,
+}
+
+/// The world's drive. It reads as the [`Drive`] (dereferences to it); the slot form is what a [`Session`] lends out.
+pub struct DriveSlot(Option<Drive>);
+
+impl DriveSlot {
+    /// The drive itself.
+    pub fn into_inner(self) -> Drive {
+        self.0.expect("the world's drive")
+    }
+}
+
+impl std::ops::Deref for DriveSlot {
+    type Target = Drive;
+    fn deref(&self) -> &Drive {
+        self.0.as_ref().expect("the world's drive")
+    }
+}
+
+impl std::ops::DerefMut for DriveSlot {
+    fn deref_mut(&mut self) -> &mut Drive {
+        self.0.as_mut().expect("the world's drive")
+    }
+}
+
+/// The player's car and its world, and the race it runs in when there is one.
 pub struct World {
     /// The drive state (the car, its world, the camera and the clocks).
-    pub drive: Drive,
+    pub drive: DriveSlot,
+    /// The race running (`World::start_race`), what it reads ([`RaceEnv`]) and the scene holding the cars.
+    pub race: Option<Race>,
+    pub race_env: Option<RaceEnv>,
+    pub scene: Option<ShopRun>,
+    pub crowd: Option<SceneCrowd>,
     /// The generator [`World::step`] draws on (the rain's gusts and lens drops). The game steps with its shared
     /// generator ([`step_drive`]) until the races move into the crate.
     pub rng: GameRng,
+    /// The options a race's tick reads.
+    pub settings: RaceSettings,
+    /// The race is over (its tick ended `RaceTick::Finished` and [`Race::finish`] ran): how it ended. The world then
+    /// stands at its results; the race is kept as it ended.
+    pub outcome: Option<crate::race::RaceOutcome>,
+}
+
+/// The options a race's tick reads (`TickInput`'s), constant over a run.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RaceSettings {
+    /// The player's Lap Info option (the race's lap snapshots).
+    pub lap_info: bool,
+    /// The player's camera option (`VIEW_ORDER` index before `min(4)`).
+    pub camera: u8,
+    /// The chase camera's Field Of View offset; None: the drive's own (`Drive::fov_offset`).
+    pub fov_offset: Option<f32>,
+    /// The nitrous purge setting the car's state takes.
+    pub free_purge: bool,
 }
 
 impl Drive {
@@ -100,14 +162,121 @@ impl Drive {
 impl World {
     /// A world with the player's car at `setup`'s start; `seed` starts its generator (`GameRng::seeded`).
     pub fn new(setup: WorldSetup, seed: u32) -> World {
-        World { drive: Drive::new(setup), rng: GameRng::seeded(seed) }
+        World {
+            drive: DriveSlot(Some(Drive::new(setup))),
+            race: None,
+            race_env: None,
+            scene: None,
+            crowd: None,
+            rng: GameRng::seeded(seed),
+            settings: RaceSettings::default(),
+            outcome: None,
+        }
+    }
+
+    /// A world from a race the game's flow has set up (its drive, its race and what the race reads, the start scene
+    /// and its characters, the shared generator as the set-up left it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_parts(
+        drive: Drive,
+        race: Race,
+        env: RaceEnv,
+        scene: Option<ShopRun>,
+        crowd: Option<SceneCrowd>,
+        rng: GameRng,
+        settings: RaceSettings,
+    ) -> World {
+        World {
+            drive: DriveSlot(Some(drive)),
+            race: Some(race),
+            race_env: Some(env),
+            scene,
+            crowd,
+            rng,
+            settings,
+            outcome: None,
+        }
+    }
+
+    /// The world's parts handed back ([`World::from_parts`]'s, the outcome last).
+    #[allow(clippy::type_complexity)]
+    pub fn into_parts(
+        self,
+    ) -> (Drive, Option<Race>, Option<RaceEnv>, Option<ShopRun>, Option<SceneCrowd>, GameRng, Option<crate::race::RaceOutcome>)
+    {
+        (self.drive.into_inner(), self.race, self.race_env, self.scene, self.crowd, self.rng, self.outcome)
+    }
+
+    /// Run `race` from here: its ticks go through the session ([`Session::step`]).
+    pub fn start_race(&mut self, race: Race, env: RaceEnv) {
+        self.race = Some(race);
+        self.race_env = Some(env);
+    }
+
+    /// What the run file's writer ([`crate::stream::Streamer`]) reads of the world after a tick.
+    pub fn stream_in(&self) -> crate::stream::StreamIn<'_> {
+        use crate::stream::{StreamIn, WorldView};
+        let drive = Some(&*self.drive);
+        let world = match self.race.as_ref() {
+            // Over: the results stand over the race as it ended.
+            Some(race) if self.outcome.is_some() => WorldView::Menu { results: true, race: Some(race) },
+            Some(race) => WorldView::Race { race, drive },
+            None => WorldView::Roam { drive, traffic: None, street: Vec::new() },
+        };
+        StreamIn { world, sound: false, root: None }
+    }
+
+    /// The world's state now; None while a scene is playing.
+    pub fn snapshot(&self) -> Option<WorldSnapshot> {
+        WorldSnapshot::take(&self.drive, self.race.as_ref(), self.scene.is_some() || self.crowd.is_some(), &self.rng)
+    }
+
+    /// The state of `snapshot` put back (a world built from the same setup, with the same race started).
+    pub fn restore(&mut self, snapshot: &WorldSnapshot) {
+        snapshot.restore(&mut self.drive, self.race.as_mut(), &mut self.rng);
     }
 
     /// One tick of the player's car on its own: the step, the world clock and the saved places.
     pub fn step(&mut self, input: &TickInputs) -> TickReport {
+        if self.race.is_some() {
+            return self.step_race(input);
+        }
         let mut report = TickReport::default();
         step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
         report
+    }
+}
+
+impl World {
+    /// One tick of a race (the session's, as the game's update runs it); at its end the race's end on the world's
+    /// side ([`Race::finish`], the game's `finish_race` before its screens). A race over stands: its ticks run the
+    /// results' world (the menus' tick: no race update).
+    fn step_race(&mut self, input: &TickInputs) -> TickReport {
+        let env = self.race_env.as_ref().expect("a race with its environment");
+        let tick = TickInput {
+            dt: input.dt,
+            world: if self.outcome.is_some() { WorldMode::Menus } else { WorldMode::Race },
+            controls: input.controls,
+            lap_info: self.settings.lap_info,
+            camera: self.settings.camera,
+            fov_offset: self.settings.fov_offset.unwrap_or(self.drive.fov_offset),
+            free_purge: self.settings.free_purge,
+            ai: env.ai.as_ref(),
+            route_triggers: &env.route_triggers,
+        };
+        let mut s = Session {
+            drive: &mut self.drive.0,
+            race: if self.outcome.is_some() { None } else { self.race.as_mut() },
+            scene: &mut self.scene,
+            crowd: &mut self.crowd,
+            rng: &mut self.rng,
+        };
+        let (mut events, _) = s.step(&tick);
+        let contacts = std::mem::take(&mut events.contacts);
+        if let (Some(RaceTick::Finished { time }), Some(race)) = (events.race, self.race.as_mut()) {
+            self.outcome = Some(race.finish(time));
+        }
+        TickReport { contacts, race: events.race, events: Some(events) }
     }
 }
 

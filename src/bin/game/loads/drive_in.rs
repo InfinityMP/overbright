@@ -97,8 +97,8 @@ impl Game {
         // race's ending held behind the post-race screens, a start or shop
         // scene the pause interrupted): none may outlive it into the front
         // end, whose music it would stop (`music_context_of`).
-        self.scenes.shop = None;
-        self.scenes.crowd = None;
+        self.sim.scene = None;
+        self.sim.crowd = None;
         (self.dyno.rest, self.dyno.rollers, self.dyno.spin) = (None, None, None);
         let mut view = self.sim.view.take().unwrap_or_default();
         if let Some(d) = self.sim.drive.take() {

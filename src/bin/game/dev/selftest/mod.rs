@@ -82,7 +82,7 @@ fn menu(g: &Game) -> Option<(MenuKind, Vec<String>)> {
 /// Arriving at a spot from elsewhere: no marker trigger held yet.
 fn put(g: &mut Game, at: Vec3) {
         // A teleport cuts a drive-out short.
-        g.scenes.shop = None;
+        g.sim.scene = None;
         if let Some(d) = g.sim.drive.as_mut() {
             d.state.position = at;
         }

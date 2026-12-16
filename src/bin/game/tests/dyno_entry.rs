@@ -22,7 +22,7 @@ fn drawn_cars_ground(game: &Game) -> usize {
         game.sim.paused_race.as_ref(),
         game.sim.traffic.as_ref(),
         game.sim.encounters.as_ref(),
-        game.scenes.shop.as_ref(),
+        game.sim.scene.as_ref(),
         &poses,
         CarSet { paused_race: true, traffic: TrafficSet::Live },
     );

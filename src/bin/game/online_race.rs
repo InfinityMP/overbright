@@ -244,7 +244,7 @@ impl Game {
             return true; // already in the room's race: `online_begin_race` ignores a second load itself
         }
         match &self.mode {
-            Mode::Explore => self.scenes.shop.is_none() && self.scenes.audio_tail.is_none(),
+            Mode::Explore => self.sim.scene.is_none() && self.scenes.audio_tail.is_none(),
             Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false)))
             | Mode::Menu(Menu::InGameMap(_) | Menu::Status(_)) => true,
             _ => false,
@@ -624,7 +624,7 @@ pub(crate) struct RaceOrder {
 impl RaceOrder {
     /// A pose of another racer: it moves that racer's run along the road. `sent_us` is the sender's clock (the
     /// server's, modulo 2^32 microseconds), the race clock its distance from the go time.
-    fn pose(&mut self, route: &Route, laps: u32, go_at_us: u64, s: &PoseSeen) {
+    fn pose(&mut self, route: &career::Route, laps: u32, go_at_us: u64, s: &PoseSeen) {
         let at = Vec2::new(s.position[0], s.position[1]);
         let run = self.runs.entry(s.player).or_insert_with(|| {
             let mut p = Progress::default();

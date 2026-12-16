@@ -156,6 +156,7 @@ pub struct Streak {
     pub rgba: [u8; 4],
 }
 
+#[derive(Clone)]
 pub struct Weather {
     /// +0x1F0.
     pub amount: f32,

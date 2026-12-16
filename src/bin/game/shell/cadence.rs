@@ -154,7 +154,7 @@ impl Game {
     pub(crate) fn view_history_key(&self) -> u32 {
         // Each shot of the scene's camera track its own: a cut between
         // two shots under 30 m apart was blended over the 1/30 s update.
-        if let Some(run) = self.scenes.shop.as_ref().filter(|r| r.camera_holds_view())
+        if let Some(run) = self.sim.scene.as_ref().filter(|r| r.camera_holds_view())
             && let Some(track) = run.camera.as_ref()
         {
             return 0x100 + run.scene.camera_shot(track, run.frame.min(run.scene.length)).map_or(0, |s| s as u32 + 1);
@@ -213,7 +213,7 @@ impl Game {
         // drive-in / drive-out scenes run at the display's rate; only the
         // cut-scenes (the career's start, race starts, the dyno, the
         // endings: no shop) keep the native 1/30 s.
-        self.loads.loading.is_none() && self.scenes.shop.as_ref().is_some_and(|r| r.shop.is_none() && r.holds_cars())
+        self.loads.loading.is_none() && self.sim.scene.as_ref().is_some_and(|r| r.shop.is_none() && r.holds_cars())
     }
 }
 

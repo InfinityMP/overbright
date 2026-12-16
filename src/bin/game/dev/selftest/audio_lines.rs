@@ -103,7 +103,7 @@ pub(crate) fn selftest_race_lines_end(game: &mut Game) -> Result<()> {
             start(game, e)?;
             let id = finish(game)?;
             for _ in 0..10 {
-                if matches!(game.mode, Mode::Explore) && game.scenes.shop.is_none() {
+                if matches!(game.mode, Mode::Explore) && game.sim.scene.is_none() {
                     break;
                 }
                 game.key(KeyCode::Enter, &mut || {})?;
