@@ -217,7 +217,11 @@
           },
           "kind": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            "pattern": "^[a-z][a-z0-9-]{0,31}(\\+[a-z][a-z0-9-]{0,31})*$"
+          },
+          "parts": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}:[0-9]+(,[a-z][a-z0-9-]{0,31}:[0-9]+)*$"
           },
           "kept_bytes": {
             "$ref": "common.schema.json#/$defs/u64"

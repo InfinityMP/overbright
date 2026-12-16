@@ -55,7 +55,7 @@ impl Rebuilt {
     fn get(&self) -> Option<ob_core::game_fs::Mapped> {
         self.cell
             .get_or_init(|| {
-                if !self.kind.serves_original() {
+                if !self.kind.serves_original_file(&self.original) {
                     return None;
                 }
                 let bytes = crate::graduate::rebuild_original(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
@@ -260,7 +260,7 @@ impl BaseSet {
         let mut mesh_items = std::collections::BTreeMap::new();
         for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
-                if ur.kind.as_deref() == Some(crate::graduate::Kind::name(&crate::meshes::MESHES))
+                if ur.has_kind(crate::graduate::Kind::name(&crate::meshes::MESHES))
                     && let Some(dir) = unit.strip_prefix("cars-")
                     && let Some(map) = b.shared_map()
                 {
@@ -290,15 +290,19 @@ impl BaseSet {
                     files.insert(key, Held::Kept(m));
                     continue;
                 }
-                let kind = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
-                    Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this Overbright does not have", ur.kind))
+                let kind = crate::graduate::multi::compose_recorded(kinds, ur, &unit)
+                    .map_err(|_| {
+                        Refusal::new(
+                            Rule::Ver4,
+                            format!("graduated by {:?}, which this Overbright does not have", ur.kind),
+                        )
                         .in_pack(&rec.id)
-                })?;
+                    })?;
                 files.insert(
                     key,
                     Held::Rebuilt(std::sync::Arc::new(Rebuilt {
                         bundle: b.clone(),
-                        kind: *kind,
+                        kind,
                         unit: unit.clone(),
                         original: f.path.clone(),
                         size: f.size,

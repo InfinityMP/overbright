@@ -561,8 +561,8 @@ impl Kind for Meshes {
         // 2: the loader index holds the run's bytes without the arrays and a row table (format 2).
         2
     }
-    fn claims(&self, unit: &str) -> bool {
-        unit.starts_with("cars-") && unit != "cars-common"
+    fn scope(&self) -> crate::graduate::multi::Scope {
+        crate::graduate::multi::Scope::new(&["cars-*"]).units_except(&["cars-common"])
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {

@@ -24,6 +24,8 @@ use crate::bundle::{self, Bundle, Method, Writer};
 use crate::digest::{Alg, Digest};
 use crate::import::{self, Progress, Record, kept_path, map_path};
 use crate::residual::{self, Container, FileMap, Node, ProofCounts, Source};
+pub mod multi;
+
 use crate::{Refusal, Rule};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -160,11 +162,39 @@ pub trait Kind: Sync {
     /// The unit version this decoder writes. Raised when the decoder or the item layout changes; sets with a lower
     /// version are re-derived ([`plan`]).
     fn version(&self) -> u32;
-    /// Whether import unit `unit` (`cars-PEUGOT`, `global`) is this kind's.
-    fn claims(&self, unit: &str) -> bool;
+    /// What the kind takes of the base set: units, files and chunks ([`multi::Scope`]). Several kinds may share a
+    /// unit when their scopes do not overlap (`multi` rules; [`multi::check_registry`]).
+    fn scope(&self) -> multi::Scope;
+    /// Whether import unit `unit` (`cars-PEUGOT`, `global`) is among the kind's units (derived from the scope).
+    fn claims(&self, unit: &str) -> bool {
+        self.scope().matches_unit(unit)
+    }
+    /// A kind that claims chunks ([`multi::Chunks::All`] / `Ids`) decodes through a session instead of
+    /// [`Kind::decode`]: `input` holds the files of its scope.
+    fn session<'a>(&'a self, _input: &UnitInput<'a>) -> Result<Box<dyn multi::Session + 'a>, String> {
+        Err("a kind that decodes whole files".into())
+    }
+    /// [`Kind::decode`] for a host with plug-ins ([`multi::Scope::within`]): the host asks `plug` about every chunk
+    /// first and returns its answer when it has one. Without plug-ins, the same as `decode`.
+    fn decode_plugged(&self, input: &UnitInput, _plug: &dyn multi::Plug) -> Result<Decoded, String> {
+        self.decode(input)
+    }
+    /// The kinds and versions a unit of several kinds records (empty for a unit of one kind).
+    fn parts(&self) -> Vec<(&'static str, u32)> {
+        Vec::new()
+    }
+    /// [`Kind::serves_original`] for one file of the unit.
+    fn serves_original_file(&self, _path: &str) -> bool {
+        self.serves_original()
+    }
     /// Decodes a unit's files into items and residual nodes. A file the kind does not understand is kept whole
     /// (one `kept` node), never refused: an unknown file makes the edition `custom` but does not stop a graduation.
-    fn decode(&self, input: &UnitInput) -> Result<Decoded, String>;
+    ///
+    /// A kind that claims chunks ([`Kind::session`]) has no use for it: its files are decoded by the unit's
+    /// composite ([`multi::compose`]), which calls the sessions.
+    fn decode(&self, _input: &UnitInput) -> Result<Decoded, String> {
+        Err("this kind claims chunks: decode through the unit's composite (graduate::multi::compose)".into())
+    }
     /// Runs the encoder over the decoded items of `node` of file `original`, appending exactly `node.size` bytes
     /// (before patches). Called for `decoded` nodes of proof `bytes` and `patched`.
     fn encode(
@@ -343,6 +373,8 @@ pub struct Prepared {
     pub unit: String,
     pub kind: &'static str,
     pub version: u32,
+    /// Every kind and version of a unit of several kinds; empty for one.
+    pub parts: Vec<(&'static str, u32)>,
     pub new_bundle: PathBuf,
     pub size: u64,
     pub digest: Digest,
@@ -383,7 +415,7 @@ fn check_decoded(kind: &dyn Kind, input: &UnitInput, d: &Decoded) -> Result<(), 
 /// Decodes, proves and writes one unit's new bundle beside the old (`<unit>.obz.new`). Nothing is replaced. On a
 /// failed proof the new file is removed and the refusal returned (`IMP.3`: Eq1, `IMP.4`: the rebuild).
 pub fn prepare(
-    kind: &'static dyn Kind,
+    kind: &dyn Kind,
     input: &UnitInput,
     set: &Path,
     progress: Progress,
@@ -476,6 +508,7 @@ pub fn prepare(
         unit: unit.to_string(),
         kind: kind.name(),
         version: kind.version(),
+        parts: kind.parts(),
         new_bundle,
         size,
         digest,
@@ -630,8 +663,14 @@ fn with_unit(mut text: String, p: &Prepared, version: &str) -> Result<String, Re
     let miss = |what: String| lay3(format!("import.toml has no {what}"));
     let r = block_range(&text, "unit", &p.unit).ok_or_else(|| miss(format!("unit {}", p.unit)))?;
     let files = text[r.clone()].lines().find(|l| l.starts_with("files = ")).unwrap_or("files = []").to_string();
+    let parts = if p.parts.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = p.parts.iter().map(|(n, v)| format!("{n}:{v}")).collect();
+        format!("parts = \"{}\"\n", list.join(","))
+    };
     let block = format!(
-        "[[unit]]\nname = \"{}\"\nversion = {}\nkind = \"{}\"\nstate = \"decoded\"\n{files}\nitems = {}\nmodel = \"{}\"\n\
+        "[[unit]]\nname = \"{}\"\nversion = {}\nkind = \"{}\"\n{parts}state = \"decoded\"\n{files}\nitems = {}\nmodel = \"{}\"\n\
          proof = {}\nkept_bytes = {}\nshadow_bytes = {}\n",
         p.unit,
         p.version,
@@ -714,23 +753,32 @@ pub enum Step {
 
 /// What each unit of the set at `set` needs, in unit order.
 pub fn plan(set: &Path, kinds: &[&'static dyn Kind]) -> Result<Vec<(String, Step)>, Refusal> {
+    multi::check_registry(kinds)?;
     let rec = import::read_record(set)?;
     let mut out = Vec::new();
     for (unit, ur) in &rec.units {
-        let kind = kinds.iter().find(|k| k.claims(unit));
+        let ms = multi::members(kinds, unit);
+        let kind = multi::compose(ms.clone());
         let step = match (ur.decoded, kind) {
             (false, Some(k)) => Step::Graduate { kind: k.name() },
             (false, None) => Step::Kept,
-            (true, Some(k)) if ur.kind.as_deref() == Some(k.name()) => {
-                if ur.version < k.version() {
-                    Step::Regraduate { kind: k.name(), from: ur.version, to: k.version() }
-                } else if ur.version > k.version() {
-                    Step::Unknown { kind: format!("{} version {}", k.name(), ur.version) }
-                } else {
+            (true, Some(k)) => {
+                let recorded = ur.recorded();
+                // A recorded kind this build lacks, or one recorded newer than registered: the set is newer.
+                let newer = recorded.iter().find(|(n, v)| match kinds.iter().find(|k| k.name() == n) {
+                    None => true,
+                    Some(r) => *v > r.version(),
+                });
+                let current: Vec<(String, u32)> = ms.iter().map(|k| (k.name().to_string(), k.version())).collect();
+                if let Some((n, v)) = newer {
+                    Step::Unknown { kind: format!("{n} version {v}") }
+                } else if recorded == current {
                     Step::Current { kind: k.name() }
+                } else {
+                    Step::Regraduate { kind: k.name(), from: ur.version, to: k.version() }
                 }
             }
-            (true, _) => Step::Unknown { kind: ur.kind.clone().unwrap_or_default() },
+            (true, None) => Step::Unknown { kind: ur.kind.clone().unwrap_or_default() },
         };
         out.push((unit.clone(), step));
     }
@@ -829,13 +877,13 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
                 continue;
             }
         };
-        if (!opt.only_kinds.is_empty() && !opt.only_kinds.iter().any(|k| k == name))
+        if (!opt.only_kinds.is_empty() && !name.split('+').any(|n| opt.only_kinds.iter().any(|k| k == n)))
             || (!opt.only_units.is_empty() && !opt.only_units.contains(&unit))
         {
             report.skipped += 1;
             continue;
         }
-        let kind = *opt.kinds.iter().find(|k| k.name() == name).expect("planned from the list");
+        let kind = multi::compose(multi::members(&opt.kinds, &unit)).expect("planned from the list");
         todo.push((unit, kind, regrad));
     }
     // Space: a new bundle beside the old one, per unit in flight.
@@ -931,10 +979,11 @@ pub struct UnitRun {
 pub fn bench_unit(set: &Path, unit: &str, kinds: &[&'static dyn Kind]) -> Result<UnitRun, Refusal> {
     let rec = import::read_record(set)?;
     let ur = rec.units.get(unit).ok_or_else(|| lay3(format!("{} has no unit {unit}", set.display())))?;
-    let kind = *kinds
-        .iter()
-        .find(|k| if ur.decoded { Some(k.name()) == ur.kind.as_deref() } else { k.claims(unit) })
-        .ok_or_else(|| lay3(format!("no kind for unit {unit}")))?;
+    let kind = if ur.decoded {
+        multi::compose_recorded(kinds, ur, unit)?
+    } else {
+        multi::compose(multi::members(kinds, unit)).ok_or_else(|| lay3(format!("no kind for unit {unit}")))?
+    };
     let t0 = std::time::Instant::now();
     let b = open_unit(set, unit)?;
     let t1 = std::time::Instant::now();
@@ -956,9 +1005,7 @@ pub fn bench_unit(set: &Path, unit: &str, kinds: &[&'static dyn Kind]) -> Result
 /// file's rebuild against its content digest, and Eq1 against the recorded model hash.
 pub fn verify_unit(set: &Path, rec: &Record, unit: &str, kinds: &[&'static dyn Kind]) -> Result<(), Refusal> {
     let ur = rec.units.get(unit).ok_or_else(|| lay3(format!("no unit {unit}")))?;
-    let kind = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
-        Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this build does not know", ur.kind)).in_pack(unit)
-    })?;
+    let kind = &multi::compose_recorded(kinds, ur, unit)?;
     let path = set.join("bundles").join(format!("{unit}.obz"));
     let b = Bundle::open(&path, bundle::Kind::Bundle).map_err(|r| r.in_pack(unit))?;
     if let Some(&(size, d)) = rec.bundles.get(unit) {
@@ -1016,9 +1063,7 @@ pub fn repair_unit(
     progress: Progress,
 ) -> Result<(), Refusal> {
     let ur = rec.units.get(unit).ok_or_else(|| lay3(format!("no unit {unit}")))?;
-    let kind = *kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()).ok_or_else(|| {
-        Refusal::new(Rule::Ver4, format!("graduated by {:?}, which this build does not know", ur.kind)).in_pack(unit)
-    })?;
+    let kind = multi::compose_recorded(kinds, ur, unit)?;
     let _lock = Lock::take(set)?;
     recover(set)?;
     let mut owned: Vec<(String, Vec<u8>, [u8; 32])> = Vec::new();
