@@ -219,6 +219,7 @@ fn full_mod() -> MapMod {
                 tint: Some([0.5, 0.5, 2.0]),
             },
         ],
+        lamps: vec![ob_map::tools::map::format::PlacedLamp::new("lamp-1", "L4RA", Vec3::new(5.0, 6.0, 7.0))],
     }
 }
 

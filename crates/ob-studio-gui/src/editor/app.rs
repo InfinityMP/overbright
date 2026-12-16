@@ -277,6 +277,10 @@ pub struct Cli {
     /// Work light or Game look (`--light work|game`).
     pub light: Option<String>,
     pub tab: Option<String>,
+    /// A placed lamp selected for the shot (`--lamp ID`).
+    pub lamp: Option<String>,
+    /// A prop this mod added, selected for the shot (`--added ID`).
+    pub added: Option<String>,
     /// Placements selected for the shot (`--select 12,40`).
     pub select: Vec<usize>,
     /// A recorded simulation to show (`--sim stream.txt[@seconds[:car[:chase]]]`, the car followed).
@@ -310,6 +314,8 @@ impl Default for Cli {
             look: None,
             light: None,
             tab: None,
+            lamp: None,
+            added: None,
             select: Vec::new(),
             sim: None,
             hover: None,
@@ -321,7 +327,7 @@ impl Default for Cli {
     }
 }
 
-pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--camera x,y,z[,yaw,pitch]]";
+pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--camera x,y,z[,yaw,pitch]]";
 
 impl Cli {
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli> {
@@ -382,6 +388,8 @@ impl Cli {
                     c.light = Some(v);
                 }
                 "--tab" => c.tab = Some(val("--tab")?.to_ascii_lowercase()),
+                "--lamp" => c.lamp = Some(val("--lamp")?),
+                "--added" => c.added = Some(val("--added")?),
                 "--sim" => c.sim = Some(val("--sim")?),
                 "--hover" => {
                     let v = val("--hover")?.to_ascii_lowercase();
@@ -572,6 +580,7 @@ impl Panels {
                 Box::new(super::collision::CollisionOverlay::default()),
                 Box::new(super::places::PlacesOverlay),
                 Box::new(super::testplay::SpawnMarker),
+                Box::new(super::lamps::LampOverlay),
                 Box::new(parts::PropsOverlay { props: props.clone(), browser: browser.clone() }),
                 Box::new(parts::RacesOverlay { races: races.clone(), dragging: false }),
                 Box::new(super::sim::SimOverlay(sim.clone())),
@@ -607,6 +616,12 @@ mod parts {
     impl Panel for PropsPanel {
         fn ui(&mut self, s: &mut EditorState, ui: &mut egui::Ui) {
             if s.mode == Mode::Props {
+                if !s.selection.is_empty() {
+                    s.lamps.selected = None;
+                }
+                if crate::editor::lamps::panel(s, ui) {
+                    return;
+                }
                 self.0.borrow_mut().ui(s, ui);
             }
         }
@@ -2842,6 +2857,19 @@ pub fn apply_cli_view(app: &mut App, cli: &Cli) {
         if let Some([x, y, z, yaw, pitch]) = cli.camera {
             s.camera.position = glam::Vec3::new(x, y, z);
             (s.camera.yaw, s.camera.pitch) = (yaw.to_radians(), pitch.to_radians());
+        }
+        if let Some(id) = &cli.lamp
+            && let Some(l) = s.session.lamp(id)
+        {
+            s.lamps.selected = Some(id.clone());
+            let at = l.position;
+            s.camera = ob_core::draw::camera::Camera::looking_at(at + glam::Vec3::new(-18.0, -26.0, 10.0), at - glam::Vec3::Z * 2.0);
+        }
+        if let Some(id) = &cli.added
+            && let Some(i) = s.session.world.map_overlay.placement_of_add(&s.session.folder, id)
+        {
+            s.selection = vec![i];
+            menu::post(&app.ctx, menu::Command::FrameSelection);
         }
         if !cli.select.is_empty() {
             s.selection = cli.select.iter().copied().filter(|&i| i < s.session.world.placements.len()).collect();

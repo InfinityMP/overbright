@@ -697,7 +697,16 @@ fn a_solids_floor_goes_where_it_goes() {
     let floor = plain.solid_floor(s).len();
     assert!(moved.map_overlay.collision.cut >= floor, "{:?}", moved.map_overlay.collision);
     let at_new = |w: &World| {
-        let t = w.placements.iter().rev().find(|p| p.solid == s && p.transform.w_axis.truncate().distance(SPOT) < 0.5).unwrap().transform;
+        // (A lit added or moved prop points at its own copy of the model: its model is `plain_solid`.)
+        let t = w
+            .placements
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(i, p)| w.plain_solid(*i) == Some(s) && p.transform.w_axis.truncate().distance(SPOT) < 0.5)
+            .unwrap()
+            .1
+            .transform;
         (t.transform_point3(d), heading_of(t))
     };
     let ground = plain.collision().ground_at(SPOT + Vec3::Z).map_or(SPOT.z, |(z, _)| z);
@@ -719,5 +728,40 @@ fn a_solids_floor_goes_where_it_goes() {
         assert!(left < on - 0.8, "{hz} Hz: a moved wagon's deck is left behind ({left})");
         assert!(there > p.z - 0.5 && there > open + 0.8, "{hz} Hz: the moved deck does not carry the car ({there})");
         assert!(new > p.z - 0.5 && new > open + 0.8, "{hz} Hz: the added deck does not carry the car ({new})");
+    }
+}
+
+/// A prop that takes light (a copy of its model for the neighbours' light or a placed lamp's pool) collides as
+/// one that does not: the collision follows the original solid, never the copy. An added flatbed wagon with a lamp
+/// beside it has a model copy of its own and carries a car on its deck exactly as the unlit one does.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_lit_added_prop_collides_like_an_unlit_one() {
+    let root = crate::testkit::game_root();
+    let car = ob_assets::car::Car::load(&root, "240SX").unwrap();
+    let plain = l4ra();
+    let s = plain.solid_named(FLATBED).unwrap();
+    let d = deck(&plain);
+    let lamp = ob_map::tools::map::format::PlacedLamp::new("l", "L4RA", SPOT + Vec3::new(2.0, 0.0, 3.0));
+    let mut lit = l4ra();
+    let m = MapMod { props: vec![add(FLATBED, SPOT)], lamps: vec![lamp], ..Default::default() };
+    lit.apply_map_mods("L4RA", &[("test".to_string(), m)]);
+    let unlit = with_mod(vec![add(FLATBED, SPOT)]);
+    let find = |w: &World| (0..w.placements.len()).rev().find(|&i| w.plain_solid(i) == Some(s) && w.placements[i].transform.w_axis.truncate().distance(SPOT) < 0.5).unwrap();
+    let (a, b) = (find(&lit), find(&unlit));
+    assert!(lit.has_look(a), "the lamp's pool is on a copy of the model");
+    assert_ne!(lit.placements[a].solid, s);
+    assert_eq!(lit.placements[a].transform, unlit.placements[b].transform);
+    // The same collision faces, and the same rest of a car let down on the deck at every step rate.
+    assert_eq!(lit.map_overlay.collision.added, unlit.map_overlay.collision.added);
+    assert!(lit.map_overlay.collision.added > 0, "the wagon's deck is in the collision");
+    let on = lit.placements[a].transform.transform_point3(d);
+    let heading = {
+        let x = lit.placements[a].transform.transform_vector3(Vec3::X);
+        x.y.atan2(x.x)
+    };
+    for hz in [30.0, 60.0, 120.0, 200.0] {
+        let (l, u) = (rest_at(&lit, &car, on, heading, hz), rest_at(&unlit, &car, on, heading, hz));
+        assert!((l - u).abs() < 1e-4 && l > on.z - 0.5, "{hz} Hz: lit {l}, unlit {u}, deck {}", on.z);
     }
 }

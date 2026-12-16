@@ -47,6 +47,8 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `props swap` | edit | Put another of the region's textures on one texture of a prop (`--key`, `--from` the texture its model has, `--to` the one it gets; `--to` equal to `--from` takes the swap back; refused when the new texture would change the model's edges) |
 | `props tint` | edit | Multiply a prop's colours by `--tint` (`r,g,b`, each 0 to 2); without `--tint` the tint is taken back |
 | `props look reset` | edit | Take every swapped texture and the tint off a prop |
+| `lamps put` | edit | Place a lamp (`--id`, `--position x,y,z`, `--colour r,g,b` 0 to 255, `--radius` m, `--inner` m, `--intensity` 0 to 4) or change the one with that id; what is left out keeps its value (a new lamp needs `--position`; a new lamp is orange at strength 0.5) |
+| `lamps remove` | edit | Take a placed lamp away (`--id`) |
 | `collision remove` | edit | Take out a wall of the original's static collision (`--target '{"original": [[x, y, z], ...]}'`, its corners as the collision view's Inspector shows them) or a drawn wall or ground (`--target '{"drawn": "wall-1"}'`) |
 | `collision wall` | edit | Draw a wall from `--from` to `--to` (each `[x, y, z]` on the road), `--height` metres tall, with surface id `--surface` (optional `--id`) |
 | `collision ground` | edit | Draw ground over `--outline` (3 to 32 points `[[x, y, z], ...]`), with surface id `--surface` (optional `--id`) |

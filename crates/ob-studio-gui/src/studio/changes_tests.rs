@@ -58,7 +58,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-860.2, -842.4), mv(-805.1, -799.2), PropEdit::Delete { target: target(-700.0) }],
         races: vec![race],
         collision: vec![],
-        looks: vec![],
+        looks: vec![], lamps: vec![],
     };
     let drift = MapMod {
         name: "Drift park".into(),
@@ -67,7 +67,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -801.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![],
+        looks: vec![], lamps: vec![],
     };
     put(&d, "harbour-edits", &harbour);
     put(&d, "drift-park", &drift);
@@ -663,7 +663,7 @@ fn three(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -795.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![],
+        looks: vec![], lamps: vec![],
     };
     put(&d, "night-run", &night);
     std::fs::write(d.join("enabled.txt"), "harbour-edits\ndrift-park\nnight-run\n").unwrap();

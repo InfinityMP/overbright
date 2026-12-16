@@ -32,6 +32,16 @@ in a solid's header: `bin_hash("PAN_STADIUM_Z_E96") == 0x3BE35F00`.
 * Material: 0x3C bytes. Index count at +0x0C, texture slot at +0x1C (into
   0x00134012, which is a list of `u32 hash, u32 0` pairs), first index at +0x34.
 * Indices: u16 triangle list, global to the mesh's vertex buffer.
+* The vertices go to the card as the file has them (verified): the mesh
+  loader 0x5CC290 walks the mesh's chunks; for 0x134B01 (0x5CC386) it calls
+  the device's CreateVertexBuffer (vtable +0x68: the chunk's length, usage 8
+  WRITEONLY, FVF 0, pool 1 MANAGED), Locks it (+0x2C), copies the chunk's
+  bytes with `rep movs` and Unlocks (+0x30). With the world shader's `mov
+  oD0, v1` (below, "Bleach mask") and no normal in the vertex, scenery has
+  no light of its own at run time: its light is the baked colours. Added and
+  moved props of map mods take their neighbours' baked light on a copy of
+  their model (clone deviation of the map editor, docs/modding/map-editor.md
+  "Light of added and moved props").
 
 Check: across STREAML4RA, all 10,735 meshes parse, every index is in range,
 and the sum of the material ranges equals the index count.

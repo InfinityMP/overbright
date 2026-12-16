@@ -200,6 +200,7 @@ pub fn kind(short: &str) -> Option<&'static Kind> {
 const TEXT: Ty = Ty::Str { min: 0, max: usize::MAX, pattern: None };
 const F32: Ty = Ty::Def("f32", &Ty::F32);
 const VEC3: Ty = Ty::Def("vec3", &Ty::Array { item: &F32, min: 3, max: Some(3), unique: false });
+const RGB: Ty = Ty::Def("rgb", &Ty::Array { item: &U8, min: 3, max: Some(3), unique: false });
 const MAT3: Ty = Ty::Def("mat3", &Ty::Array { item: &F32, min: 9, max: Some(9), unique: false });
 const U8: Ty = Ty::Def("u8", &Ty::Int { min: 0, max: 255 });
 const OUTLINE: Ty = Ty::Array { item: &VEC3, min: 3, max: Some(32), unique: false };
@@ -290,6 +291,25 @@ pub const COMMANDS: &[Command] = &[
         kind: CommandKind::Edit,
         summary: "Take every swapped texture and the tint off a prop",
         args: &[KEY],
+    },
+    Command {
+        name: "lamps.put",
+        kind: CommandKind::Edit,
+        summary: "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+        args: &[
+            f("id", TEXT, Req::Yes, "Lamp"),
+            f("position", VEC3, Req::No, "Position"),
+            f("colour", RGB, Req::No, "Colour (red, green, blue, 0 to 255)"),
+            f("radius", F32, Req::No, "Reach in metres"),
+            f("inner", F32, Req::No, "Full-strength radius in metres"),
+            f("intensity", F32, Req::No, "Strength (0 to 4)"),
+        ],
+    },
+    Command {
+        name: "lamps.remove",
+        kind: CommandKind::Edit,
+        summary: "Take a placed lamp away",
+        args: &[f("id", TEXT, Req::Yes, "Lamp")],
     },
     Command {
         name: "collision.remove",
@@ -1405,6 +1425,8 @@ pub fn command_of(op: &Op) -> &'static str {
         Op::SwapTexture { .. } => "props.swap",
         Op::TintProp { .. } => "props.tint",
         Op::RevertLook { .. } => "props.look.reset",
+        Op::PutLamp { .. } => "lamps.put",
+        Op::RemoveLamp { .. } => "lamps.remove",
         Op::RemoveCollision { .. } => "collision.remove",
         Op::DrawWall { .. } => "collision.wall",
         Op::DrawGround { .. } => "collision.ground",

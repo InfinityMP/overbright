@@ -491,6 +491,12 @@ Layout `light` (0x60 bytes, alignment 4; 0x48E3D0):
 | 0x3C | 32 | `u32[8]` | `u_0x3c` | – | **open**. Holds a u16 at +0x3C and from +0x3E the light's name (`EL_XO_StreetLightC_08`), NUL-terminated and zero-filled in all 5,597 lights (measured). |
 | 0x5C | 4 | `u32` | `pad` | – | |
 
+A lamp a map mod places ([map-editor.md](../map-editor.md) "Placed lamps") is one more `light` of this layout, added
+to the pack of the section it stands in when the world loads: `kind` 2, `sub` 2, `on` 1, `colour` the lamp's colour
+times its strength, `position`, `outer_m` its reach, `inner_m` its full-strength radius, `direction` (0, 0, −1),
+`intensity` 1, `cone` 0, and the box tree's leaves its reach touches list it. The pack's file is not written; the mod
+keeps the numbers in its `[lamp]` section.
+
 #### 3.4.4 Flare pack (`0x80135100`)
 
 Children `0x135101` (header) and `0x135102` (flares), read by the `0x80135100` case of 0x48E0B0 (0x48E0EB…0x48E1AB,

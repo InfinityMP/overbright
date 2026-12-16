@@ -15,7 +15,7 @@ use glam::Vec3;
 use ob_assets::tools::map::edit;
 use ob_assets::world::{World, face_key};
 use ob_map::tools::map::format::{
-    CollisionEdit, CustomRace, MAX_COLLISION, MAX_LAPS, MAX_LOOKS, MAX_TEXT, MapMod, PropEdit, PropLook, Spot, TextureSwap, check_laps, check_rotation, valid_id, valid_solid,
+    CollisionEdit, CustomRace, MAX_COLLISION, MAX_LAMPS, MAX_LAPS, MAX_LOOKS, MAX_TEXT, MapMod, PlacedLamp, PropEdit, PropLook, Spot, TextureSwap, check_laps, check_rotation, valid_id, valid_solid,
     valid_texture,
 };
 use ob_map::tools::map::ops::{Change, CollisionKey, Op, PropKey, RacePart, RacePoint, Refused, ensure, max_points, valid_position};
@@ -171,7 +171,7 @@ fn adds(m: &MapMod) -> Vec<&PropEdit> {
 /// Whether a renderer must be built again for `a` after `b`: the added props or the props' looks (the models
 /// they are drawn with) differ.
 fn scenery_differs(a: &MapMod, b: &MapMod) -> bool {
-    adds(a) != adds(b) || a.looks != b.looks
+    adds(a) != adds(b) || a.looks != b.looks || a.lamps != b.lamps
 }
 
 impl MapSession {
@@ -398,16 +398,41 @@ impl MapSession {
     /// time is redone (`World::reapply_map_mod`); the world is the one a
     /// full apply of `map` to the original makes.
     fn apply(&mut self, adds_changed: bool) {
+        let looks = self.world.look_state();
         self.world.reapply_map_mod(&self.region, &self.folder, &self.map);
         self.world_changed = true;
-        self.adds_changed |= adds_changed;
+        // A moved or added prop takes its neighbours' light on a copy of its model: another model to draw.
+        self.adds_changed |= adds_changed || self.world.look_state() != looks;
+    }
+
+    /// Show lamp `with` (the lamp of the same id) in the world without a step: a slider being dragged. The mod is
+    /// changed in place and no step is recorded; put the lamp back with [`MapSession::preview_lamp`] and its old
+    /// values (or run the op that makes the step: `run` takes the old values from the mod, so restore them first).
+    /// False when the mod has no such lamp or the values are not a lamp's.
+    pub fn preview_lamp(&mut self, with: PlacedLamp) -> bool {
+        let Some(k) = self.map.lamps.iter().position(|l| l.id == with.id) else { return false };
+        if with.check().is_err() {
+            return false;
+        }
+        if self.map.lamps[k] != with {
+            self.map.lamps[k] = with;
+            self.apply(true);
+        }
+        true
+    }
+
+    /// The lamp with this id.
+    pub fn lamp(&self, id: &str) -> Option<&PlacedLamp> {
+        self.map.lamps.iter().find(|l| l.id == id)
     }
 
     /// Apply the unchanged `map` again: the live world edits of ops that
     /// left it as it was taken back (only what differs is redone).
     fn settle(&mut self) {
+        let looks = self.world.look_state();
         if self.world.reapply_map_mod(&self.region, &self.folder, &self.map) {
             self.world_changed = true;
+            self.adds_changed |= self.world.look_state() != looks;
         }
     }
 
@@ -553,6 +578,44 @@ impl MapSession {
             Op::TintProp { key, tint } => {
                 let (_, key) = self.look_target(&key)?;
                 self.edit_look(key, |l| l.tint = tint.filter(|t| *t != [1.0; 3]))?;
+            }
+            Op::PutLamp { id, position, colour, radius, inner, intensity } => {
+                ensure(valid_id(&id), Refused::BadValue)?;
+                let k = match self.map.lamps.iter().position(|l| l.id == id) {
+                    Some(k) => k,
+                    None => {
+                        ensure(self.map.lamps.len() < MAX_LAMPS, Refused::Full)?;
+                        let at = position.ok_or(Refused::BadValue)?;
+                        self.map.lamps.push(PlacedLamp::new(&id, &region, Vec3::from_array(at)));
+                        self.map.lamps.len() - 1
+                    }
+                };
+                let l = &mut self.map.lamps[k];
+                if let Some(p) = position {
+                    l.position = Vec3::from_array(p);
+                }
+                if let Some(c) = colour {
+                    l.colour = c;
+                }
+                // A longer reach keeps the lamp's proportions unless the inner radius is given.
+                if let Some(r) = radius {
+                    if inner.is_none() {
+                        l.inner = if l.radius > 0.0 { l.inner * r / l.radius } else { r / 3.0 };
+                    }
+                    l.radius = r;
+                }
+                if let Some(i) = inner {
+                    l.inner = i;
+                }
+                if let Some(s) = intensity {
+                    l.intensity = s;
+                }
+                let ok = l.check();
+                self.check(ok)?;
+            }
+            Op::RemoveLamp { id } => {
+                let k = self.map.lamps.iter().position(|l| l.id == id).ok_or(Refused::NoLamp)?;
+                self.map.lamps.remove(k);
             }
             Op::RevertLook { key } => {
                 let (_, key) = self.look_target(&key)?;

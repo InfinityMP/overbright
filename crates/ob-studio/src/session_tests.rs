@@ -71,6 +71,8 @@ fn tag(op: &Op) -> &'static str {
         Op::SwapTexture { .. } => "swap_texture",
         Op::TintProp { .. } => "tint_prop",
         Op::RevertLook { .. } => "revert_look",
+        Op::PutLamp { .. } => "put_lamp",
+        Op::RemoveLamp { .. } => "remove_lamp",
         Op::RemoveCollision { .. } => "remove_collision",
         Op::DrawWall { .. } => "draw_wall",
         Op::DrawGround { .. } => "draw_ground",
@@ -92,7 +94,7 @@ fn tag(op: &Op) -> &'static str {
         Op::Group { .. } => "group",
     }
 }
-const VARIANTS: usize = 29;
+const VARIANTS: usize = 31;
 
 fn odd_rotation() -> Mat3 {
     Mat3::from_euler(glam::EulerRot::ZYX, 0.3, -0.1, 1.0e-7)
@@ -141,7 +143,7 @@ fn every_op() -> Vec<Op> {
         ],
         races: vec![race.clone()],
         collision: vec![],
-        looks: vec![],
+        looks: vec![], lamps: vec![],
     };
     let pt = |part, index| RacePoint { part, index };
     vec![
@@ -163,6 +165,9 @@ fn every_op() -> Vec<Op> {
         Op::TintProp { key: added.clone(), tint: Some([0.1, 0.25, 2.0]) },
         Op::TintProp { key: added.clone(), tint: None },
         Op::RevertLook { key: first.clone() },
+        Op::PutLamp { id: "corner".into(), position: Some([1.5, -2.25, 6.0]), colour: Some([255, 190, 110]), radius: Some(30.0), inner: Some(10.0), intensity: Some(1.5) },
+        Op::PutLamp { id: "corner".into(), position: None, colour: None, radius: None, inner: None, intensity: None },
+        Op::RemoveLamp { id: "corner".into() },
         Op::RemoveCollision { target: CollisionKey::Original(vec![Vec3::new(0.125, -3.5, 2.0e-3); 3]) },
         Op::RemoveCollision { target: CollisionKey::Drawn("wall-1".into()) },
         Op::DrawWall { from: Vec3::ZERO, to: Vec3::new(10.1, 0.3, -0.2), height: 2.5, surface: 16, id: None },
@@ -692,4 +697,52 @@ fn a_swap_that_would_change_the_edges_is_refused_and_a_copy_keeps_the_look() {
     assert_eq!(s.map.looks.len(), 1, "an added prop taken out takes its look");
     let d = drawn(&s.world);
     assert_eq!(d[0].2[0], [50, 100, 25, 255], "B, G, R halved");
+}
+
+// ---- placed lamps ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_placed_lamp_is_one_undo_step_lights_the_added_prop_and_a_mod_without_one_is_byte_identical() {
+    let mut s = MapSession::new(REGION, "my-map", MapMod::default(), look_world());
+    let plain = s.map.write();
+    let c = s.run(Op::Add { solid: "XC_CONE_01".into(), position: Vec3::new(40.0, 0.0, 0.0), rotation: Mat3::IDENTITY, id: Some("c".into()), ground: false }).unwrap();
+    let cone = c.added[0].clone();
+    let dark = drawn(&s.world);
+    let at = |s: &MapSession| {
+        let i = s.placement_of(&cone).unwrap();
+        s.world.solids[s.world.placements[i].solid].vertices.iter().map(|v| v.color).collect::<Vec<_>>()
+    };
+    let unlit = at(&s);
+    // A new lamp needs its place; the rest has the warm street lamp's values.
+    assert_eq!(s.run(Op::PutLamp { id: "l1".into(), position: None, colour: None, radius: None, inner: None, intensity: None }), Err(Refused::BadValue));
+    let c = s.run(Op::PutLamp { id: "l1".into(), position: Some([40.0, 2.0, 1.0]), colour: None, radius: None, inner: None, intensity: None }).unwrap();
+    assert!(c.changed && s.undo_label() == Some("Place lamp l1"), "{c:?}");
+    assert!(s.adds_changed, "a viewer builds its renderer again for the prop's new colours");
+    assert_eq!(s.map.lamps.len(), 1);
+    assert!(s.map.write().contains("[lamp]\nid = l1\nregion = L4RA\nposition = 40 2 1\ncolour = 255 190 110\nradius = 30\ninner = 10\nintensity = 0.5\n"));
+    let lit = at(&s);
+    assert!(lit.iter().zip(&unlit).all(|(a, b)| a[2] > b[2] && a[1] > b[1] && a[0] >= b[0]), "{lit:?} against {unlit:?}");
+    // The running world is the world a fresh load of the saved mod makes.
+    let fresh = MapSession::new(REGION, "my-map", MapMod::parse(&s.map.write()).unwrap(), look_world());
+    assert_eq!(drawn(&s.world), drawn(&fresh.world));
+    // Colour and strength change the lamp (one step each); a longer reach keeps the proportions.
+    let c = s.run(Op::PutLamp { id: "l1".into(), position: None, colour: Some([0, 0, 255]), radius: Some(60.0), inner: None, intensity: Some(2.0) }).unwrap();
+    assert!(c.changed && s.undo_label() == Some("Change lamp l1"));
+    assert_eq!((s.map.lamps[0].colour, s.map.lamps[0].radius, s.map.lamps[0].inner, s.map.lamps[0].intensity), ([0, 0, 255], 60.0, 20.0, 2.0));
+    assert_ne!(at(&s), lit);
+    assert_eq!(s.run(Op::PutLamp { id: "l1".into(), position: None, colour: None, radius: Some(0.1), inner: None, intensity: None }), Err(Refused::BadValue));
+    assert_eq!(s.run(Op::PutLamp { id: "L 1".into(), position: Some([0.0; 3]), colour: None, radius: None, inner: None, intensity: None }), Err(Refused::BadValue));
+    // Removing it, or undoing everything, gives the dark world and the old file back.
+    s.run(Op::RemoveLamp { id: "l1".into() }).unwrap();
+    assert_eq!(s.run(Op::RemoveLamp { id: "l1".into() }), Err(Refused::NoLamp));
+    assert!(s.map.lamps.is_empty() && !s.map.write().contains("lamp"));
+    assert_eq!(drawn(&s.world), dark);
+    for _ in 0..3 {
+        assert!(s.undo().is_some());
+    }
+    assert_eq!(at(&s), unlit);
+    assert!(s.redo().is_some() && s.redo().is_some());
+    assert_ne!(at(&s), unlit, "the lamp comes back with redo");
+    while s.undo().is_some() {}
+    assert_eq!(s.map.write(), plain);
 }
