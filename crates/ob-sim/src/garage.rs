@@ -21,6 +21,7 @@
 //!   from the eye to the target with z up (0x444DE0), its field of view
 //!   view 1's (0x44D116 → camera +0xC4, the projection 0x5C7ED0).
 
+use ob_core::detmath;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -328,7 +329,7 @@ pub fn blend_duration(from: &Shot, to: &Shot, turn: f32, dt: f32, min: f32) -> f
 /// truncated, 0x75BED4), its sine (0x43C2B0), (sine + 1) ÷ 2.
 pub fn ease(f: f32) -> f32 {
     let binary = ((f * 180.0 - 90.0) * 65536.0) as i32 / 360;
-    ((binary as u16) as f32 * std::f32::consts::TAU / 65536.0).sin().mul_add(0.5, 0.5)
+    detmath::mul_add(detmath::sin((binary as u16) as f32 * std::f32::consts::TAU / 65536.0), 0.5, 0.5)
 }
 
 impl View {

@@ -313,7 +313,8 @@ pub fn entries(route: &RacerRoute, scene: &Scene, accel: f32) -> (Vec<Entry>, Op
     }
     let key = |e: &Entry| {
         let ds = e.at.s - mine.s;
-        let q = ds * ds + (e.at.lateral - mine.lateral).powi(2);
+        let dl = e.at.lateral - mine.lateral;
+        let q = ds * ds + dl * dl;
         if ds < 0.0 { -q } else { q }
     };
     list.sort_by(|a, b| key(b).total_cmp(&key(a)));

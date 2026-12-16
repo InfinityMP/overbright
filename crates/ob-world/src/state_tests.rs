@@ -27,12 +27,16 @@ pub(crate) enum Kind {
     Finished,
     /// Free roam.
     Roam,
+    /// The traffic's sprint run on until a car has knocked a prop over: the props' bodies, their pairs and ground.
+    /// Its own world because which tick that happens on follows the race (the 1500-tick traffic world keeps the
+    /// rivals' contacts of that moment; a fixed tick would cover the props only by chance).
+    KnockedProps,
 }
 
 /// The traffic's race: a city track (the L4RG test tracks' routes carry no traffic lanes).
 const CITY: u16 = 4003;
 
-const KINDS: [Kind; 5] = [Kind::Traffic, Kind::Drift, Kind::Drag, Kind::Finished, Kind::Roam];
+const KINDS: [Kind; 6] = [Kind::Traffic, Kind::Drift, Kind::Drag, Kind::Finished, Kind::Roam, Kind::KnockedProps];
 
 /// The race's traffic at level 3 as the game's race set-up gives it (`flow::race_setup`): loaded, the fill planned,
 /// the models drawn and the cars placed.
@@ -77,7 +81,7 @@ fn autopilot(w: &mut World, drift: bool) {
 pub(crate) fn build(d: &Data, kind: Kind) -> World {
     let race = |ek, track, mode, rivals| race_world(d, &event(ek, track, rivals, false), mode, true, rivals, None).0;
     match kind {
-        Kind::Traffic => {
+        Kind::Traffic | Kind::KnockedProps => {
             let mut w = race(EventKind::Sprint, CITY, RaceMode::FreeRoam, 3);
             add_traffic(&mut w, d, CITY);
             autopilot(&mut w, false);
@@ -129,22 +133,74 @@ fn ticks(w: &mut World, n: u32) -> Vec<u64> {
 
 /// A world of `kind` with its parts filled.
 fn filled(d: &Data, kind: Kind) -> World {
+    filled_seen(d, kind, &mut BTreeSet::new())
+}
+
+/// How often the filling worlds are written to a state file and read back on the way ([`seen_now`]).
+const SEEN_EVERY: u32 = 120;
+
+/// The world's state now through the state file and back: every field read back equal, and its field paths into
+/// `seen`. A part that is empty at the end (a car's contacts, a traffic car's mover between plans) is covered at a
+/// tick on the way where it was filled, so the list does not depend on the tick a world ends on.
+fn seen_now(w: &World, seen: &mut BTreeSet<String>) {
+    let file = StateFile::new(w.snapshot().expect("a snapshot"), None);
+    let written = file.to_bytes().unwrap();
+    let read = StateFile::from_bytes(&written).unwrap();
+    assert_eq!(read.to_bytes().unwrap(), written, "every field read back equal (on the way)");
+    paths(&serde_json::to_value(&file).unwrap(), "", seen);
+}
+
+/// One tick of the filling run; every [`SEEN_EVERY`] ticks the state goes through the state file ([`seen_now`]).
+fn fill_step(w: &mut World, tick: &mut u32, seen: &mut BTreeSet<String>) {
+    w.step(&drive());
+    *tick += 1;
+    if *tick % SEEN_EVERY == 0 {
+        seen_now(w, seen);
+    }
+}
+
+/// [`filled`], with the field paths of the states on the way into `seen`.
+fn filled_seen(d: &Data, kind: Kind, seen: &mut BTreeSet<String>) -> World {
     let mut w = build(d, kind);
+    let mut tick = 0;
+    let n = match kind {
+        Kind::Traffic | Kind::KnockedProps => 1500,
+        Kind::Drift => 900,
+        Kind::Drag => 600,
+        Kind::Roam => 400,
+        Kind::Finished => 0,
+    };
+    for _ in 0..n {
+        fill_step(&mut w, &mut tick, seen);
+    }
     match kind {
-        Kind::Traffic => drop(ticks(&mut w, 1500)),
-        Kind::Drift => drop(ticks(&mut w, 900)),
-        Kind::Drag => drop(ticks(&mut w, 600)),
-        Kind::Roam => drop(ticks(&mut w, 400)),
+        Kind::KnockedProps => {
+            let mut more = 0;
+            while w.drive.props.knocked() == 0 && more < 60 * 300 {
+                fill_step(&mut w, &mut tick, seen);
+                more += 1;
+            }
+            assert!(w.drive.props.knocked() > 0, "a car knocked a prop over in the traffic race");
+            // An instant replay snapshot holds the player's style hits only when it is taken on a tick with a hit
+            // (they are taken every tick): one is put in the last instant, so that part is written and read back
+            // whatever tick the race's hits fall on (the live ones are covered on the way).
+            let rec = w.race.as_mut().unwrap().replay.recording.as_mut().expect("the replay's recording");
+            let last = rec.instants.last_mut().expect("an instant replay snapshot");
+            last.state.player.style_hits.push(ob_sim::style::Hit { strength: 1.5, car: true, traffic: true });
+        }
         Kind::Finished => {
             for _ in 0..60 * 300 {
-                w.step(&drive());
+                fill_step(&mut w, &mut tick, seen);
                 if w.outcome.is_some() {
                     break;
                 }
             }
             assert!(w.outcome.is_some(), "the sprint ran to its end");
-            ticks(&mut w, 60);
+            for _ in 0..60 {
+                fill_step(&mut w, &mut tick, seen);
+            }
         }
+        _ => {}
     }
     w
 }
@@ -221,6 +277,10 @@ fn check_parts(kind: Kind, v: &serde_json::Value) {
     assert!(some("/race") && some("/race_extra"), "{kind:?}: the race");
     assert!(some("/race/cars/rng") && some("/race_extra/timing"), "{kind:?}: the random streams and the clocks");
     match kind {
+        Kind::KnockedProps => {
+            let bodies = w["drive"]["props"]["bodies"].as_array().map_or(0, |b| b.iter().filter(|x| !x.is_null()).count());
+            assert!(bodies > 0, "a prop's body");
+        }
         Kind::Traffic => {
             assert_eq!(len("/race/rivals"), 3, "the rivals");
             let placed = w["race"]["traffic"]["cars"].as_array().unwrap().iter().filter(|c| !c[1].is_null()).count();
@@ -252,7 +312,7 @@ fn every_part_of_the_world_round_trips_through_the_state_file_and_runs_on_identi
     let d = data();
     let mut fields = BTreeSet::new();
     for kind in KINDS {
-        let mut a = filled(&d, kind);
+        let mut a = filled_seen(&d, kind, &mut fields);
         let snap = a.snapshot().expect("a snapshot");
         let file = StateFile::new(snap, None);
         let written = file.to_bytes().unwrap();

@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// The traffic's part of a frame before the collision step. The placer
@@ -615,7 +616,7 @@ fn traffic_stop(
     c.stopped = true;
     crossings.leave(i);
     let h = c.state.heading();
-    c.plan = Some((vec![c.state.position + Vec3::new(h.cos(), h.sin(), 0.0)], 0.0));
+    c.plan = Some((vec![c.state.position + Vec3::new(detmath::cos(h), detmath::sin(h), 0.0)], 0.0));
 }
 
 /// A traffic car's driver (0x421030 with the car's mover and kind) and

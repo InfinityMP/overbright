@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::{RaceTick, Session, TickEvents, TickInput, race_drive};
 use crate::{
     Drive, Playback, Race, Recording, SKIP_WAIT, SkipTo, debug_env, lift_car, race_frame, replay_typed_input,
@@ -330,7 +331,7 @@ fn replay_road_record<'a>(
             ob_sim::ai::route::RacerRoute::find_flagged(
                 routes,
                 d.state.position,
-                Vec2::new(h.cos(), h.sin()),
+                Vec2::new(detmath::cos(h), detmath::sin(h)),
                 Some(race.racers.me.along),
                 true,
                 0x0800_0000,

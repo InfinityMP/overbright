@@ -430,6 +430,12 @@
               "type": "u8",
               "required": "no",
               "merge": false
+            },
+            {
+              "key": "math",
+              "type": "u8",
+              "required": "no",
+              "merge": false
             }
           ]
         },

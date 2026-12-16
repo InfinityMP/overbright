@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::Session;
 use crate::ShopRun;
 use crate::{debug_env, scene_mover_step};
@@ -75,7 +76,7 @@ impl Session<'_> {
                 &d.car.car_type,
                 &d.world,
                 Vec3::new(at.x, at.y, d.world.grid_height(at)),
-                forward.y.atan2(forward.x),
+                detmath::atan2(forward.y, forward.x),
             );
             if placed.position.is_finite() {
                 d.state.position = placed.position;

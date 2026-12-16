@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -714,7 +715,7 @@ impl CarState {
 
     pub fn heading(&self) -> f32 {
         let f = self.forward();
-        f.y.atan2(f.x)
+        detmath::atan2(f.y, f.x)
     }
 
     /// Publish a native parameter writer (placement or traffic mover), whose
@@ -826,7 +827,7 @@ impl CarState {
         // 0x59DB00's field +4 on each front wheel: its force across the
         // car, sin δ · Fx + cos δ · Fy (wheel +0xB4, +0xC4 × +0x124, +0x128).
         let sideways = |i: usize| {
-            let (sa, ca) = self.front_wheel_angle(table, i).sin_cos();
+            let (sa, ca) = detmath::sin_cos(self.front_wheel_angle(table, i));
             sa * self.wheels[i].fx + ca * self.wheels[i].fy
         };
         crate::pad::ff::Feed {
@@ -901,7 +902,7 @@ impl CarState {
         if v.length() <= 1.0 {
             return 0.0;
         }
-        let d = self.heading() - v.y.atan2(v.x);
+        let d = self.heading() - detmath::atan2(v.y, v.x);
         let d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         d.to_degrees()
     }

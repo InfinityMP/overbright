@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::{Mat3, Vec3};
 
 use super::*;
@@ -332,7 +333,7 @@ impl ChaseCamera {
         } else {
             (self.view.eye, self.view.tilt)
         };
-        let tilt = binary_angle(tilt).tan();
+        let tilt = detmath::tan(binary_angle(tilt));
         let look_point =
             if self.is_chase() { Vec3::new(0.0, 0.0, e.x * tilt + e.z) } else { Vec3::new(e.x + 1.0, 0.0, e.z - tilt) };
         let mut eye_lag = self.tuning.eye;
@@ -391,7 +392,7 @@ impl ChaseCamera {
         let fov = self.fov.value;
         let scale = |deg: f32| {
             let a = deg.to_radians();
-            (a.sin() * (fov * 0.5).sin() / 30f32.to_radians().sin()).clamp(-1.0, 1.0).asin()
+            detmath::asin((detmath::sin(a) * detmath::sin(fov * 0.5) / detmath::sin(30f32.to_radians())).clamp(-1.0, 1.0))
         };
         let look = glam::Quat::from_axis_angle(cam_up, scale(sway[3]))
             * glam::Quat::from_axis_angle(right, scale(sway[2]))

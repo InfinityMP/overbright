@@ -28,6 +28,7 @@ debug_env ob-core
 diag ob-core
 dir_order ob-core
 diag::support nfsu2
+detmath ob-core
 draw ob-core
 failed_load ob-core
 fingerprint ob-core

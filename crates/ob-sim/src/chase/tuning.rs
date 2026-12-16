@@ -173,7 +173,7 @@ pub(super) fn noise(x: f32) -> f32 {
 
 /// Six octaves of [`noise`], halving each time (0x441270).
 pub(super) fn fractal_noise(x: f32) -> f32 {
-    (0..6).map(|k| noise(x * (1 << k) as f32) * 0.5f32.powi(k)).sum()
+    (0..6).map(|k| noise(x * (1 << k) as f32) * (1.0 / (1 << k) as f32)).sum()
 }
 
 pub(super) fn binary_angle(a: u16) -> f32 {

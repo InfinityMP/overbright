@@ -22,7 +22,7 @@ scripts/checks/release_features.sh              # the release feature sets (vr, 
 scripts/checks/devprobes.sh                      # the developer probes (devprobes/) still compile: cargo check -p devprobes
 scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upward reference, package edges only down, no dev-harness in the shipped tree, Studio's crates without the library `nfsu2` (ARCHITECTURE.md "Layers"; in fast and full)
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
-scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/ln/powf/mul_add in the simulation crates (ob-sim, ob-core, ob-net-proto, ob-net, ob-server) and the game's src/bin/game/sim beyond detmath-allow.txt (each hit left; #701 converts them to `ob_core::detmath`); `--selfcheck` plants a call and must fail on it; in fast and full
+scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
 scripts/checks/detmath_windows.sh [outdir]      # the detmath bit-pattern vectors (crates/ob-core/tests/detmath.rs) built for x86_64-pc-windows-gnu in the release image and run under Wine: the digests must match the Linux ones (needs podman and wine; exit 77 = skipped; not in the gate, run on a change to detmath or `libm`)
 scripts/checks/reexports.sh [repo]                # no re-export at an old path of the crate split: no `use ob_*::…` at a crate root and no `pub use ob_*::…` anywhere (src/, crates/, build_support/) beyond reexports-allow.txt (each with its reason); a fixed one is taken off the list; in fast and full
 scripts/checks/snapshot.sh OUTDIR [repo]               # the snapshot gate (#697, state-file.md "The snapshot gate"): every world flow of the rate gate at 30/60/120/200 fps and a jittered schedule, a state file written in one process and restored in a new one runs on bit for bit (every tick's hash, the state at the end); step snapshot in fast (when ob-world is in scope) and full; last line SNAPSHOT: PASS / FAIL
@@ -489,6 +489,39 @@ changes a frame) re-records the baselines **in the same change**, and every chan
 
 A change of plumbing (the asset layer, a reader moved, a cache format) never re-blesses: it must pass `check`
 unchanged.
+
+### The same-everywhere math rebase (#701)
+
+The single rebase of the simulation's recorded outputs. Every transcendental call in the simulation crates
+(ob-sim, ob-world, ob-core, the game's `sim`) goes through `ob_core::detmath` (the pure-Rust `libm`, the same bits
+on every PC) instead of the system's C library, glam's own sin/cos/atan2 come from `libm` too (its `libm` feature),
+and integer powers are explicit products. `libm` and glibc differ in the last bit of some results, so every state
+hash moves from the first tick that calls such a function; nothing else changed (the products give the same bits
+as `powi` did). This is the rebase, done once in the change that made it; a later change that moves an output is a
+normal re-bless with its own reasons.
+
+What moved, base (master before the change) against the change, on the development machine:
+
+| Output | Moved | Size |
+|---|---|---|
+| state hashes (`NFSU2_STATE_HASH`, `--flow firstrace / firstdrag / postrace`, `--playthrough`) | every flow, from its first steps (traffic first) | all four flows still pass their own checks (rivals kept their lanes, stayed on their wheels, the finish drew steadily, the playthrough finished the career) |
+| an AI-only custom race (`--simulate`, Studio's sample races, seed 1) | the hash from its first one (tick 59) | positions within 1 cm for the first 13 to 15 s; then the last-bit differences grow, the way any tiny change does in a race of several cars, into another race of the same AI (each race still finishes; places and times differ) |
+| free roam (`--simulate-world`, 120 s of traffic) | the hash from tick 59 | positions within 1.4 cm over the whole run |
+| pictures (the parity's image, window, enhanced and shot sets) | from the frame after the first transcendental call on | the same world state draws the same bits (frame 0 of every set is identical; frame 100 differs in a few dozen pixels by 1 level): the renderer's own math changes nothing seen. Later frames follow the simulation's last-bit drift: in `--bench drive` every car is at the same place to the centimetre at frame 600, and the chase camera's heading differs by a 0.11 pixel pan, which moves the edges of lit windows and signs (up to 206 levels in single pixels, 0.4 of 255 on average) |
+| replays across display rates (the rate gate: 30, 60, 120, 200 Hz and a jittered rate against 60) | nothing | identical at every rate, as before |
+| the physics and AI tests against the original's captures (`docs/evidence`, ob-sim, ob-world) | nothing | all pass with their tolerances unchanged |
+| run files (`ob.run`) | runs recorded before 0.11 | they no longer re-simulate (runs.md 3.9); they read and play as ghosts as before |
+
+The machine-local baselines (`baselines.sh`, the parity gate's base binary) move with it: `sim/*` for the hashes
+above and, where the camera or a car pose moves a pixel, `image/*`, `shot/*` and `audio/*`. Re-bless them once after
+the merge with this reason file (one line per glob):
+
+```
+sim/*	the same-everywhere math (#701): libm in place of the system math library; last-bit differences from the first transcendental call
+image/*	the same-everywhere math (#701): camera and car poses from libm math (last-bit differences)
+shot/*	the same-everywhere math (#701): camera and car poses from libm math (last-bit differences)
+audio/*	the same-everywhere math (#701): the simulation's last-bit differences reach the engine and skid sounds
+```
 
 ## Load-speed gate (`loadgate.sh`)
 

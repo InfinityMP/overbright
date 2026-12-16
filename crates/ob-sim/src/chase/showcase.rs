@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::Vec3;
 
 use super::*;
@@ -28,9 +29,9 @@ pub fn showcase_view(params: &[f32; 9], position: Vec3, orientation: glam::Quat,
     let left = n.cross(forward).normalize_or(Vec3::Y);
     let frame = |v: Vec3| forward * v.x + left * v.y + n * v.z;
     let target = position + frame(Vec3::new(params[3], params[4], params[5]));
-    let (sa, ca) = angle(params[0]).sin_cos();
+    let (sa, ca) = detmath::sin_cos(angle(params[0]));
     let pitch = if params[1] < 3.0 { 3.0 } else { params[1] };
-    let sp = angle(pitch).sin();
+    let sp = detmath::sin(angle(pitch));
     let d = params[2];
     let eye = target + frame(Vec3::new(ca * d, sa * d, sp * d));
     let mut camera = Camera::looking_at(eye, target);

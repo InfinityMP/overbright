@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 pub mod ai;
@@ -404,7 +405,7 @@ impl Encounters {
                     let e = &mut self.cars[i];
                     let w = e.car.car_type.wheels[0];
                     let ground = d.world.road_height_below(position + Vec3::Z * 3.0).unwrap_or(position.z);
-                    let heading = dir.y.atan2(dir.x);
+                    let heading = detmath::atan2(dir.y, dir.x);
                     // The tank is the car's, kept across parking and
                     // placements (observed under Wine: a 350Z's tank went
                     // 24000 → 21841 → 18431 → 12357 → 2948 → 915 ticks

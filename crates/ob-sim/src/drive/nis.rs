@@ -2,6 +2,7 @@
 //! target application 0x5A44B0 (separate momentum and cached velocity are
 //! intentional: the impulse branch refreshes neither cache) and the mover's
 //! frame 0x5AB3D0, driving the race-start scene cars (docs/original/nis-mover.md).
+use ob_core::detmath;
 use glam::{Mat3, Quat, Vec2, Vec3};
 
 #[derive(Clone, Copy, Debug)]
@@ -490,14 +491,14 @@ impl CarState {
             let hx = body.velocity.x - arm.y * body.spin.z;
             let hy = arm.x * body.spin.z + body.velocity.y;
             let angle = heading + if i < 2 { steer } else { 0.0 };
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = detmath::sin_cos(angle);
             let lateral = cos * hy - sin * hx;
             let longitudinal = cos * hx + sin * hy - spec.radius * spin;
             if contact {
                 wheel.slip = -longitudinal;
                 wheel.exported_slip = wheel.slip;
                 wheel.lateral_slip = lateral;
-                wheel.sliding = longitudinal.hypot(lateral) > 6.0;
+                wheel.sliding = detmath::hypot(longitudinal, lateral) > 6.0;
             } else {
                 wheel.slip = 0.0;
                 wheel.exported_slip = 0.0;

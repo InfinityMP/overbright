@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// One of career free roam's encounter racers (0x53F010: racer numbers
@@ -577,7 +578,7 @@ impl EncounterReset<'_> {
         let kept = (state.speed().max(0.0) * dir.dot(state.forward().truncate()).max(0.0)).min(RESET_SPEED);
         let p = self.routes.file.records[record].points[cp].position;
         let ground = world.road_height_below(p + Vec3::Z * 8.0).unwrap_or(p.z);
-        let pose = CarState::placed(&car.car_type, world, Vec3::new(p.x, p.y, ground), dir.y.atan2(dir.x));
+        let pose = CarState::placed(&car.car_type, world, Vec3::new(p.x, p.y, ground), detmath::atan2(dir.y, dir.x));
         state.position = pose.position;
         state.orientation = pose.orientation;
         state.set_placement_speed(kept);

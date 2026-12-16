@@ -132,7 +132,14 @@ pub fn race(seed: u64, prop_crash: bool, start_crash: bool) -> Recording {
 /// y = 0, 2nd gear for the first second and 3rd after, full throttle, the brake from 1.5 s, the wheel turned right
 /// from 1 s. The hashes are `seed`-based; from tick `parts_at` they differ from the run of any other `seed`.
 pub fn driven(seed: u64, parts_at: u64) -> Vec<Line> {
-    let mut r = vec![Line::Header(Header { version: 1, seed, hash_every: 1, race: "r".into(), ..Default::default() })];
+    let mut r = vec![Line::Header(Header {
+        version: 1,
+        seed,
+        hash_every: 1,
+        race: "r".into(),
+        math: super::format::MATH,
+        ..Default::default()
+    })];
     r.push(Line::Car(CarInfo { id: 0, kind: CarKind::Player, name: "Peugeot 206".into() }));
     r.push(Line::Look(CarLook { id: 0, model: "PEUGOT206".into(), camber_bits: 0, parts: Vec::new() }));
     for tick in 0..120u64 {
@@ -236,6 +243,7 @@ pub fn sprint(mps: f32, swerve: f32, secs: u64) -> Vec<Line> {
         track: 1,
         laps: 1,
         checkpoints: 2,
+        math: super::format::MATH,
         ..Default::default()
     })];
     r.push(Line::Car(CarInfo { id: 0, kind: CarKind::Player, name: "Me".into() }));

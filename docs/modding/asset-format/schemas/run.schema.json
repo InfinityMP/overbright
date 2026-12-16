@@ -106,6 +106,11 @@
           "minimum": 0,
           "maximum": 1,
           "x-since": 2
+        },
+        "math": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": [

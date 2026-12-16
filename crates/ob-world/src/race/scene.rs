@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use crate::*;
 
 /// The race start scene's cars (0x439240 → 0x4309D0, **verified**; see
@@ -21,7 +22,7 @@ pub fn scene_cars(
         let (at, rot) = scene.racer(n, frame)?;
         let world = origin.transform_point3(at);
         let forward = origin.transform_vector3(rot * Vec3::X);
-        Some((world, forward.y.atan2(forward.x)))
+        Some((world, detmath::atan2(forward.y, forward.x)))
     };
     let place = |state: &mut CarState, car: &Car, slot: usize, phases: &[ob_sim::drive::WheelState; 4]| {
         let Some((at, heading)) = pose(slot, frame) else { return false };
@@ -37,7 +38,7 @@ pub fn scene_cars(
         let spin = Vec3::Z
             * old_pose.map_or(0.0, |(_, old_heading)| {
                 let change = heading - old_heading;
-                change.sin().atan2(change.cos()) / dt
+                detmath::atan2(detmath::sin(change), detmath::cos(change)) / dt
             });
         state.set_scripted_spin(&car.car_type.handling, spin);
         for (wheel, old) in state.wheels.iter_mut().zip(phases) {
@@ -239,12 +240,12 @@ pub fn scene_wheels(
         // force solver. The physics contact supplies on_ground/surface.
         let arm = state.orientation * (spec.position - Vec3::from(car.car_type.handling.centre_of_mass));
         let hub = state.velocity + state.spin.z * Vec3::Z.cross(arm);
-        let (sin, cos) = (heading + if i < 2 { steer } else { 0.0 }).sin_cos();
+        let (sin, cos) = detmath::sin_cos(heading + if i < 2 { steer } else { 0.0 });
         wheel.slip = spin * spec.radius - (hub.x * cos + hub.y * sin);
         wheel.lateral_slip = hub.y * cos - hub.x * sin;
         // 0x5A2B70 copies the NIS pair to the car as it is (`nis.rs`).
         wheel.exported_slip = wheel.slip;
-        wheel.sliding = wheel.on_ground && wheel.slip.hypot(wheel.lateral_slip) > 6.0;
+        wheel.sliding = wheel.on_ground && detmath::hypot(wheel.slip, wheel.lateral_slip) > 6.0;
     }
     // 5AB53F -> 5A2B70 publishes after NIS motion. This uses the existing
     // channel-derived pose/velocity approximation, not a native NIS trajectory.

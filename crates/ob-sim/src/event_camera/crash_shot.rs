@@ -1,3 +1,4 @@
+use ob_core::detmath;
 use glam::{Vec2, Vec3};
 
 use ob_core::draw::camera::Camera;
@@ -134,7 +135,7 @@ impl CrashShot {
         let fov = sample(&self.fov, f * 31.0);
         let bin = (fov * 182.044_45) as u16;
         let half = (bin >> 1) as f32 * std::f32::consts::TAU / 65536.0;
-        let tan = half.tan();
+        let tan = detmath::tan(half);
         let offset = self.eye - car;
         let dist = offset.length().max(1.0);
         let mut look = car;

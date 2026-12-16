@@ -25,10 +25,10 @@ default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-
 [workspace.dependencies]
 anyhow = "1"
 bytemuck = { version = "1", features = ["derive"] }
-# glam stays on the system C library's sin/cos/atan2 until #701 (the one math rebase): its `libm` feature (pure-Rust
-# math, the same bits everywhere) moves the simulation's state hashes (measured in #700: --flow firstrace, postrace and
-# --playthrough differ from the first affected tick on; firstdrag does not), so #701 turns it on with the call sites.
-glam = { version = "0.32", features = ["bytemuck", "serde"] }
+# glam's `libm` feature: its own sin/cos/atan2 (Quat::from_rotation_z, Vec2::from_angle, ...) come from the pure-Rust
+# libm, the same bits on every system, as ob_core::detmath's (#701, the one math rebase: docs/developing/checks.md,
+# "The same-everywhere math rebase"). scripts/checks/detmath.sh fails without it.
+glam = { version = "0.32", features = ["bytemuck", "libm", "serde"] }
 # The pure-Rust math ob_core::detmath is made of (issue #700).
 libm = "0.2"
 wgpu = "30"
