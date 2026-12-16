@@ -217,10 +217,10 @@ impl Traffic {
         use ob_sim::ai::traffic::{Crossings, TrafficZone, dense_pool, pool_size};
         let path = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{region}/{}", files.0));
         let routes = ob_formats::formats::ai_routes::RouteFile::parse(
-            &ob_core::game_fs::read_file(&path).with_context(|| format!("reading {}", path.display()))?,
+            &ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?,
         );
         let paths = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{region}/{}", files.1));
-        let zones = TrafficZone::parse(&ob_core::game_fs::read_file(&paths).with_context(|| format!("reading {}", paths.display()))?);
+        let zones = TrafficZone::parse(&ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?);
         let tuning = tuning.context("no AI tuning")?;
         let spacing: Vec<(f32, f32)> = (0..9).filter_map(|r| tuning.traffic_spacing(r)).collect();
         let track = track.context("no track record")?;

@@ -51,9 +51,80 @@ struct Rebuilt {
     original: String,
     size: u64,
     cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+    /// The file as an open-file reader gets it ([`Rebuilt::get_open`]).
+    open_cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+}
+
+/// Whether the game file `key` (upper case) is a route file: `Routes*.BIN`, `Paths*.BIN` or `TrackPosMarkers*.BIN` of
+/// a `TRACKS/ROUTES<REGION>/` folder, the files of the roads, route-paths and track-markers kinds.
+fn is_route_key(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('/').collect();
+    let [top, dir, file] = parts[..] else { return false };
+    top == "TRACKS"
+        && dir.len() > 6
+        && dir.starts_with("ROUTES")
+        && file.ends_with(".BIN")
+        && (file.starts_with("ROUTES") || file.starts_with("PATHS") || file.starts_with("TRACKPOSMARKERS"))
 }
 
 impl Rebuilt {
+    /// The stored entries the open read of this route file touches: its items under `world/<R>/routes/` (`ai/<name>.*`,
+    /// `roads/<trk>.*`, `markers/<name>.*`, the region's `paths.toml`) and its residual map and kept bytes.
+    fn parts(&self) -> Option<Vec<ob_core::game_fs::Mapped>> {
+        if !self.kind.serves_original_file(&self.original) {
+            return None;
+        }
+        let map = self.bundle.shared_map()?;
+        let parts: Vec<&str> = self.original.split('/').collect();
+        let [_, dir, file] = parts[..] else { return None };
+        let region = dir.get(6..)?;
+        let stem = file.strip_suffix(".bin").or_else(|| file.strip_suffix(".BIN"))?;
+        let name = ["Routes", "Paths", "TrackPosMarkers"]
+            .iter()
+            .find_map(|p| stem.get(..p.len()).filter(|h| h.eq_ignore_ascii_case(p)).map(|_| &stem[p.len()..]))?;
+        let prefix = format!("world/{region}/routes/");
+        let own = |e: &crate::bundle::Entry| {
+            let rest = e.path.strip_prefix(&prefix)?;
+            let (sub, base) = rest.rsplit_once('/').unwrap_or(("", rest));
+            let first = base.split('.').next()?;
+            Some((sub.is_empty() && base == "paths.toml") || (first.eq_ignore_ascii_case(name) && !sub.is_empty()))
+        };
+        let (kept, mapf) = (crate::import::kept_path(&self.original), crate::import::map_path(&self.original));
+        let entries = self.bundle.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        let chosen = entries[from..]
+            .iter()
+            .take_while(|e| e.path.starts_with(&prefix))
+            .filter(|e| own(e) == Some(true))
+            .chain([&kept, &mapf].into_iter().filter_map(|p| self.bundle.get(p)));
+        for e in chosen.filter(|e| e.mapped()) {
+            let start = e.data_offset as usize;
+            out.extend(ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize));
+        }
+        Some(out)
+    }
+
+    /// The route file from its open items: the same bytes as [`Rebuilt::get`] without the digest passes over them
+    /// (the bundle was verified at mount). The file the original's rebuild already made is shared, not made twice.
+    fn get_open(&self) -> Option<ob_core::game_fs::Mapped> {
+        if let Some(m) = self.cell.get() {
+            return m.clone();
+        }
+        self.open_cell
+            .get_or_init(|| {
+                if !self.kind.serves_original_file(&self.original) {
+                    return None;
+                }
+                let bytes = crate::graduate::rebuild_open(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
+                let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
+                m[..bytes.len()].copy_from_slice(&bytes);
+                let m = std::sync::Arc::new(m.make_read_only().ok()?);
+                ob_core::game_fs::Mapped::new(m, 0..bytes.len())
+            })
+            .clone()
+    }
+
     fn get(&self) -> Option<ob_core::game_fs::Mapped> {
         self.cell
             .get_or_init(|| {
@@ -389,6 +460,7 @@ impl BaseSet {
                         original: f.path.clone(),
                         size: f.size,
                         cell: std::sync::OnceLock::new(),
+                        open_cell: std::sync::OnceLock::new(),
                     })),
                 );
                 continue;
@@ -587,6 +659,28 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn digest(&self, key: &str) -> Option<[u8; 32]> {
         self.digests.get(key).copied()
+    }
+    fn open_route(&self, key: &str) -> Option<ob_core::game_fs::Mapped> {
+        // A copy in the game folder that replaced the file wins.
+        if !is_route_key(key) || self.added.contains(key) {
+            return None;
+        }
+        match self.files.get(key)? {
+            Held::Rebuilt(r) => r.get_open(),
+            Held::Kept(_) => None,
+        }
+    }
+    fn opens_route(&self, key: &str) -> bool {
+        is_route_key(key)
+            && !self.added.contains(key)
+            && matches!(self.files.get(key), Some(Held::Rebuilt(r)) if r.kind.serves_original_file(&r.original))
+    }
+    fn open_route_parts(&self, key: &str) -> Option<Vec<ob_core::game_fs::Mapped>> {
+        if !is_route_key(key) || self.added.contains(key) {
+            return None;
+        }
+        let Held::Rebuilt(r) = self.files.get(key)? else { return None };
+        r.parts()
     }
     fn has_item(&self, item: &str) -> bool {
         // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.

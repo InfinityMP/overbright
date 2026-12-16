@@ -232,6 +232,122 @@ fn a_mod_installed_after_the_import_is_read_from_the_folder() {
     assert_eq!(set.follow_folder(&game, Some(&stamps)).changed, ["SOUND/MIXMAPS/MAPOUTPUT.MXB"]);
 }
 
+/// The route files of one region of the reference install (`NFSU2_ROOT`), graduated here into a scratch set with the
+/// world, roads, route-paths and track-markers kinds: each one the set holds as open items is read back from it as the
+/// original's bytes, the open read is the cheaper of the two rebuilds, and the bundle parts a read-ahead is given are
+/// the stored ones.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_route_files_open_to_the_originals_bytes() {
+    use crate::graduate::{GradOptions, graduate};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    // The region the free-roam files below belong to: its bundles and its route folder, imported and graduated.
+    let s = Scratch::new("mount-routes-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let mut wanted = vec!["TRACKS/L4RA.BUN".to_string(), "TRACKS/STREAML4RA.BUN".to_string()];
+    for e in std::fs::read_dir(ob_core::game_fs::path(&root, "TRACKS/ROUTESL4RA")).unwrap() {
+        wanted.push(format!("TRACKS/ROUTESL4RA/{}", e.unwrap().file_name().to_string_lossy()));
+    }
+    for p in &wanted {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: ["world", "roads", "route-paths", "track-markers"].map(String::from).to_vec(),
+        only_units: vec!["world-L4RA".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let rec = crate::import::read_record(&set).unwrap();
+    let keys: Vec<(String, String)> = rec
+        .scan
+        .files
+        .iter()
+        .map(|f| (f.path.clone(), f.path.replace('\\', "/").to_ascii_uppercase()))
+        .filter(|(_, k)| is_route_key(k))
+        .collect();
+    assert!(keys.len() > 150 && keys.len() == wanted.len() - 2, "{} route files in the record", keys.len());
+    // Two mounts of the same set: the open read on one, the original's rebuild on the other.
+    let (open, whole) = (BaseSet::open(&set, None).unwrap(), BaseSet::open(&set, None).unwrap());
+    let (mut t_open, mut t_whole) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+    let (mut items, mut kept) = (0, 0);
+    for (path, key) in &keys {
+        let want = std::fs::read(ob_core::game_fs::path(&root, path)).unwrap();
+        let t = std::time::Instant::now();
+        let got = open.open_route(key);
+        t_open += t.elapsed();
+        let t = std::time::Instant::now();
+        let all = whole.get(key).unwrap_or_else(|| panic!("{key} is not in the set"));
+        t_whole += t.elapsed();
+        assert_eq!(&all[..], &want[..], "{key}: the whole rebuild");
+        match got {
+            Some(g) => {
+                assert_eq!(&g[..], &want[..], "{key}: the open read");
+                assert!(open.open_route_parts(key).is_some(), "{key}: parts");
+                items += 1;
+            }
+            None => kept += 1,
+        }
+    }
+    eprintln!(
+        "{items} route files from items, {kept} not graduated; open reads {:.1} ms, whole rebuilds {:.1} ms",
+        t_open.as_secs_f64() * 1e3,
+        t_whole.as_secs_f64() * 1e3
+    );
+    assert!(items > 0, "the set holds route files as items");
+    // The files a free-roam load reads, one by one on fresh mounts (the order of the two rebuilds swapped).
+    for name in ["RoutesFreeRoam", "PathsFreeRoam", "TrackPosMarkersFreeRoam", "Routes4001F", "Paths4001"] {
+        let key = format!("TRACKS/ROUTESL4RA/{}.BIN", name.to_ascii_uppercase());
+        let (a, b) = (BaseSet::open(&set, None).unwrap(), BaseSet::open(&set, None).unwrap());
+        let t = std::time::Instant::now();
+        let whole = b.get(&key).unwrap().len();
+        let t_whole = t.elapsed();
+        let t = std::time::Instant::now();
+        let open = a.open_route(&key).unwrap().len();
+        let t_open = t.elapsed();
+        let t = std::time::Instant::now();
+        let _ = std::fs::read(root.join(&key.replace("TRACKS/ROUTESL4RA/", "TRACKS/ROUTESL4RA/")).with_file_name(format!("{name}.bin")));
+        eprintln!("{name}: {open} bytes ({whole}); open {:.2} ms, whole {:.2} ms, folder read {:.2} ms", t_open.as_secs_f64() * 1e3, t_whole.as_secs_f64() * 1e3, t.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
+#[test]
+fn only_route_files_are_read_from_open_items() {
+    for yes in [
+        "TRACKS/ROUTESL4RA/ROUTESFREEROAM.BIN",
+        "TRACKS/ROUTESL4RB/ROUTES4201F.BIN",
+        "TRACKS/ROUTESL4RA/PATHS4001.BIN",
+        "TRACKS/ROUTESL4RA/PATHSFREEROAM.BIN",
+        "TRACKS/ROUTESL4RA/TRACKPOSMARKERSALL.BIN",
+    ] {
+        assert!(is_route_key(yes), "{yes}");
+    }
+    for no in [
+        "TRACKS/L4RA.BUN",
+        "TRACKS/ROUTESL4RA",
+        "TRACKS/ROUTESL4RA/NOTES.TXT",
+        "TRACKS/ROUTES/PATHS4001.BIN",
+        "TRACKS/ROUTESL4RA/SUB/PATHS4001.BIN",
+        "GLOBAL/ROUTESL4RA/PATHS4001.BIN",
+        "TRACKS/ROUTESL4RA/OTHER.BIN",
+    ] {
+        assert!(!is_route_key(no), "{no}");
+    }
+    // A set with nothing graduated (the fake install) holds no open items for any file.
+    let (_s, _game, _base, dir) = imported("mount-routes-none");
+    let set = BaseSet::open(&dir, None).unwrap();
+    for (p, _) in TREE {
+        let key = p.to_ascii_uppercase();
+        assert!(set.open_route(&key).is_none() && !set.opens_route(&key) && set.open_route_parts(&key).is_none(), "{p}");
+    }
+}
+
 #[test]
 fn scenery_items_count_only_when_the_kind_took_every_scenery_chunk() {
     use crate::residual::{Container, Fate, FileMap, Node};

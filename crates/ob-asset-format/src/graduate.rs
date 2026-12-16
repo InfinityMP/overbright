@@ -449,6 +449,28 @@ pub fn rebuild_original(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: 
     Ok(out)
 }
 
+/// [`rebuild_original`] for a reader of a mounted set: the same bytes without the digests of [`residual::check_content`]
+/// (the set's bundles were verified when it was mounted, and the proof was made when the unit was graduated; the
+/// reader's two SHA-256 passes over the file are left out). Only the file's size is checked.
+pub fn rebuild_open(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: &str) -> Result<Vec<u8>, Refusal> {
+    let (items, store) = (BundleItems(bundle), BundleStore(bundle));
+    let map = store.map(original)?;
+    if !map.container.content_is_original() {
+        return Err(lay3(format!("{original} is stored decoded; the original's compressed bytes are not rebuilt"))
+            .in_pack(unit));
+    }
+    let out = rebuild_with_map(kind, unit, &items, &store, original, &map, 0, &[])?;
+    if out.len() as u64 != map.content_size {
+        return Err(Refusal::new(
+            Rule::Res3,
+            format!("rebuilt {} bytes, the map says {}", out.len(), map.content_size),
+        )
+        .at_path(&map.original)
+        .in_pack(unit));
+    }
+    Ok(out)
+}
+
 /// [`rebuild_original`] without the bodies of the whole chunks of the ids `skip` (header kept, body zero) and
 /// without the content check: for a reader that takes those chunks from the items ([`ob_core::game_fs::sparse`]).
 /// Copies of other files are not rebuilt this way.

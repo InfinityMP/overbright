@@ -262,7 +262,7 @@ pub fn region_routes(root: &std::path::Path, region: &str) -> Vec<RouteFile> {
         .collect();
     names.sort();
     names.insert(0, ob_core::game_fs::path(root, &format!("TRACKS/ROUTES{region}/RoutesFreeRoam.bin")));
-    names.iter().filter_map(|p| ob_core::game_fs::read_file(p).ok()).map(|d| RouteFile::parse(&d)).collect()
+    names.iter().filter_map(|p| ob_core::game_fs::read_route(p).ok()).map(|d| RouteFile::parse(&d)).collect()
 }
 
 /// `NFSU2_PROBE_LOG=1`: the bake and the cars' probe terms in the log (a

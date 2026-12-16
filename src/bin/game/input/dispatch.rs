@@ -442,8 +442,8 @@ fn reset_key_allowed(d: &Drive, race: Option<&Race>, outrun: bool, event_kind: u
 /// roam, read once a run).
 fn free_roam_reset_zones<'a>(caches: &'a Caches, root: &std::path::Path) -> &'a [ob_sim::ai::route::ResetZone] {
     caches.reset_zones.get_or_init(|| {
-        let path = root.join(format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
-        ob_core::game_fs::read_file(&path).map(|d| ob_sim::ai::route::ResetZone::parse(&d)).unwrap_or_default()
+        let path = ob_core::game_fs::path(root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
+        ob_core::game_fs::read_route(&path).map(|d| ob_sim::ai::route::ResetZone::parse(&d)).unwrap_or_default()
     })
 }
 

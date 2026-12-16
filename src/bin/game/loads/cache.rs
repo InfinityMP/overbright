@@ -61,11 +61,11 @@ pub(crate) fn free_roam_routes(
     caches.free_roam.get((root.to_path_buf(), stage), || {
         let path = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/RoutesFreeRoam.bin"));
         let mut file = ob_formats::formats::ai_routes::RouteFile::parse(
-            &ob_core::game_fs::read_file(&path).with_context(|| format!("reading {}", path.display()))?,
+            &ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?,
         );
         let paths = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
         file.finalize_free_roam_paths(
-            &ob_core::game_fs::read_file(&paths).with_context(|| format!("reading {}", paths.display()))?,
+            &ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?,
             4000,
             stage,
         );

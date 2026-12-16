@@ -693,6 +693,31 @@ fn parse_chunk(id: u32, body: &[u8]) -> Option<Paths> {
     Some(p)
 }
 
+/// [`parse_paths`] of a text this process has parsed before: the region's shared `paths.toml` is the item of the
+/// three tables of every file of the region, and a reader that opens the files of a region one after the other
+/// would parse its 400 KB of text once for each. The last few texts are kept by their hash and region.
+fn parsed(src: &str, region: &str) -> Result<std::sync::Arc<Paths>, Refusal> {
+    use std::sync::{Arc, Mutex};
+    const KEPT: usize = 8;
+    static MEMO: Mutex<Vec<(u128, String, Arc<Paths>)>> = Mutex::new(Vec::new());
+    let key = xxhash_rust::xxh3::xxh3_128(src.as_bytes());
+    if let Some((_, _, p)) = MEMO
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(k, r, _)| *k == key && r == region)
+    {
+        return Ok(p.clone());
+    }
+    let p = Arc::new(parse_paths(src, region)?);
+    let mut memo = MEMO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if memo.len() >= KEPT {
+        memo.remove(0);
+    }
+    memo.push((key, region.to_string(), p.clone()));
+    Ok(p)
+}
+
 /// Writes chunk `id` (header and body) of a `bytes` node from its item. `node_items`: the node's items.
 pub fn encode_chunk(
     items: &dyn ItemSet,
@@ -704,7 +729,7 @@ pub fn encode_chunk(
     let path = node_items.first().ok_or("a decoded node without items")?;
     let bytes = items.get(path).ok_or_else(|| format!("no item {path}"))?;
     let src = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
-    let p = parse_paths(src, region).map_err(|r| format!("{path}: {} {}", r.rule.id(), r.message))?;
+    let p = parsed(src, region).map_err(|r| format!("{path}: {} {}", r.rule.id(), r.message))?;
     let body = body_of(&p, id).ok_or_else(|| format!("{path}: no table for chunk 0x{id:X}"))?;
     out.extend_from_slice(&id.to_le_bytes());
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
