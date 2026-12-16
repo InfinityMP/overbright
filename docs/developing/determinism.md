@@ -21,4 +21,4 @@ Adding a new simulation thread (the world crate, a server): call `float_env::set
 
 The math functions themselves are `ob_core::detmath` (#700), used by every simulation crate since #701 (lint
 `scripts/checks/detmath.sh`; the one rebase it took: checks.md, "The same-everywhere math rebase"). Not covered
-here: the cross-build gate (#704).
+here: the cross-build gate (#704, checks.md "Cross-build determinism gate"), the snapshot gate and the public check (checks.md, "The determinism gates"). The player-facing summary is [Same result on any PC](../playing/determinism.md).

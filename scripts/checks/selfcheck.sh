@@ -860,6 +860,12 @@ expect pass scope-studio-only scope_case crates/ob-studio/src/lib.rs crates/ob-s
 expect pass scope-sim-reaches-game scope_case crates/ob-sim/src/drive.rs -- \
   '^SCOPE_MODE=scoped' '^SCOPE_TEST=.*nfsu2.*ob-sim' '^SCOPE_RUN=.*bin.*parity.sim' '!^SCOPE_TEST=.*ob-core'
 # The bottom crate: everything.
+# The cross-build gate (#704, #707): a change to the simulation or to the world crate selects the `crossbuild` part;
+# a change that stays in Studio does not.
+expect pass scope-sim-selects-crossbuild scope_case crates/ob-sim/src/drive.rs -- '^SCOPE_RUN=.*crossbuild' '!^SCOPE_SKIP=.*crossbuild'
+expect pass scope-world-selects-crossbuild scope_case crates/ob-world/src/lib.rs -- '^SCOPE_RUN=.*crossbuild' '^SCOPE_TEST=.*ob-world'
+expect pass scope-core-selects-crossbuild scope_case crates/ob-core/src/lib.rs -- '^SCOPE_RUN=.*crossbuild'
+expect pass scope-studio-skips-crossbuild scope_case crates/ob-studio/src/lib.rs -- '^SCOPE_SKIP=.*crossbuild' '!^SCOPE_RUN=.*crossbuild'
 expect pass scope-core-everything scope_case crates/ob-core/src/lib.rs -- '^SCOPE_TEST=.*nfsu2.*ob-core' '^SCOPE_RUN=.*bin.*parity.images.*parity.rate'
 # The game library's own file: the game and what stands on it.
 expect pass scope-game-src scope_case crates/ob-launcher/src/launcher/mod.rs -- '^SCOPE_TEST=.*nfsu2' '!^SCOPE_TEST=.*ob-sim' '^SCOPE_RUN=.*bin'

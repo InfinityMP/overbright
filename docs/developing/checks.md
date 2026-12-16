@@ -205,6 +205,26 @@ Not standalone (left out of the list: `UNLISTED` in src/bin/game/dev/shot/target
 `finished_career_…`), `vinyl_ask` (fails on a fresh profile, "the vinyl question" not
 reached; open, predates the check harness).
 
+## The determinism gates
+
+Four checks stand behind "a run re-simulates on any PC" (the player's page: [Same result on any PC](../playing/determinism.md)).
+Each has its own section; this is how they fit together.
+
+| Check | Script and step | Proves | Game files | Runs when |
+|---|---|---|---|---|
+| Snapshot gate | `snapshot.sh`, step `snapshot` (fast and full); details in [state-file.md](state-file.md) "The snapshot gate" | A state file written in one process and restored in a new one runs on bit for bit: every world flow of the rate gate at 30/60/120/200 fps and a jittered schedule, every tick's hashes and the end state. | yes | `ob-world` is in the tests' scope |
+| Cross-build gate | `crossbuild.sh`, step `crossbuild` (fast and full); "Cross-build determinism gate" below | The same runs on glibc, musl and Windows (under Wine) give the same hashes every tick; no simulation code calls a C library math function. | yes | scope part `crossbuild` (`ob-world` and its dependencies, which include `ob-sim` and `ob-core`); `CROSSBUILD=off` skips |
+| Public check | `public_check.sh` (not a step of `checks.sh`; `.github/workflows/public-check.yml` by hand) | The detmath vectors and a synthetic car on a generated floor, pinned digests, on Linux and Wine, from a clean clone. | no | by hand, on a hosted runner, and after a change of the simulation or `libm` |
+| Environment and order checks | `determinism.sh` steps `det_clock`, `det_dirs`, `det_pin`, `det_maps` ([determinism.md](determinism.md)) | The PC's floating-point mode, toolchain, hash-map and folder order and the wall clock cannot change a result. | no | always |
+
+The portable run files (#706) are checked by tests in the game and Studio (the header fields, the refusal messages and
+the Runs page's wording); see [Runs](../modding/asset-format/runs.md) "Portable runs".
+
+A change to a simulation file selects both game-file gates: the scope (below) maps a `.rs` file in `ob-sim`, `ob-core` or
+`ob-world` to its crate and the crates above it, and `ob-world` is in that set; `selfcheck.sh scope` has the cases
+(`scope-sim-selects-crossbuild`, `scope-world-selects-crossbuild`, `scope-core-selects-crossbuild`, and
+`scope-studio-skips-crossbuild` for a change that stays in Studio). Merge gates and anything under `scripts/` run everything.
+
 ## The public determinism check (`public_check.sh`, #705)
 
 A check of the simulation that runs from a clean clone with no game files, so anyone can run it and a hosted runner can.
@@ -721,6 +741,8 @@ The cheap lint steps (provenance, evidence, crate layers, layering, re-exports, 
 | `parity.images`, `.window`, `.enhanced`, `.shots`, `.audio`, `.sim`, `.rate` (`perf.sh parity` and its two release builds) | the same |
 | `studio_shots` (`STUDIO_SHOTS=1`) | `ob-studio-gui` and its dependencies |
 | `crossbuild` (`crossbuild.sh`) | `ob-world` and everything it depends on (the simulation and its loaders) |
+
+The snapshot gate (`snapshot.sh`) is not a part of this table: its step runs when `ob-world` is among the crates whose tests run.
 
 The table is `scripts/checks/scope-parts.txt` (`@package` = the package and its dependency closure). Because the affected set
 is transitive, any change to a game crate reaches `nfsu2` and so every game part; a Studio-only change (`ob-studio`,
