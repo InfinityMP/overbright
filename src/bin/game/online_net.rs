@@ -43,13 +43,27 @@ pub(crate) mod env {
     pub(crate) const ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
     /// The UDP port a hosted game listens on.
     pub(crate) const PORT: &str = "OVERBRIGHT_ONLINE_PORT";
+    /// Ask the home router to forward the hosted port: `on` / `auto` (NAT-PMP, then UPnP), `upnp` or `natpmp`. Unset
+    /// or `off`: nothing is asked and no socket is opened for it.
+    pub(crate) const PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
+    /// A file the game writes the mapping's result to (the launcher's Online page reads it).
+    pub(crate) const PORTMAP_PRIVATE_OK: &str = "OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK";
+    pub(crate) const STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
+}
+
+/// What the player asked of the router.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PortMapAsk {
+    pub(crate) protocol: ob_net::portmap::Protocol,
+    /// Test networks only (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK`): accept a private address as the router's.
+    pub(crate) allow_private: bool,
 }
 
 /// How this run takes part.
 #[derive(Clone, Debug)]
 pub(crate) enum Role {
     /// Run the server in this process and play on it.
-    Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16 },
+    Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16, portmap: Option<PortMapAsk>, status_file: Option<PathBuf> },
     /// Join the server a join code names.
     Join(JoinTarget),
 }
@@ -93,7 +107,17 @@ impl OnlineConfig {
                         Some(p) => p.trim().parse::<u16>().map_err(|_| format!("online: `{p}` is not a port"))?,
                         None => DEFAULT_PORT,
                     };
-                    Role::Host { identity: PathBuf::from(identity), advertise, port }
+                    let portmap = match get(env::PORTMAP).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                        None => None,
+                        Some(v) if v.eq_ignore_ascii_case("off") || v == "0" => None,
+                        Some(v) => Some(PortMapAsk {
+                            protocol: ob_net::portmap::Protocol::parse(&v)
+                                .ok_or_else(|| format!("online: `{v}` is not a port mapping mode (on, upnp, natpmp, off)"))?,
+                            allow_private: get(env::PORTMAP_PRIVATE_OK).is_some_and(|v| v.trim() == "1"),
+                        }),
+                    };
+                    let status_file = get(env::STATUS).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+                    Role::Host { identity: PathBuf::from(identity), advertise, port, portmap, status_file }
                 }
                 (None, None) => unreachable!(),
             };
@@ -189,6 +213,33 @@ impl ClockUnwrap {
     }
 }
 
+/// The public port the router mapped, when it did (it may differ from the local one if that was taken).
+fn mapping_port(m: &Option<ob_net::portmap::PortMapping>) -> Option<u16> {
+    match m.as_ref()?.status() {
+        ob_net::portmap::PortMapStatus::Mapped { external, .. } => Some(external.port()),
+        _ => None,
+    }
+}
+
+/// The short code a host gives out: the address, the router's public port when one was mapped (else the local
+/// one) and the room's current secret. Used for the first code and for every renewed one.
+pub(crate) fn host_code_text(h: &ServerHandle, ip: IpAddr, public_port: Option<u16>) -> String {
+    let port = public_port.unwrap_or_else(|| h.local_addr().port());
+    JoinCode::with_secret(SocketAddr::new(ip, port), h.room_code().secret).to_text()
+}
+
+/// The status file's text: `portmap ok|shared|private|failed`, then the public address and the sentence.
+pub(crate) fn portmap_status_text(st: &ob_net::portmap::PortMapStatus) -> String {
+    use ob_net::portmap::PortMapStatus as S;
+    let (kind, addr) = match st {
+        S::Mapped { external, .. } => ("ok", external.ip().to_string()),
+        S::NotPublic { shared_provider: true, address, .. } => ("shared", address.to_string()),
+        S::NotPublic { address, .. } => ("private", address.to_string()),
+        S::Failed(_) => ("failed", String::new()),
+    };
+    format!("portmap {kind}\naddress {addr}\nmessage {}\n", st.message())
+}
+
 /// The connection and what hangs off it.
 pub(crate) struct Net {
     client: Client,
@@ -198,6 +249,8 @@ pub(crate) struct Net {
     renewals_told: u32,
     /// The join code of a hosted game, as text.
     pub(crate) code: Option<String>,
+    /// The router's forwarded port while this game hosts (removed when the game drops it).
+    pub(crate) portmap: Option<ob_net::portmap::PortMapping>,
     feed: FeedSender,
     car_names: Vec<String>,
     profile: Profile,
@@ -225,8 +278,9 @@ impl Net {
         car_names: Vec<String>,
         tracks: Option<TrackTable>,
     ) -> Result<(Net, Receiver<Feed>), String> {
+        let mut mapped = None;
         let (server, code, join) = match &cfg.role {
-            Role::Host { identity, advertise, port } => {
+            Role::Host { identity, advertise, port, portmap, status_file } => {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
                 let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
                 s.identity = Some(id);
@@ -244,8 +298,32 @@ impl Net {
                 // track's minimum lap time and refuses tracks it does not have.
                 s.config = ServerConfig { tracks, ..ServerConfig::default() };
                 let h = s.start().map_err(|e| format!("online: the server did not start: {e}"))?;
-                let ip = advertise.or_else(ob_net::local_address_guess).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-                let text = h.join_code(ip).to_text();
+                // The router is asked only when the player switched it on; it is the one place the game does so.
+                let mapping = portmap.map(|ask| {
+                    let mut o = ob_net::portmap::PortMapOptions::new(h.local_addr().port(), ask.protocol);
+                    o.allow_private = ask.allow_private;
+                    let m = ob_net::portmap::PortMapping::open(o);
+                    let st = m.status();
+                    log::info!("online: {}", st.message());
+                    println!("online: port mapping: {}", st.message());
+                    if let Some(f) = status_file {
+                        let _ = std::fs::write(f, portmap_status_text(&st));
+                    }
+                    m
+                });
+                // An address typed by the player wins; else the one the router reported; else this machine's.
+                let reported = mapping.as_ref().and_then(|m| m.status().public_address());
+                let ip = advertise
+                    .or(reported)
+                    .or_else(ob_net::local_address_guess)
+                    .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                mapped = mapping;
+                let public_port = match mapping_port(&mapped) {
+                    Some(p) => p,
+                    None => h.local_addr().port(),
+                };
+                // The short code (address + secret), naming the router's public port when one was mapped.
+                let text = host_code_text(&h, ip, Some(public_port));
                 let own = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
                 (Some((h, ip)), Some(text), own)
             }
@@ -263,7 +341,9 @@ impl Net {
                 (None, None, code)
             }
         };
-        Self::connect(&cfg.name, join, car, color, car_names, server, code)
+        let (mut net, rx) = Self::connect(&cfg.name, join, car, color, car_names, server, code)?;
+        net.portmap = mapped;
+        Ok((net, rx))
     }
 
     /// Connects to `code` (tests: a server they started).
@@ -286,6 +366,7 @@ impl Net {
             server,
             renewals_told: 0,
             code: host_code,
+            portmap: None,
             feed: tx,
             car_names,
             profile,
@@ -424,7 +505,7 @@ impl Net {
             return;
         }
         self.renewals_told = st.renewals;
-        let text = h.join_code(*ip).to_text();
+        let text = host_code_text(h, *ip, mapping_port(&self.portmap));
         log::warn!("online: code renewed ({} failed tries)", st.failed_tries);
         self.out.push(NetEvent::Notice(format!(
             "Code renewed ({} failed tries). New code: {text} (same network: {})",
@@ -644,9 +725,57 @@ impl Net {
 mod tests {
     use super::*;
 
+    /// The first code and a renewed one name the router's public port when one is mapped, else the local one, and
+    /// both carry the room's secret.
+    #[test]
+    fn a_host_code_names_the_mapped_port() {
+        let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+        s.discovery = None;
+        let h = s.start().unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9));
+        let local = h.local_addr().port();
+        let plain = JoinCode::parse(&host_code_text(&h, ip, None)).unwrap();
+        assert_eq!(plain.addr, SocketAddr::new(ip, local));
+        let mapped = JoinCode::parse(&host_code_text(&h, ip, Some(40_001))).unwrap();
+        assert_eq!(mapped.addr, SocketAddr::new(ip, 40_001));
+        assert_eq!(mapped.auth, h.join_code(ip).auth, "the room's secret");
+        assert_eq!(mapping_port(&None), None);
+    }
+
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: HashMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         move |k| m.get(k).cloned()
+    }
+
+    #[test]
+    fn port_mapping_is_opt_in_and_only_for_a_host() {
+        let base = [(env::NAME, "Ann"), (env::HOST, "/x/id")];
+        let role = |extra: &[(&str, &str)]| {
+            let all: Vec<_> = base.iter().chain(extra.iter()).cloned().collect();
+            OnlineConfig::from_vars(vars(&all)).unwrap()
+        };
+        let pm = |c: Result<OnlineConfig, String>| match c.unwrap().role {
+            Role::Host { portmap, .. } => portmap,
+            _ => panic!(),
+        };
+        assert_eq!(pm(role(&[])), None, "off unless asked");
+        assert_eq!(pm(role(&[(env::PORTMAP, "off")])), None);
+        assert_eq!(pm(role(&[(env::PORTMAP, "on")])).map(|a| a.protocol), Some(ob_net::portmap::Protocol::Auto));
+        assert_eq!(pm(role(&[(env::PORTMAP, "upnp")])).map(|a| a.protocol), Some(ob_net::portmap::Protocol::Upnp));
+        assert!(role(&[(env::PORTMAP, "bogus")]).is_err());
+        // A joiner never maps: the variable is not even read.
+        let j = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, "x"), (env::PORTMAP, "on")]));
+        assert!(!matches!(j, Some(Ok(OnlineConfig { role: Role::Host { .. }, .. }))));
+    }
+
+    #[test]
+    fn the_status_file_names_the_outcome() {
+        use ob_net::portmap::PortMapStatus as S;
+        let t = portmap_status_text(&S::Mapped { protocol: "UPnP", external: "203.0.113.7:27020".parse().unwrap() });
+        assert!(t.starts_with("portmap ok\naddress 203.0.113.7\n") && t.contains("port opened automatically"));
+        let t = portmap_status_text(&S::NotPublic { protocol: "UPnP", address: "100.70.0.1".parse().unwrap(), shared_provider: true });
+        assert!(t.starts_with("portmap shared\n") && t.contains("carrier-grade"));
+        assert!(portmap_status_text(&S::Failed("x".into())).starts_with("portmap failed\naddress \n"));
     }
 
     #[test]

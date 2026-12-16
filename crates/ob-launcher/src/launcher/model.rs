@@ -488,6 +488,8 @@ pub struct Model {
     /// The hosted game's join code (or why there is none), read when the Online page opens in Host mode.
     /// The hosted game's join code and its room code (for the same network).
     pub online_code: Option<Result<(String, String), String>>,
+    /// What the last hosting game learned from the router (the Online page shows it).
+    pub online_report: Option<super::online::PortmapReport>,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -1583,6 +1585,10 @@ pub trait Env {
             code.to_text(),
         ))
     }
+    /// The last port-mapping report a hosting game wrote.
+    fn online_report(&self) -> Option<super::online::PortmapReport> {
+        None
+    }
     /// Support files are written on a worker (the window's); else at once.
     fn background_support(&self) -> bool {
         false
@@ -2161,6 +2167,7 @@ impl Env for RealEnv {
             prefs: self.prefs(),
             online: self.online(),
             online_code: None,
+            online_report: None,
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
             support_busy: false,
@@ -2437,6 +2444,10 @@ impl Env for RealEnv {
 
     fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<(String, String), String> {
         super::online::host_code(p, &super::online::identity_file(&super::dirs::data_dir()))
+    }
+
+    fn online_report(&self) -> Option<super::online::PortmapReport> {
+        super::online::read_report(&super::online::identity_file(&super::dirs::data_dir()))
     }
 
     fn background_support(&self) -> bool {
@@ -2944,6 +2955,7 @@ impl Env for FakeEnv {
             prefs: self.prefs(),
             online: self.online(),
             online_code: None,
+            online_report: None,
             update: Default::default(),
             just_found: false,
             support_busy: false,

@@ -12,6 +12,8 @@ pub const ENV_NAME: &str = "OVERBRIGHT_ONLINE_NAME";
 pub const ENV_JOIN: &str = "OVERBRIGHT_ONLINE_JOIN";
 pub const ENV_HOST: &str = "OVERBRIGHT_ONLINE_HOST";
 pub const ENV_ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
+pub const ENV_PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
+pub const ENV_STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
 
 /// The UDP port a hosted game listens on.
 pub const PORT: u16 = 27020;
@@ -32,11 +34,13 @@ pub struct OnlinePrefs {
     pub code: String,
     /// Host: the address the code names (empty: this computer's LAN address).
     pub address: String,
+    /// Host: ask the router to forward the port (UPnP / NAT-PMP). Off by default.
+    pub portmap: bool,
 }
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false }
     }
 }
 
@@ -46,12 +50,13 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
             one_line(&self.code),
             one_line(&self.address),
+            if self.portmap { "on" } else { "off" },
         )
     }
 
@@ -64,6 +69,7 @@ impl OnlinePrefs {
                 Some(("mode", v)) => p.mode = if v.trim() == "host" { Mode::Host } else { Mode::Join },
                 Some(("code", v)) => p.code = v.trim().chars().take(100).collect(),
                 Some(("address", v)) => p.address = v.trim().chars().take(64).collect(),
+                Some(("portmap", v)) => p.portmap = v.trim() == "on",
                 _ => {}
             }
         }
@@ -104,6 +110,46 @@ pub fn identity_file(data_dir: &Path) -> PathBuf {
     data_dir.join("online-host.id")
 }
 
+/// The file the hosting game writes the port mapping's result to (beside the key).
+pub fn status_file(identity: &Path) -> PathBuf {
+    identity.with_file_name("online-status.txt")
+}
+
+/// What the last hosting game learned from the router.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortmapReport {
+    /// `ok`, `shared`, `private` or `failed`.
+    pub kind: String,
+    /// The public address the router reported (`ok`; else the address it gave).
+    pub address: String,
+    pub message: String,
+}
+
+impl PortmapReport {
+    pub fn parse(t: &str) -> Option<PortmapReport> {
+        let (mut kind, mut address, mut message) = (None, String::new(), String::new());
+        for l in t.lines() {
+            match l.split_once(' ') {
+                Some(("portmap", v)) => kind = Some(v.trim().to_string()),
+                Some(("address", v)) => address = v.trim().to_string(),
+                Some(("message", v)) => message = v.trim().to_string(),
+                _ => {}
+            }
+        }
+        Some(PortmapReport { kind: kind.filter(|k| ["ok", "shared", "private", "failed"].contains(&k.as_str()))?, address, message })
+    }
+
+    /// The public address to put in the join code, when the router gave one.
+    pub fn public_address(&self) -> Option<std::net::IpAddr> {
+        (self.kind == "ok").then(|| self.address.parse().ok()).flatten()
+    }
+}
+
+/// The last report, read from the file (nothing else is done: no socket).
+pub fn read_report(identity: &Path) -> Option<PortmapReport> {
+    PortmapReport::parse(&std::fs::read_to_string(status_file(identity)).ok()?)
+}
+
 /// The environment the game is started with: empty with Online off (or the choices not usable), so the game does
 /// what it always did.
 pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
@@ -117,6 +163,10 @@ pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
             v.push((ENV_HOST.into(), identity.display().to_string()));
             if !p.address.trim().is_empty() {
                 v.push((ENV_ADVERTISE.into(), p.address.trim().to_string()));
+            }
+            if p.portmap {
+                v.push((ENV_PORTMAP.into(), "on".into()));
+                v.push((ENV_STATUS.into(), status_file(identity).display().to_string()));
             }
         }
     }
@@ -133,6 +183,9 @@ pub fn host_code(p: &OnlinePrefs, identity: &Path) -> Result<(String, String), S
     let room = ob_net::RoomCode::for_next_session(&ob_net::RoomCode::file_beside(identity)).map_err(|e| e.to_string())?;
     let secret = room.secret;
     let ip = match p.address.trim() {
+        "" if p.portmap && read_report(identity).and_then(|r| r.public_address()).is_some() => {
+            read_report(identity).and_then(|r| r.public_address()).unwrap()
+        }
         "" => ob_net::local_address_guess().ok_or("No network address found: type the address others reach you at.")?,
         a => a.parse::<std::net::IpAddr>().map_err(|_| "The address is not an IP address.".to_string())?,
     };
@@ -166,7 +219,7 @@ mod tests {
     fn the_choices_round_trip_and_make_the_games_environment() {
         let code = ob_net::JoinCode::with_secret("10.0.0.5:27020".parse().unwrap(), ob_net::Secret::from_bits(99)).to_text();
         let p =
-            OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code: code.clone(), address: String::new() };
+            OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code: code.clone(), address: String::new(), portmap: false };
         assert_eq!(OnlinePrefs::parse(&p.text()), p);
         let env = game_env(&p, Path::new("/x/id"));
         assert_eq!(env, vec![(ENV_NAME.to_string(), "Ann".to_string()), (ENV_JOIN.to_string(), code)]);
@@ -174,6 +227,35 @@ mod tests {
         let env = game_env(&h, Path::new("/x/id"));
         assert_eq!(env[1].0, ENV_HOST);
         assert_eq!(env[2], (ENV_ADVERTISE.to_string(), "192.168.1.9".to_string()));
+        assert_eq!(env.len(), 3, "port mapping is not asked for unless switched on");
+        let m = OnlinePrefs { portmap: true, ..h };
+        assert_eq!(OnlinePrefs::parse(&m.text()), m);
+        let env = game_env(&m, Path::new("/x/id"));
+        assert!(env.contains(&(ENV_PORTMAP.to_string(), "on".to_string())));
+        assert!(env.contains(&(ENV_STATUS.to_string(), "/x/online-status.txt".to_string())));
+        let j = OnlinePrefs { mode: Mode::Join, ..m };
+        assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
+    }
+
+    #[test]
+    fn the_report_fills_the_address_others_use() {
+        let r = PortmapReport::parse("portmap ok\naddress 203.0.113.7\nmessage port opened automatically (UPnP); others use 203.0.113.7:27020\n").unwrap();
+        assert_eq!(r.public_address(), Some("203.0.113.7".parse().unwrap()));
+        let s = PortmapReport::parse("portmap shared\naddress 100.70.0.1\nmessage x\n").unwrap();
+        assert_eq!(s.public_address(), None, "a shared provider address is not one others can use");
+        assert!(PortmapReport::parse("portmap maybe\n").is_none());
+        let dir = std::env::temp_dir().join(format!("ob-launcher-portmap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = identity_file(&dir);
+        std::fs::write(status_file(&id), "portmap ok\naddress 203.0.113.7\nmessage m\n").unwrap();
+        let p = OnlinePrefs { mode: Mode::Host, portmap: true, ..Default::default() };
+        let before = ob_net::network_attempts();
+        let code = ob_net::JoinCode::parse(&host_code(&p, &id).unwrap().0).unwrap();
+        assert_eq!(code.addr.ip().to_string(), "203.0.113.7");
+        let typed = OnlinePrefs { address: "192.168.1.9".into(), ..p.clone() };
+        assert_eq!(ob_net::JoinCode::parse(&host_code(&typed, &id).unwrap().0).unwrap().addr.ip().to_string(), "192.168.1.9");
+        assert_eq!(ob_net::network_attempts(), before, "reading the report opens no socket");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

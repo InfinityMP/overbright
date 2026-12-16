@@ -23,6 +23,7 @@ pub mod identity;
 pub mod discovery;
 pub mod link;
 pub mod pake;
+pub mod portmap;
 mod plain_socket;
 pub mod stats;
 mod tls;
