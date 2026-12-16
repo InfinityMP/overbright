@@ -214,6 +214,11 @@ pub fn apply_overlays(record: &mut [u8]) {
     apply_overlays_of(ob_asset_format::records::CAR, record);
 }
 
+/// The names of the records the mounted packs' overlays of `kind` name (sorted); empty with none mounted.
+pub fn overlay_record_names(kind: &str) -> Vec<String> {
+    overlay_stack(kind).record_names()
+}
+
 /// Whether any mounted pack has an overlay of `kind` (the readers copy a record only then).
 pub fn has_overlays(kind: &str) -> bool {
     !overlay_stack(kind).is_empty()

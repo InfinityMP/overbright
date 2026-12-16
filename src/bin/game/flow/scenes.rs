@@ -68,9 +68,8 @@ impl Game {
         use ob_sim::shop_scene::{Scene, origin};
         let shop = &self.game_data.career.shops[index];
         let Some(d) = self.sim.drive.as_mut().filter(|d| d.region == EXPLORE_REGION) else { return false };
-        let markers =
-            career::load_markers(&ob_core::game_fs::path(&self.game_data.root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/TrackPosMarkersFreeRoam.bin")))
-                .unwrap_or_default();
+        // A pack's moved place (record overlay `place`) moves the marker the car is placed by.
+        let markers = ob_assets::frontend::career::places::load_free_roam_markers(&self.game_data.root).unwrap_or_default();
         let Some(marker) = markers.iter().find(|m| m.name == shop.hash) else { return false };
         let scene = match Scene::load(&self.game_data.root, kind) {
             Ok(s) => s,

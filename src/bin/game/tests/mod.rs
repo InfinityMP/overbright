@@ -75,6 +75,7 @@ mod replay_steps;
 mod rng;
 mod saves_shops;
 mod scene_audio;
+mod moved_places;
 mod scenes;
 // A tick's settings and a frame's (docs/developing/frame-settings.md).
 #[cfg(test)]

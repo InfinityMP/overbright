@@ -112,6 +112,7 @@ pub mod frontend {
         // The tracks and their routes are the map data's (crates/ob-map), at their old paths.
         pub use ob_map::frontend::career::*;
         pub mod events;
+        pub mod places;
         pub mod triggers;
     }
 }
