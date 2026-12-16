@@ -486,7 +486,8 @@ pub struct Model {
     /// The Online page's choices (off by default; [`super::online`]).
     pub online: super::online::OnlinePrefs,
     /// The hosted game's join code (or why there is none), read when the Online page opens in Host mode.
-    pub online_code: Option<Result<String, String>>,
+    /// The hosted game's join code and its room code (for the same network).
+    pub online_code: Option<Result<(String, String), String>>,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -1574,9 +1575,13 @@ pub trait Env {
         Ok(())
     }
     /// The join code a hosted game gets with these choices.
-    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<(String, String), String> {
         let ip = p.address.trim().parse().unwrap_or(std::net::IpAddr::from([192, 168, 1, 20]));
-        Ok(ob_net::JoinCode::new(std::net::SocketAddr::new(ip, super::online::PORT), [0x5A; ob_net::FINGERPRINT_LEN]).to_text())
+        let code = ob_net::RoomCode { room: ob_net::RoomId::from_bits(0x9_ABCD), secret: ob_net::Secret::from_bits(0x1234_5678) };
+        Ok((
+            ob_net::JoinCode::with_secret(std::net::SocketAddr::new(ip, super::online::PORT), code.secret).to_text(),
+            code.to_text(),
+        ))
     }
     /// Support files are written on a worker (the window's); else at once.
     fn background_support(&self) -> bool {
@@ -2430,7 +2435,7 @@ impl Env for RealEnv {
         ob_core::platform::fs::write_atomic(&f, p.text().as_bytes(), false).map_err(|e| e.to_string())
     }
 
-    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<String, String> {
+    fn online_host_code(&self, p: &super::online::OnlinePrefs) -> Result<(String, String), String> {
         super::online::host_code(p, &super::online::identity_file(&super::dirs::data_dir()))
     }
 

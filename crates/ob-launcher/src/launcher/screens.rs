@@ -15,7 +15,7 @@ use super::model::{
     path_parts, windows_form,
 };
 use super::run::ErrorKind;
-use super::ui::{Event, Id, Input, Key, Mark, Rect, Ui, UiState, apply_edit, handle};
+use super::ui::{Edit, Event, Id, Input, Key, Mark, Rect, Ui, UiState, apply_edit, handle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -2948,6 +2948,13 @@ impl<'e> App<'e> {
             }
             _ => {}
         }
+        // A text field's clipboard keys (the fields have no partial selection: copy takes the whole text, select all
+        // marks it so that typing or a paste replaces it).
+        if let Input::Key(k @ (Key::Paste | Key::Copy | Key::Cut | Key::SelectAll)) = input {
+            let o = self.field_clipboard(*k);
+            self.rebuild(fonts);
+            return o;
+        }
         // A document scrolls with the keys (its one control is Back).
         if self.screen.document()
             && let Input::Key(k @ (Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End)) = input
@@ -3012,6 +3019,56 @@ impl<'e> App<'e> {
         }
         self.rebuild(fonts);
         out
+    }
+
+    /// Ctrl+V / Ctrl+C / Ctrl+X / Ctrl+A on the focused text field (the model's clipboard: the system's, or the fake in
+    /// the tests).
+    fn field_clipboard(&mut self, k: Key) -> Outcome {
+        let Some(id) = self.ui.focused(&self.st) else { return Outcome::Stay };
+        let Some(w) = self.ui.get(id) else { return Outcome::Stay };
+        let super::ui::Kind::TextField { empty, .. } = &w.kind else { return Outcome::Stay };
+        let whole = match (empty, w.texts.first()) {
+            (false, Some(t)) => t.full.clone().unwrap_or_else(|| t.text.clone()),
+            _ => String::new(),
+        };
+        match k {
+            Key::SelectAll => {
+                self.st.field_all = !whole.is_empty();
+                Outcome::Stay
+            }
+            Key::Copy | Key::Cut => {
+                if whole.is_empty() {
+                    return Outcome::Stay;
+                }
+                self.model.message = Some(match self.env.copy_text(&whole) {
+                    Ok(()) => (Mark::Ok, "Copied.".into()),
+                    Err(e) => (Mark::Error, format!("Could not copy: {e}")),
+                });
+                if k == Key::Cut {
+                    self.st.field_all = false;
+                    return self.event(&Event::Edit(id, Edit::Clear));
+                }
+                Outcome::Stay
+            }
+            _ => {
+                let Some(t) = self.env.paste_text() else {
+                    self.model.message = Some((Mark::Error, "Could not paste: the clipboard has no text, or cannot be reached.".into()));
+                    return Outcome::Stay;
+                };
+                // One line: the ends trimmed, line breaks and other control characters dropped (a code wrapped over
+                // lines is still one code).
+                let t: String = t.trim().chars().filter(|c| !c.is_control()).collect();
+                if t.is_empty() {
+                    return Outcome::Stay;
+                }
+                let mut out = Outcome::Stay;
+                if std::mem::take(&mut self.st.field_all) {
+                    out = self.event(&Event::Edit(id, Edit::Clear));
+                }
+                let o = self.event(&Event::Edit(id, Edit::Insert(t)));
+                if o != Outcome::Stay { o } else { out }
+            }
+        }
     }
 
     /// The key a click on a legend stands for.
@@ -5223,12 +5280,20 @@ fn build_online(b: &mut Builder, m: &Model) {
             );
             b.section_a("Join code");
             match &m.online_code {
-                Some(Ok(code)) => {
+                Some(Ok((code, lan))) => {
                     b.buttons(
                         Align::Left,
                         vec![
                             Ctrl::Path { text: code.clone(), color: super::draw::theme().lime },
                             Ctrl::button("online_copy", "Copy"),
+                        ],
+                    );
+                    b.section_a("Room code (on the same network, this is enough)");
+                    b.buttons(
+                        Align::Left,
+                        vec![
+                            Ctrl::Path { text: lan.clone(), color: super::draw::theme().lime },
+                            Ctrl::button("online_copy_lan", "Copy"),
                         ],
                     );
                 }
@@ -5245,7 +5310,7 @@ fn build_online(b: &mut Builder, m: &Model) {
             b.buttons(
                 Align::Left,
                 vec![
-                    Ctrl::Field { id: "online_code", text: o.code.clone(), placeholder: "Paste the host's join code".into() },
+                    Ctrl::Field { id: "online_code", text: o.code.clone(), placeholder: "Join code or room code".into() },
                     Ctrl::button("online_paste", "Paste"),
                 ],
             );
@@ -5255,6 +5320,11 @@ fn build_online(b: &mut Builder, m: &Model) {
     if let Some(p) = o.problem() {
         b.status(Mark::Info, &p);
     }
+}
+
+/// A join code as pasted: whitespace and line breaks around it, and inside it (a code wrapped over lines), dropped.
+fn pasted_code(t: &str) -> String {
+    t.chars().filter(|c| !c.is_whitespace()).take(100).collect()
 }
 
 impl App<'_> {
@@ -5283,9 +5353,13 @@ impl App<'_> {
                 self.model.online.name = n;
             }
             Event::Edit("online_addr", ed) => apply_edit(&mut self.model.online.address, &mut self.st.cursor, ed),
-            Event::Edit("online_code", ed) => apply_edit(&mut self.model.online.code, &mut self.st.cursor, ed),
-            Event::Activate("online_copy") => {
-                if let Some(Ok(code)) = self.model.online_code.clone() {
+            Event::Edit("online_code", ed) => {
+                apply_edit(&mut self.model.online.code, &mut self.st.cursor, ed);
+                self.model.online.code = self.model.online.code.chars().take(100).collect();
+            }
+            Event::Activate(id @ ("online_copy" | "online_copy_lan")) => {
+                if let Some(Ok((full, lan))) = self.model.online_code.clone() {
+                    let code = if *id == "online_copy" { full } else { lan };
                     self.model.message = Some(match self.env.copy_text(&code) {
                         Ok(()) => (Mark::Ok, "Join code copied.".into()),
                         Err(e) => (Mark::Error, format!("Could not copy: {e}")),
@@ -5294,7 +5368,7 @@ impl App<'_> {
             }
             Event::Activate("online_paste") => {
                 if let Some(t) = self.env.paste_text() {
-                    self.model.online.code = t.trim().chars().take(80).collect();
+                    self.model.online.code = pasted_code(&t);
                 }
             }
             _ => {}

@@ -3,11 +3,9 @@
 
 use crate::clock::ClockSync;
 use crate::stats::NetStats;
-use crate::tls;
 use crate::{JoinCode, LinkProfile, NetError};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
 use ob_net_proto::*;
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -42,7 +40,8 @@ impl Default for ClientOptions {
 /// What the connection reports, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientEvent {
-    /// The QUIC connection is up and the certificate matched the pin.
+    /// The QUIC connection is up and the host is proven: the certificate matched the pin (long code), or both ends
+    /// proved the secret over this connection (short or room code).
     Connected,
     /// A control message from the server (hello, joined, room state, race events, errors, refusal, kick).
     Msg(ServerMsg),
@@ -68,6 +67,9 @@ pub(crate) struct Shared {
     next_seq: AtomicU64,
     /// The latest server time handed out: the estimate never goes back (see [`Client::server_time_us`]).
     last_server_us: AtomicU64,
+    /// The host's address and the fingerprint of its certificate, once the connection proved it (the secret's
+    /// exchange for a short code, the pin for a long one).
+    host: Mutex<Option<(std::net::SocketAddr, [u8; crate::FINGERPRINT_LEN])>>,
 }
 
 /// A connection to a server.
@@ -92,14 +94,15 @@ impl Client {
             pose_hz: AtomicU8::new(30),
             next_seq: AtomicU64::new(0),
             last_server_us: AtomicU64::new(0),
+            host: Mutex::new(None),
         });
         let (cmd, cmd_rx) = tmpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::channel();
-        let (addr, pin) = (code.addr, code.fingerprint);
+        let code = *code;
         let sh = shared.clone();
         let thread = std::thread::Builder::new().name("ob-net-client".into()).spawn(move || {
             let tx = ev_tx.clone();
-            let r = rt.block_on(run(addr, pin, join, opts, sh, cmd_rx, ev_tx));
+            let r = rt.block_on(run(code, join, opts, sh, cmd_rx, ev_tx));
             if let Err(e) = r {
                 let _ = tx.send(ClientEvent::Closed(e));
             }
@@ -191,6 +194,19 @@ impl Client {
         self.shared.clock.lock().unwrap_or_else(|e| e.into_inner()).samples()
     }
 
+    /// The fingerprint of the host's certificate, once the connection proved the host (after
+    /// [`ClientEvent::Connected`]).
+    pub fn host_fingerprint(&self) -> Option<[u8; crate::FINGERPRINT_LEN]> {
+        lock(&self.shared.host).map(|(_, f)| f)
+    }
+
+    /// The code to come back with after a dropped connection, together with the resume token of
+    /// [`ServerMsg::Joined`]: the same address, pinned to the certificate this connection proved. A host that renewed
+    /// its room code meanwhile still takes it; a different host (another certificate) is refused.
+    pub fn resume_code(&self) -> Option<JoinCode> {
+        lock(&self.shared.host).map(|(a, f)| JoinCode::new(a, f))
+    }
+
     pub fn stats(&self) -> NetStats {
         *self.shared.stats.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -215,18 +231,20 @@ async fn write_frame(send: &mut quinn::SendStream, msg: &ClientMsg) -> Result<()
 }
 
 async fn run(
-    addr: SocketAddr,
-    pin: [u8; tls::FINGERPRINT_LEN],
+    code: JoinCode,
     join: JoinRequest,
     opts: ClientOptions,
     sh: Arc<Shared>,
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
     ev: mpsc::Sender<ClientEvent>,
 ) -> Result<(), String> {
-    let (endpoint, conn) = crate::connect_raw(&JoinCode::new(addr, pin), opts.link, opts.connect_timeout)
+    let (endpoint, conn) = crate::connect_raw(&code, opts.link, opts.connect_timeout)
         .await
         .map_err(|e| e.to_string())?;
     let connected_at = Instant::now();
+    if let Some(fp) = crate::pake::peer_fingerprint(&conn) {
+        *lock(&sh.host) = Some((code.addr, fp));
+    }
     let _ = ev.send(ClientEvent::Connected);
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
     write_frame(&mut send, &ClientMsg::Hello { version: PROTOCOL_VERSION, build: opts.build.clone() }).await?;

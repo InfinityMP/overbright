@@ -3942,3 +3942,43 @@ fn a_dropped_run_note_is_free_while_processes_start() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(miss, 0, "missed {miss}");
 }
+
+/// A text field's clipboard keys: Ctrl+V pastes the clipboard's text into the focused field (whitespace and line
+/// breaks around and inside a code dropped), Ctrl+C copies the field's whole text, Ctrl+A then a paste replaces it, and
+/// Ctrl+X cuts it. The model's fake clipboard stands in for the system's.
+#[test]
+fn text_fields_paste_copy_cut_and_select_all() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let mut a = super::headless::state_app(&env, &fonts, "online-join", 1280, 720, 1.0).unwrap();
+    let code = ob_net::JoinCode::with_secret("203.0.113.7:27020".parse().unwrap(), ob_net::Secret::from_bits(0x1357_9BDF));
+    let text = code.to_text();
+    assert_eq!(text.len(), 17, "{text}");
+    click(&mut a, &fonts, "online_code");
+    super::model::COPIED.with(|c| *c.borrow_mut() = Some(format!("  \r\n{}\n{}\r\n ", &text[..9], &text[10..])));
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, format!("{}{}", &text[..9], &text[10..]), "pasted as one line");
+    assert!(a.model.online.problem().is_none(), "a pasted code is accepted: {:?}", a.model.online.problem());
+    assert_eq!(ob_net::JoinTarget::parse(&a.model.online.code).unwrap(), ob_net::JoinTarget::Direct(code));
+    // Copy takes the field's whole text.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    key(&mut a, &fonts, Key::Copy);
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some(a.model.online.code.as_str()));
+    // Select all, then a paste replaces the text.
+    super::model::COPIED.with(|c| *c.borrow_mut() = Some("K7Q2-9XMB".into()));
+    key(&mut a, &fonts, Key::SelectAll);
+    assert!(a.st.field_all);
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, "K7Q2-9XMB");
+    // Cut copies and empties.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    key(&mut a, &fonts, Key::Cut);
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some("K7Q2-9XMB"));
+    assert_eq!(a.model.online.code, "");
+    // Nothing to paste: the field is kept and the page says so.
+    super::model::COPIED.with(|c| *c.borrow_mut() = None);
+    a.model.online.code = "ABC".into();
+    a.rebuild(&fonts);
+    key(&mut a, &fonts, Key::Paste);
+    assert_eq!(a.model.online.code, "ABC");
+}

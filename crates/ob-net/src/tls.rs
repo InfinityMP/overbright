@@ -1,4 +1,5 @@
-//! TLS: the server's certificate, and the client that accepts exactly one fingerprint.
+//! TLS: the server's certificate, and the client that accepts exactly one fingerprint (a long code) or any certificate
+//! (a short code, whose host is proven by the secret instead: [`crate::pake`]).
 
 use crate::{NetError, identity::ServerIdentity};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -22,6 +23,11 @@ pub fn fingerprint_of(cert_der: &[u8]) -> [u8; FINGERPRINT_LEN] {
     out
 }
 
+/// The whole SHA-256 of a DER certificate: what the secret's proof covers ([`crate::pake`]).
+pub(crate) fn cert_hash(cert_der: &[u8]) -> [u8; 32] {
+    Sha256::digest(cert_der).into()
+}
+
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(ring_provider::default_provider())
 }
@@ -34,13 +40,14 @@ pub(crate) fn server_crypto(id: &ServerIdentity) -> Result<quinn::crypto::rustls
         .with_no_client_auth()
         .with_single_cert(vec![CertificateDer::from(id.cert_der.clone())], key)
         .map_err(|e| NetError::Tls(e.to_string()))?;
-    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
+    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()];
     quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
 }
 
 #[derive(Debug)]
 struct PinVerifier {
-    pin: [u8; FINGERPRINT_LEN],
+    /// None: any certificate (the short code's host is proven afterwards).
+    pin: Option<[u8; FINGERPRINT_LEN]>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -53,7 +60,7 @@ impl ServerCertVerifier for PinVerifier {
         _ocsp: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        if fingerprint_of(end_entity.as_ref()) == self.pin {
+        if self.pin.is_none_or(|p| fingerprint_of(end_entity.as_ref()) == p) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
@@ -83,7 +90,9 @@ impl ServerCertVerifier for PinVerifier {
     }
 }
 
-pub(crate) fn client_config(pin: [u8; FINGERPRINT_LEN]) -> Result<quinn::ClientConfig, NetError> {
+/// The client for a long code: accepts the pinned certificate only. For a short code (`None`): any certificate and the
+/// secret-authenticated ALPN; the exchange of [`crate::pake`] must follow before anything is trusted.
+pub(crate) fn client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn::ClientConfig, NetError> {
     let p = provider();
     let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -91,7 +100,7 @@ pub(crate) fn client_config(pin: [u8; FINGERPRINT_LEN]) -> Result<quinn::ClientC
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
         .with_no_client_auth();
-    cfg.alpn_protocols = vec![ob_net_proto::ALPN.to_vec()];
+    cfg.alpn_protocols = vec![if pin.is_some() { ob_net_proto::ALPN.to_vec() } else { crate::pake::PAKE_ALPN.to_vec() }];
     let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
     let mut c = quinn::ClientConfig::new(Arc::new(q));
     c.transport_config(Arc::new(crate::transport_config()));

@@ -131,7 +131,7 @@ mod tests {
             let c = PlainSocket::wrap(std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap();
             let mut client =
                 quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), None, c, runtime).unwrap();
-            client.set_default_client_config(tls::client_config(id.fingerprint()).unwrap());
+            client.set_default_client_config(tls::client_config(Some(id.fingerprint())).unwrap());
             let accept = tokio::spawn(async move {
                 let conn = server.accept().await.unwrap().await.unwrap();
                 let (mut send, mut recv) = conn.accept_bi().await.unwrap();

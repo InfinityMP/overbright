@@ -30,8 +30,8 @@ writes no online files and the game plays exactly as without this feature. It is
   - **Over the internet**: forward UDP port 27020 on the host's router to the host's computer, and allow it in
     the host's firewall. The host types their public address in the launcher (see below).
 
-The connection is encrypted. The join code carries the fingerprint of the host's key, so a game only connects
-to the host whose code it was given.
+The connection is encrypted, and a game only plays with the host whose code it was given. How that works, in plain
+words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-wrong-host-out).
 
 ## Host a game
 
@@ -41,9 +41,13 @@ to the host whose code it was given.
 4. Set **Mode** to **Host a game**.
 5. **Address others use**: leave it empty on a local network (the launcher uses this computer's local
    address). For the internet, type your public IP address.
-6. The page shows the **Join code**. Press **Copy** and send the code to the other players. The code stays the
-   same next time, as long as the address does not change.
-7. Press **Play**. The game starts and hosts.
+6. The page shows the **Join code** (for example `K7Q2-9XMB-RT47-AB`: 14 characters for an IPv4 address on the
+   usual port) and, under it, the **Room code** that is enough for players on the same network (for example
+   `R7KQ-2XMB-T4A`: 11 characters). Press **Copy** and send the code to the other players. A new code is made for
+   every game you host, so copy the code again before you press Play, and again next time.
+7. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
+   shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
+   whoever still wants to join.
 8. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Sprint**, then
    the sprint track.
 
@@ -52,12 +56,93 @@ to the host whose code it was given.
 1. Start the launcher and open **Settings → Advanced → Online (experimental)**.
 2. Switch **Online play** on and type **Your name**. Names must differ from the other players' names.
 3. Set **Mode** to **Join a game**.
-4. Paste the host's code into **Join code** (the **Paste** button takes it from the clipboard). The page says
+4. Paste the host's code into **Join code** (Ctrl+V, Shift+Insert or the **Paste** button; spaces and line
+   breaks around the code, or inside it, do not matter, and upper or lower case does not either). On the same
+   network as the host, the 11-character room code is enough: the game finds the host by itself. The page says
    when the code has a typo.
 5. Press **Play**, then start free roam. You see the host and the other players there. When the host picks a
    sprint, your game loads it and the race starts on its own.
 
 To play offline again, switch **Online play** off on the same page.
+
+## Copy and paste
+
+Every text field in the launcher takes **Ctrl+V** (or **Shift+Insert**) to paste, **Ctrl+C** (or **Ctrl+Insert**)
+to copy the whole text, **Ctrl+X** to cut it and **Ctrl+A** to select it all, so that what you type or paste
+replaces it. Overbright talks to the system clipboard itself, on Windows, macOS, X11 and Wayland (compositors that
+offer the data-control protocol, such as KDE and wlroots-based ones; on GNOME it goes through XWayland), so no
+helper such as `wl-clipboard` or `xclip` is needed; if they are installed they serve as a fallback. When the
+clipboard cannot be reached, the page says so and the code can still be typed.
+
+## How the code keeps the wrong host out
+
+This section explains, in plain words, why a code lets in the players who were given it and nobody else, and what
+an attacker can still try.
+
+**What a code holds.** A room code has two parts: a **room part** of 4 characters (20 bits, about a million values)
+and a **secret** of 6 characters (30 bits, about a billion values), then one check character that catches typos
+(31 in 32 of them). The room part only says which host to look for. It is all that a helper on the way, such as
+the local network's "who hosts here" question or, later, a meeting server or a relay, ever sees. The secret never
+leaves the two games: it is not sent, not in the clear and not encrypted. The code with the address (for the
+internet) holds the host's address and port and the same secret, and no room part.
+
+**How the two games prove the secret.** The connection is encrypted first (QUIC with TLS 1.3). The joiner accepts
+the host's certificate at that point only provisionally: it does not know the host's key yet, and a stranger could
+show any certificate. Then both games run a password-authenticated key exchange (SPAKE2 in its two-role form, a
+*balanced* exchange: both sides hold the same secret, neither keeps something the other lacks). Each side sends one
+message built from the secret and fresh random numbers; from the two messages, both compute a key. Only when both
+used the same secret do they get the same key. Each side then sends a confirmation: a hash over that key, the
+encrypted connection's own exported key material, the hash of the host's certificate, the protocol version and both
+messages. The host sends its confirmation first; the joiner checks it and only then sends its own; the host checks
+that. Only when both confirmations match is the joiner in.
+
+**Why a man in the middle fails.** Somebody between the two games (a relay that takes the encryption apart, a fake
+host, a hijacked router) has two separate encrypted connections, one to each game, with different key material and,
+for the joiner, its own certificate. The confirmations cover the connection's key material and the certificate, so
+a confirmation made on one connection does not match on the other: passing the messages along unchanged fails at
+both ends. Making its own messages needs the secret. The connection's key material already depends on the
+certificate, so covering the certificate as well is a second, independent tie of the proof to this host.
+
+**Why guessing is the only attack, and why it is limited.** The exchange's messages say nothing about the secret to
+somebody who records them, and a recording cannot be used to test guesses later (offline): each message carries
+fresh randomness, and checking a guess needs a live run with the real host. A stranger who knows where the host is
+can therefore test one guess per connection, no more. The host counts every try, a try that is dropped half way
+(say, by a guesser who saw that the host's confirmation did not match and hung up) included:
+
+- After **5** wrong tries on one code, counted from every address together (a relay would hide where they come
+  from), the host makes a new code: a new secret and a new room part. The host sees "Code renewed (n failed tries)"
+  with the new code. So a guess succeeds with at most 5 in 2^30, about 1 in 200 million, per code.
+- At most 5 tries ever run against one code at the same time; more wait until one has ended.
+- One address gets **3** wrong tries; then the host takes no more tries from it for 10 minutes.
+- Before any of this, the host limits how many new connections one address may open (8 at once, then 12 a minute).
+  A connection over the limit is refused before the exchange starts and costs the host almost nothing.
+
+A renewed code does not touch the players already in the room: their connections were proven with the old code and
+stay. The players who still want to join need the new code.
+
+**Before both confirmations pass, the host gives nothing away.** It does not read the joiner's control messages, so
+it handles no join; it sends no room state, so no player names; and it relays no positions. The joiner, for its
+part, sends no confirmation and no game data (no name, no position) before it has checked the host's
+confirmation.
+
+**After the join.** The joiner keeps the fingerprint of the host's certificate, which the exchange has now proven.
+If its connection drops, it comes back with that fingerprint pinned and its resume token, so it reaches the same
+host even after the code was renewed, and a different host is refused. A game that hosts takes such a pinned
+connection only to give a dropped player its slot back: knowing the fingerprint is not enough to join, because the
+fingerprint is no secret (every game that connects sees the certificate).
+
+**Other versions.** The exchange starts with the protocol version. A game of another version is refused with words
+that say both players need the same version, and that costs no try.
+
+**On the same network.** A joiner who has only the room code asks the local network who hosts that room (a UDP
+broadcast on port 27021 with the room part). Only the host of that room answers, with its port and nothing else; the
+answer is never larger than the question. The joiner then proves the secret to it as above, so an answer from a
+wrong machine only costs the joiner a refused connection.
+
+**Long codes of 0.10.0.** Codes of 39 characters (IPv4) hold the host's key fingerprint and no secret. They prove the
+host, not the joiner: whoever can reach a host that takes long codes may join, as in 0.10.0. A game that hosts does
+not offer long codes and takes no new player with one. The dedicated server still takes them unless started with
+`--no-long-codes`; a server that should be protected by the room code's secret must use that option.
 
 ## What is not there yet (#616)
 
@@ -75,6 +160,14 @@ To play offline again, switch **Online play** off on the same page.
   open in the host's firewall, and, over the internet, that the router forwards it and the code was made with
   the public address.
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
+- **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
+  or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
+- **"the host is not taking tries from here right now"**: three wrong codes came from your address; wait ten minutes
+  and use the host's current code.
+- **"the host runs another Overbright version"**: both players need the same release.
+- **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
+  not running yet. Use the code with the address.
+- **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
 - **Name taken**: pick another name; each name in a room is used once.
 - A log of the session is in the game's log file ([where Overbright keeps its files](platform-dirs.md)).
   Attach it to a bug report ([troubleshooting](../troubleshooting.md)).
@@ -82,7 +175,8 @@ To play offline again, switch **Online play** off on the same page.
 ## For developers
 
 - Crates: `crates/ob-net-proto` (the messages and their checks), `crates/ob-net` (the transport: QUIC with a
-  pinned self-signed certificate, join codes, clock sync), `crates/ob-server` (rooms, the pose relay and the
+  self-signed certificate, room and join codes (`code.rs`) with the secret exchange and the try counting of
+  `pake.rs`, LAN discovery by room part, clock sync), `crates/ob-server` (rooms, the pose relay and the
   sprint race flow; a library the hosting game runs in-process, and the `ob-server` program, see
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),

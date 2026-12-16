@@ -1,8 +1,8 @@
-//! The system clipboard for the windows' text fields (Studio and the map editor): licence-clean, because it is the
-//! system's own copy and paste tools (`ob_menus::diag::clipboard`) and no clipboard library; egui-winit is built
+//! The system clipboard for the windows' text fields (Studio and the map editor): it goes through
+//! `ob_menus::diag::clipboard` (native on Linux, the system's own tools as a fallback); egui-winit is built
 //! without its clipboard feature, so inside the program it keeps only a private clipboard and this module joins it to
 //! the system's: a paste shortcut first reads the system clipboard into it, and what the window copies is also put on
-//! the system clipboard. A machine with no tool keeps working as before (copy and paste inside the window).
+//! the system clipboard. A machine whose clipboard cannot be reached keeps working as before (copy and paste inside the window).
 
 use winit::event::{ElementState, WindowEvent};
 use std::sync::atomic::{AtomicU8, Ordering};

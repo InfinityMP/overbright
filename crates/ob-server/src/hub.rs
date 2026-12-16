@@ -125,6 +125,9 @@ pub(crate) struct Conn {
     ping: Bucket,
     /// Poses dropped in the current second, and when the second began.
     pose_drops: (u32, u64),
+    /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
+    /// codes): it may only take an old slot back with its resume token.
+    resume_only: bool,
 }
 
 pub(crate) struct Player {
@@ -222,8 +225,17 @@ impl Hub {
             pose: Bucket::new(4.0, c.pose_hz as f64 * 1.25, now),
             ping: Bucket::new(20.0, 10.0, now),
             pose_drops: (0, now),
+            resume_only: false,
         };
         self.conns.insert(cid, conn);
+    }
+
+    /// A new connection that may only take an old slot back ([`ClientMsg::Join`] with a valid resume token).
+    pub fn connect_resume_only(&mut self, cid: ConnId, now: u64) {
+        self.connect(cid, now);
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.resume_only = true;
+        }
     }
 
     /// The connection is gone (closed, lost, or removed by [`Out::Close`]).
@@ -389,6 +401,9 @@ impl Hub {
             if reuse_id.is_some() {
                 self.reservations.remove(&r.player);
             }
+        }
+        if reuse_id.is_none() && self.conns.get(&cid).is_some_and(|c| c.resume_only) {
+            return self.refuse(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
         }
         if self.players.len() >= self.cfg.max_players {
             return self.refuse(cid, RefuseReason::ServerFull, now);

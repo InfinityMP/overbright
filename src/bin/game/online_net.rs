@@ -14,7 +14,7 @@
 //! go out every second tick (30 Hz, the server's cap) and arrive stamped with the server clock, so the interpolators
 //! show every remote car smoothly at any frame rate.
 
-use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, ServerIdentity};
+use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
     Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RefuseReason, RoomState,
     ServerMsg,
@@ -51,7 +51,7 @@ pub(crate) enum Role {
     /// Run the server in this process and play on it.
     Host { identity: PathBuf, advertise: Option<IpAddr>, port: u16 },
     /// Join the server a join code names.
-    Join(JoinCode),
+    Join(JoinTarget),
 }
 
 /// What an online run needs.
@@ -81,7 +81,7 @@ impl OnlineConfig {
             }
             let role = match (join, host) {
                 (Some(_), Some(_)) => return Err("online: host and join together".to_string()),
-                (Some(code), None) => Role::Join(JoinCode::parse(&code).map_err(|e| format!("online: {e}"))?),
+                (Some(code), None) => Role::Join(JoinTarget::parse(&code).map_err(|e| format!("online: {e}"))?),
                 (None, Some(identity)) => {
                     let advertise = match get(env::ADVERTISE).filter(|s| !s.trim().is_empty()) {
                         Some(a) => {
@@ -189,7 +189,10 @@ impl ClockUnwrap {
 /// The connection and what hangs off it.
 pub(crate) struct Net {
     client: Client,
-    server: Option<ServerHandle>,
+    /// The hosted server and the address its join code names.
+    server: Option<(ServerHandle, IpAddr)>,
+    /// Code renewals already told to the host.
+    renewals_told: u32,
     /// The join code of a hosted game, as text.
     pub(crate) code: Option<String>,
     feed: FeedSender,
@@ -223,15 +226,36 @@ impl Net {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
                 let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
                 s.identity = Some(id);
+                // The room code is kept beside the identity: the launcher showed it, and makes a new one when the hosted
+                // session is over.
+                s.code = Some(
+                    ob_net::RoomCode::load_or_create(&ob_net::RoomCode::file_beside(identity))
+                        .map_err(|e| format!("online: {e}"))?,
+                );
+                // The launcher shows no long code: new players need the secret; a pinned certificate only takes a
+                // dropped player's slot back.
+                s.accept_long_codes = false;
                 // The server's default countdown is long enough for the start scene to play out before the green.
                 s.config = ServerConfig::default();
                 let h = s.start().map_err(|e| format!("online: the server did not start: {e}"))?;
                 let ip = advertise.or_else(ob_net::local_address_guess).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
                 let text = h.join_code(ip).to_text();
                 let own = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
-                (Some(h), Some(text), own)
+                (Some((h, ip)), Some(text), own)
             }
-            Role::Join(code) => (None, None, *code),
+            Role::Join(target) => {
+                let code = match target {
+                    JoinTarget::Direct(c) => *c,
+                    // A room code: its host answers on the local network to its room part.
+                    JoinTarget::Room(room) => ob_net::discovery::join_by_room(
+                        *room,
+                        ob_net::discovery::DISCOVERY_PORT,
+                        std::time::Duration::from_millis(1500),
+                    )
+                    .map_err(|e| format!("online: {e}"))?,
+                };
+                (None, None, code)
+            }
         };
         Self::connect(&cfg.name, join, car, color, car_names, server, code)
     }
@@ -243,7 +267,7 @@ impl Net {
         car: u16,
         color: u32,
         car_names: Vec<String>,
-        server: Option<ServerHandle>,
+        server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (tx, rx) = ob_presence::feed();
@@ -254,6 +278,7 @@ impl Net {
         let net = Net {
             client,
             server,
+            renewals_told: 0,
             code: host_code,
             feed: tx,
             car_names,
@@ -370,7 +395,27 @@ impl Net {
                 }
             }
         }
+        self.check_code();
         std::mem::take(&mut self.out)
+    }
+
+    /// Hosting: after five wrong tries the server renewed the room code. The players in the room stay; the host is
+    /// told the new code to give to the next ones.
+    fn check_code(&mut self) {
+        let Some((h, ip)) = &self.server else { return };
+        let st = h.code_status();
+        if st.renewals == self.renewals_told {
+            return;
+        }
+        self.renewals_told = st.renewals;
+        let text = h.join_code(*ip).to_text();
+        log::warn!("online: code renewed ({} failed tries)", st.failed_tries);
+        self.out.push(NetEvent::Notice(format!(
+            "Code renewed ({} failed tries). New code: {text} (same network: {})",
+            st.failed_tries,
+            st.code.to_text()
+        )));
+        self.code = Some(text);
     }
 
     fn forget_all(&mut self) {
@@ -556,7 +601,7 @@ impl Net {
     pub(crate) fn close(self) {
         self.client.close();
         drop(self.client);
-        if let Some(s) = self.server {
+        if let Some((s, _)) = self.server {
             s.stop();
         }
     }
@@ -564,7 +609,7 @@ impl Net {
     /// Tests: the in-process server's handle.
     #[cfg(test)]
     pub(crate) fn server(&self) -> Option<&ServerHandle> {
-        self.server.as_ref()
+        self.server.as_ref().map(|(h, _)| h)
     }
 
     /// Tests: the client's connection.
@@ -592,7 +637,7 @@ mod tests {
 
     #[test]
     fn a_request_is_checked() {
-        let code = JoinCode::new("127.0.0.1:27020".parse().unwrap(), [7; ob_net::FINGERPRINT_LEN]).to_text();
+        let code = JoinCode::with_secret("127.0.0.1:27020".parse().unwrap(), ob_net::Secret::from_bits(7)).to_text();
         let ok = OnlineConfig::from_vars(vars(&[(env::NAME, "Ann"), (env::JOIN, &code)])).unwrap().unwrap();
         assert!(matches!(ok.role, Role::Join(_)));
         assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, &code)])).unwrap().is_err(), "no name");

@@ -23,9 +23,15 @@ fn start(link: Option<LinkProfile>, config: ServerConfig) -> (ServerHandle, Join
     s.config = config;
     s.link = link;
     s.max_per_ip = 32;
+    // Every bot comes from 127.0.0.1: the per-address limits would cut the tests short.
+    s.limits = loopback_limits();
     let h = s.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     (h, code)
+}
+
+fn loopback_limits() -> ob_net::Limits {
+    ob_net::Limits { handshake_burst: 1000, handshakes_per_minute: 60_000, ..ob_net::Limits::default() }
 }
 
 fn profile(name: &str) -> Profile {
@@ -420,18 +426,233 @@ fn a_dropped_client_comes_back_with_its_token_and_a_closed_one_can_rejoin() {
 }
 
 #[test]
-fn a_wrong_certificate_is_refused() {
+fn a_wrong_secret_or_certificate_is_refused_and_the_codes_all_work() {
     let (h, code) = start(None, cfg());
-    let mut wrong = code;
-    wrong.fingerprint[0] ^= 1;
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    // A wrong secret (a typo that passed the code's check, or a guess).
+    let ob_net::Auth::Secret(s) = code.auth else { panic!("a short code") };
+    let wrong = JoinCode::with_secret(code.addr, ob_net::Secret::from_bits(s.bits() ^ 1));
     let mut bot = Bot::join(&wrong, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut bot], 10, |x| x[0].closed.is_some()), "gave up");
     assert!(!bot.connected && bot.player.is_none());
     assert_eq!(h.players(), 0);
-    // The right code works, and so does its text form.
+    // A wrong long-code fingerprint (a swapped certificate) is refused as before.
+    let mut fp_wrong = h.long_join_code(lo);
+    if let ob_net::Auth::Fingerprint(f) = &mut fp_wrong.auth {
+        f[0] ^= 1;
+    }
+    let mut bot = Bot::join(&fp_wrong, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut bot], 10, |x| x[0].closed.is_some()), "gave up");
+    assert!(!bot.connected && bot.player.is_none());
+    // The right short code works, so does its text form, and so does the 0.10.0 long code.
     let again = JoinCode::parse(&code.to_text()).unwrap();
+    assert_eq!(again.to_text().chars().filter(|c| *c != '-').count(), 18, "an IPv4 code on a non-default port");
     let mut ok = Bot::join(&again, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut ok], 10, |x| x[0].player.is_some()));
+    let long = JoinCode::parse(&h.long_join_code(lo).to_text()).unwrap();
+    let mut old = Bot::join(&long, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut ok, &mut old], 10, |x| x[1].player.is_some()));
+    h.stop();
+}
+
+/// A server as the game hosts it: no long codes (a pinned connection only takes a slot back), discovery on a free port.
+fn start_hosted(limits: ob_net::Limits) -> (ServerHandle, JoinCode) {
+    let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config = cfg();
+    s.max_per_ip = 32;
+    s.discovery = Some(0);
+    s.accept_long_codes = false;
+    s.limits = limits;
+    let h = s.start().expect("server starts");
+    let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    (h, code)
+}
+
+/// Waits until the server's code status holds `pred` (the host counts a try when the joiner's hang-up arrives).
+fn status_until(h: &ServerHandle, pred: impl Fn(&ob_net::CodeStatus) -> bool) -> ob_net::CodeStatus {
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        let st = h.code_status();
+        if pred(&st) || Instant::now() > end {
+            return st;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn wrong_secret(code: &JoinCode, flip: u32) -> JoinCode {
+    let ob_net::Auth::Secret(s) = code.auth else { panic!("a short code") };
+    JoinCode::with_secret(code.addr, ob_net::Secret::from_bits(s.bits() ^ flip))
+}
+
+#[test]
+fn the_room_code_finds_the_host_on_the_network_and_one_address_is_cut_off_after_three_wrong_tries() {
+    let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 1000, ..ob_net::Limits::default() });
+    let dport = h.discovery_port().expect("discovery is on");
+    // The room code alone finds this host on the machine's own network; another room part finds nothing.
+    let room = h.room_code();
+    let found = ob_net::discovery::join_by_room(room, dport, Duration::from_millis(600)).expect("found");
+    assert_eq!(found.addr.port(), code.addr.port());
+    let other = ob_net::RoomCode { room: ob_net::RoomId::from_bits(room.room.bits() ^ 1), secret: room.secret };
+    assert!(ob_net::discovery::join_by_room(other, dport, Duration::from_millis(400)).is_err());
+    let mut ok = Bot::join(&found, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut ok], 10, |x| x[0].player.is_some()));
+    for i in 0..4u32 {
+        let mut b = Bot::join(&wrong_secret(&code, i + 1), "mallory", "lobby", None, None);
+        assert!(wait(&mut [&mut b], 10, |x| x[0].closed.is_some()));
+        if i == 0 {
+            let why = b.closed.clone().unwrap();
+            assert!(why.contains("the code is wrong"), "{why}");
+        }
+    }
+    let mut again = Bot::join(&code, "carl", "lobby", None, None);
+    assert!(wait(&mut [&mut again], 10, |x| x[0].closed.is_some()), "this address used up its tries");
+    assert!(!again.connected);
+    assert!(again.closed.as_deref().unwrap().contains("not taking tries from here"), "{:?}", again.closed);
+    let st = status_until(&h, |s| s.failed_tries >= 3);
+    assert_eq!((st.renewals, st.failed_tries), (0, 3), "three wrong tries do not renew the code for everybody");
+    assert_eq!(h.players(), 1);
+    h.stop();
+}
+
+/// A stranger burns codes (here from one address that may make all five wrong tries; through a relay they all come
+/// from one address too). The code is renewed after five; the players already in the room stay connected and keep
+/// exchanging positions; the old code no longer joins; the new one does.
+#[test]
+fn a_stranger_burning_codes_renews_the_code_and_the_players_in_the_room_stay() {
+    let (h, code) = start_hosted(ob_net::Limits { failures_per_address: 100, ..loopback_limits() });
+    let old_room = h.room_code();
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2) && room_has(x[1], 2)));
+    for i in 0..ob_net::pake::MAX_FAILURES {
+        let mut m = Bot::join(&wrong_secret(&code, i + 1), "mallory", "lobby", None, None);
+        assert!(wait(&mut [&mut a, &mut b, &mut m], 10, |x| x[2].closed.is_some()));
+        assert!(m.player.is_none());
+    }
+    let st = status_until(&h, |s| s.renewals >= 1);
+    assert_eq!((st.renewals, st.failed_tries), (1, ob_net::pake::MAX_FAILURES));
+    assert_ne!(st.code, old_room, "a new code");
+    // The two players are still there and still see each other move.
+    assert!(a.closed.is_none() && b.closed.is_none(), "{:?} {:?}", a.closed, b.closed);
+    pose_exchange(&mut [&mut a, &mut b], 30);
+    assert!(a.poses.get(&b.player.unwrap()).is_some_and(|v| v.len() > 15), "ann still sees bob");
+    assert!(b.poses.get(&a.player.unwrap()).is_some_and(|v| v.len() > 15), "bob still sees ann");
+    assert_eq!(h.players(), 2);
+    // The old code is dead (even with the old secret); the new one joins.
+    let mut late = Bot::join(&code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut late], 10, |x| x[0].closed.is_some()));
+    assert!(late.player.is_none());
+    let new_code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_ne!(new_code, code);
+    let mut cat = Bot::join(&new_code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut cat], 10, |x| room_has(x[0], 3) && x[1].player.is_some()));
+    h.stop();
+}
+
+/// Before both confirmations pass, the joiner gets nothing of the room: no room state, no names, no positions, and
+/// nothing it sends is handled.
+#[test]
+fn before_the_confirmations_no_room_state_or_position_reaches_the_joiner() {
+    let (h, code) = start_hosted(loopback_limits());
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    let ob_net::Auth::Secret(secret) = code.auth else { panic!() };
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for right_secret in [false, true] {
+        let s = if right_secret { secret } else { ob_net::Secret::from_bits(secret.bits() ^ 7) };
+        let (got, conns) = rt.block_on(async {
+            let (_ep, conn) = ob_net::pake::connect_unproven(code.addr, Duration::from_secs(5)).await.unwrap();
+            // The host's half of the exchange arrives, then the joiner stalls (no confirmation) and tries to talk.
+            let (status, _send, _recv) =
+                ob_net::pake::half_exchange(&conn, s, PROTOCOL_VERSION, Duration::from_secs(5)).await.unwrap();
+            assert_eq!(status, 0);
+            if let Ok((mut cs, _)) = conn.open_bi().await {
+                for m in [
+                    ClientMsg::Hello { version: PROTOCOL_VERSION, build: "x".into() },
+                    ClientMsg::Join { room: "lobby".into(), profile: profile("eve"), resume: None },
+                ] {
+                    let _ = cs.write_all(&ob_net_proto::codec::encode_control(&m).unwrap()).await;
+                }
+            }
+            let mut got = Vec::new();
+            let end = tokio::time::Instant::now() + Duration::from_millis(1500);
+            while let Ok(r) = tokio::time::timeout_at(end, async {
+                tokio::select! {
+                    d = conn.read_datagram() => format!("datagram {:?}", d.map(|b| b.len())),
+                    s = conn.accept_uni() => format!("uni stream {:?}", s.is_ok()),
+                    s = conn.accept_bi() => format!("bi stream {:?}", s.is_ok()),
+                }
+            })
+            .await
+            {
+                if r.contains("Err") {
+                    break;
+                }
+                got.push(r);
+            }
+            (got, h.connections())
+        });
+        // The others moved all the while.
+        pose_exchange(&mut [&mut a, &mut b], 5);
+        assert!(got.is_empty(), "the unconfirmed joiner received {got:?}");
+        assert_eq!(conns, 2, "the hub never heard of it");
+        assert_eq!(h.players(), 2);
+    }
+    assert_eq!(status_until(&h, |s| s.failed_tries >= 2).failed_tries, 2, "a stalled exchange counts as a wrong try, even with the right secret");
+    h.stop();
+}
+
+/// After a join, the joiner has the host's certificate fingerprint: a reconnect with the resume token pins it. On a
+/// host without long codes a pinned connection takes only its old slot back; a stranger who knows the fingerprint (it is
+/// not secret) gets no new slot.
+#[test]
+fn a_reconnect_pins_the_proven_certificate_and_a_pin_alone_takes_no_new_slot() {
+    let (h, code) = start_hosted(loopback_limits());
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    assert_eq!(b.c.host_fingerprint(), Some(h.fingerprint()), "the proven certificate is kept");
+    let pinned = b.c.resume_code().expect("a resume code");
+    assert_eq!(pinned, h.long_join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    let (id_b, resume) = (b.player.unwrap(), b.resume());
+    b.c.abandon();
+    let mut b2 = Bot::join(&pinned, "bob", "lobby", None, Some(resume));
+    assert!(wait(&mut [&mut a, &mut b2], 15, |x| x[1].player.is_some()), "{:?}", b2.refused);
+    assert_eq!(b2.player, Some(id_b), "the same slot");
+    let mut eve = Bot::join(&pinned, "eve", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut eve], 10, |x| x[1].refused.is_some() || x[1].closed.is_some()));
+    assert!(eve.player.is_none(), "a pin is no way in");
+    let mut forged = Bot::join(&pinned, "eve", "lobby", None, Some(Resume { player: id_b, token: [1; 16] }));
+    assert!(wait(&mut [&mut a, &mut forged], 10, |x| x[1].refused.is_some() || x[1].closed.is_some()));
+    assert!(forged.player.is_none(), "nor is a made-up token");
+    // Another host on the same address (another certificate) is refused by the pin.
+    let mut other = pinned;
+    if let ob_net::Auth::Fingerprint(f) = &mut other.auth {
+        f[3] ^= 0x40;
+    }
+    let mut c = Bot::join(&other, "bob", "lobby", None, Some(resume));
+    assert!(wait(&mut [&mut c], 10, |x| x[0].closed.is_some()));
+    assert!(!c.connected);
+    assert_eq!(h.players(), 2);
+    h.stop();
+}
+
+#[test]
+fn handshakes_beyond_the_rate_limit_are_refused_before_the_exchange() {
+    let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 2, handshakes_per_minute: 1, ..ob_net::Limits::default() });
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let mut b = Bot::join(&code, "bob", "lobby", None, None);
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| x[1].player.is_some()));
+    let mut c = Bot::join(&code, "cat", "lobby", None, None);
+    assert!(wait(&mut [&mut c], 10, |x| x[0].closed.is_some()), "the third handshake from this address in a minute");
+    assert!(!c.connected);
+    assert_eq!(h.code_status().failed_tries, 0, "refused before any try");
     h.stop();
 }
 

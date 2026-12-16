@@ -66,7 +66,9 @@ The online crates (`crates/ob-net-proto`, `crates/ob-net`, `crates/ob-server`) u
 `quinn`, `quinn-proto` and `quinn-udp` (QUIC; MIT OR Apache-2.0, by the quinn contributors,
 https://github.com/quinn-rs/quinn), `rustls` and `rustls-webpki` (TLS 1.3 with the `ring` provider; Apache-2.0 OR ISC OR MIT,
 https://github.com/rustls/rustls), `rcgen` (the server's self-signed certificate; MIT OR Apache-2.0,
-https://github.com/rustls/rcgen), `postcard` (message encoding; MIT OR Apache-2.0, https://github.com/jamesmunns/postcard),
+https://github.com/rustls/rcgen), `spake2` with `curve25519-dalek` and `hkdf` (the room code's password-authenticated
+key exchange; MIT OR Apache-2.0 / BSD-3-Clause, by the RustCrypto and dalek-cryptography contributors,
+https://github.com/RustCrypto/PAKEs), `postcard` (message encoding; MIT OR Apache-2.0, https://github.com/jamesmunns/postcard),
 and `tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), with the crates they bring in (`x509-parser`,
 `asn1-rs`, `der-parser`, `yasna`, `socket2`, `time` and others, all MIT, Apache-2.0, BSD or ISC). All are
 GPL-3-compatible. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release, which

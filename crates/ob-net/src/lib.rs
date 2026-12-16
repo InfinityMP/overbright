@@ -2,10 +2,12 @@
 //!
 //! One connection per client: a reliable stream for control messages ([`ob_net_proto`] frames) and datagrams for
 //! poses and clock sync. The server has a self-signed certificate; the client pins its fingerprint, which travels in
-//! the join code ([`JoinCode`]), so no certificate authority is involved.
+//! the long join code ([`JoinCode`]); a short code instead proves the host by a shared secret ([`pake`]). No
+//! certificate authority is involved.
 //!
 //! - [`ServerIdentity`]: the key and certificate (made fresh, or kept in a file for a stable join code);
-//! - [`JoinCode`]: server address plus fingerprint, as short text;
+//! - [`JoinCode`]: server address plus secret (or, from 0.10.0, fingerprint), as short text; [`JoinTarget`] also reads a
+//!   room code ([`RoomCode`]: room part plus secret), whose host [`discovery`] finds on the local network;
 //! - [`Client`]: what the game calls (its own thread, no async in the game): connect, send, poll events, read the
 //!   server clock and the connection stats;
 //! - [`listen`]: the server's endpoint (used by `ob-server`);
@@ -18,13 +20,16 @@ pub mod client;
 pub mod clock;
 pub mod code;
 pub mod identity;
+pub mod discovery;
 pub mod link;
+pub mod pake;
 mod plain_socket;
 pub mod stats;
 mod tls;
 
 pub use client::{Client, ClientEvent, ClientOptions, JoinRequest};
-pub use code::JoinCode;
+pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
+pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
 pub use link::LinkProfile;
 pub use stats::NetStats;
@@ -84,7 +89,8 @@ pub(crate) fn transport_config() -> quinn::TransportConfig {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(IDLE_TIMEOUT / 3));
     t.max_idle_timeout(Some(quinn::IdleTimeout::try_from(IDLE_TIMEOUT).expect("idle timeout fits")));
-    t.max_concurrent_bidi_streams(1u8.into());
+    // The first stream proves a short code's secret, the second carries the control messages.
+    t.max_concurrent_bidi_streams(2u8.into());
     t.max_concurrent_uni_streams(0u8.into());
     t.datagram_receive_buffer_size(Some(64 * 1024));
     t.datagram_send_buffer_size(64 * 1024);
@@ -117,7 +123,10 @@ pub async fn connect_raw(
     timeout: Duration,
 ) -> Result<(quinn::Endpoint, quinn::Connection), NetError> {
     note_attempt();
-    let cfg = tls::client_config(code.fingerprint)?;
+    let cfg = tls::client_config(match code.auth {
+        Auth::Fingerprint(f) => Some(f),
+        Auth::Secret(_) => None,
+    })?;
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     let bind: SocketAddr = if code.addr.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
     let socket = link::wrap_socket(std::net::UdpSocket::bind(bind)?, link, &*runtime)?;
@@ -125,11 +134,21 @@ pub async fn connect_raw(
         quinn::Endpoint::new_with_abstract_socket(quinn::EndpointConfig::default(), None, socket, runtime)?;
     endpoint.set_default_client_config(cfg);
     let connecting = endpoint.connect(code.addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
-    match tokio::time::timeout(timeout, connecting).await {
-        Ok(Ok(c)) => Ok((endpoint, c)),
-        Ok(Err(e)) => Err(NetError::Connect(e.to_string())),
-        Err(_) => Err(NetError::Connect("timed out".into())),
+    let conn = match tokio::time::timeout(timeout, connecting).await {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => return Err(NetError::Connect(e.to_string())),
+        Err(_) => return Err(NetError::Connect("timed out".into())),
+    };
+    if let Auth::Secret(secret) = code.auth {
+        // A host that is not the one the code names, or a wrong secret, ends here: nothing is sent before it.
+        if let Err(e) = pake::authenticate_joiner(&conn, secret, timeout).await {
+            // Tell the host at once (its try ends now and counts) rather than leaving it to time out.
+            conn.close(3u32.into(), b"not accepted");
+            let _ = tokio::time::timeout(Duration::from_millis(300), endpoint.wait_idle()).await;
+            return Err(e);
+        }
     }
+    Ok((endpoint, conn))
 }
 
 /// This machine's address on the local network, as the operating system would route a packet to the internet from
