@@ -1712,9 +1712,18 @@ drivetrain at +0x4C and the tuning block at +0x54.
     the highlighted part fitted (Choose Individual Parts), with the
     package's parts fitted (0x521350), or with the category's parts off
     (0x521A30); a locked option shows the car as it is.
-  * The car lot's bars (0x497CD0) take the same three ratings of the car
-    as it comes; their bar class (update 0x5273B0) is not ported: the
-    clone scales the authored fills.
+  * The car lot's bars (0x497CD0; the crib's 0x4962F0 the same) take the
+    same three ratings of the list entry's ride (0x511E00 +0x10): a stock
+    entry as it comes, a career slot's or My Cars record's car with its
+    performance parts (**observed** under Wine, #685: the save
+    `mycar_perf_only.sav`'s 206 record, Engine Street Package only, shows
+    its Acceleration bar ~11 px past the stock 206's in Quick Race's and
+    Customize's car selects, as the package screen's bar moves ~12 px from
+    stock; `Game::lot_stats`, test
+    `car_selects_rate_a_tuned_record_with_its_performance_parts`). A
+    sponsor entry's bars stay the car's as it comes (**open**). Their bar
+    class (update 0x5273B0) is not ported: the clone scales the authored
+    fills.
 * **Engine** (constructor 0x5AA5B0, data = record +0x300): idle / redline /
   max rpm at +0x300/+0x304/+0x308, crank inertia +0x30C, four curves built
   from them:

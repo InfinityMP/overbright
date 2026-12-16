@@ -248,49 +248,50 @@ impl Game {
         ob_menus::frontend::layout(&self.game_data.assets, package, &state, now)
     }
 
-    /// The car lots and car selects.
-    fn car_lot_quads(&self, lot: &CarLot, now: f32) -> Vec<Quad> {
-        let profile = self.profile.as_ref();
-        // The three bars (0x497CD0): the shops' ratings of the car
-        // as it comes (0x5AC500 with no parts). The crib's select
-        // (0x4962F0) rates the list entry's car record (0x511E00:
-        // the slot's car with its performance parts, uniques and
-        // the body parts' aerodynamics).
-        let crib = lot.state == screens::LotState::CribSelect;
-        let ride = lot
-            .cars
-            .get(lot.selected)
-            .filter(|c| crib && c.placeholder.is_none())
-            .and_then(|c| profile?.slot_ride(c.slot?).map(|r| (c.slot.unwrap_or(0), r)));
-        let stats = lot
-            .cars
-            .get(lot.selected)
+    /// The car lot's three rating bars (acceleration, top speed,
+    /// handling) for the selected entry.
+    pub(crate) fn lot_stats(&self, lot: &CarLot) -> Option<[f32; 3]> {
+        // The three bars (0x497CD0 in the lots and Quick Race's and
+        // Customize's car selects, 0x4962F0 in the crib's): the shops'
+        // ratings of the list entry's ride (0x511E00 → +0x10 into
+        // 0x5B53B0 / 0x5B6A30 / 0x5B54A0), the ride the FE car shows: a
+        // career slot's or a My Cars record's car with its performance
+        // parts (and a slot's uniques and the body parts' aerodynamics); a
+        // stock entry as it comes (`Game::lot_entry_ride`). Wine, #685 (the
+        // save `mycar_perf_only.sav`): the 206 record with only the Engine
+        // Street Package shows its Acceleration bar ~11 px past the stock
+        // 206's in Quick Race's and Customize's car selects, as the shop's
+        // bars move from stock to that package.
+        let entry = lot.cars.get(lot.selected).filter(|c| c.placeholder.is_none());
+        let ride = entry.and_then(|c| self.lot_entry_ride(c));
+        entry
             .and_then(|c| self.game_data.car_records.iter().find(|(n, _)| *n == c.name))
             .map(|(_, r)| {
                 let mut r = r.clone();
-                match (&ride, profile) {
-                    (Some((slot, (car, installed, perf))), Some(p)) => {
-                        let uniques =
-                            if *slot == p.slot { &p.perf_uniques } else { &p.slots[*slot].perf_uniques };
-                        let mut all = perf.clone();
-                        all.extend(
-                            uniques.iter().filter(|&&i| i < 10).map(|&i| ob_assets::performance::UNIQUE_BASE + i),
-                        );
-                        self.fit_aero(car, installed, &mut all);
-                        ob_assets::performance::upgrade(&mut r, &self.game_data.career.packages, &|id| all.contains(&id));
+                match &ride {
+                    Some((_, _, perf)) => {
+                        ob_assets::performance::upgrade(&mut r, &self.game_data.career.packages, &|id| perf.contains(&id))
                     }
-                    _ => ob_assets::performance::upgrade(&mut r, &[], &|_| false),
+                    None => ob_assets::performance::upgrade(&mut r, &[], &|_| false),
                 }
                 let x = ob_assets::performance::ratings(&r, &self.game_data.career.stat_ranges);
                 [x.acceleration, x.top_speed, x.handling]
-            });
+            })
+    }
+
+    /// The car lots and car selects.
+    fn car_lot_quads(&self, lot: &CarLot, now: f32) -> Vec<Quad> {
+        let profile = self.profile.as_ref();
+        let crib = lot.state == screens::LotState::CribSelect;
+        let ride = lot.cars.get(lot.selected).and_then(|c| self.lot_entry_ride(c));
+        let stats = self.lot_stats(lot);
         let make = lot.cars.get(lot.selected).and_then(|c| self.game_data.career.makes.get(&c.name)).map(String::as_str);
         let mut quads = lot.quads(&self.game_data.assets, profile, make, stats, now);
         // The crib's select pushes the Visual Rating widget
         // (UI_Menu_Asset_Reputation, 0x557ED0) and rates the
         // entry's car (0x55B1B0 from the constructor 0x4F9AD0 and
         // each step, 0x4B05DE); a placeholder pops it (0x53D8D0).
-        if let Some((_, (car, installed, _))) = &ride {
+        if crib && let Some((car, installed, _)) = &ride {
             let r = self.visual_rating_car(car, installed);
             quads.extend(ob_menus::frontend::status::shop_rating_quads(&self.game_data.assets, r, r, now));
         }
