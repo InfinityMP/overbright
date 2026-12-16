@@ -572,20 +572,20 @@ pub(super) fn tournament(game: &mut Game) -> Result<()> {
 pub(super) fn particles(game: &mut Game) -> Result<()> {
     // The particle effects: a solid-wall scrape bursts glow and sparks
     // (XECS_SOLID_WALL), which fall and die within their lives.
-    if let Some(d) = game.sim.drive.as_mut() {
+    if let (Some(d), Some(v)) = (game.sim.drive.as_mut(), game.sim.view.as_mut()) {
         let at = d.state.position;
         ob_assets::particles::drain();
         ob_assets::particles::post_contact(20, at, 30.0, 50.0, Vec3::new(20.0, 0.0, 0.0), Vec3::Y);
-        d.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
-        let born = d.effects.system.particles.len();
+        v.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
+        let born = v.effects.system.particles.len();
         anyhow::ensure!(born >= 10, "wall burst particles: {born}");
         for _ in 0..90 {
-            d.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
+            v.effects.step(&d.world, at, &[], &[], 1.0 / 60.0, &crate::sim::TickSettings::take(&[0; 22]));
         }
         anyhow::ensure!(
-            d.effects.system.particles.is_empty(),
+            v.effects.system.particles.is_empty(),
             "particles outlive 1.5 s: {}",
-            d.effects.system.particles.len()
+            v.effects.system.particles.len()
         );
         println!("particles: a wall burst spawned {born}");
     }

@@ -1141,11 +1141,11 @@ impl Game {
     /// start (the race is gone, no road there) leaves the old drive as it
     /// was. Between two frames only (Studio's link).
     pub(crate) fn restart_map_test(&mut self, t: &crate::shell::cli::MapTest) -> Result<()> {
-        let old = self.sim.drive.take();
+        let old = (self.sim.drive.take(), self.sim.view.take());
         self.loads.preload = None;
         self.loads.kept_ahead = None;
         if let Err(e) = self.map_focus(t) {
-            self.sim.drive = old;
+            (self.sim.drive, self.sim.view) = old;
             return Err(e);
         }
         match self.start_map_target(t) {
@@ -1154,7 +1154,7 @@ impl Game {
             Ok(()) => Ok(()),
             Err(e) => {
                 if self.sim.drive.is_none() {
-                    self.sim.drive = old;
+                    (self.sim.drive, self.sim.view) = old;
                 }
                 Err(e)
             }

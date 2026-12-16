@@ -101,7 +101,7 @@ fn ending_burnout_emits_tyre_smoke() {
         let d = game.sim.drive.as_ref().unwrap();
         let lib = &d.world.emitters;
         smoke = smoke.max(
-            d.effects
+            game.sim.view.as_ref().unwrap().effects
                 .system
                 .particles
                 .iter()

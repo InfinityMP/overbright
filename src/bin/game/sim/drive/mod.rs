@@ -24,16 +24,10 @@ pub(crate) struct Drive {
     /// settings' at the drive's load.
     pub(crate) fov_offset: f32,
     pub(crate) camera: Camera,
-    pub(crate) fog: FogState,
-    /// The screen tint maps, smoothed at the camera (0x5D7800).
-    pub(crate) tint: ScreenTintState,
     /// Effect controller slot 0 as the NIS SCREEN_FLASH drives it
-    /// (0x5DBD80(1), drawn by the tint pass 0x5C7870).
+    /// (0x5DBD80(1), drawn by the tint pass 0x5C7870). The session's scene
+    /// phase steps it, so it stays with the simulation state.
     pub(crate) screen_flash: ob_sim::screen_flash::ScreenFlash,
-    /// The horizon fog's visibility, smoothed at the camera (0x5DB910).
-    pub(crate) horizon_fog: ob_assets::horizon_fog::HorizonFog,
-    /// Motion blur's level (0x870900) and the camera's velocity (+0x1E0).
-    pub(crate) motion: ob_assets::motion_blur::MotionBlur,
     /// The sky cycle (0x60FAB0) and the world clock it reads (0x7FB718:
     /// 1.0 s at track load).
     pub(crate) time_of_day: TimeOfDay,
@@ -48,25 +42,10 @@ pub(crate) struct Drive {
     /// (Camera_Factory 0x0F / 0x10; 0 none), set by `event_shot`.
     pub(crate) event_mover: u32,
     pub(crate) node_counts: (u32, u32),
-    /// The street lamps' probed mirror heights for the road reflection's
-    /// flares (each flare record's +0x1C).
-    pub(crate) flare_mirrors: ob_assets::glow::MirrorHeights,
-    /// The flare pools (0x82CC30) as view 1's scenery cull filled them
-    /// this frame, and the world clock they were last emptied at.
-    pub(crate) flare_pools: ob_assets::glow::Pools,
-    pub(crate) flare_pools_clock: f32,
-    /// The native visuals' tick output (S_n) and the tint's and
-    /// the flare blink's tick state (`render::visuals`).
-    pub(crate) vis: crate::render::visuals::DriveVisuals,
-    /// `fill_flare_pools`' list of the frame's light placements (kept for
-    /// its allocation).
-    pub(crate) flare_lights: Vec<usize>,
     /// Knock-over props, and every knocked one's pose for the renderer
     /// (kept, so a new renderer gets them too).
     pub(crate) props: Props,
     pub(crate) posed: std::collections::HashMap<usize, glam::Mat4>,
-    /// The particle effects.
-    pub(crate) effects: Effects,
     /// What the track's barriers are set up for (0x578070).
     pub(crate) barriers: BarrierSetup,
     /// The human input's hydraulics (0x407400, 0x4078A0).

@@ -191,10 +191,10 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
     g.u(u64::from(game.pacing.clocks.world_counter));
     g.u(game.profile.as_ref().map_or(u64::MAX, |p| p.cash as u64));
     g.f(game.scenes.shop.as_ref().map_or(f32::NAN, |s| s.frame));
-    if let Some(d) = game.sim.drive.as_ref() {
+    if let (Some(d), Some(view)) = (game.sim.drive.as_ref(), game.sim.view.as_ref()) {
         g.u(u64::from(d.world_clock.tick));
-        g.u(u64::from(d.effects.rng.0));
-        g.f(d.effects.clock);
+        g.u(u64::from(view.effects.rng.0));
+        g.f(view.effects.clock);
     }
     let race = match &game.mode {
         Mode::Race(race) => Some(race),
@@ -361,8 +361,8 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
     // The overbright level on the tick (the post's own no longer
     // steps once the frame hands it the tick's).
     v.u(u64::from(game.visuals.level.0.to_bits()));
-    if let Some(d) = game.sim.drive.as_ref() {
-        let sys = &d.effects.system;
+    if let (Some(d), Some(view)) = (game.sim.drive.as_ref(), game.sim.view.as_ref()) {
+        let sys = &view.effects.system;
         x.u(sys.particles.len() as u64);
         for p in &sys.particles {
             x.u(u64::from(p.key) | u64::from(p.description) << 32);
@@ -370,15 +370,15 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
             x.v3(p.position);
         }
         x.update(d.weather.dev_state().as_bytes());
-        for b in d.fog.dev_bits().into_iter().chain(d.tint.dev_bits()) {
+        for b in view.fog.dev_bits().into_iter().chain(view.tint.dev_bits()) {
             v.u(u64::from(b));
         }
-        v.u(u64::from(d.horizon_fog.dev_bits()));
-        for b in d.motion.dev_bits() {
+        v.u(u64::from(view.horizon_fog.dev_bits()));
+        for b in view.motion.dev_bits() {
             v.u(u64::from(b));
         }
-        v.u(u64::from(d.vis.blink.time().to_bits()));
-        v.u(u64::from(d.vis.out.blink));
+        v.u(u64::from(view.vis.blink.time().to_bits()));
+        v.u(u64::from(view.vis.out.blink));
         v.f(d.screen_flash.amount());
     }
     let mut a = Xxh3::new();

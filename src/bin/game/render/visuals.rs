@@ -163,36 +163,36 @@ pub(crate) struct Steps {
 }
 
 /// One tick (or a still's frame) of the drive's visuals at the drive's
-/// camera; the result in `d.vis.out`.
-pub(crate) fn drive_step(d: &mut Drive, s: Steps) {
+/// camera; the result in `v.vis.out`.
+pub(crate) fn drive_step(d: &Drive, v: &mut DriveView, s: Steps) {
     let at = d.camera.position.truncate();
     let weight = d.time_of_day.fog_weight();
-    d.vis.out.key = d.car_id.key();
+    v.vis.out.key = d.car_id.key();
     if s.flares {
         // The flare blink, 0x48AC00 (the per-frame code's dt: the sim clock's f32
         // difference since the last empty).
-        let dt = (d.clock - d.flare_pools_clock).max(0.0);
-        d.flare_pools_clock = d.clock;
-        d.vis.out.blink = d.vis.blink.step(dt);
+        let dt = (d.clock - v.flare_pools_clock).max(0.0);
+        v.flare_pools_clock = d.clock;
+        v.vis.out.blink = v.vis.blink.step(dt);
     }
     // Use, then step (a still: step, then use).
-    let sampled = d.tint.step(&d.world, at, weight);
+    let sampled = v.tint.step(&d.world, at, weight);
     if s.tint_now {
-        d.vis.out.tint = Some(sampled);
+        v.vis.out.tint = Some(sampled);
     } else {
-        d.vis.out.tint = d.vis.tint_next;
+        v.vis.out.tint = v.vis.tint_next;
     }
-    d.vis.tint_next = Some(sampled);
+    v.vis.tint_next = Some(sampled);
     // The fog.
-    d.vis.out.fog = d.fog.step(&d.world, at, weight, d.weather.amount);
+    v.vis.out.fog = v.fog.step(&d.world, at, weight, d.weather.amount);
     // Step, then use.
     if s.blur {
-        d.motion.step(nitrous_blur(&d.state));
+        v.motion.step(nitrous_blur(&d.state));
     }
-    d.vis.out.blur = d.motion.snapshot();
+    v.vis.out.blur = v.motion.snapshot();
     // The horizon fog's visibility.
     if s.horizon_fog {
-        d.vis.out.horizon = Some(d.horizon_fog.step(&d.world, at));
+        v.vis.out.horizon = Some(v.horizon_fog.step(&d.world, at));
     }
 }
 
@@ -200,10 +200,11 @@ pub(crate) fn drive_step(d: &mut Drive, s: Steps) {
 /// once at the drive's camera and drawn at once, as every frame did before
 /// the tick form (`gate_glow` false: the flares are always filled).
 #[cfg_attr(not(feature = "dev-harness"), allow(dead_code))] // the shots' only
-pub(crate) fn still_step(d: &mut Drive, settings: &ob_render::render::FrameSettings, gate_glow: bool) {
+pub(crate) fn still_step(d: &Drive, v: &mut DriveView, settings: &ob_render::render::FrameSettings, gate_glow: bool) {
     let switches = settings.switches;
     drive_step(
         d,
+        v,
         Steps {
             flares: !gate_glow || switches.light_glow,
             horizon_fog: switches.horizon_fog,
@@ -233,12 +234,13 @@ impl Game {
         if world || garage {
             self.visuals.level.step(!world);
         }
-        if world && let Some(d) = self.sim.drive.as_mut() {
+        if world && let (Some(d), Some(v)) = (self.sim.drive.as_ref(), self.sim.view.as_mut()) {
             // The tick's settings (`Pacing::tick_settings`).
             let ts = self.pacing.tick_settings;
             let switches = ts.switches;
             drive_step(
                 d,
+                v,
                 Steps {
                     flares: switches.light_glow,
                     horizon_fog: switches.horizon_fog,
@@ -260,7 +262,7 @@ impl Game {
     /// new drive or a camera cut.
     pub(crate) fn frame_vis(&self, alpha: f32) -> FrameVis {
         let (prev, cur) = (&self.interp.prev, &self.interp.cur);
-        let live = || FrameVis::live(self.sim.drive.as_ref().map(|d| &d.vis.out), self.visuals.drawn);
+        let live = || FrameVis::live(self.sim.view.as_ref().map(|v| &v.vis.out), self.visuals.drawn);
         if !(alpha < 1.0) || prev.tick == 0 {
             return live();
         }

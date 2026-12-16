@@ -97,7 +97,7 @@ fn run_with(hz: f32, ticks: u64, busy: u32, trails: bool) -> std::collections::B
                 if tick > seen {
                     seen = tick;
                     let world = game.render.world.as_ref().map_or(0, ob_render::render::enh::tick_views::digest);
-                    let water = game.sim.drive.as_ref().unwrap().effects.water.tick_digest();
+                    let water = game.sim.view.as_ref().unwrap().effects.water.tick_digest();
                     out.insert(tick - start, (world, water, probe_digest()));
                 }
                 Ok(())

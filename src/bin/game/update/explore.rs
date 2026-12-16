@@ -267,8 +267,8 @@ impl Game {
         // is entered or engaged (0x5EB050, 0x602BE0) and the marker
         // effects are off (0x605790).
         if self.sim.encounters.as_ref().is_some_and(|e| e.outrun.is_some()) {
-            if let Some(d) = self.sim.drive.as_mut() {
-                d.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
+            if let (Some(d), Some(v)) = (self.sim.drive.as_mut(), self.sim.view.as_mut()) {
+                v.effects.set_markers(&d.world.emitters, [None; 12], |_| None);
             }
             return Flow::Stop;
         }

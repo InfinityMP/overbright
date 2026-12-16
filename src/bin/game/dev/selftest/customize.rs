@@ -285,7 +285,7 @@ pub(crate) fn selftest_custom_hud(game: &mut Game) -> Result<()> {
     let saved_mode = std::mem::replace(&mut game.mode, Mode::Explore);
     let saved = game.profile.clone().context("a career")?;
     // The purchase drops the drive (the car rebuilt); keep the free roam.
-    let drive = game.sim.drive.take();
+    let drive = (game.sim.drive.take(), game.sim.view.take());
     game.profile.as_mut().unwrap().cash = 100_000;
     game.mode = game.choose_custom_hud(0, 1);
     let Mode::Menu(Menu::ChooseHud(c)) = &game.mode else { anyhow::bail!("UI_ChooseCustomHUD") };
@@ -348,7 +348,7 @@ pub(crate) fn selftest_custom_hud(game: &mut Game) -> Result<()> {
     println!("custom gauges: FLAMES with {colours:?}");
     let _ = saved.save();
     game.profile = Some(saved);
-    game.sim.drive = drive;
+    (game.sim.drive, game.sim.view) = drive;
     game.mode = saved_mode;
     Ok(())
 }

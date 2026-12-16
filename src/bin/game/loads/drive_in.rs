@@ -100,9 +100,10 @@ impl Game {
         self.scenes.shop = None;
         self.scenes.crowd = None;
         (self.dyno.rest, self.dyno.rollers, self.dyno.spin) = (None, None, None);
-        if let Some(mut d) = self.sim.drive.take() {
+        let mut view = self.sim.view.take().unwrap_or_default();
+        if let Some(d) = self.sim.drive.take() {
             let device = self.platform.window.as_ref().map(|w| w.gpu.device.clone());
-            self.render.resident_water = Some(std::mem::take(&mut d.effects.water).for_new_drive());
+            self.render.resident_water = Some(std::mem::take(&mut view.effects.water).for_new_drive());
             self.loads.resident = Some((d.region, d.world));
             self.loads.kept_ahead = None;
             self.render.resident = device.zip(self.render.world.take());
@@ -195,6 +196,7 @@ impl Game {
             // with in the menus ([`KeptAhead`]).
             let extras = self.render.kept_extras.take().filter(|_| kept_renderer.is_some());
             let mut drive = self.build_drive(region, at, heading, world, car);
+            let mut view = DriveView::default();
             // The effect objects made ahead for this world with its
             // preloaded renderer (the water, the smoke's GPU half): the
             // drive's own, which the warm-up below would build on fresh
@@ -202,26 +204,26 @@ impl Game {
             if let Some((_, ahead)) = fresh_renderer.as_mut() {
                 let ahead = std::mem::take(ahead);
                 if let Some(water) = ahead.water {
-                    drive.effects.water = water;
+                    view.effects.water = water;
                 }
                 if let Some(cinematic) = ahead.cinematic {
-                    drive.effects.cinematic = cinematic;
+                    view.effects.cinematic = cinematic;
                 }
                 if let Some(detail) = ahead.detail {
-                    drive.effects.detail = detail;
+                    view.effects.detail = detail;
                 }
             }
             let mut extras = extras.map(|mut e| {
                 if let Some((cinematic, detail)) = e.smoke.take() {
-                    drive.effects.cinematic = cinematic;
-                    drive.effects.detail = detail;
+                    view.effects.cinematic = cinematic;
+                    view.effects.detail = detail;
                 }
                 e.emitters
             });
             // The kept world's water (`Water::for_new_drive`): what the
             // warm-up would build again for the same world.
             if let Some(water) = self.render.resident_water.take().filter(|_| kept_renderer.is_some()) {
-                drive.effects.water = water;
+                view.effects.water = water;
             }
             let mut fresh_renderer = fresh_renderer.map(|r| r.0);
             // A new world's renderer is the longest step left (on this
@@ -274,6 +276,7 @@ impl Game {
             // back) goes here, its world's renderer then its car's.
             let old_world = std::mem::replace(&mut self.render.world, world_renderer);
             let old = self.sim.drive.replace(drive);
+            self.sim.view = Some(view);
             drop(old_world);
             if let Some(old) = old {
                 self.render.cars.remove(&old.car_id);
@@ -294,6 +297,7 @@ impl Game {
         // thread ticked the load and drew its frames).
         let warm_for = self.platform.window.as_ref().map(|w| (w.gpu.clone(), self.warm_target(&w.gpu)));
         let drive = self.sim.drive.as_mut().unwrap();
+        let view = self.sim.view.as_mut().unwrap();
         if reuse {
             drive.restart_clock(self.test_clock);
         }
@@ -364,7 +368,7 @@ impl Game {
             };
             let mut post = self.platform.window.as_mut().and_then(|w| w.post.take());
             let (renderer, car_renderer) = (self.render.world.as_mut(), self.render.cars.get_mut(&drive.car_id));
-            let (world, region, effects) = (&drive.world, drive.region.as_str(), &mut drive.effects);
+            let (world, region, effects) = (&drive.world, drive.region.as_str(), &mut view.effects);
             let warm = || {
                 super::warm::warm_passes(
                     &gpu,
@@ -432,10 +436,11 @@ impl Game {
         device: &Option<wgpu::Device>,
     ) -> Option<(World, Option<WorldRenderer>)> {
         let kept = match self.sim.drive.take() {
-            Some(mut d) if d.region == region => {
+            Some(d) if d.region == region => {
+                let mut view = self.sim.view.take().unwrap_or_default();
                 // The world's renderer kept (its water with it), the
                 // car's dropped with the drive.
-                self.render.resident_water = Some(std::mem::take(&mut d.effects.water).for_new_drive());
+                self.render.resident_water = Some(std::mem::take(&mut view.effects.water).for_new_drive());
                 let kept = Some((d.world, self.render.world.take()));
                 self.render.cars.remove(&d.car_id);
                 kept
@@ -619,11 +624,7 @@ impl Game {
             chase,
             fov_offset,
             camera,
-            fog: FogState::default(),
-            tint: ScreenTintState::default(),
             screen_flash: Default::default(),
-            horizon_fog: Default::default(),
-            motion: Default::default(),
             time_of_day: rain_clock().or(self.test_clock).map_or_else(TimeOfDay::default, |c| TimeOfDay::default().after(c - 1.0)),
             clock: rain_clock().or(self.test_clock).unwrap_or(1.0),
             world_clock: Default::default(),
@@ -633,13 +634,7 @@ impl Game {
             node_counts: (0, 0),
             props: Props::default(),
             posed: Default::default(),
-            effects: Effects::default(),
             barriers: BarrierSetup::default(),
-            flare_mirrors: Default::default(),
-            flare_pools: Default::default(),
-            flare_pools_clock: 0.0,
-            vis: Default::default(),
-            flare_lights: Vec::new(),
             hydro: Default::default(),
             steer_ramp: Default::default(),
             placed_stamp: None,

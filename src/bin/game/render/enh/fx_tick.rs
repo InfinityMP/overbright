@@ -186,7 +186,7 @@ impl Game {
             }
         });
         out[4] = wet;
-        if let Some(d) = self.sim.drive.as_ref() {
+        if let Some(d) = self.sim.view.as_ref() {
             let e = &d.effects;
             out[5] = e.sparks_fire.sim.digest();
             let f = |f: &ob_render::render::gpu_particles::Feeder| {
