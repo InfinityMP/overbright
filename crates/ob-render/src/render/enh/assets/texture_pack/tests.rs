@@ -572,3 +572,62 @@ fn enabled_map_mod_textures_reach_the_loader() {
     assert_eq!(shape(Domain::World, &road), road_native, "none enabled: native again");
     let _ = std::fs::remove_dir_all(home);
 }
+
+/// Issue #804: a TexMod flare replacement imported through the launcher
+/// reaches the world loader with its black edge black, in every mip level
+/// and every format a pack stores it in, so under the glows' additive
+/// blend (`Blend::Additive` → SRCALPHA / ONE, worldnodepth `2·tex·v0`)
+/// the edge of the sprite adds nothing; the glow's core is drawn.
+#[test]
+fn launcher_flare_replacement_edge_adds_nothing() {
+    let _stack = ob_assets::mod_packs::test_lock();
+    use ob_assets::texture_mods::fixtures as tm;
+    let home = tm::scratch("flare-loader");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let glow = tm::flare_original();
+    assert_eq!(glow.blend, ob_formats::formats::texture::Blend::Additive);
+    let game = vec![ob_assets::tpf_import::Source {
+        file: "GLOBAL/GLOBALB.BUN".into(),
+        domain: ob_assets::tpf_import::Domain::Other,
+        tex: glow.clone(),
+    }];
+    let packages = ob_assets::texture_mods::packages_dir();
+    for format in tm::FLARE_FORMATS {
+        let pkg: ob_assets::texture_mods::Package = ob_formats::formats::tpf::read(&tm::flare_package(format)).unwrap().into();
+        let (info, _) =
+            ob_assets::texture_mods::install(&pkg, std::path::Path::new("flare.tpf"), &game, &packages, &|_, _| {}).unwrap();
+        ob_assets::texture_mods::save(&[ob_assets::texture_mods::Entry { id: info.unwrap().id, on: true }]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(550));
+        // Without BC: the loader's RGBA8 chain, every level.
+        let ((fmt, w, h, mips), bytes) = crate::render::texture_layer_with_pack(Domain::World, Some(&glow), false, 4096);
+        assert_eq!((fmt, w, h), (wgpu::TextureFormat::Rgba8Unorm, tm::FLARE_SIZE, tm::FLARE_SIZE), "{format:?}");
+        let mut at = 0usize;
+        for m in 0..mips {
+            let (lw, lh) = ((w >> m).max(1), (h >> m).max(1));
+            let level = &bytes[at..at + (lw * lh * 4) as usize];
+            at += (lw * lh * 4) as usize;
+            // Texels whose footprint is wholly past the edge (+ one 4x4
+            // block of the top level, for the DXT blocks).
+            let scale = (1u32 << m) as f32;
+            let half = tm::FLARE_SIZE as f32 / 2.0;
+            let mut core = 0.0f32;
+            for (i, p) in level.chunks_exact(4).enumerate() {
+                let c = tm::additive_contribution([p[0], p[1], p[2], p[3]], [128, 25, 25, 240]);
+                let (x, y) = (((i as u32 % lw) as f32 + 0.5) * scale - half, ((i as u32 / lw) as f32 + 0.5) * scale - half);
+                if (x * x + y * y).sqrt() > tm::FLARE_EDGE + 4.0 + scale {
+                    assert_eq!(c, [0.0; 3], "{format:?} level {m} texel {i}: {p:?}");
+                }
+                core = core.max(c[0]);
+            }
+            if m == 0 {
+                assert!(core > 0.5, "{format:?}: the glow is drawn");
+            }
+        }
+    }
+    ob_assets::texture_mods::save(&[]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    let (shape, native) = crate::render::texture_layer_with_pack(Domain::World, Some(&glow), false, 4096);
+    assert_eq!((shape.1, shape.2), (32, 32), "no mod on: the game's own texture");
+    assert_eq!(native.into_owned()[..32 * 32 * 4], glow.decode_rgba()[..], "byte for byte");
+    let _ = std::fs::remove_dir_all(home);
+}

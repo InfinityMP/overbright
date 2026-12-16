@@ -247,3 +247,61 @@ fn a_texwizard_pack_installs() {
     // (The launcher's browser listing these files: launcher::texture_mod_tests.)
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Issue #804: a flare replacement (additive in the game, TPK +0x56 = 2) in
+/// each format a TexMod pack stores it in goes through the launcher's
+/// import as authored, so its black edge adds nothing, as under TexMod in
+/// the original (which swaps the texture and keeps the blend). The import
+/// used to tone-match it like an alpha-blended texture: the mean move
+/// lifted the black edge and the whole sprite showed as a square.
+#[test]
+fn flare_replacements_keep_their_black_edge_in_every_format() {
+    let orig = flare_original();
+    let g = vec![Source { file: "GLOBAL/GLOBALB.BUN".into(), domain: Domain::Other, tex: orig.clone() }];
+    let brake = [128, 25, 25, 240];
+    for format in FLARE_FORMATS {
+        let dir = scratch(&format!("flare-{format:?}"));
+        let pkg: Package = tpf::read(&flare_package(format)).unwrap().into();
+        let (info, sum) = install(&pkg, Path::new("flare.tpf"), &g, &dir, &|_, _| {}).unwrap();
+        assert_eq!(sum.matched, 1, "{format:?}");
+        let world = dir.join(info.unwrap().id).join("world");
+        let file = ob_core::dir_order::read_dir(&world).unwrap().next().unwrap().unwrap().path();
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let img = crate::tpf_import::read_image(&name, &std::fs::read(&file).unwrap()).unwrap();
+        let (w, h) = img.size();
+        assert_eq!((w, h), (FLARE_SIZE, FLARE_SIZE), "{format:?}");
+        let out = img.top_rgba();
+        // What the package carries, decoded as the game would sample it.
+        let authored = crate::tpf_import::read_image("flare.dds", &flare_dds(format)).unwrap().top_rgba();
+        let half = FLARE_SIZE as f32 / 2.0;
+        let mut core = 0.0f32;
+        for (i, (p, a)) in out.chunks_exact(4).zip(authored.chunks_exact(4)).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5 - half, (i as u32 / w) as f32 + 0.5 - half);
+            let c = additive_contribution([p[0], p[1], p[2], p[3]], brake);
+            if (x * x + y * y).sqrt() > FLARE_EDGE + 3.0 {
+                assert_eq!(c, [0.0; 3], "{format:?}: texel {i} of the black edge adds {p:?}");
+            }
+            // The channels the blend reads are the pack's: colour as stored,
+            // alpha as stored (the DXT1 mask, the DXT5 ramp, opaque).
+            assert_eq!(p, a, "{format:?}: texel {i}");
+            core = core.max(c[0]);
+        }
+        assert!(core > 0.5, "{format:?}: the glow itself is drawn ({core})");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Tone matching skips only additive textures: an alpha-blended or opaque
+/// original is still matched (`tpf_import::match_tone`).
+#[test]
+fn only_additive_originals_skip_the_tone_match() {
+    use ob_formats::formats::texture::Blend;
+    let mut orig = flare_original();
+    for (blend, toned) in [(Blend::Additive, false), (Blend::DestAlphaAdditive, false), (Blend::Alpha, true), (Blend::None, true)] {
+        orig.blend = blend;
+        let mut rgba = flare_rgba(FlareFormat::Dxt1Opaque);
+        let t = crate::tpf_import::match_tone(&orig, &mut rgba, FLARE_SIZE, FLARE_SIZE, true);
+        assert_eq!(t.is_some(), toned, "{blend:?}");
+        assert_eq!(rgba == flare_rgba(FlareFormat::Dxt1Opaque), !toned, "{blend:?}");
+    }
+}
