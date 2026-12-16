@@ -718,7 +718,7 @@ pub fn cook_set(
     let view = SetView::open(set)?;
     let (mut cooked, mut hits) = (Vec::new(), Vec::new());
     for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
-        let Some(kind) = kinds.iter().find(|k| Some(k.name()) == ur.kind.as_deref()) else { continue };
+        let Ok(kind) = crate::graduate::multi::compose_recorded(kinds, ur, unit) else { continue };
         for job in kind.cook_jobs(unit) {
             let id = job.id();
             match job.run(store, &view, target) {

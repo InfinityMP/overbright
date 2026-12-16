@@ -1025,6 +1025,24 @@ pub struct UnitRecord {
     pub kind: Option<String>,
     /// The Eq1 reference hash (`model`).
     pub model: Option<Digest>,
+    /// The kinds and versions of a unit of several kinds (`parts = "cars:4,ai-tuning:1"`); empty for one kind.
+    pub parts: Vec<(String, u32)>,
+}
+
+impl UnitRecord {
+    /// Every kind that graduated the unit with its version, in record order: `parts`, or the one `kind`
+    /// (`kind` is the names joined by `+` for a unit of several).
+    pub fn recorded(&self) -> Vec<(String, u32)> {
+        if !self.parts.is_empty() {
+            return self.parts.clone();
+        }
+        self.kind.iter().map(|k| (k.clone(), self.version)).collect()
+    }
+
+    /// Whether `kind` is among the kinds that graduated the unit.
+    pub fn has_kind(&self, kind: &str) -> bool {
+        self.recorded().iter().any(|(n, _)| n == kind)
+    }
 }
 
 /// Reads `<set>/import.toml`.
@@ -1081,6 +1099,13 @@ pub fn read_record(set: &Path) -> Result<Record, Refusal> {
                 decoded: u.get("state").and_then(|v| v.as_str()) == Some("decoded"),
                 kind: u.get("kind").and_then(|v| v.as_str()).map(str::to_string),
                 model: u.get("model").and_then(|v| v.as_str()).and_then(|d| Digest::parse(d).ok()),
+                parts: u
+                    .get("parts")
+                    .and_then(|v| v.as_str())
+                    .into_iter()
+                    .flat_map(|s| s.split(','))
+                    .filter_map(|p| p.split_once(':').and_then(|(n, v)| Some((n.to_string(), v.parse().ok()?))))
+                    .collect(),
             },
         );
     }

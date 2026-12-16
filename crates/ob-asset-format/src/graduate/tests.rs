@@ -94,14 +94,20 @@ impl Kind for Parts {
     fn version(&self) -> u32 {
         self.version
     }
-    fn claims(&self, unit: &str) -> bool {
-        unit == "cars-PEUGOT"
+    fn scope(&self) -> multi::Scope {
+        multi::Scope::new(&["cars-PEUGOT"])
     }
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
+        self.decode_plugged(input, &multi::NoPlug)
+    }
+    fn decode_plugged(&self, input: &UnitInput, plug: &dyn multi::Plug) -> Result<Decoded, String> {
         let mut d = Decoded::default();
         let mut n = 0;
         for f in &input.files {
             let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| {
+                if let Some(claim) = plug.claim(f, c) {
+                    return claim;
+                }
                 if c.id == 0x100 && !c.is_container {
                     let item = format!("{}/{n:04}.bin", self.dir);
                     n += 1;
@@ -420,4 +426,237 @@ fn a_unit_load_is_timed_on_both_sides_and_gives_the_same_model() {
     assert!(after.open_files);
     assert_eq!(before.model, after.model, "Eq1: the same model from the kept bytes and from the open files");
     assert!(bench_unit(&set, "global", &[&GOOD]).is_err());
+}
+
+// ---- several kinds in one unit -------------------------------------------------------------------------------------
+
+use multi::{Chunks, Scope, Session, Taken};
+
+/// A chunk kind over the synthetic files: it takes the leaf chunks of one id into items `<dir>/NNNN.bin`.
+struct Pick {
+    name: &'static str,
+    version: u32,
+    dir: &'static str,
+    id: u32,
+    scope: Scope,
+}
+
+const GEO: &[&str] = &["CARS/PEUGOT/GEOMETRY.BIN"];
+static PA: Pick = Pick {
+    name: "pa",
+    version: 1,
+    dir: "pa",
+    id: 0x100,
+    scope: Scope::new(&["cars-PEUGOT"]).files(GEO).chunks(Chunks::Ids(&[0x100])),
+};
+static PA2: Pick = Pick { version: 2, ..PA };
+static PB: Pick = Pick {
+    name: "pb",
+    version: 1,
+    dir: "pb",
+    id: 0x200,
+    scope: Scope::new(&["cars-PEUGOT"]).files(GEO).chunks(Chunks::Ids(&[0x200])),
+};
+/// Another kind on the same chunks as `PA`.
+static CLASH: Pick = Pick { name: "clash", ..PA };
+/// A plug-in of the whole-file kind `Parts`, on the chunks of id 0x200.
+static PLUG: Pick = Pick {
+    name: "plug",
+    version: 1,
+    dir: "plug",
+    id: 0x200,
+    scope: Scope::new(&["cars-PEUGOT"]).files(GEO).chunks(Chunks::Ids(&[0x200])).within("parts"),
+};
+/// The same, but its scope is wider than its host's.
+static PLUG_WIDE: Pick = Pick { scope: Scope::new(&["cars-*"]).files(GEO).chunks(Chunks::Ids(&[0x200])).within("parts"), ..PLUG };
+
+struct PickSession<'a>(&'a Pick, u32);
+
+impl Session for PickSession<'_> {
+    fn claim(&mut self, _f: &InputFile, c: &crate::residual::ChunkInfo) -> Option<Taken> {
+        if c.id != self.0.id || c.is_container {
+            return None;
+        }
+        let item = format!("{}/{:04}.bin", self.0.dir, self.1);
+        self.1 += 1;
+        Some(Taken {
+            claim: Claim::Decode { count: 1, items: vec![item.clone()], proof: Proof::Bytes, patches: vec![] },
+            items: vec![Item { path: item, bytes: c.body.to_vec(), stored: true }],
+        })
+    }
+}
+
+fn bodies_of(bytes: &[u8], id: u32, out: &mut Vec<Vec<u8>>) {
+    let mut at = 0;
+    while at + 8 <= bytes.len() {
+        let cid = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let n = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        if at + 8 + n > bytes.len() {
+            break;
+        }
+        let body = &bytes[at + 8..at + 8 + n];
+        if cid & 0x8000_0000 != 0 {
+            bodies_of(body, id, out);
+        } else if cid == id {
+            out.push(body.to_vec());
+        }
+        at += 8 + n;
+    }
+}
+
+impl Kind for Pick {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn since_epoch(&self) -> u32 {
+        2
+    }
+    fn version(&self) -> u32 {
+        self.version
+    }
+    fn scope(&self) -> Scope {
+        self.scope
+    }
+    fn session<'a>(&'a self, _input: &UnitInput<'a>) -> Result<Box<dyn Session + 'a>, String> {
+        Ok(Box::new(PickSession(self, 0)))
+    }
+    fn decode(&self, _input: &UnitInput) -> Result<Decoded, String> {
+        Err("a chunk kind".into())
+    }
+    fn encode(&self, _u: &str, items: &dyn ItemSet, _f: &str, node: &Node, out: &mut Vec<u8>) -> Result<(), String> {
+        let body = items.get(&node.items[0]).ok_or("no item")?;
+        out.extend_from_slice(&self.id.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        Ok(())
+    }
+    fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String> {
+        let mut v = Vec::new();
+        for f in &input.files {
+            bodies_of(&f.bytes, self.id, &mut v);
+        }
+        Ok(Box::new(Bodies(v)))
+    }
+    fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
+        let pre = format!("{}/", self.dir);
+        Ok(Box::new(Bodies(items.paths().iter().filter(|p| p.starts_with(&pre)).map(|p| items.get(p).unwrap().to_vec()).collect())))
+    }
+}
+
+fn kinds(k: &[&'static dyn Kind]) -> GradOptions<'static> {
+    GradOptions { kinds: k.to_vec(), threads: 2, free_space: |_| Some(u64::MAX), ..GradOptions::default() }
+}
+
+fn unit_of_set(set: &Path) -> crate::import::UnitRecord {
+    read_record(set).unwrap().units["cars-PEUGOT"].clone()
+}
+
+#[test]
+fn two_kinds_share_one_unit_and_one_file() {
+    let (_s, game, _b, set) = fixture("multi-two");
+    let k: [&'static dyn Kind; 2] = [&PB, &PA];
+    assert_eq!(plan(&set, &k).unwrap().iter().find(|(u, _)| u == "cars-PEUGOT").unwrap().1, Step::Graduate { kind: "pa+pb" });
+    let rep = graduate(&set, &kinds(&k), &|_| {}).unwrap();
+    assert_eq!(rep.graduated, ["cars-PEUGOT"], "{:?}", rep.failed);
+    let u = unit_of_set(&set);
+    assert_eq!((u.kind.as_deref(), u.version), (Some("pa+pb"), 1));
+    assert_eq!(u.recorded(), [("pa".to_string(), 1), ("pb".to_string(), 1)]);
+    let text = std::fs::read_to_string(set.join("import.toml")).unwrap();
+    assert!(text.contains("kind = \"pa+pb\"\nparts = \"pa:1,pb:1\"\nstate"), "{text}");
+    // One bundle holds both kinds' items and one map per file.
+    let b = open_unit(&set, "cars-PEUGOT").unwrap();
+    assert!(b.get("pa/0002.bin").is_some() && b.get("pb/0000.bin").is_some() && b.get("pb/0001.bin").is_none());
+    assert!(b.get(&map_path("CARS/PEUGOT/GEOMETRY.BIN")).is_some() && b.get(&map_path("CARS/PEUGOT/TEXTURES.BIN")).is_some());
+    drop(b);
+    // The original's bytes come back, from the registered kinds or from the record alone.
+    assert!(crate::import::verify_with(&set, 2, &k, &|_| {}).unwrap().is_empty());
+    let m = BaseSet::open_with(&set, None, &k).unwrap();
+    for f in ["CARS/PEUGOT/GEOMETRY.BIN", "CARS/PEUGOT/TEXTURES.BIN"] {
+        assert_eq!(&*m.get(f).unwrap(), &std::fs::read(game.join(f)).unwrap()[..], "{f}");
+    }
+    // The textures file is outside both scopes: kept whole.
+    let b = open_unit(&set, "cars-PEUGOT").unwrap();
+    assert!(b.get(&kept_path("CARS/PEUGOT/TEXTURES.BIN")).is_some());
+    drop(b);
+    // The claim order is the kinds' names, not the registration order: the same bundle either way.
+    let d1 = read_record(&set).unwrap().bundles["cars-PEUGOT"];
+    let (_s2, _g2, _b2, set2) = fixture("multi-two-b");
+    graduate(&set2, &kinds(&[&PA, &PB]), &|_| {}).unwrap();
+    assert_eq!(read_record(&set2).unwrap().bundles["cars-PEUGOT"], d1);
+    // Current now.
+    assert_eq!(plan(&set, &k).unwrap().iter().find(|(u, _)| u == "cars-PEUGOT").unwrap().1, Step::Current { kind: "pa+pb" });
+    assert!(bench_unit(&set, "cars-PEUGOT", &k).unwrap().open_files);
+}
+
+#[test]
+fn a_changed_version_or_a_changed_set_of_kinds_re_derives_the_unit() {
+    let (_s, _g, _b, set) = fixture("multi-versions");
+    graduate(&set, &kinds(&[&PA]), &|_| {}).unwrap();
+    // One kind so far: the record is the plain one.
+    let text = std::fs::read_to_string(set.join("import.toml")).unwrap();
+    assert!(!text.contains("parts = "), "{text}");
+    let step = |k: &[&'static dyn Kind]| plan(&set, k).unwrap().iter().find(|(u, _)| u == "cars-PEUGOT").unwrap().1.clone();
+    assert_eq!(step(&[&PA]), Step::Current { kind: "pa" });
+    // A second kind joins: the unit is re-derived from itself.
+    assert_eq!(step(&[&PA, &PB]), Step::Regraduate { kind: "pa+pb", from: 1, to: 1 });
+    graduate(&set, &kinds(&[&PA, &PB]), &|_| {}).unwrap();
+    assert_eq!(step(&[&PA, &PB]), Step::Current { kind: "pa+pb" });
+    // One kind's version rises: re-derived. Lower than recorded, or a kind missing: the set is newer.
+    assert_eq!(step(&[&PA2, &PB]), Step::Regraduate { kind: "pa+pb", from: 1, to: 2 });
+    graduate(&set, &kinds(&[&PA2, &PB]), &|_| {}).unwrap();
+    assert_eq!(unit_of_set(&set).recorded(), [("pa".to_string(), 2), ("pb".to_string(), 1)]);
+    assert!(matches!(step(&[&PA, &PB]), Step::Unknown { .. }));
+    assert!(matches!(step(&[&PA2]), Step::Unknown { .. }));
+    assert!(crate::import::verify_with(&set, 2, &[&PA2, &PB], &|_| {}).unwrap().is_empty());
+    assert_eq!(BaseSet::open_with(&set, None, &[&PA2]).err().unwrap().rule, Rule::Ver4);
+}
+
+#[test]
+fn overlapping_kinds_are_refused_at_registration() {
+    let (_s, _g, _b, set) = fixture("multi-overlap");
+    for k in [[&PA as &'static dyn Kind, &CLASH], [&PA, &PA]] {
+        let e = plan(&set, &k).unwrap_err();
+        assert_eq!(e.rule, Rule::Imp3);
+        assert!(e.message.contains("kind registration"), "{}", e.message);
+        assert_eq!(graduate(&set, &kinds(&k), &|_| {}).unwrap_err().rule, Rule::Imp3);
+    }
+    // A whole-file kind overlaps a chunk kind in its files; in other files they do not meet.
+    assert!(multi::check_registry(&[&GOOD, &PA]).is_err());
+    assert!(multi::check_registry(&[&GOOD, &PB]).is_err());
+    assert!(multi::check_registry(&[&PA, &PB]).is_ok());
+}
+
+#[test]
+fn a_plug_in_takes_its_chunks_from_a_host_that_decodes_whole_files() {
+    let (_s, game, _b, set) = fixture("multi-plug");
+    let k: [&'static dyn Kind; 2] = [&GOOD, &PLUG];
+    multi::check_registry(&k).unwrap();
+    let rep = graduate(&set, &kinds(&k), &|_| {}).unwrap();
+    assert_eq!(rep.graduated, ["cars-PEUGOT"], "{:?}", rep.failed);
+    assert_eq!(unit_of_set(&set).recorded(), [("parts".to_string(), 1), ("plug".to_string(), 1)]);
+    let b = open_unit(&set, "cars-PEUGOT").unwrap();
+    assert!(b.get("plug/0000.bin").is_some() && b.get("parts/0002.bin").is_some());
+    drop(b);
+    assert!(crate::import::verify_with(&set, 2, &k, &|_| {}).unwrap().is_empty());
+    let m = BaseSet::open_with(&set, None, &k).unwrap();
+    for f in ["CARS/PEUGOT/GEOMETRY.BIN", "CARS/PEUGOT/TEXTURES.BIN"] {
+        assert_eq!(&*m.get(f).unwrap(), &std::fs::read(game.join(f)).unwrap()[..], "{f}");
+    }
+    // A plug-in must lie inside its host, claim chunks, and have a registered host.
+    assert!(multi::check_registry(&[&GOOD, &PLUG_WIDE]).is_err());
+    assert!(multi::check_registry(&[&PLUG]).is_err());
+    assert!(multi::check_registry(&[&GOOD, &PLUG, &PB]).is_err(), "two kinds on the plug-in's chunks");
+}
+
+#[test]
+fn a_unit_of_one_whole_kind_is_not_wrapped() {
+    let one = multi::compose(multi::members(&[&GOOD], "cars-PEUGOT")).unwrap();
+    assert_eq!(one.name(), "parts");
+    assert!(one.parts().is_empty());
+    assert!(multi::compose(multi::members(&[&GOOD], "global")).is_none());
+}
+
+#[test]
+fn the_registered_kinds_do_not_overlap() {
+    multi::check_registry(&builtin()).unwrap();
 }
