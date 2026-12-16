@@ -1232,7 +1232,7 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use crate::online_net::ResultLine;
     use ob_net_proto::FinishStatus;
     let mode = online_roam(game, cx)?;
-    let line = |name: &str, place, status, time_ms| ResultLine { name: name.into(), place, status, time_ms };
+    let line = |name: &str, place, status, time_ms: Option<u32>| ResultLine { name: name.into(), place, status, value: time_ms.map(ob_net_proto::RaceValue::Time), time_ms };
     game.online_play.results = Some((
         vec![
             line("Night Rider", 1, FinishStatus::Finished, Some(61_240)),

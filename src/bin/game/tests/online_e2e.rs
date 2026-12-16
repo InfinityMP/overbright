@@ -5,7 +5,7 @@ use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine,
 use crate::online_sprint::Sprint;
 use crate::*;
 use ob_net::JoinCode;
-use ob_net_proto::{Activity, FinishStatus};
+use ob_net_proto::{Activity, FinishStatus, RaceMode, RaceSetup, RaceValue};
 use ob_presence::RemotePlayers;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -105,7 +105,7 @@ fn two_clients_see_each_other_and_run_a_sprint_to_the_results() {
         "bob is not the host"
     );
     a.net.pick_sprint(4021);
-    assert!(run(&mut [&mut a, &mut b], 10, |x| x.iter().all(|k| k.events.contains(&NetEvent::Load { sprint: 4021 }))));
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x.iter().all(|k| k.events.contains(&NetEvent::Load { setup: RaceSetup::sprint(4021) }))));
     a.net.race_ready();
     b.net.race_ready();
     let mut go = None;
@@ -139,8 +139,73 @@ fn two_clients_see_each_other_and_run_a_sprint_to_the_results() {
         ("Bob", 1, FinishStatus::Finished, Some(1200))
     );
     assert_eq!((res[1].name.as_str(), res[1].place, res[1].time_ms), ("Ann", 2, Some(1400)));
+
+    // The same two hosts, the next races on the generic protocol: a lapped circuit ranked by time, then a drift ranked
+    // by score (highest first), then a report of the wrong kind that the server refuses.
+    let circuit = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
+    let r = race_two(&mut a, &mut b, circuit, RaceValue::Time(1_900), RaceValue::Time(1_700));
+    assert_eq!(
+        r.iter().map(|l| (l.name.as_str(), l.place, l.value)).collect::<Vec<_>>(),
+        vec![("Bob", 1, Some(RaceValue::Time(1_700))), ("Ann", 2, Some(RaceValue::Time(1_900)))]
+    );
+    let drift = RaceSetup { mode: RaceMode::Drift, track: 4300, laps: 1, options: 0 };
+    let r = race_two(&mut a, &mut b, drift, RaceValue::Score(8_000), RaceValue::Score(2_500));
+    assert_eq!(
+        r.iter().map(|l| (l.name.as_str(), l.place, l.value)).collect::<Vec<_>>(),
+        vec![("Ann", 1, Some(RaceValue::Score(8_000))), ("Bob", 2, Some(RaceValue::Score(2_500)))]
+    );
+    let (na, nb) = (a.events.len(), b.events.len());
+    a.net.pick_race(drift);
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x[0].events[na..].iter().any(|e| matches!(e, NetEvent::Load { .. }))
+        && x[1].events[nb..].iter().any(|e| matches!(e, NetEvent::Load { .. }))));
+    a.net.race_ready();
+    b.net.race_ready();
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x[1].events[nb..].iter().any(|e| matches!(e, NetEvent::Go { .. }))));
+    // (The server checks the kind first, so the report is refused at once, even before the green.)
+    let nb = b.events.len();
+    b.net.finish_value(RaceValue::Time(5_000));
+    assert!(
+        run(&mut [&mut a, &mut b], 10, |x| x[1].events[nb..].iter().any(|e| matches!(e, NetEvent::Notice(_)))),
+        "a time in a score race is refused"
+    );
     drop((a, b));
     server.stop();
+}
+
+/// Both bots race `setup` on a server that has no track data: the host picks, both load and go, Ann reports `ann` and
+/// Bob `bob` a little after the green, and the results lines come back.
+fn race_two(a: &mut Bot, b: &mut Bot, setup: RaceSetup, ann: RaceValue, bob: RaceValue) -> Vec<ResultLine> {
+    let (na, nb) = (a.events.len(), b.events.len());
+    a.net.pick_race(setup);
+    assert!(run(&mut [a, b], 10, |x| x.iter().all(|k| k.events.contains(&NetEvent::Load { setup }))), "{setup:?} loads");
+    a.net.race_ready();
+    b.net.race_ready();
+    let mut go = None;
+    assert!(run(&mut [a, b], 10, |x| {
+        go = x[0].events[na..].iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+        go.is_some() && x[1].events[nb..].iter().any(|e| matches!(e, NetEvent::Go { .. }))
+    }));
+    let go = go.unwrap();
+    assert!(run(&mut [a, b], 10, |x| x[0].net.server_time_us() >= go + 2_000_000));
+    a.net.finish_value(ann);
+    b.net.finish_value(bob);
+    let mut res = Vec::new();
+    let find = |k: &Bot, from: usize| {
+        k.events[from..].iter().find_map(|e| match e {
+            NetEvent::Results { lines, setup: s } if *s == setup => Some(lines.clone()),
+            _ => None,
+        })
+    };
+    assert!(run(&mut [a, b], 10, |x| {
+        let (ra, rb) = (find(x[0], na), find(x[1], nb));
+        if let (Some(l), Some(_)) = (ra, rb) {
+            res = l;
+            true
+        } else {
+            false
+        }
+    }));
+    res
 }
 
 #[test]
@@ -222,16 +287,25 @@ fn the_game_hosts_a_sprint_with_a_bot() {
     }
     assert!(pump(&mut game, &mut bot, 30.0, &mut |g, _| g.online_play.sprint == Sprint::Running));
     // Finish (the server believes no time from the future): wait for the go time and a little more.
-    assert!(pump(&mut game, &mut bot, 30.0, &mut |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
-        >= go_at_us + 3_000_000));
-    assert!(game.online_race_finished(2.0).is_some());
+    // This game hosts with its own track data, so its server also refuses a time under the track's minimum lap time:
+    // an implausible 2 s is turned down for the bot; the real finish waits for that minimum.
+    let min_ms = game.online_track_table().min_race_ms(&RaceSetup::sprint(u32::from(track))).expect("the track is known");
+    let host_ms = min_ms.max(2_000) + 500;
+    assert!(pump(&mut game, &mut bot, 60.0, &mut |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
+        >= go_at_us + u64::from(host_ms) * 1000 + 1_500_000));
+    if min_ms > 2_500 {
+        let nb = bot.events.len();
+        bot.net.finish(2_000);
+        assert!(pump(&mut game, &mut bot, 10.0, &mut |_, b| b.events[nb..].iter().any(|e| matches!(e, NetEvent::Notice(_)))));
+    }
+    assert!(game.online_race_finished(host_ms as f32 / 1000.0).is_some());
     assert!(matches!(game.mode, Mode::Explore), "back in free roam");
-    bot.net.finish(2_500);
+    bot.net.finish(host_ms + 1_000);
     assert!(pump(&mut game, &mut bot, 20.0, &mut |g, b| g.online_play.results.is_some()
         && b.events.iter().any(|e| matches!(e, NetEvent::Results { .. }))));
     let (lines, _) = game.online_play.results.clone().unwrap();
     assert_eq!(lines.len(), 2);
-    assert_eq!((lines[0].name.as_str(), lines[0].time_ms), ("Host", Some(2000)));
+    assert_eq!((lines[0].name.as_str(), lines[0].time_ms), ("Host", Some(host_ms)));
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);
 }

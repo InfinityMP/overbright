@@ -151,7 +151,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
 - Only sprint races online. Circuit, drift, drag, street X, URL and outrun races and the career are offline.
 - No collisions between players, and no text or voice chat in the game.
 - All players need a release with the same online protocol; a game with another one is refused with a
-  message.
+  message that names the server's version.
 - If the host leaves, the session ends for everybody.
 
 ## When something does not work

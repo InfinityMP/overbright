@@ -16,6 +16,35 @@ pub enum Out {
     Close(ConnId),
 }
 
+/// What the server knows about one track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackRules {
+    /// One lap's route length in metres.
+    pub length_m: u32,
+    /// The track runs both ways.
+    pub reversible: bool,
+}
+
+/// The tracks a server has data for, by the game's track number.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrackTable(pub BTreeMap<u32, TrackRules>);
+
+impl TrackTable {
+    /// A lap cannot be faster than this many metres per second of route: 120 m/s (432 km/h, above any car's top
+    /// speed with nitrous), doubled so that a shortcut off the route does not refuse an honest lap.
+    pub const FASTEST_LAP_MPS: u32 = 240;
+
+    /// The shortest believable time for this race: laps times the track's minimum lap time. `None` for an unknown
+    /// track and for score-ranked modes.
+    pub fn min_race_ms(&self, setup: &RaceSetup) -> Option<u32> {
+        if setup.mode.scoring() != Scoring::Time {
+            return None;
+        }
+        let lap = u64::from(self.0.get(&setup.track)?.length_m) * 1000 / u64::from(Self::FASTEST_LAP_MPS);
+        Some((lap * u64::from(setup.laps)).min(u64::from(u32::MAX)) as u32)
+    }
+}
+
 /// The limits and timings. [`ServerConfig::default`] is what `ob-server` runs with.
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
@@ -42,8 +71,12 @@ pub struct ServerConfig {
     pub straggler_timeout_us: u64,
     /// The longest race.
     pub race_max_us: u64,
-    /// The shortest finish time believed.
+    /// The shortest finish time believed, whatever the track.
     pub min_race_ms: u32,
+    /// The track data this server has (a game that hosts has its own copy of the game data). With it the server also
+    /// refuses a time under laps times the track's minimum lap time, and a track it does not know. `None` (a
+    /// standalone `ob-server` until it reads the operator's copy, #729) leaves only the `min_race_ms` check.
+    pub tracks: Option<TrackTable>,
     /// How far past the time since go a finish time may reach: the start offset between a client's race clock and the
     /// server's go time (clock sync error, the tick the race was released on) and the network delay.
     pub finish_tolerance_ms: u32,
@@ -72,6 +105,7 @@ impl Default for ServerConfig {
             straggler_timeout_us: 30_000_000,
             race_max_us: 15 * 60 * 1_000_000,
             min_race_ms: 1000,
+            tracks: None,
             finish_tolerance_ms: 2500,
             finish_drift_permille: 20,
             resume_grace_us: 30_000_000,
@@ -513,9 +547,9 @@ impl Hub {
                     self.send(cid, ServerMsg::Error(ErrorCode::SayTooFast));
                 }
             }
-            ClientMsg::PickSprint { sprint } => self.pick_sprint(cid, pid, &room, sprint, now),
+            ClientMsg::PickRace(setup) => self.pick_race(cid, pid, &room, setup, now),
             ClientMsg::RaceReady => self.race_ready(cid, pid, &room, now),
-            ClientMsg::FinishReport { time_ms } => self.finish_report(cid, pid, &room, time_ms, now),
+            ClientMsg::FinishReport(value) => self.finish_report(cid, pid, &room, value, now),
             ClientMsg::AbortRace => self.abort_race(cid, pid, &room, now),
         }
     }

@@ -16,11 +16,11 @@
 
 use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
-    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RefuseReason, RoomState,
-    ServerMsg,
+    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
+    RefuseReason, RoomState, ServerMsg,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
-use ob_server::{Server, ServerConfig, ServerHandle};
+use ob_server::{Server, ServerConfig, ServerHandle, TrackTable};
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -118,22 +118,25 @@ pub(crate) struct ResultLine {
     pub(crate) name: String,
     pub(crate) place: u8,
     pub(crate) status: FinishStatus,
+    /// The time or score (`Finished` only).
+    pub(crate) value: Option<RaceValue>,
+    /// The time, for the lines that carry one.
     pub(crate) time_ms: Option<u32>,
 }
 
 /// What the game must act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NetEvent {
-    /// Load this sprint (the track number the host picked), then answer [`Net::race_ready`].
+    /// Load this race (the host's pick), then answer [`Net::race_ready`].
     Load {
-        sprint: u32,
+        setup: RaceSetup,
     },
     /// The green light is at this server time.
     Go {
         go_at_us: u64,
     },
     Results {
-        sprint: u32,
+        setup: RaceSetup,
         lines: Vec<ResultLine>,
     },
     Aborted,
@@ -220,6 +223,7 @@ impl Net {
         car: u16,
         color: u32,
         car_names: Vec<String>,
+        tracks: Option<TrackTable>,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (server, code, join) = match &cfg.role {
             Role::Host { identity, advertise, port } => {
@@ -236,7 +240,9 @@ impl Net {
                 // dropped player's slot back.
                 s.accept_long_codes = false;
                 // The server's default countdown is long enough for the start scene to play out before the green.
-                s.config = ServerConfig::default();
+                // This game has its own copy of the game data, so its server also checks finish times against the
+                // track's minimum lap time and refuses tracks it does not have.
+                s.config = ServerConfig { tracks, ..ServerConfig::default() };
                 let h = s.start().map_err(|e| format!("online: the server did not start: {e}"))?;
                 let ip = advertise.or_else(ob_net::local_address_guess).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
                 let text = h.join_code(ip).to_text();
@@ -359,9 +365,14 @@ impl Net {
         }
     }
 
+    /// The host picks the race everybody loads.
+    pub(crate) fn pick_race(&self, setup: RaceSetup) {
+        self.client.pick_race(setup);
+    }
+
     /// The host picks the sprint everybody loads.
     pub(crate) fn pick_sprint(&self, sprint: u32) {
-        self.client.pick_sprint(sprint);
+        self.pick_race(RaceSetup::sprint(sprint));
     }
 
     /// This client has loaded the picked sprint.
@@ -371,7 +382,12 @@ impl Net {
 
     /// This client crossed the line `time_ms` after the green.
     pub(crate) fn finish(&self, time_ms: u32) {
-        self.client.finish(time_ms);
+        self.client.finish(RaceValue::Time(time_ms));
+    }
+
+    /// This client finished the race with this time or score.
+    pub(crate) fn finish_value(&self, value: RaceValue) {
+        self.client.finish(value);
     }
 
     /// The next pose is a jump (the car was placed: a reset, a new race): the receivers do not blend across it.
@@ -435,7 +451,7 @@ impl Net {
             ServerMsg::Refused(r) => {
                 let why = match r {
                     RefuseReason::VersionMismatch { server } => {
-                        format!("the server speaks online version {server}; this game another")
+                        format!("the server speaks online version {server}; this game speaks {}: update the older one", ob_net_proto::PROTOCOL_VERSION)
                     }
                     RefuseReason::ServerFull | RefuseReason::RoomFull => "the server is full".to_string(),
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
@@ -472,6 +488,7 @@ impl Net {
                     E::BadFinish => "The server did not accept the finish time",
                     E::SayTooFast => "Too fast",
                     E::NameTaken => "That name is taken",
+                    E::BadRace => "The server cannot run that race",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }
@@ -510,20 +527,24 @@ impl Net {
 
     fn on_race(&mut self, ev: RaceEvent) {
         match ev {
-            RaceEvent::Load { sprint, .. } => self.out.push(NetEvent::Load { sprint }),
+            RaceEvent::Load { setup, .. } => self.out.push(NetEvent::Load { setup }),
             RaceEvent::Countdown { go_at_us } => self.out.push(NetEvent::Go { go_at_us }),
             RaceEvent::Aborted => self.out.push(NetEvent::Aborted),
-            RaceEvent::Results { sprint, entries } => {
+            RaceEvent::Results { setup, entries } => {
                 let lines = entries
                     .iter()
                     .map(|e| ResultLine {
                         name: self.name_of(e.player),
                         place: e.place,
                         status: e.status,
-                        time_ms: e.time_ms,
+                        value: e.value,
+                        time_ms: match e.value {
+                            Some(RaceValue::Time(t)) => Some(t),
+                            _ => None,
+                        },
                     })
                     .collect();
-                self.out.push(NetEvent::Results { sprint, lines });
+                self.out.push(NetEvent::Results { setup, lines });
             }
         }
     }
