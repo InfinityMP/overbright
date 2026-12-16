@@ -28,6 +28,8 @@ mod native_dialogs;
 #[cfg(test)]
 mod native_fe_part2;
 #[cfg(test)]
+mod paint_shop_layers;
+#[cfg(test)]
 mod intro_skip_grid;
 #[cfg(test)]
 mod menu_repeat;

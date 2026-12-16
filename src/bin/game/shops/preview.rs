@@ -117,7 +117,12 @@ impl Game {
         // (0x40–0x43, 0x4D–0x5C) again. **Inferred**: the third test's
         // part (0x61B510's this) is the highlighted vinyl.
         let vinyl = matches!(self.preview_menu(), Some(Menu::Parts(b)) if b.package == "UI_GenericParts_Browser" && b.sub.is_some_and(|l| graphics::VINYL_LAYERS.contains(&l)));
-        let browsing = matches!(self.preview_menu(), Some(Menu::Parts(_))) && item.is_some() && !vinyl;
+        // UI_DecalsOverlay's step (0x560110, the list's up / down) fits
+        // the highlighted decal straight on the shown ride (0x631D30 on
+        // 0x8389D0, no copy of the fitted car first): the decals preview
+        // over the car with the setup, as the vinyl lists do (#684).
+        let decals = matches!(self.preview_menu(), Some(Menu::Parts(b)) if b.package == "UI_DecalMain");
+        let browsing = matches!(self.preview_menu(), Some(Menu::Parts(_))) && item.is_some() && !vinyl && !decals;
         if !browsing {
             let uniques: HashSet<u32> = self
                 .shop.setup
