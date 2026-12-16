@@ -51,7 +51,16 @@ impl Game {
         // The audio's tick clock: the lines' "over" reads it.
         self.audio_tick_begin(dt);
         // Online sprint: the race waits on its grid for the server's go time (never without Online).
-        let r = if self.online_play.holds_race() && matches!(self.mode, Mode::Race(_)) { Ok(()) } else { self.update_world(dt) };
+        // The tick's collisions number their pairs and records from the
+        // world's own counters (`SimSession::collision_stamps`).
+        let r = if self.online_play.holds_race() && matches!(self.mode, Mode::Race(_)) {
+            Ok(())
+        } else {
+            let mut stamps = self.sim.collision_stamps;
+            let r = ob_sim::drive::with_collision_stamps(&mut stamps, || self.update_world(dt));
+            self.sim.collision_stamps = stamps;
+            r
+        };
         self.online_net_tick();
         // The EA Trax caption's tick (0x4DB9C0): its GO and end on
         // the real-time clock.

@@ -4,7 +4,7 @@
 //! frames, writes the state file and runs on (the uninterrupted run); a second, fresh process builds a world of the
 //! same setup, reads the file, restores it and runs on with the same frames. Every tick's hash after the write (the
 //! world's state hash and a hash of every field of its snapshot) and the whole state at the end must be equal, bit
-//! for bit: the collision stamps too, which a test that shares its process with others can compare only by order.
+//! for bit, the collision stamps too (each world's own counters).
 //!
 //! The test re-runs its own test binary for each run (`OB_SNAPSHOT_GATE_RUN`), so each world lives in a process of
 //! its own, as on another PC. It is ignored by `cargo test`; the gate runs it (`--ignored`).

@@ -4,38 +4,68 @@ use crate::drive::*;
 /// 0x7FBEE0); a body with a live record is in contact (body +0x18).
 pub(in crate::drive) const RECORD_LIFE: f32 = 0.3;
 
-/// The collision pair list's order (0x86B490): pairs are appended at its
-/// tail as they are made (0x5A0350), track polygons' and cars' alike, and
-/// contacts are gathered in that order, so of two equal times the older
-/// pair's wins. One counter for every pair, as the list is one.
-pub(in crate::drive) static PAIRS_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The collision stamp counters of one world: the pair list's order and the contact records' identities.
+///
+/// The pair list's order (0x86B490): pairs are appended at its tail as they are made (0x5A0350), track polygons'
+/// and cars' alike, and contacts are gathered in that order, so of two equal times the older pair's wins. One
+/// counter for every pair, as the list is one. A new contact record's identity (its sound object's +0x24) comes
+/// from the second counter.
+///
+/// The counters belong to the world whose collisions advance them (ob-world's `World`, the game's session), never
+/// to the process: a world's stamps, its snapshot and its state file are the same whatever other worlds run beside
+/// it (online rooms, the cross-build gate, tests in one process). The world lends them to its step
+/// ([`with_collision_stamps`]); a step with nothing lent (a lone car's [`step_cars`], the tools, the tests)
+/// numbers from its thread's own counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CollisionStamps {
+    /// The last pair stamp given ([`next_pair`]).
+    pub pairs: u64,
+    /// The last record identity given ([`next_record`]).
+    pub records: u64,
+}
 
+std::thread_local! {
+    /// The counters the step running on this thread numbers from: a world's while it is lent
+    /// ([`with_collision_stamps`]), otherwise the thread's own.
+    static STAMPS: std::cell::Cell<CollisionStamps> = const { std::cell::Cell::new(CollisionStamps { pairs: 0, records: 0 }) };
+}
+
+/// Run `f` with `stamps` as the collision stamp counters of this thread: every pair and record `f`'s collision
+/// steps make is numbered from them, and `stamps` holds where they stand afterwards (on a panic too). Lends nest:
+/// the counters lent before are back in place when `f` returns.
+pub fn with_collision_stamps<R>(stamps: &mut CollisionStamps, f: impl FnOnce() -> R) -> R {
+    struct Back<'a> {
+        stamps: &'a mut CollisionStamps,
+        outer: CollisionStamps,
+    }
+    impl Drop for Back<'_> {
+        fn drop(&mut self) {
+            *self.stamps = STAMPS.with(|s| s.replace(self.outer));
+        }
+    }
+    let outer = STAMPS.with(|s| s.replace(*stamps));
+    let _back = Back { stamps, outer };
+    f()
+}
+
+/// A new pair's place in the pair list (counter [`CollisionStamps::pairs`]).
 pub(crate) fn next_pair() -> u64 {
-    PAIRS_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    STAMPS.with(|s| {
+        let mut c = s.get();
+        c.pairs += 1;
+        s.set(c);
+        c.pairs
+    })
 }
 
-pub(in crate::drive) static RECORDS_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A new contact record's identity (its sound object's +0x24).
+/// A new contact record's identity (its sound object's +0x24; counter [`CollisionStamps::records`]).
 pub(crate) fn next_record() -> u64 {
-    RECORDS_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
-}
-
-/// Where the two stamp counters stand ([`next_pair`], [`next_record`]). They are process-wide, so a world's state
-/// (ob-world's `WorldSnapshot`) keeps them: the stamps it holds came from them.
-pub fn collision_stamps() -> (u64, u64) {
-    use std::sync::atomic::Ordering::Relaxed;
-    (PAIRS_MADE.load(Relaxed), RECORDS_MADE.load(Relaxed))
-}
-
-/// The stamp counters raised to at least `at` (a restored world's [`collision_stamps`]), never lowered: a pair or
-/// record made after a restore is then newer than every one the restored world holds, as in the uninterrupted run
-/// (only their order is read), and another world's stamps keep their order too. In a new process the stamps after a
-/// restore are the uninterrupted run's own.
-pub fn raise_collision_stamps(at: (u64, u64)) {
-    use std::sync::atomic::Ordering::Relaxed;
-    PAIRS_MADE.fetch_max(at.0, Relaxed);
-    RECORDS_MADE.fetch_max(at.1, Relaxed);
+    STAMPS.with(|s| {
+        let mut c = s.get();
+        c.records += 1;
+        s.set(c);
+        c.records
+    })
 }
 
 /// The sliding speed a push hands the record (0x5AF0F0 → 0x5A9630's third
@@ -228,5 +258,38 @@ impl CarField {
         }
         out.sort_unstable();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lend numbers from the lent counters and hands them back advanced; the thread's own counters, and an outer
+    /// lend's, stand where they were.
+    #[test]
+    fn lent_stamps_number_their_own_world_only() {
+        let own = (next_pair(), next_record());
+        let mut a = CollisionStamps { pairs: 100, records: 7 };
+        let mut b = CollisionStamps::default();
+        with_collision_stamps(&mut a, || {
+            assert_eq!((next_pair(), next_record()), (101, 8));
+            with_collision_stamps(&mut b, || assert_eq!((next_pair(), next_pair(), next_record()), (1, 2, 1)));
+            assert_eq!(next_pair(), 102, "the outer world's counters are back after the inner lend");
+        });
+        assert_eq!(a, CollisionStamps { pairs: 102, records: 8 });
+        assert_eq!(b, CollisionStamps { pairs: 2, records: 1 });
+        assert_eq!((next_pair(), next_record()), (own.0 + 1, own.1 + 1), "the thread's own counters went on");
+        // A panic inside the lend still hands the counters back.
+        let mut c = CollisionStamps::default();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            with_collision_stamps(&mut c, || {
+                next_pair();
+                panic!("a step that fails")
+            })
+        }));
+        assert!(r.is_err());
+        assert_eq!(c.pairs, 1);
+        assert_eq!(next_pair(), own.0 + 2);
     }
 }

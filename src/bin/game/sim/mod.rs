@@ -85,6 +85,10 @@ pub(crate) struct SimSession {
     /// posted, waiting for the audio's `impact_sounds` (were process-wide
     /// queues in `ob_audio::audio`); the tick's come in `TickEvents::contacts`.
     pub(crate) contact_sounds: ob_sim::drive::ContactSounds,
+    /// The world's collision stamp counters (the pair list's order, the
+    /// contact records' identities): the game's one world numbers its
+    /// pairs and records from these, lent to each tick (`Game::update`).
+    pub(crate) collision_stamps: ob_sim::drive::CollisionStamps,
     /// The map editor's custom race being raced (its route in place of
     /// its base track's, `Game::map_race_route`); None outside one.
     pub(crate) map_race: Option<ob_map::tools::map::format::CustomRace>,
@@ -115,6 +119,7 @@ impl SimSession {
             traffic_paints: Vec::new(),
             menu_car_pending: false,
             contact_sounds: Default::default(),
+            collision_stamps: Default::default(),
             map_race: None,
         }
     }
