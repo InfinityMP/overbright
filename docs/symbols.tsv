@@ -1601,7 +1601,7 @@ RenderInfo_t+0x2D44	struct-field	RenderInfo_t.part_anims	part animations	verifie
 0x45B160	label	NisAudio_BuildHashTables	IntroNis / EndingNis / shop scene hashes	verified	formats.md:14277
 0x46CA60	function	SpeechStream_Queue	queue a stream kind	verified	formats.md:14277
 0x7ED01C	const	k_NisSwitchNames	NIS switch names and ids	verified	formats.md:14277
-0x7ECFA8	const	k_SpeechBankNames	speech bank file names by language	verified	formats.md:14277
+0x7ECFA8	const	k_SpeechBankNames	in-game speech bank names, six 16-byte records {big, csi, evt, idx}: UG2_Speech, _FR, _GR, _IT, _JP, _SP	verified	formats/audio.md (Speech bank by language)
 0x47AF90	function	Music_PlayTrax	play EA Trax song by index, caption	verified	formats.md:14277
 0x47B080	function	Music_Update	next song when one ends, volume	verified	formats.md:14277
 0x7399E0	function	PathFinder_PlayEvent	start a PathFinder event	verified	formats.md:14277
@@ -4087,3 +4087,8 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x7A0754	const	s_FREE_ROAM_STAGE0A	switch name of CC_CAR_LOT_1's second stage-0 emitter set	verified	formats/career-2.md (Place markers)
 0x7A0768	const	s_FREE_ROAM_STAGE0	switch name of the garage's and CC_CAR_LOT_1's stage-0 emitter sets	verified	formats/career-2.md (Place markers)
 0x7A077C	const	s_FREE_ROAM	switch name of the shops' marker emitters in career free roam past stage 0	verified	formats/career-2.md (Place markers)
+0x484250	function	SpeechBank_LoadInGame	picks the in-game speech bank by language (0x7ECFA8 via 0x4844DC) with fallback to English then table order on the .big's presence, then loads its evt, idx, csi	verified	formats/audio.md (Speech bank by language)
+0x4844DC	const	k_SpeechBankLanguageJump	jump table of 0x484319: language id 0..11 to speech bank record (FR 1, GR 2, IT 3, SP 5, JP 4, else 0)	verified	formats/audio.md (Speech bank by language)
+0x57CAD0	function	File_SizePlusOne	file layer lookup (0x57CA20): size + 1 when the file exists (archive or loose), else 0	verified	formats/audio.md (Speech bank by language)
+0x468F30	function	Speech_SetLanguage	stores the language id at speech object +0xC (read by 0x484250) and calls 0x459D90 when +0x9C is set	verified	formats/audio.md (Speech bank by language)
+0x78C198	vtable	vt_SpeechBankLoader	vtable of the 0x130-byte object 0x485C00 builds; slot 1 0x484250	verified	formats/audio.md (Speech bank by language)

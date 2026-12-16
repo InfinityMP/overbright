@@ -47,6 +47,10 @@ pub struct CheckSummary {
     pub music: Option<String>,
     /// Where the music comes from ([`setup::Check::music_source`]).
     pub music_source: Option<String>,
+    /// Why the in-game voices stay silent, when they do ([`setup::Check::speech`]).
+    pub speech: Option<String>,
+    /// The in-game speech bank when it is a language's own ([`setup::Check::speech_bank`]).
+    pub speech_bank: Option<String>,
 }
 
 /// What the check screen shows for a folder.
@@ -96,6 +100,8 @@ pub fn summarize(c: &setup::Check, fp: Option<&ob_core::fingerprint::Fingerprint
         movie_language: a.and_then(Report::movie_language).filter(|l| ob_assets::game_assets::language_suffix(l).is_some()),
         music: c.music.clone(),
         music_source: c.music_source.clone(),
+        speech: c.speech.clone(),
+        speech_bank: c.speech_bank.clone(),
     }
 }
 
@@ -209,9 +215,12 @@ impl CheckSummary {
         if self.music.is_some() {
             files += " · no music";
         }
+        if self.speech.is_some() {
+            files += " · no voices";
+        }
         let files_mark = if found < n {
             Mark::Error
-        } else if changed + menus > 0 || self.music.is_some() {
+        } else if changed + menus > 0 || self.music.is_some() || self.speech.is_some() {
             Mark::Warn
         } else {
             Mark::Ok
@@ -254,6 +263,12 @@ impl CheckSummary {
         }
         if let Some(s) = &self.music_source {
             v.push((Mark::Ok, format!("Music: from {s}")));
+        }
+        if let Some(m) = &self.speech {
+            v.push((Mark::Warn, format!("No in-game voices: {m}")));
+        }
+        if let Some(b) = &self.speech_bank {
+            v.push((Mark::Ok, format!("In-game voices: {b}")));
         }
         if self.release == Release::Unknown {
             v.push((Mark::Warn, "Release: not one Overbright knows".into()));
@@ -301,7 +316,12 @@ impl CheckSummary {
         match self.release {
             Release::Unknown => CheckState::UnknownEdition,
             Release::Changed(_) => CheckState::Changed,
-            Release::Known if self.movies_missing() > 0 || !self.menus_missing().is_empty() || self.music.is_some() => {
+            Release::Known
+                if self.movies_missing() > 0
+                    || !self.menus_missing().is_empty()
+                    || self.music.is_some()
+                    || self.speech.is_some() =>
+            {
                 CheckState::MoviesMissing
             }
             Release::Known => CheckState::Ready,
@@ -347,6 +367,14 @@ impl CheckSummary {
             s += "The music files (SDATA/sdat.viv, or a pfdata folder with MusicSFx.mpf and MusicSFx.mus) are \
                   missing or damaged, so no music will play. Copy them from the game disc or a full install.";
         }
+        if self.speech.is_some() {
+            if !s.is_empty() {
+                s.push(' ');
+            }
+            s += "The in-game speech files (speech/UG2_Speech.* or a language's own such as UG2_Speech_GR.*, in \
+                  SDATA/sdat.viv or a speech folder) are missing or damaged, so Rachel and the other voices stay \
+                  silent. Copy them from the game disc or a full install.";
+        }
         s
     }
 }
@@ -368,6 +396,7 @@ pub const READY: &str = "Ready to play";
 pub const MOVIES_MISSING: &str = "Ready, some movies won't play";
 pub const MENUS_MISSING: &str = "Ready, some menu files are missing";
 pub const MUSIC_MISSING: &str = "Ready, the music won't play";
+pub const VOICES_MISSING: &str = "Ready, the in-game voices won't play";
 pub const CHANGED: &str = "Ready, with changed game files";
 pub const UNKNOWN: &str = "This copy isn't recognised";
 
@@ -392,8 +421,10 @@ pub fn verdict(s: &CheckSummary, details_open: bool) -> Verdict {
                 MOVIES_MISSING
             } else if !s.menus_missing().is_empty() {
                 MENUS_MISSING
-            } else {
+            } else if s.music.is_some() {
                 MUSIC_MISSING
+            } else {
+                VOICES_MISSING
             },
             text: movies,
             buttons: vec![("use", "Use this folder"), details, support],

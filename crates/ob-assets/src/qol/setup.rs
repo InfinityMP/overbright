@@ -49,6 +49,14 @@ pub struct Check {
     /// Where the music comes from when it can play ("the game folder", "the
     /// game disc in D:\", …).
     pub music_source: Option<String>,
+    /// Why the in-game voices stay silent, when they do
+    /// ([`ob_formats::formats::viv::MusicFiles::speech_problem`]): a
+    /// warning, as for the music.
+    pub speech: Option<String>,
+    /// The in-game speech bank when it is a language's own (a
+    /// single-language edition's `UG2_Speech_GR`), in words
+    /// ([`ob_formats::formats::viv::MusicFiles::speech_words`]).
+    pub speech_bank: Option<String>,
 }
 
 impl Check {
@@ -107,6 +115,8 @@ pub fn check_for(root: &Path, hash: bool, language: &str) -> Check {
         let m = ob_formats::formats::viv::music_files(root);
         c.music = m.problem();
         c.music_source = m.source().filter(|_| c.music.is_none()).map(str::to_string);
+        c.speech = m.speech_problem(language);
+        c.speech_bank = m.speech_words(language).filter(|_| c.speech.is_none());
     }
     c
 }
@@ -417,6 +427,12 @@ pub fn check_lines(c: &Check, fp: Option<&ob_core::fingerprint::Fingerprint>) ->
     }
     if let Some(m) = &c.music {
         v.push((Mark::Warn, format!("No music: {m}")));
+    }
+    if let Some(m) = &c.speech {
+        v.push((Mark::Warn, format!("No in-game voices: {m}")));
+    }
+    if let Some(b) = &c.speech_bank {
+        v.push((Mark::Info, format!("In-game voices: {b}")));
     }
     if let Some(s) = c.music_source.as_deref().filter(|s| *s != "the game folder") {
         // Only a source outside the game folder (the game disc, the registry's drive) gets the note.

@@ -1,5 +1,7 @@
 //! The speech banks: `speech/nisaudio.*` (the cut scenes' audio) and
-//! `speech/UG2_Speech.*` (in-game speech), read from `SDATA/sdat.viv`.
+//! `speech/UG2_Speech.*` (in-game speech; a language's own
+//! `UG2_Speech_GR.*` etc., [`Bank::load_in_game`]), read from
+//! `SDATA/sdat.viv`.
 //!
 //! Loading (0x482A00 for the NIS bank; the speech bank's names are the
 //! table 0x7ECFA8, by language): `.evt`, `.idx` and `.csi` are read whole
@@ -95,6 +97,92 @@ mod tests {
             assert!(mixed.iter().all(|v| v.is_finite()));
             assert!(mixed.iter().any(|v| v.abs() > 0.001), "silent win {situation}/{voice}");
         }
+    }
+
+    /// The archive `viv` with its `speech/UG2_Speech.*` entries renamed to
+    /// `bank` (a single-language edition's archive, #802) and every other
+    /// in-game bank dropped.
+    fn renamed(viv: &Viv, bank: &str) -> Viv {
+        let mut v = viv.clone();
+        v.entries.retain(|e| !e.name.to_ascii_lowercase().starts_with("speech/ug2_speech_"));
+        for e in &mut v.entries {
+            if let Some(ext) = e.name.to_ascii_lowercase().strip_prefix("speech/ug2_speech.") {
+                e.name = format!("speech/{bank}.{ext}");
+            }
+        }
+        v
+    }
+
+    /// #802: a German edition's archive holds the bank as
+    /// `speech/UG2_Speech_GR.*`; the German game loads it (table 0x7ECFA8,
+    /// the switch at 0x484319), and an English game falls back to it
+    /// (0x484365..0x4843A3: English's bank first, then the table's order).
+    /// The bank is the English one's under another name: same entries,
+    /// events, switches, and a line decodes from the renamed `.big`.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_language_suffixed_bank_loads_for_its_language() {
+        let root = crate::testkit::game_root();
+        let viv = Viv::mount_game(std::path::Path::new(&root)).unwrap();
+        let en = Bank::load(&viv, "UG2_Speech").unwrap();
+        // The English game on the English archive: unchanged.
+        let (name, same) = Bank::load_in_game(&viv, "English").unwrap();
+        assert_eq!((name, format!("{same:?}")), ("UG2_Speech", format!("{en:?}")));
+        for bank in ["UG2_Speech_GR", "UG2_Speech_FR", "UG2_Speech_IT", "UG2_Speech_SP", "UG2_Speech_JP"] {
+            let fake = renamed(&viv, bank);
+            assert!(Bank::load(&fake, "UG2_Speech").is_none(), "the old lookup misses it");
+            for lang in ["German", "English", "French", "Dutch"] {
+                let (name, b) = Bank::load_in_game(&fake, lang).unwrap_or_else(|| panic!("{bank} for {lang}"));
+                assert_eq!(name, bank);
+                assert_eq!(b.big, format!("speech/{bank}.big"));
+                assert_eq!(format!("{:?}", (&b.entries, &b.events, &b.switches)), format!("{:?}", (&en.entries, &en.events, &en.switches)));
+            }
+        }
+        let fake = renamed(&viv, "UG2_Speech_GR");
+        let (_, gr) = Bank::load_in_game(&fake, "German").unwrap();
+        let (entry, recs) = gr.fit(&lines::career(0x2000, 0x20)).expect("the garage line fits");
+        let a = gr.decode(&fake, entry, recs[0]).expect("decoding from UG2_Speech_GR.big");
+        let b = en.decode(&viv, entry, recs[0]).unwrap();
+        assert_eq!(a.samples, b.samples);
+    }
+
+    /// #802 without the game's files: a game folder whose only in-game
+    /// bank is a loose `speech/UG2_Speech_GR.*` (made-up bytes) loads it
+    /// for the German game and, by the fallback, for the English one; with
+    /// an English bank too, each loads its own.
+    #[test]
+    fn a_german_only_folder_loads_the_german_bank() {
+        let dir = std::env::temp_dir().join(format!("ob-speech-802-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("speech")).unwrap();
+        let mut idx = vec![0u8; 0x58];
+        idx[0x54] = 0;
+        for (bank, mark) in [("UG2_Speech_GR", 1u8)] {
+            for ext in ["idx", "evt", "csi"] {
+                std::fs::write(dir.join(format!("speech/{bank}.{ext}")), if ext == "idx" { idx.clone() } else { vec![mark; 0x40] }).unwrap();
+            }
+            std::fs::write(dir.join(format!("speech/{bank}.big")), [mark; 16]).unwrap();
+        }
+        let viv = Viv::mount_game(&dir).expect("the loose files mount");
+        assert!(Bank::load(&viv, "UG2_Speech").is_none());
+        for lang in ["German", "English"] {
+            let (name, b) = Bank::load_in_game(&viv, lang).expect(lang);
+            assert_eq!((name, b.big.as_str()), ("UG2_Speech_GR", "speech/UG2_Speech_GR.big"), "{lang}");
+        }
+        // An English bank as well: the English game keeps it, the German game takes its own.
+        for ext in ["idx", "evt", "csi", "big"] {
+            std::fs::write(dir.join(format!("speech/UG2_Speech.{ext}")), if ext == "idx" { idx.clone() } else { vec![2; 0x40] }).unwrap();
+        }
+        let viv = Viv::mount_game(&dir).unwrap();
+        assert_eq!(Bank::load_in_game(&viv, "English").map(|b| b.0), Some("UG2_Speech"));
+        assert_eq!(Bank::load_in_game(&viv, "German").map(|b| b.0), Some("UG2_Speech_GR"));
+        assert_eq!(Bank::load_in_game(&viv, "Spanish").map(|b| b.0), Some("UG2_Speech"));
+        // Only the .big picks a bank (0x57CAD0 on +0): without the German
+        // .idx the German bank is still the one picked (the original then
+        // reads the picked record's files with no further test), so no bank.
+        std::fs::remove_file(dir.join("speech/UG2_Speech_GR.idx")).unwrap();
+        let viv = Viv::mount_game(&dir).unwrap();
+        assert!(Bank::load_in_game(&viv, "German").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

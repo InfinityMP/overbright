@@ -76,8 +76,8 @@ pub struct Streams {
     score_since: Option<LineStamp>,
     viv: Option<Arc<Viv>>,
     nis: Option<Arc<Bank>>,
-    /// The in-game speech bank (UG2_Speech, the language table 0x7ECFA8's
-    /// English name) and the line playing on the speech stream (0x82BA30
+    /// The in-game speech bank (the game language's of the table 0x7ECFA8,
+    /// [`speech_bank`]) and the line playing on the speech stream (0x82BA30
     /// +4).
     speech: Option<Arc<Bank>>,
     speech_track: Option<u32>,
@@ -141,6 +141,26 @@ pub(super) fn vol(v: i32) -> f32 {
     v.clamp(0, 127) as f32 * (1.0 / 127.0)
 }
 
+/// The in-game speech bank for `language` ([`Bank::load_in_game`]), logged
+/// when it is a language's own or when there is none.
+pub fn speech_bank(viv: &Viv, language: &str) -> Option<Bank> {
+    match Bank::load_in_game(viv, language) {
+        Some((name, bank)) => {
+            if name != ob_formats::formats::speech_banks::BANKS[0] {
+                log::info!("speech: the {language} game loads the bank speech/{name}");
+            }
+            Some(bank)
+        }
+        None => {
+            log::warn!(
+                "speech: no in-game speech bank (speech/UG2_Speech.big or a language's speech/UG2_Speech_XX.big \
+                 with its .csi, .evt and .idx) in the archive or the game folder; the voices are silent"
+            );
+            None
+        }
+    }
+}
+
 impl Streams {
     /// Mount the archive (the audio start-up 0x486510) and read the NIS
     /// bank's index files and the music map.
@@ -149,7 +169,7 @@ impl Streams {
         let search = ob_formats::formats::viv::find_sound_archive(root);
         let viv = Viv::mount_found(root, &search).map(Arc::new);
         let nis = viv.as_ref().and_then(|v| Bank::load(v, "nisaudio")).map(Arc::new);
-        let speech = viv.as_ref().and_then(|v| Bank::load(v, "UG2_Speech")).map(Arc::new);
+        let speech = viv.as_ref().and_then(|v| speech_bank(v, ob_assets::game_assets::text_language())).map(Arc::new);
         let mpf = viv.as_ref().and_then(|v| v.read("pfdata/MusicSFx.mpf")).and_then(|d| Mpf::parse(&d)).map(Arc::new);
         music_log::log_start(&ob_formats::formats::viv::music_files_of(root, search), viv.as_deref(), mpf.as_deref());
         Streams {
