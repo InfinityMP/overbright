@@ -46,8 +46,8 @@ pub enum ClientEvent {
     Connected,
     /// A control message from the server (hello, joined, room state, race events, errors, refusal, kick).
     Msg(ServerMsg),
-    /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Poses of one player
-    /// arrive in `seq` order (older ones that overtook are dropped here).
+    /// Another player's pose. `local_us` is when it arrived, on [`Client::local_us`]'s clock. Every pose is passed
+    /// on, also one that overtook a newer one on the way: the receiver orders them by `seq` and `sent_us`.
     Pose { player: u32, pose: Pose, local_us: u64 },
     /// The connection ended (the text is for the player; no secrets). The last event.
     Closed(String),
@@ -335,8 +335,11 @@ async fn run(
                 if let Ok(b) = encode_datagram(&DatagramUp::ClockPing { id: ping_id, client_us: t0 }) {
                     let _ = conn.send_datagram(b.into());
                 }
-                // Four pings a second for the first two seconds, then one every two.
-                if slow_pings_from.elapsed() > Duration::from_secs(2) {
+                // Four pings a second for the first two seconds and until eight answers are in (a lossy link loses
+                // some, and the first ones queue behind the handshake), at most ten seconds; then one every two.
+                let fast_for = slow_pings_from.elapsed();
+                let answers = lock(&sh.clock).samples();
+                if (fast_for > Duration::from_secs(2) && answers >= 8) || fast_for > Duration::from_secs(10) {
                     ping = tokio::time::interval(Duration::from_secs(2));
                     ping.reset();
                     slow_pings_from = Instant::now() + Duration::from_secs(100_000);
