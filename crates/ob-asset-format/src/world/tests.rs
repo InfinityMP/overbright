@@ -481,6 +481,71 @@ fn a_real_region_graduates_verifies_mounts_and_repacks_with_the_same_keys() {
     assert_eq!(read_record(&set2).unwrap().bundles["world-L4RH"], rec.bundles["world-L4RH"], "the same bundle");
 }
 
+/// Graduates the unit `world-<region>` of the files `originals` with the world and the collision kinds together
+/// (their scopes are disjoint, so one bundle holds both kinds' items and one map per file), checks that both kinds'
+/// items are there, that the verifier and the mounted set give every original file back byte for byte, and that
+/// the unit is current afterwards. Returns the set's folder.
+fn graduate_both(name: &str, region: &str, originals: &[(String, Vec<u8>)]) {
+    use crate::graduate::{GradOptions, Step, graduate, open_unit, plan};
+    use crate::import::tests::{make_tree, opts};
+    use crate::import::{Outcome, import, read_record};
+    use crate::mount::BaseSet;
+    use ob_core::game_fs::Layer;
+    let s = ob_testkit::Scratch::new(name);
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    for (p, bytes) in originals {
+        std::fs::create_dir_all(game.join("TRACKS")).unwrap();
+        std::fs::write(game.join(p), bytes).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let kinds: Vec<&'static dyn crate::graduate::Kind> = vec![&WORLD, &crate::collision::COLLISION];
+    crate::graduate::multi::check_registry(&kinds).unwrap();
+    let unit = format!("world-{region}");
+    let go = GradOptions { kinds: kinds.clone(), threads: 2, free_space: |_| Some(u64::MAX), ..GradOptions::default() };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert_eq!(rep.graduated, [unit.as_str()], "failed: {:?}", rep.failed);
+    let rec = read_record(&set).unwrap();
+    assert_eq!(rec.units[&unit].recorded().iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["collision", "world"]);
+    // Both kinds' items are in the one bundle, and the originals' two maps.
+    let b = open_unit(&set, &unit).unwrap();
+    assert!(b.get(&format!("world/{region}/region.toml")).is_some(), "the world kind's items");
+    assert!(b.get(&format!("world/{region}/collision/shared.toml")).is_some(), "the collision kind's items");
+    for (p, _) in originals {
+        assert!(b.get(&crate::import::map_path(p)).is_some(), "{p}: one map");
+    }
+    drop(b);
+    assert!(crate::import::verify_with(&set, 2, &kinds, &|_| {}).unwrap().is_empty(), "verify rebuilds every original");
+    let m = BaseSet::open_with(&set, None, &kinds).unwrap();
+    for (p, bytes) in originals {
+        assert_eq!(&*m.get(p).unwrap(), &bytes[..], "{p}: the mounted set gives the original's bytes");
+    }
+    assert!(matches!(plan(&set, &kinds).unwrap().iter().find(|(u, _)| *u == unit).unwrap().1, Step::Current { .. }));
+}
+
+/// The world and the collision kinds graduate one region together (a synthetic region with scenery, packs, barrier
+/// groups and prop volumes): the original's bytes come back exactly.
+#[test]
+fn the_world_and_collision_kinds_graduate_one_region_and_rebuild_the_original() {
+    let s = synth();
+    let (track_extra, stream_extra) = crate::collision::tests::synth_chunks(s.track.len());
+    let track = [s.track.clone(), track_extra].concat();
+    let stream = [s.stream.clone(), stream_extra].concat();
+    graduate_both("world-col-synth", "L4RX", &[("TRACKS/L4RX.BUN".into(), track), ("TRACKS/STREAML4RX.BUN".into(), stream)]);
+}
+
+/// The same on a real region of the player's own install.
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+#[test]
+fn the_world_and_collision_kinds_graduate_a_real_region_and_rebuild_the_original() {
+    let root = testkit::game_root();
+    let originals: Vec<(String, Vec<u8>)> = ["L4RH.BUN", "STREAML4RH.BUN"]
+        .iter()
+        .map(|f| (format!("TRACKS/{f}"), std::fs::read(ob_core::game_fs::path(&root, &format!("TRACKS/{f}"))).unwrap()))
+        .collect();
+    graduate_both("world-col-real", "L4RH", &originals);
+}
+
 /// The fast reader of a section's text and the general TOML reader give the same section for the writer's own text
 /// (every optional field, odd radii, a name the fast reader leaves to the general one).
 #[test]

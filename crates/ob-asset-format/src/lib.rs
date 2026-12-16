@@ -36,6 +36,7 @@ pub mod ai_tuning;
 pub mod bundle;
 pub mod career;
 pub mod cars;
+pub mod collision;
 pub mod cooked;
 pub mod digest;
 pub mod engine_sounds;

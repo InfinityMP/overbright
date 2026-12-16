@@ -439,6 +439,60 @@ pub fn revert_look_selection(s: &mut EditorState) {
     run_on(s, "Revert look", &of, ops);
 }
 
+/// Build (or rebuild) the collision of the selected props the mod added from their meshes (Edit ▸ Build collision
+/// from mesh, the prop menu, the Properties panel): one undo step. The collision layer is shown so the result is
+/// seen; what the build has to say (a thin or open mesh) goes in the status bar and stays in the panel.
+pub fn build_collision_selection(s: &mut EditorState) {
+    // Named `Prop` here: the key table test scans the sources for `Key::` paths.
+    use ob_map::tools::map::ops::PropKey as Prop;
+    let (of, ops): (Vec<usize>, Vec<Op>) = editable(s)
+        .into_iter()
+        .filter(|(_, k)| matches!(k, Prop::Added(_)))
+        .map(|(i, key)| (i, Op::BuildMeshCollision { key, surface: None, levels: None, flip: None }))
+        .unzip();
+    if ops.is_empty() {
+        s.status = Refused::NotAdded.to_string();
+        return;
+    }
+    let label = label_of(&s.session.world, "Build collision", &of);
+    if let Ok(c) = run(s, Op::Group { label, ops }) {
+        if s.collision == super::collision::Show::Off {
+            s.collision = super::collision::Show::All;
+        }
+        if !c.notes.is_empty() {
+            s.status = format!("{} (check: {})", s.status, c.notes.join("; "));
+        }
+    }
+}
+
+/// The Collision section's mesh part for added prop `first`: what stands, the build and remove buttons, and the
+/// warnings about its mesh.
+fn mesh_section(s: &mut EditorState, ui: &mut Ui, first: usize, id: &str, editable: bool) {
+    use ob_map::tools::map::ops::CollisionKey as Target;
+    use ob_studio::mesh_collision::{Status, edit_of, status, check};
+    let st = status(&s.session.map, &s.session.world, id, first);
+    ui.horizontal(|ui| match &st {
+        Status::None => tag(ui, "no collision from its mesh", colour(THEME_A.dim)),
+        Status::Current { faces } => tag(ui, &format!("collision from its mesh: {faces} faces"), colour(THEME_A.ok)),
+        Status::Moved { faces } => tag(ui, &format!("moved since built ({faces} faces): rebuild"), colour(THEME_A.warn)),
+    });
+    let built = edit_of(&s.session.map, id).map(|(_, e)| e.id().unwrap_or_default().to_string());
+    ui.horizontal(|ui| {
+        let text = if built.is_some() { "Rebuild collision from mesh" } else { "Build collision from mesh" };
+        if ui.add_enabled(editable, egui::Button::new(text)).on_hover_text("Walls and floors from the model's triangles").clicked() {
+            build_collision_selection(s);
+        }
+        if let Some(cid) = built
+            && ui.add_enabled(editable, egui::Button::new("Remove")).clicked()
+        {
+            let _ = run(s, Op::RemoveCollision { target: Target::Drawn(cid) });
+        }
+    });
+    for note in check(&s.session.world, first) {
+        tag(ui, &note, colour(THEME_A.warn));
+    }
+}
+
 /// The look the mod gives placement `i`.
 fn look_of(s: &EditorState, i: usize) -> Option<&ob_map::tools::map::format::PropLook> {
     let key = s.session.key_of(i)?;
@@ -888,6 +942,10 @@ impl Props {
             drop_selection(s);
             ui.close();
         }
+        if ui.button("Build collision from mesh").clicked() {
+            build_collision_selection(s);
+            ui.close();
+        }
         if ui.button("Duplicate").clicked() {
             duplicate_selection(s, None);
             ui.close();
@@ -1134,6 +1192,7 @@ impl Props {
 impl Panel for Props {
     /// The properties of the selection.
     fn ui(&mut self, s: &mut EditorState, ui: &mut Ui) {
+        use ob_map::tools::map::ops::PropKey as Prop;
         if s.selection.is_empty()
             && let Some(live) = self.live.take()
         {
@@ -1348,6 +1407,9 @@ impl Panel for Props {
         })
         .small()
         .color(colour(THEME_A.dim)));
+        if let Some(Prop::Added(id)) = s.session.key_of(first) {
+            mesh_section(s, ui, first, &id, editable);
+        }
         if s.selection.len() > 1 {
             heading(ui, &format!("Selection ({})", s.selection.len()));
             ui.label(

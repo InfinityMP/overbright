@@ -433,7 +433,8 @@ fn needs_world(op: &Op) -> bool {
         | Op::StreamWith { .. }
         | Op::SwapTexture { .. }
         | Op::TintProp { .. }
-        | Op::RevertLook { .. } => true,
+        | Op::RevertLook { .. }
+        | Op::BuildMeshCollision { .. } => true,
         // Taking out a face of the original's collision is checked against the region's collision.
         Op::RemoveCollision { target: ob_map::tools::map::ops::CollisionKey::Original(_) } => true,
         Op::Group { ops, .. } => ops.iter().any(needs_world),

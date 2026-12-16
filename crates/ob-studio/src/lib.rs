@@ -37,6 +37,7 @@ pub mod looks;
 pub mod mcp;
 pub mod hud;
 pub mod merge;
+pub mod mesh_collision;
 pub mod placement_checks;
 pub mod player;
 pub mod records;

@@ -268,19 +268,61 @@ pub enum CollisionEdit {
         outline: Vec<Vec3>,
         surface: u8,
     },
+    /// The walls and floors built from an added prop's mesh (docs/modding/map-editor.md "Collision from a mesh"):
+    /// `object` is the add's id, `faces` the 32-byte face records (hex) the build wrote for it, the record the
+    /// builder takes back to rebuild without a trace of the old placement. `surface`, `levels` and `flip` are
+    /// how it was built, kept for the next rebuild.
+    Mesh {
+        id: String,
+        region: String,
+        object: String,
+        surface: u8,
+        levels: bool,
+        flip: bool,
+        faces: Vec<String>,
+    },
+}
+
+/// At most this many faces in one object's mesh collision.
+pub const MAX_MESH_FACES: usize = 8_192;
+
+/// The face records of a mesh edit's hex lines (None when a line is not 64 hex digits).
+pub fn mesh_records(faces: &[String]) -> Option<Vec<[u8; 32]>> {
+    faces
+        .iter()
+        .map(|h| {
+            let b = h.as_bytes();
+            if b.len() != 64 || !b.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            let mut r = [0u8; 32];
+            for (i, o) in r.iter_mut().enumerate() {
+                *o = u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()?;
+            }
+            Some(r)
+        })
+        .collect()
+}
+
+/// A face record as the hex line a mesh edit keeps.
+pub fn mesh_hex(r: &[u8; 32]) -> String {
+    r.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl CollisionEdit {
     pub fn region(&self) -> &str {
         match self {
-            CollisionEdit::Remove { region, .. } | CollisionEdit::Wall { region, .. } | CollisionEdit::Ground { region, .. } => region,
+            CollisionEdit::Remove { region, .. }
+            | CollisionEdit::Wall { region, .. }
+            | CollisionEdit::Ground { region, .. }
+            | CollisionEdit::Mesh { region, .. } => region,
         }
     }
 
     /// A drawn wall's or ground's id (None for a removal).
     pub fn id(&self) -> Option<&str> {
         match self {
-            CollisionEdit::Wall { id, .. } | CollisionEdit::Ground { id, .. } => Some(id),
+            CollisionEdit::Wall { id, .. } | CollisionEdit::Ground { id, .. } | CollisionEdit::Mesh { id, .. } => Some(id),
             CollisionEdit::Remove { .. } => None,
         }
     }
@@ -328,6 +370,17 @@ impl CollisionEdit {
                 }
                 if super::draw::triangulate(outline).is_none() {
                     return Err("a ground's outline must not cross itself".into());
+                }
+            }
+            CollisionEdit::Mesh { object, faces, .. } => {
+                if !valid_id(object) {
+                    return Err(format!("`{object}` is not an id (a-z, 0-9, - and _, at most 40)"));
+                }
+                if faces.is_empty() || faces.len() > MAX_MESH_FACES {
+                    return Err(format!("a mesh's collision has 1 to {MAX_MESH_FACES} faces"));
+                }
+                if mesh_records(faces).is_none() {
+                    return Err("a mesh's face is 32 bytes as 64 hex digits".into());
                 }
             }
         }
@@ -760,7 +813,7 @@ impl MapMod {
             }
             if let Some(kind) = l.strip_prefix('[') {
                 let Some(kind) = kind.strip_suffix(']') else { return err(n, "a section name must end with `]`") };
-                if !["prop.move", "prop.delete", "prop.add", "look", "race", "collision.remove", "collision.wall", "collision.ground", "lamp"]
+                if !["prop.move", "prop.delete", "prop.add", "look", "race", "collision.remove", "collision.wall", "collision.ground", "collision.mesh", "lamp"]
                     .contains(&kind)
                 {
                     return err(n, format!("unknown section [{kind}]"));
@@ -1014,6 +1067,25 @@ impl MapMod {
                 let height = h.parse().map_err(|_| FormatError { line: hl, message: format!("`{h}` is not a number") })?;
                 CollisionEdit::Wall { id: id(b)?, region, from: vec3(f, fl)?, to: vec3(t, tl)?, height, surface: surface(b)? }
             }
+            "collision.mesh" => {
+                b.check_keys(&["id", "region", "object", "surface", "levels", "flip", "face"])?;
+                let (o, ol) = b.need("object")?;
+                if !valid_id(o) {
+                    return err(ol, format!("`{o}` is not an id (a-z, 0-9, - and _, at most 40)"));
+                }
+                let flag = |k: &str| -> Result<bool, FormatError> {
+                    b.one(k)?.map_or(Ok(false), |(v, l)| yes_no(v, l))
+                };
+                CollisionEdit::Mesh {
+                    id: id(b)?,
+                    region,
+                    object: o.to_string(),
+                    surface: surface(b)?,
+                    levels: flag("levels")?,
+                    flip: flag("flip")?,
+                    faces: b.all("face").map(|(v, _)| v.to_ascii_lowercase()).collect(),
+                }
+            }
             _ => {
                 b.check_keys(&["id", "region", "point", "surface"])?;
                 CollisionEdit::Ground { id: id(b)?, region, outline: points("point")?, surface: surface(b)? }
@@ -1202,6 +1274,18 @@ impl MapMod {
                         let _ = writeln!(s, "point = {}", v3(*p));
                     }
                     let _ = writeln!(s, "surface = {surface}");
+                }
+                CollisionEdit::Mesh { id, region, object, surface, levels, flip, faces } => {
+                    let yn = |b: &bool| if *b { "yes" } else { "no" };
+                    let _ = writeln!(
+                        s,
+                        "\n[collision.mesh]\nid = {id}\nregion = {region}\nobject = {object}\nsurface = {surface}\nlevels = {}\nflip = {}",
+                        yn(levels),
+                        yn(flip)
+                    );
+                    for f in faces {
+                        let _ = writeln!(s, "face = {f}");
+                    }
                 }
             }
         }

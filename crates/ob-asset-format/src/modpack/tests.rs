@@ -105,6 +105,31 @@ fn engine_range_and_residual_are_refused() {
 }
 
 #[test]
+fn a_pack_holding_collision_files_is_refused() {
+    let d = scratch("col7");
+    let with = |id: &str, path: &str| {
+        let bytes = pack_file_bytes(&[("pack.toml".into(), toml(id, "").into_bytes()), (path.into(), b"x".to_vec())]).unwrap();
+        std::fs::write(d.join(format!("{id}-1.0.0.obpk")), bytes).unwrap();
+        set_enabled(&d, id, true).unwrap();
+    };
+    with("pack-a", "world/L4RA/collision/1427.toml");
+    with("delta", "world/L4RA/collision/deltas.toml");
+    with("places", "world/L4RA/placements.toml");
+    // A folder pack.
+    let f = d.join("folder-pack");
+    std::fs::create_dir_all(f.join("world/L4RB/collision")).unwrap();
+    std::fs::write(f.join("pack.toml"), toml("folder-pack", "")).unwrap();
+    std::fs::write(f.join("world/L4RB/collision/shared.toml"), "x").unwrap();
+    set_enabled(&d, "folder-pack", true).unwrap();
+    let p = plan(&d, None, &engine());
+    let refused: Vec<&str> = p.refused.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(p.layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["places"]);
+    assert_eq!(refused.len(), 3, "{refused:?}");
+    assert!(p.refused.iter().all(|(_, w)| w.contains("COL.7")), "{:?}", p.refused);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
 fn a_dependency_goes_on_and_below() {
     let d = scratch("deps");
     put(&d, "lib", "");

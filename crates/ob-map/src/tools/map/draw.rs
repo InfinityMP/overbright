@@ -31,7 +31,7 @@ pub struct DrawnFace {
 /// (as the original's floors, so their normal points up).
 pub fn faces(e: &CollisionEdit) -> Vec<DrawnFace> {
     match e {
-        CollisionEdit::Remove { .. } => Vec::new(),
+        CollisionEdit::Remove { .. } | CollisionEdit::Mesh { .. } => Vec::new(),
         CollisionEdit::Wall { from, to, height, surface, .. } => wall_box(*from, *to, *height)
             .into_iter()
             .map(|corners| DrawnFace { corners, quad: true, wall: true, surface: *surface })

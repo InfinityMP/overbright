@@ -1319,6 +1319,41 @@
       ]
     },
     {
+      "name": "collision.mesh",
+      "kind": "edit",
+      "summary": "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+      "args": [
+        {
+          "key": "key",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Object"
+        },
+        {
+          "key": "surface",
+          "type": "u8",
+          "required": "no",
+          "merge": false,
+          "label": "Surface (default what the last build used, else 16)"
+        },
+        {
+          "key": "levels",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Floors compete by height, for overpasses (default as the last build)"
+        },
+        {
+          "key": "flip",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "The mesh winds clockwise (default as the last build)"
+        }
+      ]
+    },
+    {
       "name": "race.create",
       "kind": "edit",
       "summary": "Make a race on a base track",

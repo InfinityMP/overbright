@@ -737,3 +737,102 @@ fn switching_the_look_leaves_the_saved_mod_byte_identical() {
     assert_eq!(s.session.undo.undo_label(), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- collision from a mesh (#93) ----
+
+/// A world with a 128 m floor in one collision pack and a closed 4 x 4 x 3 m box model.
+fn mesh_state() -> EditorState {
+    use ob_assets::collision::BarrierSwitches;
+    use ob_assets::ground::TrackGround;
+    use ob_formats::formats::collision::CollisionGrid;
+    use ob_formats::formats::solid::{Solid, Vertex};
+    let v = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 4.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 3.0], [4.0, 0.0, 3.0], [4.0, 4.0, 3.0], [0.0, 4.0, 3.0]];
+    let t: Vec<u16> = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].concat();
+    let solid = Solid {
+        name: "XC_BOX_01".into(),
+        hash: ob_formats::formats::hash::bin_hash("XC_BOX_01"),
+        bbox_min: [0.0; 3],
+        bbox_max: [4.0, 4.0, 3.0],
+        textures: Vec::new(),
+        vertices: v.iter().map(|p| Vertex { position: *p, color: [255; 4], uv: [0.0; 2] }).collect(),
+        normals: Vec::new(),
+        light_materials: Vec::new(),
+        indices: t,
+        materials: Vec::new(),
+        mesh_flags: 0,
+        markers: Vec::new(),
+        light_markers: Vec::new(),
+    };
+    let mut w = ob_assets::world::World::default();
+    w.solids = vec![solid];
+    let c = [Vec3::new(-64.0, -64.0, 0.0), Vec3::new(64.0, -64.0, 0.0), Vec3::new(64.0, 64.0, 0.0), Vec3::new(-64.0, 64.0, 0.0)];
+    let floor = face(FLAG_QUAD, 0, c);
+    let grid = CollisionGrid { section: 101, width: 4, height: 4, origin: [-64.0, -64.0], cells: vec![(0, 1); 16], refs: vec![(0, 0xFFFF)] };
+    w.ground = TrackGround::new(vec![(grid, vec![floor])], 50, std::sync::Arc::new(BarrierSwitches::new(1)));
+    let camera = Camera::looking_at(Vec3::new(-20.0, -20.0, 20.0), Vec3::new(12.0, 12.0, 0.0));
+    EditorState::new("root".into(), "L4RA", "maps".into(), "my-map", Default::default(), w, camera)
+}
+
+/// Properties and the Map after Build collision from mesh: the walls and floors from the added box are in the
+/// collision layer, the panel says so, and the status bar names the step; a reference image like the layer's.
+#[test]
+fn a_built_mesh_collision_shows_in_the_layer_and_the_panel() {
+    use super::super::state::Panel;
+    let mut s = mesh_state();
+    let c = super::super::undo::run(
+        &mut s,
+        ob_map::tools::map::ops::Op::Add {
+            solid: "XC_BOX_01".into(),
+            position: Vec3::new(10.0, 10.0, 0.0),
+            rotation: glam::Mat3::IDENTITY,
+            id: None,
+            ground: false,
+        },
+    )
+    .unwrap();
+    s.selection = vec![s.session.placement_of(&c.added[0]).unwrap()];
+    let before = layer_of(&s).counts();
+    assert_eq!(s.collision, Show::Off);
+    super::super::props::build_collision_selection(&mut s);
+    assert_eq!(s.collision, Show::All, "the layer is turned on to show the result");
+    assert_eq!(s.status, "Build collision XC_BOX_01");
+    let layer = layer_of(&s);
+    let after = layer.counts();
+    assert_eq!(after.floors, before.floors + 2, "the box's top and its underside-free floors");
+    assert_eq!(after.invisible + after.barriers + after.visible, before.invisible + before.barriers + before.visible + 8, "{after:?}");
+
+    let ctx = egui::Context::default();
+    crate::editor::theme::apply(&ctx);
+    let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(W as f32, H as f32));
+    let mut props = super::super::props::Props::default();
+    let (mut deltas, mut shapes) = (Vec::new(), Vec::new());
+    for _ in 0..3 {
+        let frame = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            let left = Rect::from_min_max(Pos2::ZERO, Pos2::new(W as f32 / 2.0, H as f32));
+            let right = Rect::from_min_max(Pos2::new(W as f32 / 2.0, 0.0), Pos2::new(W as f32, H as f32));
+            let painter = ui.painter_at(left);
+            painter.rect_filled(left, 0.0, colour::PAGE);
+            paint_map(&layer, Show::All, &Scope::ALL, &painter, Vec2::new(12.0, 12.0), 12.0, left);
+            let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right));
+            panel.set_clip_rect(right);
+            // Scrolled to the Collision section at the foot of the panel.
+            egui::ScrollArea::vertical().vertical_scroll_offset(380.0).show(&mut panel, |ui| props.ui(&mut s, ui));
+        });
+        deltas.push(frame.textures_delta);
+        shapes = frame.shapes;
+    }
+    let got = rasterize(&ctx, &deltas, shapes);
+    deltas.iter_mut().for_each(egui::TexturesDelta::clear);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/reference/mesh-collision.png");
+    if std::env::var_os("OB_BLESS").is_some() {
+        got.save(&path).unwrap();
+        return;
+    }
+    let want = image::open(&path).unwrap_or_else(|e| panic!("{}: {e} (OB_BLESS=1 writes it)", path.display())).to_rgba8();
+    assert_eq!(want.dimensions(), got.dimensions());
+    let off = want.pixels().zip(got.pixels()).filter(|(a, b)| (0..3).any(|i| a.0[i].abs_diff(b.0[i]) > 8)).count();
+    if off * 500 > (W * H) as usize {
+        let _ = got.save(path.with_file_name("mesh-collision.got.png"));
+        panic!("{off} pixels differ from {}", path.display());
+    }
+}
