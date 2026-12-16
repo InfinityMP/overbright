@@ -83,6 +83,91 @@ fn free_roam_markers(root: &Path) -> Vec<Marker> {
     load_markers(&ob_core::game_fs::path(root, "TRACKS/ROUTESL4RA/TrackPosMarkersFreeRoam.bin")).unwrap_or_default()
 }
 
+/// The built `place` record of an unmoved place (the record the overlay's fields change, and the values its guards
+/// are written against): the trigger's position, the marker's heading (0 for a race start) and the GPS point as an
+/// offset from the position.
+pub fn original_record(t: &Trigger, marker: Option<&Marker>, name: &str) -> Vec<u8> {
+    let mut record = vec![0u8; rec::PLACE_SIZE];
+    let put = |record: &mut [u8], key: &str, v: f32| {
+        rec::write(rec::field(rec::PLACE, key).expect("a place field"), record, f64::from(v))
+    };
+    let gps_off = t.gps - t.position;
+    for (k, v) in ["x", "y", "z"].iter().zip(t.position.to_array()) {
+        put(&mut record, k, v);
+    }
+    let heading = marker.map_or(0.0, |m| radians_of(angle_of(m.heading)).to_degrees());
+    put(&mut record, "heading", heading);
+    for (k, v) in ["x", "y", "z"].iter().zip(gps_off.to_array()) {
+        put(&mut record, &format!("gps.{k}"), v);
+    }
+    let n = name.as_bytes();
+    record[rec::PLACE_NAME_AT..rec::PLACE_NAME_AT + n.len().min(31)].copy_from_slice(&n[..n.len().min(31)]);
+    record
+}
+
+/// One place as the install has it, unmoved.
+#[derive(Clone, Debug)]
+pub struct OriginalPlace {
+    /// The name the overlay goes by.
+    pub name: String,
+    /// The route trigger's kind (13 race start, 14 shop).
+    pub kind: u8,
+    pub trigger: Trigger,
+    /// Whether a free-roam marker (the car's scene origin, which has a heading) belongs to it.
+    pub marker: bool,
+    /// The built record ([`original_record`]): what Studio writes its guards against.
+    pub record: Vec<u8>,
+}
+
+/// The unmoved places of this install by the overlay's names (a name no trigger answers to is left out).
+pub fn original_places(root: &Path, names: &[String]) -> Vec<OriginalPlace> {
+    let originals = RouteTriggers::original_records(root);
+    let markers = free_roam_markers(root);
+    names
+        .iter()
+        .filter_map(|name| {
+            let [a, b] = trigger_hashes(name);
+            let (kind, t) =
+                originals.iter().find(|(_, t)| t.name == a).or_else(|| originals.iter().find(|(_, t)| t.name == b))?;
+            let marker = markers.iter().find(|m| m.name == bin_hash(name));
+            Some(OriginalPlace {
+                name: name.clone(),
+                kind: *kind as u8,
+                trigger: *t,
+                marker: marker.is_some(),
+                record: original_record(t, marker, name),
+            })
+        })
+        .collect()
+}
+
+/// The name a race start's route trigger goes by in the overlay (`EV_12`, `EVENT_LOCATOR_01`), found from its hash
+/// (the events hold only the hash, +0x28): the game's names are these two series (**verified** on 115 of the 116 event starts: the intro's STAGE_0_CIRCUIT_0 has a trigger in neither series).
+pub fn start_name(hash: u32) -> Option<String> {
+    (0..1000u32)
+        .flat_map(|n| [format!("EV_{n:02}"), format!("EVENT_LOCATOR_{n:02}")])
+        .find(|name| bin_hash(name) == hash)
+}
+
+/// The overlay `file` with the place `name` moved so its icon (the centre of the trigger's ground box, `icon`)
+/// stands at `to`: x and y change by the difference, the other fields are left as they are. `original` is the
+/// place's built record ([`original_record`]); a move back to where it stood removes its entries, so the overlay
+/// says nothing then.
+pub fn move_icon(
+    file: &rec::File,
+    name: &str,
+    original: &[u8],
+    icon: Vec2,
+    to: Vec2,
+) -> Result<rec::File, String> {
+    let at = |k: &str| rec::read(rec::field(rec::PLACE, k).expect("a place field"), original);
+    let mut out = file.clone();
+    for (k, v) in [("x", at("x") + f64::from(to.x - icon.x)), ("y", at("y") + f64::from(to.y - icon.y))] {
+        out.set(name, k, v, Some(at(k))).map_err(|r| r.message)?;
+    }
+    Ok(out)
+}
+
 impl Places {
     /// Whether any mounted pack names a place.
     pub fn any() -> bool {
@@ -114,21 +199,7 @@ impl Places {
                 continue;
             };
             let marker = markers.iter().find(|m| m.name == bin_hash(name));
-            let mut record = vec![0u8; rec::PLACE_SIZE];
-            let put = |record: &mut [u8], key: &str, v: f32| {
-                rec::write(rec::field(rec::PLACE, key).expect("a place field"), record, f64::from(v))
-            };
-            let gps_off = t.gps - t.position;
-            for (k, v) in ["x", "y", "z"].iter().zip(t.position.to_array()) {
-                put(&mut record, k, v);
-            }
-            let heading = marker.map_or(0.0, |m| radians_of(angle_of(m.heading)).to_degrees());
-            put(&mut record, "heading", heading);
-            for (k, v) in ["x", "y", "z"].iter().zip(gps_off.to_array()) {
-                put(&mut record, &format!("gps.{k}"), v);
-            }
-            let n = name.as_bytes();
-            record[rec::PLACE_NAME_AT..rec::PLACE_NAME_AT + n.len().min(31)].copy_from_slice(&n[..n.len().min(31)]);
+            let mut record = original_record(t, marker, name);
             let before = record.clone();
             crate::car::apply_overlays_of(rec::PLACE, &mut record);
             if record == before {

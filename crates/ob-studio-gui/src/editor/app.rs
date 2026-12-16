@@ -546,8 +546,12 @@ impl Panels {
         props.borrow_mut().tool = super::props::Tool::Select;
         Panels {
             viewport: Box::new(super::viewport::Viewport::new()),
-            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps)],
-            properties: vec![Box::new(parts::PropsPanel(props.clone())), Box::new(parts::RacesPanel(races.clone()))],
+            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps), Box::new(super::places::TreePlaces)],
+            properties: vec![
+                Box::new(parts::PropsPanel(props.clone())),
+                Box::new(parts::RacesPanel(races.clone())),
+                Box::new(super::places::PlacesPanel),
+            ],
             tabs: vec![
                 ("browser", "Prop browser", Box::new(parts::BrowserTab(browser.clone()))),
                 (super::race_strip::TAB, "Race", Box::new(parts::RaceStripTab(races.clone()))),
@@ -566,6 +570,7 @@ impl Panels {
                 // Under the props' and races' marks.
                 Box::new(crate::studio::preview::GhostOverlay),
                 Box::new(super::collision::CollisionOverlay::default()),
+                Box::new(super::places::PlacesOverlay),
                 Box::new(super::testplay::SpawnMarker),
                 Box::new(parts::PropsOverlay { props: props.clone(), browser: browser.clone() }),
                 Box::new(parts::RacesOverlay { races: races.clone(), dragging: false }),
@@ -1674,6 +1679,11 @@ impl App {
             A::CollisionFullHeight => {
                 if let Some(s) = self.state.as_mut() {
                     s.collision_look.full_height = !s.collision_look.full_height;
+                }
+            }
+            A::Places => {
+                if let Some(s) = self.state.as_mut() {
+                    s.places.on = !s.places.on;
                 }
             }
             A::RaceBarriers => {

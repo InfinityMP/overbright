@@ -120,6 +120,41 @@ fn an_unreachable_event_is_named_with_its_reason_and_blocks_a_stage_without_a_fi
     assert!(ok.reachable && ok.reasons.iter().any(|x| !x.blocks && x.text.contains("circuit")), "{ok:?}");
 }
 
+/// "Why is this locked" names the rule a lock breaks, not only the numbers (#183, moving places): the line is the reason, the
+/// rule by name and, where the trace has one, the limit's number.
+#[test]
+fn a_lock_names_the_rule_it_breaks() {
+    use crate::career_check::rule;
+    let mut d = small();
+    let mut st = stage(1);
+    st.caps[1] = 0;
+    d.stages[1] = st;
+    let drag = event(d.events.len(), 1, EventKind::Drag, Category::Normal);
+    let id = drag.index;
+    d.events.push(drag);
+    let a = Analysis::new(&d);
+    let lines: Vec<String> = a.why(id).reasons.iter().filter(|r| r.blocks).map(|r| r.line()).collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("0 drag events at once"), "{}", lines[0]);
+    assert!(lines[0].contains(&format!("rule: {}", rule::SLOT_CAP)), "{}", lines[0]);
+    // A later stage's event is shut because the stage before it cannot end, and says that rule.
+    let later: Vec<String> = a.why(2).reasons.iter().filter(|r| r.blocks).map(|r| r.line()).collect();
+    assert!(later.iter().any(|l| l.contains(&format!("rule: {}", rule::STAGE_REACHED))), "{later:?}");
+    // A lock that cites a limit shows its number after the rule; a line that says how an event opens has no rule.
+    d.stages[1].caps[1] = 1;
+    d.stages[2].caps[0] = 5;
+    let mut e = event(d.events.len(), 2, EventKind::Circuit, Category::Url);
+    e.tier = 3;
+    e.requirement = 40 << 16;
+    let id = e.index;
+    d.events.push(e);
+    let a = Analysis::new(&d);
+    let limited = a.why(id).reasons.into_iter().find(|r| r.limit == Some(4)).expect("limit 4").line();
+    assert!(limited.contains(rule::WIN_FILE) && limited.ends_with("(limit 4)"), "{limited}");
+    let opens = a.why(0).reasons.into_iter().find(|r| !r.blocks).unwrap();
+    assert_eq!(opens.line(), opens.text);
+}
+
 #[test]
 fn an_suv_event_needs_an_suv_and_a_cap() {
     let mut d = small();

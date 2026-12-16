@@ -1803,9 +1803,10 @@ impl Studio {
         let career::Ask::Data { kind, row } = a;
         match ob_studio::data::all_kinds().into_iter().find(|k| *k == kind) {
             Some(k) => {
+                // Coming to the page first: it opens on the first kind with values, which the asked kind then replaces.
+                self.open_on(Workspace::Data);
                 let rows = self.data_rows(k);
                 self.data.set_kind(k, &rows);
-                self.open_on(Workspace::Data);
                 self.data.focus_key(&row);
             }
             None => self.career.note = Some(words::t(words::CAREER_NO_KIND).into()),

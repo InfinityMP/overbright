@@ -113,6 +113,46 @@ fn a_pack_that_moves_the_garage_moves_prompt_icons_gps_and_car() {
     assert_eq!(garage(None), native);
 }
 
+/// #183, moving places: a move written the way Studio writes it (`ob_assets::...::places::move_icon`, the one function the World
+/// overlay's drag and the overlay's tests use, rendered with `records::render` as the history does) is what the game
+/// sees: the garage's prompt, icons and GPS follow the dragged icon; the overlay Studio leaves after Ctrl+Z (an empty
+/// file) puts everything back, to the bit.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_move_written_the_way_studio_writes_it_is_seen_by_the_game_and_undone() {
+    use ob_asset_format::records::{self as rec, File};
+    use ob_assets::frontend::career::places::{move_icon, original_places};
+    testkit::game();
+    let _l = ob_assets::mod_packs::test_lock();
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            ob_assets::mod_packs::set_test_mod(None);
+            ob_assets::car::reload_overlays();
+        }
+    }
+    let _clear = Clear;
+    let native = garage(None);
+    let o = original_places(&native_root(), &["CRIB_1".to_string()]).pop().expect("the garage");
+    let t = o.trigger;
+    let icon = (t.min + t.max) * 0.5;
+    let by = Vec2::new(150.0, -90.0);
+    let moved_file = move_icon(&File::new(rec::PLACE), "CRIB_1", &o.record, icon, icon + by).unwrap();
+    let dir = std::env::temp_dir().join(format!("ob-studio-move-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("records")).unwrap();
+    std::fs::write(dir.join("records/place.toml"), rec::render(&moved_file)).unwrap();
+    let moved = garage(Some(&dir));
+    let near = |a: Vec2, b: Vec2| a.distance(b) < 0.01;
+    assert!(near(moved.minimap, native.minimap + by), "the minimap icon follows the dragged icon");
+    assert!(near(moved.world_map, native.world_map + by), "the World Map icon");
+    assert!(near(moved.prompt, native.prompt + by), "the prompt's box");
+    assert_eq!(moved.gps, (native.gps + by.extend(0.0)).round());
+    // Ctrl+Z in Studio leaves the overlay with no entries: it writes an empty file (or none).
+    std::fs::write(dir.join("records/place.toml"), "").unwrap();
+    assert_eq!(garage(Some(&dir)), native, "undone: the game's own garage, to the bit");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn native_root() -> std::path::PathBuf {
     testkit::game_root()
 }

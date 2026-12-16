@@ -67,7 +67,9 @@ stages and unlocks, and the limits a career pack must keep"; each finding cites 
 Where it is: the Career board's last column, **Check**, one card per finding (arrow keys or the D-pad's right to reach it,
 Enter for the list, Enter on the list's line to go to the event it is about), and on the command line `career check`.
 The same rules answer **why is this locked**: every event's list on the board says what opens it (**traced**), and what keeps
-it from ever opening, marked *Locked*; `career check --event <name>` prints that list.
+it from ever opening, marked *Locked*; `career check --event <name>` prints that list. A lock line says what is wrong, then
+`rule:` and the rule by name (the first column of the table below, as `ob_studio::career_check::rule` words it) and, where the
+trace has one, `(limit N)`. World's Place panel shows the same lines for the events that start at the selected place.
 
 ### What it finds
 

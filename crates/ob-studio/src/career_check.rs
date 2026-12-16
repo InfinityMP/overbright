@@ -96,7 +96,22 @@ pub struct Reason {
     /// It keeps the event from opening (otherwise: what has to hold).
     pub blocks: bool,
     pub limit: Option<u8>,
+    /// The rule behind the line, by name ([`rule`]); empty when the line only says how the event opens.
+    pub rule: &'static str,
     pub text: String,
+}
+
+impl Reason {
+    /// The line "why is this locked" shows: what it is, the rule it breaks by name, and the limit's number when it
+    /// cites one. Lines that only say how the event opens are the text alone.
+    pub fn line(&self) -> String {
+        match (self.blocks, self.rule.is_empty(), self.limit) {
+            (true, false, Some(n)) => format!("{} · rule: {} (limit {n})", self.text, self.rule),
+            (true, false, None) => format!("{} · rule: {}", self.text, self.rule),
+            (true, true, Some(n)) => format!("{} (limit {n})", self.text),
+            _ => self.text.clone(),
+        }
+    }
 }
 
 /// Whether an event can open in a play-through, and what decides it.
@@ -109,11 +124,32 @@ pub struct Why {
 #[derive(Clone, Debug)]
 struct Blocker {
     limit: Option<u8>,
+    /// The rule it breaks, by name ([`rule`]).
+    rule: &'static str,
     text: String,
 }
 
-fn block(limit: Option<u8>, text: impl Into<String>) -> Blocker {
-    Blocker { limit, text: text.into() }
+fn block(limit: Option<u8>, rule: &'static str, text: impl Into<String>) -> Blocker {
+    Blocker { limit, rule, text: text.into() }
+}
+
+/// The rules a lock cites, named as docs/modding/career.md's "What it finds" table names them. All **traced**
+/// or **observed** there; the explanation shows the name beside the numbers.
+pub mod rule {
+    pub const STAGE_RECORDS: &str = "A career has eight stage records, so a stage number above 7 opens nothing";
+    pub const STAGE_DEFINITION: &str = "A stage opens events only through its stage definition";
+    pub const LAST_RACE: &str = "The last race opens only by winning the event its requirement names";
+    pub const ALWAYS_OPEN: &str = "An always-open event needs the stage's always-open limit above 0";
+    pub const PICKED: &str = "An event opens as a plain, sponsor, URL or always-open event, nothing else picks it";
+    pub const SUV: &str = "An SUV event needs a car that is an SUV and an SUV limit above 0";
+    pub const SLOT_TYPE: &str = "Only circuit, drag, drift, sprint and street X events have a slot to be picked for";
+    pub const SPONSOR: &str = "A sponsor event needs an offered sponsor of the stage that lists its race type";
+    pub const SLOT_CAP: &str = "A plain event needs a slot limit that is not 0 for its race type";
+    pub const WIN_FILE: &str = "A stage files at most 35 plain, 4 sponsor and 10 URL wins";
+    pub const URL_WINS: &str = "A URL event opens when its stage has won the plain, sponsor and URL events it asks for";
+    pub const MILESTONE: &str = "A URL event needs the milestones of its stage to be offered";
+    pub const URL_KIND: &str = "A URL event opens only with requirement kind 3 or 4";
+    pub const STAGE_REACHED: &str = "A stage is reached only when the one before it can end";
 }
 
 /// The race code a sponsor lists for a type (0x5137C0).
@@ -272,26 +308,23 @@ impl<'a> Analysis<'a> {
             return Ok(None);
         }
         if e.stage >= STAGE_RECORDS {
-            return Err(vec![block(Some(7), format!("its stage {} is past the career's 8 stage records", e.stage))]);
+            return Err(vec![block(Some(7), rule::STAGE_RECORDS, format!("its stage {} is past the career's 8 stage records", e.stage))]);
         }
         let Some(def) = self.def(e.stage) else {
-            return Err(vec![block(
-                Some(6),
+            return Err(vec![block(Some(6), rule::STAGE_DEFINITION,
                 format!("stage {} has no stage definition, so nothing opens in it", e.stage),
             )]);
         };
         if e.unlock == LAST_RACE {
             return match self.by_hash.get(&e.requirement) {
-                None => Err(vec![block(
-                    Some(5),
+                None => Err(vec![block(Some(5), rule::LAST_RACE,
                     format!(
                         "it opens only when the event {:#010X} is won, and the career has no such event",
                         e.requirement
                     ),
                 )]),
-                Some(&p) if p == i => Err(vec![block(Some(5), "it follows itself")]),
-                Some(&p) if !open[p] => Err(vec![block(
-                    Some(5),
+                Some(&p) if p == i => Err(vec![block(Some(5), rule::LAST_RACE, "it follows itself")]),
+                Some(&p) if !open[p] => Err(vec![block(Some(5), rule::LAST_RACE,
                     format!("it opens when {} is won, and that event cannot open", named(&self.d.events[p])),
                 )]),
                 Some(_) => Ok(None),
@@ -300,8 +333,7 @@ impl<'a> Analysis<'a> {
         let mut blockers = vec![];
         if e.always {
             if def.always_cap == 0 {
-                blockers.push(block(
-                    None,
+                blockers.push(block(None, rule::ALWAYS_OPEN,
                     format!("it is an always-open event and stage {} allows 0 of them at once", e.stage),
                 ));
             } else {
@@ -319,8 +351,7 @@ impl<'a> Analysis<'a> {
             },
             Category::Scripted | Category::Other(_) => {
                 if !e.always {
-                    blockers.push(block(
-                        None,
+                    blockers.push(block(None, rule::PICKED,
                         "its category is neither plain, sponsor nor URL, and it is not always open: nothing picks it",
                     ));
                 }
@@ -332,16 +363,15 @@ impl<'a> Analysis<'a> {
     fn slot_route(&self, e: &Event, def: &StageDef, open: &[bool]) -> Result<String, Blocker> {
         if e.suv {
             if self.d.suvs.is_empty() {
-                return Err(block(None, "it opens only to an SUV, and no car of the career is an SUV"));
+                return Err(block(None, rule::SUV, "it opens only to an SUV, and no car of the career is an SUV"));
             }
             return match def.caps[5] {
-                0 => Err(block(None, format!("stage {} allows 0 SUV events at once", e.stage))),
+                0 => Err(block(None, rule::SUV, format!("stage {} allows 0 SUV events at once", e.stage))),
                 _ => Ok(format!("an SUV event of stage {} (with an SUV driven)", e.stage)),
             };
         }
         let Some(slot) = e.slot() else {
-            return Err(block(
-                None,
+            return Err(block(None, rule::SLOT_TYPE,
                 format!(
                     "its race type ({}) is none of the five a slot picks: circuit, drag, drift, sprint or street X",
                     e.kind.label()
@@ -349,11 +379,11 @@ impl<'a> Analysis<'a> {
             ));
         };
         if e.category == Category::Sponsor {
-            let places = self.sponsor_places(e.stage, e.kind, open).map_err(|t| block(None, t))?;
+            let places = self.sponsor_places(e.stage, e.kind, open).map_err(|t| block(None, rule::SPONSOR, t))?;
             return Ok(format!("a sponsor {} event of stage {} (up to {places} at once)", type_word(e.kind), e.stage));
         }
         match def.caps[slot] {
-            0 => Err(block(None, format!("stage {} allows 0 {} events at once", e.stage, type_word(e.kind)))),
+            0 => Err(block(None, rule::SLOT_CAP, format!("stage {} allows 0 {} events at once", e.stage, type_word(e.kind)))),
             -1 => Ok(format!("a {} event of stage {} (no limit at once)", type_word(e.kind), e.stage)),
             n => Ok(format!("a {} event of stage {} (up to {n} at once)", type_word(e.kind), e.stage)),
         }
@@ -367,13 +397,11 @@ impl<'a> Analysis<'a> {
             3 => {
                 let need = (e.requirement >> 16) as usize;
                 if need > NORMAL_WINS {
-                    out.push(block(
-                        Some(4),
+                    out.push(block(Some(4), rule::WIN_FILE,
                         format!("it asks for {need} normal wins and a stage files only {NORMAL_WINS}: the requirement is never met"),
                     ));
                 } else if normal < need {
-                    out.push(block(
-                        None,
+                    out.push(block(None, rule::URL_WINS,
                         format!("it asks for {need} normal wins in stage {} and only {normal} can be won", e.stage),
                     ));
                 }
@@ -389,23 +417,20 @@ impl<'a> Analysis<'a> {
                     ("URL", u, have_u, URL_WINS),
                 ] {
                     if ask > cap {
-                        out.push(block(
-                            Some(4),
+                        out.push(block(Some(4), rule::WIN_FILE,
                             format!("it asks for {ask} {what} wins and a stage files only {cap}: the requirement is never met"),
                         ));
                     } else if have < ask {
-                        out.push(block(
-                            None,
+                        out.push(block(None, rule::URL_WINS,
                             format!("it asks for {ask} {what} wins in stage {} and only {have} can be won", e.stage),
                         ));
                     }
                 }
                 if let Some(m) = self.missing_milestone(e.stage, open) {
-                    out.push(block(None, format!("the milestone {m} it needs cannot be offered")));
+                    out.push(block(None, rule::MILESTONE, format!("the milestone {m} it needs cannot be offered")));
                 }
             }
-            t => out.push(block(
-                None,
+            t => out.push(block(None, rule::URL_KIND,
                 format!("a URL event with requirement kind {t} opens by no rule (only kinds 3 and 4 do)"),
             )),
         }
@@ -485,6 +510,7 @@ impl<'a> Analysis<'a> {
                 reasons.push(Reason {
                     blocks: false,
                     limit: None,
+                    rule: "",
                     text: format!("stage {} is reached when stage {prev} ends", e.stage),
                 });
             } else {
@@ -492,15 +518,16 @@ impl<'a> Analysis<'a> {
                 reasons.push(Reason {
                     blocks: true,
                     limit: None,
+                    rule: rule::STAGE_REACHED,
                     text: format!("stage {} is never reached{stuck}", e.stage),
                 });
             }
         }
         for b in &self.own[event] {
-            reasons.push(Reason { blocks: true, limit: b.limit, text: b.text.clone() });
+            reasons.push(Reason { blocks: true, limit: b.limit, rule: b.rule, text: b.text.clone() });
         }
         if let Some(r) = &self.route[event] {
-            reasons.push(Reason { blocks: false, limit: None, text: format!("it opens as {r}") });
+            reasons.push(Reason { blocks: false, limit: None, rule: "", text: format!("it opens as {r}") });
         }
         Why { reachable: self.reachable(event), reasons }
     }

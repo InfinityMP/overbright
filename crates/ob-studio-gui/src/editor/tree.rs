@@ -126,7 +126,7 @@ pub fn show(
         for (k, b) in branches.iter_mut().enumerate() {
             let show = match s.focus {
                 super::state::Focus::Both => true,
-                super::state::Focus::World => k == 1,
+                super::state::Focus::World => k >= 1,
                 super::state::Focus::Races => k == 0,
             };
             if show {

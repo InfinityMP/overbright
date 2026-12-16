@@ -692,7 +692,7 @@ Tests that read these records: `crates/ob-menus/src/frontend/career/marker_trace
 
 ### 12.5 Moved places: the `place` overlay
 
-Status: **implemented** for the game side (#183; Studio's drag and the reachability explanation come later). The
+Status: **implemented**: the game side (#183) and Studio's drag in World with the Place panel ([map-editor.md](../map-editor.md#moving-a-place)). The
 record overlay kind `place` ([records.md](records.md)) moves a place; `records/place.toml` names it by its shop's name
 (`CRIB_1`, `CC_CAR_LOT_1`, `CC_BODYSHOP_1`) or the name of its race start's trigger (`EV_12`, `EVENT_LOCATOR_01`). The game finds the
 route trigger named `bin_hash("TRIGGER_" + name)` (the garage `CRIB_1`: `TRIGGER_CRIB`) or `bin_hash(name)`, and for a
@@ -717,6 +717,8 @@ is the author's to clear), and the road under the GPS point. Entries follow the 
 here runs: every trigger, marker and emitter is the original's, bit for bit.
 
 ### 12.4 Open
+
+0. The intro event STAGE_0_CIRCUIT_0 starts at a kind-13 trigger (`0x21E96A81`) whose name is in neither series the other 115 event starts use (`EV_nn`, `EVENT_LOCATOR_nn`): **open**; the overlay has no name to give it, so Studio does not move it.
 
 1. The 22 kind-13 triggers in L4RA (and one in L4RD) that no event, shop, milestone or challenge names, and no
    code constant or other game file holds: **inferred** unused (0x533320 and 0x5EB050 only act on a named one).

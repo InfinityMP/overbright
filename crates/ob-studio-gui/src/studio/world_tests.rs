@@ -446,3 +446,248 @@ fn the_validation_tab_with_findings_fits_every_review_size() {
     );
     assert!(drawn >= 12, "{drawn}");
 }
+
+/// The places layer over World (View ▸ Places): the layer is on, the camera looks at the places, and every place
+/// shows (its marker inside the view); the selected one carries its name.
+fn show_places(s: &mut Studio, size: (u32, u32), scale: f32) -> (egui::FullOutput, super::layout::Layout) {
+    show_places_of(s, size, scale, crate::editor::places_tests::sample())
+}
+
+fn show_places_of(
+    s: &mut Studio,
+    size: (u32, u32),
+    scale: f32,
+    places: Vec<ob_studio::places::Place>,
+) -> (egui::FullOutput, super::layout::Layout) {
+    // The mod opens in the editor on the first frames.
+    frames(s, size, scale, 3);
+    let st = s.editor.as_mut().unwrap().app.state.as_mut().unwrap();
+    st.places.feed(places);
+    st.places.on = true;
+    st.places.selected = Some(2);
+    st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+    frames(s, size, scale, 3)
+}
+
+#[test]
+fn the_places_layer_shows_every_place_at_every_review_size() {
+    let mut scratches = Vec::new();
+    let mut n = 0;
+    let drawn = matrix::page(
+        "World places",
+        3,
+        |size, input| {
+            n += 1;
+            let sc = Scratch::new(&format!("studio-places-{}-{input:?}-{n}", size.label()));
+            let mut s = studio(&sc);
+            scratches.push(sc);
+            s.nav.workspace = Workspace::World;
+            s
+        },
+        |s, l, size, _| {
+            let mut bad = vec![];
+            let (out, _) = show_places(s, (size.w, size.h), matrix::scale_of(size));
+            let app = &s.editor.as_ref().unwrap().app;
+            let st = app.state.as_ref().unwrap();
+            let proj = crate::editor::collision::Proj::Camera(st.camera, app.view_rect);
+            let at = crate::editor::places::screen(&st.places, &proj, app.view_rect);
+            for (p, a) in st.places.places().iter().zip(&at) {
+                match a {
+                    Some(a) if l.view.contains(*a) => {}
+                    other => bad.push(format!("{} is not in the view: {other:?}", p.name)),
+                }
+            }
+            if drawn_at(&out, "S1_SPRINT_1 +1").is_none() {
+                bad.push("the selected place's name is not drawn".into());
+            }
+            bad
+        },
+    );
+    assert!(drawn >= 6, "{drawn}");
+}
+
+/// A click on a place with no Data kind says why (the note under the view) and stays in World; a click on an event
+/// start leaves World for the Data page. The tree's Places branch lists each place by name.
+#[test]
+fn a_click_on_a_place_opens_its_data_row_or_says_why() {
+    let sc = Scratch::new("studio-places-click");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    let (_, _) = show_places(&mut s, size, 1.0);
+    let at = |s: &Studio, i: usize| {
+        let app = &s.editor.as_ref().unwrap().app;
+        let st = app.state.as_ref().unwrap();
+        let proj = crate::editor::collision::Proj::Camera(st.camera, app.view_rect);
+        crate::editor::places::screen(&st.places, &proj, app.view_rect)[i].expect("on screen")
+    };
+    let click = |s: &mut Studio, p: egui::Pos2| {
+        let b = |pressed| egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        press(s, size, vec![egui::Event::PointerMoved(p)]);
+        press(s, size, vec![b(true)]);
+        press(s, size, vec![b(false)]);
+        // The editor's ask is taken by the shell on the frame after the click.
+        frames(s, size, 1.0, 1);
+    };
+    let garage = at(&s, 0);
+    click(&mut s, garage);
+    let note = s.editor.as_ref().unwrap().app.state.as_ref().unwrap().places.note.clone();
+    assert!(note.is_some_and(|n| n.contains("CRIB_1") && n.contains("no Data rows")));
+    assert_eq!(s.nav.workspace, Workspace::World);
+    let start = at(&s, 2);
+    click(&mut s, start);
+    assert_eq!(s.nav.workspace, Workspace::Data, "the event start opens its Data row");
+    assert_eq!(s.data.kind, "event");
+}
+
+fn editor_state(s: &mut Studio) -> &mut crate::editor::state::EditorState {
+    s.editor.as_mut().unwrap().app.state.as_mut().unwrap()
+}
+
+fn every_text(out: &egui::FullOutput) -> Vec<String> {
+    fn walk(s: &egui::Shape, into: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => into.push(t.galley.text().to_string()),
+            egui::Shape::Vec(list) => list.iter().for_each(|s| walk(s, into)),
+            _ => {}
+        }
+    }
+    let mut v = vec![];
+    out.shapes.iter().for_each(|c| walk(&c.shape, &mut v));
+    v
+}
+
+/// #183, moving places: a drag of a movable place is one step of the mod's history that writes `records/place.toml`; Esc puts
+/// it back with no step; Ctrl+Z takes the step back and Ctrl+Y makes it again.
+#[test]
+fn dragging_a_place_is_one_undoable_step_written_as_the_places_overlay() {
+    use ob_studio::places::{FILE, read_overlay};
+    let sc = Scratch::new("studio-places-drag");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    show_places_of(&mut s, size, 1.0, crate::editor::places_tests::sample_movable());
+    let icon = |s: &mut Studio, i: usize| {
+        let app = &s.editor.as_ref().unwrap().app;
+        let st = app.state.as_ref().unwrap();
+        let proj = crate::editor::collision::Proj::Camera(st.camera, app.view_rect);
+        crate::editor::places::screen(&st.places, &proj, app.view_rect)[i].expect("on screen")
+    };
+    let button = |p: egui::Pos2, pressed| egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let steps = |s: &mut Studio| editor_state(s).session.history.as_ref().unwrap().steps().len();
+    let overlay = |s: &mut Studio| {
+        let st = editor_state(s);
+        read_overlay(st.session.history.as_ref().unwrap().doc(FILE).unwrap_or_default()).unwrap()
+    };
+    let before = steps(&mut s);
+    let from = icon(&mut s, 0);
+    let to = from + egui::vec2(70.0, 12.0);
+    // Esc in the middle of a drag: everything is back, no step.
+    press(&mut s, size, vec![egui::Event::PointerMoved(from)]);
+    press(&mut s, size, vec![button(from, true)]);
+    press(&mut s, size, vec![egui::Event::PointerMoved(from + egui::vec2(30.0, 5.0))]);
+    press(&mut s, size, vec![egui::Event::PointerMoved(to)]);
+    assert!(editor_state(&mut s).places.drag.is_some(), "the press became a drag");
+    press(&mut s, size, vec![key(egui::Key::Escape, false)]);
+    press(&mut s, size, vec![button(to, false)]);
+    assert!(editor_state(&mut s).places.drag.is_none());
+    assert_eq!(steps(&mut s), before, "Esc made no step");
+    assert!(overlay(&mut s).entries.is_empty());
+    // The drag itself.
+    press(&mut s, size, vec![egui::Event::PointerMoved(from)]);
+    press(&mut s, size, vec![button(from, true)]);
+    press(&mut s, size, vec![egui::Event::PointerMoved(from + egui::vec2(30.0, 5.0))]);
+    press(&mut s, size, vec![egui::Event::PointerMoved(to)]);
+    press(&mut s, size, vec![button(to, false)]);
+    press(&mut s, size, vec![]);
+    assert_eq!(steps(&mut s), before + 1, "one step for the whole drag");
+    let st = editor_state(&mut s);
+    let h = st.session.history.as_ref().unwrap();
+    assert_eq!(h.steps().last().unwrap().label, "Move CRIB_1 by dragging");
+    let moved = overlay(&mut s);
+    let keys: Vec<&str> = moved.entries.iter().map(|e| e.field.as_str()).collect();
+    assert_eq!(keys, ["x", "y"], "only the position changes: {moved:?}");
+    let at = icon(&mut s, 0);
+    assert!(at.distance(to) < 2.0, "the icon stands where the pointer let go: {at:?} vs {to:?}");
+    let by = editor_state(&mut s).places.places()[0].shift(&moved);
+    assert!(by.x > 1.0 && by.length() < 400.0, "{by:?}");
+    // Undo takes the move back, redo makes it again.
+    assert!(crate::editor::undo::undo(editor_state(&mut s)));
+    press(&mut s, size, vec![]);
+    assert!(overlay(&mut s).entries.is_empty(), "undone");
+    assert!(icon(&mut s, 0).distance(from) < 0.5, "the icon is back");
+    assert!(crate::editor::undo::redo(editor_state(&mut s)));
+    press(&mut s, size, vec![]);
+    assert_eq!(overlay(&mut s), moved, "redone");
+}
+
+/// The selected place's panel: its fields with the risky ones labelled Experimental, and for an event start why
+/// each event is open or locked, naming the rule. A seeded move shows as moved and the way back is offered.
+#[test]
+fn the_places_panel_labels_risky_fields_and_names_the_rule_of_a_lock() {
+    let mut scratches = Vec::new();
+    let mut n = 0;
+    let drawn = matrix::page(
+        "World places panel",
+        3,
+        |size, input| {
+            n += 1;
+            let sc = Scratch::new(&format!("studio-places-panel-{}-{input:?}-{n}", size.label()));
+            let mut s = studio(&sc);
+            scratches.push(sc);
+            s.nav.workspace = Workspace::World;
+            s
+        },
+        |s, l, size, _| {
+            let mut bad = vec![];
+            let scale = matrix::scale_of(size);
+            frames(s, (size.w, size.h), scale, 3);
+            // Narrow windows fold the Inspector into a drawer: it is opened.
+            s.nav.drawer_open = true;
+            let st = editor_state(s);
+            st.places.feed(crate::editor::places_tests::sample_movable());
+            st.places.on = true;
+            // A seeded move of the garage, as one step.
+            let file = st.places.places()[0].plan_move(&st.places.overlay.0, glam::Vec2::new(-6.0 + 12.0, 30.0 - 8.0)).unwrap();
+            crate::editor::places::write(st, "Move CRIB_1 by dragging", &file).unwrap();
+            st.places.selected = Some(0);
+            let (out, _) = frames(s, (size.w, size.h), scale, 3);
+            let texts = every_text(&out);
+            if l.right.is_some() || l.drawer.is_some() {
+                for want in ["Place: CRIB_1", "Experimental", "Back to where the game puts it"] {
+                    if !texts.iter().any(|t| t.contains(want)) {
+                        bad.push(format!("{want:?} is not drawn for the moved garage"));
+                    }
+                }
+                if !texts.iter().any(|t| t.starts_with("Moved by 12.00 m east, 8.00 m south")) {
+                    bad.push(format!("the move is not stated: {texts:?}"));
+                }
+            }
+            editor_state(s).places.selected = Some(2);
+            let (out, _) = frames(s, (size.w, size.h), scale, 3);
+            let texts = every_text(&out);
+            if l.right.is_some() || l.drawer.is_some() {
+                for want in ["Why is this locked", "S1_SPRINT_2 · locked", "S1_SPRINT_1 · opens"] {
+                    if !texts.iter().any(|t| t.contains(want)) {
+                        bad.push(format!("{want:?} is not drawn for the event start: {:?}", texts.iter().filter(|t| t.contains("lace") || t.contains("elected")).collect::<Vec<_>>()));
+                    }
+                }
+                if !texts.iter().any(|t| t.contains("rule: A plain event needs a slot limit")) {
+                    bad.push("the lock does not name its rule".into());
+                }
+            }
+            bad
+        },
+    );
+    assert!(drawn >= 6, "{drawn}");
+}

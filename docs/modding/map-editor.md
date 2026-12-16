@@ -142,6 +142,7 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `F` | Frame the selection |
 | `T` | Top-down overview on / off |
 | `Home` | Fit the overview to the region |
+| `P` | Places layer: shops, garage, car lots, event starts, cash pickups, tips (drag the shops, garage, car lots and event starts to move them; click one to open its Data row) |
 | `L` | Collision layer: off / invisible barriers / all collision |
 | `H` | Hide the selected props (this view only) |
 | `Shift+H` | Show only the selected props |
@@ -169,6 +170,47 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `Up / Down` | Show the line above / below in What went wrong (Simulate tab) |
 
 While the right mouse button is held the tool keys fly the camera instead (W A S D, Q / E).
+
+## Places
+
+World's **View ▸ Places** (P) draws the game's places over the view, read only: the shops, the garage, the car lots,
+the event starts, the hidden cash pickups and the engage tips of Bayview's free roam, each as a lettered marker (S, G,
+C, E, $, T) where the game puts its icon (the centre of the route trigger's ground box, as the minimap and the World
+Map do; [asset-format/career.md §12](asset-format/career.md#12-place-markers-shops-garage-car-lots-race-starts)). A
+name shows under the pointer, on the selected place, on the place that starts the event selected on the Career board,
+and on every place in the overview when it is zoomed in (under 1.2 m per point). Events that share one start are one
+place, named after the first with `+n`. The layer shows only on free roam's region (L4RA).
+
+The cash pickups and the tips have no overlay that moves them: a click on a pickup selects it and opens its row in
+the Data page, a click on a tip says so under the view. The tree's **Places** branch lists every place by name in a
+group per kind; Tab and the D-pad reach the rows, Enter (A) takes one like a click, and its Show button flies the view
+there. The layer is view state: it is never in the mod.
+
+### Moving a place
+
+The shops, the garage, the car lots and the event starts can be moved (the game side:
+[asset-format/career.md §12.5](asset-format/career.md#125-moved-places-the-place-overlay)). Press on one and drag: the icon
+follows the pointer over the ground (in the overview, or where the camera's ray meets the place's height), Esc puts it back,
+and letting go is one step of the mod's history that writes `records/place.toml`, so Ctrl+Z takes it back and Ctrl+Y does
+it again. A click without a drag only selects the place. A place the mod moved shows a thin ring where the game puts it.
+Events that share one start move together.
+
+The **Place** panel in the Properties column shows the selected place: how far it was moved, its fields (position x and y,
+and for the experimental ones below, one step each), **Back to where the game puts it** and, for a place with a Data row,
+**Open its row in Data**. **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
+moves a place's trigger, ground box, marker, emitters and GPS point together (traced), but what it does with an unusual
+height, heading or GPS point was not traced, so those fields change the mod only and say so. Nothing is moved outside
+`records/place.toml`; with no entry in it the game's places are the original's, bit for bit.
+
+For an event start the panel answers **Why is this locked** for each event that starts there: whether it opens in some
+play-through, and for every lock the rule it breaks by name and the limit's number
+([career.md](career.md), "Reachability check"). The same lines are on the Career board's cards.
+
+**How the layer is checked.** `studio::world_tests` draws World with the layer on at the six review sizes for the
+mouse, keys and pad (every place's marker inside the view, the selected place's name drawn) takes a click on a
+place with and without a Data row, drags a place (one step, Esc, undo, redo) and draws the Place panel with its
+Experimental labels and a lock's rule; `ob_studio::places` reads the real career with the game's files (23 shops with a
+trigger, 116 event starts for 222 events, 59 cash pickups).
 
 ## Hiding props, views and Go to
 
