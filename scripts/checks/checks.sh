@@ -406,7 +406,11 @@ if [ "$SET" = full ] || { [ -n "${STUDIO_SHOTS:-}" ] && part_on studio_shots; };
 fi
 
 # ---- quality: provenance tags, software GPU -----------------------------------------
-if [ "$SET" != shots ]; then
+# CK_NO_QUALITY=1 (selfcheck.sh's stub cases): leave this block out. It reads the real repository (clippy build, crate
+# layers, lints), has its own selfcheck cases, and says nothing about the case's stub; one case keeps it.
+if [ "$SET" != shots ] && [ -n "${CK_NO_QUALITY:-}" ]; then
+  say "quality checks: skipped (CK_NO_QUALITY, a selfcheck stub case)"
+elif [ "$SET" != shots ]; then
   run provenance 120 python3 "$HERE/provenance.py" "$REPO"
   say "provenance rc=$RC: $(grep -E '^provenance: [0-9]+ ids' "$O/provenance.log" | cut -c13-160)"
   [ $RC = 0 ] || { grep -E '^provenance: ' "$O/provenance.log" | grep -v ' ids (' | head -20 | tee -a "$OUT"; fail provenance; }
@@ -508,9 +512,14 @@ if [ "$SET" = full ] || [ -n "${WINE_SMOKE:-}" ]; then
 fi
 # The release feature sets (`vr`, `dev-harness`; scripts/release/features.sh) still type-check: the release build uses
 # combinations the build step does not, so a break in only the VR code would pass here and fail the release.
-run release_features 1800 "$HERE/release_features.sh"
-say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
-[ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
+# CK_NO_FEATURES=1 (selfcheck.sh's stub cases): not run; it is three cargo builds of the real repository (700-900 s at load,
+# 2.4 GB of build output per case) and says nothing about a stub. The full set runs it for real.
+if [ -n "${CK_NO_FEATURES:-}" ]; then say "release_features: skipped (CK_NO_FEATURES, a selfcheck stub case)"
+else
+  run release_features 1800 "$HERE/release_features.sh"
+  say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
+  [ $RC = 0 ] || { grep -E '^error' -A6 "$O/release_features.log" | head -30 | tee -a "$OUT"; fail release_features; }
+fi
 # The developer probes (devprobes/, not built by the build step) still compile: a failure fails the
 # full set, so a library change that breaks a probe is fixed in the same change instead of rotting.
 if [ "$SET" = full ] || [ -n "${DEVPROBES:-}" ]; then

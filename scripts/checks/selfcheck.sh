@@ -53,10 +53,14 @@ expect() {
   local want=$1 name=$2; shift 2
   [ -z "$ONLY" ] || [[ $name == *"$ONLY"* ]] || return 0
   N=$((N + 1))
+  # The case's name goes out before it runs: a step that hits its time limit ends on the line of the case it was in.
+  echo "run  $name ..."
+  local t0=$SECONDS
   "$@" > "$O/$name.log" 2>&1; local rc=$?
-  local got=pass; [ $rc = 0 ] || got=fail
-  if [ "$got" = "$want" ]; then echo "ok   $name: expected $want, got rc $rc"
-  else BAD+=("$name"); echo "BAD  $name: expected $want, got rc $rc (log $O/$name.log):"; tail -5 "$O/$name.log" | sed 's/^/       /'; fi
+  local got=pass dt=$((SECONDS - t0)); [ $rc = 0 ] || got=fail
+  echo "$dt $name" >> "$O/case-times.txt"
+  if [ "$got" = "$want" ]; then echo "ok   $name: expected $want, got rc $rc ($dt s)"
+  else BAD+=("$name"); echo "BAD  $name: expected $want, got rc $rc ($dt s, log $O/$name.log):"; tail -5 "$O/$name.log" | sed 's/^/       /'; fi
 }
 
 # ---- evidence.sh: a claim row without a tag fails ----------------------------------------------------------------
@@ -288,7 +292,7 @@ checks() {
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -gt 0 ] && { shift; envs=("$@"); }
   stub "$O/$c/t/$CK_PDIR" $f; mkdir -p "$O/$c/t/$CK_PDIR/examples"; ln -sf "$PIXDIFF" "$O/$c/t/$CK_PDIR/examples/pixdiff"
-  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 "${envs[@]}" \
+  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 "${envs[@]}" \
     "$HERE/checks.sh" "$set" "$O/$c/out" "${args[@]}"
 }
 : > "$O/empty-shots.txt"; printf 'explore\nrace\n' > "$O/two-shots.txt"
