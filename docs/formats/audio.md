@@ -487,7 +487,12 @@ probes the maintainer's probe `sfx_banks`, the maintainer's probe `sfx_players`)
   (not ported). The event block (0x45E730 → 0x7358C0 at 0x45E990): {variant
   0..2, volume, 0x1000, azimuth, 0, (context +0xA8 = 2)}, the last event
   released first; the graph picks the sample (variant 1 → entry 1). The
-  +0xA8 flag's meaning is **open** (the clone 0). The
+  +0xA8 flag is the bumper view (**traced**: 0x459200 stores 0x5EB410 =
+  0x502500(camera setting): 0 bumper → 2, 1 hood → 4, 2 near → 1, 3 far →
+  0, 4 → 5). Every GEAR bank's graph starts the sample at the block's
+  volume with it and at 30/64 of it (−6.6 dB) without, so the shifts are
+  quieter in every view but the bumper one (`carfx::shift_bumper_flag`;
+  the opt-in `enh.hood_shift_volume` sets it in the hood view too). The
   rpm-blip state machine of 0x482D50 (states 1–7, jump table 0x483114) is
   ported (see "Engine transients").
 * **Registry layout** (verified): the records are {type, name,

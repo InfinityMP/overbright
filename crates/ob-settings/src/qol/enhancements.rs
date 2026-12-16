@@ -941,6 +941,15 @@ options! {
         dev [68 flag "free nitrous purge"],
         apply [68 store FREE_PURGE],
         parse bool;
+
+    /// Hood View Shift Volume (docs/playing/native-deviations.md, audio, opt-in): the gear shifts play in the hood
+    /// view as loud as in the bumper view (FX_SHIFTING_01's bumper flag, `carfx::shift_bumper_flag`). Off = native
+    /// (the GEAR banks play the shift at about 47 % in every view but the bumper one). Presets leave it alone.
+    hood_shift_volume: bool = false,
+        key "enh.hood_shift_volume", presets keep, write 76,
+        dev [69 flag "hood view shift volume"],
+        apply none,
+        parse bool;
 }
 
 impl Enhancements {

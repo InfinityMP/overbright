@@ -259,6 +259,23 @@ mod tests {
         assert!(e.is_native());
     }
 
+    /// Hood View Shift Volume: off by default (native), one line when on, kept by the graphics presets.
+    #[test]
+    fn hood_shift_volume_round_trip_and_native_default() {
+        let mut e = Enhancements::default();
+        assert!(!e.hood_shift_volume);
+        assert!(e.parse("enh.hood_shift_volume", "1"));
+        let mut out = String::new();
+        e.write(&mut out);
+        assert_eq!(out, "enh.hood_shift_volume 1\n");
+        assert_eq!(e.deviations(), ["hood view shift volume"]);
+        Preset::Ultra.apply(&mut e);
+        Preset::Original.apply(&mut e);
+        assert!(e.hood_shift_volume);
+        assert!(e.parse("enh.hood_shift_volume", "0"));
+        assert!(e.is_native());
+    }
+
     /// Fix Original Model Errors: off by default, one line when on.
     #[test]
     fn fix_models_round_trip_and_native_default() {
@@ -507,6 +524,7 @@ mod tests {
             car_sound_tuner: true,
             own_music: true,
             free_purge: true,
+            hood_shift_volume: true,
         };
         let mut out = String::new();
         e.write(&mut out);
@@ -516,7 +534,7 @@ mod tests {
             assert!(back.parse(k, v));
         }
         assert_eq!(back, e);
-        assert_eq!(e.deviations().len(), 88);
+        assert_eq!(e.deviations().len(), 89);
         assert!(!back.parse("detail", "3"));
         // Volumetric Fog's Next-Gen tier (3) and the Sky row round-trip, clamped.
         let mut n = Enhancements::default();

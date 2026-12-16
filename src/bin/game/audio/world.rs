@@ -93,7 +93,11 @@ impl Game {
             turbo: d.car.car_type.handling.engine.curve_334.values.iter().any(|&v| v > 0.0),
             sound_index: ob_audio::audio::engine::sound_index(car_type),
             drift: matches!(&self.mode, Mode::Race(r) if r.scoring.drift.is_some()),
-            bumper_cam: self.settings.players[0].camera == 0,
+            // Native: the bumper view only; Hood View Shift Volume (opt-in) adds the hood view.
+            bumper_cam: ob_audio::audio::carfx::shift_bumper_flag(
+                self.settings.players[0].camera,
+                self.settings.enh.hood_shift_volume,
+            ),
             shift: Default::default(),
             mix: Default::default(),
             skid: skid_input(&d.state),

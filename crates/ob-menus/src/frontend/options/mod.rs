@@ -248,6 +248,7 @@ mod tests {
             RELOAD_PACKS,
             OWN_MUSIC,
             FREE_PURGE,
+            HOOD_SHIFT_VOLUME,
             LOD_FADE,
             KEEP_LOADED,
             TEXTURE_FILTERING,
@@ -690,6 +691,7 @@ mod tests {
                 RowId::FixModels,
                 RowId::TrafficDensity,
                 RowId::FreePurge,
+                RowId::HoodShiftVolume,
                 RowId::PhotoMode,
                 RowId::SkipMovies,
                 RowId::SkipTitle,
@@ -774,6 +776,25 @@ mod tests {
         s.restore_native();
         assert!(s.enh.is_native() && s.deviations().is_empty());
         assert_eq!(clone_label(FREE_PURGE), Some("Free Nitrous Purge"));
+    }
+
+    /// Hood View Shift Volume: an Enhancements (QoL) row after Free Nitrous Purge, Off first, toggled by
+    /// Left / Right, reset by Restore Native.
+    #[test]
+    fn hood_shift_volume_row_toggles_and_restores() {
+        let mut s = Settings::default();
+        let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::HoodShiftVolume).unwrap().value;
+        assert_eq!(value(&s), on_off(false));
+        change(RowId::HoodShiftVolume, &mut s, 0, true, false);
+        assert!(s.enh.hood_shift_volume);
+        assert_eq!(value(&s), on_off(true));
+        assert_eq!(s.deviations().last().map(String::as_str), Some("hood view shift volume"));
+        change(RowId::HoodShiftVolume, &mut s, 0, false, false);
+        assert!(!s.enh.hood_shift_volume);
+        s.enh.hood_shift_volume = true;
+        s.restore_native();
+        assert!(s.enh.is_native() && s.deviations().is_empty());
+        assert_eq!(clone_label(HOOD_SHIFT_VOLUME), Some("Hood View Shift Volume"));
     }
 
     /// Fix Original Model Errors: an Enhancements row after Lists Open on
