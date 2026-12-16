@@ -1172,6 +1172,69 @@
       ]
     },
     {
+      "name": "lamps.put",
+      "kind": "edit",
+      "summary": "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+      "args": [
+        {
+          "key": "id",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Lamp"
+        },
+        {
+          "key": "position",
+          "type": "vec3",
+          "required": "no",
+          "merge": false,
+          "label": "Position"
+        },
+        {
+          "key": "colour",
+          "type": "list of u8",
+          "required": "no",
+          "merge": false,
+          "label": "Colour (red, green, blue, 0 to 255)"
+        },
+        {
+          "key": "radius",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Reach in metres"
+        },
+        {
+          "key": "inner",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Full-strength radius in metres"
+        },
+        {
+          "key": "intensity",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Strength (0 to 4)"
+        }
+      ]
+    },
+    {
+      "name": "lamps.remove",
+      "kind": "edit",
+      "summary": "Take a placed lamp away",
+      "args": [
+        {
+          "key": "id",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Lamp"
+        }
+      ]
+    },
+    {
       "name": "collision.remove",
       "kind": "edit",
       "summary": "Take out a wall of the original's collision, or a drawn wall or ground",

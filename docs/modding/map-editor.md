@@ -807,6 +807,128 @@ the prop's place:
 
 At most 25 of each are listed, the rest counted. The checks only read the world; nothing is written to the mod.
 
+## Light of added and moved props
+
+The original lights its scenery once, when the city was made: every lamp pool, the moon and the shade are baked
+into the colours of each model's corners (the game copies them to the graphics card as they are and draws
+`texture × colour × 2`; nothing lights scenery while the game runs, docs/formats/world.md "Solids"). A model
+therefore carries the light of the place it was made for, and a copy put in a brighter or darker street would
+stand out at night. So an added or moved prop takes the light of its new neighbours:
+
+- The light around a place is the mean baked colour of the original scenery within reach of it (the prop's half
+  size plus 6 m, 8 to 40 m): each opaque surface at its point nearest to the place, weighted by its area (at most
+  4 m² a surface) and falling off smoothly to the edge of the reach. Only models the region places once count: a
+  model placed many times (a street light, a bin, a fence) has the same colours at every place, made for none of
+  them. Surfaces more than twice or less than a third as bright as the neighbourhood's median (a sign painted
+  near white, a black opening) are left out, and so are blended surfaces (glass, glows) and the prop's own model.
+- The prop's colours are multiplied by the light at its new place divided by the light its model was made for:
+  for a moved prop the light where it stood; for an added one the mean light around the (up to 8) original
+  placements of its model nearest to it, or the model's own mean colour when the region places it nowhere. Red,
+  green and blue are each scaled, so a prop moved under a sodium lamp turns orange like the road there.
+- The scale is at most 4 and at least ¼, in steps of 1/64; as it is the new neighbours' light over the light the
+  model was made for, a prop never ends brighter against its neighbours than it was against its old ones (over 4 the
+  three channels are scaled down together, so the light keeps its colour);
+  a prop in light like its own (moved a little, or added beside its model's original) keeps its colours.
+- It goes on the prop's own copy of its model, like a tint (see "Texture swap and tint"), and multiplies with a
+  tint the mod gives it. The original scenery keeps its baked light; nothing of it is baked again. The neighbours
+  are the original placements as loaded, so the result does not depend on the mod's other edits, and the game,
+  a test run and the editor's viewport (Game look) make the same one.
+- A mod with no added or moved props, and the game with no map mod, draw exactly as before.
+
+Code: `crates/ob-assets/src/world/ambient.rs` (`World::baked_light_at`, `World::neighbour_light`), applied in
+`World::apply_looks`; tests there. `cargo run --release -p devprobes --bin neighbour_light [REGION]` measures it on
+the region's own scenery. On Bayview: a surface of a model placed once is predicted from its neighbours' light with
+a median error of ×1.33 in brightness (×1.62 from the region's mean level); a placed-once model put at another
+one's place stands to its new neighbours as the region's own models stand to theirs within ×1.57 (median) with the
+tint and ×1.80 without, ×1.59 against ×2.13 where the two places' light differs by more than ×1.65. The baked
+colours also hold the art's own shading, which no neighbour predicts, so the match is close, not exact.
+
+## Placed lamps
+
+A map mod can place a **lamp**: a new point light at a place you choose, with a colour, a reach and a strength. It is
+off unless a mod holds one, and it is the original's own kind of light, the record the original's street lamps are
+(docs/modding/asset-format/world.md "Light pack": kind 2, on, colour, position, outer and inner radius), made as one
+more record of the light pack of the section the lamp stands in. The mod stores only the numbers; no art.
+
+What a lamp lights, and what it does not:
+
+- **Cars.** The game lights a car from the light records near it (docs/formats/cars-1.md "Light packs"; weight 1
+  inside the inner radius, falling straight to 0 at the outer radius). A placed lamp is such a record, so a car
+  driving past it is lit by it as by any street lamp, in the game, in a test run and in the editor's car views. The
+  game's car light does not read the record's strength field (traced: the weight and colour formula of 0x48E3D0 /
+  0x4893A0, docs/formats/cars-1.md "Light packs"), so the strength is folded into the colour (up to white) and the
+  record keeps strength 1. The colour bytes are red, green, blue as in the original's records (inferred: the shipped
+  records' values, Bayview's (110, 110, 125), and the layout of docs/formats/cars-1.md fit that order, and a test
+  checks a red lamp lights a car red; the order was not separately read out of SPEED2.EXE). That a car is lit by a
+  placed record in the running game is inferred from the same path; it was not observed in the original, which has
+  no such record.
+- **Props the mod added or moved.** The original has no light for scenery at run time (see the section above), so a
+  lamp lights a prop the same way a neighbour does: the prop's own copy of its model has the lamp's pool put on its
+  vertex colours, corner by corner, with the game's own weight for the distance. A corner with weight *w* and a pool
+  of *a* (the lamp's colour, 0 to 1 a channel, times its strength, times *w*, times 0.75 as the game's car light
+  takes of a record's colour, summed over the lamps, at most 2) becomes *v + a x (v + 32)*, so a white lamp of
+  strength 1 at full weight adds three quarters of a surface's colour and also lifts a dark one. The surface's own
+  colour multiplies it as always: a red lamp on a blue machine adds little, on a grey wall it adds red.
+  The pool comes on top of the neighbours' light (see "Light of added and moved props"). The vertex has no normal,
+  so a pool does not depend on which way a surface faces, and nothing casts a shadow from it.
+- **Not the original scenery.** The baked light of the original is never re-baked: a wall, a road or a sign the
+  mod did not add or move keeps its colours, with or without the lamp. A lamp beside original scenery lights
+  cars and your added props, not the road. The original's own lamps need no extra step for an added prop: their pools are
+  baked into the neighbouring scenery, which "Light of added and moved props" already takes.
+- The lamp has no glow sprite and no model; it is a light only. Put a street light prop beside it (Add) to see
+  where it is.
+
+A lamp has an **id** (a-z 0-9 - _, unique in the mod), a **position**, a **colour** (red, green, blue, 0 to 255),
+a **radius** (its reach, 1 to 200 m; the original's street lamps have 30), an **inner** radius (full strength inside
+it, 0 to the reach; a third of the reach when left out) and a **strength** (0 to 4; 1 takes the colour as it is). The original's street lamps have colours near (110, 110, 125) at 30 m: for a pool that fits the city, use a colour of 255 at about 0.45 (the default lamp is orange at 0.5); larger values are brighter than the game's own lamps.
+Place a lamp where a car or a prop is at most its reach away, and in a section the world has a light pack for: a lamp
+outside every light pack's box lights props only (logged).
+
+In the command-line tool and in an operations file (see [studio-cli.md](studio-cli.md)):
+
+```
+overbright-studio-cli lamps put --id corner --position 120,-40,6 --colour 255,190,110 --radius 30
+overbright-studio-cli lamps put --id corner --colour 120,160,255 --intensity 1.5   # changes the same lamp
+overbright-studio-cli lamps remove --id corner
+```
+
+Each is one undo step ("Place lamp corner", "Change lamp corner", "Remove lamp corner"); what a change leaves out
+keeps its value, and a longer reach keeps the inner radius in proportion. In the window the same edits are made with the mouse (next section), and the editor's viewport (Game look) and a test
+run show a lamp as the game does.
+
+### Lamps in the window
+
+In World, with nothing selected, the Properties panel has a **Lamps** section: **Place lamp** arms the tool (the view
+says so; **Esc** stops), the next click in the 3D view or the overview puts a lamp on the ground there with its head
+5 m up, as one undo step, and selects it. Every lamp of the mod is drawn as a coloured dot; a click on a dot selects
+the lamp and draws its **reach** (lime ring) and **inner radius** (grey ring) on the ground below it. The section also
+lists the mod's lamps.
+
+A selected lamp's panel has its position (three numbers, drag or type), **Red / Green / Blue**, **Reach**, **Inner** and
+**Strength** sliders, and **Remove lamp** (also **Del**). While a slider is dragged the view lights again as you drag
+(the picture follows a moment after each change); letting go makes one undo step, "Change lamp ID", from the values
+before the drag, and **Esc** during the drag puts them back. The Strength slider goes to 2 so that a default lamp
+(orange at 0.5, the original lamps' brightness) is never far from the city's own light; the file and the command line
+accept up to 4. The night itself is the region's own: use **Game look** at the view's top right to see it as the game
+draws it (the default Work light lifts the darks for editing).
+
+### The shared-model warning
+
+Selecting a prop this mod added or moved whose model is also used by other placements shows a warning at the top of
+the panel. Plainly: the original has no light for scenery at night, the light is part of each model's own colours, made
+for the place it was built for. So the light of an added or moved prop, from its neighbours and from any lamp, is made
+on a copy of its model for that prop alone. The other placements keep the model and the light it has: lighting or moving
+this prop does not change them, and each prop lit like this adds one model copy. The count is the number of other
+visible placements of the same model, original or yours (`World::model_sharers`).
+
+How others do it, and why this way: engines with baked scenery (the Quake family's light tools, GTA's vertex-lit
+maps) bake a lamp's pool into the map at build time; the original here did the same, and its baked part is not
+touched. Engines that light *objects* (the Source engine's props, GTA's vehicles) take the nearest lights at the
+object's place instead of baking; this is that, for the props a mod adds or moves, with the original's own falloff.
+Code: `crates/ob-assets/src/world/lamps.rs` (`World::apply_lamps`, `pool_at`), `LightPack::add_light`
+(`crates/ob-formats/src/formats/lights.rs`), the file format below, the edits `put_lamp` and `remove_lamp`. Tests in
+those files and `crates/ob-studio/src/session_tests.rs`.
+
 ## Collision of edited scenery
 
 The game bakes the collision of its static scenery into each stream section's collision pack; nothing in a pack
@@ -908,6 +1030,7 @@ Header: `name`, `author`, `description` (optional, at most 200 characters each).
 | `[prop.delete]` | `region`, `section`, `solid`, `at`, `nth` |
 | `[prop.add]` | `id`, `region`, `solid`, `position`, `rotation`, optional `section` (the stream section it loads and draws with) |
 | `[look]` | `region`; the prop: `section`, `solid`, `at`, `nth` (an original placement, as `[prop.move]` names it) or `id` (a prop this mod added, with no other key but `region`); `swap` (two texture names: the texture the model has, the texture it gets; repeated, at most 8, each `from` once), `tint` (three numbers, 0 to 2: red, green, blue). At least one of `swap` and `tint`; one `[look]` per prop |
+| `[lamp]` | `id`, `region`, `position` (x y z), `colour` (r g b, 0 to 255), optional `radius` (m, default 30), `inner` (m, default a third of the radius), `intensity` (0 to 4, default 1): a placed lamp, see "Placed lamps"; at most 2000, one id once. Written after the other sections; a file without one reads and writes as before |
 | `[collision.remove]` | `region`, `corner` (x y z, 3 or 4 times: an original face's corners as its pack stores them) |
 | `[collision.wall]` | `id` (a-z 0-9 - _, unique among the drawn walls and ground), `region`, `from`, `to` (x y z: the wall's ends on the ground, 0.5 to 500 m apart), `height` (0.5 to 50 m), `surface` (0 to 255) |
 | `[collision.ground]` | `id`, `region`, `point` (x y z, 3 to 32 times, an outline that does not cross itself, at most 500 m across), `surface` |

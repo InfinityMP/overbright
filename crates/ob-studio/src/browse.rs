@@ -84,12 +84,13 @@ pub struct Entry {
 /// The solids a player can place: those the region places with a matrix
 /// and small enough to pick, with their counts, by name.
 pub fn entries(world: &World) -> Vec<Entry> {
-    let knock: HashSet<usize> =
-        world.smackables.iter().filter_map(|p| world.placements.get(p.placement)).map(|p| p.solid).collect();
+    // A prop with a look or its neighbours' light is drawn with a copy of its model: counted as the model.
+    let knock: HashSet<usize> = world.smackables.iter().filter_map(|p| world.plain_solid(p.placement)).collect();
     let mut placed = vec![0usize; world.solids.len()];
     let mut placeable = vec![false; world.solids.len()];
-    for p in &world.placements {
-        let Some(s) = world.solids.get(p.solid) else { continue };
+    for (i, p) in world.placements.iter().enumerate() {
+        let Some(model) = world.plain_solid(i) else { continue };
+        let Some(s) = world.solids.get(model) else { continue };
         if p.flags & 0x0100 != 0 {
             continue;
         }
@@ -97,9 +98,9 @@ pub fn entries(world: &World) -> Vec<Entry> {
         if r > MAX_PICK_RADIUS || r < 0.05 {
             continue;
         }
-        placeable[p.solid] = true;
+        placeable[model] = true;
         if p.flags & HIDDEN_FLAG == 0 {
-            placed[p.solid] += 1;
+            placed[model] += 1;
         }
     }
     let mut out: Vec<Entry> = (0..world.solids.len())

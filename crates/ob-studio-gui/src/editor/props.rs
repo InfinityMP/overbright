@@ -1048,7 +1048,7 @@ pub fn tag(ui: &mut Ui, text: &str, col: Color32) {
 
 /// Did a value field finish its edit this frame (drag released, Enter,
 /// focus lost, or a single click step)?
-fn finished(r: &egui::Response) -> bool {
+pub(super) fn finished(r: &egui::Response) -> bool {
     r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
 }
 
@@ -1152,6 +1152,10 @@ impl Panel for Props {
                     .small()
                     .color(colour(THEME_A.dim)),
             );
+            // (With a place selected the Inspector shows that place's panel below: the lamps stay out of its way.)
+            if s.places.selected.is_none() {
+                super::lamps::section(s, ui);
+            }
             return;
         };
         if first >= s.session.world.placements.len() {
@@ -1197,6 +1201,9 @@ impl Panel for Props {
         };
         ui.label(RichText::new(origin).small().color(colour(THEME_A.dim)));
         let editable = !matches!(state, PropState::OtherMod | PropState::Deleted);
+        if let Some(w) = super::lamps::shared_model_warning(s, first) {
+            super::lamps::warning_ui(ui, &w);
+        }
         ui.separator();
 
         // Position and rotation: values typed here wait for Enter or Apply (leaving the field or Esc puts them

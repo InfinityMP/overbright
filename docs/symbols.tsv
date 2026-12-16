@@ -4087,6 +4087,7 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x7A0754	const	s_FREE_ROAM_STAGE0A	switch name of CC_CAR_LOT_1's second stage-0 emitter set	verified	formats/career-2.md (Place markers)
 0x7A0768	const	s_FREE_ROAM_STAGE0	switch name of the garage's and CC_CAR_LOT_1's stage-0 emitter sets	verified	formats/career-2.md (Place markers)
 0x7A077C	const	s_FREE_ROAM	switch name of the shops' marker emitters in career free roam past stage 0	verified	formats/career-2.md (Place markers)
+0x5CC290	function	SolidMesh_LoadChunks	mesh chunk loader: 0x134900 header, 0x134B01 vertices copied unchanged into a managed write-only vertex buffer	verified	formats/world.md (Solids)
 0x484250	function	SpeechBank_LoadInGame	picks the in-game speech bank by language (0x7ECFA8 via 0x4844DC) with fallback to English then table order on the .big's presence, then loads its evt, idx, csi	verified	formats/audio.md (Speech bank by language)
 0x4844DC	const	k_SpeechBankLanguageJump	jump table of 0x484319: language id 0..11 to speech bank record (FR 1, GR 2, IT 3, SP 5, JP 4, else 0)	verified	formats/audio.md (Speech bank by language)
 0x57CAD0	function	File_SizePlusOne	file layer lookup (0x57CA20): size + 1 when the file exists (archive or loose), else 0	verified	formats/audio.md (Speech bank by language)

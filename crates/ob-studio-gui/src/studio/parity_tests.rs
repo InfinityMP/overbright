@@ -225,6 +225,8 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("edit.group", "several edits sent together as one undo step by a script; the window groups its own edits itself"),
     ("ops.apply", "applies an operations file of edits written by a script; the window edits one thing at a time"),
     ("pack.put", "replaces the whole map from a file for a script; the window opens and saves mods"),
+    ("lamps.put", "places or changes a lamp from the command line; the window's lamp tool and sliders come with the preview panel (issue 250)"),
+    ("lamps.remove", "takes a placed lamp away from the command line; the window's lamp tool comes with the preview panel (issue 250)"),
     ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
 ];
 

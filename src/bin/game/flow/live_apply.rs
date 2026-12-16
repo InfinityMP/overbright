@@ -338,11 +338,14 @@ mod tests {
         let mut tris = 0;
         for (k, m) in steps.iter().enumerate() {
             let hid_before = game.sim.drive.as_ref().unwrap().world.placements.iter().filter(|p| p.flags & ob_assets::world::HIDDEN_FLAG != 0).count();
+            let looks_before = looks_of(&game.sim.drive.as_ref().unwrap().world);
             save(m);
             let how = game.apply_map_live(&old, m, FOLDER, Some(&race.id)).unwrap_or_else(|e| panic!("step {k}: {e}"));
-            let expect_rebuilt = matches!(k, 2 | 4 | 6 | 7 | 8);
+            // A moved or added prop drawn with its neighbours' light is another model too (`World::neighbour_light`).
+            let relit = looks_of(&game.sim.drive.as_ref().unwrap().world) != looks_before;
+            let expect_rebuilt = matches!(k, 2 | 4 | 6 | 7 | 8) || relit;
             assert_eq!(how.contains("rebuilt"), expect_rebuilt, "step {k}: {how}");
-            let wf = fresh(&game, &region, m);
+            let mut wf = fresh(&game, &region, m);
             let want = world_of(&wf);
             let d = game.sim.drive.as_mut().unwrap();
             let got = world_of(&d.world);
@@ -356,7 +359,21 @@ mod tests {
             assert!(got.1 == want.1, "step {k}: knock-over props");
             assert_eq!(got.2, want.2, "step {k}: collision triangles");
             assert_eq!(looks_of(&d.world), looks_of(&wf), "step {k}: the looks");
-            assert_eq!(looks_of(&d.world).is_empty(), !matches!(k, 6 | 7), "step {k}: the looked props");
+            // The props with a look: the mod's own (steps 6 and 7) and the moved and added ones their
+            // neighbours' light tints.
+            let mut want_looked: Vec<usize> = (0..wf.placements.len())
+                .filter(|&i| wf.neighbour_light(i).is_some_and(|l| l.tint != [1.0; 3]))
+                .collect();
+            if matches!(k, 6 | 7) {
+                want_looked.push(wf.find_placement(&target).expect("the placement"));
+            }
+            want_looked.sort_unstable();
+            want_looked.dedup();
+            let looked: Vec<usize> = looks_of(&d.world).iter().map(|l| l.0).collect();
+            assert_eq!(looked, want_looked, "step {k}: the looked props");
+            if matches!(k, 4 | 5 | 8) {
+                assert!(looked.is_empty(), "step {k}: no moved or added prop, no look");
+            }
             if k == 4 {
                 assert!(got.2 != tris, "the drawn wall is in the collision");
             }

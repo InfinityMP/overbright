@@ -86,6 +86,7 @@ fn sample() -> MapMod {
             },
             PropLook { region: "L4RB".into(), key: PropKey::Added("kiosk-7".into()), swaps: Vec::new(), tint: Some([0.0, 2.0, 0.1]) },
         ],
+        lamps: vec![PlacedLamp { colour: [0, 40, 255], radius: 12.5, inner: 0.0, intensity: 2.5, ..PlacedLamp::new("blue", "L4RA", Vec3::new(1.5, 2.0, 3.0)) }],
     }
 }
 
@@ -375,7 +376,8 @@ fn a_map_mod_moves_hides_and_adds_placements() {
     assert_eq!(w.placements.len(), n + 1);
     assert_eq!(w.placements[a].transform.w_axis.truncate(), to);
     assert!(w.placements[b].flags & ob_assets::world::HIDDEN_FLAG != 0);
-    assert_eq!(w.placements[n].solid, plain.placements[a].solid);
+    // (Drawn with a copy of the model lit for its place, `World::neighbour_light`: the model is the same.)
+    assert_eq!(w.plain_solid(n), Some(plain.placements[a].solid));
     assert_eq!(w.placements[n].transform.w_axis.truncate(), to + Vec3::Y);
     assert_eq!(w.map_overlay.added.get(&n), Some(&("docks".to_string(), "a1".to_string())));
     assert_eq!(w.map_overlay.missing, 1);

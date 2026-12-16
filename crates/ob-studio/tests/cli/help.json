@@ -219,6 +219,64 @@
       "words": "props look reset"
     },
     {
+      "command": "lamps.put",
+      "flags": [
+        {
+          "flag": "--id",
+          "label": "Lamp",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--position",
+          "label": "Position",
+          "needed": false,
+          "type": "vec3"
+        },
+        {
+          "flag": "--colour",
+          "label": "Colour (red, green, blue, 0 to 255)",
+          "needed": false,
+          "type": "list of u8"
+        },
+        {
+          "flag": "--radius",
+          "label": "Reach in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--inner",
+          "label": "Full-strength radius in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--intensity",
+          "label": "Strength (0 to 4)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Place a lamp (a new point-light record) or change the one with this id; what is left out keeps its value",
+      "words": "lamps put"
+    },
+    {
+      "command": "lamps.remove",
+      "flags": [
+        {
+          "flag": "--id",
+          "label": "Lamp",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a placed lamp away",
+      "words": "lamps remove"
+    },
+    {
       "command": "collision.remove",
       "flags": [
         {

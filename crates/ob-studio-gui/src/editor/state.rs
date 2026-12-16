@@ -159,6 +159,8 @@ pub struct EditorState {
     pub replay: super::sim::cars::Replay,
     /// Looks' "pick a texture in the 3D view": armed by Studio, answered by the viewport's next click.
     pub pick_texture: PickTexture,
+    /// Placed lamps: the tool, the selected lamp, a slider drag in progress.
+    pub lamps: super::lamps::LampUi,
     /// The status bar's last message.
     pub status: String,
     /// The snap mode every placing and moving tool follows.
@@ -235,6 +237,7 @@ impl EditorState {
             draw_settings: Default::default(),
             replay: Default::default(),
             pick_texture: PickTexture::default(),
+            lamps: Default::default(),
             status: String::new(),
             nets: HashMap::new(),
         }

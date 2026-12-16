@@ -184,7 +184,12 @@ impl World {
         let drawn = super::DrawnCollision::of(region, mods.iter().flat_map(|(_, m)| &m.collision));
         let looks: Vec<(&str, &crate::tools::map::PropLook)> =
             mods.iter().flat_map(|(f, m)| m.looks.iter().map(move |l| (f.as_str(), l))).collect();
-        if edits.is_empty() && drawn.is_empty() && looks.iter().all(|(_, l)| !l.region.eq_ignore_ascii_case(region)) {
+        let lamps: Vec<&crate::tools::map::PlacedLamp> = mods.iter().flat_map(|(_, m)| m.lamps.iter()).collect();
+        if edits.is_empty()
+            && drawn.is_empty()
+            && looks.iter().all(|(_, l)| !l.region.eq_ignore_ascii_case(region))
+            && lamps.iter().all(|l| !l.region.eq_ignore_ascii_case(region))
+        {
             return;
         }
         let _t = ob_core::prof::span("World: map mods");
@@ -279,6 +284,7 @@ impl World {
         if applied.collision.unmatched > 0 {
             log::warn!("map mods: {} removed collision face(s) for {region} are not in its collision", applied.collision.unmatched);
         }
+        self.apply_lamps(region, &lamps);
         self.apply_looks(region, &looks);
         self.light_placements = Default::default();
         self.light_by_section = Default::default();
@@ -1257,6 +1263,8 @@ impl World {
         (live.entries, live.adds, live.order) = (entries, adds, order);
         self.map_overlay.index.live = Some(live);
         let looks: Vec<(&str, &crate::tools::map::PropLook)> = map.looks.iter().map(|l| (folder, l)).collect();
+        let lamps: Vec<&crate::tools::map::PlacedLamp> = map.lamps.iter().collect();
+        self.apply_lamps(region, &lamps);
         self.apply_looks(region, &looks);
         if self.look_state() != looks_before {
             any = true;
