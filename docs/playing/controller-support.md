@@ -410,7 +410,7 @@ uploads one rumble-style periodic effect (magnitude 0) on such a device.
 - The PlayStation pads' HID rumble on Windows is tested with a fake HID device only (report bytes, CRC, routing).
   To check on a real pad: USB and Bluetooth DualShock 4 and DualSense shake with Rumble Low / Medium / High,
   stop when it is Off or the pad is unplugged, and keep their lightbar colour; the log shows the HID line with the
-  report size (32 or 63 bytes USB, 78 Bluetooth).
+  report size (32 bytes DualShock 4 or 48 bytes DualSense over USB, 78 Bluetooth).
 - Rumble on a real pad (the uinput pad has no force feedback; gilrs's force feedback needs write access to the
   event node).
 - PlayStation, Switch and Steam Deck on real hardware (the mapping comes from gilrs's SDL database; checked
