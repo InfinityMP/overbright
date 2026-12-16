@@ -254,6 +254,7 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         RowId::ReloadPacks => s.enh.reload_packs = !s.enh.reload_packs,
         RowId::OwnMusic => s.enh.own_music = !s.enh.own_music,
         RowId::FreePurge => s.enh.free_purge = !s.enh.free_purge,
+        RowId::HoodShiftVolume => s.enh.hood_shift_volume = !s.enh.hood_shift_volume,
         // The Graphics group rows: one tier left or right among the
         // offered ones, wrapping (`graphics_table::step`).
         RowId::RenderScale

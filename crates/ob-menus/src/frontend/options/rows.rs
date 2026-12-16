@@ -77,6 +77,8 @@ pub enum RowId {
     TrafficDensity,
     /// Free Nitrous Purge (opt-in): a purge with the gas released does not use the tank.
     FreePurge,
+    /// Hood View Shift Volume (opt-in): the gear shifts as loud in the hood view as in the bumper view.
+    HoodShiftVolume,
     /// Skip Title Screen (docs/original/start-and-menus.md).
     SkipTitle,
     /// Skip Intro Movies (docs/original/start-and-menus.md).

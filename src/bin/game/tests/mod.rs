@@ -51,6 +51,7 @@ mod part_group_owned_bits;
 // Photo mode's picture in every window format.
 mod photo_formats;
 mod free_purge;
+mod hood_shift_volume;
 mod physics_ai;
 mod race_route;
 // The crash camera in free roam.

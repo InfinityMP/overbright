@@ -276,6 +276,9 @@ impl Old for Enhancements {
         if self.free_purge {
             v.push("free nitrous purge".into());
         }
+        if self.hood_shift_volume {
+            v.push("hood view shift volume".into());
+        }
         v
     }
 
@@ -501,6 +504,9 @@ impl Old for Enhancements {
         if self.free_purge != d.free_purge {
             out.push_str(&format!("enh.free_purge {}\n", u8::from(self.free_purge)));
         }
+        if self.hood_shift_volume != d.hood_shift_volume {
+            out.push_str(&format!("enh.hood_shift_volume {}\n", u8::from(self.hood_shift_volume)));
+        }
     }
 
     /// An options.txt line's key and value; false when the key is not one
@@ -524,6 +530,7 @@ impl Old for Enhancements {
             "enh.car_sound_tuner" => self.car_sound_tuner = value != "0",
             "enh.own_music" => self.own_music = value != "0",
             "enh.free_purge" => self.free_purge = value != "0",
+            "enh.hood_shift_volume" => self.hood_shift_volume = value != "0",
             "enh.boot_loading_min_ms" => {
                 self.boot_loading_min_ms = value
                     .parse::<u32>()
@@ -794,6 +801,7 @@ pub(super) fn old_preset_base(e: &mut Enhancements) {
         car_sound_tuner: qol.car_sound_tuner,
         own_music: qol.own_music,
         free_purge: qol.free_purge,
+        hood_shift_volume: qol.hood_shift_volume,
         lists_open_installed: qol.lists_open_installed,
         fix_models: qol.fix_models,
         pad: qol.pad,

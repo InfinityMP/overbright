@@ -158,6 +158,7 @@ Where and when it rains stays the original's.
 | Lists Open on Installed | Off | Custom gauge and colour lists open on the fitted item |
 | Outrun Variety | Off | A parked encounter racer that has been on the road gets a new car |
 | Traffic Density | Native | More (1.5x) or Dense (2x) free-roam traffic; races keep the original's pool |
+| Hood View Shift Volume | Off | Gear shifts play as loud in the hood view as in the bumper view. The original plays them at about half volume (−6.6 dB) in every view but the bumper one (`enh.hood_shift_volume`) |
 | Free Nitrous Purge | Off | A nitrous shot held with the gas released (the purge: smoke and sound as native) does not use up the tank, for your car only. Gas pressed under 5 mph still drains it, an empty tank still cannot start a purge, and SPRAY SHOW scores as before. Always off in online sessions (`enh.free_purge`) |
 | Replay Cameras | Native | Extra replay angles and slow-motion steps |
 | Photo Mode in Pause Menu | Off | Adds Photo Mode to the pause menu |
