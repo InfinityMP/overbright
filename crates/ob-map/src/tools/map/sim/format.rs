@@ -110,6 +110,9 @@ pub struct Header {
     pub data: u64,
     /// The gameplay settings that were not native (`settings=`, words joined by `+`); empty: all native.
     pub settings: String,
+    /// The player's car as it was raced when the run did not name one (`garage=`, `portable::Garage::encode`); empty:
+    /// the run named its car (`car=`), or it is from before runs carried it.
+    pub garage: String,
     /// The run was recorded under a verified session's rules (`rules=1`).
     pub rules: bool,
     /// The run carries its inputs (`inputs=1`): it can be re-simulated, not only played as a ghost.
@@ -590,6 +593,9 @@ impl Line {
                     if !h.settings.is_empty() {
                         let _ = write!(o, " settings={}", h.settings);
                     }
+                    if !h.garage.is_empty() {
+                        let _ = write!(o, " garage={}", h.garage);
+                    }
                     if h.rules {
                         o.push_str(" rules=1");
                     }
@@ -729,6 +735,7 @@ impl Line {
                         "build" => h.build = v.to_string(),
                         "data" => h.data = u64::from_str_radix(v, 16).map_err(|_| format!("OBSIM: bad data hash `{v}`"))?,
                         "settings" => h.settings = v.to_string(),
+                        "garage" => h.garage = v.to_string(),
                         "rules" => h.rules = v == "1",
                         "inputs" => h.inputs = v == "1",
                         "clock" => h.clock = Some(v.parse().map_err(|_| format!("OBSIM: bad clock `{v}`"))?),

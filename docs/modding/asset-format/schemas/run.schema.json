@@ -124,6 +124,10 @@
           "type": "string",
           "pattern": "^[a-z0-9+-]{1,120}$"
         },
+        "garage": {
+          "type": "string",
+          "pattern": "^[!-<>-~]{1,700}$"
+        },
         "rules": {
           "type": "integer",
           "minimum": 0,

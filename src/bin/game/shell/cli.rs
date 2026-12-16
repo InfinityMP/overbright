@@ -188,7 +188,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         // shown as a ghost instead, and says why (docs/modding/asset-format/runs.md, "Portable runs").
         let mut ghost_instead = None;
         if let Some((path, _)) = &take_over
-            && let Some(why) = Game::replay_refusal(path, game.settings.enh.pad.kb_steer)
+            && let Some(why) = game.replay_refusal(path)
         {
             eprintln!("game: --replay {}: {why}", path.display());
             log::warn!("replay refused: {why}");
@@ -208,6 +208,9 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         let mut own = t.clone();
         if let Some(h) = run_header.as_ref().filter(|h| own.car.is_none() && !h.car.is_empty()) {
             own.car = Some(h.car.clone());
+        }
+        if let Some(h) = run_header.as_ref().filter(|h| own.car.is_none() && own.garage.is_none() && !h.garage.is_empty()) {
+            own.garage = ob_map::tools::map::sim::portable::Garage::decode(&h.garage).ok();
         }
         let t = &own;
         game.start_map_test(t)?;
@@ -305,6 +308,8 @@ pub(crate) struct MapTest {
     /// `--map-car <name>`: the car of the run (else the save's or the first
     /// Quick Race car).
     pub(crate) car: Option<String>,
+    /// The player's car as the run being replayed raced it (its header's `garage=`): started in place of the profile's.
+    pub(crate) garage: Option<ob_map::tools::map::sim::portable::Garage>,
     /// `--map-clock <seconds>`: the world clock the run starts at (sets the
     /// time of day and the weather as the game's cycle has them then).
     pub(crate) clock: Option<f32>,

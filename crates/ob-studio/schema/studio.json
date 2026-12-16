@@ -456,6 +456,12 @@
               "merge": false
             },
             {
+              "key": "garage",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
               "key": "rules",
               "type": "u8",
               "required": "no",

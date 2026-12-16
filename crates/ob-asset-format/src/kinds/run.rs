@@ -101,6 +101,10 @@ fn is_settings(s: &str) -> bool {
     (1..=120).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'+' | b'-'))
 }
 
+fn is_garage(s: &str) -> bool {
+    (1..=700).contains(&s.len()) && s.split(';').count() == 4 && s.bytes().all(|c| matches!(c, b'!'..=b'~') && c != b'=')
+}
+
 fn is_race_or_none(s: &str) -> bool {
     s == "-" || super::is_race_id(s)
 }
@@ -176,7 +180,7 @@ const HEADER: &[Field] = &[
         text(pat(r"^[!-{}~]{1,64}$", is_car_name, Rule::Conv8)),
         Req::No,
         "name",
-        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car, which makes the run ghost only (the car's parts and tuning are not in the run).",
+        "The test car the run was asked with (`--map-car`); absent: the save's or the first Quick Race car, which the run's `garage=` then carries.",
     ),
     rf2("clock", F32, Req::No, "f32 s", "The world clock the run was asked to start at (`--map-clock`)."),
     rf2(
@@ -224,6 +228,15 @@ const HEADER: &[Field] = &[
         "words (`+`)",
         "The gameplay settings that were not native (`traffic-more`, `traffic-dense`, `free-purge`, `outrun-gap`, `kb-steer-1`, `kb-steer-2`); \
          absent: all native. A run re-simulates only with the same.",
+    ),
+    rf(
+        "garage",
+        text(pat(r"^[!-<>-~]{1,700}$", is_garage, Rule::Conv6)),
+        Req::No,
+        "text",
+        "The player's car as it was raced, when the run did not name one with `car=`: `1;CAR;slot.hash,...;id,...` (the \
+         version, the car, its fitted parts as hexadecimal slot and part hash, its performance upgrades). A replay starts \
+         that car instead of the local profile's.",
     ),
     rf(
         "rules",
