@@ -2769,6 +2769,7 @@ dependencies = [
 name = "ob-net"
 version = "0.10.0"
 dependencies = [
+ "libc",
  "log",
  "ob-net-proto",
  "quinn",

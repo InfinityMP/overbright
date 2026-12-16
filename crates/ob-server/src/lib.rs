@@ -13,7 +13,11 @@
 mod hub;
 mod plausible;
 mod race;
+pub mod relay;
+pub mod rendezvous;
 mod server;
 
 pub use hub::{ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable};
-pub use server::{Server, ServerError, ServerHandle};
+pub use relay::{RelayConfig, RelayState, RelayStats};
+pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
+pub use server::{RvStatus, Server, ServerError, ServerHandle};

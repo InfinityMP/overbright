@@ -318,6 +318,12 @@ impl AttemptGuard {
         self.state().code
     }
 
+    /// Takes the room part a meeting server granted (it keeps room parts apart); the secret stays. Only the room part
+    /// changes, so the tries counted so far stay counted.
+    pub fn adopt_room(&self, room: RoomId) {
+        self.state().code.room = room;
+    }
+
     pub fn status(&self) -> CodeStatus {
         let g = self.state();
         CodeStatus { code: g.code, renewals: g.renewals, failed_tries: g.failed_total }

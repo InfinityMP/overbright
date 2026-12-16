@@ -3982,3 +3982,52 @@ fn text_fields_paste_copy_cut_and_select_all() {
     key(&mut a, &fonts, Key::Paste);
     assert_eq!(a.model.online.code, "ABC");
 }
+
+/// The Online page's meeting-server field, relay switch, room code and connection line (#715).
+#[test]
+fn the_online_page_takes_a_meeting_server_and_shows_how_the_game_is_connected() {
+    use super::ui::Edit;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let texts = |a: &App| -> Vec<String> { a.ui.widgets.iter().flat_map(|w| w.texts.iter().map(|t| t.text.clone())).collect() };
+    let has = |a: &App, s: &str| texts(a).iter().any(|t| t.contains(s));
+    // Off by default: no field, nothing shown.
+    let off = super::headless::state_app(&env, &fonts, "online-off", 1280, 720, 1.0).unwrap();
+    assert!(!off.ui.widgets.iter().any(|w| w.id == Some("online_rv")));
+    // On, the field is empty and there is no relay switch; typing an address brings the switch and the status.
+    let mut a = super::headless::state_app(&env, &fonts, "online-join", 1280, 720, 1.0).unwrap();
+    assert!(a.model.online.rendezvous.is_empty());
+    assert!(a.ui.widgets.iter().any(|w| w.id == Some("online_rv")));
+    assert!(!a.ui.widgets.iter().any(|w| w.id == Some("online_relay")));
+    a.event(&Event::Edit("online_rv", Edit::Insert("203.0.113.5:27030".into())));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.rendezvous, "203.0.113.5:27030");
+    assert!(a.ui.widgets.iter().any(|w| w.id == Some("online_relay")));
+    a.event(&Event::Toggle("online_relay"));
+    assert!(!a.model.online.relay);
+    // A wrong address is explained in plain words.
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.event(&Event::Edit("online_rv", Edit::Backspace));
+    a.rebuild(&fonts);
+    assert!(has(&a, "needs a port"), "{:?}", texts(&a));
+    // Each state's line names the path.
+    for (state, words) in [
+        ("online-join-punched", "Connected, punched through the routers, ping 31 ms"),
+        ("online-join-relayed", "Connected, relayed, ping 84 ms"),
+        ("online-join-failed", "Failed: The host could not be reached directly or by punching, and no relay is set"),
+        ("online-host-rv", "Waiting for players, port mapped, on the meeting server"),
+    ] {
+        let a = super::headless::state_app(&env, &fonts, state, 1280, 720, 1.0).unwrap();
+        assert!(has(&a, words) || has(&a, &words[..words.len().min(60)]), "{state}: {:?}", texts(&a));
+    }
+    // A hosting game's room code is the one the game says it has; Copy copies that one.
+    let mut h = super::headless::state_app(&env, &fonts, "online-host-rv", 1280, 720, 1.0).unwrap();
+    assert!(has(&h, "K7Q2-9XMB"));
+    assert!(!h.ui.widgets.iter().any(|w| w.id == Some("online_copy")), "with a meeting server there is no address to give out");
+    h.event(&Event::Activate("online_copy_lan"));
+    assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some("K7Q2-9XMB"));
+}

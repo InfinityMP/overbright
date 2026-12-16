@@ -73,6 +73,9 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     if let Some(code) = net.code.as_deref() {
         println!("online: join code {code}");
     }
+    if let Some(room) = net.room_code() {
+        println!("online: room code {room}");
+    }
 
     let frame = Duration::from_secs_f64(1.0 / f64::from(fps));
     let began = Instant::now();
@@ -135,7 +138,11 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         }
         if net.link == Link::Online && !online_logged {
             online_logged = true;
-            println!("online: in the room after {:.1} s", began.elapsed().as_secs_f32());
+            println!(
+                "online: in the room after {:.1} s, path {}",
+                began.elapsed().as_secs_f32(),
+                net.path().map_or("-", |p| p.as_str())
+            );
         }
         // The host picks once everybody is in and drawn.
         let (host, count) = (net.is_host(), net.player_count());
@@ -221,6 +228,10 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let _ = writeln!(out, "neighbour_gap_ms={}", gap.map_or_else(|| "-".to_string(), |g| g.to_string()));
     let _ = writeln!(out, "role={}", if net.code.is_some() { "host" } else { "join" });
     let _ = writeln!(out, "fps={fps}");
+    let _ = writeln!(out, "path={}", net.path().map_or("-", |p| p.as_str()));
+    let st = net.conn_status();
+    let _ = writeln!(out, "status={}", st.summary());
+    let _ = writeln!(out, "route={}", st.route.map_or("-", ob_net::Route::word));
     let _ = writeln!(out, "go_at_us={}", seen.go_at_us.unwrap_or(0));
     let _ = writeln!(out, "need_s={:.3}", seen.need_s);
     let _ = writeln!(out, "held_ticks={}", seen.run_tick.zip(seen.arm_tick).map_or(0, |(r, a)| r - a));

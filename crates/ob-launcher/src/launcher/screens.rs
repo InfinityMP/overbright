@@ -138,6 +138,8 @@ impl Screen {
 
 /// How often the Dev and Mods pages read Studio's state again.
 pub const STUDIO_LOOK: std::time::Duration = std::time::Duration::from_secs(2);
+/// How often the Online page reads the game's connection status.
+pub const ONLINE_LOOK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What the window must do after an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -212,6 +214,8 @@ pub struct App<'e> {
     /// When Studio's locks and recent list were last read (the Dev and
     /// Mods pages read them again every [`STUDIO_LOOK`]).
     pub studio_looked: Option<std::time::Instant>,
+    /// When the Online page last read the game's connection status.
+    pub online_looked: Option<std::time::Instant>,
     /// The Saves page's worker: its result on the way, and what its jobs
     /// keep between runs.
     pub saves_rx: Option<std::sync::mpsc::Receiver<super::saves::jobs::Done>>,
@@ -2669,6 +2673,7 @@ impl<'e> App<'e> {
             studio_job: None,
             studio_last: None,
             studio_looked: None,
+            online_looked: None,
             keys_after: None,
             copy_job: None,
             game_data_job: None,
@@ -4566,6 +4571,10 @@ impl<'e> App<'e> {
             self.rebuild(fonts);
             return true;
         }
+        if self.online_wake().is_some_and(|t| std::time::Instant::now() >= t) && self.look_at_online() {
+            self.rebuild(fonts);
+            return true;
+        }
         if let Some(rx) = &self.copy_job {
             match rx.try_recv() {
                 Ok((loc, to, r)) => {
@@ -5243,7 +5252,8 @@ impl<'e> App<'e> {
 }
 
 
-/// Settings › Advanced › Online (experimental): switch it on, your name, host a game (its join code with Copy) or join one.
+/// Settings › Advanced › Online (experimental): switch it on, your name, host a game (its room code with Copy) or join
+/// one, the meeting server, and how the game is connected.
 fn build_online(b: &mut Builder, m: &Model) {
     use super::online::Mode;
     let o = &m.online;
@@ -5263,6 +5273,20 @@ fn build_online(b: &mut Builder, m: &Model) {
         Align::Left,
         vec![Ctrl::Field { id: "online_name", text: o.name.clone(), placeholder: "Your name".into() }],
     );
+    b.section_a("Meeting server (optional)");
+    b.buttons(
+        Align::Left,
+        vec![Ctrl::Field { id: "online_rv", text: o.rendezvous.clone(), placeholder: "For example 203.0.113.5:27030".into() }],
+    );
+    if o.uses_rendezvous() {
+        b.toggle("online_relay", "Relay as a last resort", o.relay);
+        b.row_note(
+            "A meeting server helps two games behind routers find each other, without a forwarded port. The relay carries \
+             the game only when a direct and a punched connection both fail; it cannot read it.",
+        );
+    } else {
+        b.row_note("Empty: no meeting server. Put the address of one you or your group run to join without a forwarded port.");
+    }
     b.value_row(
         "online_mode",
         "Mode",
@@ -5281,26 +5305,36 @@ fn build_online(b: &mut Builder, m: &Model) {
                     None => b.row_note("The game asks your router when it starts hosting and tells you here how it went."),
                 }
             }
-            b.section_a("Address others use (empty: the router's address when it reported one, else your local network address)");
-            b.buttons(
-                Align::Left,
-                vec![Ctrl::Field { id: "online_addr", text: o.address.clone(), placeholder: "For example 203.0.113.7".into() }],
-            );
-            b.section_a("Join code");
+            if !o.uses_rendezvous() {
+                b.section_a("Address others use (empty: the router's address when it reported one, else your local network address)");
+                b.buttons(
+                    Align::Left,
+                    vec![Ctrl::Field { id: "online_addr", text: o.address.clone(), placeholder: "For example 203.0.113.7".into() }],
+                );
+            }
             match &m.online_code {
                 Some(Ok((code, lan))) => {
+                    if !o.uses_rendezvous() {
+                        b.section_a("Join code");
+                        b.buttons(
+                            Align::Left,
+                            vec![
+                                Ctrl::Path { text: code.clone(), color: super::draw::theme().lime },
+                                Ctrl::button("online_copy", "Copy"),
+                            ],
+                        );
+                    }
+                    // A running host's room code is final (the meeting server may have given another room part).
+                    let room = room_code_shown(m, lan);
+                    b.section_a(if o.uses_rendezvous() {
+                        "Room code (give it to the players; they join with it through the meeting server)"
+                    } else {
+                        "Room code (on the same network, this is enough)"
+                    });
                     b.buttons(
                         Align::Left,
                         vec![
-                            Ctrl::Path { text: code.clone(), color: super::draw::theme().lime },
-                            Ctrl::button("online_copy", "Copy"),
-                        ],
-                    );
-                    b.section_a("Room code (on the same network, this is enough)");
-                    b.buttons(
-                        Align::Left,
-                        vec![
-                            Ctrl::Path { text: lan.clone(), color: super::draw::theme().lime },
+                            Ctrl::Path { text: room, color: super::draw::theme().lime },
                             Ctrl::button("online_copy_lan", "Copy"),
                         ],
                     );
@@ -5308,13 +5342,16 @@ fn build_online(b: &mut Builder, m: &Model) {
                 Some(Err(e)) => b.status(Mark::Error, e),
                 None => {}
             }
-            b.row_note(
+            b.row_note(if o.uses_rendezvous() {
+                "Press Play to start the game; it hosts and registers the room with the meeting server. The code stays \
+                 the same until the game has run."
+            } else {
                 "Press Play to start the game; it hosts. Others need UDP port 27020 reachable: on a home network forward \
-                 it on your router (for the internet) and give the address above.",
-            );
+                 it on your router (for the internet) and give the address above."
+            });
         }
         Mode::Join => {
-            b.section_a("Join code");
+            b.section_a("Room code or join code");
             b.buttons(
                 Align::Left,
                 vec![
@@ -5322,12 +5359,35 @@ fn build_online(b: &mut Builder, m: &Model) {
                     Ctrl::button("online_paste", "Paste"),
                 ],
             );
-            b.row_note("Press Play to start the game; it connects to the host.");
+            b.row_note(if o.uses_rendezvous() {
+                "Press Play to start the game; it looks the host up on the meeting server and connects."
+            } else {
+                "Press Play to start the game; it connects to the host."
+            });
         }
     }
     if let Some(p) = o.problem() {
         b.status(Mark::Info, &p);
     }
+    if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
+        b.section_a("Connection");
+        use ob_net::Phase;
+        let mark = match c.phase {
+            Phase::Connected => Mark::Ok,
+            Phase::Failed => Mark::Error,
+            _ => Mark::Info,
+        };
+        b.status(mark, &c.summary());
+    }
+}
+
+/// The room code the page shows and Copy copies: a running host's own (the meeting server may have given another room
+/// part than the one made before the start), else the one the next start will use.
+fn room_code_shown(m: &Model, next: &str) -> String {
+    m.online_conn
+        .as_ref()
+        .filter(|c| c.host && !c.room_code.is_empty() && c.live())
+        .map_or_else(|| next.to_string(), |c| c.room_code.clone())
 }
 
 /// A join code as pasted: whitespace and line breaks around it, and inside it (a code wrapped over lines), dropped.
@@ -5341,7 +5401,28 @@ impl App<'_> {
         self.refresh_online_code();
     }
 
+    /// Reads the game's connection status again; true when it changed.
+    pub fn look_at_online(&mut self) -> bool {
+        self.online_looked = Some(std::time::Instant::now());
+        let seen = self.env.online_connection();
+        let changed = seen != self.model.online_conn;
+        self.model.online_conn = seen;
+        changed
+    }
+
+    /// When the Online page reads the connection status again (None: another page).
+    pub fn online_wake(&self) -> Option<std::time::Instant> {
+        (self.screen == Screen::Online && self.model.online.on)
+            .then(|| self.online_looked.map_or_else(std::time::Instant::now, |t| t + ONLINE_LOOK))
+    }
+
+    /// The game has quit: the page shows how its connection ended.
+    pub fn online_game_ended(&mut self) {
+        self.look_at_online();
+    }
+
     fn refresh_online_code(&mut self) {
+        self.look_at_online();
         let m = &mut self.model;
         m.online_report = (m.online.on && m.online.portmap).then(|| self.env.online_report()).flatten();
         m.online_code = (m.online.on && m.online.mode == super::online::Mode::Host).then(|| self.env.online_host_code(&m.online));
@@ -5363,15 +5444,20 @@ impl App<'_> {
                 self.model.online.name = n;
             }
             Event::Edit("online_addr", ed) => apply_edit(&mut self.model.online.address, &mut self.st.cursor, ed),
+            Event::Edit("online_rv", ed) => {
+                apply_edit(&mut self.model.online.rendezvous, &mut self.st.cursor, ed);
+                self.model.online.rendezvous = self.model.online.rendezvous.chars().filter(|c| !c.is_whitespace()).take(64).collect();
+            }
+            Event::Toggle("online_relay") => self.model.online.relay = !self.model.online.relay,
             Event::Edit("online_code", ed) => {
                 apply_edit(&mut self.model.online.code, &mut self.st.cursor, ed);
                 self.model.online.code = self.model.online.code.chars().take(100).collect();
             }
             Event::Activate(id @ ("online_copy" | "online_copy_lan")) => {
                 if let Some(Ok((full, lan))) = self.model.online_code.clone() {
-                    let code = if *id == "online_copy" { full } else { lan };
+                    let code = if *id == "online_copy" { full } else { room_code_shown(&self.model, &lan) };
                     self.model.message = Some(match self.env.copy_text(&code) {
-                        Ok(()) => (Mark::Ok, "Join code copied.".into()),
+                        Ok(()) => (Mark::Ok, if *id == "online_copy" { "Join code copied." } else { "Room code copied." }.into()),
                         Err(e) => (Mark::Error, format!("Could not copy: {e}")),
                     });
                 }
