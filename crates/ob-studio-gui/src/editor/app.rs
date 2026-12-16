@@ -736,6 +736,9 @@ mod parts {
             if menu::take(ctx, Command::FaceCamera) {
                 props::face_camera_selection(s);
             }
+            if menu::take(ctx, Command::BuildCollision) {
+                props::build_collision_selection(s);
+            }
             if menu::take(ctx, Command::SelectStreet) {
                 crate::editor::street::select_street(s);
             }

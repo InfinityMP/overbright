@@ -333,15 +333,33 @@ impl World {
         // kept; a face of a group other than 0 counts while its group is
         // on. All are off once the track is in (0x5D8360); a race or free
         // roam switches its own on (`set_up_barriers`).
-        world.barrier_groups = bundle::chunks(&track_bun, 0)
-            .find(|c| c.id == BARRIER_GROUPS)
-            .map(parse_barrier_groups)
-            .unwrap_or_default();
+        // From the open files when the mounted base set holds them (collision.md §5), else from the original's chunk.
+        let open_shared = ob_asset_format::collision::open_shared(&ob_core::game_fs::path(game_root, &format!("TRACKS/{name}.BUN")))
+            .transpose()
+            .map_err(|r| anyhow::anyhow!("{name}: the base set's collision file is refused: {r}"))?;
+        fn open_chunk(id: u32, body: &[u8]) -> bundle::Chunk<'_> {
+            bundle::Chunk { id, body, offset: 8 }
+        }
+        world.barrier_groups = match open_shared.as_ref().and_then(|s| s.groups.as_deref()) {
+            Some(body) => parse_barrier_groups(open_chunk(BARRIER_GROUPS, body)),
+            None => bundle::chunks(&track_bun, 0).find(|c| c.id == BARRIER_GROUPS).map(parse_barrier_groups).unwrap_or_default(),
+        };
         world.barriers = Arc::new(BarrierSwitches::new(world.barrier_groups.len()));
 
         // Collision packs sit at the top level of the stream file (parsed
         // side by side, merged in file order).
-        let pack_chunks: Vec<_> = bundle::chunks(&stream, 0).filter(|c| c.id == COLLISION_PACK).collect();
+        // The packs come from the open files when the mounted base set holds every one of them (in the original's
+        // order, ascending sections), checked as at import.
+        let open_bodies = ob_asset_format::collision::open_packs(&ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN")))
+            .transpose()
+            .map_err(|r| anyhow::anyhow!("{name}: the base set's collision packs are refused: {r}"))?;
+        if let Some(b) = &open_bodies {
+            log::info!("{name}: {} collision packs read from the base set's open items", b.len());
+        }
+        let pack_chunks: Vec<_> = match &open_bodies {
+            Some(bodies) => bodies.iter().map(|b| open_chunk(COLLISION_PACK, b)).collect(),
+            None => bundle::chunks(&stream, 0).filter(|c| c.id == COLLISION_PACK).collect(),
+        };
         let parsed_packs: Vec<_> = {
             use rayon::prelude::*;
             pack_chunks
@@ -463,11 +481,18 @@ impl World {
         let mut infos = Vec::new();
         let mut links = Vec::new();
         let mut volumes = Vec::new();
+        let open_volumes = open_shared.as_ref().and_then(|s| s.volumes.as_deref());
+        if let Some(body) = open_volumes {
+            volumes.extend(ob_formats::formats::collision::parse_collision_volumes(open_chunk(
+                ob_formats::formats::collision::COLLISION_VOLUMES,
+                body,
+            )));
+        }
         bundle::walk(bundle::chunks(&track_bun, 0), &mut |c| match c.id {
             smack::OBJECT_INFOS => infos.extend(smack::parse_infos(c)),
             smack::SCENERY_LINKS => links = smack::parse_scenery_links(c),
             smack::SCENERY_GROUPS => world.scenery_groups = smack::parse_scenery_groups(c),
-            ob_formats::formats::collision::COLLISION_VOLUMES => {
+            ob_formats::formats::collision::COLLISION_VOLUMES if open_volumes.is_none() => {
                 volumes.extend(ob_formats::formats::collision::parse_collision_volumes(c))
             }
             _ => {}

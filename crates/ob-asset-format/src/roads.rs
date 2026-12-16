@@ -305,15 +305,15 @@ fn route_arrays(data: &[u8]) -> Option<RouteArrays<'_>> {
 // ---- writing the items -----------------------------------------------------------------------------------------
 
 /// One array to write: its descriptor key, layout and bytes.
-struct Array<'a> {
-    key: &'static str,
-    layout: &'static str,
-    elem: usize,
-    bytes: &'a [u8],
+pub(crate) struct Array<'a> {
+    pub key: &'static str,
+    pub layout: &'static str,
+    pub elem: usize,
+    pub bytes: &'a [u8],
 }
 
 /// The `.bin` (arrays at multiples of 256, gaps zero) and the descriptor lines of its arrays.
-fn pack(file: &str, arrays: &[Array]) -> (Vec<u8>, String) {
+pub(crate) fn pack(file: &str, arrays: &[Array]) -> (Vec<u8>, String) {
     let mut bin: Vec<u8> = Vec::new();
     let mut lines = String::new();
     for a in arrays {
@@ -397,13 +397,13 @@ fn plan_ai(region: &str, name: &str, data: &[u8]) -> Option<(Vec<Item>, usize)> 
 // ---- reading the items (the strict reader) ---------------------------------------------------------------------
 
 /// An array's place in the `.bin`.
-struct Span {
-    offset: usize,
-    len: usize,
+pub(crate) struct Span {
+    pub offset: usize,
+    pub len: usize,
 }
 
 /// What a descriptor must be: `(key, layout, element size, element limit, required)`.
-type Want = (&'static str, &'static str, usize, usize, bool);
+pub(crate) type Want = (&'static str, &'static str, usize, usize, bool);
 
 const DESC_KEYS: &[&str] = &["file", "offset", "count", "layout", "digest"];
 
@@ -416,7 +416,7 @@ fn uint(v: &toml::Value, field: &str) -> Result<u64, Refusal> {
 /// The `.bin` next to `toml_path` and the places of the arrays `want` names in `doc`. Refuses (`RTE.1`) a wrong
 /// layout, a range outside the file or over another, or a count past its limit; (`RTE.3`) a digest that differs or
 /// bytes outside every array that are not zero.
-fn read_arrays(
+pub(crate) fn read_arrays(
     doc: &toml::Table,
     toml_path: &str,
     items: &dyn ItemSet,

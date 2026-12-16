@@ -51,6 +51,7 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `lamps remove` | edit | Take a placed lamp away (`--id`) |
 | `collision remove` | edit | Take out a wall of the original's static collision (`--target '{"original": [[x, y, z], ...]}'`, its corners as the collision view's Inspector shows them) or a drawn wall or ground (`--target '{"drawn": "wall-1"}'`) |
 | `collision wall` | edit | Draw a wall from `--from` to `--to` (each `[x, y, z]` on the road), `--height` metres tall, with surface id `--surface` (optional `--id`) |
+| `collision mesh` | edit | Build (or rebuild) the walls and floors of a prop this mod added (`--key`, `{"added": "id"}`) from its model's mesh; optional `--surface` (default the last build's, else 16), `--levels`, `--flip`. A second build changes nothing; a build after a move replaces the old faces. Warnings about thin or open meshes are in the result's `notes` |
 | `collision ground` | edit | Draw ground over `--outline` (3 to 32 points `[[x, y, z], ...]`), with surface id `--surface` (optional `--id`) |
 | `race create` | edit | Make a race on a base track (`--track`, optional `--kind`, default sprint, and `--id`) |
 | `race delete` | edit | Delete a race |

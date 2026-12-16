@@ -355,6 +355,38 @@
       "words": "collision ground"
     },
     {
+      "command": "collision.mesh",
+      "flags": [
+        {
+          "flag": "--key",
+          "label": "Object",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--surface",
+          "label": "Surface (default what the last build used, else 16)",
+          "needed": false,
+          "type": "u8"
+        },
+        {
+          "flag": "--levels",
+          "label": "Floors compete by height, for overpasses (default as the last build)",
+          "needed": false,
+          "type": "bool"
+        },
+        {
+          "flag": "--flip",
+          "label": "The mesh winds clockwise (default as the last build)",
+          "needed": false,
+          "type": "bool"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+      "words": "collision mesh"
+    },
+    {
       "command": "race.create",
       "flags": [
         {

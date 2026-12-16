@@ -312,6 +312,11 @@ fn new_studio(cli: &Cli) -> Result<Studio> {
         let why = ob_studio_gui::studio::home::summary(&maps, f).err().map_or_else(String::new, |e| format!(": {e:#}"));
         bail!("the mod {f} in {} does not read{why}", maps.display());
     }
+    // The same asset layer as the game's (`NFSU2_BASE`, default the active base set): World reads the collision, and
+    // what else a graduated unit holds as open files, from the player's own copy; with none it reads the game folder.
+    if ob_core::game_fs::mounted().is_none() {
+        ob_assets::asset_layer::mount_from_env(&game_root());
+    }
     let editor = App::new_in(
         s.ctx.clone(),
         game_root(),

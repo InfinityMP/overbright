@@ -349,6 +349,93 @@ fn only_route_files_are_read_from_open_items() {
 }
 
 #[test]
+fn collision_items_count_only_when_the_kind_took_every_chunk() {
+    use crate::residual::{FileMap, Fate, Node};
+    let map = |nodes: Vec<Node>| FileMap {
+        original: "TRACKS/STREAML4RA.BUN".into(),
+        original_size: 0,
+        original_digest: crate::digest::Digest::Sha256([0; 32]),
+        container: crate::residual::Container::Chunks,
+        content_size: 0,
+        content_digest: crate::digest::Digest::Xxh3_128([0; 16]),
+        nodes,
+    };
+    let pack = crate::collision::PACK;
+    let decoded = |p: &str| Node::new(p, 0, 8, Fate::Decoded);
+    let ids = [pack];
+    assert!(only_decoded(&map(vec![decoded("0x80034130"), decoded("0x80034130#1"), Node::new("0x00034110", 0, 8, Fate::Kept)]), &ids));
+    // A pack kept whole, or as a container with its children kept.
+    assert!(!only_decoded(&map(vec![decoded("0x80034130"), Node::new("0x80034130#1", 0, 8, Fate::Kept)]), &ids));
+    assert!(!only_decoded(&map(vec![Node::new("0x80034130", 0, 8, Fate::Container), Node::new("0x80034130/0x00034131", 0, 8, Fate::Kept)]), &ids));
+    // The same ids in another file's map are not this file's.
+    assert!(only_decoded(&map(vec![Node::new("0x80034130", 0, 8, Fate::Kept)]), &[crate::collision::GROUPS]));
+}
+
+/// The collision items of one region of the reference install (`NFSU2_ROOT`), graduated here into a scratch set with
+/// the collision kind: the region's packs, barrier groups and prop volumes come back from the mounted set as the
+/// original's chunks.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_collision_items_are_the_originals_chunks() {
+    use crate::graduate::{GradOptions, graduate};
+    use ob_formats::formats::{bundle, collision as oc};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-collision-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    for p in ["TRACKS/L4RA.BUN", "TRACKS/STREAML4RA.BUN"] {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["collision".to_string()],
+        only_units: vec!["world-L4RA".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    let (mut packs, mut regions) = (0, 0);
+    for region in ["L4RA"] {
+        let stream = std::fs::read(root.join(format!("TRACKS/STREAM{region}.BUN"))).unwrap();
+        let track = std::fs::read(root.join(format!("TRACKS/{region}.BUN"))).unwrap();
+        let want: Vec<&[u8]> = bundle::chunks(&stream, 0).filter(|c| c.id == oc::COLLISION_PACK).map(|c| c.body).collect();
+        let got = crate::collision::open_packs(&ob_core::game_fs::path(&root, &format!("TRACKS/STREAM{region}.BUN")));
+        let Some(got) = got else { continue };
+        let got = got.unwrap_or_else(|e| panic!("{region}: {e}"));
+        assert_eq!(got.len(), want.len(), "{region}: every pack");
+        assert!(got.iter().zip(&want).all(|(g, w)| &g[..] == *w), "{region}: the packs' bodies and their order");
+        packs += got.len();
+        regions += 1;
+        let shared = crate::collision::open_shared(&ob_core::game_fs::path(&root, &format!("TRACKS/{region}.BUN")))
+            .expect("the shared file of a graduated region")
+            .unwrap();
+        let groups = bundle::chunks(&track, 0).find(|c| c.id == oc::BARRIER_GROUPS).map(|c| c.body);
+        assert_eq!(shared.groups.as_deref(), groups, "{region}: the barrier groups");
+        let mut vols = Vec::new();
+        bundle::walk(bundle::chunks(&track, 0), &mut |c| {
+            if c.id == oc::COLLISION_VOLUMES {
+                vols.extend(oc::parse_collision_volumes(c));
+            }
+        });
+        let open = shared
+            .volumes
+            .as_deref()
+            .map(|b| oc::parse_collision_volumes(bundle::Chunk { id: oc::COLLISION_VOLUMES, body: b, offset: 8 }))
+            .unwrap_or_default();
+        assert_eq!(format!("{open:?}"), format!("{vols:?}"), "{region}: the prop volumes the game's parser gives");
+    }
+    ob_core::game_fs::unmount();
+    eprintln!("{packs} packs of {regions} regions read back from items");
+    assert!(regions > 0, "the set holds collision items");
+}
+
+#[test]
 fn scenery_items_count_only_when_the_kind_took_every_scenery_chunk() {
     use crate::residual::{Container, Fate, FileMap, Node};
     let map = |nodes: Vec<Node>| FileMap {

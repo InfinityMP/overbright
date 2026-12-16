@@ -340,6 +340,17 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "collision.mesh",
+        kind: CommandKind::Edit,
+        summary: "Build (or rebuild) the walls and floors of a prop this mod added from its model's mesh; a second build changes nothing, a build after a move replaces the old faces",
+        args: &[
+            KEY,
+            f("surface", U8, Req::No, "Surface (default what the last build used, else 16)"),
+            f("levels", Ty::Bool, Req::No, "Floors compete by height, for overpasses (default as the last build)"),
+            f("flip", Ty::Bool, Req::No, "The mesh winds clockwise (default as the last build)"),
+        ],
+    },
+    Command {
         name: "race.create",
         kind: CommandKind::Edit,
         summary: "Make a race on a base track",
@@ -1433,6 +1444,7 @@ pub fn command_of(op: &Op) -> &'static str {
         Op::RemoveCollision { .. } => "collision.remove",
         Op::DrawWall { .. } => "collision.wall",
         Op::DrawGround { .. } => "collision.ground",
+        Op::BuildMeshCollision { .. } => "collision.mesh",
         Op::NewRace { .. } => "race.create",
         Op::DeleteRace { .. } => "race.delete",
         Op::RenameRace { .. }

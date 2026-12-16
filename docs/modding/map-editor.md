@@ -106,7 +106,7 @@ A menu item that cannot act now is greyed out and says why when hovered (Duplica
 | Menu | Items |
 |---|---|
 | File | **File ▸ New map mod…** (Ctrl+N; Studio's File menu says **New mod…**: its dialog asks a name, its folder and the region), **File ▸ Open map mod…** (Ctrl+O; Studio picks the mod with its Mod menu, Home and the Browser instead), the five most recent mods (Studio's Home lists them), **File ▸ Save** (Ctrl+S), **File ▸ Mod details…** (name, author, description), **File ▸ Import…** (a mod folder, a `map.obmap` or a `.zip`), **File ▸ Export…** (a `.zip` or a folder: the map and the mod's textures, `looks.toml` and `textures/`, never `work/` or `.editor/`; textures from the original game's pixels are warned about first; it proposes `<folder>.zip` in the `exports` folder of Overbright's data folder, made on the first export, and the status line says where the file went), **File ▸ Export as mod pack…** (a `.obpk` file for the launcher's Mods page: the placements, races and textures as the asset format's own files; it proposes `<folder>-1.0.0.obpk` in the `exports` folder), **File ▸ Quit** (Ctrl+Q; saves first, and asks only when that fails) |
-| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision) |
+| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Build collision from mesh** (see Collision from a mesh), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision) |
 | View | **View ▸ Roads** (the road network over the top view), **View ▸ Show nearest road**, **View ▸ Frame selection** (F), **View ▸ Reset camera** (the region's overview), **View ▸ Top view** (T), **View ▸ Isometric view**, **View ▸ Go to…**, **View ▸ Views ▸ Save view…** and the Views menu's **Delete view** submenu (see Hiding props, views and Go to), **View ▸ Collision ▸ Off**, **View ▸ Collision ▸ Invisible barriers** and **View ▸ Collision ▸ All collision**, **View ▸ Collision ▸ By kind** and **View ▸ Collision ▸ By surface** (see Collision), the Kinds submenu of View ▸ Collision (**View ▸ Collision ▸ Kinds ▸ Invisible walls**, **View ▸ Collision ▸ Kinds ▸ Barriers**, **View ▸ Collision ▸ Kinds ▸ Walls behind scenery**, **View ▸ Collision ▸ Kinds ▸ Road floors**, **View ▸ Collision ▸ Kinds ▸ Floors that are not ground**, **View ▸ Collision ▸ Kinds ▸ Added props'**, **View ▸ Collision ▸ Kinds ▸ Moved props'**, **View ▸ Collision ▸ Kinds ▸ Drawn by this mod**, **View ▸ Collision ▸ Kinds ▸ Show every kind**), the Opacity submenu (**View ▸ Collision ▸ Opacity ▸ 25 %**, **View ▸ Collision ▸ Opacity ▸ 50 %**, **View ▸ Collision ▸ Opacity ▸ 75 %**, **View ▸ Collision ▸ Opacity ▸ 100 %**), **View ▸ Collision ▸ Wireframe** and **View ▸ Collision ▸ Full-height walls** (see Collision), **View ▸ Collision ▸ Show race barriers** (only in Studio's World: the other races' barriers, off by default), **View ▸ Hide selected** (H), **View ▸ Isolate selected** (Shift+H), **View ▸ Show all** (Alt+H), **View ▸ This mod's changes only** (see Hiding props), **View ▸ Hint line** |
 | Race | **Race ▸ New race**, **Race ▸ Test race**, **Race ▸ Test again** (F5), **Race ▸ Drive here** (Shift+F5), **Race ▸ Restart race** (Ctrl+F5), **Race ▸ Drive to record**, **Race ▸ Test without selected props**, **Race ▸ What the game loaded**, **Race ▸ Open game log**, **Race ▸ Save game support file**, **Race ▸ Test car and clock…** |
 | Help | **Help ▸ Controls**: every key, made from the editor's key table |
@@ -735,6 +735,10 @@ What is drawn:
 - In the 3D view walls are drawn up to a few hundred metres from the camera (farther from higher up) and floors
   up to 120 m.
 
+Studio reads the collision the way the game does: from your own copy's open files when the region is graduated
+(the base set's `collision` items, docs/modding/asset-format/collision.md §5.1), else from the game folder. Both
+give the same picture, pixel for pixel (`NFSU2_BASE=off` keeps the game folder).
+
 ## Removed and drawn collision
 
 With the collision layer shown, a click on a wall in the 3D view selects it (outlined in lime; a click inside a
@@ -806,6 +810,49 @@ the prop's place:
   no triangles is an error.
 
 At most 25 of each are listed, the rest counted. The checks only read the world; nothing is written to the mod.
+
+## Collision from a mesh
+
+An object of your own gets walls and floors from its mesh. In Studio (World workspace), select a prop this mod added
+and choose Edit ▸ Build collision from mesh (also in the prop's right-click menu, and the button in Properties ▸
+Collision; the menu is reachable with the keyboard and the pad like every menu): the walls and floors appear in the
+collision layer (which is turned on if it was off, the mod's own faces marked as an added prop's), as one undo step.
+Build again to rebuild: the same prop at the same place changes no byte; after a move or turn, Properties says "moved
+since built" and a rebuild takes the old faces out and puts the new ones in; Remove there takes the collision away. The command line twin is `collision mesh` ([studio-cli.md](studio-cli.md)). The faces are the
+object's record, kept in the mod's `[collision.mesh]` section next to the prop (the section holds the 32-byte face
+records, so the game needs neither the model nor the builder at load); the game and the editor write them into the
+loaded packs like the mod's drawn walls, after them, and the original's packs are not changed. Deleting the prop
+takes its record with it. Faces the region already has (an original barrier) are left out of the record and told in
+the result. The build warns, in Properties and the status bar, about an open mesh (an edge with one triangle only),
+a mesh that is not a clean solid, and a mesh thinner than 0.5 m with walls (a car can cross it at speed); it builds
+anyway. Only a prop this mod added gets the action: an original's collision goes with it already. The library
+part: `world::faces_from_mesh` turns the object's triangles, at its placement, into faces of the open collision
+format; `world::apply_mesh_collision` writes them into the region's packs (`crates/ob-assets/src/world/mesh_collision.rs`).
+
+- **Walls and floors in one step.** A triangle whose normal is within 50 degrees of straight up is a floor (an ordinary
+  one, which the height query takes at once, so a car on the object's top is carried by it; the option `levels` gives it
+  flag 0x01 instead, to compete by height with roads that carry it too, as an overpass, but then a plain road under it
+  wins); a steeper one that does not
+  face down is a wall (flag 0x02); one facing down is left out. Meshes wind outward (counter-clockwise from outside);
+  `flip_winding` takes a clockwise mesh, and a mirrored placement is handled. Every face has the one surface id given
+  (default 16). Faces are stored as the packs store them (1/8 m in x and y, 1/256 m in z).
+- **Same mesh, same bytes.** The faces are sorted by their 32-byte records and without repeats, so triangle order does
+  not matter, and the cells and sub-cell masks follow the rule of "Collision of edited scenery" (floors before the
+  cell's own faces, walls after them).
+- **Idempotent.** The call returns the object's record: the face records it owns. A second call with the same mesh and
+  placement, with or without that record, changes no byte of any pack. A moved object is the same call with its new
+  placement and its record: the old faces leave the packs (the face list is compacted, nothing is left behind) and the
+  new ones come in; moving it back gives the first bytes again. Two placements of one model have their own records and
+  never touch each other's faces.
+- **No doubling.** A face the pack already has, byte for byte, or a wall with the same corners as one of the pack's
+  (an original barrier of any group), is not written again and does not belong to the record; only exact repeats are
+  caught, a barrier that merely lies near the mesh's wall stays. Faces outside every pack's grid are counted
+  (`outside`) and not written; a pack that would pass the format's face limit is refused with its section.
+- The result passes the `COL.*` checks of docs/modding/asset-format/collision.md before it is returned, and the ground
+  query and the contact gather find it (tests `a_built_pack_passes_the_checks_and_the_ground_query_sees_it` and the
+  others in `mesh_collision/tests.rs`). Nothing changes without a call: no mod, no change.
+- Not done here: making thin or open meshes solid (Studio warns; a wall one triangle thick can be driven through at speed, so draw closed solids),
+  merging triangles into quads, and the raw `hull` of knock-over props.
 
 ## Light of added and moved props
 
@@ -1034,6 +1081,7 @@ Header: `name`, `author`, `description` (optional, at most 200 characters each).
 | `[collision.remove]` | `region`, `corner` (x y z, 3 or 4 times: an original face's corners as its pack stores them) |
 | `[collision.wall]` | `id` (a-z 0-9 - _, unique among the drawn walls and ground), `region`, `from`, `to` (x y z: the wall's ends on the ground, 0.5 to 500 m apart), `height` (0.5 to 50 m), `surface` (0 to 255) |
 | `[collision.ground]` | `id`, `region`, `point` (x y z, 3 to 32 times, an outline that does not cross itself, at most 500 m across), `surface` |
+| `[collision.mesh]` | `id`, `region`, `object` (the id of an added prop), `surface`, `levels` and `flip` (yes or no: how it was built), `face` (64 hex digits, 1 to 8,192 times: the 32-byte face records the build wrote, the object's record) |
 | `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading) |
 
 Every heading is in degrees around +z from +x and is the way the cars face: a grid slot's car, the cars behind

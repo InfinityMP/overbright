@@ -15,7 +15,7 @@ use glam::Vec3;
 use ob_assets::tools::map::edit;
 use ob_assets::world::{World, face_key};
 use ob_map::tools::map::format::{
-    CollisionEdit, CustomRace, MAX_COLLISION, MAX_LAMPS, MAX_LAPS, MAX_LOOKS, MAX_TEXT, MapMod, PlacedLamp, PropEdit, PropLook, Spot, TextureSwap, check_laps, check_rotation, valid_id, valid_solid,
+    CollisionEdit, CustomRace, MAX_COLLISION, MAX_LAMPS, MAX_MESH_FACES, mesh_hex, mesh_records, MAX_LAPS, MAX_LOOKS, MAX_TEXT, MapMod, PlacedLamp, PropEdit, PropLook, Spot, TextureSwap, check_laps, check_rotation, valid_id, valid_solid,
     valid_texture,
 };
 use ob_map::tools::map::ops::{Change, CollisionKey, Op, PropKey, RacePart, RacePoint, Refused, ensure, max_points, valid_position};
@@ -556,6 +556,10 @@ impl MapSession {
                 edit::delete(&mut self.map, &folder, &mut self.world, &region, i)?;
                 // An added prop taken out takes its look with it.
                 self.map.looks.retain(|l| l.key != key || !matches!(key, PropKey::Added(_)));
+                // ... and its collision from the mesh.
+                if let PropKey::Added(id) = &key {
+                    self.map.collision.retain(|e| !matches!(e, CollisionEdit::Mesh { object, .. } if object == id));
+                }
                 self.world_changed = true;
             }
             Op::Reset { key } => {
@@ -711,6 +715,47 @@ impl MapSession {
                 self.check(e.check())?;
                 ensure(self.map.collision.len() < MAX_COLLISION, Refused::Full)?;
                 self.map.collision.push(e);
+            }
+            Op::BuildMeshCollision { key, surface, levels, flip } => {
+                let PropKey::Added(object) = &key else { return Err(Refused::NotAdded) };
+                let i = self.placement(&key)?;
+                let had = crate::mesh_collision::edit_of(&self.map, object).map(|(k, e)| (k, e.clone()));
+                let (prev, last) = match &had {
+                    Some((_, CollisionEdit::Mesh { faces, surface, levels, flip, .. })) => (
+                        mesh_records(faces).unwrap_or_default(),
+                        crate::mesh_collision::Params { surface: *surface, levels: *levels, flip: *flip },
+                    ),
+                    _ => (Vec::new(), crate::mesh_collision::Params::default()),
+                };
+                let params = crate::mesh_collision::Params {
+                    surface: surface.unwrap_or(last.surface),
+                    levels: levels.unwrap_or(last.levels),
+                    flip: flip.unwrap_or(last.flip),
+                };
+                let built = crate::mesh_collision::build(&self.world, i, &prev, params)?;
+                ensure(built.record.len() <= MAX_MESH_FACES, Refused::Full)?;
+                let id = match &had {
+                    Some((_, e)) => e.id().unwrap_or_default().to_string(),
+                    None => self.map.fresh_collision_id("mesh"),
+                };
+                let e = CollisionEdit::Mesh {
+                    id,
+                    region: region.clone(),
+                    object: object.clone(),
+                    surface: params.surface,
+                    levels: params.levels,
+                    flip: params.flip,
+                    faces: built.record.iter().map(mesh_hex).collect(),
+                };
+                self.check(e.check())?;
+                match had {
+                    Some((k, _)) => self.map.collision[k] = e,
+                    None => {
+                        ensure(self.map.collision.len() < MAX_COLLISION, Refused::Full)?;
+                        self.map.collision.push(e);
+                    }
+                }
+                c.notes = built.notes;
             }
             Op::NewRace { track, kind, id } => {
                 let id = match id {
@@ -891,6 +936,7 @@ impl MapSession {
                     let mut sub = Change::default();
                     self.exec(op, &mut sub)?;
                     c.added.append(&mut sub.added);
+                    c.notes.append(&mut sub.notes);
                     c.race = sub.race.or(c.race.take());
                     c.point = sub.point.or(c.point.take());
                 }

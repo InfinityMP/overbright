@@ -141,6 +141,61 @@ impl Rebuilt {
     }
 }
 
+/// The open collision items of one track file and what decides whether they are the whole of it.
+struct CollisionFile {
+    bundle: std::sync::Arc<Bundle>,
+    original: String,
+    /// The chunk ids the kind graduated in this file (`collision::PACK`, or `GROUPS` and `VOLUMES`).
+    ids: &'static [u32],
+    /// Whether the file's map shows no chunk of those ids left whole in the residual (made on first use).
+    whole: std::sync::OnceLock<bool>,
+}
+
+impl CollisionFile {
+    /// The file's map holds a chunk of each of `ids` only as a decoded node (a chunk the kind did not take is a kept or
+    /// container node, so the items would not be the whole of the file's collision).
+    fn whole(&self) -> bool {
+        *self.whole.get_or_init(|| {
+            let Some(e) = self.bundle.get(&import::map_path(&self.original)) else { return false };
+            let Ok(text) = self.bundle.read(e) else { return false };
+            let Ok(map) = crate::residual::FileMap::parse(&String::from_utf8_lossy(&text)) else { return false };
+            only_decoded(&map, self.ids)
+        })
+    }
+
+    /// The items under `world/<region>/collision/` of the bundle as slices of its map, named by the rest of the path.
+    fn items(&self, region: &str, keep: impl Fn(&str) -> bool) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        let Some(map) = self.bundle.shared_map() else { return Vec::new() };
+        let prefix = format!("world/{region}/collision/");
+        let entries = self.bundle.entries();
+        let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
+        let mut out = Vec::new();
+        for e in entries[from..].iter().take_while(|e| e.path.starts_with(&prefix)) {
+            let rest = &e.path[prefix.len()..];
+            if !keep(rest) {
+                continue;
+            }
+            let start = e.data_offset as usize;
+            let Some(m) = e.mapped().then(|| ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize)).flatten()
+            else {
+                return Vec::new();
+            };
+            out.push((rest.to_string(), m));
+        }
+        out
+    }
+}
+
+/// Whether the file's map holds every chunk of one of `ids` (at the top level) as a decoded node: a chunk the kind
+/// did not take is a kept or container node (the whole chunk, or its children kept), so the items would not be all of it.
+fn only_decoded(map: &crate::residual::FileMap, ids: &[u32]) -> bool {
+    map.nodes.iter().all(|n| {
+        let first = n.path.split('/').next().unwrap_or("");
+        let id = first.strip_prefix("0x").and_then(|h| u32::from_str_radix(h.split('#').next().unwrap_or(""), 16).ok());
+        !id.is_some_and(|id| ids.contains(&id)) || (n.fate == crate::residual::Fate::Decoded && !n.path.contains('/'))
+    })
+}
+
 impl Rebuilt {
     /// The file without the bodies of the whole chunks of the ids `skip` (not kept: each call rebuilds).
     fn sparse(&self, skip: &[u32]) -> Option<ob_core::game_fs::Mapped> {
@@ -170,6 +225,10 @@ pub struct BaseSet {
     /// The mesh items of the graduated car units by their upper-case logical path
     /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
     mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
+    /// The track files of the units the collision kind graduated (upper-case key): their open items
+    /// (`<n>.toml`, `<n>.bin`, `shared.toml`, as slices of the mapped bundle), served only when the kind took every
+    /// chunk of its ids in the file.
+    collision_files: HashMap<String, CollisionFile>,
     /// The game files whose texture packs are items (upper-case key): the bundle that holds them and the folder
     /// `textures/<file>/` of their items (the textures kinds).
     texture_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
@@ -363,6 +422,7 @@ impl BaseSet {
         let mut digests = HashMap::new();
         let mut items = std::collections::HashSet::new();
         let mut mesh_items = std::collections::BTreeMap::new();
+        let mut collision_files = HashMap::new();
         let mut world_files = HashMap::new();
         for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
@@ -375,6 +435,19 @@ impl BaseSet {
                         if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
                             mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
                         }
+                    }
+                }
+                if ur.has_kind(crate::graduate::Kind::name(&crate::collision::COLLISION))
+                    && let Some(region) = unit.strip_prefix("world-")
+                {
+                    for (file, ids) in [
+                        (format!("TRACKS/STREAM{region}.BUN"), &[crate::collision::PACK][..]),
+                        (format!("TRACKS/{region}.BUN"), &[crate::collision::GROUPS, crate::collision::VOLUMES][..]),
+                    ] {
+                        collision_files.insert(
+                            file.to_ascii_uppercase(),
+                            CollisionFile { bundle: b.clone(), original: file, ids, whole: std::sync::OnceLock::new() },
+                        );
                     }
                 }
                 // The solid lists of the other files: by the folder of the original file that holds them.
@@ -502,6 +575,7 @@ impl BaseSet {
             dirs: std::sync::OnceLock::new(),
             items,
             mesh_items,
+            collision_files,
             texture_files,
             world_files,
             hashed,
@@ -618,6 +692,25 @@ impl BaseSet {
 }
 
 impl BaseSet {
+    /// The collision items of the track file `key`: a stream file's packs (`<n>.toml`, `<n>.bin`) or a track
+    /// file's `shared.toml`; empty when the file was replaced in the game folder after the import, is not graduated,
+    /// or the kind left a chunk of its ids whole in the residual (the loader never mixes items with original bytes).
+    fn collision_items_of(&self, key: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        if self.added.contains(key) || !self.files.contains_key(key) {
+            return Vec::new();
+        }
+        let Some(c) = self.collision_files.get(key) else { return Vec::new() };
+        let stem = key.rsplit('/').next().unwrap_or("").trim_end_matches(".BUN");
+        let (stream, region) = match stem.strip_prefix("STREAM") {
+            Some(r) => (true, r),
+            None => (false, stem),
+        };
+        if !c.whole() {
+            return Vec::new();
+        }
+        c.items(region, |rest| if stream { rest != "shared.toml" } else { rest == "shared.toml" })
+    }
+
     /// A file changed in the game folder after the import (tests).
     #[cfg(test)]
     pub(crate) fn mark_added_for_test(&mut self, key: &str) {
@@ -689,6 +782,9 @@ impl ob_core::game_fs::Layer for BaseSet {
     }
     fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
         let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
+        if folder.eq_ignore_ascii_case("collision") {
+            return self.collision_items_of(key);
+        }
         if folder.eq_ignore_ascii_case("textures") {
             return self.texture_items_of(key);
         }
