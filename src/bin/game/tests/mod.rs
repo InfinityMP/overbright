@@ -78,6 +78,7 @@ mod scene_audio;
 mod scenes;
 // A tick's settings and a frame's (docs/developing/frame-settings.md).
 #[cfg(test)]
+mod sample_mask_driver;
 mod settings_moments;
 // The tick snapshots.
 mod snapshots;

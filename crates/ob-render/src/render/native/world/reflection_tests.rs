@@ -25,14 +25,14 @@ fn road_reflection_gpu_native_restore_angle_and_mask() {
         for fade in [0, 1, 2] {
             for coverage in [false, true] {
                 let key = PipelineKey { effect: Effect::Reflect, blend: Blend::None, alpha_test: true };
-                make_pipeline(&gpu.device, &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None,
+                make_pipeline(&gpu.device, &Default::default(), &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None,
                     SceneMode { samples: if coverage { 4 } else { 1 }, reversed: false, coverage, hdr: false, lamps: false, modern: 0, bias_q: 0, lamp_features: 0, shade: 0, planar: false }, None, fade);
             }
         }
     }
     let mode = shared.mode(&gpu.device, false, false);
     let key = PipelineKey { effect: Effect::Reflect, blend: Blend::None, alpha_test: false };
-    let pipeline = make_pipeline(&gpu.device, &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None, SceneMode::NATIVE, None, 0);
+    let pipeline = make_pipeline(&gpu.device, &Default::default(), &mode.layout, &mode.shader, key, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::ALL, None, SceneMode::NATIVE, None, 0);
     let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
     let mut capture = Vec::new();
     for y in 0..64 { for x in 0..64 { let c = if (x + y) % 2 == 0 { 128 } else { 0 }; capture.extend([c, c, c, 255]); } }
