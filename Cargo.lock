@@ -2477,6 +2477,7 @@ dependencies = [
  "ob-core",
  "ob-formats",
  "ob-testkit",
+ "png",
  "rayon",
  "semver",
  "serde_json",

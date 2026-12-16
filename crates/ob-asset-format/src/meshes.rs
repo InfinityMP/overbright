@@ -562,7 +562,10 @@ impl Kind for Meshes {
         2
     }
     fn scope(&self) -> crate::graduate::multi::Scope {
-        crate::graduate::multi::Scope::new(&["cars-*"]).units_except(&["cars-common"])
+        crate::graduate::multi::Scope::new(&["cars-*"])
+            .units_except(&["cars-common"])
+            .files(&["CARS/*"])
+            .files_except(&["CARS/*/TEXTURES.BIN", "CARS/*/VINYLS.BIN", "CARS/TEXTURES.BIN"])
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {

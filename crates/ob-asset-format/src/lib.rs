@@ -32,6 +32,7 @@
 // A refusal carries its whole context (pack, path, field, message) and is only made on the cold path.
 #![allow(clippy::result_large_err)]
 
+pub mod ai_tuning;
 pub mod bundle;
 pub mod career;
 pub mod cars;
@@ -55,10 +56,16 @@ pub mod names;
 pub mod order;
 pub mod records;
 pub mod residual;
+pub mod roads;
+mod roads_text;
+pub mod route_paths;
 mod refusal;
 pub mod rules;
 pub mod strings;
+pub mod world;
 pub mod text;
+pub mod textures;
+pub mod track_markers;
 
 pub use refusal::Refusal;
 pub use rules::Rule;

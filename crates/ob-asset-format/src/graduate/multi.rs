@@ -165,18 +165,14 @@ fn glob_meet(a: &[u8], b: &[u8]) -> bool {
     }
 }
 
-fn is_literal(p: &str) -> bool {
-    !p.contains('*')
-}
-
-/// Whether the pattern sets have a string in common that no exception removes (an exception is only counted when
-/// it names a literal; a doubt is an overlap).
+/// Whether the pattern sets have a string in common that no exception removes. An exception removes a pattern
+/// only when it covers the pattern whole: the pattern's text, its stars taken as plain characters, is matched by
+/// the exception (so `*` is covered by nothing short of `*`, and `CARS/*/TEXTURES.BIN` by itself or `CARS/*`). A
+/// doubt is an overlap.
 fn sets_overlap(a: (&[&str], &[&str]), b: (&[&str], &[&str]), fold: bool) -> bool {
     a.0.iter().any(|pa| {
         b.0.iter().any(|pb| {
-            glob_meet(&norm(pa, fold), &norm(pb, fold))
-                && !(is_literal(pb) && any_match(a.1, pb, fold))
-                && !(is_literal(pa) && any_match(b.1, pa, fold))
+            glob_meet(&norm(pa, fold), &norm(pb, fold)) && !any_match(a.1, pb, fold) && !any_match(b.1, pa, fold)
         })
     })
 }
@@ -370,9 +366,14 @@ pub fn compose(members: Vec<&'static dyn Kind>) -> Option<&'static dyn Kind> {
         [] => None,
         [k] if k.scope().chunks == Chunks::Whole && k.scope().all_files() => Some(*k),
         _ => {
-            static CACHE: OnceLock<Mutex<HashMap<Vec<usize>, &'static Composite>>> = OnceLock::new();
-            // Kinds are statics: their addresses name them.
-            let key: Vec<usize> = members.iter().map(|k| (*k as *const dyn Kind).cast::<()>() as usize).collect();
+            static CACHE: OnceLock<Mutex<HashMap<Vec<(&'static str, u32, usize)>, &'static Composite>>> =
+                OnceLock::new();
+            // Kinds are statics: name, version and address identify them (zero-sized statics may share an address,
+            // so the address alone does not).
+            let key: Vec<(&'static str, u32, usize)> = members
+                .iter()
+                .map(|k| (k.name(), k.version(), (*k as *const dyn Kind).cast::<()>() as usize))
+                .collect();
             let mut cache = CACHE.get_or_init(Default::default).lock().unwrap();
             let c: &'static Composite =
                 cache.entry(key).or_insert_with(|| Box::leak(Box::new(Composite::new(members))));

@@ -29,7 +29,7 @@ pub const DOS_TIME: u16 = 0;
 /// The manifest's logical path, the first data of a `.obpk`.
 pub const MANIFEST: &str = "pack.toml";
 /// Extensions of payload entries a base set's bundle stores, never deflates (outside `residual/`).
-pub const PAYLOAD_EXTENSIONS: &[&str] = &["bin", "ktx2", "png", "eagl", "ivf"];
+pub const PAYLOAD_EXTENSIONS: &[&str] = &["bin", "ktx2", "png", "dds", "eagl", "ivf"];
 
 const LOCAL_SIG: u32 = 0x0403_4B50;
 const CENTRAL_SIG: u32 = 0x0201_4B50;

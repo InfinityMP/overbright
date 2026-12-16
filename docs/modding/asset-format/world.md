@@ -1,6 +1,17 @@
 # Asset format: world (regions, stream sections, scenery placements, visibility, lights, props, world animation, fog)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — implemented: the region table (§3.2), the detail limit and the scenery sections with their
+placements (§3.4.1, the `world` kind of `crates/ob-asset-format/src/world.rs`, graduated by `overbright-import graduate
+--kind world`); the rest is design.** What the kind writes today: `region.toml` and `sections/<n>.toml` + `<n>.bin`
+with the scenery only (no `lights`, `flares`, `props`, `emitters`); every other chunk of both track files stays
+residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
+files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
+texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
+bytes (rebuilt from the items); the loader of the open files is the next slice. Exact round trip checked for all eight
+regions (122,178 placements, every key `placement:<REGION>/<scenery>/<index>` the original's). Differences from the draft
+below: the rest of `0x34151` after the detail limit (804 bytes, open meaning) is kept in `region.toml` as the bytes
+field `u_0x04` instead of the residual, so the chunk is rebuilt whole; the node of a scenery chunk names its section
+as a last entry `#<scenery number>` in the node's `items`. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: `schemas/region.schema.json`, `visibility.schema.json`, `section.schema.json`, `smackables.schema.json`,
 `world-anims.schema.json`, `fog.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
@@ -210,6 +221,7 @@ world/L4RA/effects.bin
 | `schema` | string | – | yes | – | `ob.region/1.0` |
 | `region` | string `[A-Za-z0-9]{2,8}` | – | yes | – | The region's name; MUST equal the unit's folder name (`WLD.1`). |
 | `detail_limit` | u32 | – | yes | – | `0x34151` +0x00 (verified, 0x800DFC). |
+| `u_0x04` | bytes | – | no | none | The bytes of `0x34151` after the detail limit (804 in the reference install; **open**), kept as found. Written by the importer so the chunk is rebuilt whole. |
 | `section` | array of tables | – | yes | – | The stream-section table in original order; each entry is a `stream_section` record. |
 | `effects` | array descriptor, layout `emitter_description` | – | no | none | The region's particle effect descriptions, opaque (§3.8); absent when its `0x35021` chunk holds none. |
 | `extras` | table | – | no | – | conventions §9. |
