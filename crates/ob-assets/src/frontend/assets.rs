@@ -203,22 +203,30 @@ impl Assets {
                 return None;
             }
             self.track_map_failed.tried();
-            let data = match read_bundle(&ob_core::game_fs::path(root, &format!("TRACKS/{name}.BIN"))) {
-                Ok(data) => data,
-                Err(e) => {
-                    self.track_map_failed.remember(number, "minimap", e);
-                    return None;
+            let file = ob_core::game_fs::path(root, &format!("TRACKS/{name}.BIN"));
+            if let Some(ts) = ob_asset_format::textures::open_textures(&file, None) {
+                // The base set's open items (the same textures the packs give).
+                for t in ts {
+                    self.textures.entry(t.hash).or_insert(t);
                 }
-            };
-            walk(chunks(&data, 0), &mut |c| {
-                if c.id == 0xB330_0000
-                    && let Ok(ts) = parse_texture_pack(c)
-                {
-                    for t in ts {
-                        self.textures.entry(t.hash).or_insert(t);
+            } else {
+                let data = match read_bundle(&file) {
+                    Ok(data) => data,
+                    Err(e) => {
+                        self.track_map_failed.remember(number, "minimap", e);
+                        return None;
                     }
-                }
-            });
+                };
+                walk(chunks(&data, 0), &mut |c| {
+                    if c.id == 0xB330_0000
+                        && let Ok(ts) = parse_texture_pack(c)
+                    {
+                        for t in ts {
+                            self.textures.entry(t.hash).or_insert(t);
+                        }
+                    }
+                });
+            }
             if self.textures.contains_key(&h) {
                 self.track_map_failed.forget();
             } else {

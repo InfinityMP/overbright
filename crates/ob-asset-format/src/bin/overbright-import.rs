@@ -19,7 +19,7 @@
 use ob_asset_format::import::{self, Edition, Options, Outcome, Verdict};
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint|plan|graduate|cook|bench-unit [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest] [--kind <name>] [--unit <name>] [--cook]";
+const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint|plan|graduate|cook|bench-unit [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest] [--kind <name>] [--without-kind <name>] [--unit <name>] [--cook]";
 
 fn main() {
     std::process::exit(run(std::env::args().skip(1).collect()));
@@ -43,7 +43,7 @@ fn run(argv: Vec<String>) -> i32 {
     let mut verb = None;
     let (mut game, mut base, mut id) = (None, None, None);
     let (mut force, mut manifest, mut cook) = (false, false, false);
-    let (mut only_kinds, mut only_units) = (Vec::new(), Vec::new());
+    let (mut only_kinds, mut only_units, mut without_kinds) = (Vec::new(), Vec::new(), Vec::<String>::new());
     let (mut set, mut json, mut trace): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
@@ -58,6 +58,7 @@ fn run(argv: Vec<String>) -> i32 {
             "--trace" => trace = it.next().map(PathBuf::from),
             "--kind" => only_kinds.extend(it.next()),
             "--unit" => only_units.extend(it.next()),
+            "--without-kind" => without_kinds.extend(it.next()),
             "--manifest" => manifest = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -133,7 +134,10 @@ fn run(argv: Vec<String>) -> i32 {
                 Ok(s) => s,
                 Err(e) => return fail(e),
             };
-            let kinds = ob_asset_format::graduate::builtin();
+            // `--without-kind <name>` leaves a kind out of the run: the set a kind's load-speed gate measures against
+            // (`scripts/checks/loadgate.sh`, scene `unit`) is graduated without it.
+            let mut kinds = ob_asset_format::graduate::builtin();
+            kinds.retain(|k| !without_kinds.iter().any(|w| w == k.name()));
             if verb.as_deref() == Some("plan") {
                 return match ob_asset_format::graduate::plan(&set, &kinds) {
                     Ok(p) => {

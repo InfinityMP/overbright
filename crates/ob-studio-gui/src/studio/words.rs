@@ -770,7 +770,8 @@ pub const MADE_FROM_THE_GAME_S_PIXELS: &str = "Made from the original game's pix
 pub const YOUR_OWN_PIXELS: &str = "Your own pixels: nothing from the original game";
 pub const NOT_WATCHING: &str = "Not watching: open a texture again to watch its saves";
 pub const OPEN_A_TEXTURE_TO_WATCH: &str = "Open a texture in your paint program: each save becomes one step of the history";
-pub const ONLY_WORLD_TEXTURES: &str = "Only the region's world textures can be painted here";
+pub const NO_GAME_FOR_CAR_TEXTURES: &str = "The game folder is not set, so the car textures cannot be read";
+pub const CAR_TEXTURE: &str = "Car texture";
 pub const CLICK_A_SURFACE_TO_OPEN_ITS_TEXTURE: &str = "Click a surface in the 3D view to open its texture in Looks · Esc cancels";
 pub const NO_SURFACE_UNDER_THAT_CLICK: &str = "No surface under that click: nothing was picked";
 pub const PICK_CANCELLED: &str = "Pick cancelled";
@@ -2381,7 +2382,8 @@ pub const ALL: &[&str] = &[
     YOUR_OWN_PIXELS,
     NOT_WATCHING,
     OPEN_A_TEXTURE_TO_WATCH,
-    ONLY_WORLD_TEXTURES,
+    NO_GAME_FOR_CAR_TEXTURES,
+    CAR_TEXTURE,
     CLICK_A_SURFACE_TO_OPEN_ITS_TEXTURE,
     NO_SURFACE_UNDER_THAT_CLICK,
     PICK_CANCELLED,

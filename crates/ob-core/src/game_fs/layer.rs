@@ -31,6 +31,14 @@ impl Mapped {
     }
 }
 
+impl Mapped {
+    /// `range` of these bytes as shared, refcounted bytes that stay in the mapping (no copy); None when it lies outside.
+    pub fn bytes_in(&self, range: std::ops::Range<usize>) -> Option<crate::cache::Bytes> {
+        let (s, e) = (self.range.start.checked_add(range.start)?, self.range.start.checked_add(range.end)?);
+        (range.start <= range.end && e <= self.range.end).then(|| crate::cache::Bytes::mapped(self.map.clone(), s..e))
+    }
+}
+
 impl std::ops::Deref for Mapped {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
@@ -74,7 +82,9 @@ pub trait Layer: Send + Sync {
     }
     /// The open-format items the set holds for the game file `key` (upper case, as [`Layer::get`] takes it) in the
     /// item folder `folder` of its unit: each item named `<dir of key>/<folder>/<file name of key>.<rest>`, as (`rest`
-    /// in upper case, bytes), sorted by name. Empty when the set holds none, or the file was replaced in the game
+    /// in upper case, bytes), sorted by name. The folder `textures` is the textures kind's: `<n>.TOML` (the set of
+    /// the file's n-th texture pack) and `<n>/<HASH>.DDS` or `.PNG` (its images), for a file whose packs are all
+    /// items. Empty when the set holds none, or the file was replaced in the game
     /// folder after the import (the folder's copy wins).
     fn items_of(&self, _key: &str, _folder: &str) -> Vec<(String, Mapped)> {
         Vec::new()

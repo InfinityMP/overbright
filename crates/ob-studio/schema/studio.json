@@ -2177,7 +2177,7 @@
     {
       "name": "looks.find",
       "kind": "read",
-      "summary": "Find the region's world textures by name or hash, with where each is used (words after the command or --text)",
+      "summary": "Find the region's world textures by name or hash, with where each is used, or with --cars the car textures (words after the command or --text)",
       "args": [
         {
           "key": "text",
@@ -2185,6 +2185,13 @@
           "required": "yes",
           "merge": false,
           "label": "Words of the name, or the hash (0x1A2B3C4D)"
+        },
+        {
+          "key": "cars",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Search the car textures (the car files, no region) instead of the region's world textures"
         }
       ]
     },

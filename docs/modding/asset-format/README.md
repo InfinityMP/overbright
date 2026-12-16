@@ -45,7 +45,7 @@ Kinds (one page per family; each follows conventions §12):
 
 | Page | Kinds |
 |---|---|
-| [textures.md](textures.md) | texture sets, texture records, texture animation (packs decode and re-encode exactly; loader not yet, #97) |
+| [textures.md](textures.md) | texture sets, texture records, texture animation (packs decode and re-encode exactly; the game reads car, vinyl and track-map textures from the open files) |
 | [meshes.md](meshes.md) | solids (glTF 2.0 with `OB_` extensions) |
 | [animation.md](animation.md) | animation banks, camera tracks, in-engine scenes, part animations |
 | [world.md](world.md) | regions, stream sections, scenery sections and placements, visibility, lights, smackables, world animation, parameter maps and fog |

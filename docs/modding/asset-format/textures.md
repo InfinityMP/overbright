@@ -1,6 +1,6 @@
 # Asset format: textures (texture sets, texture records, palettes, texture animation, overrides)
 
-Status: **draft 1 — implemented for the decode and the exact re-encode of texture packs (§12); the loader, views, overrides and animation are design.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — implemented for the decode, the exact re-encode and the game's loader of texture packs (§12); views, overrides and animation are design.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: [`schemas/texture-index.schema.json`](schemas/texture-index.schema.json),
 [`texture-set.schema.json`](schemas/texture-set.schema.json),
@@ -843,10 +843,54 @@ them. Observed on the reference install (270 files: every `.bin`, `.bun` and the
   doubled image (TEX.5), a record whose size is not its image's (TEX.7), a name that is too long (TEX.9), a DDS or PNG
   that is damaged, truncated, of another format or size (TEX.11, TEX.12). A damaged pack in an original file is kept
   or shadowed, never decoded by guesswork (every cut and byte flip of a test pack keeps Eq1 and the rebuild).
-- **Registered**: the kind is in `graduate::builtin()`, so an import graduates the packs; the game still reads the
-  original files (rebuilt from the items), the loader of the open items is the next slice. Two kinds share the
+- **Registered**: the kind is in `graduate::builtin()`, so an import graduates the packs. Two kinds share the
   code. `textures` takes the packs of `frontend`, `scenes`, `cars-<NAME>` (`TEXTURES.BIN`, `VINYLS.BIN`; the car
   folder's `cars-common` file too), `world-*` and `global` (every file but `GLOBALB.BUN`), as a chunk kind (the
   framework walks each file once and asks it about every pack: [import.md](import.md) §4.4). `textures-globalb` takes
   the packs inside `GLOBAL/GLOBALB.BUN`, a file the cars kind decodes: it is a plug-in of the cars kind. The meshes kind
   keeps the other files of a car's folder. A file without a pack is kept whole, with the framework's reason.
+- **A file is graduated with all its packs or with none** (kind version 2): when one pack of a file cannot be an item
+  (the version-4 vinyl packs, a damaged pack), the whole file is kept as it is. The loader therefore never merges the
+  items of some packs with the original's bytes of the others. The set files are stored (read in place), like the
+  images.
+
+### 12.1 The game's loader (#97)
+
+- **Seam.** `ob_asset_format::textures::open_packs(path, keep)` (and `open_textures`, the packs one after the other)
+  answers, for the game file at `path`, the textures the engine's parser gives (Eq1: the same names, formats, levels,
+  palettes, blend and scroll fields, in the same order), read from the items of the mounted base set; `keep` is a hash
+  filter (a vinyl load reads only the images it wants). It answers None, and the caller reads the original file as
+  before, when there is no base set, the unit is not graduated, the file was replaced in the game folder after the
+  import, the file was kept whole, an item is not stored in place or a record and its image disagree (`TEX.5`, `TEX.7`,
+  `TEX.11`; logged). The mount (`BaseSet`) serves the items through `Layer::items_of(file, "textures")`: `<n>.TOML`
+  and `<n>/<HASH>.DDS|PNG` in upper case, slices of the bundle's map.
+- **Zero copy.** The levels of a DDS image are a range of the mapped bundle (`Bytes::slice`): nothing is copied or
+  decoded; the palette (1,024 bytes) is the only copy. A PNG image (one-level 32-bit and palettised textures) is
+  decoded, its pixels owned. Each pack and each texture is read on the load's worker threads.
+- **Users.** Car loads (`CARS/<NAME>/TEXTURES.BIN`, the shared `CARS/TEXTURES.BIN`, the rims' and `GLOBALB.BUN`'s
+  packs, each also behind the asset cache, which a hit still serves first), the vinyl layers of a paint (only the
+  wanted images) and the track maps of the front end. The other readers of texture packs (the front end's
+  packages, the world's stream sections, the magazines, the garage's resident packs) walk files that hold other
+  chunks as well and keep reading the original's bytes: the world's loader is a later slice.
+- **Speed.** A set file is read by a line reader for the text the writer makes (several times faster than the general
+  TOML parser; any other text goes to the general parser, which says why it refuses), the images are looked up in the
+  bundle's sorted directory and a verified bundle is opened without re-checking every entry (`Bundle::open_shared_trusted`:
+  the mount does it for a stamped bundle, so a set with 67,000 items does not touch a page per item at start). Measured
+  on the load gate's unit scene, warm and on four cores, against the original's parser: `cars-common` (the shared car
+  textures) 4 to 5 ms, no slower; one car's unit (meshes and textures) 44 to 6 ms warm and 106 to 6 ms on four cores;
+  `frontend`, `scenes` and `global` faster by 6 to 34 ms. A file the game still reads whole (the front end's packages,
+  the world's stream files) is rebuilt from its items when read, which costs the first read of such a file a copy
+  (about 17 ms of `Game::new` for the whole front end and global set); the readers that take it away are the menus
+  and world slices (#97).
+- **Mods are on top.** Texture packs (TexMod packages, the HUD mod, the HD UI pack) replace textures by hash after the
+  list is made, whichever way it was read, so their frames are the same.
+- **Gate.** The load-speed gate's unit scene (`bench-unit`, stages `unit open` and `unit load`) times the original's
+  parser against the loader of the items, both with the same model hash; its bundles are opened shared, as the game's
+  mount holds them, so the slices are the game's.
+
+### 12.2 Studio (#97)
+
+Studio's Looks reads the texture it paints from the same items the game's loader reads (`open_textures` with a hash
+filter, original parser as the fallback), for the car domain; docs/modding/studio-looks.md "Car textures". The
+mod's paint is a file of the mod's `textures/` folder, written on each save as one history step; Studio never
+writes into the base set. World textures stay with the region's loader (a later slice).

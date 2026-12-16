@@ -1171,10 +1171,16 @@
           "label": "Words of the name, or the hash (0x1A2B3C4D)",
           "needed": true,
           "type": "text"
+        },
+        {
+          "flag": "--cars",
+          "label": "Search the car textures (the car files, no region) instead of the region's world textures",
+          "needed": false,
+          "type": "bool"
         }
       ],
       "kind": "read",
-      "summary": "Find the region's world textures by name or hash, with where each is used (words after the command or --text)",
+      "summary": "Find the region's world textures by name or hash, with where each is used, or with --cars the car textures (words after the command or --text)",
       "words": "looks find"
     },
     {

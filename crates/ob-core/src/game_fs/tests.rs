@@ -191,3 +191,24 @@ fn the_layer_answers_listings_and_existence() {
     unmount();
     assert!(list(&r.0, "SOUND").is_none(), "the folder has no SOUND now");
 }
+
+#[test]
+fn a_mapped_slice_becomes_shared_bytes_without_a_copy() {
+    let mut m = memmap2::MmapMut::map_anon(64).unwrap();
+    for (i, b) in m.iter_mut().enumerate() {
+        *b = i as u8;
+    }
+    let map = std::sync::Arc::new(m.make_read_only().unwrap());
+    let mapped = layer::Mapped::new(map.clone(), 8..40).unwrap();
+    let b = mapped.bytes_in(4..10).unwrap();
+    assert_eq!(&b[..], &[12, 13, 14, 15, 16, 17]);
+    // The bytes are in the mapping, not a copy of it.
+    assert_eq!(b.as_ptr(), map[12..].as_ptr());
+    let inner = b.slice(1..3).unwrap();
+    assert_eq!((&inner[..], inner.as_ptr()), (&[13u8, 14][..], map[13..].as_ptr()));
+    assert!(mapped.bytes_in(30..40).is_none(), "past the slice");
+    assert!(b.slice(3..7).is_none());
+    // Owned bytes slice by copy, with the same content.
+    let owned = crate::cache::Bytes::from(vec![1u8, 2, 3, 4]);
+    assert_eq!(&owned.slice(1..3).unwrap()[..], &[2, 3]);
+}

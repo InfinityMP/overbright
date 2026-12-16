@@ -125,21 +125,28 @@ pub fn vinyl_layers(
     if wanted.is_empty() {
         return Vec::new();
     }
-    // Mapped (the whole 17 MB file was read for each part change;
-    // the walk touches only the packs' headers and the vinyls asked for).
-    let Ok(data) = ob_core::cache::SourceBytes::open(&ob_core::game_fs::path(car_dir, "VINYLS.BIN")) else { return Vec::new() };
     let hashes: Vec<u32> = wanted
         .iter()
         .flat_map(|w| [bin_hash(&format!("{car}_{}", w.2)), bin_hash(&format!("{car}_{}_MASK", w.2))])
         .collect();
+    let file = ob_core::game_fs::path(car_dir, "VINYLS.BIN");
+    // From the base set's open items only the images asked for are read (the same textures the walk below finds).
+    let open = ob_asset_format::textures::open_textures(&file, Some(&|h| hashes.contains(&h)));
     let mut found: HashMap<u32, Texture> = HashMap::new();
-    bundle::walk(bundle::chunks(&data, 0), &mut |c| {
-        if c.id == id::TEXTURE_PACK
-            && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| hashes.contains(&h))
-        {
-            found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
-        }
-    });
+    if let Some(ts) = open {
+        found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
+    } else {
+        // Mapped (the whole 17 MB file was read for each part change;
+        // the walk touches only the packs' headers and the vinyls asked for).
+        let Ok(data) = ob_core::cache::SourceBytes::open(&file) else { return Vec::new() };
+        bundle::walk(bundle::chunks(&data, 0), &mut |c| {
+            if c.id == id::TEXTURE_PACK
+                && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| hashes.contains(&h))
+            {
+                found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
+            }
+        });
+    }
     let colour = |slot: u8, k: usize| -> [u8; 4] {
         let part = installed
             .get(&slot)
