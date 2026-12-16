@@ -14,8 +14,8 @@
 //! |---|---|---|---|---|---|---|
 //! | DualShock 4 | USB | 0x05 | 32 | [1] = 0x01 | [4] | [5] |
 //! | DualShock 4 | Bluetooth | 0x11 | 78 | [1] = 0xC4, [3] = 0x01 | [6] | [7] |
-//! | DualSense | USB | 0x02 | 63 | [1] = 0x03 | [3] | [4] |
-//! | DualSense | Bluetooth | 0x31 | 78 | [2] = 0x10, [3] = 0x03 | [5] | [6] |
+//! | DualSense | USB | 0x02 | 48 | [1] = 0x03, [39] = 0x04 | [3] | [4] |
+//! | DualSense | Bluetooth | 0x31 | 78 | [2] = 0x10, [3] = 0x03, [41] = 0x04 | [5] | [6] |
 //!
 //! The flags select what the report sets: the DualShock 4's bit 0 is "motors"
 //! (bits 1 and 2 are the lightbar colour and its flashing), the DualSense's
@@ -27,7 +27,14 @@
 //! then the report's first 74 bytes) in their last four bytes, little endian;
 //! the DualSense's byte [1] holds a 4-bit sequence number in its high nibble.
 //! Which connection a pad has follows from its output report's length
-//! (32 or 63 bytes over USB, 78 over Bluetooth).
+//! (32 or 48 bytes over USB, 78 over Bluetooth). The DualSense's USB report
+//! is 47 bytes of data plus the id, 48 in all; its descriptor's "63" is only
+//! the size of the larger buffers Linux's driver allocates, and a pad whose
+//! length is reported as 63 or 64 gets the same layout zero-padded. The
+//! second valid-flag byte's bit 2 (offset 38 of the data, "compatible
+//! vibration 2", as SDL and Linux's hid-playstation set it) asks newer
+//! firmware for the improved rumble emulation; older firmware ignores it,
+//! and without it newer firmware ignores the motor bytes.
 
 use std::time::Duration;
 
@@ -94,10 +101,11 @@ pub fn report(family: Family, len: usize, seq: u8, strong: u8, weak: u8) -> Opti
             r[3] = 0x01;
             (r[6], r[7]) = (weak, strong);
         }
-        (Family::Ds5, 63) => {
+        (Family::Ds5, 48 | 63 | 64) => {
             r[0] = 0x02;
             r[1] = 0x03;
             (r[3], r[4]) = (weak, strong);
+            r[39] = 0x04;
         }
         (Family::Ds5, BT_LEN) => {
             r[0] = 0x31;
@@ -105,6 +113,7 @@ pub fn report(family: Family, len: usize, seq: u8, strong: u8, weak: u8) -> Opti
             r[2] = 0x10;
             r[3] = 0x03;
             (r[5], r[6]) = (weak, strong);
+            r[41] = 0x04;
         }
         _ => return None,
     }
@@ -147,7 +156,7 @@ impl HidRumble {
         Some(HidRumble { sink, family, seq: 0, last: (0, 0) })
     }
 
-    /// The report's length (32 or 63 over USB, 78 over Bluetooth).
+    /// The report's length (32 or 48 over USB, 78 over Bluetooth).
     pub fn len(&self) -> usize {
         self.sink.output_len()
     }
@@ -263,20 +272,65 @@ mod tests {
 
     #[test]
     fn ds5_reports() {
-        let u = report(Family::Ds5, 63, 0, 10, 20).unwrap();
+        let u = report(Family::Ds5, 48, 0, 10, 20).unwrap();
+        assert_eq!(u.len(), 48);
         assert_eq!(&u[..5], &[0x02, 0x03, 0, 20, 10]);
-        assert!(u[5..].iter().all(|&b| b == 0));
+        assert!(u[5..39].iter().all(|&b| b == 0));
+        assert_eq!(u[39], 0x04);
+        assert!(u[40..].iter().all(|&b| b == 0));
         let b = report(Family::Ds5, 78, 5, 10, 20).unwrap();
         assert_eq!(&b[..7], &[0x31, 0x50, 0x10, 0x03, 0, 20, 10]);
+        assert!(b[7..41].iter().all(|&x| x == 0));
+        assert_eq!(b[41], 0x04);
+        assert!(b[42..74].iter().all(|&x| x == 0));
         assert_eq!(u32::from_le_bytes(b[74..].try_into().unwrap()), crc32(0xA2, &b[..74]));
         // The sequence number wraps in its nibble.
         assert_eq!(report(Family::Ds5, 78, 17, 0, 0).unwrap()[1], 0x10);
+    }
+
+    /// The DualSense's output report as SDL's DS5EffectsState_t and Linux's
+    /// dualsense_output_report_common lay it out: byte offsets of the data
+    /// (after the id) of the fields this module writes.
+    #[test]
+    fn ds5_matches_the_reference_struct_offsets() {
+        // valid_flag0, valid_flag1, motor_right, motor_left, ... valid_flag2 at 38,
+        // 47 bytes of data in all (lightbar rgb at 44..47).
+        const FLAG0: usize = 0;
+        const RIGHT: usize = 2;
+        const LEFT: usize = 3;
+        const FLAG2: usize = 38;
+        const DATA: usize = 47;
+        let u = report(Family::Ds5, 1 + DATA, 0, 0xAA, 0x55).unwrap();
+        assert_eq!(u[0], 0x02);
+        let d = &u[1..];
+        assert_eq!(d[FLAG0], 0x01 | 0x02, "compatible vibration + haptics select");
+        assert_eq!(d[RIGHT], 0x55, "right = the small motor");
+        assert_eq!(d[LEFT], 0xAA, "left = the large motor");
+        assert_eq!(d[FLAG2], 0x04, "compatible vibration 2");
+        // Bluetooth: id 0x31, seq << 4, tag 0x10, then the same data, then the CRC.
+        let b = report(Family::Ds5, 78, 3, 0xAA, 0x55).unwrap();
+        assert_eq!((b[0], b[1], b[2]), (0x31, 0x30, 0x10));
+        let d = &b[3..3 + DATA];
+        assert_eq!((d[FLAG0], d[RIGHT], d[LEFT], d[FLAG2]), (3, 0x55, 0xAA, 0x04));
+        // Seed 0xA2, then the first 74 bytes, little endian at the end.
+        assert_eq!(u32::from_le_bytes(b[74..].try_into().unwrap()), crc32(0xA2, &b[..74]));
+    }
+
+    #[test]
+    fn ds5_usb_length_variants_share_the_layout() {
+        let a = report(Family::Ds5, 48, 0, 9, 8).unwrap();
+        for len in [63, 64] {
+            let r = report(Family::Ds5, len, 0, 9, 8).unwrap();
+            assert_eq!(&r[..48], &a[..]);
+            assert!(r[48..].iter().all(|&b| b == 0));
+        }
     }
 
     #[test]
     fn other_lengths_are_refused() {
         assert!(report(Family::Ds4, 63, 0, 1, 1).is_none());
         assert!(report(Family::Ds5, 32, 0, 1, 1).is_none());
+        assert!(report(Family::Ds5, 62, 0, 1, 1).is_none());
         assert!(HidRumble::new(Box::new(Rec(10, Default::default())), Family::Ds4).is_none());
     }
 
@@ -304,7 +358,7 @@ mod tests {
 
     #[test]
     fn a_pad_left_idle_sends_nothing_on_drop() {
-        let (p, log) = pad(63, Family::Ds5);
+        let (p, log) = pad(48, Family::Ds5);
         drop(p);
         assert!(log.lock().unwrap().is_empty());
     }
