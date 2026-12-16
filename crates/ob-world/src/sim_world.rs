@@ -5,7 +5,7 @@ use ob_assets::car::Car;
 use ob_assets::world::World as Region;
 use ob_core::game_rng::GameRng;
 use ob_sim::chase::ChaseCamera;
-use ob_sim::drive::{CarState, ContactSounds, Controls};
+use ob_sim::drive::{CarState, CollisionStamps, ContactSounds, Controls};
 use ob_sim::sky::TimeOfDay;
 use ob_sim::smackable::Props;
 
@@ -106,6 +106,9 @@ pub struct World {
     /// The race is over (its tick ended `RaceTick::Finished` and [`Race::finish`] ran): how it ended. The world then
     /// stands at its results; the race is kept as it ended.
     pub outcome: Option<crate::race::RaceOutcome>,
+    /// The world's collision stamp counters (the pair list's order, the contact records' identities), lent to each
+    /// [`World::step`]: only this world's collisions advance them, whatever other worlds share the process.
+    pub stamps: CollisionStamps,
 }
 
 /// The options a race's tick reads (`TickInput`'s), constant over a run.
@@ -171,11 +174,12 @@ impl World {
             rng: GameRng::seeded(seed),
             settings: RaceSettings::default(),
             outcome: None,
+            stamps: CollisionStamps::default(),
         }
     }
 
     /// A world from a race the game's flow has set up (its drive, its race and what the race reads, the start scene
-    /// and its characters, the shared generator as the set-up left it).
+    /// and its characters, the shared generator and the collision stamp counters as the set-up left them).
     #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         drive: Drive,
@@ -184,6 +188,7 @@ impl World {
         scene: Option<ShopRun>,
         crowd: Option<SceneCrowd>,
         rng: GameRng,
+        stamps: CollisionStamps,
         settings: RaceSettings,
     ) -> World {
         World {
@@ -195,6 +200,7 @@ impl World {
             rng,
             settings,
             outcome: None,
+            stamps,
         }
     }
 
@@ -202,9 +208,17 @@ impl World {
     #[allow(clippy::type_complexity)]
     pub fn into_parts(
         self,
-    ) -> (Drive, Option<Race>, Option<RaceEnv>, Option<ShopRun>, Option<SceneCrowd>, GameRng, Option<crate::race::RaceOutcome>)
-    {
-        (self.drive.into_inner(), self.race, self.race_env, self.scene, self.crowd, self.rng, self.outcome)
+    ) -> (
+        Drive,
+        Option<Race>,
+        Option<RaceEnv>,
+        Option<ShopRun>,
+        Option<SceneCrowd>,
+        GameRng,
+        CollisionStamps,
+        Option<crate::race::RaceOutcome>,
+    ) {
+        (self.drive.into_inner(), self.race, self.race_env, self.scene, self.crowd, self.rng, self.stamps, self.outcome)
     }
 
     /// Run `race` from here: its ticks go through the session ([`Session::step`]).
@@ -233,6 +247,7 @@ impl World {
             self.race.as_ref(),
             self.scene.is_some() || self.crowd.is_some(),
             &self.rng,
+            self.stamps,
             self.settings,
             self.outcome.as_ref(),
         )
@@ -247,17 +262,30 @@ impl World {
     /// with what differs, for a world of another setup.
     pub fn restore(&mut self, snapshot: &WorldSnapshot) -> Result<(), String> {
         snapshot.fits(&self.setup_key())?;
-        snapshot.restore(&mut self.drive, self.race.as_mut(), &mut self.rng, &mut self.settings, &mut self.outcome);
+        snapshot.restore(
+            &mut self.drive,
+            self.race.as_mut(),
+            &mut self.rng,
+            &mut self.stamps,
+            &mut self.settings,
+            &mut self.outcome,
+        );
         Ok(())
     }
 
-    /// One tick of the player's car on its own: the step, the world clock and the saved places.
+    /// One tick of the player's car on its own: the step, the world clock and the saved places. The tick's
+    /// collisions number their pairs and records from the world's own counters ([`World::stamps`]).
     pub fn step(&mut self, input: &TickInputs) -> TickReport {
-        if self.race.is_some() {
-            return self.step_race(input);
-        }
-        let mut report = TickReport::default();
-        step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
+        let mut stamps = self.stamps;
+        let report = ob_sim::drive::with_collision_stamps(&mut stamps, || {
+            if self.race.is_some() {
+                return self.step_race(input);
+            }
+            let mut report = TickReport::default();
+            step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
+            report
+        });
+        self.stamps = stamps;
         report
     }
 }

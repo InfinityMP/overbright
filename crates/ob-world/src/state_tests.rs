@@ -149,37 +149,10 @@ fn filled(d: &Data, kind: Kind) -> World {
     w
 }
 
-/// A world state's fields as the dump's JSON, for comparisons: the collision stamps (the process-wide counters
-/// `ob_sim::drive::collision_stamps` and the stamps from them: pairs' `made` and `pair_made`, records' and near
-/// pairs' `id`) as their ranks, since only their order is read and the test worlds share one process with other
-/// tests'. Another value is compared as it is.
+/// A world state's fields as the dump's JSON, for comparisons: every field as it is, the collision stamps too (each
+/// world numbers its pairs and records from its own counters, whatever other tests run in the process).
 fn state_of(snap: crate::WorldSnapshot) -> serde_json::Value {
-    // Group 0: the pair stamps (`made`, `pair_made`, a near pair's `id`); group 1: the records' `id`.
-    fn walk(v: &mut serde_json::Value, f: &mut dyn FnMut(usize, &mut serde_json::Value)) {
-        match v {
-            serde_json::Value::Object(m) => {
-                let near = m.contains_key("parting");
-                for (k, x) in m.iter_mut() {
-                    match (k.as_str(), &mut *x) {
-                        ("id", serde_json::Value::Number(_)) => f(usize::from(!near), x),
-                        ("made" | "pair_made", serde_json::Value::Number(_)) => f(0, x),
-                        ("made" | "pair_made", serde_json::Value::Array(entries)) => {
-                            entries.iter_mut().filter_map(|e| e.get_mut(1)).for_each(|e| f(0, e))
-                        }
-                        _ => walk(x, f),
-                    }
-                }
-            }
-            serde_json::Value::Array(a) => a.iter_mut().for_each(|x| walk(x, f)),
-            _ => {}
-        }
-    }
-    let mut v = serde_json::to_value(crate::WorldSnapshot { stamps: (0, 0), ..snap }).unwrap();
-    let mut all = [BTreeSet::new(), BTreeSet::new()];
-    walk(&mut v, &mut |g, x| drop(all[g].insert(x.as_u64().unwrap_or(u64::MAX))));
-    let rank: Vec<Vec<u64>> = all.into_iter().map(|s| s.into_iter().collect()).collect();
-    walk(&mut v, &mut |g, x| *x = rank[g].binary_search(&x.as_u64().unwrap_or(u64::MAX)).unwrap().into());
-    v
+    serde_json::to_value(snap).unwrap()
 }
 
 fn state(w: &World) -> serde_json::Value {
@@ -358,4 +331,37 @@ fn a_state_goes_only_into_a_world_of_its_setup() {
     let mut race = build(&d, Kind::Drift);
     let why = race.restore(&roam).unwrap_err();
     assert!(why.contains("another setup") && why.contains("region"), "{why}");
+}
+
+/// Two worlds stepped in turn in one process (a server's rooms, the cross-build gate, Studio's sample races) each
+/// run as they do alone: their collision stamps, their whole state (its state file's bytes) and every tick's hash.
+/// The stamp counters belong to each world; a process-wide counter let one world's collisions move the other's.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn two_worlds_stepped_in_turn_run_as_each_does_alone() {
+    testkit::game();
+    let d = data();
+    const TICKS: u32 = 900;
+    let bytes = |w: &World| StateFile::new(w.snapshot().expect("a snapshot"), None).to_bytes().unwrap();
+    let alone: Vec<(Vec<u64>, Vec<u8>, serde_json::Value)> = [Kind::Traffic, Kind::Drift]
+        .into_iter()
+        .map(|kind| {
+            let mut w = build(&d, kind);
+            let hashes = ticks(&mut w, TICKS);
+            assert!(w.stamps.pairs > 0 && w.stamps.records > 0, "{kind:?}: the run made pairs and records");
+            (hashes, bytes(&w), state(&w))
+        })
+        .collect();
+    let mut a = build(&d, Kind::Traffic);
+    let mut b = build(&d, Kind::Drift);
+    let (mut ha, mut hb) = (Vec::new(), Vec::new());
+    for _ in 0..TICKS {
+        ha.extend(ticks(&mut a, 1));
+        hb.extend(ticks(&mut b, 1));
+    }
+    for (kind, w, hashes, (h, file, json)) in [(Kind::Traffic, &a, ha, &alone[0]), (Kind::Drift, &b, hb, &alone[1])] {
+        assert_eq!(&hashes, h, "{kind:?}: every tick's hash as the world alone");
+        same(&state(w), json, format!("{kind:?}: the state as the world alone"));
+        assert!(bytes(w) == *file, "{kind:?}: the state file's bytes as the world alone");
+    }
 }

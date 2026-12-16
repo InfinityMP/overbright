@@ -18,7 +18,7 @@ process or another PC, and continue there bit for bit. The code is `crates/ob-wo
 | Random numbers | `rng` | The world's shared generator. |
 | Options | `settings` | The options a race's tick reads (`RaceSettings`: Lap Info, camera, field of view, nitrous purge). |
 | Race end | `outcome` | How the race ended, once it has (`RaceOutcome`). |
-| Collision stamps | `stamps` | Where the two process-wide stamp counters stood (`ob_sim::drive::collision_stamps`): every collision pair is stamped when it is made (the pair list's order, which decides between contacts at the same time) and every contact record gets an identity. A restore raises the counters to these and never lowers them, so a pair made after a restore is newer than every pair the state holds, as in the uninterrupted run. In a new process the stamps after a restore are the uninterrupted run's own; in a process that runs other worlds too they are larger, in the same order. |
+| Collision stamps | `stamps` | Where the world's two stamp counters stood (`World::stamps`, pairs then records): every collision pair is stamped when it is made (the pair list's order, which decides between contacts at the same time) and every contact record gets an identity. The counters belong to the world, so a world's stamps are the same whatever other worlds run in the process; a restore puts them back as written, and a pair made after it is newer than every pair the state holds, as in the uninterrupted run. |
 
 The file adds the run loop's frame-to-tick clock (`clock`, `ob_core::frame_clock::TickClock`) when the writer ran
 the world by drawn frames (`World::advance_frame`). With it, the frames after a restore are cut into the same ticks
@@ -125,7 +125,8 @@ with the first tick that differs (and which hash) or the fields that differ at t
 - A race run by drawn frames at 30, 60, 120 and 200 fps, written after 12 s with its run-loop clock, restored and
   continued for 4 s: every frame's state hash equals the uninterrupted run's, and every field is equal at the end.
 - A state goes only into a world of its own setup.
-- The tests run in one process with other tests, so they compare the collision stamps by their order (each stamp
-  as its rank among the state's), which is all the tick reads of them; every other field is compared as it is.
+- Every field is compared as it is, the collision stamps too: each world numbers its pairs and records from its own
+  counters, so the tests that run in the same process do not move them. Two worlds stepped in turn in one process
+  hold the stamps, the state and the hashes of each world stepped alone.
 - `crates/ob-world/src/replay/state_file.rs`: older and newer versions, no state file, a short and a damaged one are
   refused with their messages.

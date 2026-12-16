@@ -250,10 +250,19 @@ impl Game {
         };
         let env = ob_world::RaceEnv { ai: self.sim.ai.take(), route_triggers: std::mem::take(&mut self.sim.route_triggers) };
         let rng = std::mem::take(&mut self.rng);
-        let mut world =
-            ob_world::World::from_parts(drive, race, env, self.sim.scene.take(), self.sim.crowd.take(), rng, settings);
+        let mut world = ob_world::World::from_parts(
+            drive,
+            race,
+            env,
+            self.sim.scene.take(),
+            self.sim.crowd.take(),
+            rng,
+            self.sim.collision_stamps,
+            settings,
+        );
         let end = ob_world::world_loop::run(&mut world, &mut self.pacing.cadence, &input, out, TICK_NS, limit, quit);
-        let (drive, race, env, scene, crowd, rng, outcome) = world.into_parts();
+        let (drive, race, env, scene, crowd, rng, stamps, outcome) = world.into_parts();
+        self.sim.collision_stamps = stamps;
         self.sim.drive = Some(drive);
         (self.sim.scene, self.sim.crowd, self.rng) = (scene, crowd, rng);
         if let Some(env) = env {

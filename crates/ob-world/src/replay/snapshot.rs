@@ -292,8 +292,8 @@ pub struct WorldSnapshot {
     pub settings: crate::RaceSettings,
     /// The race is over: how it ended (`World::outcome`).
     pub outcome: Option<crate::race::RaceOutcome>,
-    /// The collision stamp counters (`ob_sim::drive::collision_stamps`: the pair list's order, the contact records'
-    /// identities), process-wide: a restore raises them to these.
+    /// The world's collision stamp counters (`World::stamps`: the pair list's order, the contact records'
+    /// identities), pairs then records: a restore puts them back.
     pub stamps: (u64, u64),
 }
 
@@ -395,6 +395,7 @@ impl WorldSnapshot {
         race: Option<&Race>,
         scene_running: bool,
         rng: &ob_core::game_rng::GameRng,
+        stamps: ob_sim::drive::CollisionStamps,
         settings: crate::RaceSettings,
         outcome: Option<&crate::race::RaceOutcome>,
     ) -> Option<WorldSnapshot> {
@@ -403,7 +404,7 @@ impl WorldSnapshot {
         }
         Some(WorldSnapshot {
             setup: SetupKey::of(d, race),
-            stamps: ob_sim::drive::collision_stamps(),
+            stamps: (stamps.pairs, stamps.records),
             settings,
             outcome: outcome.cloned(),
             race: race.map(|r| RaceSnapshot::take(d, r)),
@@ -469,19 +470,21 @@ impl WorldSnapshot {
         Err(format!("the state belongs to another setup: {what}"))
     }
 
-    /// Put the state back: the drive, the race (when the snapshot has one), the generator, the race options and the
-    /// race's end. The world must be built from the same setup ([`WorldSnapshot::fits`]).
+    /// Put the state back: the drive, the race (when the snapshot has one), the generator, the collision stamp
+    /// counters, the race options and the race's end. The world must be built from the same setup
+    /// ([`WorldSnapshot::fits`]).
     pub fn restore(
         &self,
         d: &mut Drive,
         race: Option<&mut Race>,
         rng: &mut ob_core::game_rng::GameRng,
+        stamps: &mut ob_sim::drive::CollisionStamps,
         settings: &mut crate::RaceSettings,
         outcome: &mut Option<crate::race::RaceOutcome>,
     ) {
         *settings = self.settings;
         *outcome = self.outcome.clone();
-        ob_sim::drive::raise_collision_stamps(self.stamps);
+        *stamps = ob_sim::drive::CollisionStamps { pairs: self.stamps.0, records: self.stamps.1 };
         // The race first: its frame's restore (a replay skip's) steps the chase view once for the view it shows;
         // the drive's own fields then put back the chase camera, the camera and the impact as they were.
         let in_race = race.is_some() && self.race.is_some();
