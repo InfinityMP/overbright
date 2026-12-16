@@ -663,6 +663,11 @@ expect fail det-maps-attribute-removed det_maps det-maps-attribute-removed noatt
 detmath() { bash "$HERE/detmath.sh" --selfcheck "$(cd "$HERE/../.." && pwd)"; }
 expect pass detmath-planted-call-fails detmath
 
+# ---- crossbuild.py (the cross-build gate's symbol check and comparison) -------------------------------------------
+# Planted C math calls (out of line and inlined) fail the symbol check, a test's call and exact functions pass; a
+# planted hash difference, a short table, a changed end and a missing run fail the comparison.
+expect pass crossbuild-planted-call-and-hash-fail python3 -I "$HERE/crossbuild.py" selfcheck "$O/crossbuild-self"
+
 # ---- stray_opens.sh (the stray-open lint) ----------------------------------------------------------------------
 # A small tree: a listed count passes; a new file with a direct open, one more open in a listed file, a list line
 # above the file's count, and test code (not counted) behave as the lint says.

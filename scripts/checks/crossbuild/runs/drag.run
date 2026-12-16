@@ -1,0 +1,14 @@
+# a recorded run: made by crossbuild.py make-run 3 drag 25 (a seeded script at the controls, not a person)
+world drag
+frames 1500
+0 82
+6 2
+410 82
+416 2
+684 82
+696 2
+785 42
+833 c2
+839 42
+1406 c2
+1412 42

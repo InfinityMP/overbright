@@ -22,11 +22,12 @@ scripts/checks/release_features.sh              # the release feature sets (vr, 
 scripts/checks/devprobes.sh                      # the developer probes (devprobes/) still compile: cargo check -p devprobes
 scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upward reference, package edges only down, no dev-harness in the shipped tree, Studio's crates without the library `nfsu2` (ARCHITECTURE.md "Layers"; in fast and full)
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
-scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
+scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server), the handling code they step (crates/ob-assets/src/handling) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
 scripts/checks/detmath_windows.sh [outdir]      # the detmath bit-pattern vectors (crates/ob-core/tests/detmath.rs) built for x86_64-pc-windows-gnu in the release image and run under Wine: the digests must match the Linux ones (needs podman and wine; exit 77 = skipped; not in the gate, run on a change to detmath or `libm`)
 scripts/checks/public_check.sh [--linux-only] [outdir]   # the public determinism check (#705; no game files): the detmath vectors plus a synthetic car on a generated flat world, a hash per tick, on Linux with the game and home out of reach and, when podman, wine and the release image are here, the same two tests built for Windows and run under Wine, files compared; the tests run in the gate's test step too
 scripts/checks/reexports.sh [repo]                # no re-export at an old path of the crate split: no `use ob_*::…` at a crate root and no `pub use ob_*::…` anywhere (src/, crates/, build_support/) beyond reexports-allow.txt (each with its reason); a fixed one is taken off the list; in fast and full
 scripts/checks/snapshot.sh OUTDIR [repo]               # the snapshot gate (#697, state-file.md "The snapshot gate"): every world flow of the rate gate at 30/60/120/200 fps and a jittered schedule, a state file written in one process and restored in a new one runs on bit for bit (every tick's hash, the state at the end); step snapshot in fast (when ob-world is in scope) and full; last line SNAPSHOT: PASS / FAIL
+scripts/checks/crossbuild.sh OUTDIR [repo]             # the cross-build determinism gate (#704, "Cross-build determinism gate"): the world crate's runner built against glibc, musl and for Windows (run under Wine; Wine is not Windows), every world flow of the rate gate at every schedule and the recorded runs equal tick for tick in all three; no C library math call in the simulation (symbol check); step crossbuild in fast (scoped: part crossbuild) and full; last line CROSSBUILD: PASS / FAIL / SKIP
 scripts/checks/determinism.sh clock|dirs|pin|maps|all [repo]   # the environment checks of the simulation (#702, determinism.md): no wall-clock read in the simulation, no direct directory listing in code that loads data, the release toolchain pinned, no unaudited hash-map iteration (clippy); steps det_clock, det_dirs, det_pin, det_maps in fast and full; checks.sh and gate.sh also set NFSU2_FLOAT_ENV_CHECK=1 so every tick checks the floating-point control state
 scripts/checks/original_readers.sh [repo]        # the original-encoding ratchet: no crate off original-readers.txt reads the original's file encodings through ob-formats' parsers, none reads a module it is not listed for, and the list only shrinks as kinds graduate (docs/modding/asset-format/import.md §4.2); in fast and full
 scripts/checks/stray_opens.sh [repo]            # the stray-open lint: no direct `std::fs` open of a path in production code beyond the counts of stray-opens.txt (a game file is read through `game_fs`, which the asset layer answers); in fast and full
@@ -554,6 +555,86 @@ shot/*	the same-everywhere math (#701): camera and car poses from libm math (las
 audio/*	the same-everywhere math (#701): the simulation's last-bit differences reach the engine and skid sounds
 ```
 
+One call was left after the rollout and found by the cross-build gate (#704): the turbo's blow-off wave
+(`ob_assets::handling::sin16`, outside the crates the lint read then) took the C library's `sinf`, so the turbo's boost
+of a car lifting off the throttle differed in the last bit between glibc and musl / Windows. It goes through
+`ob_core::detmath` now and the lint reads `crates/ob-assets/src/handling` too. It is part of the same rebase (same
+reason lines; it also reaches the engine sound through `sin16`).
+
+## Cross-build determinism gate (`crossbuild.sh`, #704)
+
+The check behind "a run re-simulates on any PC". It builds a small runner of the world crate three ways and runs
+the same headless runs with each, one world per process:
+
+| build | how | C library |
+|---|---|---|
+| `glibc` | on the machine (`cargo test --profile gate -p ob-world --lib --no-run`, with line tables) | the system's glibc, linked dynamically |
+| `musl` | in the gate's image (`x86_64-unknown-linux-musl`) | musl, linked statically |
+| `windows` | in the gate's image (`x86_64-pc-windows-gnu`, mingw-w64), run under Wine in a prefix of the gate's own | mingw's runtime on Wine's `msvcrt` |
+
+**Wine is not Windows.** The `windows` build runs Windows code, but its C runtime and system calls are Wine's. A pass
+says the Windows build agrees with Linux under Wine; agreement on real Windows stays open until a Windows machine
+runs the same script (#691). The summary line says so every time.
+
+**The runner** is the ob-world test `crossbuild_tests::crossbuild_run` (`crates/ob-world/src/crossbuild_tests.rs`),
+started once per run with `OB_CROSSBUILD_RUN` and `OB_CROSSBUILD_OUT`. It writes one line per tick: the tick, the
+world's state hash and the root hash (xxh3 over every field of the world's snapshot, the state file's body), then the
+root hash of the state at the end. One world per process because the collision stamps' counters are process-wide: a
+second world in the same process would start from the first one's counters.
+
+**The runs.**
+- The world flows of the rate gate (the snapshot gate's: `firstrace firstdrag postrace racing explore` and the drift
+  race) at 30, 60, 120 and 200 fps and the jittered schedule, from the world's start to the end of the snapshot
+  gate's run. `menus garage scenes replay outrun` have no world of their own (the game runs them) and are named n/a.
+- The recorded runs in `scripts/checks/crossbuild/runs/*.run`: the player's held actions per drawn frame at 60 fps
+  on free roam (two), the drag race, the test track's sprint and the city sprint with traffic, the races with the
+  player's own controls (no autopilot). The files were made by a seeded script at the controls
+  (`crossbuild.py make-run SEED WORLD SECONDS`), not by a person; a run recorded in the game cannot be replayed by
+  the world crate alone yet.
+
+Every build must give every run every tick's two hashes and the end equal to the `glibc` build's; the first tick
+that differs is named with its column.
+
+**The symbol check.** In the `glibc` runner, every reference to a C library math function whose last bit differs
+between libraries (`sin cos tan asin acos atan atan2` and the hyperbolic ones, `exp exp2 exp10 expm1 log log2 log10
+log1p pow cbrt hypot sincos fma erf erfc lgamma tgamma`, each with its `f` form, and the compiler's `__powisf2` /
+`__powidf2`) is traced through the line tables' inline chain (`addr2line -i`) to the first frame in this repository.
+When that frame is simulation code (detmath.py's scope, not a test file and not a `tests` module) the check fails
+and names the file and function. Exact functions (`fmod`, from `%` and `rem_euclid`, `floor`, `ceil`, `trunc`,
+`round`, `sqrt`, ...) give the same bits everywhere and are not listed. References from tests, loaders and third-party
+crates are counted, not failed. It complements the source lint (`detmath.sh`): the lint reads the code, this check
+reads what the compiler made of it, inlined library wrappers included.
+
+**Its own test.** `crossbuild.py selfcheck` (run first by the gate and by `selfcheck.sh`) compiles small programs:
+a planted `sin`, an inlined `powf` and an `atan2` in simulation files must fail the symbol check, the same calls in a
+test file or a loader and exact functions in the simulation must pass. A planted hash difference (named at its
+tick), a short table, a changed end and a missing run must fail the comparison.
+
+**Images and builds.** The gate's image (`scripts/checks/crossbuild/Containerfile`) is the release build image plus
+the standard library for musl, pinned by SHA-256; it is built once when missing, which needs the network. The builds
+themselves are offline: the crates come read-only from the machine's crate cache. Without podman, Wine, objdump or
+addr2line, or with an image that cannot be built, the step is skipped (exit 77, recorded as skipped); inside a gate
+(`OB_IN_GATE=1`, set by `gate.sh`) such a skip is a failure. The step runs without the home mask: its user namespace
+maps your account to root, where rootless podman looks for `/var/lib/containers` instead of your own images (the step
+refuses to start there). The runs themselves go through a home mask of their own, verified after them.
+
+```
+scripts/checks/crossbuild.sh OUTDIR [repo]   # OB_CROSSBUILD_JOBS (runs side by side, 4), JOBS (cargo, 8),
+                                             # OB_CROSSBUILD_TARGET (keep the builds' target folders elsewhere)
+```
+
+Output in OUTDIR: `build-*.log`, `symbols.txt`, `runs/<build>/<run>.tsv` and `.log`, `compare.txt` (the Wine prefix
+and the target folders sit in `OB_CROSSBUILD_TARGET`, default OUTDIR). To find the field where builds part, run the
+runner again with `OB_CROSSBUILD_DUMP=<tick>`: it writes that tick's snapshot as JSON beside the table
+(`<table>.<tick>.json`), and a `diff` of two builds' files names the field. Last line:
+
+```
+CROSSBUILD: PASS (35 runs (30 flow runs, 5 recorded) x 3 builds: glibc, musl, Windows under Wine (Wine is not Windows; real Windows open: #691); … ticks of each build equal, and every end; symbols ok; n/a: menus garage scenes replay outrun; …)
+```
+
+In the checks it is the step `crossbuild` (fast and full), scoped by the part `crossbuild`: a change to ob-world or
+any crate it is built from. `CROSSBUILD=off` leaves it out (recorded as skipped).
+
 ## Load-speed gate (`loadgate.sh`)
 
 Fails a change that makes loading measurably slower and names the stage that got slower. The asset layer's moves
@@ -639,6 +720,7 @@ The cheap lint steps (provenance, evidence, crate layers, layering, re-exports, 
 | `bin`: build of the game binary, harness check, selftest, prepare, fast shots, the four flows | the game library `nfsu2` and everything it depends on |
 | `parity.images`, `.window`, `.enhanced`, `.shots`, `.audio`, `.sim`, `.rate` (`perf.sh parity` and its two release builds) | the same |
 | `studio_shots` (`STUDIO_SHOTS=1`) | `ob-studio-gui` and its dependencies |
+| `crossbuild` (`crossbuild.sh`) | `ob-world` and everything it depends on (the simulation and its loaders) |
 
 The table is `scripts/checks/scope-parts.txt` (`@package` = the package and its dependency closure). Because the affected set
 is transitive, any change to a game crate reaches `nfsu2` and so every game part; a Studio-only change (`ob-studio`,
