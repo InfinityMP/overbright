@@ -436,6 +436,36 @@
               "type": "u8",
               "required": "no",
               "merge": false
+            },
+            {
+              "key": "build",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "data",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "settings",
+              "type": "text",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "rules",
+              "type": "u8",
+              "required": "no",
+              "merge": false
+            },
+            {
+              "key": "inputs",
+              "type": "u8",
+              "required": "no",
+              "merge": false
             }
           ]
         },

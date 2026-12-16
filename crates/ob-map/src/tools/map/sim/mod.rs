@@ -11,4 +11,5 @@ pub mod detect;
 pub mod format;
 pub mod ghost;
 pub mod live;
+pub mod portable;
 pub mod to_race;

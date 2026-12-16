@@ -22,9 +22,10 @@ use crate::editor::sim::panel::{Shared, ghost_colour, load_recording};
 use crate::editor::theme::{self, LABEL, font, rgb, tokens};
 use super::words;
 use ob_map::tools::map::sim::ghost::GhostRun;
+use ob_map::tools::map::sim::portable::Portability;
 
 /// A run's row (points): its name, and what it is under it.
-pub const ROW_H: f32 = 46.0;
+pub const ROW_H: f32 = 62.0;
 /// The button line under the row the cursor is on.
 pub const BUTTONS_H: f32 = 30.0;
 
@@ -383,6 +384,12 @@ impl Page {
                         font("body", 13.0),
                         theme::dim(),
                     );
+                    if let Some((word, hover)) = portability_words(e) {
+                        let at = row.left_top() + vec2(8.0, 43.0);
+                        let colour = if matches!(e.portability, Some(Portability::GhostOnly(_))) { theme::dim() } else { rgb(t.lime) };
+                        let shown = p.with_clip_rect(row.shrink2(vec2(4.0, 0.0))).text(at, Align2::LEFT_TOP, word, font("body", 13.0), colour);
+                        let _ = ui.interact(shown, id.with("portable"), Sense::hover()).on_hover_text(hover);
+                    }
                     if resp.clicked()
                         || (resp.has_focus() && ctx.input(|i| i.key_pressed(Key::Enter))) && self.rename.is_none()
                     {
@@ -626,6 +633,16 @@ pub fn verdict_words(v: &Verdict) -> String {
         Verdict::Short { fps, ticks, of } => format!("{} ({fps} fps: {ticks}/{of})", words::t(words::REPLAY_STOPPED)),
         Verdict::Cannot(why) => format!("{}: {why}", words::t(words::REPLAY_CANNOT)),
     }
+}
+
+/// What a run's row says of how it plays on another PC, with its hover text: "Re-simulates on any PC" or "ghost
+/// only" (None while its header does not read).
+pub fn portability_words(e: &Entry) -> Option<(&'static str, &'static str)> {
+    Some(match e.portability.as_ref()? {
+        Portability::Any { data: false } => (words::t(words::RESIMULATES_ANY_PC), words::t(words::RESIMULATES_HOVER)),
+        Portability::Any { data: true } => (words::t(words::RESIMULATES_WITH_MODS), words::t(words::RESIMULATES_HOVER)),
+        Portability::GhostOnly(_) => (words::t(words::GHOST_ONLY), words::t(words::GHOST_ONLY_HOVER)),
+    })
 }
 
 /// What a row says under its name: the race, the seed, how it ended, how big.

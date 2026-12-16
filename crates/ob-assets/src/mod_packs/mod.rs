@@ -16,6 +16,7 @@ mod car_builds;
 mod pack_carry;
 mod content;
 mod credits;
+pub mod gameplay;
 mod convert;
 mod inside;
 mod layers;

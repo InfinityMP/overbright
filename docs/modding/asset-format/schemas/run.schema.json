@@ -111,6 +111,28 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1
+        },
+        "build": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z.+-]{1,40}$"
+        },
+        "data": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "settings": {
+          "type": "string",
+          "pattern": "^[a-z0-9+-]{1,120}$"
+        },
+        "rules": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inputs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "required": [

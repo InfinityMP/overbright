@@ -180,10 +180,21 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
     if let Some(t) = &test {
         // Take over here (`--replay … --take-over`): the run's seed in place of the clock's, so the replayed
         // ticks are the run's.
-        let take_over = match (&t.replay, t.take_over) {
+        let mut take_over = match (&t.replay, t.take_over) {
             (Some(path), Some(tick)) => Some((path.clone(), tick)),
             _ => None,
         };
+        // A run that does not re-simulate here (another build, other gameplay data or settings, no inputs) is
+        // shown as a ghost instead, and says why (docs/modding/asset-format/runs.md, "Portable runs").
+        let mut ghost_instead = None;
+        if let Some((path, _)) = &take_over
+            && let Some(why) = Game::replay_refusal(path, game.settings.enh.pad.kb_steer)
+        {
+            eprintln!("game: --replay {}: {why}", path.display());
+            log::warn!("replay refused: {why}");
+            ghost_instead = Some(path.clone());
+            take_over = None;
+        }
         let mut boot_seed = boot_seed;
         let mut run_header = None;
         if let Some((path, tick)) = &take_over {
@@ -193,6 +204,12 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
             game.rng = ob_core::game_rng::GameRng::boot(boot_seed);
             game.boot_draws();
         }
+        // A run's own car (`car=`) is the take-over's car, not the profile's.
+        let mut own = t.clone();
+        if let Some(h) = run_header.as_ref().filter(|h| own.car.is_none() && !h.car.is_empty()) {
+            own.car = Some(h.car.clone());
+        }
+        let t = &own;
         game.start_map_test(t)?;
         if let Some(path) = &t.record {
             game.start_recording(t, path, boot_seed)?;
@@ -205,8 +222,11 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
             game.feed_prefix(run_header.as_ref().expect("the run's header"))?;
         }
         game.start_telemetry(t)?;
-        if let Some(path) = &t.ghost {
+        if let Some(path) = t.ghost.as_ref().or(ghost_instead.as_ref()) {
             game.start_ghost(t, path)?;
+        }
+        if ghost_instead.is_some() {
+            game.hud_state.toast = Some(("RUN NOT RE-SIMULATED - SHOWN AS A GHOST".into(), game.now() + 6000.0));
         }
     } else if !matches!(command, Command::Window { no_boot: true }) {
         // The boot screens first (0x4D9580), unless asked to skip them.

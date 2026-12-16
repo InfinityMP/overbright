@@ -160,6 +160,17 @@ impl Game {
         }
     }
 
+    /// Why the run at `path` is not re-simulated here, in words (None: it is, or the file does not read: the replay
+    /// says that itself). The window's take-over shows such a run as a ghost instead.
+    pub(crate) fn replay_refusal(path: &std::path::Path, kb_steer: u8) -> Option<String> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let (_, header) = match Feed::read(&text, None) {
+            Ok(r) => r,
+            Err(e) => return Some(e),
+        };
+        ob_map::tools::map::sim::portable::check(&header, &crate::enh::sim_stream::portable_here(kb_steer)).err().map(|w| w.words())
+    }
+
     /// `--replay <run>`: the feed of the run (`take_over`: the window's run; none: a headless replay), and the
     /// run's seed, which the run is started with.
     pub(crate) fn start_feed(
@@ -220,8 +231,24 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
     };
     let text = std::fs::read_to_string(path).with_context(|| format!("--replay {}", path.display()))?;
     let (_, header) = Feed::read(&text, None).map_err(|e| anyhow::anyhow!("--replay {}: {e}", path.display()))?;
+    // A run re-simulates only where the simulation reads what it was recorded with (portable.rs).
+    if let Err(why) = ob_map::tools::map::sim::portable::check(&header, &crate::enh::sim_stream::portable_here(game.settings.enh.pad.kb_steer)) {
+        anyhow::bail!(
+            "--replay {}: the run is not re-simulated: {} (show it as a ghost with --ghost {})",
+            path.display(),
+            why.words(),
+            path.display()
+        );
+    }
+    if header.rules {
+        game.session_rules = ob_world::SessionRules::VERIFIED;
+    }
     // The replay's own file has every channel, so it is compared with the run tick for tick.
     let mut t = t.clone();
+    // The run's own car (`car=`): the replay does not take another from the command line or the profile.
+    if t.car.is_none() && !header.car.is_empty() {
+        t.car = Some(header.car.clone());
+    }
     t.channels = crate::enh::sim_stream::Channels { drive: true, hash: true, inputs: true, ai: false };
     let t = &t;
     game.rng = ob_core::game_rng::GameRng::boot(header.seed);
