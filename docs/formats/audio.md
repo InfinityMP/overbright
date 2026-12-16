@@ -3362,8 +3362,32 @@ selftest's "streams" step, probe the maintainer's probe `speech_probe`.
   3420 samples at the limits where the clone's float runs past full
   scale. The clone rounds to nearest and saturates (`ealayer3::pcm16`);
   the bit-exact fixed-point path is **open**.
-* **Speech banks** (`audio::speech`; loads 0x482A00 NIS, the code at 0x484352 the
-  speech bank by language table 0x7ECFA8; completion 0x45AF90 →
+* **Speech bank by language** (traced; `ob_formats::formats::speech_banks`,
+  #802): the in-game bank is loaded by 0x484250 (vtable 0x78C198 slot 1,
+  called from the speech-library init 0x486220 at 0x48635B / 0x486402).
+  Table 0x7ECFA8: six 16-byte records {`.big`, `.csi`, `.evt`, `.idx`}:
+  `speech/UG2_Speech.*`, `UG2_Speech_FR`, `_GR`, `_IT`, `_JP`, `_SP`. The
+  record comes from the speech object's language 0x82B884 +0xC (stored by
+  0x468F30, which SetLanguage 0x512360 calls with the game language
+  0x7F70D0, so the registry's `Language`): the switch at 0x484319 (jump
+  table 0x4844DC, ids 0..11) gives French 1 → FR, German 2 → GR, Italian
+  3 → IT, Spanish 4 → SP (record 5), Japanese 10 → JP (record 4); English,
+  Dutch, Swedish, Danish, Korean, Chinese, Thai and ids above 11 →
+  record 0, the unsuffixed English bank. Fallback (0x484352..0x4843A3):
+  the record's `.big` is tested with 0x57CAD0 (the file layer's size + 1:
+  the mounted archive, then loose files); missing → the English record's
+  `.big` (tested twice, 0x484365 and 0x48437A); missing → records 1, 2, …
+  in table order until a `.big` exists (no end test: with no bank at all
+  the walk runs past the table). Only the `.big` decides; the picked
+  record's `.evt` (+8, 0x4843B1), `.idx` (+0xC, 0x484410) and `.csi` (+4,
+  0x484470) are then read (0x57B4B0) and its `.big` name kept at +0x38.
+  So a German-only archive (`UG2_Speech_GR.*`) plays its voices in a
+  German game and, by the fallback, under any language. Not per language:
+  `speech/nisaudio.*` (0x7893C0.., one name) and the music
+  `PFData/MusicSFX.mpf` / `.mus` (0x789C48, one name); the movie suffix is
+  a constant of the executable (0x51C740, `_fr` in this build).
+* **Speech banks** (`audio::speech`; loads 0x482A00 NIS, 0x484250 the
+  in-game bank by language, above; completion 0x45AF90 →
   0x45A7C0): `.csi` "MOIR" switch names → ids (bank word 0x1A4B NIS,
   0x721E speech; NIS: SoundFX_Select, NIS_Select_End, NIS_Select_Crowd,
   NIS_Select_Start, as the exe's table 0x7ED01C); `.idx` +0x54 the entry

@@ -18,8 +18,9 @@ How `SPEED2.EXE` decides the language and reads its files. Detail and addresses:
   record 0, English. The whole file is loaded (0x4FF780) with the record's font sets (Latin, Korean,
   Chinese, Japanese).
 * SetLanguage also sets the metric default (any language but English), the number separators, the
-  default profile name label, the speech bank call 0x468F30 (**inferred** purpose), and refreshes the
-  front end.
+  default profile name label, the speech object's language 0x468F30 (it picks the in-game speech bank
+  `UG2_Speech`, `_FR`, `_GR`, `_IT`, `_JP` or `_SP` from table 0x7ECFA8, with a fallback to any bank
+  present; docs/formats/audio.md "Speech bank by language"), and refreshes the front end.
 * The system language (not the game language) decides the controls' key names and the name editor's
   starting text.
 * LanguageTextures.bin is loaded with the front end for every language; Labels.bin, Largest.bin and the

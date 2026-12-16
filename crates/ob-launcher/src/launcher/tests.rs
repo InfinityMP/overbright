@@ -3221,6 +3221,27 @@ fn check_without_the_music_says_so() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #802: a copy without an in-game speech bank is usable with its own
+/// title and a plain detail row; a language's own bank is named.
+#[test]
+fn check_without_the_voices_says_so() {
+    use super::check::{self, CheckState};
+    let mut r = super::headless::fake_check(&[], &[], &[], false);
+    let s = r.summary.as_mut().unwrap();
+    assert_eq!(s.state(), CheckState::Ready);
+    s.speech = Some("SDATA/sdat.viv holds no in-game speech bank".into());
+    assert_eq!(s.state(), CheckState::MoviesMissing);
+    assert_eq!(check::verdict(&s, false).title, check::VOICES_MISSING);
+    assert!(check::verdict(&s, false).text.contains("Rachel and the other voices stay silent"));
+    let rows = s.rows();
+    assert!(rows.iter().any(|r| r.0 == "sum_files" && r.1 == super::ui::Mark::Warn && r.3.ends_with("· no voices")));
+    assert!(s.details().iter().any(|(m, t)| *m == super::ui::Mark::Warn && t.starts_with("No in-game voices: SDATA")));
+    s.speech = None;
+    s.speech_bank = Some("German voices (speech/UG2_Speech_GR)".into());
+    assert_eq!(s.state(), CheckState::Ready);
+    assert!(s.details().iter().any(|(m, t)| *m == super::ui::Mark::Ok && t == "In-game voices: German voices (speech/UG2_Speech_GR)"));
+}
+
 /// docs/troubleshooting.md's game check table names the screen's titles.
 #[test]
 fn troubleshooting_table_matches_the_check_screen() {
@@ -3241,6 +3262,7 @@ fn troubleshooting_table_matches_the_check_screen() {
         check::MOVIES_MISSING.to_string(),
         check::MENUS_MISSING.to_string(),
         check::MUSIC_MISSING.to_string(),
+        check::VOICES_MISSING.to_string(),
         check::CHANGED.to_string(),
         check::UNKNOWN.to_string(),
         super::model::Issue::NoText { others: Vec::new() }.words().title,

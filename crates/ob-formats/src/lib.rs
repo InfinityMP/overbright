@@ -37,6 +37,7 @@ pub mod formats {
     pub mod roads;
     pub mod scenery;
     pub mod smackable;
+    pub mod speech_banks;
     pub mod solid;
     pub mod texture;
     pub mod texwizard;

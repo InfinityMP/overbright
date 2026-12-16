@@ -127,7 +127,7 @@ pub(crate) fn selftest_streams(game: &mut Game) -> Result<()> {
     }
     // Rachel's garage hint (0x53E0C0 kind 4: Career (0x2000, 0x20)): the
     // in-game bank's fitting record decoded (MicroTalk).
-    let ug2 = speech::Bank::load(&viv, "UG2_Speech").context("the speech bank")?;
+    let (_, ug2) = speech::Bank::load_in_game(&viv, ob_assets::game_assets::text_language()).context("the speech bank")?;
     let (entry, recs) = ug2.fit(&speech::lines::career(0x2000, 0x20)).context("the garage line fits")?;
     let line = ug2.decode(&viv, entry, recs[0]).context("decoding the garage line")?;
     let rachel = line.samples.len() as f32 / line.channels.max(1) as f32 / line.rate.max(1) as f32;
