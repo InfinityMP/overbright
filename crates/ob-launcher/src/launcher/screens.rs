@@ -5273,7 +5273,15 @@ fn build_online(b: &mut Builder, m: &Model) {
     );
     match o.mode {
         Mode::Host => {
-            b.section_a("Address others use (empty: your local network address)");
+            b.toggle("online_portmap", "Open the port on my router automatically (UPnP or NAT-PMP)", o.portmap);
+            if o.portmap {
+                match &m.online_report {
+                    Some(r) if r.kind == "ok" => b.status(Mark::Ok, &r.message),
+                    Some(r) => b.status(Mark::Warn, &r.message),
+                    None => b.row_note("The game asks your router when it starts hosting and tells you here how it went."),
+                }
+            }
+            b.section_a("Address others use (empty: the router's address when it reported one, else your local network address)");
             b.buttons(
                 Align::Left,
                 vec![Ctrl::Field { id: "online_addr", text: o.address.clone(), placeholder: "For example 203.0.113.7".into() }],
@@ -5335,6 +5343,7 @@ impl App<'_> {
 
     fn refresh_online_code(&mut self) {
         let m = &mut self.model;
+        m.online_report = (m.online.on && m.online.portmap).then(|| self.env.online_report()).flatten();
         m.online_code = (m.online.on && m.online.mode == super::online::Mode::Host).then(|| self.env.online_host_code(&m.online));
     }
 
@@ -5343,6 +5352,7 @@ impl App<'_> {
         let before = self.model.online.clone();
         match e {
             Event::Toggle("online_on") => self.model.online.on = !self.model.online.on,
+            Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;
                 o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };

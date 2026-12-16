@@ -22,6 +22,12 @@
 #                    negative check (the client must fail with a connection error, no race, no report)
 #   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
 #                    shows nat-blocked fails because of the router and nothing else)
+#   nat-upnp         the host behind a router that runs miniupnpd (UPnP and NAT-PMP, rootless in the router
+#                    container) and has no forwarded port: the game, with port mapping on, asks for it, takes the
+#                    router's address for its join code and races a client; run once per protocol (UPnP, then
+#                    NAT-PMP); the router holds the mapping while the host runs and none after it quits (#711)
+#   nat-upnp-off     the router without any such service (the port forwarded by hand): the game says the port was not
+#                    opened automatically and the join code made by hand still races
 #   routers          the routers themselves: the cone one keeps port 5555 to two destinations, the symmetric one does
 #                    not, and an unsolicited datagram from another echo port is dropped by both
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair), with two
@@ -59,7 +65,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 wine-60-144 linux-netem three-games nat-blocked nat-forwarded routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -89,7 +95,7 @@ cat > "$CF" <<'EOF'
 FROM docker.io/library/ubuntu:22.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libasound2 libudev1 libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 \
-    libvulkan1 mesa-vulkan-drivers iproute2 nftables python3 && rm -rf /var/lib/apt/lists/*
+    libvulkan1 mesa-vulkan-drivers iproute2 nftables python3 miniupnpd-nftables && rm -rf /var/lib/apt/lists/*
 EOF
 IMG=localhost/overbright-online-host:$(sha256sum "$CF" | cut -c1-12)
 if ! "$PODMAN" image exists "$IMG"; then
@@ -148,6 +154,9 @@ player_touched() {
 # every destination; "symmetric" picks a new random port for each destination (what defeats hole punching). A router
 # without a forwarded port drops everything unsolicited from outside; "forwarded" maps one UDP port to the game inside.
 NB=${NET_BASE:-77}
+# miniupnpd refuses a private address as the router's own, so a router that runs it gets this public-format address as
+# an alias on its outside interface (nothing outside the test network is ever reached) and every router routes to it.
+MAP_EXT=${MAP_EXT:-11.$NB.0.43}
 NETS=()
 net_up() {
   [ -n "${NET_READY:-}" ] && return 0
@@ -161,9 +170,10 @@ net_up() {
   NET_READY=1
 }
 net() { echo "ob-online-$$-$1"; }
-# router_up NAME PUBIP LAN LANIP KIND [UDPPORT]: starts the router and waits until its rules are in.
+# router_up NAME PUBIP LAN LANIP KIND [UDPPORT] [SERVICE]: starts the router and waits until its rules are in.
+# SERVICE "upnp": miniupnpd answers UPnP and NAT-PMP from the router's inside address and opens ports in nftables.
 router_up() {
-  local name=$1 pubip=$2 lan=$3 lanip=$4 kind=$5 fwd=${6:-}
+  local name=$1 pubip=$2 lan=$3 lanip=$4 kind=$5 fwd=${6:-} svc=${7:-}
   local masq=masquerade; [ "$kind" = symmetric ] && masq="masquerade random"
   local script="nft add table ip nat; nft 'add chain ip nat post { type nat hook postrouting priority 100; }'
     nft add rule ip nat post oifname eth0 $masq
@@ -173,12 +183,26 @@ router_up() {
     nft add rule ip filter input iifname eth1 accept
     nft 'add chain ip filter forward { type filter hook forward priority 0; policy drop; }'
     nft add rule ip filter forward ct state established,related accept
-    nft add rule ip filter forward iifname eth1 accept"
+    nft add rule ip filter forward iifname eth1 accept
+    ip route add $MAP_EXT/32 dev eth0 2> /dev/null"
   if [ -n "$fwd" ]; then
     script="$script
     nft 'add chain ip nat pre { type nat hook prerouting priority -100; }'
     nft add rule ip nat pre iifname eth0 udp dport $fwd dnat to ${lanip%.*}.10:$fwd
     nft add rule ip filter forward ct status dnat accept"
+  fi
+  if [ -n "$svc" ]; then
+    # miniupnpd (nftables build): its own tables, hooked beside ours; a forwarded packet must be accepted by every
+    # forward chain, so ours lets through what the NAT destination-rewrote.
+    script="$script
+    nft add rule ip filter forward ct status dnat accept
+    nft 'add chain ip nat pre { type nat hook prerouting priority -100; }'
+    ip addr add $MAP_EXT/32 dev eth0
+    printf '%s\\n' ext_ifname=eth0 ext_ip=$MAP_EXT listening_ip=eth1 enable_natpmp=yes enable_upnp=yes secure_mode=no \\
+      system_uptime=yes 'allow 1024-65535 ${lanip%.*}.0/24 1024-65535' \\
+      'deny 0-65535 0.0.0.0/0 0-65535' > /tmp/mu.conf
+    miniupnpd -f /tmp/mu.conf -d > /tmp/mu.log 2>&1 &
+    sleep 2; pgrep -x miniupnpd > /dev/null || { cat /tmp/mu.log; echo miniupnpd-failed; }"
   fi
   script="$script
     echo router-ready; exec sleep 3600"
@@ -188,6 +212,7 @@ router_up() {
     --cap-add NET_ADMIN --sysctl net.ipv4.ip_forward=1 "$IMG" sh -c "$script" > "$O/router-$name.log" 2>&1 || return 1
   local _
   for _ in $(seq 50); do
+    "$PODMAN" logs "$name" 2> /dev/null | grep -q '^miniupnpd-failed' && return 1
     "$PODMAN" logs "$name" 2> /dev/null | grep -q '^router-ready' && return 0
     sleep 0.2
   done
@@ -231,7 +256,7 @@ run_case() {
     net_up || { fail "$name" "$NET_WHY"; return; }
   fi
   local hname="ob-online-$$-$N-host" rname=""
-  local hnet=() hip adv pre=":"
+  local hnet=() hip adv pre=":" henv=()
   case $htopo in
     public) hnet=(--network "$(net pub):ip=10.$NB.0.10"); adv=10.$NB.0.10 ;;
     blocked | forwarded)
@@ -239,6 +264,19 @@ run_case() {
       router_up "$rname" "10.$NB.0.43" lh "10.$NB.3.2" cone "$([ "$htopo" = forwarded ] && echo "$port")" \
         || { fail "$name" "the host's router did not start (podman logs $rname)"; return; }
       hnet=(--network "$(net lh):ip=10.$NB.3.10"); adv=10.$NB.0.43; pre="ip route replace default via 10.$NB.3.2" ;;
+    mapped:* | mapoff)
+      # mapped:PROTO: the router runs miniupnpd and the game asks (PROTO upnp or natpmp); no address is typed, the join
+      # code takes what the router reports. mapoff: no service; the port is forwarded by hand and the address typed.
+      rname="ob-online-$$-$N-rh"
+      if [ "$htopo" = mapoff ]; then
+        router_up "$rname" "10.$NB.0.43" lh "10.$NB.3.2" cone "$port" || { fail "$name" "the host's router did not start (podman logs $rname)"; return; }
+        adv=10.$NB.0.43; henv+=(-e OVERBRIGHT_ONLINE_PORTMAP=on)
+      else
+        router_up "$rname" "10.$NB.0.43" lh "10.$NB.3.2" cone "" upnp || { fail "$name" "the host's miniupnpd router did not start (podman logs $rname)"; return; }
+        adv=""; henv+=(-e OVERBRIGHT_ONLINE_PORTMAP="${htopo#mapped:}")
+      fi
+      henv+=(-e OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1 -e OVERBRIGHT_ONLINE_STATUS=/work/portmap-status.txt)
+      hnet=(--network "$(net lh):ip=10.$NB.3.10"); pre="ip route replace default via 10.$NB.3.2" ;;
     legacy) hnet=(-p "127.0.0.1:$port:$port/udp"); adv=127.0.0.1 ;;
   esac
   local net_cmd=":"
@@ -251,7 +289,7 @@ run_case() {
     -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE="$RACE_MODE" -e OB_ONLINE_REPORT=/work/report.txt)
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
-    -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id -e OVERBRIGHT_ONLINE_ADVERTISE="$adv" \
+    -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id ${adv:+-e OVERBRIGHT_ONLINE_ADVERTISE="$adv"} "${henv[@]}" \
     -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" \
     "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
@@ -270,6 +308,18 @@ run_case() {
     stop_ctr "$hname"; wait "$hpid" 2> /dev/null
     fail "$name" "the host printed no join code; $d/host.log"; return
   fi
+  # Port mapping: while the host runs the router holds the mapping and the game said so; without a service it said why not.
+  local mapwhy=()
+  case $htopo in
+    mapped:*)
+      local proto_name="UPnP"; [ "${htopo#mapped:}" = natpmp ] && proto_name="NAT-PMP"
+      grep -q "online: port mapping: port opened automatically ($proto_name)" "$d/host.log" || mapwhy+=("the host did not say the port was opened by $proto_name ($d/host.log)")
+      "$PODMAN" exec "$rname" nft list ruleset > "$d/router-during.txt" 2>&1
+      grep -q "dport $port" "$d/router-during.txt" || mapwhy+=("the router holds no mapping for port $port while the host runs ($d/router-during.txt)")
+      grep -q '^portmap ok' "$d/host/portmap-status.txt" 2> /dev/null || mapwhy+=("the status file does not say ok ($d/host/portmap-status.txt)") ;;
+    mapoff)
+      grep -q 'online: port mapping: port not opened automatically' "$d/host.log" || mapwhy+=("the host did not say why the port was not opened ($d/host.log)") ;;
+  esac
   # The clients: each in its own container behind its own router (or direct / on this machine).
   local cpids=() crcs=() n=0 clname
   for spec in "${clients[@]}"; do
@@ -308,7 +358,7 @@ run_case() {
     cpids+=($!)
   done
   for n in $(seq "$nclients"); do wait "${cpids[$((n - 1))]}"; crcs+=($?); done
-  local why=()
+  local why=("${mapwhy[@]}")
   if [ "$expect" = no-join ]; then
     # The host must still be waiting alone: stop it by name.
     stop_ctr "$hname"; wait "$hpid" 2> /dev/null
@@ -333,6 +383,11 @@ run_case() {
   while kill -0 "$hpid" 2> /dev/null && [ $i -lt 120 ]; do sleep 1; i=$((i + 1)); done
   kill -0 "$hpid" 2> /dev/null && stop_ctr "$hname"
   wait "$hpid"; local hrc=$?
+  if [[ $htopo == mapped:* ]]; then
+    # The host has quit: its mapping must be gone (the router container is still up).
+    "$PODMAN" exec "$rname" nft list ruleset > "$d/router-after.txt" 2>&1
+    ! grep -q "dport $port" "$d/router-after.txt" || why+=("the mapping for port $port is still in the router after the host quit ($d/router-after.txt)")
+  fi
   local h=$d/host/report.txt
   local reps=("host:$h")
   for n in $(seq "$nclients"); do
@@ -528,6 +583,10 @@ for c in $CASES; do
     three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;
     nat-blocked) run_case "$c" 60 blocked 0 no-join linux:60:cone ;;
     nat-forwarded) run_case "$c" 60 forwarded 0 race linux:60:cone ;;
+    nat-upnp)
+      run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
+      run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;
+    nat-upnp-off) run_case "$c" 60 mapoff 0 race linux:60:cone ;;
     routers) run_routers ;;
     socket-trace) run_socket_trace ;;
     *) ck_die "unknown case $c" ;;

@@ -235,7 +235,7 @@ fn the_game_hosts_a_sprint_with_a_bot() {
     game.explore(None).unwrap();
     let cfg = OnlineConfig {
         name: "Host".into(),
-        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0 },
+        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
     };
     game.online_net_begin(cfg);
     let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
@@ -342,7 +342,7 @@ fn sprint_start_at(fps: u32, stall_ms: u64) -> StartAt {
     game.explore(None).unwrap();
     let cfg = OnlineConfig {
         name: "Host".into(),
-        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0 },
+        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
     };
     game.online_net_begin(cfg);
     let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();

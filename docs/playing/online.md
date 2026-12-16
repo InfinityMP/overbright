@@ -39,16 +39,24 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 2. Switch **Online play** on.
 3. Type **Your name** (up to 24 characters).
 4. Set **Mode** to **Host a game**.
-5. **Address others use**: leave it empty on a local network (the launcher uses this computer's local
+5. Optional, for the internet: switch **Open the port on my router automatically (UPnP or NAT-PMP)** on. When
+   you press **Play**, the game asks your router to forward UDP port 27020 (the two ways home routers allow
+   this), renews the request while you host and removes it when the game ends. The page then says "port opened
+   automatically" or why not, and **Address others use** takes the public address the router reports when you
+   leave it empty. If the router reports an address your provider shares among many customers
+   (100.64.0.0/10, "carrier-grade NAT"), the page says that forwarding cannot work. It is off by default and
+   only a host asks; with Online play off nothing is sent. Some routers switch UPnP off; then forward the port by
+   hand as below.
+6. **Address others use**: leave it empty on a local network (the launcher uses this computer's local
    address). For the internet, type your public IP address.
-6. The page shows the **Join code** (for example `K7Q2-9XMB-RT47-AB`: 14 characters for an IPv4 address on the
+7. The page shows the **Join code** (for example `K7Q2-9XMB-RT47-AB`: 14 characters for an IPv4 address on the
    usual port) and, under it, the **Room code** that is enough for players on the same network (for example
    `R7KQ-2XMB-T4A`: 11 characters). Press **Copy** and send the code to the other players. A new code is made for
    every game you host, so copy the code again before you press Play, and again next time.
-7. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
+8. Press **Play**. The game starts and hosts. If somebody tries five wrong codes, the game makes a new code and
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
-8. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Sprint**, then
+9. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Sprint**, then
    the sprint track.
 
 ## Join a game
@@ -147,7 +155,7 @@ not offer long codes and takes no new player with one. The dedicated server stil
 ## What is not there yet (#616)
 
 - One room per host, up to eight players. No server list and no matchmaking: players share the join code.
-- No connection through routers without a forwarded port (no NAT traversal or relay).
+- No connection through routers that neither forward the port by hand nor allow UPnP / NAT-PMP (no hole punching or relay yet). PCP and IPv6 pinholes are not asked for (#616).
 - Only sprint races online. Circuit, drift, drag, street X, URL and outrun races and the career are offline.
 - No collisions between players, and no text or voice chat in the game.
 - All players need a release with the same online protocol; a game with another one is refused with a
@@ -181,6 +189,10 @@ not offer long codes and takes no new player with one. The dedicated server stil
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
   `online_presence.rs` (the other players' cars, render-only), `online_sprint.rs` (the sprint flow).
+- Port mapping (`crates/ob-net/src/portmap.rs`, no extra dependency: NAT-PMP is one UDP datagram and UPnP an SSDP search plus
+  three SOAP calls): only a host with `OVERBRIGHT_ONLINE_PORTMAP` set (`on`, `upnp`, `natpmp`; the launcher sets `on`) asks the
+  router. The result goes to the log, to stdout (`online: port mapping: ...`) and to the file named by
+  `OVERBRIGHT_ONLINE_STATUS`, which the launcher's page reads. Every socket it opens is counted by `ob_net::network_attempts()`.
 - Off by default: the game makes a connection only when the launcher passes `OVERBRIGHT_ONLINE_HOST` or
   `OVERBRIGHT_ONLINE_JOIN`, which it does only with **Online play** on. The tests
   `online_off_makes_no_network_attempt` and `a_game_without_online_ticks_without_a_network_attempt` count
