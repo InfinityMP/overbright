@@ -17,7 +17,7 @@ editor's work files (`work/` and every name starting with a dot) are never in th
 
 A mod that adds a car or changes record values carries them too. The `.zip` holds the mod's files as they are; the
 `.obpk` holds `cars/added.toml` with the unit files of each car it declares (`cars/<NAME>/`), the add-on parts of
-`cars/parts.toml` ([Add-on parts](add-on-parts.md)), every `records/<kind>.toml` that reads, and the strings of
+`cars/parts.toml` ([Add-on parts](add-on-parts.md)), `vinyls/vinyls.toml` with the pictures of its vinyls ([Add-on vinyls](add-on-vinyls.md)), every `records/<kind>.toml` that reads, and the strings of
 `text/<language>/strings.toml` and `language.toml` ([Translations](translations.md)); a file that does not read is
 left out, and Studio's checks name it. The `.obpk` also holds the engine table overrides (`tables/<name>.toml`), the
 engine sounds (`audio/engine/`), the car builds (`builds/`), the HUD layout, UI art (`frontend/textures/images/`,

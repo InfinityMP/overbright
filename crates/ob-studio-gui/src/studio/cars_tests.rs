@@ -209,6 +209,47 @@ fn the_mods_added_parts_are_listed_with_their_checks() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+#[test]
+fn the_mods_added_vinyls_are_listed_with_the_cars_they_have_pictures_for() {
+    let d = maps("vinyls");
+    let mod_dir = d.join(FOLDER);
+    let mut s = page(&d);
+    s.cars.cars.feed(bases(), None, true);
+    let text = |s: &Studio| {
+        s.cars
+            .cars
+            .items()
+            .iter()
+            .map(|i| match i {
+                super::lists::Item::Head(h) => h.to_string(),
+                super::lists::Item::Row { name, value, .. } => format!("{name} | {value}"),
+                super::lists::Item::Text { text, .. } => text.clone(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(text(&s).contains("No vinyls added"));
+    for car in ["PEUGOT", "GHOST"] {
+        let dir = mod_dir.join("vinyls/images/FLAMES_PRO");
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255])).save(dir.join(format!("{car}.png"))).unwrap();
+    }
+    let toml = "[[vinyl]]\nid = \"flames_pro\"\ngroup = \"Flames\"\nlevel = 2\nlabel = \"Pro Flames\"\n\n[[vinyl]]\nid = \"bare\"\ngroup = 1\n";
+    s.cars.cars.feed_vinyls(Some(toml), &mod_dir);
+    let t = text(&s);
+    assert!(t.contains("Pro Flames | Flames · level 2 · GHOST, PEUGOT"), "{t}");
+    assert!(t.contains("Pro Flames: no car GHOST"), "{t}");
+    assert!(t.contains("BARE: no picture in vinyls/images/BARE/<CAR>.png"), "{t}");
+    s.cars.cars.feed_vinyls(Some("[[vinyl"), &mod_dir);
+    assert!(text(&s).contains("list of added vinyls does not read"));
+    s.cars.cars.feed_vinyls(None, &mod_dir);
+    assert!(text(&s).contains("No vinyls added"));
+    s.frame(raw_input((1280, 800), 1.0, 0, vec![]));
+    frames(&mut s, (1280, 800), 1.0, 2);
+    let _ = std::fs::remove_dir_all(d);
+}
+
 fn parts_doc(maps: &std::path::Path) -> Option<String> {
     let h = History::open_read(&maps.join(FOLDER), &store::editor_dir(maps, FOLDER), &ob_studio::mod_docs(&maps.join(FOLDER)), Arc::new(history::disk::Real)).unwrap();
     h.doc(ob_studio::cars::parts::FILE).map(str::to_string)

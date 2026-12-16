@@ -34,7 +34,7 @@ impl Profile {
     /// Whether any car of the profile has an add-on part fitted or owned.
     pub fn has_added_parts(&self) -> bool {
         let d = addon_parts::declared();
-        if d.parts.is_empty() {
+        if d.is_empty() {
             return false;
         }
         let any = |installed: &BTreeMap<u8, u32>, owned: &BTreeSet<(u8, u32)>| {
@@ -68,7 +68,7 @@ impl Profile {
     pub fn added_entries(&self) -> Vec<Entry> {
         let mut out = Vec::new();
         let d = addon_parts::declared();
-        if d.parts.is_empty() {
+        if d.is_empty() {
             return out;
         }
         for i in 0..self.slots.len().min(CAR_SLOTS) {
@@ -235,6 +235,101 @@ mod tests {
         let mut again = sold.clone();
         again.apply_added_parts(&after);
         assert!(again.installed.get(&9).is_none() && !again.owned.contains(&(9, added)), "no free part");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// A pack's vinyl is listed for the car it has art for only, bought and fitted on a layer, kept beside the native
+    /// save (which never names it), restored after a reload, kept while the pack is off, and painted with the pack's
+    /// picture through the original's layers; the other cars' vinyl walks are the original's.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn an_added_vinyl_is_bought_fitted_kept_and_painted() {
+        use ob_formats::formats::hash::bin_hash;
+        use ob_formats::formats::parts::PartDb;
+        let _serial = ob_assets::mod_packs::test_lock();
+        let home = std::env::temp_dir().join(format!("ob-addon-vinyls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        ob_core::platform::dirs::set_thread_data_home(home.clone());
+        let _c = ob_core::cache::override_dir(home.join("cache"));
+        ob_assets::mod_packs::set_base(None);
+        let root = crate::testkit::game_root();
+        let globalb = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN").unwrap();
+        let base_db = PartDb::load(&globalb).unwrap();
+        let dir = ob_assets::mod_packs::mods_dir().join("obvinyls");
+        let art = dir.join("vinyls/images/FLAMES_PRO");
+        std::fs::create_dir_all(&art).unwrap();
+        std::fs::write(
+            dir.join("pack.toml"),
+            "format = 2\nkind = \"mod\"\nid = \"obvinyls\"\nname = \"Test vinyls\"\nversion = \"1.0.0\"\nauthors = [\"Test\"]\n\
+             licence = \"CC0-1.0\"\noverbright = \">=0.1\"\norigin = \"own-work\"\nshare = \"local-only\"\ncontents = [\"cars\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(ob_assets::car::addon_vinyls::FILE),
+            "[[vinyl]]\nid = \"flames_pro\"\ngroup = \"Flames\"\nlabel = \"Pro Flames\"\nremap = true\n",
+        )
+        .unwrap();
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 0, 0, 255])).save(art.join("PEUGOT.png")).unwrap();
+        let order = ob_assets::mod_packs::mods_dir().join("order.txt");
+        std::fs::write(&order, "# Overbright mods v1\nobvinyls\n").unwrap();
+        ob_assets::mod_packs::mount(&[]);
+        let added = bin_hash("OB_FLAMES_PRO");
+        assert!(addon_parts::is_added(added));
+
+        let mut db = PartDb::load(&globalb).unwrap();
+        let walks: Vec<_> = ["PEUGOT", "FOCUS", "COROLLA"]
+            .iter()
+            .flat_map(|c| (0x40..=0x43).map(move |s| (*c, s)))
+            .map(|(c, s)| db.slot_parts(c, s).iter().map(|p| p.hash).collect::<Vec<_>>())
+            .collect();
+        let applied = addon_parts::extend_part_db(&mut db);
+        assert_eq!(applied.vinyls.vinyls.len(), 1, "{:?}", applied.vinyls.refused);
+        // Only the car with art gets it, last; every other walk, and the original's order, is unchanged.
+        for (n, (c, s)) in ["PEUGOT", "FOCUS", "COROLLA"].iter().flat_map(|c| (0x40..=0x43).map(move |s| (*c, s))).enumerate() {
+            let now: Vec<u32> = db.slot_parts(c, s).iter().map(|p| p.hash).collect();
+            if c == "PEUGOT" {
+                assert_eq!(&now[..now.len() - 1], &walks[n][..], "{c} {s:#x}");
+                assert_eq!(now.last(), Some(&added));
+            } else {
+                assert_eq!(now, walks[n], "{c} {s:#x}");
+            }
+        }
+
+        let data = CareerData::load(&root).unwrap();
+        let ctx = NativeContext::new(&root, &data);
+        let base = fresh_save("TESTER");
+        let mut p = Profile::from_native(&base, &ctx);
+        p.take_stock_car(0, "PEUGOT");
+        p.own_part(0x41, added);
+        p.fit_visual(&db, 0x41, added);
+        assert_eq!(p.installed.get(&0x41), Some(&added));
+        assert!(p.has_added_parts());
+        let mut plain = p.clone();
+        plain.installed.remove(&0x41);
+        plain.owned.remove(&(0x41, added));
+        let native = p.to_native(&base, &ctx);
+        assert_eq!(native.payload, plain.to_native(&base, &ctx).payload, "the native save never names the vinyl");
+        assert!(!native.payload.windows(4).any(|w| w == added.to_le_bytes()));
+        let side = p.added_side_text("", &[]);
+        assert!(side.contains(&added.to_string()) && side.contains("career:0"), "{side}");
+        let mut q = Profile::from_native(&native, &ctx);
+        q.apply_added_parts(&side);
+        assert_eq!(q.installed.get(&0x41), Some(&added));
+        assert!(q.owned.contains(&(0x41, added)));
+        // Painted: the layer takes the pack's picture (scaled to the skin) with the original's recolour.
+        let layers = ob_assets::car::vinyl_layers(&root.join("CARS/PEUGOT"), "PEUGOT", &db, &q.installed);
+        assert_eq!(layers.len(), 1);
+        assert_eq!((layers[0].image.width, layers[0].mask.width), (512, 512));
+        assert!(layers[0].remap.is_some());
+        // Pack off: not applied, kept for its return; the layer is empty.
+        std::fs::write(&order, "# Overbright mods v1\n-obvinyls\n").unwrap();
+        ob_assets::mod_packs::mount(&[]);
+        let mut off = Profile::from_native(&native, &ctx);
+        off.apply_added_parts(&side);
+        assert!(off.installed.get(&0x41).is_none());
+        assert_eq!(off.added_side_text(&side, &[]), side, "kept while the pack is off");
+        let off_db = PartDb::load(&globalb).unwrap();
+        assert!(ob_assets::car::vinyl_layers(&root.join("CARS/PEUGOT"), "PEUGOT", &off_db, &q.installed).is_empty());
         let _ = std::fs::remove_dir_all(&home);
     }
 }

@@ -339,6 +339,37 @@ fn car_and_record_files(dir: &Path) -> (Vec<(String, Vec<u8>)>, bool, bool) {
         cars = true;
         out.push((crate::car::addon_parts::FILE.to_string(), text.into_bytes()));
     }
+    // The add-on vinyls (docs/modding/add-on-vinyls.md): `vinyls/vinyls.toml` with the pictures it can use.
+    if let Ok(text) = std::fs::read_to_string(dir.join(crate::car::addon_vinyls::FILE))
+        && let Ok(decls) = crate::car::addon_vinyls::read_declarations(&text, "export", dir)
+        && !decls.is_empty()
+    {
+        cars = true;
+        out.push((crate::car::addon_vinyls::FILE.to_string(), text.into_bytes()));
+        for v in &decls {
+            let Some(folder) = ob_core::dir_order::read_dir(dir.join(crate::car::addon_vinyls::IMAGES))
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(&v.id) && e.path().is_dir())
+                .map(|e| e.path())
+            else {
+                continue;
+            };
+            let mut names: Vec<_> =
+                ob_core::dir_order::read_dir(&folder).into_iter().flatten().flatten().filter(|e| e.path().is_file()).collect();
+            names.sort_by_key(|e| e.file_name());
+            for e in names {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.to_ascii_lowercase().ends_with(".png")
+                    && let Ok(b) = std::fs::read(e.path())
+                {
+                    out.push((format!("{}/{}/{n}", crate::car::addon_vinyls::IMAGES, v.id.to_ascii_uppercase()), b));
+                }
+            }
+        }
+    }
     for kind in ob_asset_format::records::KINDS {
         let rel = format!("records/{kind}.toml");
         let Ok(bytes) = std::fs::read(dir.join(&rel)) else { continue };

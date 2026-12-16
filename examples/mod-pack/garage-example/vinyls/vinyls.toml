@@ -1,0 +1,10 @@
+# Vinyls this mod adds to the Graphics Shop (see docs/modding/add-on-vinyls.md).
+# The picture for each car is vinyls/images/<ID>/<CAR>.png (and <CAR>.mask.png).
+
+[[vinyl]]
+id = "stripe"           # the picture is named <car>_OB_STRIPE in the game
+group = "Stripes"
+level = 1
+remap = true            # red weighs the layer's colour 1, green colour 2
+colours = 2
+label = "OB Stripes"

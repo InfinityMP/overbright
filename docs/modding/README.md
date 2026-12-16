@@ -40,6 +40,7 @@ art; every pack is one you add yourself.
 |---|---|
 | [Example mod pack](example-pack.md) | An added car, its values, a preset ride and a career change in one small pack you can copy. |
 | [Add-on cars (in progress)](add-on-cars.md) | Where a pack puts an added car's files and declares it (`cars/added.toml`), the one registry that gives it a record, a type slot, parts and presets, the clash list, and why original cars and native saves are never touched. |
+| [Add-on vinyls](add-on-vinyls.md) | Vinyls a pack adds to the Graphics Shop (`vinyls/vinyls.toml` and pictures) for the cars it has art for: bought, fitted, painted with the original's layers and colours, kept in the sidecar and carried in a pack file. |
 | [Add-on parts](add-on-parts.md) | Parts a pack adds for any car (`cars/parts.toml`): bought, fitted and kept in the sidecar, last in their slot's walk so no native save moves. |
 | [Car builds](car-builds.md) | A car with its parts, paint, vinyls and performance upgrades as one small versioned file in a mod (`builds/`), saved and loaded in Studio, shared with the mod's export, and what a build of an added car needs. |
 

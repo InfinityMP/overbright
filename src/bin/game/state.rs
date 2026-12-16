@@ -224,6 +224,9 @@ impl Game {
         // The packs' add-on parts (docs/modding/add-on-parts.md): last in their slots' walks, so the shops list
         // them after the original's. The native context above holds none.
         let addon = ob_assets::car::addon_parts::extend_part_db(&mut parts);
+        if !addon.vinyls.vinyls.is_empty() {
+            log::info!("add-on vinyls: {}", addon.vinyls.vinyls.iter().map(|v| format!("{} ({})", v.id, v.source)).collect::<Vec<_>>().join(", "));
+        }
         if !addon.parts.is_empty() {
             log::info!("add-on parts: {}", addon.parts.iter().map(|p| format!("{} ({})", p.name, p.source)).collect::<Vec<_>>().join(", "));
         }
