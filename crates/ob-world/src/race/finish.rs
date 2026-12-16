@@ -4,7 +4,7 @@
 use crate::*;
 
 /// How a race ended: the player's finish time, the finishing order and each racer's place.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RaceOutcome {
     /// The player's finish time (the race-over hold's `RaceTick::Finished`).
     pub time: f32,

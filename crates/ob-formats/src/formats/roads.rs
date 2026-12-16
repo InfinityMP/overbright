@@ -680,7 +680,7 @@ pub struct RoadNode {
 /// road (+0x10) and its driving direction (+0x28); +0x38 how far
 /// (|Δx| + |Δy|, m) a point must be from the last ask before 0x5DA340
 /// locates again (0 from 0x5DA300 / 0x5DEDA0: every time).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Locator {
     pub node: Option<usize>,
     pub t: f32,

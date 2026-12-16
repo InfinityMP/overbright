@@ -4,7 +4,7 @@ use glam::Vec3;
 /// fits a cubic from the current value and slope to the target with zero
 /// slope, then moves `dt / duration` of the way along it. The slope is kept
 /// per unit of that curve, so the motion stays smooth when the target moves.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ease {
     pub(super) value: f32,
     pub(super) slope: f32,
@@ -35,7 +35,7 @@ impl Ease {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ease3([Ease; 3]);
 
 impl Ease3 {
@@ -67,7 +67,7 @@ impl Ease3 {
 
 /// A car-space vector scaled and clamped: how far a point lags behind
 /// acceleration.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Lag {
     pub(super) scale: Vec3,
     min: Vec3,
@@ -81,7 +81,7 @@ impl Lag {
 }
 
 /// One 0xB0-byte tuning record (tables at 0x7EC610, one per view kind).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Tuning {
     /// Ease durations, seconds: eye, look-at point, field of view, lean.
     pub(super) ease: [f32; 4],

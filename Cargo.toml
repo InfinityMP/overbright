@@ -28,7 +28,7 @@ bytemuck = { version = "1", features = ["derive"] }
 # glam stays on the system C library's sin/cos/atan2 until #701 (the one math rebase): its `libm` feature (pure-Rust
 # math, the same bits everywhere) moves the simulation's state hashes (measured in #700: --flow firstrace, postrace and
 # --playthrough differ from the first affected tick on; firstdrag does not), so #701 turns it on with the call sites.
-glam = { version = "0.32", features = ["bytemuck"] }
+glam = { version = "0.32", features = ["bytemuck", "serde"] }
 # The pure-Rust math ob_core::detmath is made of (issue #700).
 libm = "0.2"
 wgpu = "30"
@@ -51,6 +51,8 @@ toml = { version = "1.1.4", default-features = false, features = ["parse", "serd
 serde = { version = "1.0.229", features = ["derive"] }
 semver = "1.0.28"
 serde_json = { version = "1.0.137", features = ["float_roundtrip"] }
+# The world state file's body (ob-world `state_file`, docs/developing/state-file.md).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 libc = "0.2"
 ab_glyph = "0.2.32"
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -11,7 +11,7 @@ use crate::*;
 /// skill row is the human's −2 ([`SpeedTarget::human`]); the driver's
 /// throttle cap 1 (0x425B44: the controller's +0x14 object is class 1,
 /// not 2).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Autopilot {
     pub route: Option<ob_sim::ai::route::RacerRoute>,
     pub speed: ob_sim::ai::route::SpeedTarget,

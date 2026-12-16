@@ -106,7 +106,7 @@ pub fn lane_allowed(route: &RacerRoute, routes: &AiRoutes, from: usize, to: usiz
 }
 
 /// The player's lane request (DragCarController +0x7B4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Request {
     /// 0: towards the lower lanes (0x41D720(−4)).
     Left,
@@ -120,7 +120,7 @@ pub enum Request {
 /// A racer's lane in a drag race: the controller's lane record (+0x30C:
 /// lane, offset 0, rate) and, for the player, the DragCarController's lane
 /// change state.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct DragLane {
     /// The lane (2–5, read as 6–9 travelled backward); None until the lane
     /// action first takes the nearest one.

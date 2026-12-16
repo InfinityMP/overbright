@@ -12,7 +12,7 @@
 /// 2·10⁶ steps of 0x12345678 at the main menu). The window seeds with
 /// [`GameRng::boot`]; headless runs (shots, tests, flows) keep the static
 /// value so they stay reproducible (check aid, not native).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct GameRng(pub u32);
 
 impl Default for GameRng {

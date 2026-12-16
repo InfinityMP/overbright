@@ -131,7 +131,7 @@ pub type Raw<'a> = [Side<'a>; 2];
 pub const EXACT: Raw<'static> = [Side::NONE; 2];
 
 /// The vertex sets remembered between calls for one hull/polygon pair.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct PairCache {
     a: Vec<usize>,
     b: Vec<usize>,

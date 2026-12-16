@@ -87,7 +87,7 @@ pub struct TrackGround {
 }
 
 /// One car's ground-query state (its collision context).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct GroundQuery {
     /// Where the section was last chosen, and how far inside it that was.
     anchor: Option<Vec2>,

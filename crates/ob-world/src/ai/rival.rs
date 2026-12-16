@@ -69,7 +69,7 @@ pub struct Rival {
 /// +0x30, the performance object's gearing top speed (traced: writer
 /// 0x5B5CB5 in 0x5B5AC0; 73.76 / 67.05 / 75.10 m/s for the 206 / 240SX /
 /// MIATA under Wine, `Handling::gearing_top_speed`).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct BeltState {
     pub belt: Option<ob_sim::ai::belt::Belt>,
     pub block: f32,

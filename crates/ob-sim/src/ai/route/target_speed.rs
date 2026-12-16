@@ -61,7 +61,7 @@ pub struct LineSpeed {
 
 /// One opponent's target speed state (controller +0x700 / +0x704 /
 /// +0x72C / +0x770).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SpeedTarget {
     pub(super) skill: usize,
     /// The controller's skill row (vtable +0x78, racer info +0x901) was

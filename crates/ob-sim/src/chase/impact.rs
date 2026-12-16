@@ -48,7 +48,7 @@ const RATE: f32 = 17.0;
 const TURN: (f32, f32) = (-1200.0, 2000.0);
 
 /// One player's shake slot (0x865360 + player × 0x20).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ImpactShake {
     /// +0x00: −amplitude · the weighted acceleration's direction (world).
     vector: Vec3,

@@ -15,7 +15,7 @@ pub struct NodeEdges {
 /// The crash camera's record (director +0x268, filled by Camera_Factory
 /// 0x5F1FE0 case 0x0F and re-aimed by case 0x10) as its mover 0x44BEA0
 /// copies it, with the second shot's place (director +0x290).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CrashShot {
     /// The eye (record +0x54 → director +0x270 / +0x280: two equal
     /// points, so the eye path 0x573490 stands still).

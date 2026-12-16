@@ -1,7 +1,7 @@
 use super::*;
 
 /// One FuturePoint (0x7C bytes in the game).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct FuturePoint {
     pub(super) record: usize,
     pub(super) cp: usize,
@@ -27,7 +27,7 @@ pub(super) struct FuturePoint {
 /// A turn record (walk +0xD4 + 0x80·k, five at most, count +0xD0), written
 /// by 0x41EE20 when the walk takes a turn junction (bit 26) and refreshed by
 /// 0x422780 (its corner points, 0x41F8E0) on every list update.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Turn {
     /// +0x148: the index of the point before the turn's target (the list's
     /// count − 2 once the target is appended).
@@ -53,7 +53,7 @@ pub(super) struct Turn {
 }
 
 /// One racer's walk along the route.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RacerRoute {
     pub(super) points: Vec<FuturePoint>,
     pub(super) turns: Vec<Turn>,

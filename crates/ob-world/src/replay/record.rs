@@ -6,6 +6,7 @@ use crate::*;
 /// the player's inputs each frame after. The game records its joylog
 /// channels; the clone records its `Controls` and the frame's dt, plus the
 /// keys that change the car between frames (inferred stand-ins).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Recording {
     pub start: RaceSnapshot,
     pub frames: Vec<ReplayFrame>,
@@ -32,6 +33,7 @@ pub struct Recording {
 
 /// A LAP_SNAPSHOT: the race's state at the start of frame `frame`, `time`
 /// seconds after the green light (snapshot +0x28 / 4000).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct LapSnapshot {
     pub time: f32,
     pub frame: usize,
@@ -166,7 +168,7 @@ impl Recording {
 }
 
 /// One recorded race frame.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ReplayFrame {
     pub controls: Controls,
     pub dt: f32,

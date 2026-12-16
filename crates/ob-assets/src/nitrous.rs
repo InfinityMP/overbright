@@ -29,7 +29,7 @@ pub fn refill_fraction(points: f32) -> f32 {
 }
 
 /// The tank (car +0x454..+0x460).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tank {
     /// Its size, ticks (+0x414): capacity × 4000.
     pub size: i32,

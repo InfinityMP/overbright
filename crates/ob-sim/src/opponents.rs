@@ -137,7 +137,7 @@ impl StageSkill {
 }
 
 /// One opponent as 0x5260C0 lines it up.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Entrant {
     pub name: String,
     /// Car type index.

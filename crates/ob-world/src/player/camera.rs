@@ -6,7 +6,7 @@ use ob_sim::drive::CarState;
 use super::Drive;
 
 /// The player's impact shake (`ob_sim::chase::impact`) on the tick.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Impact {
     /// Slot 0 (0x865360): triggered after the player's world update
     /// (`Drive::impact_trigger`), stepped once a world frame after the

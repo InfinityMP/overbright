@@ -1,7 +1,7 @@
 /// The turbo's boost (engine +0x98..+0xAC; 0x5A0F40, run by the engine's
 /// tidy-up 0x5AA770 after the limiter test with the sub-step's dt
 /// 0x7FC800). Only the HUD's turbo needle (0x5ECED0 → 0x4C6B80) reads it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Turbo {
     /// +0x98: the largest turbo curve point (physics +0x334, from 0;
     /// 0x457B00 at 0x5AA6D4). The turbo runs only above 0.

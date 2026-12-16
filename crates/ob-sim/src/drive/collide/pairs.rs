@@ -21,6 +21,23 @@ pub(crate) fn next_record() -> u64 {
     RECORDS_MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
+/// Where the two stamp counters stand ([`next_pair`], [`next_record`]). They are process-wide, so a world's state
+/// (ob-world's `WorldSnapshot`) keeps them: the stamps it holds came from them.
+pub fn collision_stamps() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (PAIRS_MADE.load(Relaxed), RECORDS_MADE.load(Relaxed))
+}
+
+/// The stamp counters raised to at least `at` (a restored world's [`collision_stamps`]), never lowered: a pair or
+/// record made after a restore is then newer than every one the restored world holds, as in the uninterrupted run
+/// (only their order is read), and another world's stamps keep their order too. In a new process the stamps after a
+/// restore are the uninterrupted run's own.
+pub fn raise_collision_stamps(at: (u64, u64)) {
+    use std::sync::atomic::Ordering::Relaxed;
+    PAIRS_MADE.fetch_max(at.0, Relaxed);
+    RECORDS_MADE.fetch_max(at.1, Relaxed);
+}
+
 /// The sliding speed a push hands the record (0x5AF0F0 → 0x5A9630's third
 /// argument, record +0x40): the contact's relative velocity less its part
 /// along the normal (0x43D0C0), its length — the same tangent the friction
@@ -33,7 +50,7 @@ pub fn slide_speed(v: Vec3, normal: Vec3) -> f32 {
 /// (witness +0x08) and since its last push (+0x0C, 0x5A9630), the point
 /// of that push (+0x30), and whether the polygon is upright (|n.z| < 0.1
 /// on the polygon's normal, body +0x60 → +0x78: 0x5A0170).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ContactRecord {
     pub age: f32,
     pub life: f32,
@@ -62,7 +79,7 @@ pub struct ContactRecord {
 }
 
 /// What a live record touches, for the AI's contact tests.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Touching {
     /// A track polygon, upright or not (0x5A0170).
     Track { upright: bool },
@@ -74,7 +91,7 @@ pub enum Touching {
 /// One of the car's live contact records in the pair list's order (car
 /// +0x3C, walked by 0x5A0830): seconds since it was made and since its
 /// last push, that push's point (world) and what it touches.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ContactNote {
     pub life: f32,
     pub age: f32,
@@ -97,7 +114,7 @@ pub struct Racer<'a> {
 
 /// A pair of cars the collision step keeps between frames (0x5A0350):
 /// the distance query's remembered vertices and the pair's contact record.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(in crate::drive) struct CarPair {
     pub(in crate::drive) cache: Option<narrow::PairCache>,
     /// Seconds since the record was made or pushed; whether it has had a
@@ -128,8 +145,9 @@ pub(in crate::drive) struct CarPair {
 /// their pairs (by index into the slice, which must keep its order) and
 /// the world's random numbers (0x890080 +0xF8, seeded per race from the
 /// game's generator, 0x5FF557).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CarField {
+    #[serde(with = "ob_core::state_serde::entries")]
     pub(in crate::drive) pairs: ob_core::fxhash::FxHashMap<(usize, usize), CarPair>,
     pub rng: ob_core::game_rng::GameRng,
     /// Who sat at each index of the last slice (see [`CarField::bind`]).

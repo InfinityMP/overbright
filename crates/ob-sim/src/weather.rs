@@ -73,7 +73,7 @@ pub struct RainView {
     pub amount: f32,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Drop {
     /// +0x24: 0 falling, 1 back to the top, 2 hidden.
     state: u8,
@@ -127,7 +127,7 @@ impl Default for LensSetup {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Splat {
     x: f32,
     y: f32,
@@ -156,7 +156,7 @@ pub struct Streak {
     pub rgba: [u8; 4],
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Weather {
     /// +0x1F0.
     pub amount: f32,

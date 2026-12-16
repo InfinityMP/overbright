@@ -31,7 +31,7 @@ pub(super) fn mover_table(t: &[f32; 4], v: f32) -> f32 {
 /// takes it when placed (0x42C950 → 0x5F46B0(2)). A car contact hands it
 /// to mode 3, the MeloMvr (traffic controller slot +0x38, 0x408ED0, when
 /// car +0x5CC is set); the clone stands the full physics in for that.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrafficMover {
     /// x, y (mover +0x0C, from car +0x60).
     pub position: Vec2,

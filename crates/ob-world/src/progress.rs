@@ -6,7 +6,7 @@ use ob_sim::drive::CarState;
 
 /// One racer's run: its place on the route's road, its laps and times,
 /// and the stats the race stats screen shows.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
     /// Where on the route's road the car last was, m (the locator's +0x24).
     pub along: f32,

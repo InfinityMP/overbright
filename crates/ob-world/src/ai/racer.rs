@@ -3,7 +3,7 @@ use crate::*;
 /// An event's racers over its races (a tournament has 2–3): the
 /// opponents' line-up and each racer's points so far (the player first),
 /// and the player's times.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Field {
     pub lineup: Vec<ob_sim::opponents::Entrant>,
     pub points: Vec<i32>,

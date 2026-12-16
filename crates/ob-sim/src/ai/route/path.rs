@@ -4,7 +4,7 @@ use super::*;
 /// off the racing line, the place, and the FuturePoint's road record and
 /// control point (+0x5C / +0x5E, which 0x415D50 hands 0x404CD0 into the
 /// path's +0x150 / +0x178 slots).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct LinePoint {
     pub(super) s: f32,
     pub(super) lateral: f32,

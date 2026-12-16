@@ -29,6 +29,7 @@ pub mod studio_run;
 pub mod race_mode;
 pub mod prof;
 pub mod region;
+pub mod state_serde;
 
 use std::path::PathBuf;
 
