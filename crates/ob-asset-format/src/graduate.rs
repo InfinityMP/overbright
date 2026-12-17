@@ -257,6 +257,7 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::route_paths::ROUTE_PATHS,
         &crate::track_markers::TRACK_MARKERS,
         &crate::cameras::CAMERA_TRACKS,
+        &crate::lighting::LIGHTING,
         &crate::collision::COLLISION,
         &crate::ai_tuning::AI_TUNING,
         &crate::magazines::MAGAZINES,

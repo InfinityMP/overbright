@@ -170,7 +170,7 @@ mod tests {
     use super::super::ambient::tests::{REGION, world};
     use super::*;
     use glam::Mat3;
-    use ob_formats::formats::lights::LightPack;
+    use ob_formats::formats::light_data::LightPack;
     use ob_map::tools::map::format::{MapMod, PropEdit};
 
     /// `world()` of the neighbour-light tests (a dark street at x = 0, a brighter one at x = 100, a post on the

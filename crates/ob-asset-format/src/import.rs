@@ -50,7 +50,7 @@ pub const EXE: &str = "SPEED2.EXE";
 /// kind joins the registry or an existing kind's decoder changes ([`crate::graduate::Kind::since_epoch`]; a test
 /// fails when a registered kind is newer than this). A base set records the epoch of the importer that last wrote
 /// it; a set newer than the running build is refused (`VER.4`), an older one is offered the graduations it lacks.
-pub const EPOCH: u32 = 5;
+pub const EPOCH: u32 = 6;
 
 /// The version of every stage-0 import unit: a whole-file copy.
 pub const UNIT_VERSION: u32 = 1;

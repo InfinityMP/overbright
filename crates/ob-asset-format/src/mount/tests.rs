@@ -519,3 +519,63 @@ fn graduated_camera_tracks_are_read_from_items_and_equal_the_originals() {
     }
     ob_core::game_fs::unmount();
 }
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_lighting_is_read_from_items_and_equals_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use ob_formats::formats::bundle;
+    use ob_formats::formats::light_data::{FLARE_PACK, LIGHT_PACK};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-lighting-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let (track, stream) = ("TRACKS/L4RC.BUN", "TRACKS/STREAML4RC.BUN");
+    for p in [track, stream] {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["world-lighting".to_string()],
+        only_units: vec!["world-L4RC".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    let (track_path, stream_path) = (ob_core::game_fs::path(&root, track), ob_core::game_fs::path(&root, stream));
+    // The fog: the open maps equal the original's.
+    let data = std::fs::read(root.join(track)).unwrap();
+    let want = ob_formats::formats::parameter_map::parse_parameter_maps(&data).unwrap();
+    let got = crate::lighting::parameter_maps(&track_path, &data).unwrap();
+    assert!(!ob_core::game_fs::items_of(&track_path, crate::lighting::FOLDER).is_empty(), "the set holds the fog item");
+    assert_eq!(want.len(), got.len());
+    for (k, w) in &want {
+        assert_eq!(format!("{w:?}"), format!("{:?}", got[k]), "map {k:08x}");
+    }
+    // The packs.
+    let stream_bytes = std::fs::read(root.join(stream)).unwrap();
+    assert_eq!(ob_core::game_fs::items_of(&stream_path, crate::lighting::FOLDER).len(), 2);
+    let open = crate::lighting::OpenPacks::of(&stream_path, &stream_bytes);
+    let (mut lights, mut flares) = (0, 0);
+    for c in bundle::chunks(&stream_bytes, 0) {
+        if c.id == LIGHT_PACK {
+            let (a, b) = (open.light(c), ob_formats::formats::light_data::LightPack::parse(c));
+            assert_eq!(format!("{a:?}"), format!("{b:?}"));
+            lights += a.lights.len();
+        } else if c.id == FLARE_PACK {
+            let (a, b) = (open.flare(c), ob_formats::formats::light_data::FlarePack::parse(c));
+            assert_eq!(format!("{a:?}"), format!("{b:?}"));
+            flares += a.map_or(0, |p| p.flares.len());
+        }
+    }
+    assert!(lights > 0 && flares > 0);
+    // A file the game folder replaced is read from the folder: no item.
+    assert!(ob_core::game_fs::items_of(&ob_core::game_fs::path(&root, "TRACKS/L4RA.BUN"), crate::lighting::FOLDER).is_empty());
+    ob_core::game_fs::unmount();
+}

@@ -151,7 +151,7 @@ pub struct Lamp {
 }
 
 /// The light packs' lamps: on, point or spot, not a sky light.
-pub fn lamps_of(packs: &[ob_formats::formats::lights::LightPack]) -> Vec<Lamp> {
+pub fn lamps_of(packs: &[ob_formats::formats::light_data::LightPack]) -> Vec<Lamp> {
     packs
         .iter()
         .flat_map(|p| p.lights.iter().map(move |l| (p.section, l)))

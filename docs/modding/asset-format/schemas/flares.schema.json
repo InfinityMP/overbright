@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "flares.schema.json",
+  "title": "world/<REGION>/flares.toml (ob.flares)",
+  "description": "world.md 3.4.4: the flare packs (0x80135100) of a region's stream file, in file order.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.flares/1\\.[0-9]+$"
+    },
+    "pack": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "$ref": "common.schema.json#/$defs/u32"
+          },
+          "box_min": {
+            "$ref": "common.schema.json#/$defs/vec3"
+          },
+          "box_max": {
+            "$ref": "common.schema.json#/$defs/vec3"
+          },
+          "flare": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "common.schema.json#/$defs/hash32"
+                },
+                "position": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "direction": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "kind": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "flags": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "u_0x2e": {
+                  "$ref": "common.schema.json#/$defs/u16"
+                },
+                "ground_m": {
+                  "$ref": "common.schema.json#/$defs/f32"
+                }
+              },
+              "required": [
+                "name",
+                "position",
+                "direction",
+                "kind",
+                "flags"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "section",
+          "box_min",
+          "box_max"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false
+}

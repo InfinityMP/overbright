@@ -391,17 +391,17 @@ data_test!(visibility, {
 
 data_test!(lights, {
     let data = read("TRACKS/STREAML4RA.BUN");
-    let (s, at) = smallest(&data, &[lights::LIGHT_PACK], 256);
-    truncations("lights::LightPack::parse", &s, |b| {
+    let (s, at) = smallest(&data, &[light_data::LIGHT_PACK], 256);
+    truncations("light_data::LightPack::parse", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
-            let p = lights::LightPack::parse(c);
+            let p = light_data::LightPack::parse(c);
             black_box(p.leaf_lights(glam::Vec3::ZERO).map(|l| l.count()));
         }
     });
-    let (s, at) = smallest(&data, &[lights::FLARE_PACK], 128);
-    truncations("lights::FlarePack::parse", &s, |b| {
+    let (s, at) = smallest(&data, &[light_data::FLARE_PACK], 128);
+    truncations("light_data::FlarePack::parse", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
-            black_box(lights::FlarePack::parse(c).map(|p| p.flares.len()));
+            black_box(light_data::FlarePack::parse(c).map(|p| p.flares.len()));
         }
     });
 });

@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lights.schema.json",
+  "title": "world/<REGION>/lights.toml (ob.lights)",
+  "description": "world.md 3.4.3: the light packs (0x80135000) of a region's stream file, in file order.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.lights/1\\.[0-9]+$"
+    },
+    "pack": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "$ref": "common.schema.json#/$defs/u32"
+          },
+          "u_tree_0x06": {
+            "$ref": "common.schema.json#/$defs/u16"
+          },
+          "u_tree_0x0a": {
+            "$ref": "common.schema.json#/$defs/u16"
+          },
+          "node": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "half": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "u_0x0c": {
+                  "$ref": "common.schema.json#/$defs/u16"
+                },
+                "children": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "$ref": "common.schema.json#/$defs/u16"
+                  }
+                },
+                "lights": {
+                  "type": "array",
+                  "maxItems": 10,
+                  "items": {
+                    "$ref": "common.schema.json#/$defs/u16"
+                  }
+                }
+              },
+              "required": [
+                "centre",
+                "half"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "light": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 29
+                },
+                "u_0x00": {
+                  "$ref": "common.schema.json#/$defs/hash32"
+                },
+                "kind": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "sub": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "on": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "colour": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "$ref": "common.schema.json#/$defs/u8"
+                  }
+                },
+                "position": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "outer_m": {
+                  "$ref": "common.schema.json#/$defs/f32"
+                },
+                "inner_m": {
+                  "$ref": "common.schema.json#/$defs/f32"
+                },
+                "direction": {
+                  "$ref": "common.schema.json#/$defs/vec3"
+                },
+                "intensity": {
+                  "$ref": "common.schema.json#/$defs/f32"
+                },
+                "cone": {
+                  "$ref": "common.schema.json#/$defs/f32"
+                },
+                "u_0x06": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "u_0x08": {
+                  "$ref": "common.schema.json#/$defs/u32"
+                },
+                "u_0x0f": {
+                  "$ref": "common.schema.json#/$defs/u8"
+                },
+                "u_0x38": {
+                  "$ref": "common.schema.json#/$defs/u32"
+                },
+                "u_0x3c": {
+                  "$ref": "common.schema.json#/$defs/u16"
+                },
+                "u_0x5c": {
+                  "$ref": "common.schema.json#/$defs/u32"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "colour",
+                "position",
+                "outer_m",
+                "inner_m",
+                "direction",
+                "intensity",
+                "cone"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "section"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false
+}

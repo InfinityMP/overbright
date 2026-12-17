@@ -139,9 +139,9 @@ pub fn visibility(b: &[u8]) {
 
 pub fn lights(b: &[u8]) {
     if let Some(c) = chunk(b) {
-        let p = lights::LightPack::parse(c);
+        let p = light_data::LightPack::parse(c);
         black_box(p.leaf_lights(glam::Vec3::ZERO).map(|l| l.count()));
-        black_box(lights::FlarePack::parse(c).map(|p| p.flares.len()));
+        black_box(light_data::FlarePack::parse(c).map(|p| p.flares.len()));
     }
 }
 
@@ -454,7 +454,7 @@ pub const TARGETS: &[Target] = &[
             &[visibility::SECTION_INFO, visibility::DRIVABLE_BOUNDARIES, visibility::VISIBLE_SECTIONS]
         )
     ),
-    t!(lights, Seed::Chunks(BUN_STREAM, &[lights::LIGHT_PACK, lights::FLARE_PACK])),
+    t!(lights, Seed::Chunks(BUN_STREAM, &[light_data::LIGHT_PACK, light_data::FLARE_PACK])),
     t!(roads, Seed::Concat("TRACKS/ROUTESL4RA/Paths4001.bin", &[0x34148, 0x34149, 0x3414D])),
     t!(ai_routes, Seed::Concat("TRACKS/ROUTESL4RA/Routes4176F.bin", &[0x34121, 0x34122, 0x34123])),
     t!(

@@ -43,7 +43,7 @@ pub use air::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::lights::Flare;
+    use ob_formats::formats::light_data::Flare;
     use ob_assets::glow::{CarFlare, LEFT_BRAKELIGHT, LEFT_HEADLIGHT, RIGHT_BRAKELIGHT, RIGHT_HEADLIGHT};
 
     fn flares() -> Vec<CarFlare> {

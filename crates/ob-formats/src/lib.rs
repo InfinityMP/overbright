@@ -26,9 +26,11 @@ pub mod formats {
     pub mod collision;
     pub mod comp;
     pub mod eagl;
+    pub mod fog_data;
     pub mod hash;
     pub mod huff;
     pub mod jdlz;
+    pub mod light_data;
     pub mod lights;
     pub mod magazines;
     pub mod native_save;

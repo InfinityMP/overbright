@@ -10,8 +10,8 @@ use ob_formats::formats::bundle;
 use ob_formats::formats::bundle::id;
 use ob_formats::formats::collision::{BARRIER_GROUPS, COLLISION_PACK, parse_barrier_groups, parse_collision_grid, parse_collision_pack};
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::lights::{FLARE_PACK, FlarePack, LIGHT_PACK, LightPack};
-use ob_formats::formats::parameter_map::parse_parameter_maps;
+use ob_asset_format::lighting::OpenPacks;
+use ob_formats::formats::light_data::{FLARE_PACK, FlarePack, LIGHT_PACK, LightPack};
 use ob_formats::formats::scenery::parse_scenery_section;
 use ob_formats::formats::smackable as smack;
 use ob_formats::formats::solid::{Solid, parse_solid_list};
@@ -147,7 +147,7 @@ impl OpenLists {
 }
 
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
@@ -167,8 +167,8 @@ impl SectionData {
                 TEXTURE_ANIMATIONS => d
                     .texture_animations
                     .extend(parse_texture_animations(chunk).with_context(|| format!("section {}", section.name))?),
-                LIGHT_PACK => d.light_packs.push(LightPack::parse(chunk)),
-                FLARE_PACK => d.flare_packs.extend(FlarePack::parse(chunk)),
+                LIGHT_PACK => d.light_packs.push(packs.light(chunk)),
+                FLARE_PACK => d.flare_packs.extend(packs.flare(chunk)),
                 crate::particles::PLACED_EMITTERS => {
                     d.placed_emitters.extend(crate::particles::parse_placed(chunk.aligned(16)))
                 }
@@ -281,7 +281,7 @@ impl World {
         let sections = parse_streaming_sections(&track_bun)?;
         let mut world = World {
             visibility: Visibility::parse(&track_bun)?,
-            parameter_maps: parse_parameter_maps(&track_bun)?,
+            parameter_maps: ob_asset_format::lighting::parameter_maps(&track_path, &track_bun).map_err(anyhow::Error::msg)?,
             horizon_fog: crate::horizon_fog::parse_sources(&track_bun),
             ..Default::default()
         };
@@ -293,13 +293,14 @@ impl World {
         // first solid and texture of a hash win, the last flip-book of a
         // hash wins, the rest are appended in order.
         let open_lists = OpenLists::of(&stream_path, &stream);
+        let open_packs = OpenPacks::of(&stream_path, &stream);
         if let Some(l) = &open_lists {
             log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
         }
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref())).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs)).collect()
         };
         let mut scenery = Vec::new();
         if let Some(open) = open_scenery {

@@ -20,7 +20,7 @@ pub fn light_flares(markers: impl Iterator<Item = (u32, [f32; 16])>, offset: Vec
             let kind = crate::glow::car_flare_kind(hash)?;
             Some(crate::glow::CarFlare {
                 hash,
-                flare: ob_formats::formats::lights::Flare {
+                flare: ob_formats::formats::light_data::Flare {
                     position: Vec3::new(m[12], m[13], m[14]) - offset,
                     direction: Vec3::new(m[8], m[9], m[10]),
                     kind,

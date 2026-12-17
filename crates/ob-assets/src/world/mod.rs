@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use crate::collision::{BarrierSwitches, Collision, Source};
 use ob_formats::formats::collision::BarrierGroup;
-use ob_formats::formats::lights::{FlarePack, LightPack, WorldLight};
-use ob_formats::formats::parameter_map::ParameterMap;
+use ob_formats::formats::light_data::{FlarePack, LightPack, WorldLight};
+use ob_formats::formats::fog_data::ParameterMap;
 use ob_formats::formats::solid::Solid;
 use ob_formats::formats::texture::Texture;
 use ob_formats::formats::texture_anim::TextureAnimation;
@@ -115,7 +115,7 @@ pub struct World {
     /// walks after the packs: the flag girl's two flare lights while a race
     /// start scene's props object lives (0x433090; see `flag_girl_lights`).
     /// Set each frame, not cached.
-    pub scene_lights: Vec<ob_formats::formats::lights::WorldLight>,
+    pub scene_lights: Vec<ob_formats::formats::light_data::WorldLight>,
     /// Each section's flare pack (0x80135100): the street lamps' glows.
     pub flare_packs: Vec<FlarePack>,
     /// Knock-over props, each standing in for one placement.

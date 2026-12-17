@@ -3,7 +3,7 @@
 Status: **draft 1 — implemented: the region table (§3.2), the detail limit and the scenery sections with their
 placements (§3.4.1, the `world` kind of `crates/ob-asset-format/src/world.rs`, graduated by `overbright-import graduate
 --kind world`); the rest is design.** What the kind writes today: `region.toml` and `sections/<n>.toml` + `<n>.bin`
-with the scenery only (no `lights`, `flares`, `props`, `emitters`); every other chunk of both track files stays
+with the scenery only (no `props`, `emitters`; the lights, flares and fog maps are written by the `world-lighting` kind, §3.4.3 and §3.7); every other chunk of both track files stays
 residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
 files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
 texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
@@ -421,6 +421,20 @@ order is this order**; added placements come after all of them (§4.2).
 
 #### 3.4.3 Light pack (`0x80135000`)
 
+**Implemented (kind `world-lighting`, `crates/ob-asset-format/src/lighting.rs`).** The light packs and flare packs are
+written as one file per region, not inside `sections/<n>.toml`: `world/<R>/lights.toml` (`ob.lights/1.0`) holds every
+`0x80135000` pack of `TRACKS/STREAM<R>.BUN` in file order (`[[pack]]` with `section`, `u_tree_0x06`, `u_tree_0x0a`,
+`[[pack.node]]` with `centre`, `half` and either `children` or `lights` (the used slots; the count is derived), and
+`[[pack.light]]` with the fields of the layout below: `name`, `kind`, `sub`, `on`, `colour`, `position`, `outer_m`,
+`inner_m`, `direction`, `intensity`, `cone`; the constant and open words (`u_0x00` unless it is the name's hash,
+`u_0x06`, `u_0x08`, `u_0x0f`, `u_0x38`, `u_0x3c`, `u_0x5c`) are written only when they differ from the usual value).
+`world/<R>/flares.toml` (`ob.flares/1.0`) holds the `0x80135100` packs the same way (`box_min`, `box_max`, `[[pack.flare]]`
+with `name`, `position`, `direction`, `kind`, `flags`, `u_0x2e`, and `ground_m` when it is not 999). The counts, the
+pointer words and the 16-byte fill in front of each record array are derived: the fill depends on the chunk's file offset
+(the loader aligns on it), so a pack is rebuilt at its place. Reference install: 544 light packs (5,597 lights, 6,990
+nodes) and 541 flare packs (5,359 flares), every one rebuilt byte for byte. A file in which one pack does not read
+(another version, a changed fill) gets no item of that part and keeps all its packs whole.
+
 Children `0x135001` (header), `0x135002` (box tree) and `0x135003` (lights), read by the `0x80135000` case of
 0x48E0B0 (0x48E1AC…0x48E253, verified). The `lights` table:
 
@@ -728,6 +742,14 @@ Layout `anim_instance` (0xA0 bytes, alignment 16; 0x43A460 → 0x43A040, 0x43A4A
 | 0x80 | 32 | `u32[8]` | `u_0x80` | – | **open**. |
 
 ### 3.7 `fog.toml` (`ob.fog/1.0`)
+
+**Implemented (kind `world-lighting`).** `world/<R>/fog.toml` (`ob.fog/1.0`) holds the parameter maps of `TRACKS/<R>.BUN`'s
+`0x8003B600` container: per `[[map]]` the `name`, `min`, `max`, `types`, the `rows` (floats for type 0, signed integers
+for type 1, which the engine reads as the float with the same bits) and the `tree` (`tree_bytes = true` for the byte form
+`0x3B607`). The node count, row count, stride, field count and the offsets table are derived. Reference install: 104 maps
+in eight files, every one rebuilt byte for byte. The `horizon` sources (`0x34250`) are not in the file: the chunk stays
+residual, and the `horizon` key is optional in the schema until a kind takes it.
+
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|

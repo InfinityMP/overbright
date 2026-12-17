@@ -31,6 +31,7 @@ use anyhow::{Context, Result};
 use glam::Vec2;
 
 use super::bundle::{self, Chunk};
+use super::fog_data::ParameterMap;
 use super::reader::{FormatResult, Limits, Reader};
 
 pub const PARAMETER_MAPS: u32 = 0x8003_B600;
@@ -40,16 +41,6 @@ const OFFSETS: u32 = 0x0003_B604;
 const VALUES: u32 = 0x0003_B605;
 const TREE: u32 = 0x0003_B608;
 const TREE_B: u32 = 0x0003_B607;
-
-#[derive(Clone, Debug)]
-pub struct ParameterMap {
-    pub name_hash: u32,
-    pub min: Vec2,
-    pub max: Vec2,
-    /// Value rows, each with one float per field (in field order).
-    pub rows: Vec<Vec<f32>>,
-    tree: Vec<[u16; 4]>,
-}
 
 impl ParameterMap {
     fn parse(map: Chunk<'_>) -> Result<ParameterMap> {
@@ -97,40 +88,6 @@ impl ParameterMap {
             rows,
             tree,
         })
-    }
-
-    /// The value row in effect at ground position `p`.
-    pub fn sample(&self, p: Vec2) -> &[f32] {
-        &self.rows[self.row_at(p).min(self.rows.len() - 1)]
-    }
-
-    fn row_at(&self, p: Vec2) -> usize {
-        if self.tree.is_empty() {
-            return 0;
-        }
-        let (mut lo, mut hi) = (self.min, self.max);
-        let mut node = 0usize;
-        // Bounded by the node count so corrupt data cannot loop forever.
-        for _ in 0..self.tree.len() {
-            let n = self.tree[node];
-            if n[0] == 0 {
-                return n[1] as usize;
-            }
-            let mid = (lo + hi) * 0.5;
-            let (right, up) = (p.x >= mid.x, p.y >= mid.y);
-            if right { lo.x = mid.x } else { hi.x = mid.x }
-            if up { lo.y = mid.y } else { hi.y = mid.y }
-            node = n[match (right, up) {
-                (false, false) => 0,
-                (false, true) => 1,
-                (true, false) => 2,
-                (true, true) => 3,
-            }] as usize;
-            if node >= self.tree.len() {
-                break;
-            }
-        }
-        0
     }
 }
 
@@ -183,4 +140,3 @@ mod tests {
     }
 }
 
-ob_core::persist!(ParameterMap { name_hash, min, max, rows, tree });
