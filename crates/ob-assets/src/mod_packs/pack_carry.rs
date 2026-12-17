@@ -84,3 +84,20 @@ pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     }
     out
 }
+
+/// The replacement movies of the mod (`movies/<name>.vp6`, kept when they read as a movie with video frames), see
+/// [`super::movies`].
+pub(super) fn movie_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    walk(
+        dir,
+        super::movies::DIR,
+        0,
+        &|n, p| {
+            n.to_ascii_lowercase().ends_with(".vp6")
+                && std::fs::read(p).ok().and_then(|b| crate::movie::Movie::parse(b).ok()).is_some_and(|m| !m.frames.is_empty())
+        },
+        &mut out,
+    );
+    out
+}

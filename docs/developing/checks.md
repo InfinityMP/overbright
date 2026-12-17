@@ -152,7 +152,19 @@ The web build is part of `crate_layers.sh`: the packages on the `wasm` line must
 | `photo` | photo mode as `--photo` opens it in free roam: the still with the help bar and Aperture f/2.8 (`photo_check(…, Some(out))` stops there) | yes |
 | `options_texture_pack` | Image group, World Texture Pack selected, greyed ("Not Generated") | yes |
 | `options_texture_pack_ready` | the same with an (empty) generated-pack manifest written into the shot's own data folder: the row enabled (refuses to run with `NFSU2_SHOT_REAL_SAVE` / `NFSU2_SHOT_DATA`) | yes |
+| `music_main` | the main menu left running `NFSU2_SHOT_MS` (default 12000) of ticks, for the music: with `NFSU2_AUDIO_WAV` the mix of those seconds (`pack_media_e2e.sh`) | the audio, yes |
 | `crashcam`, `replay` | existed (crash camera, replay at its middle, paused); now in both sets | yes |
+
+### Mod media end to end (`pack_media_e2e.sh OUTDIR [GAME]`, #96)
+
+Runs the real game (dev-harness build, `NFSU2_ROOT`) under `home_mask.sh`, with the offline mixer (nothing audible), on
+a data folder of its own (`NFSU2_SHOT_DATA`): the boot's intro (`--shot boot_intro`, `BOOT_AT=3`) with no pack, with
+a pack whose `movies/FMVOpening.vp6` is another of the game's movies (the frame differs; the log says `replaced by`)
+and with a pack holding the original intro file itself (the frame is the no-pack frame to the byte); then `music_main`
+with `enh.own_music 1` and a 440 Hz test song (the capture holds the tone, a Goertzel check on seconds 4-10), with the
+option off (no tone) and with the music folder gone (byte-identical to the option-off capture). It is not in the gate
+(it needs the game files and a GPU); run it after a change to the movie screens, the pack movies or the own-music
+path.
 
 ## Renamed shot targets
 
