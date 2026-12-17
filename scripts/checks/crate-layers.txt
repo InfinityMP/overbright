@@ -244,6 +244,7 @@ package ob-core
 package ob-presence
 package ob-look
 package ob-formats
+package ob-testcity
 package ob-asset-format
 package ob-map
 package ob-settings

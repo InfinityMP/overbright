@@ -47,6 +47,8 @@ libc.workspace = true
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
+# The test city: a world made from our own generated data (issue #92).
+ob-testcity = { path = "../ob-testcity" }
 # The lower crates' test helpers (their `dev-harness` hooks), on for this crate's own test build only.
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
 ob-formats = { path = "../ob-formats", features = ["dev-harness"] }
