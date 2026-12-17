@@ -727,6 +727,11 @@ impl Net {
         self.client.finish(RaceValue::Time(time_ms));
     }
 
+    /// This client's race ended without a finish (a blown engine, a false start): the room lists it as "did not finish".
+    pub(crate) fn did_not_finish(&self) {
+        self.client.send(ClientMsg::DidNotFinish);
+    }
+
     /// This client finished the race with this time or score.
     pub(crate) fn finish_value(&self, value: RaceValue) {
         self.client.finish(value);

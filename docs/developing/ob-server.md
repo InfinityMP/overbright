@@ -38,13 +38,17 @@ Nothing is stored except the identity file. Logging follows `RUST_LOG` (default 
 - The server keeps its own clock; clients sync to it, and the sprint's go time and finish times are on it. A
   finish is accepted when its reported time is within a drift allowance of the server's own measure
   (`ServerConfig::finish_tolerance_ms`, `finish_drift_permille`).
-- The race protocol (version 2) is the same for every mode: the host picks a mode, a track, laps and options
+- The race protocol (version 3) is the same for every mode: the host picks a mode, a track, laps and options
   (`PickRace`); a finish report carries a time (lowest wins) or, for Drift, a score (highest wins); the results
   list is ordered by that value. Every server refuses a time under `min_race_ms` and one longer than has passed
   since the go. A server that has track data (`ServerConfig::tracks`: a hosting game fills it from its own copy of the
   game data) also refuses a time under laps times the track's minimum lap time (the route length at 240 m/s) and
   picks of tracks it does not have. A standalone `ob-server` has no track data until it reads the operator's copy
   (#729, 0.12): until then it applies only the `min_race_ms` and time-since-go checks, and accepts any track number.
+  A racer's game that ends its race without a finish (a blown engine in a drag, or a false start forced by the test
+  driver) sends `DidNotFinish`: accepted from the countdown on, once per racer, and listed as `FinishStatus::DidNotFinish`
+  with no value, after the finishers in the order the reports came. With everybody out before the green and a
+  `DidNotFinish` among them the room gets results; with only leavers it is cancelled as before.
   A build speaking another protocol version is refused at the hello with the server's version.
 - Plausibility checks (#724) run on the poses a racer sends while a race runs, on the server's own clock (the
   moment a pose arrived), and need no track data. A pose claiming more than `max_speed_mps` (150) is flagged; so is a

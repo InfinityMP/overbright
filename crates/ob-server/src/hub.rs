@@ -586,6 +586,7 @@ impl Hub {
             ClientMsg::PickRace(setup) => self.pick_race(cid, pid, &room, setup, now),
             ClientMsg::RaceReady => self.race_ready(cid, pid, &room, now),
             ClientMsg::FinishReport(value) => self.finish_report(cid, pid, &room, value, now),
+            ClientMsg::DidNotFinish => self.did_not_finish(cid, pid, &room, now),
             ClientMsg::AbortRace => self.abort_race(cid, pid, &room, now),
             ClientMsg::LetRejoin { name } => self.let_rejoin(cid, pid, &room, &name),
         }

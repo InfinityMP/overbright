@@ -1,7 +1,7 @@
 //! Online play in the game (experimental): the connection's tick, the status text, and the race the host picks.
 //!
 //! Everything here returns at once while `Game::online_play.net` is `None` (the default, and always with Online off).
-//! The race flow: the host picks a mode (Sprint, Circuit, URL or Street X), a track and, for the lapped modes, the laps
+//! The race flow: the host picks a mode (Sprint, Circuit, URL, Street X or Drag), a track and, for the lapped modes, the laps
 //! (pause menu, "Online Race", through the Quick Race screens) -> the server tells everybody to load it -> each game
 //! starts that race alone on the track, on its own grid slot (no rivals, no traffic: the other players are
 //! render-only ghosts, never in the simulation) and says it is ready -> the server names the go time -> the race is
@@ -49,6 +49,9 @@ pub(crate) enum Stage {
     Finished {
         time_ms: u32,
     },
+    /// The race ended without a finish for this player (a blown or totaled car, or a forced false start) and the
+    /// room was told; waiting for the results.
+    DidNotFinish,
 }
 
 /// The online part of the game (a field of [`Game`]).
@@ -261,8 +264,8 @@ impl Game {
                 self.online_play.note("A race was picked: you are busy, so you sit this one out");
             }
             NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => self.online_begin_race(setup, racers),
-            // Drag and Drift come with their own slices (#725, #726): this game does not answer the load, so the
-            // server counts it out of that race.
+            // Drift comes with its own slice (#726): this game does not answer the load, so the server counts it out
+            // of that race.
             NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),
             NetEvent::Go { go_at_us } => {
                 if let Stage::Ready { lead } = self.online_play.stage {
@@ -273,7 +276,7 @@ impl Game {
             }
             NetEvent::Results { lines, .. } => {
                 self.online_play.results = Some((lines, Instant::now()));
-                if matches!(self.online_play.stage, Stage::Finished { .. }) {
+                if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
                 }
             }
@@ -482,6 +485,11 @@ impl Game {
         if self.online_play.stage != Stage::Running {
             return None;
         }
+        // A car that blew its engine or was totaled is out of the race (the original's racer status 8 or 9, which keeps
+        // no finish time): the room lists it as "did not finish", not with the clock it stopped at.
+        if matches!(&self.mode, Mode::Race(r) if r.racers.me.dropped.is_some()) {
+            return Some(self.online_report_did_not_finish());
+        }
         let time_ms = (time * 1000.0).round().max(0.0) as u32;
         if let Some(n) = self.online_play.net.as_ref() {
             n.finish(time_ms);
@@ -490,6 +498,17 @@ impl Game {
         self.online_play.results = None;
         self.online_back_to_roam();
         Some(crate::update::Flow::Stop)
+    }
+
+    /// Tells the room this player's race ended without a finish and returns to free roam to wait for the results.
+    pub(crate) fn online_report_did_not_finish(&mut self) -> crate::update::Flow {
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.did_not_finish();
+        }
+        self.online_play.stage = Stage::DidNotFinish;
+        self.online_play.results = None;
+        self.online_back_to_roam();
+        crate::update::Flow::Stop
     }
 
     /// The status, notice, waiting text and results as HUD text (top left), only while online or with something to
@@ -521,6 +540,7 @@ impl Game {
                 let place = p.order.at_line.map(|n| format!(" - {} at the line", ordinal(n))).unwrap_or_default();
                 lines.push((format!("Your time {}{place} - waiting for the others", fmt_time(time_ms)), LIME));
             }
+            Stage::DidNotFinish => lines.push(("Did not finish - waiting for the others".into(), LIME)),
             Stage::Running if matches!(self.mode, Mode::Race(_)) => lines.extend(p.order.hud_lines(p.setup)),
             _ => {}
         }
@@ -531,7 +551,7 @@ impl Game {
             for r in res {
                 let t = match (r.status, r.time_ms) {
                     (FinishStatus::Finished, Some(ms)) => fmt_time(ms),
-                    (FinishStatus::TimedOut, _) => "did not finish".to_string(),
+                    (FinishStatus::TimedOut | FinishStatus::DidNotFinish, _) => "did not finish".to_string(),
                     _ => "left".to_string(),
                 };
                 let mark = if r.flagged { "  (flagged)" } else { "" };
@@ -564,7 +584,8 @@ pub(crate) fn qr_mode(mode: RaceMode) -> Option<screens::QrMode> {
         RaceMode::Circuit => Some(screens::QrMode::Circuit),
         RaceMode::Url => Some(screens::QrMode::Url),
         RaceMode::StreetX => Some(screens::QrMode::StreetX),
-        RaceMode::Drag | RaceMode::Drift => None,
+        RaceMode::Drag => Some(screens::QrMode::Drag),
+        RaceMode::Drift => None,
     }
 }
 
@@ -575,7 +596,8 @@ pub(crate) fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
         screens::QrMode::Circuit => Some(RaceMode::Circuit),
         screens::QrMode::Url => Some(RaceMode::Url),
         screens::QrMode::StreetX => Some(RaceMode::StreetX),
-        screens::QrMode::Drag | screens::QrMode::Drift | screens::QrMode::FreeRun => None,
+        screens::QrMode::Drag => Some(RaceMode::Drag),
+        screens::QrMode::Drift | screens::QrMode::FreeRun => None,
     }
 }
 

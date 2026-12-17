@@ -163,6 +163,9 @@ pub enum ClientMsg {
     /// The host lets a player the server removed (for repeated flagged results) join the room again. Takes the
     /// name as the host's list ([`ServerMsg::Barred`]) shows it.
     LetRejoin { name: String },
+    /// This client's race ended without a finish: a blown engine or a false start in a drag, a car that is out. The
+    /// server lists it as "did not finish" ([`FinishStatus::DidNotFinish`]) at the moment the report came.
+    DidNotFinish,
 }
 
 /// Why the server turned a client away.
@@ -260,6 +263,8 @@ pub enum FinishStatus {
     TimedOut,
     /// Left or dropped during the race.
     Left,
+    /// Reported, by the racer's own game, that its race ended without a finish ([`ClientMsg::DidNotFinish`]).
+    DidNotFinish,
 }
 
 /// One line of the results.

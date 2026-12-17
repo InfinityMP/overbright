@@ -1,4 +1,4 @@
-//! Overbright's online wire protocol, version 2 (0.11: the race messages, and the room code's join exchange before them,
+//! Overbright's online wire protocol, version 3 (0.12; 0.11's race messages, and the room code's join exchange before them,
 //! see ob-net's `pake`).
 //!
 //! Two channels carry it (the transport, `ob-net`, is not this crate's business):
@@ -30,8 +30,8 @@ pub use validate::Validate;
 /// exchange carries it too), with the words to update.
 ///
 /// 1: 0.10.0. 2: 0.11 (the race messages, and the room code: the join exchange covers the certificate and starts with
-/// this version).
-pub const PROTOCOL_VERSION: u16 = 2;
+/// this version). 3: 0.12 (a racer's "did not finish" report and result).
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It names the transport,
 /// not the message layout, and stays `overbright/1` across protocol versions: an older build then reaches the hello,

@@ -22,6 +22,9 @@
 #   url-60-144       the same URL race: host 60 fps, clients 144 and 30 fps
 #   streetx-60-120   the same Street X race: host 60 fps, clients 120 and 200 fps
 #                    (the lapped cases make each game drive another car, so the finishes are well apart)
+#   drag-60-144      a Drag race (no laps): host 60 fps, the client (cone router) 144 fps; the client's game jumps the light
+#                    (OB_ONLINE_FALSE_START, the test driver's way: the original has no false-start rule) and reports
+#                    "did not finish": both results lists show it so, and the host's game finishes the run
 #   three-games      two clients (cone router 144 fps, symmetric router 30 fps) and the host (60 fps): three games
 #   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
 #                    negative check (the client must fail with a connection error, no race, no report)
@@ -91,7 +94,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -292,6 +295,9 @@ kv() { sed -n "s/^$2=//p" "$1" | head -1; }
 fail() { say "$1: FAIL ($2)"; FAIL+=("$1"); }
 RACE_MODE=${OB_ONLINE_MODE:-sprint}
 RACE_LAPS=${OB_ONLINE_LAPS:-2}
+# FALSE_START: the games (0 the host, 1.. the clients) whose test driver forces a false start (a "did not finish" report).
+FALSE_START=""
+fs_env() { [[ " $FALSE_START " == *" $1 "* ]] && echo 1 || echo 0; }
 # CAR_MIX=1: the games drive two different cars (240SX and COROLLA, alternating from the host), so they finish apart
 # and the order at the line is not a coin toss; the 350Z the other cases use is left out because the test's AI driver
 # is slow with it on Street X's track (a 2 lap run takes it about 100 s, the others about 60 s, and the server's time-out
@@ -359,7 +365,7 @@ run_case() {
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
     -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id ${adv:+-e OVERBRIGHT_ONLINE_ADVERTISE="$adv"} "${henv[@]}" \
-    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" "${rvenv[@]}" "${htmo[@]}" -e OB_ONLINE_CAR="$(car_of 0)" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" "${rvenv[@]}" "${htmo[@]}" -e OB_ONLINE_CAR="$(car_of 0)" -e OB_ONLINE_FALSE_START="$(fs_env 0)" \
     "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
   local code=""
@@ -427,7 +433,7 @@ run_case() {
       clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
       "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
         -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$cd:/work" "${cenvc[@]}" "${tmo[@]}" \
-        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" -e OB_ONLINE_CAR="$(car_of "$n")" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" -e OB_ONLINE_CAR="$(car_of "$n")" -e OB_ONLINE_FALSE_START="$(fs_env "$n")" \
         "$IMG" sh -c "$gw; exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
     fi
     cpids+=($!)
@@ -484,15 +490,24 @@ run_case() {
       awk -v t="$(kv "$f" held_ticks)" -v n="$(kv "$f" need_s)" 'BEGIN { d = t - n * 60; exit !(d <= 1.5 && d >= -1.5) }' \
         || why+=("$who held $(kv "$f" held_ticks) ticks for $(kv "$f" need_s) s")
       awk -v n="$(kv "$f" need_s)" 'BEGIN { exit !(n >= 1.0) }' || why+=("$who: only $(kv "$f" need_s) s to hold")
+      [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
+      # A game that forced a false start reported "did not finish" before the green: no green, no line crossed, no time.
+      [ "$(kv "$f" did_not_finish)" = 1 ] && continue
       awk -v g="$(kv "$f" green_err_ms)" 'BEGIN { exit !(g == g + 0 && g >= -5 && g <= 1000 / 60 + 5) }' \
         || why+=("$who green $(kv "$f" green_err_ms) ms from the go time (longest frame $(kv "$f" longest_hold_frame_ms) ms)")
       awk -v d="$(kv "$f" finish_drift_ms)" 'BEGIN { if (d < 0) d = -d; exit !(d == d + 0 && d <= 250) }' \
         || why+=("$who crossed the line at $(kv "$f" crossed_ms) ms race time, $(kv "$f" crossed_server_ms) ms on the server clock")
       awk -v a="$(kv "$f" finish_ms)" -v b="$(kv "$f" crossed_ms)" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 17) }' \
         || why+=("$who reported $(kv "$f" finish_ms) ms for a crossing at $(kv "$f" crossed_ms) ms")
-      [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
     done
-    [ "$(grep -c '^result=.*|Finished|' "$h")" = "$players" ] || why+=("not $players finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    local nfs; nfs=$(wc -w <<< "$FALSE_START")
+    [ "$(grep -c '^result=.*|Finished|' "$h")" = "$((players - nfs))" ] || why+=("not $((players - nfs)) finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    # Every forced false start is a "did not finish" line, with no time, in the host's list and in each client's.
+    [ "$(grep -c '^result=.*|DidNotFinish|-$' "$h")" = "$nfs" ] || why+=("not $nfs did-not-finish lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    for r in "${reps[@]}"; do
+      who=${r%%:*}; f=${r#*:}
+      [ "$(grep -c '^result=.*|DidNotFinish|-$' "$f")" = "$nfs" ] || why+=("$who's results list has not $nfs did-not-finish lines")
+    done
     # The path each client took, and what the relay carried (its last line: forwarded packets).
     local want="" fwd
     case $expect in race-punched) want=punched ;; race-relayed) want=relayed ;; race-lan) want=direct ;; esac
@@ -531,7 +546,8 @@ run_case() {
       [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps)" = "$RACE_LAPS" ] || why+=("$who ran $(kv "$f" laps) laps, not $RACE_LAPS")
       [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps_done)" = "$RACE_LAPS" ] || why+=("$who counted $(kv "$f" laps_done) laps, not $RACE_LAPS")
       slots="$slots $(kv "$f" grid_slot)"
-      [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
+      [ "$(kv "$f" did_not_finish)" = 1 ] \
+        || [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
         || awk -v g="$(kv "$f" neighbour_gap_ms)" 'BEGIN { exit !(g == g + 0 && g < 400) }' \
         || why+=("$who: the live order said place $(kv "$f" line_place) at the line, the results $(kv "$f" result_place) ($(kv "$f" neighbour_gap_ms) ms from the next)")
     done
@@ -828,6 +844,7 @@ for c in $CASES; do
     circuit-30-200) RACE_MODE=circuit CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     url-60-144) RACE_MODE=url CAR_MIX=1; run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     streetx-60-120) RACE_MODE=streetx CAR_MIX=1; run_case "$c" 60 public 0 race linux:120:cone linux:200:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    drag-60-144) RACE_MODE=drag FALSE_START=1; run_case "$c" 60 public 0 race linux:144:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} FALSE_START="" ;;
     wine-60-144) run_case "$c" 60 public 0 race wine:144:cone ;;
     linux-netem) run_case "$c" 60 public 1 race linux:60:cone ;;
     three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;

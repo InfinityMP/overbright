@@ -11,7 +11,7 @@ writes no online files and the game plays exactly as without this feature. It is
 
 - The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
-- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race or a Street X race. The host
+- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
   picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
   rivals, no traffic); the others show as cars on the track, and the cars line up on the track's own grid slots,
@@ -79,7 +79,7 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
-   mode (Sprint, Circuit, Street X or URL), then the track; for a lapped mode or a track that runs both ways a
+   mode (Sprint, Circuit, Street X, URL or Drag), then the track; for a lapped mode or a track that runs both ways a
    last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
 11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
    pause menu has **Let Player Back In** while somebody is removed.
@@ -200,6 +200,14 @@ host, not the joiner: whoever can reach a host that takes long codes may join, a
 not offer long codes and takes no new player with one. The dedicated server still takes them unless started with
 `--no-long-codes`; a server that should be protected by the room code's secret must use that option.
 
+## Drag online
+
+A Drag race online runs as the offline drag does: each player is on a lane of the track's own grid, shifts by hand as
+in the single-player drag, and the start is the usual start scene and countdown (the original has no staging or
+false-start rule of its own, so none is added). The race is over for a player whose engine blows or whose car is
+totaled: that game tells the room, and the results list shows the player as **did not finish**, with no time, after
+the finishers. The same list shows a player who is out for any other reason. It is the same list in every game.
+
 ## Fair play
 
 Online races are checked by the room's server, never by banning anybody. It looks at the positions and finish times
@@ -286,7 +294,7 @@ next one from free roam.
 - The held start is released by simulation ticks, counted from the moment the tick that learned the go time
   stands for (the clock less the time the tick clock has not given the world yet, so a slow frame does not start
   the race early). The green falls on the same tick at every display rate
-  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps` and its circuit, URL and Street X twins, which
+  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps` and its circuit, URL, Street X and drag twins, which
   also stall the game as the go time arrives). The server refuses a finish time longer than its own clock has run since the go time, plus a drift
   allowance.
 - `scripts/checks/online_two_hosts.sh` races games on a test network of containers and simulated routers over real UDP (docs/developing/online-test-network.md).
