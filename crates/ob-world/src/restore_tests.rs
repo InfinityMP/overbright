@@ -125,11 +125,12 @@ pub(crate) fn input(flow: &Flow) -> LoopInput {
     LoopInput { held: if flow.throttle { 1 << ob_sim::pad::act::THROTTLE } else { 0 }, ..Default::default() }
 }
 
-/// A tick's line: its number after the write, the world's state hash, a hash of every field of its snapshot.
+/// A tick's line: its number after the write, the world's state hash, the root hash (`crate::state_hash`, the run
+/// file's) and a hash of every field of its snapshot.
 fn tick_line(n: usize, w: &World) -> String {
     let snap = w.snapshot().expect("a world with no scene has a snapshot");
     let bytes = postcard::to_stdvec(&snap).expect("the snapshot encodes");
-    format!("{n}\t{:016x}\t{:016x}\n", world_hash(w), xxhash_rust::xxh3::xxh3_64(&bytes))
+    format!("{n}\t{:016x}\t{:016x}\t{:016x}\n", world_hash(w), w.root_hash(), xxhash_rust::xxh3::xxh3_64(&bytes))
 }
 
 /// `frames` drawn frames from `w` on `clock`, each tick's line into `out`.
@@ -187,6 +188,7 @@ fn child(role: &str) {
                 .write(&file(&dir, &name, &sched, "state"))
                 .unwrap();
             std::fs::write(file(&dir, &name, &sched, "frames"), n.to_string()).unwrap();
+            std::fs::write(file(&dir, &name, &sched, "root"), format!("{:016x}", w.root_hash())).unwrap();
             (w, clock)
         }
         "restore" => {
@@ -204,6 +206,10 @@ fn child(role: &str) {
                     (serde_json::to_value(&read.world).unwrap(), serde_json::to_value(w.snapshot().unwrap()).unwrap());
                 panic!("{name} {sched}: the restored world does not hold the state as written:\n{}", differ(&a, &b));
             }
+            // The root hash read from the restored world is the written world's: the state hash reads nothing the
+            // snapshot does not put back.
+            let root = std::fs::read_to_string(file(&dir, &name, &sched, "root")).unwrap();
+            assert_eq!(format!("{:016x}", w.root_hash()), root, "{name} {sched}: the restored world's root hash");
             (w, read.clock.expect("the run loop's clock"))
         }
         _ => panic!("OB_SNAPSHOT_GATE_RUN is straight or restore"),
@@ -227,6 +233,8 @@ fn compare(dir: &Path, flow: &str, sched: &str) -> (usize, Option<String>) {
     if let Some(i) = la.iter().zip(&lb).position(|(x, y)| x != y) {
         let col = if la[i].split('\t').nth(1) != lb[i].split('\t').nth(1) {
             "the world's state hash"
+        } else if la[i].split('\t').nth(2) != lb[i].split('\t').nth(2) {
+            "the root hash"
         } else {
             "a snapshot field"
         };

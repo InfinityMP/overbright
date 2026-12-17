@@ -28,9 +28,8 @@ pub struct StreamIn<'a> {
     pub world: WorldView<'a>,
     /// The run has sound (a mixer, with or without a device): the header says so.
     pub sound: bool,
-    /// The root hash over every part of the world after the tick (`ob.run/1.4`, the hash channel), when the
-    /// caller can give it: the game's dev build does; its shipping build and a bare [`World`](crate::World) give
-    /// None and the `H` record has no root column.
+    /// The root hash of the world after the tick ([`crate::state_hash`], `ob.run/1.5`) with the hash channel on:
+    /// the game and a bare [`World`](crate::World) give the same value; None: the `H` record has no root column.
     pub root: Option<u64>,
 }
 

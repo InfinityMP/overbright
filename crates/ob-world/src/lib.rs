@@ -22,6 +22,7 @@ pub mod rules;
 pub mod session;
 pub mod setup;
 pub mod sim_world;
+pub mod state_hash;
 pub mod stream;
 pub mod traffic;
 pub mod world_loop;

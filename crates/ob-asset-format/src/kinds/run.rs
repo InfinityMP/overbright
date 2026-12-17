@@ -18,7 +18,7 @@ use crate::{Refusal, Rule};
 /// The kind's name in a schema id, and the major and highest minor version this reader knows.
 pub const KIND: &str = "run";
 pub const MAJOR: u32 = 1;
-pub const MINOR: u32 = 4;
+pub const MINOR: u32 = 5;
 /// The schema id a writer of this version puts in the header (`schema=`).
 pub const SCHEMA: &str = "ob.run/1.0";
 /// The schema id of a run written with the drive channels or a state hash at another interval.
@@ -27,8 +27,11 @@ pub const SCHEMA_DRIVE: &str = "ob.run/1.1";
 pub const SCHEMA_AI: &str = "ob.run/1.3";
 /// The schema id of a run written with the inputs channel (replayed from them).
 pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
-/// The schema id of a run written with the hash channel (the `H` record's root hash).
-pub const SCHEMA_ROOT: &str = "ob.run/1.4";
+/// The schema id of a run written with the hash channel (the `H` record's root hash, `ob_world::state_hash`).
+pub const SCHEMA_ROOT: &str = "ob.run/1.5";
+/// The schema id of a 0.11 run with the hash channel: its root hash is the game's developer hash over the window's
+/// parts as well, which no other definition gives (still read; compared only with another 1.4 run's).
+pub const SCHEMA_ROOT_011: &str = "ob.run/1.4";
 
 /// One record of the run file.
 #[derive(Clone, Copy, Debug)]
@@ -488,8 +491,10 @@ pub const RUN: &[Record] = &[
                 text(pat("^[0-9a-f]{16}$", is_hash, Rule::Conv8)),
                 Req::No,
                 "hex u64",
-                "The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed \
-                 order; written with the hash channel, every tick).",
+                "The root hash over every part of the world (written with the hash channel, every tick). From 1.5 the \
+                 one state hash of the game and the world crate (`ob_world::state_hash`: xxh3 over the sub-hashes of \
+                 world, player, race, rivals, traffic and encounters); in a 1.4 file the game's 0.11 developer hash, \
+                 comparable only with another 1.4 file's.",
             ),
         ],
         named_from: None,

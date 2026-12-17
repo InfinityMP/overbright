@@ -32,7 +32,7 @@ pub struct Recording {
     /// The state hashes: the last tick each covers, the hash (a second run
     /// of the seed parts from this one at the first that differs).
     pub hashes: Vec<(u64, u64)>,
-    /// The root hash over every part of the world at the ticks that carry one (`ob.run/1.4`).
+    /// The root hash over every part of the world at the ticks that carry one (`ob.run/1.4` on; its definition: [`Recording::root_kind`]).
     pub roots: Vec<(u64, u64)>,
     /// The end line (`finish`, `quit`, `limit`, `error …`).
     pub end: Option<String>,
@@ -96,6 +96,11 @@ impl Recording {
             Line::Input(i) => self.inputs.push(i),
             Line::End(why) => self.end = Some(why),
         }
+    }
+
+    /// Which definition the run's root hash column follows (by its header's schema; `ob.run/1.4` is 0.11's).
+    pub fn root_kind(&self) -> super::format::RootKind {
+        self.header.as_ref().map_or(super::format::RootKind::None, |h| super::format::RootKind::of_schema(&h.schema))
     }
 
     /// The whole stream read at once (a saved file).

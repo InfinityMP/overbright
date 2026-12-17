@@ -61,9 +61,45 @@ pub const SCHEMA_INPUTS: &str = "ob.run/1.2";
 /// system's own math library: it still reads and plays as a ghost from its recorded positions, but it no longer
 /// re-simulates (a replay of its inputs parts from it).
 pub const MATH: u32 = 1;
-/// The schema id of a run written with the hash channel (`ob.run/1.4`: the `H` record's root hash over every part
-/// of the world).
-pub const SCHEMA_ROOT: &str = "ob.run/1.4";
+/// The schema id of a run written with the hash channel (`ob.run/1.5`: the `H` record's root hash over every part
+/// of the world, `ob_world::state_hash`).
+pub const SCHEMA_ROOT: &str = "ob.run/1.5";
+/// The schema id of a 0.11 run with the hash channel (`ob.run/1.4`): its root column is the game's developer hash
+/// over the window's parts as well ([`RootKind::Game011`]).
+pub const SCHEMA_ROOT_011: &str = "ob.run/1.4";
+
+/// Which definition a run's root hash column follows (by its header's schema).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RootKind {
+    /// Before `ob.run/1.4`: no root column.
+    None,
+    /// `ob.run/1.4` (0.11): the game's developer hash over the world and the window's parts; no world gives it, so
+    /// it compares only with another 1.4 run's.
+    Game011,
+    /// `ob.run/1.5` on: the one state hash of the game and the world crate (`ob_world::state_hash`).
+    World,
+}
+
+impl RootKind {
+    /// The definition of the root column in a file of `schema` (`ob.run/1.<minor>`).
+    pub fn of_schema(schema: &str) -> RootKind {
+        let minor = schema.strip_prefix("ob.run/1.").and_then(|m| m.parse::<u32>().ok());
+        match minor {
+            Some(4) => RootKind::Game011,
+            Some(m) if m >= 5 => RootKind::World,
+            _ => RootKind::None,
+        }
+    }
+
+    /// In words, for a report.
+    pub fn words(self) -> &'static str {
+        match self {
+            RootKind::None => "no root hash",
+            RootKind::Game011 => "the 0.11 root hash (ob.run/1.4)",
+            RootKind::World => "the world's root hash",
+        }
+    }
+}
 
 /// What runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -518,8 +554,8 @@ pub enum Line {
     Hash {
         tick: u64,
         hash: StateHash,
-        /// The root hash over every part of the world (`ob.run/1.4`; none in an older file or a run written
-        /// without the hash channel).
+        /// The root hash of the world (`ob.run/1.4` on, its definition by the schema: [`RootKind`]; none in an
+        /// older file or a run written without the hash channel).
         root: Option<u64>,
     },
     /// The player's inputs of the tick after it (`I`, the inputs channel).

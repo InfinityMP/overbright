@@ -9,7 +9,8 @@
 # Every build runs every world flow of the rate gate at 30, 60, 120, 200 fps and a jittered schedule (the snapshot
 # gate's flows: firstrace firstdrag postrace racing explore drift; menus garage scenes replay outrun have no world of
 # their own and are n/a) and the recorded runs in scripts/checks/crossbuild/runs/; every tick's world hash and root
-# hash (every field of the world's snapshot) and the end state must be equal in all three. The symbol check: no
+# hash (`ob_world::state_hash`, the run file's), the snapshot checksum (every field of the world's snapshot) and the
+# end state must be equal in all three. The symbol check: no
 # simulation code (detmath.py's scope) refers to a C library math function in the glibc runner.
 # Last line: "CROSSBUILD: PASS (...)", "CROSSBUILD: FAIL (...)" or "CROSSBUILD: SKIP (...)" (exit 77: no podman,
 # wine, objdump or addr2line, or a build image missing that cannot be built offline).

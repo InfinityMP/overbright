@@ -213,6 +213,7 @@ stream ob-world
 world_loop ob-world
 explore ob-world
 encounters ob-world
+state_hash ob-world
 
 audio ob-audio
 

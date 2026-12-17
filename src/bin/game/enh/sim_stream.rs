@@ -84,8 +84,7 @@ pub(crate) fn portable_here(kb_steer: u8) -> ob_map::tools::map::sim::portable::
 
 impl Game {
     /// What the stream reads of the game at the end of a tick (borrowed; nothing in it changes). With the hash
-    /// channel on, the root hash over every part of the world as well (`dev_hooks::root_hash`: None in the
-    /// shipping build).
+    /// channel on, the root hash over every part of the world as well ([`Game::root_hash`], in every build).
     pub(crate) fn stream_in(&self, channels: Channels) -> StreamIn<'_> {
         let drive = self.sim.drive.as_ref();
         let world = match &self.mode {
@@ -100,8 +99,33 @@ impl Game {
                 race: self.sim.paused_race.as_ref().or(self.sim.replay.as_ref()),
             },
         };
-        let root = if channels.hash { crate::dev_hooks::root_hash(self) } else { None };
+        let root = channels.hash.then(|| self.root_hash());
         StreamIn { world, sound: self.audio.is_some(), root }
+    }
+
+    /// What the state hash reads of the game (`ob_world::state_hash`): the same view a bare `ob_world::World` gives
+    /// of the same state. The race is the one the world holds (running, paused, or over at its results); free
+    /// roam's traffic and encounters count only when no race is held.
+    pub(crate) fn state_view(&self) -> ob_world::state_hash::StateView<'_> {
+        let race = match &self.mode {
+            Mode::Race(race) => Some(race),
+            Mode::Menu(_) => self.sim.paused_race.as_ref().or(self.sim.replay.as_ref()),
+            Mode::Explore => None,
+        };
+        let roam = race.is_none();
+        ob_world::state_hash::StateView {
+            rng: self.rng.0,
+            drive: self.sim.drive.as_ref(),
+            race,
+            scene_frame: self.sim.scene.as_ref().map(|s| s.frame),
+            roam_traffic: if roam { self.sim.traffic.as_ref() } else { None },
+            roam_encounters: if roam { self.sim.encounters.as_ref() } else { None },
+        }
+    }
+
+    /// The root hash of the game's world now (`ob_world::state_hash::root_of`): the run file's `H` root column.
+    pub(crate) fn root_hash(&self) -> u64 {
+        ob_world::state_hash::root_of(&self.state_view())
     }
 
     /// The player's slot driven by the AI racer controller from the grid
@@ -671,9 +695,9 @@ mod tests {
         let off = simulate_channels(7, 30.0, Channels::default());
         let on = simulate_channels(7, 30.0, Channels { drive: true, hash: true, inputs: false, ai: false });
         assert!(off.starts_with("OBSIM 1 schema=ob.run/1.0 ") && !off.lines().next().unwrap().contains("hash="), "{}", off.lines().next().unwrap());
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().contains(" hash=1 math=1 build="));
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.5 ") && on.lines().next().unwrap().contains(" hash=1 math=1 build="));
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.5", true));
         // Every line but the header, the drive fields and the extra hashes is the same.
         let keep = |s: &str| -> Vec<String> {
             s.lines().skip(1).filter(|l| !l.starts_with("H ")).map(without_drive).collect()
@@ -709,9 +733,9 @@ mod tests {
         let base = Channels { drive: true, hash: true, inputs: false, ai: false };
         let off = simulate_channels(7, 30.0, base);
         let on = simulate_channels(7, 30.0, Channels { ai: true, ..base });
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 "), "{}", on.lines().next().unwrap());
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.5 "), "{}", on.lines().next().unwrap());
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.5", true));
         let keep = |s: &str| -> Vec<String> { s.lines().skip(1).filter(|l| !l.starts_with("A ")).map(str::to_string).collect() };
         assert!(keep(&off) == keep(&on), "poses, events, hashes and results are the same with the AI channel on");
         let ai: Vec<ob_map::tools::map::sim::format::AiSample> = on
@@ -765,7 +789,7 @@ mod tests {
         let sum = ob_asset_format::kinds::run::check_run(&base).unwrap();
         assert!(sum.records.iter().find(|r| r.0 == "F").unwrap().1 > 300, "{:?}", sum.records);
         assert_eq!(sum.ended, true);
-        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.4") && base.contains(" hash=1"));
+        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.5") && base.contains(" hash=1"));
         let (_, off_bits) = recorded(60.0, 12.0, false);
         assert_eq!(base_bits, off_bits, "the player's car is the same with the recording on and off");
         let frames = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("F ") || l.starts_with("H ")).map(String::from).collect() };
@@ -1108,7 +1132,7 @@ mod tests {
         let run = driven_record(14.0);
         let info = ob_map::tools::map::sim::complete::check_complete(&run).unwrap();
         assert!(info.inputs && info.hash_every_tick, "the inputs channel in every tick");
-        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().contains(" sound=1 math=1 build="));
+        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.5") && run.lines().next().unwrap().contains(" sound=1 math=1 build="));
         ob_asset_format::kinds::run::check_run(&run).unwrap();
         assert_eq!(run.lines().filter(|l| l.contains(" mark 0 ")).count(), 1, "the problem mark");
         assert!(run.lines().any(|l| l.starts_with("I ") && l.ends_with(" 8")), "a camera press noted");
@@ -1451,28 +1475,14 @@ mod tests {
         let (game, game_why) = simulate_on_game(3, 900.0);
         eprintln!("world loop {on_world:?}, game update {:?}, {} lines", started.elapsed(), world.lines().count());
         assert_eq!(why, game_why);
-        // The H record's root column (ob.run/1.4) is the developer state hash over the whole game, which the
-        // game's update writes and the world loop cannot (the game is handed to the world for the run): the
-        // run is compared without it, the per-car state hash every tick included.
+        // The H record's root column (ob.run/1.5) is the one state hash (`ob_world::state_hash`): the world loop
+        // computes it from its `World`, the game's update from the game, and every tick's agrees.
         assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's run has its root column");
-        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 3), "the world loop writes none");
-        let no_root = |t: &str| -> String {
-            t.lines().map(|l| if l.starts_with("H ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() }).collect::<Vec<_>>().join("\n")
-        };
-        let (world, game) = (no_root(&world), no_root(&game));
+        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 4), "and so has the world loop's");
         if world != game {
             let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);
             panic!("the runs differ from line {at:?}: {:?} / {:?}", at.map(|i| world.lines().nth(i)), at.map(|i| game.lines().nth(i)));
         }
-    }
-
-    /// The H records without their root column (the developer state hash over the whole game, which only the
-    /// game's update writes).
-    fn without_root(t: &str) -> String {
-        t.lines()
-            .map(|l| if l.starts_with("H ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() })
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 
     /// `--simulate-world` at a spot on Bayview's road for `seconds`, with the state hash every tick and the drive
@@ -1528,10 +1538,10 @@ mod tests {
         assert!(traffic.len() > 3, "the traffic drives in the run: {} cars", traffic.len());
         let (game, game_why) = roam_run(5, 60.0, true);
         assert_eq!(why, game_why);
-        // The world loop wrote the run (it has no root hash to write; the game's update has).
-        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 3), "the world loop ran it");
-        assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's update ran it");
-        let (world, game) = (without_root(&world), without_root(&game));
+        // Both write the root hash (`ob_world::state_hash`: the world loop from its `World`, the game's update from
+        // the game), and every tick's agrees, free roam's traffic and encounters included.
+        assert!(world.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the world loop's root column");
+        assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's root column");
         assert!(world.lines().count() > 3000, "{} lines", world.lines().count());
         if world != game {
             let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);

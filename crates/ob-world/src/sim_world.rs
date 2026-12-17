@@ -321,7 +321,24 @@ impl World {
                     .collect(),
             },
         };
-        StreamIn { world, sound: false, root: None }
+        StreamIn { world, sound: false, root: Some(self.root_hash()) }
+    }
+
+    /// What the state hash reads of the world ([`crate::state_hash`]: the same view the game builds of its own).
+    pub fn state_view(&self) -> crate::state_hash::StateView<'_> {
+        crate::state_hash::StateView {
+            rng: self.rng.0,
+            drive: Some(&*self.drive),
+            race: self.race.as_ref(),
+            scene_frame: self.scene.as_ref().map(|s| s.frame),
+            roam_traffic: self.roam.as_ref().filter(|_| self.race.is_none()).and_then(|r| r.traffic.as_ref()),
+            roam_encounters: self.roam.as_ref().filter(|_| self.race.is_none()).and_then(|r| r.encounters.as_ref()),
+        }
+    }
+
+    /// The root hash of the world now ([`crate::state_hash::root_of`]): what a run file's `H` record carries.
+    pub fn root_hash(&self) -> u64 {
+        crate::state_hash::root_of(&self.state_view())
     }
 
     /// The world's state now; None while a scene is playing or a replay is watched, and in free roam with its traffic
