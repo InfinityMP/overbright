@@ -22,7 +22,7 @@ impl Game {
         {
             let mut step = Some(first);
             while let Some(s) = step {
-                files.extend(s.movie().and_then(|(_, _, name)| ob_assets::movie::path(root, name)));
+                files.extend(s.movie().and_then(|(_, _, name)| ob_assets::mod_packs::movies::path(root, name)));
                 step = s.next();
             }
         }

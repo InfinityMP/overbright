@@ -401,7 +401,7 @@ fn post_setup(game: &mut Game, screen: &str, cust: bool) -> Result<Keys> {
     game.race_flow.game_mode = match base {
         "main" | "career" | "qrmode" | "qrsaved" | "online" | "lan" | "quickrace" | "qropts" | "qrcars" | "qrsponsor"
         | "options" | "controls" | "controls_capture" | "jukebox" | "credits" | "mc" | "profile" | "splash"
-        | "movie" | "wheel" | "dialog" => 2,
+        | "movie" | "music" | "wheel" | "dialog" => 2,
         "customize" | "custcars" => 0x20,
         // The online flow (0x4F98B0).
         "ealogin" => 8,

@@ -5,6 +5,7 @@ use super::*;
 /// This group's targets, in the old match's order.
 pub(super) const TARGETS: &[Target] = &[
     Target::name("main", main_menu),
+    Target::name("music_main", music_main),
     Target::name("career", career),
     Target::name("profile", profile),
     Target::name("customize", customize),
@@ -60,6 +61,16 @@ pub(super) const TARGETS: &[Target] = &[
 
 pub(super) fn main_menu(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.icon_menu(MenuKind::Main))
+}
+
+/// `music_main`: the main menu left running for NFSU2_SHOT_MS (default 12000) of ticks, for the music it plays
+/// (run with `NFSU2_AUDIO_WAV`: the mix of those seconds; `scripts/checks/pack_media_e2e.sh`).
+pub(super) fn music_main(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let &ShotCtx { env, .. } = cx;
+    let secs = env.ms.unwrap_or(12000.0) / 1000.0;
+    game.mode = game.icon_menu(MenuKind::Main);
+    game.advance_for(secs)?;
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }
 
 pub(super) fn career(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {

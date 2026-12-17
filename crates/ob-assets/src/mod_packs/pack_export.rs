@@ -233,6 +233,9 @@ pub fn export_dir(
     let ui_art = super::pack_carry::ui_art_files(dir);
     let has_ui_art = !ui_art.is_empty();
     files.extend(ui_art);
+    let movies = super::pack_carry::movie_files(dir);
+    let has_movies = !movies.is_empty();
+    files.extend(movies);
     let textures = files.iter().filter(|f| f.0.contains("/textures/images/")).count();
     let mut contents = Vec::new();
     if !map.props.is_empty() || !map.collision.is_empty() {
@@ -261,6 +264,9 @@ pub fn export_dir(
     }
     if has_tables {
         contents.push("tables");
+    }
+    if has_movies {
+        contents.push("movies");
     }
     let (origin, share_as) = if !derived.is_empty() {
         ("from-game-files", "local-only")
