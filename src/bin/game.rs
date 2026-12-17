@@ -24,7 +24,7 @@ use glam::{Quat, Vec2, Vec3};
 #[cfg(test)]
 use ob_formats::formats::roads::Locator;
 use ob_formats::formats::bundle::chunks;
-use ob_formats::formats::camera_tracks::{CameraGroup, parse_camera_tracks};
+use ob_formats::formats::camera_data::CameraGroup;
 use ob_audio::audio::fe;
 use ob_audio::audio::mixer::Mixer;
 use ob_audio::audio::streams::MusicContext;

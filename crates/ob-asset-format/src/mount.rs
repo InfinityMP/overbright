@@ -232,6 +232,9 @@ pub struct BaseSet {
     /// The game files whose texture packs are items (upper-case key): the bundle that holds them and the folder
     /// `textures/<file>/` of their items (the textures kinds).
     texture_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
+    /// The game files whose camera chunk is an item (upper-case key): the item, stored in the bundle (the camera-tracks
+    /// kind).
+    camera_files: HashMap<String, ob_core::game_fs::Mapped>,
     /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
     world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
@@ -492,6 +495,7 @@ impl BaseSet {
         // The files of the units a textures kind graduated, by the folder their items are in. Two files with one
         // folder (the compressed copy of a file next to it) are not told apart: neither is served from items.
         let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
+        let mut camera_files = HashMap::new();
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
             let lay3 = |m: String| Refusal::new(Rule::Lay3, m).in_pack(&rec.id);
@@ -510,6 +514,17 @@ impl BaseSet {
                         .entry((unit.clone(), id))
                         .and_modify(|v| *v = None)
                         .or_insert_with(|| Some((key.clone(), b.clone())));
+                }
+                if ur.has_kind(crate::graduate::Kind::name(&crate::cameras::CAMERA_TRACKS))
+                    && crate::cameras::is_camera_file(&f.path)
+                    && let Some(item) = crate::cameras::item_path(&unit, &f.path)
+                    && let Some(e) = b.get(&item).filter(|e| e.mapped())
+                    && let Some(map) = b.shared_map()
+                {
+                    let start = e.data_offset as usize;
+                    if let Some(m) = ob_core::game_fs::Mapped::new(map, start..start + e.size as usize) {
+                        camera_files.insert(key.clone(), m);
+                    }
                 }
                 // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
                 if let Some(m) = whole_kept(b, &f.path, f.size) {
@@ -577,6 +592,7 @@ impl BaseSet {
             mesh_items,
             collision_files,
             texture_files,
+            camera_files,
             world_files,
             hashed,
             added: Default::default(),
@@ -787,6 +803,15 @@ impl ob_core::game_fs::Layer for BaseSet {
         }
         if folder.eq_ignore_ascii_case("textures") {
             return self.texture_items_of(key);
+        }
+        if folder.eq_ignore_ascii_case(crate::cameras::FOLDER) {
+            // The camera chunk's text, when the kind took the chunk (a chunk it left whole has no item) and the file
+            // was not replaced in the game folder.
+            let held = self.files.contains_key(key) && !self.added.contains(key);
+            return match self.camera_files.get(key) {
+                Some(m) if held => vec![(crate::cameras::REST.to_string(), m.clone())],
+                _ => Vec::new(),
+            };
         }
         if folder.eq_ignore_ascii_case("world") {
             // The region's table and scenery files, served with the track file when the kind took every scenery

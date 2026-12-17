@@ -42,7 +42,7 @@ mod shared {
     pub use ob_sim::sky::TimeOfDay;
     pub use ob_assets::frontend::career::triggers::RouteTriggers;
     pub use ob_formats::formats::bundle::chunks;
-    pub use ob_formats::formats::camera_tracks::{CameraGroup, ROUTE_CAMERAS, parse_camera_tracks};
+    pub use ob_formats::formats::camera_data::{CameraGroup, ROUTE_CAMERAS};
     pub use ob_sim::smackable::Props;
     pub use ob_sim::track_camera::TrackDirector;
     pub use anyhow::{Context, Result};

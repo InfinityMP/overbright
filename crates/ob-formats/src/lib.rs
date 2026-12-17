@@ -21,6 +21,7 @@ pub const BUILD_ID: ob_core::cache::BuildId = ob_core::cache::BuildId::from_hex(
 pub mod formats {
     pub mod ai_routes;
     pub mod bundle;
+    pub mod camera_data;
     pub mod camera_tracks;
     pub mod collision;
     pub mod comp;

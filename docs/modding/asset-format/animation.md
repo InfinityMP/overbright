@@ -1,6 +1,6 @@
 # Asset format: animation (animation banks, skeletons, part animations, camera tracks, in-engine scenes)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1 — design; only the camera tracks (§3.5) are implemented.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 The original animates with EA's EAGL 4 tool library: **animation banks** and **skeletons** are small ELF objects
@@ -320,6 +320,19 @@ Size 8. Track header:
 Size 0x20. The entry (0x88 bytes) is the `entry` rows above, whose offsets cover it completely (+0x00 to +0x87).
 Groups, tracks and entries follow each other without padding (alignment 1).
 Example: [`examples/animation/InGameFreeRoam.bun.cameras.toml`](examples/animation/InGameFreeRoam.bun.cameras.toml).
+
+**Implemented (kind `camera-tracks`, `crates/ob-asset-format/src/cameras.rs`).** The importer writes one file per camera
+chunk of `TRACKS/<R>.BUN` (unit `world-<R>`, item `world/<R>/anim/<file>.cameras.toml`) and of `GLOBAL/InGame*.bun`
+(unit `global`, item `global/anim/<file>.cameras.toml`): on the reference install 8 chunks, 204 groups, 426 tracks and
+1,074 entries (`L4RA`, `L4RD`, `L4RG`, `InGameRace`, `InGameDrag`, `InGameDrift`, `InGameFreeRoam`, `InGameCommon`),
+each rebuilt byte for byte (`bytes` proof, no kept bytes). The JDLZ twin `InGameCommon.lzc` is not read by the original
+and stays kept. A chunk with a stray child chunk, a count that does not fit, or a name without its NUL or with a
+non-printable character is not claimed and stays whole. Items are stored (not deflated) so the game maps them in
+place. The game reads cameras through `ob_assets::cameras::groups` (the route cameras of a replay, the typed cameras
+of the replay director, the shop scenes' generic cameras): from the open item when the mounted base set holds it and
+the file was not replaced in the game folder, else from the original's bytes. Both ways give the same engine
+groups (Eq1, checked at graduation). Not yet in the text: `entry.fov` is kept as the original's two floats (unit
+**open**, as above).
 
 ### 3.6 Scene (`ob.scene/1.0`)
 

@@ -13,7 +13,7 @@ use crate::*;
 #[derive(Default)]
 pub(crate) struct Endings {
     pub(crate) table: Option<ob_sim::shop_scene::IntroTable>,
-    pub(crate) cameras: Option<Vec<ob_formats::formats::camera_tracks::CameraGroup>>,
+    pub(crate) cameras: Option<Vec<ob_formats::formats::camera_data::CameraGroup>>,
     /// By the scene's number (1..=4): the scene and its characters
     /// (None: the bundle missing or empty, as the load reads it).
     pub(crate) scenes: std::collections::HashMap<

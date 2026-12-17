@@ -40,7 +40,7 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Quat, Vec3};
 
 use ob_formats::formats::bundle::{chunks, read_u32};
-use ob_formats::formats::camera_tracks::{CameraGroup, CameraTrack, GENERIC_CAMERAS, parse_camera_tracks};
+use ob_formats::formats::camera_data::{CameraGroup, CameraTrack, GENERIC_CAMERAS};
 use ob_formats::formats::eagl;
 use ob_formats::formats::eagl::Channel;
 use crate::track_camera;
@@ -238,20 +238,7 @@ impl Scene {
 /// `GLOBAL\InGameFreeRoam.bun`, keyed by the scenes' hashes (one track
 /// each for the shop scenes, "Track 0").
 pub fn load_cameras(root: &Path) -> Vec<CameraGroup> {
-    let Ok(raw) = ob_core::game_fs::read(root, "GLOBAL/InGameFreeRoam.bun") else { return Vec::new() };
-    let data = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw).unwrap_or(raw) } else { raw };
-    let mut out = Vec::new();
-    let mut stack = vec![(&data[..], 0usize)];
-    while let Some((d, base)) = stack.pop() {
-        for c in chunks(d, base) {
-            if c.id == GENERIC_CAMERAS {
-                out.extend(parse_camera_tracks(c).unwrap_or_default());
-            } else if c.id & 0x8000_0000 != 0 {
-                stack.push((c.body, c.offset));
-            }
-        }
-    }
-    out
+    ob_assets::cameras::groups(root, "GLOBAL/InGameFreeRoam.bun", GENERIC_CAMERAS)
 }
 
 impl Scene {
