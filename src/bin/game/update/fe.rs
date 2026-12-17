@@ -15,7 +15,16 @@ impl Game {
         // on its first tick (+0x154, 0x55AA3C). Called each frame here, latched to the
         // screen's opening (`SaveFlow::fe_screen`), as the INIT does.
         let fe_kind = match &self.mode {
-            Mode::Menu(Menu::CarLot(_)) => Some(4),
+            // Only UI_CareerCarLot.fng (factory 0x4FC0B0, handler 0x4ED9E0)
+            // has that INIT: Quick Race's and Customize's UI_QRCarSelect
+            // (0x4FC190, handler 0x4FC1F0) and the crib's
+            // UI_CareerCarSelect (0x4FC110, handler 0x4DFC50) are other
+            // screens that call neither 0x5243E0 nor 0x52A470.
+            Mode::Menu(Menu::CarLot(l))
+                if !matches!(l.state, LotState::CribSelect | LotState::QuickRace(_) | LotState::Customize) =>
+            {
+                Some(4)
+            }
             Mode::Menu(Menu::Icons(_, MenuKind::Crib)) => Some(0x11),
             Mode::Menu(Menu::Icons(_, MenuKind::PerfCategory)) => Some(1),
             Mode::Menu(Menu::Icons(_, MenuKind::Graphics)) => Some(0xF),
@@ -55,7 +64,7 @@ impl Game {
                     .shop.visit
                     .and_then(|h| self.game_data.career.shops.iter().find(|s| s.hash == h))
                     .map(|s| (s.kind, s.hash));
-                let career = self.save_flow.customize.is_none() && !self.race_flow.quick_free_run;
+                let career = self.fe_lines_career();
                 self.profile.as_mut().filter(|_| career).and_then(|p| p.hints.fe_line(fe_kind.unwrap_or(0), shop))
             }
             // UI_ShowCase_Preview's INIT (0x4CF170 → 0x525860 at 0x4CF452).
@@ -87,9 +96,23 @@ impl Game {
             .shop.visit
             .and_then(|h| self.game_data.career.shops.iter().find(|s| s.hash == h))
             .map(|s| (s.kind, s.hash));
-        let career = self.save_flow.customize.is_none() && !self.race_flow.quick_free_run;
+        let career = self.fe_lines_career();
         let line = self.profile.as_mut().filter(|_| career).and_then(|p| p.hints.fe_line(kind, shop));
         self.say(line);
+    }
+
+    /// Whether 0x5243E0 may speak: its first test (0x5243E9) returns
+    /// at once unless the game mode 0x850078 is 1, a career (0x495A3D,
+    /// 0x4C5033). Quick Race keeps UI_Main's 2 (0x4DF18B), the main-menu
+    /// Customize sets 0x20, online 8 and LAN 0x200, so their screens
+    /// and the shops they lead to say none of Rachel's dealer or shop
+    /// lines, whatever career profile is loaded. Game mode 0 (before
+    /// UI_Main, where a headless run starts) is left to the other career
+    /// checks, as in `frontend_scene`.
+    fn fe_lines_career(&self) -> bool {
+        self.save_flow.customize.is_none()
+            && !self.race_flow.quick_free_run
+            && !matches!(self.race_flow.game_mode, 2 | 0x10 | 0x20 | 8 | 0x200)
     }
 
     /// UI_ShowCase_Preview's frame (or what its leave shut), then the
