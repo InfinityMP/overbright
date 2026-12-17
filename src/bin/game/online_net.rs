@@ -615,8 +615,9 @@ impl Net {
             }
         };
         if meet.is_some() {
-            // Direct, punch and relay each get their own time inside.
-            opts.connect_timeout = std::time::Duration::from_secs(8);
+            // Direct, punch and relay each get their own time inside; a slow link that keeps progressing gets as long as
+            // the server's join cap, a host that does not answer is given up on sooner (QUIC's idle timeout).
+            opts.connect_timeout = ob_net::CONNECT_TIMEOUT;
             opts.meet = meet;
         }
         let client = Client::connect(&code, req, opts).map_err(|e| format!("online: {e}"))?;

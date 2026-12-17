@@ -974,3 +974,45 @@ fn a_room_holds_eight_whatever_the_setting() {
     t.join(10, "q0", "b");
     assert!(!t.take(10).contains(&ServerMsg::Refused(RefuseReason::RoomFull)));
 }
+
+/// The join budget is by progress: a hello starts a fresh step, a slow link's round trips widen it, a stall ends it
+/// after one step, and the whole join is capped.
+#[test]
+fn the_join_budget_follows_progress_and_is_capped() {
+    let cfg = ServerConfig { hello_timeout_us: 1_000_000, join_cap_us: 6_000_000, ..cfg() };
+    let kicked = |h: &mut Hub, cid| h.drain().iter().any(|o| matches!(o, Out::Control(c, ServerMsg::Kicked(_)) if *c == cid));
+    let hello = ClientMsg::Hello { version: PROTOCOL_VERSION, build: "t".into() };
+    // A stall: nothing after the connection is dropped after one step.
+    let mut h = Hub::new(cfg.clone());
+    h.connect(1, 0);
+    h.tick(900_000);
+    assert!(!kicked(&mut h, 1));
+    h.tick(1_100_000);
+    assert!(kicked(&mut h, 1), "a joiner that said nothing is dropped after the step");
+    // A slow link (500 ms round trips: 4 s more per step) is not dropped inside its wider step.
+    let mut h = Hub::new(cfg.clone());
+    h.connect_with_rtt(2, 0, 500_000);
+    h.tick(4_900_000);
+    assert!(!kicked(&mut h, 2));
+    h.tick(5_100_000);
+    assert!(kicked(&mut h, 2));
+    // Progress (the hello) starts a fresh step, then a stall after it ends it.
+    let mut h = Hub::new(cfg.clone());
+    h.connect(3, 0);
+    h.tick(800_000);
+    h.control(3, hello.clone(), 800_000);
+    h.drain();
+    h.tick(1_700_000);
+    assert!(!kicked(&mut h, 3), "the hello bought a fresh step");
+    h.tick(1_900_000);
+    assert!(kicked(&mut h, 3), "stalled after the hello");
+    // But progress cannot be spun out past the cap.
+    let mut h = Hub::new(ServerConfig { join_cap_us: 1_500_000, ..cfg });
+    h.connect(4, 0);
+    h.control(4, hello, 900_000);
+    h.drain();
+    h.tick(1_400_000);
+    assert!(!kicked(&mut h, 4));
+    h.tick(1_600_000);
+    assert!(kicked(&mut h, 4), "the cap holds");
+}
