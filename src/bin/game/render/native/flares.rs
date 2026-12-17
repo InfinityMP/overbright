@@ -95,7 +95,7 @@ pub(crate) fn flag_girl_lights(d: &mut Drive, c: Option<(&SceneCrowd, f32)>) {
     }
     d.world.scene_lights = flares
         .into_iter()
-        .map(|(tip, _)| ob_formats::formats::lights::WorldLight {
+        .map(|(tip, _)| ob_formats::formats::light_data::WorldLight {
             kind: 2,
             sub: 2,
             on: true,

@@ -13,7 +13,7 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::lights::{Flare, FlarePack};
+use ob_formats::formats::light_data::{Flare, FlarePack};
 use crate::particles::Quad;
 
 mod pools;

@@ -112,7 +112,7 @@ pub const GAIN: [f32; 3] = [0.749, 0.655, 0.445];
 /// A lamp's Modern Lighting colour (world.wgsl `Lamp.shadow.yzw`): the
 /// authored colour × [`GAIN`] when it stands in `district`, else 0 (the
 /// shader leaves it to the bake).
-pub fn colour(l: &ob_formats::formats::lights::WorldLight, district: ([f32; 2], [f32; 2])) -> [f32; 3] {
+pub fn colour(l: &ob_formats::formats::light_data::WorldLight, district: ([f32; 2], [f32; 2])) -> [f32; 3] {
     let (lo, hi) = district;
     let p = l.position;
     if p.x < lo[0] || p.y < lo[1] || p.x > hi[0] || p.y > hi[1] {
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn colour_is_the_fitted_gain_inside_the_district_only() {
-        let mut l = ob_formats::formats::lights::WorldLight {
+        let mut l = ob_formats::formats::light_data::WorldLight {
             kind: 2,
             sub: 2,
             on: true,

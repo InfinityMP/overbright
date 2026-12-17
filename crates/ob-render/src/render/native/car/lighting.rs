@@ -12,7 +12,7 @@
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 
-use ob_formats::formats::lights::{LightPack, WorldLight};
+use ob_formats::formats::light_data::{LightPack, WorldLight};
 
 // The record type sits with the engine's tables (`exe_tables::records`).
 pub use ob_formats::exe_tables::records::RigLight;

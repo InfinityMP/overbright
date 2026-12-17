@@ -47,6 +47,7 @@ pub mod fields;
 pub mod graduate;
 pub mod float;
 pub mod import;
+pub mod lighting;
 pub mod json;
 pub mod kinds;
 pub mod layering;

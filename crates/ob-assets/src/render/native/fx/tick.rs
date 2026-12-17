@@ -88,7 +88,7 @@ pub mod testkit {
         }
         let bun = chunk(0x8003_B600, &inner);
         let mut w = World::default();
-        w.parameter_maps = ob_formats::formats::parameter_map::parse_parameter_maps(&bun).unwrap();
+        w.parameter_maps = ob_asset_format::lighting::parameter_maps(std::path::Path::new(""), &bun).unwrap();
         w
     }
 
