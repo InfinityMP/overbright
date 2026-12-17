@@ -27,8 +27,9 @@ writes no online files and the game plays exactly as without this feature. It is
 ## Before you start
 
 - Every player needs Overbright of the same release and their own copy of the game.
-- Pick one player as the **host**. The host's computer runs the game's server inside the game, so it must stay
-  in the game while others play.
+- Pick one player as the **host**. The host's computer runs the game's server inside the game. If the host leaves,
+  the session can go on with another player ([When the host leaves](#when-the-host-leaves)), but only when the
+  others could reach that player.
 - The players must be able to reach the host's computer. Pick the first of these that fits:
   - **Same local network** (home, LAN party): nothing to set up on the router. If the host's computer has a
     firewall, allow incoming UDP on port 27020 for Overbright (on Windows, answer **Allow** when Windows asks
@@ -200,13 +201,69 @@ host, not the joiner: whoever can reach a host that takes long codes may join, a
 not offer long codes and takes no new player with one. The dedicated server still takes them unless started with
 `--no-long-codes`; a server that should be protected by the room code's secret must use that option.
 
+## When the host leaves
+
+The host's game runs the room, so the room has to survive the host's game. While everybody is connected, the room
+prepares for it, and when the host quits, or its game does not answer for about two seconds (a crash, a pulled
+cable), another player's game takes over. Nobody has to do anything.
+
+**Who becomes the host.** The first player, in the order the players joined, that the others could reach. A player who
+joined through a meeting server counts as reachable. On a local network a player is reached at its address there. A
+player who joined over the internet without a meeting server cannot be reached by the others, so such a player is
+passed over, and the host's own game is never the successor. The successor's game makes a new server key in advance and
+every player's game keeps the key's fingerprint, so the others reconnect only to a game that holds exactly that key:
+a player who only knows the room code cannot take the room over. The room code stays the same.
+
+**What you see.** Your status line says "The host left. Carrying on without them..." and then, after a few seconds,
+"The host left. *name* is hosting now." (the successor sees "The host left. You are hosting now. Code: ..." with the
+room's code, which is the one to give to anybody who still wants to join). The same room, the same names and the same
+other players' cars come back; the takeover is tried for up to 12 seconds. The new host's pause menu has **Online Race**
+and **Let Player Back In** as the old host's had.
+
+**In free roam** the session simply goes on.
+
+**In the middle of a race** the others keep driving; the race does not restart. Each game keeps driving its own car,
+so nobody's run is lost, and all finishers get one results list from the new host in the same order as before. What
+changes:
+
+- The old host's car is not driven any more. It shows as **left** in the results list, unless it had already finished.
+- A finish that the old host had accepted before it left is shown, but marked **(flagged)**, because nobody who is
+  still there can vouch for it. If its owner is still in the race, its own report settles the entry (it is
+  confirmed, or replaced by the owner's value and flagged when the two disagree).
+- A racer that does not come back to the new host within 30 seconds is out of the race (**left**); the race waits
+  for it until then.
+- The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
+- Players removed for flagged results by the old host are not barred any more at the new one.
+
+**Limits.**
+
+- The room must be ready: the host's game gives the others a moment (under a second) to confirm the successor when it
+  quits. A player who joined only a moment before the host left may not have the successor's key yet; if the
+  room has no successor, the session ends for everybody as before and the status line says **Failed: ...** with the
+  reason.
+- If the successor cannot be found or does not answer, the others see **Failed: nobody took the game over in time**
+  after 12 seconds (or **the host left and no other player could take the game over**).
+- Over the internet this needs a **meeting server**: a player without one is on the local network's address only, which
+  players elsewhere cannot reach, so the session cannot move to that player. The game does not open a port for it.
+- The new host prepares a successor of its own in the same way. Leaving a second time before that preparation has
+  finished ends the session; this was not tested with a second handover.
+- Racers who do not come back to the new host within 30 seconds are out of a race.
+- A player who is only slow to answer, not gone, can cause a split: the successor may start a room that nobody else
+  joins while the others stay on the old host.
+
 ## Drag online
 
-A Drag race online runs as the offline drag does: each player is on a lane of the track's own grid, shifts by hand as
-in the single-player drag, and the start is the usual start scene and countdown (the original has no staging or
-false-start rule of its own, so none is added). The race is over for a player whose engine blows or whose car is
-totaled: that game tells the room, and the results list shows the player as **did not finish**, with no time, after
-the finishers. The same list shows a player who is out for any other reason. It is the same list in every game.
+A Drag race online runs as the offline drag does: each player is on a lane of the track's own grid and the start is
+the usual start scene and countdown (the original has no staging or false-start rule of its own, so none is added).
+Each game drives its own car on its own lane, with no rival and no traffic; the others show as cars on their lanes.
+
+- **Results.** Times, lowest first, in the one results list every game shows. A player whose engine blows or whose
+  car is totaled is out of the race: that game tells the room, the player's screen says **Did not finish - waiting
+  for the others**, and the list shows **did not finish**, with no time, after the finishers. A player who left the
+  room or never loaded the race is listed as **left**, also after the finishers.
+- **Checked as every race is**: a time shorter than the track can be driven, or longer than the clock has run, is
+  refused and flagged ([Fair play](#fair-play)).
+- The live order at the top left shows your place (without a lap, a drag has none), as in the other timed races.
 
 ## Fair play
 
@@ -221,6 +278,8 @@ next one from free roam.
 ## Good to know
 
 - One room per host, up to eight players.
+- A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
+  the session simply ends.
 - All players need a release with the same online protocol; a game with another one is refused with a message
   that names the server's version.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
@@ -233,30 +292,24 @@ next one from free roam.
 
 A Drift race is scored as in the single-player game: each game works out its own drift points with the game's own
 scoring (the same rules, so a drift is worth the same online as offline), the race ends for you when you finish your
-laps, and the results list orders everybody by score, highest first. The scoring runs on the game's fixed 1/60 s
-step, so the score does not depend on your frame rate.
+laps (a Drift track that has laps lets the host set them), and the results list orders everybody by score, highest
+first. The scoring runs on the game's fixed 1/60 s step, so the score does not depend on your frame rate.
 
-The score cannot be checked from outside your game: the server does not see your inputs, only your car's position.
-It does hold every reported score to a ceiling: no score above what the original's scoring can earn in the time
-since the green is accepted, and a score above it is refused and flagged like an impossible time. A score under the
-ceiling is taken as reported, so the results page says **score not checked**. Play Drift with people you would trust
-with a time too.
+- **While you race**, the top left says **Drift** and your lap. There is no live order: the others' scores are
+  shown only in the results, and your own score shows as **Your score N - waiting for the others** when you finish.
+- **The results list** is headed **Race results - score not checked** and shows each player's **points**.
+- **What is checked.** The score cannot be checked from outside your game: the server does not see your inputs,
+  only your car's position. It holds every reported score to a ceiling: no score above what the original's scoring
+  can earn in the time since the green is accepted, and a score above it is refused and flagged like an impossible
+  time. A score under the ceiling is taken as reported, which is what **score not checked** says. Play Drift with
+  people you would trust with a time too.
 
 ## What is not there yet (#616)
 
-- **If the host leaves in free roam, the session goes on.** The game prepares for it while everybody is connected: it
-  names the first player the others can reach as the successor (a player that joined through a meeting server counts as
-  reachable; on a local network a player is reached at its address there), that player's game makes its server key in
-  advance, and every player's game keeps the key's fingerprint. When the host quits, or its game has not answered for
-  about two seconds, the successor's game starts the server and the others reconnect to it, checking that it holds
-  exactly that key: same room, same names, a notice says who hosts now. Players on the internet need a meeting server
-  (or the successor's forwarded port) to find the new host. A player that is the only one left alone just stays alone.
-  **The same goes for a race.** If the host leaves in the middle of a race, the others keep driving, finish and get one
-  results list. The host's own car did not finish. A result the host had already got before leaving is shown, marked as
-  doubted, because nobody who is still there can vouch for it.
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- Lobby races started from the game's LAN tab: #6. A list of servers, Quick match and an Online tab: #738.
+- The list of games on your network, and lobby races started from the game's LAN tab: #717, #6 (0.13). A list of
+  servers, Quick match and an Online tab: #738.
 - Many players at once, beyond eight: #793, #794.
 - Verified time trials and a daily run: #689.
 - Text chat in the game: #756, #757.
@@ -285,12 +338,21 @@ with a time too.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
+- **Failed: nobody took the game over in time** or **the host left and no other player could take the game over**:
+  the host left and the room could not move to another game (see [Limits](#when-the-host-leaves) above). Join a
+  new game with the new host's code.
+- **The status line says "The host left. Carrying on without them..." and stays there**: the takeover is tried
+  for 12 seconds; then the line says who hosts now or that it failed.
+- **A result is marked "(flagged)"**: the server doubts it. After a handover that is the old host's finish, which
+  nobody present can vouch for; otherwise see [Fair play](#fair-play).
 - **Name taken**: pick another name; each name in a room is used once.
 - A log of the session is in the game's log file ([where Overbright keeps its files](platform-dirs.md)).
   Attach it to a bug report ([troubleshooting](../troubleshooting.md)).
 
 ## For developers
 
+- The host handover is `crates/ob-server/src/{handover,failover,race_carry}.rs` and the game's `Net::begin_failover`
+  (`online_net.rs`); see [Running ob-server](../developing/ob-server.md#host-handover-prepared-718).
 - Crates: `crates/ob-net-proto` (the messages and their checks), `crates/ob-net` (the transport: QUIC with a
   self-signed certificate, room and join codes (`code.rs`) with the secret exchange and the try counting of
   `pake.rs`, LAN discovery by room part, clock sync), `crates/ob-server` (rooms, the pose relay and the

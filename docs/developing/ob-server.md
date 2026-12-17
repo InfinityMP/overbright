@@ -243,7 +243,7 @@ A Drift race ranks by score (`RaceValue::Score`, highest first). Each game score
   that from the mode, `RaceMode::scoring`, so the wire format has no new field). A tighter bound needs the server to run
   the car, which is out of scope until online has verified runs (#689).
 
-Wire format: unchanged (protocol version 2). `RaceMode::lapped()` now includes Drift (Quick Race's Drift has a Laps row
+Wire format: Drift adds no message of its own (the protocol is version 3 since the host handover, #718). `RaceMode::lapped()` now includes Drift (Quick Race's Drift has a Laps row
 on its laps tracks), so a pick with `laps > 1` is allowed for Drift.
 
 ## Meeting server (`--rendezvous`)
