@@ -26,7 +26,7 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--identity FILE` | none | Keeps the server's key and certificate in FILE (made if missing) and the room code (room part and secret) in `FILE.secret`, so the codes stay the same across restarts (a renewed code is written there). Without it every start makes a new key and a new code. |
 | `--no-long-codes` | off | A long code (pinned certificate) then only takes a dropped player's slot back with its resume token. Without this option long codes join as new players without the secret, so anybody who can reach the server can join; use it when the room code's secret should protect the server. |
 | `--max-players N` | 64 | Most players connected at once. |
-| `--room-capacity N` | 8 | Most players in a room. |
+| `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
 
 Nothing is stored except the identity file. Logging follows `RUST_LOG` (default `info`).

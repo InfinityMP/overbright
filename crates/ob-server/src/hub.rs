@@ -555,7 +555,7 @@ impl Hub {
             return self.refuse(cid, RefuseReason::ServerFull, now);
         }
         if let Some(r) = self.rooms.get(&room) {
-            if r.players.len() >= self.cfg.room_capacity {
+            if r.players.len() >= self.cfg.room_capacity.min(ob_net_proto::limits::MAX_ROOM_PLAYERS) {
                 return self.refuse(cid, RefuseReason::RoomFull, now);
             }
             let lower = profile.name.to_lowercase();

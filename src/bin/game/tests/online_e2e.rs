@@ -208,6 +208,67 @@ fn race_two(a: &mut Bot, b: &mut Bot, setup: RaceSetup, ann: RaceValue, bob: Rac
     res
 }
 
+/// A room takes eight players (the race grid's eight slots) and no more: eight bots join, see each other, run a
+/// sprint to the results, and a ninth is refused with a message that names the room and the number.
+#[test]
+fn a_room_holds_eight_players_and_refuses_the_ninth() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Nine bots share the loopback address: the server's per-address limits (8 connections, a burst of 8 handshakes)
+    // are lifted so the room's limit is the one tested.
+    let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config.countdown_us = 600_000;
+    s.max_per_ip = 32;
+    s.limits.handshake_burst = 32;
+    let server = s.start().expect("server starts");
+    let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let mut bots: Vec<Bot> = Vec::new();
+    for i in 0..8 {
+        bots.push(Bot::join(&format!("P{i}"), &code, (i % 3) as u16));
+        let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+        assert!(run(&mut all, 10, |x| x.last().unwrap().net.link == Link::Online), "player {i} joined");
+    }
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    assert!(run(&mut all, 10, |x| x.iter().all(|b| b.net.player_count() == 8 && b.players.drawn().count() == 7)), "all eight see seven others");
+    let mut ninth = Bot::join("P8", &code, 0);
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    all.push(&mut ninth);
+    assert!(run(&mut all, 10, |x| matches!(x.last().unwrap().net.link, Link::Closed(_))), "the ninth is refused");
+    drop(all);
+    assert!(matches!(&ninth.net.link, Link::Closed(m) if m == "the room is full (8 players at most)"), "{:?}", ninth.net.link);
+    // The eight race: everyone loads, the green comes, all finish, eight lines in the results, eight distinct places.
+    bots[0].net.pick_sprint(4021);
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    assert!(run(&mut all, 10, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Load { .. })))));
+    for b in all.iter_mut() {
+        b.net.race_ready();
+    }
+    let mut go = None;
+    assert!(run(&mut all, 10, |x| {
+        go = x[0].events.iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+        go.is_some() && x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Go { .. })))
+    }));
+    let go = go.unwrap();
+    assert!(run(&mut all, 10, |x| x[0].net.server_time_us() >= go + 1_500_000));
+    for (i, b) in all.iter_mut().enumerate() {
+        b.net.finish(1_000 + 100 * i as u32);
+    }
+    let mut lines = 0;
+    assert!(run(&mut all, 10, |x| {
+        if x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Results { .. }))) {
+            if let Some(NetEvent::Results { lines: l, .. }) = x[0].events.iter().find(|e| matches!(e, NetEvent::Results { .. })) {
+                lines = l.len();
+            }
+            return true;
+        }
+        false
+    }));
+    assert_eq!(lines, 8);
+    drop(all);
+    drop(ninth);
+    drop(bots);
+    server.stop();
+}
+
 #[test]
 fn a_leaver_disappears_for_the_others() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

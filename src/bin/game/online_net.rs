@@ -1007,7 +1007,8 @@ impl Net {
                     RefuseReason::VersionMismatch { server } => {
                         format!("the server speaks online version {server}; this game speaks {}: update the older one", ob_net_proto::PROTOCOL_VERSION)
                     }
-                    RefuseReason::ServerFull | RefuseReason::RoomFull => "the server is full".to_string(),
+                    RefuseReason::ServerFull => "the server is full".to_string(),
+                    RefuseReason::RoomFull => format!("the room is full ({} players at most)", ob_net_proto::limits::MAX_ROOM_PLAYERS),
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
                     RefuseReason::BadName => "that name is not allowed".to_string(),
                     RefuseReason::Protocol => "protocol error".to_string(),
