@@ -58,6 +58,9 @@ pub mod limits {
     pub const MAX_REACH_ADDRS: usize = 4;
     /// Players in one room (the server's own limit may be lower).
     pub const MAX_PLAYERS: usize = 16;
+    /// Players in one room a server lets in, whatever its settings say: a race grid has eight slots
+    /// (`ForwardStartingPosition` x8, slots 0..7), and a ninth car would share a slot with another.
+    pub const MAX_ROOM_PLAYERS: usize = 8;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

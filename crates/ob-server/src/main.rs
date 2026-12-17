@@ -34,7 +34,7 @@ fn usage() -> ! {
   \
          --max-rooms N      with --rendezvous: most room parts held at once (default 4096)\n  \
          --no-long-codes    long codes only take a dropped player's slot back (a long code lets in anybody who\n                     can reach the server; the room code's secret is checked only without them)\n  \
-         --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default 8)\n  \
+         --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)"
     );
     std::process::exit(2)
@@ -68,7 +68,13 @@ fn main() {
             "--channels-per-address" => relay_cfg.max_per_address = val().parse().unwrap_or_else(|_| usage()),
             "--max-rooms" => max_rooms = Some(val().parse().unwrap_or_else(|_| usage())),
             "--max-players" => cfg.max_players = val().parse().unwrap_or_else(|_| usage()),
-            "--room-capacity" => cfg.room_capacity = val().parse().unwrap_or_else(|_| usage()),
+            "--room-capacity" => {
+                cfg.room_capacity = val().parse().unwrap_or_else(|_| usage());
+                if cfg.room_capacity > ob_net_proto::limits::MAX_ROOM_PLAYERS {
+                    eprintln!("ob-server: a room holds at most {} players (a race grid has that many slots)", ob_net_proto::limits::MAX_ROOM_PLAYERS);
+                    std::process::exit(2);
+                }
+            }
             "--countdown" => {
                 let s: f64 = val().parse().unwrap_or_else(|_| usage());
                 if !(1.0..=120.0).contains(&s) {

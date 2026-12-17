@@ -277,7 +277,9 @@ next one from free roam.
 
 ## Good to know
 
-- One room per host, up to eight players.
+- One room per host, up to eight players (the host counts as one): a race grid has eight slots. A ninth player is told
+  "the room is full (8 players at most)". One address also gets at most 8 connections and 8 new handshakes at once,
+  which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
 - All players need a release with the same online protocol; a game with another one is refused with a message

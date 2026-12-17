@@ -959,3 +959,18 @@ fn a_did_not_finish_without_a_race_is_turned_down() {
     t.ctl(1, ClientMsg::DidNotFinish);
     assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::NoRace)));
 }
+
+/// A room takes eight players (the race grid's slots) whatever the server is set to: the ninth is refused with
+/// `RoomFull`, and a second room still has room.
+#[test]
+fn a_room_holds_eight_whatever_the_setting() {
+    let mut t = T::new(ServerConfig { room_capacity: 40, max_players: 64, ..cfg() });
+    for i in 0..8u64 {
+        t.join(i + 1, &format!("p{i}"), "a");
+        assert!(!t.take(i + 1).contains(&ServerMsg::Refused(RefuseReason::RoomFull)), "player {i}");
+    }
+    t.join(9, "p8", "a");
+    assert!(t.take(9).contains(&ServerMsg::Refused(RefuseReason::RoomFull)));
+    t.join(10, "q0", "b");
+    assert!(!t.take(10).contains(&ServerMsg::Refused(RefuseReason::RoomFull)));
+}
