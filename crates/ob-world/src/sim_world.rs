@@ -103,12 +103,16 @@ pub struct RoamEnv {
 
 /// The career's side of free roam, between the encounter frame and the cars' step (the game's profile; a test's own).
 pub trait RoamCareer {
-    /// What the encounters read of the career this tick.
-    fn view(&self) -> CareerView;
+    /// What the encounters read of the career this tick; None: no career profile (the encounters see none).
+    fn view(&self) -> Option<CareerView>;
     /// The career's rules on the encounter frame (the outrun timer kept, an outrun's start and end: the inbox,
     /// Rachel's lines and the bank, with their draws on the shared generator `rng`). Returns a won outrun's bank for
     /// the race-over message.
     fn encounter_tick(&mut self, tick: EncounterTick, rng: &mut GameRng) -> Option<i32>;
+    /// Right after [`RoamCareer::encounter_tick`], before the cars' step, with the encounter racers, the player's
+    /// drive and the AI data at hand: the career's own changes to the racers (the game's opt-in Outrun Variety swaps
+    /// a parked racer's car). None by default.
+    fn encounter_racers(&mut self, _encounters: &mut Encounters, _drive: &Drive, _ai: &AiData) {}
 }
 
 /// The world's drive. It reads as the [`Drive`] (dereferences to it); the slot form is what a [`Session`] lends out.
@@ -279,6 +283,36 @@ impl World {
         }
     }
 
+    /// A world lent free roam's state for one of the game's ticks ([`World::step_lent_roam`]): [`World::from_roam`]
+    /// with the drive slot as the game holds it (a free roam with no drive yet steps only what needs none), and the
+    /// collision stamps left to the caller's lend.
+    pub fn lend_roam(
+        drive: Option<Drive>,
+        roam: Roam,
+        scene: Option<ShopRun>,
+        crowd: Option<SceneCrowd>,
+        rng: GameRng,
+        settings: RaceSettings,
+    ) -> World {
+        World {
+            drive: DriveSlot(drive),
+            race: None,
+            race_env: None,
+            scene,
+            crowd,
+            rng,
+            settings,
+            outcome: None,
+            stamps: CollisionStamps::default(),
+            roam: Some(roam),
+        }
+    }
+
+    /// The parts [`World::lend_roam`] took, handed back.
+    pub fn into_roam_parts(self) -> (Option<Drive>, Roam, Option<ShopRun>, Option<SceneCrowd>, GameRng) {
+        (self.drive.0, self.roam.expect("free roam"), self.scene, self.crowd, self.rng)
+    }
+
     /// The world's parts handed back ([`World::from_parts`]'s, the outcome last).
     #[allow(clippy::type_complexity)]
     pub fn into_parts(
@@ -386,7 +420,7 @@ impl World {
                 return self.step_race(input);
             }
             if self.roam.is_some() {
-                return self.step_roam(input);
+                return self.step_roam(input, None);
             }
             let mut report = TickReport::default();
             step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
@@ -432,18 +466,30 @@ impl World {
 }
 
 impl World {
+    /// One tick of the game's own free roam ([`World::lend_roam`]): [`World::step`]'s free-roam tick with the career's
+    /// side `career` (the game's profile, in place of [`RoamEnv::career`]). Its collisions number from the stamps the
+    /// caller has lent ([`ob_sim::drive::with_collision_stamps`]: the game's update lends its session's around the
+    /// whole tick), not from [`World::stamps`].
+    pub fn step_lent_roam(&mut self, input: &TickInputs, career: &mut dyn RoamCareer) -> TickReport {
+        self.step_roam(input, Some(career))
+    }
+
     /// One tick of free roam, as the game's update runs it: the session's first phase (the world's animations, the
     /// director's draw, the event cameras' slow motion and the encounter frame), the career's side on the encounter
     /// frame ([`RoamCareer::encounter_tick`]), then the second phase (a won outrun's bank, the player's car, the
     /// encounter racers, the traffic and the style manager) on the tick's dt under the slow motion. A shop scene's
     /// frame runs in place of both phases; its end is the caller's ([`TickReport::events`]).
-    fn step_roam(&mut self, input: &TickInputs) -> TickReport {
-        let fov_offset = self.settings.fov_offset.unwrap_or(self.drive.fov_offset);
+    fn step_roam(&mut self, input: &TickInputs, lent: Option<&mut dyn RoamCareer>) -> TickReport {
+        let fov_offset = self.settings.fov_offset.unwrap_or_else(|| self.drive.fov_offset);
         let settings = self.settings;
         let Roam { traffic, encounters, style, camera, env } = self.roam.as_mut().expect("free roam");
         let RoamEnv { ai, route_triggers, tricks, metric, challenge, outrun_road_gap, career } = env;
-        let roam_input = |career: &Option<Box<dyn RoamCareer + Send>>| RoamInput {
-            career: career.as_ref().map(|c| c.view()),
+        let mut career: Option<&mut dyn RoamCareer> = match lent {
+            Some(c) => Some(c),
+            None => career.as_deref_mut().map(|c| c as &mut dyn RoamCareer),
+        };
+        let roam_input = |career: &Option<&mut dyn RoamCareer>| RoamInput {
+            career: career.as_ref().and_then(|c| c.view()),
             tricks,
             metric: *metric,
             challenge: *challenge,
@@ -485,13 +531,18 @@ impl World {
             roam_style: style,
             roam_camera: camera,
         };
-        let first = roam_input(career);
+        let first = roam_input(&career);
         let mut events = s.step(&tick(input.dt, input.controls, settings, fov_offset, data, &first));
         let mut contacts = std::mem::take(&mut events.contacts);
         if let Some(frame) = events.encounters {
             let world_dt = events.roam_dt.unwrap_or(input.dt);
             let bank = career.as_mut().and_then(|c| c.encounter_tick(frame, s.world.rng));
-            let second = roam_input(career);
+            if let (Some(c), Some(e), Some(d), Some(ai)) =
+                (career.as_mut(), s.encounters.as_mut(), s.world.drive.as_ref(), ai)
+            {
+                c.encounter_racers(e, d, ai);
+            }
+            let second = roam_input(&career);
             let later = s.step_roam(&tick(world_dt, input.controls, settings, fov_offset, data, &second), bank);
             contacts.append(later.contacts);
             events.sounds.extend(later.sounds);

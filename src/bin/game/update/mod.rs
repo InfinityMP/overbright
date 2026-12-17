@@ -104,6 +104,11 @@ impl Game {
         }
         self.tick_fe_lines();
         self.tick_showcase(dt, &input);
+        // Free roam's tick runs on the world crate (`ob_world::World`, its state lent for the tick), the career's
+        // side between its phases (`RoamCareer`), then the career's per-tick rules here.
+        if matches!(self.mode, Mode::Explore) {
+            return self.update_roam(dt, &input);
+        }
         // The simulation's tick (`sim::Session::step`): the world's
         // animations, the camera director's draw (in the world update
         // before the frame's rain: 0x5FB060 in the world's update, 0x61F130
@@ -119,19 +124,7 @@ impl Game {
         let flow = match events.race {
             Some(tick) => self.race_flow_event(tick),
             None => match &mut self.mode {
-                // The shop scene's frame ran in the session; its end
-                // is the flow's.
-                Mode::Explore if events.scene.is_some() => {
-                    if let Some(SceneTick::Ended(run)) = events.scene {
-                        self.shop_scene_end(*run, dt);
-                    }
-                    Flow::Go
-                }
-                Mode::Explore => {
-                    let world_dt = events.roam_dt.unwrap_or(dt);
-                    let _span = ob_core::prof::acc::span("tick:   free roam");
-                    self.update_explore(dt, world_dt, &input, events.encounters.unwrap_or_default())
-                }
+                Mode::Explore => unreachable!("free roam ticks on the world (`update_roam`)"),
                 Mode::Race(_) => unreachable!("a race ticks in the session"),
                 Mode::Menu(_) => {
                     self.update_menus(dt)?;
@@ -146,25 +139,16 @@ impl Game {
         Ok(())
     }
 
-    /// The simulation's tick: its input built (the settings it
-    /// reads copied, the AI data and route triggers shared) and the
-    /// session lent (disjoint fields: the drive, the race, the scene and
-    /// its crowd, the shared generator), then [`sim::session::Session::step`].
+    /// The simulation's tick in a race or the menus (free roam's is the
+    /// world's, `update_roam`): its input built (the settings it reads
+    /// copied, the AI data and route triggers shared) and the session lent
+    /// (disjoint fields: the drive, the race, the scene and its crowd, the
+    /// shared generator), then [`sim::session::Session::step`].
     fn sim_step(&mut self, dt: f32, controls: Controls) -> TickEvents {
         let world = match &self.mode {
             Mode::Menu(_) => WorldMode::Menus,
-            Mode::Explore => WorldMode::Explore,
+            Mode::Explore => unreachable!("free roam ticks on the world (`update_roam`)"),
             Mode::Race(_) => WorldMode::Race,
-        };
-        // 0x513D30 / 0x513E00: no outrun offered or engaged while a world
-        // challenge runs (career +0xC08 = 0x85B948 set).
-        let challenge = self.career_world.challenge.is_some() && self.profile.is_some() && !self.race_flow.quick_free_run;
-        let roam = sim::session::RoamInput {
-            career: self.profile.as_ref().map(|p| career_view(p, &self.game_data.career)),
-            tricks: &self.game_data.tricks,
-            metric: self.settings.metric,
-            challenge,
-            outrun_road_gap: self.pacing.tick_settings.outrun_road_gap,
         };
         let input = sim::session::TickInput {
             dt,
@@ -176,7 +160,8 @@ impl Game {
             free_purge: self.pacing.tick_settings.free_purge,
             ai: self.sim.ai.as_ref(),
             route_triggers: &self.sim.route_triggers,
-            roam: Some(&roam),
+            // Read only in free roam.
+            roam: None,
         };
         let mut session = sim::session::Session {
             world: ob_world::session::Session {
@@ -195,48 +180,6 @@ impl Game {
             roam_camera: &mut self.sim.roam_camera,
         };
         session.step(&input)
-    }
-
-    /// Free roam's second phase (`Session::step_roam`), after the
-    /// outrun's career consequences: the car, the traffic and the
-    /// free-roam style manager; a won outrun's bank on the race-over
-    /// message first.
-    fn sim_roam(&mut self, dt: f32, controls: Controls, result_bank: Option<i32>) {
-        let roam = sim::session::RoamInput {
-            career: self.profile.as_ref().map(|p| career_view(p, &self.game_data.career)),
-            tricks: &self.game_data.tricks,
-            metric: self.settings.metric,
-            challenge: self.career_world.challenge.is_some() && self.profile.is_some() && !self.race_flow.quick_free_run,
-            outrun_road_gap: self.pacing.tick_settings.outrun_road_gap,
-        };
-        let input = sim::session::TickInput {
-            dt,
-            world: WorldMode::Explore,
-            controls,
-            lap_info: self.settings.players[0].lap_info,
-            camera: self.settings.players[0].camera,
-            fov_offset: self.pacing.tick_settings.fov_offset,
-            free_purge: self.pacing.tick_settings.free_purge,
-            ai: self.sim.ai.as_ref(),
-            route_triggers: &self.sim.route_triggers,
-            roam: Some(&roam),
-        };
-        let mut session = sim::session::Session {
-            world: ob_world::session::Session {
-                drive: &mut self.sim.drive,
-                race: None,
-                scene: &mut self.sim.scene,
-                crowd: &mut self.sim.crowd,
-                rng: &mut self.rng,
-            },
-            encounters: &mut self.sim.encounters,
-            traffic: &mut self.sim.traffic,
-            roam_style: &mut self.sim.roam_style,
-            roam_camera: &mut self.sim.roam_camera,
-        };
-        let events = session.step_roam(&input, result_bank);
-        self.sim.contact_sounds.append(events.contacts);
-        self.sim_sounds(&events.sounds);
     }
 
     /// The session lent outside the tick's `sim_step` (a shop

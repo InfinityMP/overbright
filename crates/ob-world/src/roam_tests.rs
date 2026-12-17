@@ -64,8 +64,8 @@ fn drive(secs: f32, dt: f32, encounters: bool) -> Drove {
 struct Career(CareerView, std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl RoamCareer for Career {
-    fn view(&self) -> CareerView {
-        self.0
+    fn view(&self) -> Option<CareerView> {
+        Some(self.0)
     }
     fn encounter_tick(&mut self, _: EncounterTick, _: &mut GameRng) -> Option<i32> {
         self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
