@@ -4,7 +4,7 @@
 use glam::{Vec2, Vec3};
 use ob_assets::ground::GroundQuery;
 use ob_assets::world::World;
-use ob_testcity::world::{CITY_HALF, RING, SECTIONS, SHARED, TEMPLATES, props};
+use ob_testcity::world::{BARRIER_OUTER, CITY_HALF, RING, SECTIONS, SHARED, TEMPLATES, props};
 use std::path::PathBuf;
 
 fn scratch(tag: &str) -> PathBuf {
@@ -30,7 +30,7 @@ fn the_city_is_the_same_bytes_every_time() {
 }
 
 /// The digest of the generated track and stream bytes.
-const DIGEST: u64 = 0x757497064e998ce8;
+const DIGEST: u64 = 0xe12295171c2578a2;
 
 #[test]
 fn the_world_loader_reads_the_city_with_no_game_files() {
@@ -53,7 +53,7 @@ fn the_world_loader_reads_the_city_with_no_game_files() {
     // Every placement found its solid and drew something; nothing is missing.
     assert_eq!(w.missing_solids, 0);
     let all = props();
-    assert_eq!(w.placements.len(), 4 * 2 + all.len(), "ground and road per section, then every prop");
+    assert_eq!(w.placements.len(), 4 * 2 + all.len() + 16, "ground and road per section, every prop, then the barriers");
     assert!(w.solids.iter().all(|s| !s.indices.is_empty()));
     for t in &TEMPLATES {
         assert!(w.solid_named(t.name).is_some(), "{}", t.name);
@@ -64,7 +64,7 @@ fn the_world_loader_reads_the_city_with_no_game_files() {
             assert!(w.textures.contains_key(h), "{}: texture {h:#x}", s.name);
         }
     }
-    assert_eq!(w.textures.len(), 5);
+    assert_eq!(w.textures.len(), 6);
 
     // Collision: the floor is at z = 0 everywhere in the city, on and off the road.
     let mut q = GroundQuery::default();
@@ -86,6 +86,25 @@ fn the_world_loader_reads_the_city_with_no_game_files() {
     let hx = TEMPLATES[b.template.unwrap()].half.0;
     let from = Vec3::new(b.x - hx - 5.0, b.y, 1.0);
     assert!(w.wall_hit(from, Vec3::new(b.x, b.y, 1.0)).is_some(), "the building at {b:?}");
+    // The barriers: every one is a wall from the road, and the road between them is open.
+    let barriers = ob_testcity::world::barriers();
+    assert_eq!(barriers.len(), 16);
+    for b in &barriers {
+        let (hx, hy) = b.half;
+        // From the road side, 3 m back from the barrier's face, straight at it across its short side.
+        let (from, to) = if hx > hy {
+            let side = if b.y > 0.0 { -1.0 } else { 1.0 };
+            let (from, to) = (Vec3::new(b.x, b.y - 3.0 * side, 0.5), Vec3::new(b.x, b.y, 0.5));
+            let _ = side;
+            (from, to)
+        } else {
+            let side = if b.x > 0.0 { -1.0 } else { 1.0 };
+            (Vec3::new(b.x - 3.0 * side, b.y, 0.5), Vec3::new(b.x, b.y, 0.5))
+        };
+        assert!(w.wall_hit(from, to).is_some(), "no wall at the barrier {b:?}");
+    }
+    // Over the barrier (1 m up) a ray is not stopped by it.
+    assert!(w.wall_hit(Vec3::new(0.0, -BARRIER_OUTER - 3.0, 1.5), Vec3::new(0.0, -BARRIER_OUTER + 3.0, 1.5)).is_none());
     // Open air between the buildings and the road is free.
     assert!(w.wall_hit(Vec3::new(RING - 20.0, -RING, 1.0), Vec3::new(RING + 20.0, -RING, 1.0)).is_none());
     let _ = std::fs::remove_dir_all(&root);
@@ -94,7 +113,7 @@ fn the_world_loader_reads_the_city_with_no_game_files() {
 // ---- slice 3: the generated car ------------------------------------------------------------------------------------
 
 /// The digest of the car's files (path and bytes).
-const CAR_DIGEST: u64 = 0x858a5d8bddfb6e36;
+const CAR_DIGEST: u64 = 0x6fd1f6c6dba7b10c;
 
 #[test]
 fn the_car_is_the_same_bytes_every_time() {

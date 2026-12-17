@@ -8,6 +8,7 @@ pub const GRASS: &str = "TC_GRASS";
 pub const FACADE: &str = "TC_FACADE";
 pub const ROOF: &str = "TC_ROOF";
 pub const LAMP: &str = "TC_LAMP";
+pub const BARRIER: &str = "TC_BARRIER";
 
 /// A deterministic hash of three integers (a small integer mixer; the same on every system).
 fn mix(a: u32, b: u32, c: u32) -> u32 {
@@ -70,6 +71,14 @@ pub fn textures() -> Vec<Texture> {
         }),
         make(ROOF, 4, |_, _, h| [grey(96, h, 20), grey(88, h >> 8, 20), grey(84, h >> 16, 20)]),
         make(LAMP, 5, |_, _, h| [grey(150, h, 10), grey(150, h >> 8, 10), grey(156, h >> 16, 10)]),
+        // Pale concrete with a red band along its length.
+        make(BARRIER, 6, |_, y, h| {
+            if (24..40).contains(&y) {
+                [grey(190, h, 12), grey(40, h >> 8, 12), grey(36, h >> 16, 12)]
+            } else {
+                [grey(168, h, 14), grey(166, h >> 8, 14), grey(160, h >> 16, 14)]
+            }
+        }),
     ]
 }
 

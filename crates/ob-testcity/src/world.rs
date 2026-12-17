@@ -55,6 +55,49 @@ pub const TEMPLATES: [Template; 3] = [
 pub const LAMP_NAME: &str = "TC_LAMP_POST";
 pub const LAMP_HEIGHT: f32 = 8.0;
 
+/// The roadside barriers: a concrete wall beside both edges of the ring road, 0.6 m thick and [`BARRIER_HEIGHT`] high,
+/// in pieces of at most 169.5 m so each stands in one stream section.
+pub const BARRIER_HEIGHT: f32 = 0.9;
+pub const BARRIER_HALF_THICKNESS: f32 = 0.3;
+/// How far the barriers stand off the road's edge, m: the AI's racing line runs 7.4 m from the centreline in the corners.
+pub const BARRIER_SETBACK: f32 = 1.5;
+/// The barriers' distance from the origin on each axis: beside the road's outer edge and beside its inner edge.
+pub const BARRIER_OUTER: f32 = RING + ROAD_HALF_WIDTH + BARRIER_SETBACK;
+pub const BARRIER_INNER: f32 = RING - ROAD_HALF_WIDTH - BARRIER_SETBACK;
+/// The four barrier solids: outer and inner, long in x and long in y.
+pub const BARRIER_SOLIDS: [&str; 4] = ["TC_BARRIER_OX", "TC_BARRIER_OY", "TC_BARRIER_IX", "TC_BARRIER_IY"];
+
+/// One barrier piece: its centre and half sizes (xy), and its solid (index into [`BARRIER_SOLIDS`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Barrier {
+    pub x: f32,
+    pub y: f32,
+    pub half: (f32, f32),
+    pub solid: usize,
+}
+
+/// Every barrier piece: for the outer then the inner edge, the south, north, west and east sides, each in two halves
+/// split where the sections meet (x = 0 or y = 0).
+pub fn barriers() -> Vec<Barrier> {
+    let mut v = Vec::new();
+    for (inner, edge) in [(0usize, BARRIER_OUTER), (1, BARRIER_INNER)] {
+        let half = edge / 2.0;
+        for side in 0..4 {
+            for sign in [-1.0f32, 1.0] {
+                let along = sign * half;
+                let (x, y, h, solid) = match side {
+                    0 => (along, -edge, (half, BARRIER_HALF_THICKNESS), 2 * inner),
+                    1 => (along, edge, (half, BARRIER_HALF_THICKNESS), 2 * inner),
+                    2 => (-edge, along, (BARRIER_HALF_THICKNESS, half), 2 * inner + 1),
+                    _ => (edge, along, (BARRIER_HALF_THICKNESS, half), 2 * inner + 1),
+                };
+                v.push(Barrier { x, y, half: h, solid });
+            }
+        }
+    }
+    v
+}
+
 /// One placed prop of the city.
 #[derive(Clone, Copy, Debug)]
 pub struct Prop {
@@ -62,6 +105,12 @@ pub struct Prop {
     pub template: Option<usize>,
     pub x: f32,
     pub y: f32,
+}
+
+/// The half sizes of barrier solid `k`.
+fn barrier_half(k: usize) -> (f32, f32) {
+    let long = if k < 2 { BARRIER_OUTER / 2.0 } else { BARRIER_INNER / 2.0 };
+    if k % 2 == 0 { (long, BARRIER_HALF_THICKNESS) } else { (BARRIER_HALF_THICKNESS, long) }
 }
 
 fn mix(a: u32, b: u32) -> u32 {
@@ -325,6 +374,13 @@ fn collision_pack(section: u32, i: usize, props: &[Prop]) -> Vec<u8> {
             faces.push(wall(c[k], c[(k + 1) % 4], h));
         }
     }
+    for b in barriers().iter().filter(|b| section_of(b.x, b.y) == i) {
+        let (hx, hy) = b.half;
+        let c = [[b.x - hx, b.y - hy], [b.x + hx, b.y - hy], [b.x + hx, b.y + hy], [b.x - hx, b.y + hy]];
+        for k in 0..4 {
+            faces.push(wall(c[k], c[(k + 1) % 4], BARRIER_HEIGHT));
+        }
+    }
     // The fence: the sides of this section that lie on the city's edge.
     if x0 <= -CITY_HALF {
         faces.push(wall([x0, y1], [x0, y0], FENCE_HEIGHT));
@@ -420,6 +476,10 @@ pub fn build() -> WorldFiles {
         write_solid(&mut s, t.name, &box_mesh(t.half.0, t.half.1, t.height), &[art::FACADE, art::ROOF]);
     }
     write_solid(&mut s, LAMP_NAME, &box_mesh(0.25, 0.25, LAMP_HEIGHT), &[art::LAMP, art::LAMP]);
+    for (k, name) in BARRIER_SOLIDS.iter().enumerate() {
+        let (hx, hy) = barrier_half(k);
+        write_solid(&mut s, name, &box_mesh(hx, hy, BARRIER_HEIGHT), &[art::BARRIER, art::BARRIER]);
+    }
     s.end(list);
     s.align_chunks(128);
     s.buf.extend(tpk_bytes(&art::textures()));
@@ -447,6 +507,11 @@ pub fn build() -> WorldFiles {
             infos.push(Info { name: t.name.into(), solid: t.name.into(), radius: r });
         }
         infos.push(Info { name: LAMP_NAME.into(), solid: LAMP_NAME.into(), radius: LAMP_HEIGHT });
+        for (k, name) in BARRIER_SOLIDS.iter().enumerate() {
+            let (hx, hy) = barrier_half(k);
+            let r = (hx * hx + hy * hy + BARRIER_HEIGHT * BARRIER_HEIGHT).sqrt();
+            infos.push(Info { name: (*name).into(), solid: (*name).into(), radius: r });
+        }
         let mut insts = vec![
             Inst { info: 0, pos: [cx, cy, 0.0], half: [SECTION_HALF; 2], height: 0.0 },
             Inst { info: 1, pos: [cx, cy, 0.0], half: [SECTION_HALF; 2], height: 0.03 },
@@ -461,6 +526,14 @@ pub fn build() -> WorldFiles {
                 }),
                 None => insts.push(Inst { info: 5, pos: [p.x, p.y, 0.0], half: [0.25, 0.25], height: LAMP_HEIGHT }),
             }
+        }
+        for b in barriers().iter().filter(|b| section_of(b.x, b.y) == i) {
+            insts.push(Inst {
+                info: 6 + b.solid as u16,
+                pos: [b.x, b.y, 0.0],
+                half: [b.half.0, b.half.1],
+                height: BARRIER_HEIGHT,
+            });
         }
         write_scenery(&mut s, number, &infos, &insts);
         s.align_chunks(16);

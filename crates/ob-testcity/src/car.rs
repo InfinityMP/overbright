@@ -74,6 +74,9 @@ pub fn record() -> Vec<u8> {
     put(&mut r, 0x370, &[0.0, 0.141, 0.145, 0.0, 1.15, 0.47, 0.43, 0.55, 0.0, 2.5, 17.0, 0.0]);
     put(&mut r, 0x3A0, &[125.0]); // top speed, mph
     // Camera table: one far chase view.
+    // Traffic: the record's kind 2 and the number of cars of this model each traffic zone allows (the pool draws from it).
+    put_u32(&mut r, 0x844, 2);
+    r[0x854..0x859].fill(8);
     put_u32(&mut r, 0x720, 1);
     put_u16(&mut r, 0x730, 0);
     put(&mut r, 0x734, &[0.0, 3.0, -8.0]);
