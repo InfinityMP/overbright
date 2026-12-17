@@ -569,7 +569,7 @@ pub struct EncounterReset<'a> {
 }
 
 impl EncounterReset<'_> {
-    pub fn apply(&mut self, world: &World, car: &Car, state: &mut CarState) -> bool {
+    pub fn apply(&mut self, world: &Region, car: &Car, state: &mut CarState) -> bool {
         *self.pending = false;
         let Some((record, cp, backward)) = self.route.as_ref().and_then(|route| route.node()) else {
             return false;
@@ -607,9 +607,9 @@ impl EncounterReset<'_> {
     }
 }
 
-#[cfg(all(test, feature = "dev-harness"))]
+#[cfg(feature = "dev-harness")]
 pub fn reset_encounter(
-    world: &World,
+    world: &Region,
     r: &mut EncounterCar,
     routes: &ob_sim::ai::route::AiRoutes,
     world_id: i16,

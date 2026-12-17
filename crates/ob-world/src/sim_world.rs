@@ -10,10 +10,11 @@ use ob_sim::sky::TimeOfDay;
 use ob_sim::smackable::Props;
 
 use crate::draw_id::CarId;
+use crate::encounters::CareerView;
 use crate::player::Drive;
 use crate::replay::snapshot::WorldSnapshot;
-use crate::session::{RaceTick, Session, TickEvents, TickInput, WorldMode};
-use crate::{AiData, Race, SceneCrowd, ShopRun};
+use crate::session::{EncounterTick, RaceTick, RoamInput, RoamSession, Session, TickEvents, TickInput, WorldMode};
+use crate::{AiData, Encounters, Race, RaceCamera, SceneCrowd, ShopRun, Traffic};
 use ob_assets::frontend::career::triggers::RouteTriggers;
 
 /// What a new drive starts from: the loaded region and car, where the car stands, the camera and the clock.
@@ -66,6 +67,50 @@ pub struct RaceEnv {
     pub route_triggers: RouteTriggers,
 }
 
+/// Free roam's state in the world and what its ticks read: the traffic, the career's encounters and outrun, the
+/// free-roam racer's style manager and the event cameras. [`World::step`] runs them through a [`RoamSession`]: the
+/// encounter frame, the career's side ([`RoamCareer`]), then the cars.
+pub struct Roam {
+    /// Free roam's traffic.
+    pub traffic: Option<Traffic>,
+    /// The career's random encounters and outrun (None in Quick Race's Free Run and the map editor's runs).
+    pub encounters: Option<Encounters>,
+    /// The free-roam racer's style manager (made at the first tick).
+    pub style: Option<(ob_sim::drift::StyleManager, f32, f32, ob_sim::style::Misc)>,
+    /// Free roam's event cameras.
+    pub camera: Option<RaceCamera>,
+    /// What the ticks read.
+    pub env: RoamEnv,
+}
+
+/// What free roam's ticks read from outside the world (the race's [`RaceEnv`] and the session's [`RoamInput`]).
+pub struct RoamEnv {
+    /// The AI racers' data.
+    pub ai: Option<AiData>,
+    /// The region's route triggers.
+    pub route_triggers: RouteTriggers,
+    /// The style manager's trick definitions.
+    pub tricks: Vec<ob_sim::drift::TrickDef>,
+    /// The player's units option.
+    pub metric: bool,
+    /// A world challenge runs in the career's free roam: no outrun is offered or engaged.
+    pub challenge: bool,
+    /// Outrun Road Gap (`enh.outrun_road_gap`, opt-in, not native).
+    pub outrun_road_gap: bool,
+    /// The career's side; None: no career (the encounters see none, an outrun's end changes nothing outside).
+    pub career: Option<Box<dyn RoamCareer + Send>>,
+}
+
+/// The career's side of free roam, between the encounter frame and the cars' step (the game's profile; a test's own).
+pub trait RoamCareer {
+    /// What the encounters read of the career this tick.
+    fn view(&self) -> CareerView;
+    /// The career's rules on the encounter frame (the outrun timer kept, an outrun's start and end: the inbox,
+    /// Rachel's lines and the bank, with their draws on the shared generator `rng`). Returns a won outrun's bank for
+    /// the race-over message.
+    fn encounter_tick(&mut self, tick: EncounterTick, rng: &mut GameRng) -> Option<i32>;
+}
+
 /// The world's drive. It reads as the [`Drive`] (dereferences to it); the slot form is what a [`Session`] lends out.
 pub struct DriveSlot(Option<Drive>);
 
@@ -109,6 +154,8 @@ pub struct World {
     /// The world's collision stamp counters (the pair list's order, the contact records' identities), lent to each
     /// [`World::step`]: only this world's collisions advance them, whatever other worlds share the process.
     pub stamps: CollisionStamps,
+    /// Free roam's traffic, encounters and their state ([`World::from_roam`]); None: the player's car alone.
+    pub roam: Option<Roam>,
 }
 
 /// The options a race's tick reads (`TickInput`'s), constant over a run.
@@ -175,6 +222,7 @@ impl World {
             settings: RaceSettings::default(),
             outcome: None,
             stamps: CollisionStamps::default(),
+            roam: None,
         }
     }
 
@@ -201,6 +249,33 @@ impl World {
             settings,
             outcome: None,
             stamps,
+            roam: None,
+        }
+    }
+
+    /// A world in free roam the game's flow has set up (its drive, the traffic and the encounters with what they read,
+    /// a shop scene if one runs, the shared generator and the collision stamp counters as the set-up left them).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_roam(
+        drive: Drive,
+        roam: Roam,
+        scene: Option<ShopRun>,
+        crowd: Option<SceneCrowd>,
+        rng: GameRng,
+        stamps: CollisionStamps,
+        settings: RaceSettings,
+    ) -> World {
+        World {
+            drive: DriveSlot(Some(drive)),
+            race: None,
+            race_env: None,
+            scene,
+            crowd,
+            rng,
+            settings,
+            outcome: None,
+            stamps,
+            roam: Some(roam),
         }
     }
 
@@ -235,13 +310,26 @@ impl World {
             // Over: the results stand over the race as it ended.
             Some(race) if self.outcome.is_some() => WorldView::Menu { results: true, race: Some(race) },
             Some(race) => WorldView::Race { race, drive },
-            None => WorldView::Roam { drive, traffic: None, street: Vec::new() },
+            None => WorldView::Roam {
+                drive,
+                traffic: self.roam.as_ref().and_then(|r| r.traffic.as_ref()),
+                street: self
+                    .roam
+                    .iter()
+                    .flat_map(|r| r.encounters.iter())
+                    .flat_map(|e| e.cars.iter().map(|c| (&*c.car, &c.state)))
+                    .collect(),
+            },
         };
         StreamIn { world, sound: false, root: None }
     }
 
-    /// The world's state now; None while a scene is playing or a replay is watched.
+    /// The world's state now; None while a scene is playing or a replay is watched, and in free roam with its traffic
+    /// or encounters (their state is not in a snapshot yet).
     pub fn snapshot(&self) -> Option<WorldSnapshot> {
+        if self.roam.is_some() {
+            return None;
+        }
         WorldSnapshot::take(
             &self.drive,
             self.race.as_ref(),
@@ -281,6 +369,9 @@ impl World {
             if self.race.is_some() {
                 return self.step_race(input);
             }
+            if self.roam.is_some() {
+                return self.step_roam(input);
+            }
             let mut report = TickReport::default();
             step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
             report
@@ -306,6 +397,7 @@ impl World {
             free_purge: self.settings.free_purge,
             ai: env.ai.as_ref(),
             route_triggers: &env.route_triggers,
+            roam: None,
         };
         let mut s = Session {
             drive: &mut self.drive.0,
@@ -320,6 +412,75 @@ impl World {
             self.outcome = Some(race.finish(time));
         }
         TickReport { contacts, race: events.race, events: Some(events) }
+    }
+}
+
+impl World {
+    /// One tick of free roam, as the game's update runs it: the session's first phase (the world's animations, the
+    /// director's draw, the event cameras' slow motion and the encounter frame), the career's side on the encounter
+    /// frame ([`RoamCareer::encounter_tick`]), then the second phase (a won outrun's bank, the player's car, the
+    /// encounter racers, the traffic and the style manager) on the tick's dt under the slow motion. A shop scene's
+    /// frame runs in place of both phases; its end is the caller's ([`TickReport::events`]).
+    fn step_roam(&mut self, input: &TickInputs) -> TickReport {
+        let fov_offset = self.settings.fov_offset.unwrap_or(self.drive.fov_offset);
+        let settings = self.settings;
+        let Roam { traffic, encounters, style, camera, env } = self.roam.as_mut().expect("free roam");
+        let RoamEnv { ai, route_triggers, tricks, metric, challenge, outrun_road_gap, career } = env;
+        let roam_input = |career: &Option<Box<dyn RoamCareer + Send>>| RoamInput {
+            career: career.as_ref().map(|c| c.view()),
+            tricks,
+            metric: *metric,
+            challenge: *challenge,
+            outrun_road_gap: *outrun_road_gap,
+        };
+        let (ai, route_triggers): (Option<&AiData>, &RouteTriggers) = (ai.as_ref(), route_triggers);
+        fn tick<'a>(
+            dt: f32,
+            controls: ob_sim::drive::Controls,
+            settings: RaceSettings,
+            fov_offset: f32,
+            (ai, route_triggers): (Option<&'a AiData>, &'a RouteTriggers),
+            roam: &'a RoamInput<'a>,
+        ) -> TickInput<'a> {
+            TickInput {
+                dt,
+                world: WorldMode::Explore,
+                controls,
+                lap_info: settings.lap_info,
+                camera: settings.camera,
+                fov_offset,
+                free_purge: settings.free_purge,
+                ai,
+                route_triggers,
+                roam: Some(roam),
+            }
+        }
+        let data = (ai, route_triggers);
+        let mut s = RoamSession {
+            world: Session {
+                drive: &mut self.drive.0,
+                race: None,
+                scene: &mut self.scene,
+                crowd: &mut self.crowd,
+                rng: &mut self.rng,
+            },
+            encounters,
+            traffic,
+            roam_style: style,
+            roam_camera: camera,
+        };
+        let first = roam_input(career);
+        let mut events = s.step(&tick(input.dt, input.controls, settings, fov_offset, data, &first));
+        let mut contacts = std::mem::take(&mut events.contacts);
+        if let Some(frame) = events.encounters {
+            let world_dt = events.roam_dt.unwrap_or(input.dt);
+            let bank = career.as_mut().and_then(|c| c.encounter_tick(frame, s.world.rng));
+            let second = roam_input(career);
+            let later = s.step_roam(&tick(world_dt, input.controls, settings, fov_offset, data, &second), bank);
+            contacts.append(later.contacts);
+            events.sounds.extend(later.sounds);
+        }
+        TickReport { contacts, race: None, events: Some(events) }
     }
 }
 

@@ -166,7 +166,8 @@ pub fn run_under<W: std::io::Write>(
         }
         let dt = world.advance_frame_under(clock, frame_ns, input, rules, verdict);
         time += dt.max(1.0 / 120.0);
-        if let Some(why) = out.step(&world.stream_in(), SimMode::Race, dt)? {
+        let mode = if world.race.is_some() { SimMode::Race } else { SimMode::World };
+        if let Some(why) = out.step(&world.stream_in(), mode, dt)? {
             return Ok(why);
         }
     }

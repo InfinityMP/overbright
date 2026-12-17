@@ -246,6 +246,16 @@ impl Game {
             self.sim_autopilot();
             return self.simulate_world(out, limit, quit);
         }
+        // Free roam runs on the world alone too (its traffic and street racers in `ob_world::Roam`), with no career
+        // (the map test lets the save go) and outside the opt-in Outrun Variety (its loads are the game's).
+        if run.mode == SimMode::World
+            && matches!(self.mode, Mode::Explore)
+            && self.sim.drive.is_some()
+            && self.profile.is_none()
+            && (self.sim.encounters.is_none() || !ob_settings::qol::outrun_variety())
+        {
+            return self.simulate_roam(out, limit, quit);
+        }
         let mut world = 0.0f32;
         loop {
             if quit() {
@@ -277,23 +287,9 @@ impl Game {
         limit: f32,
         quit: &dyn Fn() -> bool,
     ) -> Result<&'static str> {
-        let hydraulics = self.hydraulics_level();
+        let (settings, input) = self.world_loop_input();
         let Mode::Race(race) = std::mem::replace(&mut self.mode, Mode::Explore) else { unreachable!("a race") };
         let drive = self.sim.drive.take().expect("a drive");
-        let ticks = crate::sim::TickSettings::take(&self.settings.custom);
-        let settings = ob_world::RaceSettings {
-            lap_info: self.settings.players[0].lap_info,
-            camera: self.settings.players[0].camera,
-            fov_offset: Some(ticks.fov_offset),
-            free_purge: ticks.free_purge,
-        };
-        let input = ob_world::world_loop::LoopInput {
-            held: self.held_actions(),
-            pad: self.platform.pads.analog().cloned(),
-            wheel: self.platform.pads.wheel_drives().then_some(self.settings.players[0].wheel_range),
-            kb_steer: self.settings.enh.pad.kb_steer_times(),
-            hydraulics,
-        };
         let env = ob_world::RaceEnv { ai: self.sim.ai.take(), route_triggers: std::mem::take(&mut self.sim.route_triggers) };
         let rng = std::mem::take(&mut self.rng);
         let mut world = ob_world::World::from_parts(
@@ -320,6 +316,78 @@ impl Game {
                 None => self.mode = Mode::Race(race),
             }
         }
+        end
+    }
+}
+
+impl Game {
+    /// The options a world's tick reads and its input phase with no one at the controls, as the game's update
+    /// would take them now.
+    fn world_loop_input(&self) -> (ob_world::RaceSettings, ob_world::world_loop::LoopInput) {
+        let ticks = crate::sim::TickSettings::take(&self.settings.custom);
+        let settings = ob_world::RaceSettings {
+            lap_info: self.settings.players[0].lap_info,
+            camera: self.settings.players[0].camera,
+            fov_offset: Some(ticks.fov_offset),
+            free_purge: ticks.free_purge,
+        };
+        let input = ob_world::world_loop::LoopInput {
+            held: self.held_actions(),
+            pad: self.platform.pads.analog().cloned(),
+            wheel: self.platform.pads.wheel_drives().then_some(self.settings.players[0].wheel_range),
+            kb_steer: self.settings.enh.pad.kb_steer_times(),
+            hydraulics: self.hydraulics_level(),
+        };
+        (settings, input)
+    }
+
+    /// Free roam with no career run on the world alone ([`ob_world::world_loop::run`]): the drive, the traffic, the
+    /// street racers and their state, the shop scene if one runs and the shared generator handed to an
+    /// `ob_world::World` (`World::from_roam`), and given back after.
+    fn simulate_roam<W: std::io::Write>(
+        &mut self,
+        out: &mut Streamer<W>,
+        limit: f32,
+        quit: &dyn Fn() -> bool,
+    ) -> Result<&'static str> {
+        let (settings, input) = self.world_loop_input();
+        let ticks = crate::sim::TickSettings::take(&self.settings.custom);
+        let drive = self.sim.drive.take().expect("a drive");
+        let roam = ob_world::Roam {
+            traffic: self.sim.traffic.take(),
+            encounters: self.sim.encounters.take(),
+            style: self.sim.roam_style.take(),
+            camera: self.sim.roam_camera.take(),
+            env: ob_world::RoamEnv {
+                ai: self.sim.ai.take(),
+                route_triggers: std::mem::take(&mut self.sim.route_triggers),
+                tricks: self.game_data.tricks.clone(),
+                metric: self.settings.metric,
+                // A world challenge needs a career (`Game::sim_step`).
+                challenge: false,
+                outrun_road_gap: ticks.outrun_road_gap,
+                career: None,
+            },
+        };
+        let rng = std::mem::take(&mut self.rng);
+        let mut world = ob_world::World::from_roam(
+            drive,
+            roam,
+            self.sim.scene.take(),
+            self.sim.crowd.take(),
+            rng,
+            self.sim.collision_stamps,
+            settings,
+        );
+        let end = ob_world::world_loop::run(&mut world, &mut self.pacing.cadence, &input, out, TICK_NS, limit, quit);
+        let roam = world.roam.take().expect("free roam");
+        let (drive, _, _, scene, crowd, rng, stamps, _) = world.into_parts();
+        self.sim.collision_stamps = stamps;
+        self.sim.drive = Some(drive);
+        (self.sim.scene, self.sim.crowd, self.rng) = (scene, crowd, rng);
+        (self.sim.traffic, self.sim.encounters, self.sim.roam_style, self.sim.roam_camera) =
+            (roam.traffic, roam.encounters, roam.style, roam.camera);
+        (self.sim.ai, self.sim.route_triggers) = (roam.env.ai, roam.env.route_triggers);
         end
     }
 }
@@ -1395,6 +1463,83 @@ mod tests {
         if world != game {
             let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);
             panic!("the runs differ from line {at:?}: {:?} / {:?}", at.map(|i| world.lines().nth(i)), at.map(|i| game.lines().nth(i)));
+        }
+    }
+
+    /// The H records without their root column (the developer state hash over the whole game, which only the
+    /// game's update writes).
+    fn without_root(t: &str) -> String {
+        t.lines()
+            .map(|l| if l.starts_with("H ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// `--simulate-world` at a spot on Bayview's road for `seconds`, with the state hash every tick and the drive
+    /// channels: through the game's whole update each frame (`on_game`, as it ran before the world loop) or as
+    /// [`Game::simulate`] runs it now (the world loop).
+    fn roam_run(seed: u64, seconds: f32, on_game: bool) -> (String, &'static str) {
+        sprint_mod_with(&Game::new().unwrap(), "sim-roam-world", Vec::new(), Vec::new());
+        let mut game = Game::new().unwrap();
+        game.profile = None;
+        let at = Vec3::new(-664.0, 759.0, 32.5);
+        let t =
+            crate::shell::cli::MapTest { folder: "sim-roam-world".into(), at: Some((at, 200.0)), ..Default::default() };
+        let c = Channels { hash: true, drive: true, ..Default::default() };
+        let mut out = Streamer::with_channels(Vec::new(), c);
+        let why = if on_game {
+            game.rng = ob_core::game_rng::GameRng::boot(seed);
+            game.boot_draws();
+            game.start_map_test(&t).unwrap();
+            out.header(game.run_header(&t, SimMode::World, seed, c)).unwrap();
+            let mut world = 0.0f32;
+            loop {
+                if world >= seconds {
+                    break "limit";
+                }
+                game.advance_ns(TICK_NS).unwrap();
+                let dt = game.pacing.frame_world;
+                world += dt.max(1.0 / 120.0);
+                if let Some(why) = out.step(&game.stream_in(c), SimMode::World, dt).unwrap() {
+                    break why;
+                }
+            }
+        } else {
+            let run = SimRun { mode: SimMode::World, stream: None, seed, seconds: Some(seconds) };
+            game.simulate(&t, &run, &mut out, &|| false).unwrap()
+        };
+        out.end(why).unwrap();
+        (String::from_utf8(out.out).unwrap(), why)
+    }
+
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte() {
+        // Free roam's traffic around the parked car: the run file with a state hash every tick, as the game's whole
+        // update wrote it.
+        let (world, why) = roam_run(5, 60.0, false);
+        assert_eq!(why, "limit");
+        let traffic: std::collections::HashSet<u32> = world
+            .lines()
+            .filter_map(|l| Line::parse(l).unwrap())
+            .filter_map(|l| if let Line::Frame(f) = l { Some(f) } else { None })
+            .flat_map(|f| f.cars.into_iter().filter(|c| c.kind == CarKind::Traffic).map(|c| c.id))
+            .collect();
+        assert!(traffic.len() > 3, "the traffic drives in the run: {} cars", traffic.len());
+        let (game, game_why) = roam_run(5, 60.0, true);
+        assert_eq!(why, game_why);
+        // The world loop wrote the run (it has no root hash to write; the game's update has).
+        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 3), "the world loop ran it");
+        assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's update ran it");
+        let (world, game) = (without_root(&world), without_root(&game));
+        assert!(world.lines().count() > 3000, "{} lines", world.lines().count());
+        if world != game {
+            let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);
+            panic!(
+                "the runs differ from line {at:?}: {:?} / {:?}",
+                at.map(|i| world.lines().nth(i)),
+                at.map(|i| game.lines().nth(i))
+            );
         }
     }
 

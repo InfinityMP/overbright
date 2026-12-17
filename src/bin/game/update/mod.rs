@@ -160,11 +160,11 @@ impl Game {
         // challenge runs (career +0xC08 = 0x85B948 set).
         let challenge = self.career_world.challenge.is_some() && self.profile.is_some() && !self.race_flow.quick_free_run;
         let roam = sim::session::RoamInput {
-            profile: self.profile.as_ref(),
-            career: &self.game_data.career,
+            career: self.profile.as_ref().map(|p| career_view(p, &self.game_data.career)),
             tricks: &self.game_data.tricks,
             metric: self.settings.metric,
             challenge,
+            outrun_road_gap: self.pacing.tick_settings.outrun_road_gap,
         };
         let input = sim::session::TickInput {
             dt,
@@ -172,7 +172,8 @@ impl Game {
             controls,
             lap_info: self.settings.players[0].lap_info,
             camera: self.settings.players[0].camera,
-            settings: self.pacing.tick_settings,
+            fov_offset: self.pacing.tick_settings.fov_offset,
+            free_purge: self.pacing.tick_settings.free_purge,
             ai: self.sim.ai.as_ref(),
             route_triggers: &self.sim.route_triggers,
             roam: Some(&roam),
@@ -202,11 +203,11 @@ impl Game {
     /// message first.
     fn sim_roam(&mut self, dt: f32, controls: Controls, result_bank: Option<i32>) {
         let roam = sim::session::RoamInput {
-            profile: self.profile.as_ref(),
-            career: &self.game_data.career,
+            career: self.profile.as_ref().map(|p| career_view(p, &self.game_data.career)),
             tricks: &self.game_data.tricks,
             metric: self.settings.metric,
             challenge: self.career_world.challenge.is_some() && self.profile.is_some() && !self.race_flow.quick_free_run,
+            outrun_road_gap: self.pacing.tick_settings.outrun_road_gap,
         };
         let input = sim::session::TickInput {
             dt,
@@ -214,7 +215,8 @@ impl Game {
             controls,
             lap_info: self.settings.players[0].lap_info,
             camera: self.settings.players[0].camera,
-            settings: self.pacing.tick_settings,
+            fov_offset: self.pacing.tick_settings.fov_offset,
+            free_purge: self.pacing.tick_settings.free_purge,
             ai: self.sim.ai.as_ref(),
             route_triggers: &self.sim.route_triggers,
             roam: Some(&roam),
@@ -306,5 +308,17 @@ impl Game {
         if let (Some(d), Some(v)) = (self.sim.drive.as_ref(), self.sim.view.as_mut()) {
             v.motion.camera(d.camera.position, dt);
         }
+    }
+}
+
+/// What the encounters read of the career profile and its data (`ob_world::encounters::CareerView`): the stage, the
+/// intro flags and the stage's outrun wins against its cap (the same as `Profile::outruns_offered` reads).
+fn career_view(p: &Profile, data: &CareerData) -> ob_world::encounters::CareerView {
+    ob_world::encounters::CareerView {
+        stage: p.stage,
+        intro_closed: p.intro_closed,
+        owns_car: !p.car.is_empty(),
+        outrun_wins: p.outrun_wins.get(&p.stage).copied().unwrap_or(0),
+        outrun_cap: data.stages.get(p.stage as usize).map_or(0, |d| d.required),
     }
 }

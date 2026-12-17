@@ -113,3 +113,23 @@ pub(crate) fn typed_cameras(caches: &Caches, root: &std::path::Path) -> std::syn
         })
         .clone()
 }
+
+/// The run's caches and the game folder as the world crate's route source (`ob_world::encounters::RouteCache`).
+pub(crate) struct GameRoutes {
+    pub(crate) caches: std::sync::Arc<Caches>,
+    pub(crate) root: PathBuf,
+}
+
+impl ob_world::encounters::RouteCache for GameRoutes {
+    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>> {
+        free_roam_routes(&self.caches, &self.root, stage)
+    }
+    fn encounter(
+        &self,
+        stage: u32,
+        curves: Option<&ob_sim::ai::route::ClassCurves>,
+        speeds: Option<(usize, bool, usize)>,
+    ) -> Result<std::sync::Arc<ob_sim::ai::route::AiRoutes>> {
+        encounter_routes(&self.caches, &self.root, stage, curves, speeds)
+    }
+}

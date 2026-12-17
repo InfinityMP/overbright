@@ -4,8 +4,8 @@ A tick of the world's simulation is one call:
 
     Session::step(&mut self, input: &TickInput) -> TickEvents
 
-(`crates/ob-world/src/session/` for races, replays and scenes, with free roam's encounter and traffic phase
-in `src/bin/game/sim/session/`, which wraps it until the encounters move into the crate). `Game::update_world` (src/bin/game/update/mod.rs)
+(`crates/ob-world/src/session/`: races, replays and scenes in `Session`, free roam's encounter and traffic phases in
+`RoamSession`, which wraps it; `src/bin/game/sim/session/` only names them for the game). `Game::update_world` (src/bin/game/update/mod.rs)
 is the glue around it: it runs the tick's input phase, builds the
 `TickInput` and lends the `Session`, calls `step`, and hands the
 `TickEvents` to the audio and the flow at the place their consumers acted
@@ -19,8 +19,18 @@ the step of the player's car on its own (`ob_world::step_drive`, which `World::s
 too) are in the window-free crate `crates/ob-world`; the game keeps the `Drive` in
 `SimSession::drive` and steps it through that function in free roam without traffic.
 `World::new(setup, seed)` and `World::step(&TickInputs) -> TickReport` drive a car with no
-window, graphics or sound (`crates/ob-world/src/tests.rs`); the races, rivals and free
-roam's other cars follow in their own steps (#693, #694).
+window, graphics or sound (`crates/ob-world/src/tests.rs`). Free roam's traffic, the career's encounters and
+outrun (`encounters/`), the encounter racers' step (`explore.rs`) and the free-roam style and event cameras are in the
+crate too; the encounters read the career through `CareerView` (stage, intro flag, outrun wins and cap, built by the
+game from its profile each tick) and the game's route caches through the `RouteCache` trait
+(`Encounters::new` also takes the name draw), and a test drives free roam with traffic and with the encounters
+(`crates/ob-world/src/roam_tests.rs`).
+
+**Free roam on the world alone**: `World::from_roam` takes a free roam the game has set up (`ob_world::Roam`: the
+traffic, the encounters, the style manager and the event cameras, and what their ticks read, `RoamEnv`), and
+`World::step` runs its tick as the game's update does: the session's first phase, the career's side on the encounter
+frame (`RoamCareer::encounter_tick`, the outrun's inbox, Rachel's lines and the bank; none without a career), then
+`step_roam` on the dt under the event cameras' slow motion. The world loop's run file writes it as a free-roam run.
 
 A race's set-up is `crates/ob-world/src/setup/`: `new_race` (the race, its style and drift managers), the rivals' line-up and
 looks (`Roster`, `plan_field`), their cars seated on the grid (`seat_rivals`), the traffic, the racing lines' speeds and
@@ -52,7 +62,12 @@ the particles and the draw phases draw none), so the world's run is the game upd
 results). `crates/ob-world/src/setup_tests.rs` runs a whole race with its start scene on the world alone at 30, 60, 120
 and 200 fps to the same outcome and state.
 
-Still the game's: `--simulate-world` (free roam's encounters and traffic are in `sim::session` here), `--replay` (its
+`--simulate-world` is a caller of it too (`Game::simulate_roam`: the map test has no career; the opt-in Outrun Variety
+with street racers keeps the game's update, whose loads are the game's), byte for byte the game update's run
+(`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). The game's own free roam still
+lends its fields to a `RoamSession` each tick (its career's rules between the phases are the game's).
+
+Still the game's: `--replay` (its
 feed's presses — the camera, the shifts, the reset — and the dt of each recorded tick, and a run recorded with sound,
 whose replay needs the audio's draws on the shared generator each tick: the world loop has no audio), and the race's
 ending scene behind the results (`play_race_ending`, with its pick on the shared generator: the results end a
@@ -78,9 +93,9 @@ it into an owned session is a separate state split).
 `TickInput<'a>` (≤ 104 bytes): `dt`, `world` (`WorldMode::{Menus, Explore,
 Race}`, the mode as the simulation reads it), `controls` (the input phase's
 driving controls), `lap_info` and `camera` (the play setup's options the rules
-read), `settings` (the tick's `TickSettings`), `ai: Option<&AiData>` and `route_triggers: &RouteTriggers` (shared,
+read), `fov_offset` and `free_purge` (from the tick's `TickSettings`), `ai: Option<&AiData>` and `route_triggers: &RouteTriggers` (shared,
 immutable data), and `roam: Option<&RoamInput>`: what free roam reads
-from the career and the data (the profile, the career data, the trick
+from the career and the data (`CareerView`: the profile's stage, intro flag and outrun wins against the stage's cap; the trick
 definitions, the units option, whether a world challenge runs).
 
 `TickEvents` (≤ 112 bytes): `sounds: Vec<SimSound>` (no allocation while

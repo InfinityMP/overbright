@@ -171,6 +171,7 @@ fn race_run(number: u16, mode: ob_core::race_mode::RaceMode, laps: u32, secs: f3
             free_purge: false,
             ai: Some(&ai),
             route_triggers: &triggers,
+            roam: None,
         };
         s.step(&input);
     }
