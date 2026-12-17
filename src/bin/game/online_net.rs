@@ -16,7 +16,7 @@
 
 use ob_net::{Client, ClientEvent, ClientOptions, JoinCode, JoinRequest, JoinTarget, ServerIdentity};
 use ob_net_proto::{
-    Activity, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
+    Activity, Reach, ReachKind, ClientMsg, FinishStatus, KickReason, Pose, Profile, RaceEvent, RacePhase, RaceSetup, RaceValue,
     RefuseReason, RoomState, ServerMsg,
 };
 use ob_presence::{Feed, FeedSender, Lights, PoseSample};
@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 /// The default UDP port a hosted game listens on.
 pub(crate) const DEFAULT_PORT: u16 = 27020;
@@ -225,6 +226,16 @@ pub(crate) struct ResultLine {
     pub(crate) flagged: bool,
 }
 
+impl ResultLine {
+    /// The score, for the lines of a score race.
+    pub(crate) fn score(&self) -> Option<u32> {
+        match self.value {
+            Some(RaceValue::Score(s)) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 /// What the game must act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NetEvent {
@@ -294,6 +305,11 @@ impl ClockUnwrap {
 }
 
 /// The public port the router mapped, when it did (it may differ from the local one if that was taken).
+/// Whether the server's room code is a room code kept at a meeting server (the server is registered with one).
+fn client_meet_registered(h: &ServerHandle, meet: Option<ob_net::Meet>) -> bool {
+    meet.is_some() && !matches!(h.rendezvous_status(), ob_server::RvStatus::Off)
+}
+
 fn mapping_port(m: &Option<ob_net::portmap::PortMapping>) -> Option<u16> {
     match m.as_ref()?.status() {
         ob_net::portmap::PortMapStatus::Mapped { external, .. } => Some(external.port()),
@@ -368,7 +384,38 @@ pub(crate) struct Net {
     seen: Vec<PoseSeen>,
     /// The players the server removed for flagged results, as it last told the host.
     barred: Vec<String>,
+    /// The port this game would host on if the host left (#719): kept free while it is a joiner, and what it reports as
+    /// its address. `None`: this game hosts (its server is the session), or no address on the network is known.
+    standby: Option<u16>,
+    /// What the successor's server is made from when this game has to start it (#719).
+    tracks: Option<TrackTable>,
+    meet: Option<ob_net::Meet>,
+    /// The host left and this game is carrying on without it (#719).
+    failover: Option<Failover>,
+    /// This game is leaving on purpose.
+    leaving: bool,
+    /// What this game told the room about the race it is in (#720), to say it again to a new host: it loaded the picked
+    /// race, and it finished with this value. Forgotten when the race is over.
+    ready_sent: std::cell::Cell<bool>,
+    finish_sent: std::cell::Cell<Option<RaceValue>>,
+    /// The go time this game was told of for the race it loaded (the room's phase tells it again to a game that
+    /// reconnected to a new host, which may have missed the countdown message).
+    go_told: Option<u64>,
+    /// Until then a "there is no race" from the server is no news (a game that said its race state again to a new host
+    /// whose race had just ended).
+    quiet_until: Option<Instant>,
 }
+
+/// The host left (#719): the work of [`ob_server::failover`] runs on a thread of its own.
+struct Failover {
+    rx: std::sync::mpsc::Receiver<Result<ob_server::failover::Outcome, ob_server::failover::FailoverError>>,
+    /// Who the room named to take over, for the words shown.
+    successor: String,
+    me: u32,
+}
+
+/// How long the host's server may be silent before the others carry on without it (#719).
+const HOST_SILENT: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl Drop for Net {
     /// The run is over: the page says so (a failure keeps its reason).
@@ -428,6 +475,7 @@ impl Net {
     ) -> Result<(Net, Receiver<Feed>), String> {
         let mut mapped = None;
         let mut found_local = false;
+        let tracks_kept = tracks.clone();
         let (server, code, join) = match &cfg.role {
             Role::Host { identity, advertise, port, portmap, status_file } => {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
@@ -445,7 +493,9 @@ impl Net {
                 // The server's default countdown is long enough for the start scene to play out before the green.
                 // This game has its own copy of the game data, so its server also checks finish times against the
                 // track's minimum lap time and refuses tracks it does not have.
-                s.config = ServerConfig { tracks, ..ServerConfig::default() };
+                // The session must outlive this game (#718): the server prepares its handover while everybody is connected
+                // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
+                s.config = ServerConfig { tracks, prepare_handover: true, ..ServerConfig::default() };
                 if let Some(rv) = cfg.rendezvous {
                     // Registered from the listening socket, which also punches and serves the relay on the meeting
                     // server's port.
@@ -492,7 +542,9 @@ impl Net {
                 let meet = ob_net::Meet { rendezvous: cfg.rendezvous.expect("checked"), code: *room, relay: cfg.relay };
                 // The code's address is not used: the meeting server names the host.
                 let unused = JoinCode::with_secret(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0), room.secret);
-                return Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet));
+                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet))?;
+                net.tracks = tracks_kept;
+                return Ok((net, rx));
             }
             Role::Join(target) => {
                 found_local = matches!(target, JoinTarget::Room(_));
@@ -510,6 +562,7 @@ impl Net {
             }
         };
         let (mut net, rx) = Self::connect(&cfg.name, join, car, color, car_names, server, code)?;
+        net.tracks = tracks_kept;
         net.found_local = found_local;
         net.portmap = mapped;
         net.rendezvous = net.server.is_some() && cfg.rendezvous.is_some();
@@ -545,6 +598,22 @@ impl Net {
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
         let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        // What the others are told about taking this game as their host if the host left (#719). The host's own game is
+        // never its successor; a game that joined through a meeting server is found there; a game on a local network
+        // keeps a port and is dialled at its address on that network.
+        let mut standby = None;
+        opts.reach = if server.is_some() {
+            Some(Reach::unreachable())
+        } else if meet.is_some() {
+            None
+        } else {
+            let lan = ob_net::local_address_guess();
+            standby = lan.and_then(|_| ob_net::reserve_port());
+            match (lan, standby) {
+                (Some(ip), Some(port)) => Some(Reach { kind: ReachKind::Lan, addrs: vec![SocketAddr::new(ip, port)] }),
+                _ => Some(Reach::unreachable()),
+            }
+        };
         if meet.is_some() {
             // Direct, punch and relay each get their own time inside.
             opts.connect_timeout = std::time::Duration::from_secs(8);
@@ -576,6 +645,15 @@ impl Net {
             phase: RacePhase::Idle,
             seen: Vec::new(),
             barred: Vec::new(),
+            standby,
+            tracks: None,
+            meet,
+            failover: None,
+            leaving: false,
+            ready_sent: std::cell::Cell::new(false),
+            finish_sent: std::cell::Cell::new(None),
+            go_told: None,
+            quiet_until: None,
         };
         Ok((net, rx))
     }
@@ -719,12 +797,13 @@ impl Net {
 
     /// This client has loaded the picked sprint.
     pub(crate) fn race_ready(&self) {
+        self.ready_sent.set(true);
         self.client.race_ready();
     }
 
     /// This client crossed the line `time_ms` after the green.
     pub(crate) fn finish(&self, time_ms: u32) {
-        self.client.finish(RaceValue::Time(time_ms));
+        self.finish_value(RaceValue::Time(time_ms));
     }
 
     /// This client's race ended without a finish (a blown engine, a false start): the room lists it as "did not finish".
@@ -734,6 +813,7 @@ impl Net {
 
     /// This client finished the race with this time or score.
     pub(crate) fn finish_value(&self, value: RaceValue) {
+        self.finish_sent.set(Some(value));
         self.client.finish(value);
     }
 
@@ -744,23 +824,148 @@ impl Net {
 
     /// Everything the server told since the last call: the feed gets its values, the rest is returned.
     pub(crate) fn poll(&mut self) -> Vec<NetEvent> {
-        for ev in self.client.poll_events() {
+        if self.failover.is_some() {
+            // The old connection is over; what it still says is of no use. The new one is awaited.
+            let _ = self.client.poll_events();
+            self.poll_failover();
+        } else {
+            let evs = self.client.poll_events();
+            self.on_client_events(evs);
+            self.watch_host();
+        }
+        self.check_code();
+        self.publish(false);
+        std::mem::take(&mut self.out)
+    }
+
+    fn on_client_events(&mut self, evs: Vec<ClientEvent>) {
+        for ev in evs {
             match ev {
                 ClientEvent::Connected => {}
+                ClientEvent::Msg(ServerMsg::Kicked(KickReason::ServerClosing)) if self.can_carry_on() => {
+                    // The host is stopping (it handed over first): carry on without it instead of closing.
+                    self.begin_failover();
+                }
                 ClientEvent::Msg(m) => self.on_msg(m),
                 ClientEvent::Pose { player, pose, .. } => self.on_pose(player, &pose),
                 ClientEvent::Closed(why) => {
-                    if !matches!(self.link, Link::Closed(_)) {
+                    if self.can_carry_on() {
+                        self.begin_failover();
+                    } else if !matches!(self.link, Link::Closed(_)) {
                         self.link = Link::Closed(why.clone());
                         self.forget_all();
                         self.out.push(NetEvent::Closed(why));
                     }
                 }
             }
+            if self.failover.is_some() {
+                return;
+            }
         }
-        self.check_code();
-        self.publish(false);
-        std::mem::take(&mut self.out)
+    }
+
+    /// Whether the room can go on without its host: it is online, left by the host (not this game's own
+    /// leaving), and the host named a successor whose key every player holds (#719). A race in progress is carried on
+    /// (#720): the successor was told it, and the racers drive their own cars meanwhile.
+    fn can_carry_on(&self) -> bool {
+        !self.leaving
+            && self.server.is_none()
+            && self.failover.is_none()
+            && matches!(self.link, Link::Online)
+            && self.client.handover_state().successor.is_some()
+    }
+
+    /// The host's server went quiet (about two seconds without a word, a pose or a clock answer: a killed game or a
+    /// pulled cable): the others carry on without it.
+    fn watch_host(&mut self) {
+        if matches!(self.link, Link::Online) && self.client.silent_for() >= HOST_SILENT && self.can_carry_on() {
+            self.begin_failover();
+        }
+    }
+
+    fn begin_failover(&mut self) {
+        let state = self.client.handover_state();
+        let (Some(me), Some(info)) = (self.client.resume(), state.successor.clone()) else { return };
+        let successor = self.name_of(info.player);
+        let mut server = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), self.standby.unwrap_or(DEFAULT_PORT)));
+        server.config = ServerConfig { tracks: self.tracks.clone(), prepare_handover: true, ..ServerConfig::default() };
+        let req = ob_server::failover::Request {
+            state,
+            me,
+            profile: self.profile.clone(),
+            room: ROOM.into(),
+            secret: self.client.room_secret(),
+            meet: self.client.meet().or(self.meet),
+            build: ob_core::build_info::VERSION.to_string(),
+            server,
+            link: None,
+            deadline: ob_server::failover::DEADLINE,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("ob-failover".into()).spawn(move || {
+            let _ = tx.send(ob_server::failover::run(req));
+        });
+        if spawned.is_err() {
+            return;
+        }
+        log::info!("online: the host left; carrying on ({successor} takes over)");
+        self.client.close();
+        self.link = Link::Connecting;
+        self.out.push(NetEvent::Notice("The host left. Carrying on without them...".to_string()));
+        self.failover = Some(Failover { rx, successor, me: me.player });
+    }
+
+    fn poll_failover(&mut self) {
+        let Some(f) = &self.failover else { return };
+        let done = match f.rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(_) => Err(ob_server::failover::FailoverError::TimedOut("the takeover stopped".into())),
+        };
+        let f = self.failover.take().expect("checked");
+        use ob_server::failover::Outcome;
+        match done {
+            Ok(Outcome::Hosting { server, client, events }) => {
+                let ip = ob_net::local_address_guess().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                let rv = client_meet_registered(&server, self.meet);
+                self.client = client;
+                self.rendezvous = rv;
+                self.code = Some(if rv { server.room_code().to_text() } else { host_code_text(&server, ip, None) });
+                self.server = Some((server, ip));
+                self.standby = None;
+                self.out.push(NetEvent::Notice(format!("The host left. You are hosting now. Code: {}", self.code.clone().unwrap_or_default())));
+                let _ = f.me;
+                self.say_race_again();
+                self.on_client_events(events);
+            }
+            Ok(Outcome::Joined { client, events }) => {
+                self.client = client;
+                self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
+                self.say_race_again();
+                self.on_client_events(events);
+            }
+            Err(e) => {
+                let why = e.to_string();
+                self.link = Link::Closed(why.clone());
+                self.forget_all();
+                self.out.push(NetEvent::Closed(why));
+            }
+        }
+    }
+
+    /// A new host holds the race as the old one last told it (#720): this game says what it told the room about its own
+    /// race again, so a race the successor's copy has wrong (a finish it never heard, a racer it wrote off) is right.
+    fn say_race_again(&mut self) {
+        if self.phase == RacePhase::Idle {
+            return;
+        }
+        self.quiet_until = Some(Instant::now() + Duration::from_secs(3));
+        if self.ready_sent.get() {
+            self.client.race_ready();
+        }
+        if let Some(v) = self.finish_sent.get() {
+            self.client.finish(v);
+        }
     }
 
     /// Hosting: after five wrong tries the server renewed the room code. The players in the room stay; the host is
@@ -841,17 +1046,28 @@ impl Net {
             ServerMsg::Room(rs) => self.on_room(rs),
             ServerMsg::Said { .. } => {}
             ServerMsg::Race(ev) => self.on_race(ev),
+            // The handover (#718) is kept by the connection (`ob_net::Client::successor`); the game uses it when the
+            // host leaves (`Net::begin_failover`, #719).
+            ServerMsg::BeSuccessor
+            | ServerMsg::Successor(_)
+            | ServerMsg::HandoverToken { .. }
+            | ServerMsg::HandoverReady { .. }
+            | ServerMsg::Roster(_)
+            | ServerMsg::RaceCarry(_) => {}
+            ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
                 let text = match code {
                     E::NotHost => "Only the host can do that",
                     E::RaceBusy => "A race is already running",
+                    E::NoRace if self.quiet_until.is_some_and(|t| Instant::now() < t) => return,
                     E::NoRace => "There is no race",
                     E::NotInRoom => "Not in a room",
                     E::BadFinish => "The server did not accept the finish time",
                     E::SayTooFast => "Too fast",
                     E::NameTaken => "That name is taken",
                     E::BadRace => "The server cannot run that race",
+                    E::NotSuccessor => return,
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }
@@ -885,18 +1101,42 @@ impl Net {
             self.told.insert(id, (name.to_string(), car));
         }
         self.phase = rs.race;
+        // A game that loaded the race and was not told the go time (the countdown message was with the host that left)
+        // learns it from the room's phase (#720).
+        if let RacePhase::Countdown { go_at_us, .. } | RacePhase::Running { go_at_us, .. } = rs.race {
+            if self.ready_sent.get() && self.go_told != Some(go_at_us) {
+                self.go_told = Some(go_at_us);
+                self.out.push(NetEvent::Go { go_at_us });
+            }
+        }
         self.room = Some(rs);
+    }
+
+    fn race_over(&mut self) {
+        self.ready_sent.set(false);
+        self.finish_sent.set(None);
+        self.go_told = None;
     }
 
     fn on_race(&mut self, ev: RaceEvent) {
         match ev {
             RaceEvent::Load { setup, racers } => {
+                self.ready_sent.set(false);
+                self.finish_sent.set(None);
+                self.go_told = None;
                 self.seen.clear();
                 self.out.push(NetEvent::Load { setup, racers });
             }
-            RaceEvent::Countdown { go_at_us } => self.out.push(NetEvent::Go { go_at_us }),
-            RaceEvent::Aborted => self.out.push(NetEvent::Aborted),
+            RaceEvent::Countdown { go_at_us } => {
+                self.go_told = Some(go_at_us);
+                self.out.push(NetEvent::Go { go_at_us });
+            }
+            RaceEvent::Aborted => {
+                self.race_over();
+                self.out.push(NetEvent::Aborted);
+            }
             RaceEvent::Results { setup, entries } => {
+                self.race_over();
                 let lines = entries
                     .iter()
                     .map(|e| ResultLine {
@@ -990,6 +1230,15 @@ impl Net {
 
     /// Leaves politely (the host's server stops with it).
     pub(crate) fn close(mut self) {
+        self.leaving = true;
+        if self.server.is_some() && !self.client.handover_ready() {
+            // The others hold the successor's fingerprint before the host leaves (#718): give the room a moment to say so.
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(800);
+            while std::time::Instant::now() < end && !self.client.handover_ready() {
+                let _ = self.client.poll_events();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         self.client.close();
         if let Some((s, _)) = self.server.take() {
             s.stop();
@@ -1000,6 +1249,21 @@ impl Net {
     #[cfg(test)]
     pub(crate) fn server(&self) -> Option<&ServerHandle> {
         self.server.as_ref().map(|(h, _)| h)
+    }
+
+    /// Tests: this game's standby port and the address it reports for it (the local network's address is not known
+    /// to a test).
+    #[cfg(test)]
+    pub(crate) fn test_standby(&mut self, port: u16) {
+        self.standby = Some(port);
+        let reach = Reach { kind: ReachKind::Lan, addrs: vec![SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port)] };
+        self.client.report_reach(reach);
+    }
+
+    /// Tests: the hosted server, taken out (the host's game dies with it).
+    #[cfg(test)]
+    pub(crate) fn test_take_server(&mut self) -> Option<ServerHandle> {
+        self.server.take().map(|(h, _)| h)
     }
 
     /// Tests: the client's connection.

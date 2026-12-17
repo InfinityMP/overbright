@@ -98,9 +98,9 @@ impl RaceMode {
         }
     }
 
-    /// Whether the mode can run more than one lap.
+    /// Whether the mode can run more than one lap (Drift too on its laps tracks: Quick Race's Drift has a Laps row).
     pub fn lapped(self) -> bool {
-        matches!(self, RaceMode::Circuit | RaceMode::Url | RaceMode::StreetX)
+        matches!(self, RaceMode::Circuit | RaceMode::Url | RaceMode::StreetX | RaceMode::Drift)
     }
 }
 
@@ -166,6 +166,63 @@ pub enum ClientMsg {
     /// This client's race ended without a finish: a blown engine or a false start in a drag, a car that is out. The
     /// server lists it as "did not finish" ([`FinishStatus::DidNotFinish`]) at the moment the report came.
     DidNotFinish,
+    /// How the others could reach this player if it had to host the session (#718): the server picks the successor
+    /// from the players that say they can be reached. Sent again when it changes.
+    Reach(Reach),
+    /// The successor's answer to [`ServerMsg::BeSuccessor`]: the fingerprint of the server key it made in advance.
+    SuccessorKey { fingerprint: [u8; 16] },
+    /// This player holds the successor's fingerprint announced by [`ServerMsg::Successor`].
+    SuccessorAck { fingerprint: [u8; 16] },
+}
+
+/// How a player can be reached by the others (what [`ClientMsg::Reach`] reports).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReachKind {
+    /// Nothing the others could use: behind a router with no mapped port, and no meeting server to help.
+    Unreachable,
+    /// The router opened a port (UPnP or NAT-PMP).
+    Mapped,
+    /// A public address.
+    Public,
+    /// It can register its room with the meeting server it joined through (the others then find it by lookup, and
+    /// punch or relay).
+    Rendezvous,
+    /// An address on the local network, on a port the player keeps for it (#719; appended after the others, as every
+    /// variant of this protocol version is).
+    Lan,
+}
+
+/// A player's reachability report. The server does not probe it: a wrong claim only costs the session its
+/// successor, never a player's secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reach {
+    pub kind: ReachKind,
+    /// The addresses (at most [`limits::MAX_REACH_ADDRS`]) where the player would listen; empty for
+    /// [`ReachKind::Rendezvous`] and [`ReachKind::Unreachable`].
+    pub addrs: Vec<std::net::SocketAddr>,
+}
+
+impl Reach {
+    pub fn unreachable() -> Self {
+        Self { kind: ReachKind::Unreachable, addrs: Vec::new() }
+    }
+    pub fn rendezvous() -> Self {
+        Self { kind: ReachKind::Rendezvous, addrs: Vec::new() }
+    }
+    /// Whether the others could reach a player that reports this.
+    pub fn reachable(&self) -> bool {
+        self.kind != ReachKind::Unreachable
+    }
+}
+
+/// The player the host named to take the session over, with the server key it made in advance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuccessorInfo {
+    pub player: u32,
+    /// The fingerprint of the successor's server certificate: nobody has to trust an unknown key later.
+    pub fingerprint: [u8; 16],
+    pub kind: ReachKind,
+    pub addrs: Vec<std::net::SocketAddr>,
 }
 
 /// Why the server turned a client away.
@@ -215,6 +272,8 @@ pub enum ErrorCode {
     NameTaken,
     /// The picked race is not one this server can run (laps, options or track not allowed).
     BadRace,
+    /// A successor message from a player that is not the successor (#718).
+    NotSuccessor,
 }
 
 /// How far a room's race is.
@@ -330,6 +389,111 @@ pub enum ServerMsg {
     /// To the host: the names of the players the server removed from this room and that cannot join until the host
     /// lets them ([`ClientMsg::LetRejoin`]). Sent whenever the list changes.
     Barred { names: Vec<String> },
+    /// To the player the server picked as successor (#718): make a server key now and answer with
+    /// [`ClientMsg::SuccessorKey`].
+    BeSuccessor,
+    /// To everybody in the room: the successor and its key's fingerprint (`None`: there is none now). Answer with
+    /// [`ClientMsg::SuccessorAck`].
+    Successor(Option<SuccessorInfo>),
+    /// To the successor only, over its own authenticated connection: the handover token of the host's meeting-server
+    /// registration (the room part and the token), so only it can take the room part over.
+    HandoverToken { room: u32, token: [u8; 16] },
+    /// Every player in the room holds the successor's fingerprint: the host may leave.
+    HandoverReady { successor: u32 },
+    /// To the successor only, over its own authenticated connection (#719): what it needs to run this room when the
+    /// host is gone. Sent whenever the room changes.
+    Roster(HandoverRoster),
+    /// To the successor only, over its own authenticated connection (#720): the race the room is running, so that it
+    /// can go on when the host is gone (`None`: no race). Sent when the race changes and, while it runs, about once a
+    /// second (the racers' checked progress). Every time in it is on the sending server's clock; the successor moves
+    /// them onto its own.
+    RaceCarry(Option<RaceCarry>),
+}
+
+/// How far the carried race was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CarryStage {
+    /// Loading; at `deadline_us` whoever has not loaded is out.
+    Loading { deadline_us: u64 },
+    Countdown { go_at_us: u64 },
+    /// `first_finish_us`: when the first finish was accepted (the stragglers' time-out runs from it).
+    Running { go_at_us: u64, first_finish_us: Option<u64> },
+}
+
+/// How a carried racer's race ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CarryOutcome {
+    Finished { value: RaceValue, at_us: u64 },
+    TimedOut { at_us: u64 },
+    Left { at_us: u64 },
+    /// The racer reported "did not finish" itself (#725); appended after the handover variants.
+    DidNotFinish { at_us: u64 },
+}
+
+/// What the server has checked of a racer's positions so far (the plausibility watch of #724).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CarryWatch {
+    /// The last position the checks hold the next pose against, and when it was taken.
+    pub anchor: [f32; 3],
+    pub anchor_us: u64,
+    /// Metres driven so far, as checked.
+    pub path_m: f32,
+    /// Resets the racer announced in this race.
+    pub resets: u32,
+    pub epoch: u8,
+}
+
+/// One racer of a [`RaceCarry`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CarryRacer {
+    pub player: u32,
+    pub ready: bool,
+    pub outcome: Option<CarryOutcome>,
+    /// The server doubted this racer's positions or finish.
+    pub flagged: bool,
+    /// Flags this player has collected in the session (repeated ones take it out of the room).
+    pub flags: u32,
+    /// `None` until a pose was checked.
+    pub watch: Option<CarryWatch>,
+}
+
+/// The race a room runs, as its successor needs it to go on with it (#720).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RaceCarry {
+    pub setup: RaceSetup,
+    pub stage: CarryStage,
+    /// The host's own player number: its car is not driven any more.
+    pub host: u32,
+    /// The sender's clock when this was made.
+    pub server_us: u64,
+    pub racers: Vec<CarryRacer>,
+}
+
+/// What the successor needs to carry the room on (#719): the room's code, and who is in it. Resume tokens are not in
+/// it: each entry holds the token's digest (see `ob_net::resume_digest`), which cannot be used to take a slot back at
+/// the host that is leaving.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandoverRoster {
+    /// The room's name.
+    pub room: String,
+    /// The room part and the secret of the room code (`None`: this host cannot say; short-code joiners then cannot
+    /// come back).
+    pub code: Option<(u32, u32)>,
+    /// The next player number the new server hands out.
+    pub next_player: u32,
+    /// The players, in join order.
+    pub players: Vec<RosterEntry>,
+    /// Names (lower case) of the players the host removed for flagged results: they stay out at the new host (#720).
+    pub barred: Vec<String>,
+}
+
+/// One player of a [`HandoverRoster`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterEntry {
+    pub player: u32,
+    pub profile: Profile,
+    /// The digest of the player's resume token.
+    pub digest: [u8; 16],
 }
 
 /// Why the server took a player out of its room.

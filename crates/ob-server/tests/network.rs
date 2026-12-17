@@ -58,7 +58,7 @@ struct Bot {
 
 impl Bot {
     fn join(code: &JoinCode, name: &str, room: &str, link: Option<LinkProfile>, resume: Option<Resume>) -> Bot {
-        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10), relay: None, meet: None };
+        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10), relay: None, meet: None, reach: None, pin: None };
         let req = JoinRequest { room: room.into(), profile: profile(name), resume };
         Bot {
             c: Client::connect(code, req, opts).expect("client starts"),
@@ -642,7 +642,7 @@ fn a_reconnect_pins_the_proven_certificate_and_a_pin_alone_takes_no_new_slot() {
     let mut a = Bot::join(&code, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
     let mut b = Bot::join(&code, "bob", "lobby", None, None);
-    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2) && x[1].player.is_some()));
     assert_eq!(b.c.host_fingerprint(), Some(h.fingerprint()), "the proven certificate is kept");
     let pinned = b.c.resume_code().expect("a resume code");
     assert_eq!(pinned, h.long_join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)));

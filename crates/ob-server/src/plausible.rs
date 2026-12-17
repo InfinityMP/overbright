@@ -47,6 +47,9 @@ pub(crate) struct Watch {
     resets: u32,
     /// Metres driven so far (the sum of the steps between newer poses; resets and flagged jumps add nothing).
     path_m: f64,
+    /// The next pose counts as the newest whatever its sequence number says: the watch was handed over from another
+    /// server (#720) and the racer's new connection numbers its poses afresh.
+    any_seq: bool,
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f64 {
@@ -65,6 +68,32 @@ fn newer(a: u16, b: u16) -> bool {
 }
 
 impl Watch {
+    /// What the checks hold of this racer, to hand over to the successor (#720); `None` before the first pose.
+    pub fn carry(&self) -> Option<ob_net_proto::CarryWatch> {
+        let a = self.anchor?;
+        Some(ob_net_proto::CarryWatch {
+            anchor: a.position,
+            anchor_us: a.at_us,
+            path_m: self.path_m as f32,
+            resets: self.resets,
+            epoch: self.last_epoch,
+        })
+    }
+
+    /// A watch that goes on from what the previous server checked (#720): the next pose is held against the carried
+    /// anchor with the time that passed since, so a gap in the poses (the host leaving) is neither free nor a jump.
+    pub fn carried(c: &ob_net_proto::CarryWatch) -> Self {
+        Self {
+            anchor: Some(Anchor { position: c.anchor, at_us: c.anchor_us }),
+            last_seq: 0,
+            last_epoch: c.epoch,
+            last_pos: c.anchor,
+            resets: c.resets,
+            path_m: f64::from(c.path_m),
+            any_seq: true,
+        }
+    }
+
     /// The metres driven so far.
     pub fn path_m(&self) -> f64 {
         self.path_m
@@ -75,6 +104,7 @@ impl Watch {
     /// allowance cannot be spent again with every pose.
     pub fn pose(&mut self, p: &Pose, now_us: u64, window_us: u64, lim: &Limits) -> Option<Violation> {
         let mut verdict = None;
+        let any_seq = std::mem::take(&mut self.any_seq);
         if norm(p.velocity) > lim.max_speed_mps || p.speed.abs() > lim.max_speed_mps {
             verdict = Some(Violation::Speed);
         }
@@ -89,7 +119,7 @@ impl Watch {
             self.reset_to(p, now_us);
             return verdict.or((self.resets > lim.max_resets).then_some(Violation::Resets));
         }
-        let fresh = newer(p.seq, self.last_seq);
+        let fresh = newer(p.seq, self.last_seq) || any_seq;
         let allowed =
             f64::from(lim.max_speed_mps) * (now_us.saturating_sub(anchor.at_us) as f64 / 1e6) + f64::from(lim.slack_m);
         if dist(anchor.position, p.position) > allowed {

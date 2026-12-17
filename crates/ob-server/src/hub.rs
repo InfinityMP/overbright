@@ -45,6 +45,13 @@ impl TrackTable {
     }
 }
 
+/// The default `ServerConfig::max_score_per_s`: the DRIFT trick's points (120 per unit of rate, GLOBALB trick table
+/// entry 0) at its top multiplier (5) with every wheel off the road (the off-road factor, up to 4), at 60 m/s with the
+/// car 1 rad sideways: the rate is (speed / 8.3333) squared times the slip (0x56C950), 51.84 at those values.
+/// 120 x 5 x 4 x 51.84 = 124,416, rounded up. An honest game peaks far below it (about 3,000 a second at level 5 on
+/// the road); a test in the game ties this number to the table.
+pub const DEFAULT_MAX_SCORE_PER_S: u32 = 125_000;
+
 /// The limits and timings. [`ServerConfig::default`] is what `ob-server` runs with.
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
@@ -103,6 +110,14 @@ pub struct ServerConfig {
     /// With track data: a finish needs at least this part per thousand of laps times the route length driven, as the
     /// positions showed it (inferred: half; a shortcut or a reset takes some off).
     pub progress_permille: u32,
+    /// Drift (#726): the most score a racer may report per second since the go: the fastest the original's scoring
+    /// can grow with a margin (docs/developing/ob-server.md, "Drift scores"). A reported score above this times the
+    /// time since go (plus the same start offset and clock allowance a time gets) is refused as a forged finish.
+    pub max_score_per_s: u32,
+    /// Prepare the host's handover (#718): name a reachable successor, have its key made in advance and announced to
+    /// every player, and pass it the meeting server's handover token. A game that hosts turns this on (the session
+    /// must outlive it); a standalone `ob-server` stays up and leaves it off (the default).
+    pub prepare_handover: bool,
 }
 
 impl Default for ServerConfig {
@@ -134,6 +149,8 @@ impl Default for ServerConfig {
             max_flags: 3,
             flag_cooldown_us: 1_000_000,
             progress_permille: 500,
+            max_score_per_s: DEFAULT_MAX_SCORE_PER_S,
+            prepare_handover: false,
         }
     }
 }
@@ -199,6 +216,24 @@ pub(crate) struct Player {
     /// Flags in this stay in the room, and when the last one was.
     pub flags: u32,
     pub last_flag_us: u64,
+    /// What the player said about being reachable ([`ClientMsg::Reach`]).
+    pub reach: Option<Reach>,
+}
+
+/// The handover a room has prepared (#718).
+#[derive(Clone, Debug)]
+pub struct Handover {
+    pub successor: u32,
+    /// The successor's key fingerprint, once it made it.
+    pub fingerprint: Option<[u8; 16]>,
+    /// Players that confirmed they hold the fingerprint (the successor counts as soon as it has sent it).
+    pub acked: Vec<u32>,
+    /// `HandoverReady` was sent for this fingerprint and these players.
+    pub ready_sent: bool,
+    /// The roster the successor was last sent (#719), to send it again only when it changed.
+    pub roster_sent: Option<HandoverRoster>,
+    /// The race the successor was last sent (#720) and when; `None`: nothing sent yet.
+    pub carry_sent: Option<(Option<RaceCarry>, u64)>,
 }
 
 pub(crate) struct Room {
@@ -209,12 +244,17 @@ pub(crate) struct Room {
     pub race: Option<ActiveRace>,
     /// Players the server removed for flags: (lower-case name, connection) until the host lets them in.
     pub barred: Vec<(String, ConnId)>,
+    pub handover: Option<Handover>,
 }
 
-struct Reservation {
-    token: [u8; 16],
-    room: String,
-    until_us: u64,
+pub(crate) struct Reservation {
+    pub(crate) token: [u8; 16],
+    /// `token` is the digest of the real one ([`ob_net::resume_digest`]): the slot came with a handover roster (#719).
+    pub(crate) hashed: bool,
+    /// The name the slot was held under (a handed-over slot keeps its name against newcomers while it is held).
+    pub(crate) name: Option<String>,
+    pub(crate) room: String,
+    pub(crate) until_us: u64,
 }
 
 /// The server's state. See the crate docs.
@@ -223,9 +263,24 @@ pub struct Hub {
     conns: HashMap<ConnId, Conn>,
     pub(crate) players: HashMap<u32, Player>,
     pub(crate) rooms: BTreeMap<String, Room>,
-    reservations: HashMap<u32, Reservation>,
+    pub(crate) reservations: HashMap<u32, Reservation>,
     pub(crate) pending_advance: Vec<String>,
-    next_player: u32,
+    /// The meeting server's handover token for the room part this server registered (the room part's bits, the
+    /// token), as the server reports it; passed to a room's successor only.
+    pub(crate) handover_token: Option<(u32, [u8; 16])>,
+    /// The room code's room part and secret, as the server reports it; passed to a room's successor only (#719).
+    pub(crate) handover_code: Option<(u32, u32)>,
+    /// A seeded hub: the player that is the room's host once it is back (#719).
+    pub(crate) seed_host: Option<u32>,
+    /// A seeded hub: the race that was running (#720), put back with the room.
+    pub(crate) seed_race: Option<RaceCarry>,
+    /// Names the previous host had removed for flags (#720), barred again when the room is back.
+    pub(crate) seed_barred: Vec<String>,
+    /// Flags the previous host's players held (#720), for the ones that are not back yet.
+    pub(crate) carried_flags: HashMap<u32, u32>,
+    /// The server is stopping.
+    pub(crate) closing: bool,
+    pub(crate) next_player: u32,
     out: Vec<Out>,
 }
 
@@ -247,6 +302,13 @@ impl Hub {
             rooms: BTreeMap::new(),
             reservations: HashMap::new(),
             pending_advance: Vec::new(),
+            handover_token: None,
+            handover_code: None,
+            seed_host: None,
+            seed_race: None,
+            seed_barred: Vec::new(),
+            carried_flags: HashMap::new(),
+            closing: false,
             next_player: 1,
             out: Vec::new(),
         }
@@ -360,10 +422,13 @@ impl Hub {
         }
         self.reservations.retain(|_, r| r.until_us > now);
         self.advance_races(now);
+        self.carry_tick(now);
     }
 
     /// Closes everything politely.
     pub fn shutdown(&mut self, now: u64) {
+        // The room is going away with the server: the successor stays named, players need it to carry on (#719).
+        self.closing = true;
         let all: Vec<ConnId> = self.conns.keys().copied().collect();
         for cid in all {
             self.kick(cid, KickReason::ServerClosing, now);
@@ -460,7 +525,8 @@ impl Hub {
                     reuse_id = Some(r.player);
                 }
             } else if let Some(res) = self.reservations.get(&r.player) {
-                if res.token == r.token && res.token != [0; 16] && res.until_us > now {
+                let presented = if res.hashed { ob_net::resume_digest(&r.token) } else { r.token };
+                if res.token == presented && res.token != [0; 16] && res.until_us > now {
                     reuse_id = Some(r.player);
                 }
             }
@@ -470,6 +536,16 @@ impl Hub {
         }
         if reuse_id.is_none() && self.conns.get(&cid).is_some_and(|c| c.resume_only) {
             return self.refuse(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
+        }
+        // A name a handed-over slot holds is not for a newcomer while the slot is held.
+        if reuse_id.is_none() {
+            let lower = profile.name.to_lowercase();
+            let held = self.reservations.iter().any(|(id, res)| {
+                res.hashed && res.until_us > now && res.room == room && res.name.as_ref().is_some_and(|n| *n == lower) && Some(*id) != resume.map(|r| r.player)
+            });
+            if held {
+                return self.refuse(cid, RefuseReason::NameTaken, now);
+            }
         }
         if self.players.len() >= self.cfg.max_players {
             return self.refuse(cid, RefuseReason::ServerFull, now);
@@ -498,7 +574,7 @@ impl Hub {
         let token = fresh_token();
         let c = &self.cfg;
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
-        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say, flags: 0, last_flag_us: 0 });
+        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say, flags: self.carried_flags.remove(&id).unwrap_or(0), last_flag_us: 0, reach: None });
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);
         }
@@ -508,10 +584,24 @@ impl Hub {
             host: id,
             race: None,
             barred: Vec::new(),
+            handover: None,
         });
         r.players.push(id);
+        if self.seed_host == Some(id) {
+            r.host = id;
+            self.seed_host = None;
+        }
+        if !exists {
+            let barred = std::mem::take(&mut self.seed_barred);
+            if let Some(r) = self.rooms.get_mut(&room) {
+                // Connection 0 is none: only the name keeps them out.
+                r.barred.extend(barred.into_iter().map(|n| (n, 0)));
+            }
+            self.attach_carried_race(&room, now);
+        }
         self.send(cid, ServerMsg::Joined { player: id, token });
         self.send_room(&room);
+        self.handover_joined(&room, id, cid);
     }
 
     pub(crate) fn room_state(&self, room: &str) -> Option<RoomState> {
@@ -574,6 +664,7 @@ impl Hub {
                     p.profile = profile;
                 }
                 self.send_room(&room);
+                self.send_roster(&room);
             }
             ClientMsg::Say { phrase } => {
                 let ok = self.players.get_mut(&pid).is_some_and(|p| p.say.take(now));
@@ -589,6 +680,9 @@ impl Hub {
             ClientMsg::DidNotFinish => self.did_not_finish(cid, pid, &room, now),
             ClientMsg::AbortRace => self.abort_race(cid, pid, &room, now),
             ClientMsg::LetRejoin { name } => self.let_rejoin(cid, pid, &room, &name),
+            ClientMsg::Reach(r) => self.reach(pid, &room, r),
+            ClientMsg::SuccessorKey { fingerprint } => self.successor_key(cid, pid, &room, fingerprint),
+            ClientMsg::SuccessorAck { fingerprint } => self.successor_ack(pid, &room, fingerprint),
         }
     }
 
@@ -610,7 +704,13 @@ impl Hub {
         if reserve && p.token != [0; 16] {
             self.reservations.insert(
                 pid,
-                Reservation { token: p.token, room: p.room.clone(), until_us: now + self.cfg.resume_grace_us },
+                Reservation {
+                    token: p.token,
+                    hashed: false,
+                    name: None,
+                    room: p.room.clone(),
+                    until_us: now + self.cfg.resume_grace_us,
+                },
             );
         }
         let room = p.room;
@@ -625,6 +725,7 @@ impl Hub {
             r.host = r.players[0];
         }
         self.send_room(&room);
+        self.handover_plan(&room);
     }
 
     /// The room a reservation was for (for tests and logs).

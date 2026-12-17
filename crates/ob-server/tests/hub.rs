@@ -586,6 +586,71 @@ fn a_report_of_the_wrong_kind_for_the_mode_is_refused() {
     }
 }
 
+/// The score a drift race may report after `secs` since the go, at the default cap.
+fn drift_cap_after(secs: u64) -> u32 {
+    // The same sum the server makes: time since go, the 2.5 s start offset and 2 % clock allowance, at the cap.
+    let cfg = ServerConfig::default();
+    let ms = secs * 1000 + u64::from(cfg.finish_tolerance_ms) + secs * 1000 * u64::from(cfg.finish_drift_permille) / 1000;
+    (u64::from(cfg.max_score_per_s) * ms / 1000) as u32
+}
+
+#[test]
+fn a_forged_drift_score_above_the_cap_is_refused_and_flagged() {
+    for tracks in [None, Some(tracks())] {
+        let mut t = T::new(ServerConfig { tracks, ..cfg() });
+        start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drift));
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 60 * S);
+        t.take(1);
+        // A score a car could not have made in a minute, and the largest number a report may carry.
+        for forged in [drift_cap_after(70), ob_net_proto::limits::MAX_SCORE] {
+            t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(forged)));
+            assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)), "{forged}");
+        }
+        // Bob, honest, reports what the cap allows after a minute (the clock may be a tick past it, so the forged one is ten seconds over); Ann then reports a believable score.
+        t.ctl(2, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(60))));
+        assert!(!t.take(2).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+        t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(12_345)));
+        let r = results(&mut t, 1);
+        assert!(flagged(&r, 1) && !flagged(&r, 2), "the forger is flagged, the honest racer is not");
+        // The refused scores are not in the list: Ann's line is her believable one; the higher honest score wins.
+        assert_eq!(r.iter().map(|e| (e.player, e.value)).collect::<Vec<_>>(), vec![
+            (2, Some(RaceValue::Score(drift_cap_after(60)))),
+            (1, Some(RaceValue::Score(12_345)))
+        ]);
+    }
+}
+
+#[test]
+fn a_drift_score_cannot_run_ahead_of_the_time_since_go() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann"], setup_for(RaceMode::Drift));
+    let go = go_at(&mut t, 1);
+    // Five seconds after the go: the five-minute score is not believed.
+    t.advance(go - t.now + 5 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(300))));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(5))));
+    assert!(!t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+}
+
+#[test]
+fn a_drift_race_with_laps_runs_and_orders_by_score() {
+    let setup = RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) };
+    let mut t = T::new(ServerConfig { tracks: Some(tracks()), ..cfg() });
+    start_race_with(&mut t, &["ann", "bob", "cat"], setup);
+    let go = go_at(&mut t, 1);
+    drive(&mut t, &[1, 2, 3], go, 60 * S, 16_667, 100.0, Link::Clean, &[]);
+    t.take(1);
+    for (c, v) in reports(RaceMode::Drift).into_iter().enumerate() {
+        t.ctl(c as u64 + 1, ClientMsg::FinishReport(v));
+    }
+    let r = results(&mut t, 1);
+    assert_eq!(r.iter().map(|e| e.player).collect::<Vec<_>>(), vec![2, 3, 1]);
+    assert!(r.iter().all(|e| !e.flagged && matches!(e.value, Some(RaceValue::Score(_)))));
+}
+
 #[test]
 fn track_data_adds_the_laps_times_minimum_lap_floor() {
     let setup = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
@@ -643,7 +708,8 @@ fn a_race_the_server_cannot_run_is_turned_down() {
     assert!(pick(&mut t, RaceSetup { track: 9999, ..setup_for(RaceMode::Sprint) }));
     assert!(pick(&mut t, RaceSetup { track: 4022, options: reverse, ..setup_for(RaceMode::Sprint) }));
     assert!(pick(&mut t, RaceSetup { laps: 2, ..setup_for(RaceMode::Drag) }));
-    assert!(pick(&mut t, RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) }));
+    // Drift laps like Quick Race's Drift row (#726); Drag has none.
+    assert!(!pick(&mut t, RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) }));
     assert!(!pick(&mut t, RaceSetup { track: 4021, options: reverse, ..setup_for(RaceMode::Url) }));
     // Without data the track is not checked (any number goes), the laps rule still holds.
     let mut t = T::new(cfg());

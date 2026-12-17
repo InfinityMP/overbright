@@ -117,8 +117,58 @@ impl Validate for ClientMsg {
             ClientMsg::PickRace(setup) => setup.validate(),
             ClientMsg::FinishReport(v) => v.validate(),
             ClientMsg::LetRejoin { name } => text_ok(name, NAME_CHARS, false),
+            ClientMsg::Reach(r) => r.validate(),
             _ => Ok(()),
         }
+    }
+}
+
+impl Validate for HandoverRoster {
+    fn validate(&self) -> Result<(), &'static str> {
+        text_ok(&self.room, NAME_CHARS, false)?;
+        if self.players.len() > MAX_PLAYERS {
+            return Err("too many players");
+        }
+        if self.barred.len() > MAX_PLAYERS {
+            return Err("too many names");
+        }
+        self.barred.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false))?;
+        self.players.iter().try_for_each(|p| p.profile.validate())
+    }
+}
+
+impl Validate for RaceCarry {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.setup.validate()?;
+        if self.racers.len() > MAX_PLAYERS {
+            return Err("too many racers");
+        }
+        for r in &self.racers {
+            if let Some(CarryOutcome::Finished { value, .. }) = r.outcome {
+                value.validate()?;
+            }
+            if let Some(w) = &r.watch {
+                if !finite_within(&w.anchor, MAX_COORD) || !w.path_m.is_finite() || w.path_m < 0.0 {
+                    return Err("watch");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Validate for Reach {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.addrs.len() > MAX_REACH_ADDRS {
+            return Err("too many addresses");
+        }
+        if self.addrs.iter().any(|a| a.port() == 0 || a.ip().is_unspecified() || a.ip().is_multicast()) {
+            return Err("address");
+        }
+        if self.kind == ReachKind::Unreachable && !self.addrs.is_empty() {
+            return Err("addresses of an unreachable player");
+        }
+        Ok(())
     }
 }
 
@@ -175,6 +225,9 @@ impl Validate for ServerMsg {
         match self {
             ServerMsg::Room(r) => r.validate(),
             ServerMsg::Race(r) => r.validate(),
+            ServerMsg::Roster(r) => r.validate(),
+            ServerMsg::RaceCarry(Some(c)) => c.validate(),
+            ServerMsg::Successor(Some(i)) if i.addrs.len() > MAX_REACH_ADDRS => Err("too many addresses"),
             ServerMsg::Barred { names } if names.len() > MAX_PLAYERS => Err("too many names"),
             ServerMsg::Barred { names } => names.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false)),
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),

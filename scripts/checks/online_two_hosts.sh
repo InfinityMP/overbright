@@ -22,6 +22,9 @@
 #   url-60-144       the same URL race: host 60 fps, clients 144 and 30 fps
 #   streetx-60-120   the same Street X race: host 60 fps, clients 120 and 200 fps
 #                    (the lapped cases make each game drive another car, so the finishes are well apart)
+#   drift-30-200     a Drift race of OB_ONLINE_LAPS (default 2) laps, three games: host 30 fps, clients 200 and 60 fps; each
+#                    game reports its own drift score, the results list orders by score (highest first) and marks it
+#                    as not checked, and every game finished (the server's score cap refused none, #726)
 #   drag-60-144      a Drag race (no laps): host 60 fps, the client (cone router) 144 fps; the client's game jumps the light
 #                    (OB_ONLINE_FALSE_START, the test driver's way: the original has no false-start rule) and reports
 #                    "did not finish": both results lists show it so, and the host's game finishes the run
@@ -94,7 +97,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -546,11 +549,21 @@ run_case() {
       [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps)" = "$RACE_LAPS" ] || why+=("$who ran $(kv "$f" laps) laps, not $RACE_LAPS")
       [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps_done)" = "$RACE_LAPS" ] || why+=("$who counted $(kv "$f" laps_done) laps, not $RACE_LAPS")
       slots="$slots $(kv "$f" grid_slot)"
-      [ "$(kv "$f" did_not_finish)" = 1 ] \
+      if [ "$RACE_MODE" = drift ]; then
+        # A score race has no live order. The score this game reported is its line of the results.
+        [ "$(kv "$f" score)" = "$(kv "$f" result_score)" ] && [ "$(kv "$f" score)" != - ] \
+          || why+=("$who reported score $(kv "$f" score), the results list gives it $(kv "$f" result_score)")
+        continue_checks=0
+      else continue_checks=1; fi
+      [ "$continue_checks" = 0 ] || [ "$(kv "$f" did_not_finish)" = 1 ] \
         || [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
         || awk -v g="$(kv "$f" neighbour_gap_ms)" 'BEGIN { exit !(g == g + 0 && g < 400) }' \
         || why+=("$who: the live order said place $(kv "$f" line_place) at the line, the results $(kv "$f" result_place) ($(kv "$f" neighbour_gap_ms) ms from the next)")
     done
+    if [ "$RACE_MODE" = drift ]; then
+      # Highest score first.
+      grep '^result=' "$h" | awk -F'|' '{ print $4 }' | sort -rn -c 2> /dev/null || why+=("the results are not in score order: $(grep '^result=' "$h" | tr '\n' ' ')")
+    fi
     [ "$(echo $slots | tr ' ' '\n' | sort -u | wc -l)" = "$players" ] || why+=("the games did not take $players different grid slots:$slots")
   fi
   local sum
@@ -843,6 +856,7 @@ for c in $CASES; do
     # the host's frame rate and the first client's.
     circuit-30-200) RACE_MODE=circuit CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     url-60-144) RACE_MODE=url CAR_MIX=1; run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    drift-30-200) RACE_MODE=drift CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     streetx-60-120) RACE_MODE=streetx CAR_MIX=1; run_case "$c" 60 public 0 race linux:120:cone linux:200:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     drag-60-144) RACE_MODE=drag FALSE_START=1; run_case "$c" 60 public 0 race linux:144:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} FALSE_START="" ;;
     wine-60-144) run_case "$c" 60 public 0 race wine:144:cone ;;
