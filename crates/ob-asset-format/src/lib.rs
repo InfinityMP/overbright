@@ -34,6 +34,7 @@
 
 pub mod ai_tuning;
 pub mod bundle;
+pub mod cameras;
 pub mod career;
 pub mod cars;
 pub mod collision;

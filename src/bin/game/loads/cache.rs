@@ -108,8 +108,7 @@ pub(crate) fn typed_cameras(caches: &Caches, root: &std::path::Path) -> std::syn
     caches
         .typed_cameras
         .get_or_init(|| {
-            let Ok(data) = ob_core::game_fs::read(&root, "GLOBAL/InGameCommon.bun") else { return Default::default() };
-            std::sync::Arc::new(chunks(&data, 0).find(|c| c.id == ob_formats::formats::camera_tracks::TYPED_CAMERAS).and_then(|c| parse_camera_tracks(c).ok()).unwrap_or_default())
+            std::sync::Arc::new(ob_assets::cameras::groups(root, "GLOBAL/InGameCommon.bun", ob_formats::formats::camera_data::TYPED_CAMERAS))
         })
         .clone()
 }

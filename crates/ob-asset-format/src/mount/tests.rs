@@ -469,3 +469,53 @@ fn scenery_items_count_only_when_the_kind_took_every_scenery_chunk() {
     assert!(!world_open::scenery_whole(&map(bad)));
     assert!(!world_open::scenery_whole(&map(vec![Node::new("0x80134000", 0, 8, Fate::Kept)])));
 }
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_camera_tracks_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use ob_formats::formats::camera_data::{GENERIC_CAMERAS, ROUTE_CAMERAS, TYPED_CAMERAS};
+    use ob_formats::formats::{bundle, camera_tracks::parse_camera_tracks};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-cameras-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let files = [
+        ("TRACKS/L4RA.BUN", ROUTE_CAMERAS),
+        ("GLOBAL/InGameCommon.bun", TYPED_CAMERAS),
+        ("GLOBAL/InGameFreeRoam.bun", GENERIC_CAMERAS),
+    ];
+    for (p, _) in files {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["camera-tracks".to_string()],
+        only_units: vec!["world-L4RA".to_string(), "global".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    for (p, id) in files {
+        let data = std::fs::read(root.join(p)).unwrap();
+        let want: Vec<_> = bundle::chunks(&data, 0)
+            .filter(|c| c.id == id)
+            .flat_map(|c| parse_camera_tracks(c).unwrap())
+            .collect();
+        assert!(!want.is_empty(), "{p}");
+        let open = crate::cameras::open_groups(&ob_core::game_fs::path(&root, p), id)
+            .unwrap_or_else(|| panic!("{p}: the set holds no camera item"));
+        assert_eq!(format!("{open:?}"), format!("{want:?}"), "{p}: the open read");
+        let any = crate::cameras::groups(&root, p, id);
+        assert_eq!(format!("{any:?}"), format!("{want:?}"), "{p}: the game's read");
+        // A copy that replaced the file in the game folder wins: no item then.
+        assert!(crate::cameras::open_groups(&ob_core::game_fs::path(&root, "GLOBAL/InGameRace.bun"), id).is_none());
+    }
+    ob_core::game_fs::unmount();
+}
