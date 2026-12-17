@@ -332,6 +332,19 @@ pub(crate) fn world_hash(w: &crate::World) -> u64 {
         words.push(r.racers.me.along.to_bits());
         words.push(r.racers.ai_frames as u32);
     }
+    if let Some(r) = w.roam.as_ref() {
+        for (i, c) in r.traffic.iter().flat_map(|t| t.cars.iter()).enumerate() {
+            h.car(100 + i as u32, c.state.position, c.state.orientation, c.state.velocity, c.state.spin);
+        }
+        words.extend(r.traffic.as_ref().map(|t| t.field.rng.0));
+        if let Some(e) = r.encounters.as_ref() {
+            for (i, c) in e.cars.iter().enumerate() {
+                h.car(200 + i as u32, c.state.position, c.state.orientation, c.state.velocity, c.state.spin);
+            }
+            words.extend([u32::from(e.state), u32::from(e.career), e.timer.to_bits(), e.clock.to_bits()]);
+            words.extend(e.outrun.as_ref().map(|o| o.clock.to_bits()));
+        }
+    }
     for x in words {
         h.tick(u64::from(x));
     }

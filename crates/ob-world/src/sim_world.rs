@@ -341,12 +341,9 @@ impl World {
         crate::state_hash::root_of(&self.state_view())
     }
 
-    /// The world's state now; None while a scene is playing or a replay is watched, and in free roam with its traffic
-    /// or encounters (their state is not in a snapshot yet).
+    /// The world's state now; None while a scene is playing or a replay is watched, and in free roam while the
+    /// encounter racers' cars are still loading.
     pub fn snapshot(&self) -> Option<WorldSnapshot> {
-        if self.roam.is_some() {
-            return None;
-        }
         WorldSnapshot::take(
             &self.drive,
             self.race.as_ref(),
@@ -355,12 +352,13 @@ impl World {
             self.stamps,
             self.settings,
             self.outcome.as_ref(),
+            self.roam.as_ref(),
         )
     }
 
     /// The world's setup, as a snapshot names it (`WorldSnapshot::setup`).
     pub fn setup_key(&self) -> crate::replay::snapshot::SetupKey {
-        crate::replay::snapshot::SetupKey::of(&self.drive, self.race.as_ref())
+        crate::replay::snapshot::SetupKey::of(&self.drive, self.race.as_ref(), self.roam.as_ref())
     }
 
     /// The state of `snapshot` put back (a world built from the same setup, with the same race started); refused,
@@ -374,6 +372,7 @@ impl World {
             &mut self.stamps,
             &mut self.settings,
             &mut self.outcome,
+            self.roam.as_mut(),
         );
         Ok(())
     }

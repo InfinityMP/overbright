@@ -11,10 +11,11 @@ process or another PC, and continue there bit for bit. The code is `crates/ob-wo
 
 | Part | Field | What |
 |---|---|---|
-| Setup | `setup` | The region, the player's car and, in a race, the event (or the test run), its laps and direction, the rivals' cars and the traffic's models (`SetupKey`). A state restores only into a world with the same key; any other is refused with what differs. |
+| Setup | `setup` | The region, the player's car and, in a race, the event (or the test run), its laps and direction, the rivals' cars and the traffic's models, and in free roam the traffic's and the encounter racers' models (`SetupKey`, `RoamKey`). A state restores only into a world with the same key; any other is refused with what differs. |
 | Race frame | `race` | The race state the replay keeps (`RaceSnapshot`: the original's DUMMY_SNAPSHOT content): the player's car, chase camera and run, every rival's car, run, route, speed target, driver, controls, random numbers, unstuck, actions, drag lane, drift scoring, refill, hold and belt mover, the traffic's cars and placer (`TrafficSnapshot`), the shared collision state and its random numbers, the knock-over props, the player's style, drift and misc scoring, the drift board, the race order, the drag controller, the autopilot, the human's line-speed mean, the road entries' last velocities, the human controller's road, the race's counters and the world time. |
 | Drive | `drive` | The rest of the player's drive (`DriveSnapshot`): car state, chase camera, camera, field of view offset, world clock and tick, props, the sky cycle, the rain, the screen flash, the hydraulics, the keyboard-steering ramp, the event camera mover, road entry counts, the last stamped placement, free roam's saved places and the impact shake. |
 | Race extras | `race_extra` | What a native replay does not restore but a continued run needs (`RaceExtra`): the race clocks, the event cameras, the knockout record, the lap reference, the event's field, the start-scene flags, the traffic's whole car field, placer tries, fill and pause flags (`TrafficExtra`), each rival's last think's view and the replay's recording so far. |
+| Free roam | `roam` | Free roam's state (`RoamSnapshot`, from `World::roam`): the traffic's cars, placer and whole car field (`TrafficSnapshot` and `TrafficExtra`, as in a race), the career's encounters and outrun (`EncounterSnapshot`: the manager's and the career's states and timers, every encounter racer's car, route, speed target, driver, controls, controller, unstuck, belt mover and pursuit side, their collision field, the challenge, the outrun running and the one just ended, the result message and the opt-in Outrun Variety and Road Gap state), the free-roam racer's style manager and the event cameras. None outside free roam. |
 | Random numbers | `rng` | The world's shared generator. |
 | Options | `settings` | The options a race's tick reads (`RaceSettings`: Lap Info, camera, field of view, nitrous purge). |
 | Race end | `outcome` | How the race ended, once it has (`RaceOutcome`). |
@@ -31,6 +32,10 @@ Not held, by design:
   `setup` names it.
 - **Scenes and replays being watched**: a world with a shop or start scene running, its crowd, or a replay playing
   has no snapshot (`World::snapshot` returns none).
+- **Car loads running**: free roam while the encounter racers' cars (or an Outrun Variety car) are still loading on
+  their threads has no snapshot; the next ticks join the load.
+- **The career's side of free roam**: what `RoamEnv::career` keeps (the profile, the inbox, the bank) is the game's,
+  not the world's.
 - **Drawn-only state**: the knocked props' poses (rebuilt from the props on restore) and the world animations'
   poses.
 - **The prop grid**: a lookup built from the region's props. The file keeps only whether it was built; a world
@@ -103,11 +108,12 @@ jittered one: frames of 4 to 40 ms and a 120 ms stall every 4 to 6 s):
 | postrace | postrace | The sprint run to its end, the results standing | 1 s after the end |
 | racing | racing | A city sprint with rivals, traffic and the replay's recording | 12 s |
 | explore | explore | Free roam, the throttle held | 8 s |
+| outrun | outrun | Career free roam with traffic and the encounter racers, an outrun started against one of them, the throttle held | 4 s |
 | drift | (none) | A drift race with its board | 12 s |
 
 The rate gate's other flows have no world state of their own and are named as n/a: menus and garage (the front end),
-scenes (a scene running has no snapshot), replay (a replay being watched has none; the recording is part of racing's
-state) and outrun (free roam's encounters are stepped by the game, not the world).
+scenes (a scene running has no snapshot) and replay (a replay being watched has none; the recording is part of
+racing's state).
 
 Each run's line reads `snapshot FLOW SCHEDULE: N ticks after the write equal, and the end`, or `FAIL: snapshot ...`
 with the first tick that differs (and which hash) or the fields that differ at the end. The last line is

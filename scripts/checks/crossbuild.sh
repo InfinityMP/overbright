@@ -7,7 +7,7 @@
 #   windows  x86_64-pc-windows-gnu (mingw-w64, built in the gate's image), run under Wine. Wine is not Windows: its
 #            C runtime and its math are Wine's own, so agreement on real Windows stays open (#691).
 # Every build runs every world flow of the rate gate at 30, 60, 120, 200 fps and a jittered schedule (the snapshot
-# gate's flows: firstrace firstdrag postrace racing explore drift; menus garage scenes replay outrun have no world of
+# gate's flows: firstrace firstdrag postrace racing explore outrun drift; menus garage scenes replay have no world of
 # their own and are n/a) and the recorded runs in scripts/checks/crossbuild/runs/; every tick's world hash and root
 # hash (`ob_world::state_hash`, the run file's), the snapshot checksum (every field of the world's snapshot) and the
 # end state must be equal in all three. The symbol check: no
@@ -117,7 +117,7 @@ TICKS=$(sed -n 's/.* runs equal, \([0-9]*\) ticks$/\1/p' <<< "$LAST")
 S=$(( $(date +%s) - T0 ))
 W="glibc, musl, Windows under Wine (Wine is not Windows; real Windows open: #691)"
 if [ $RRC = 0 ] && [ $CRC = 0 ] && [ $SRC = 0 ]; then
-  echo "CROSSBUILD: PASS ($NRUN runs ($((NRUN - NREC)) flow runs, $NREC recorded) x 3 builds: $W; ${TICKS:-?} ticks of each build equal, and every end; symbols ok; n/a: menus garage scenes replay outrun; runs $(( $(date +%s) - TR )) s, $S s)"
+  echo "CROSSBUILD: PASS ($NRUN runs ($((NRUN - NREC)) flow runs, $NREC recorded) x 3 builds: $W; ${TICKS:-?} ticks of each build equal, and every end; symbols ok; n/a: menus garage scenes replay; runs $(( $(date +%s) - TR )) s, $S s)"
   exit 0
 fi
 WHY=()

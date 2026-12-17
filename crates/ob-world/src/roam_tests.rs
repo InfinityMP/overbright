@@ -73,10 +73,15 @@ impl RoamCareer for Career {
     }
 }
 
-/// [`drive`]: the session's two phases lent each tick (as the game's update runs them), or `on_world` the same
-/// free roam handed to a [`World`] (`World::from_roam`) and run by `World::step`.
-fn drive_on(secs: f32, dt: f32, encounters: bool, on_world: bool) -> Drove {
-    let d = data();
+/// Free roam as the game's free-roam load sets it up (track 4000's traffic at level 3 placed by its fill, and with
+/// `encounters` the career's three encounter racers, their cars joined), the player on the network's first road, handed
+/// to a [`World`] (`World::from_roam`) with a career side answering `view` and counting its frames into `frames`.
+pub(crate) fn roam_world(
+    d: &crate::setup_tests::Data,
+    encounters: bool,
+    view: CareerView,
+    frames: Arc<std::sync::atomic::AtomicUsize>,
+) -> World {
     let root = d.root.clone();
     // Track 4000's record as free roam reads it: a pool of 16 cars at level 3.
     let mut track = crate::tests::test_track(4000);
@@ -128,7 +133,6 @@ fn drive_on(secs: f32, dt: f32, encounters: bool, on_world: bool) -> Drove {
     let plan = crate::traffic::place::traffic_fill_plan(&traffic, pool, at3.truncate(), &[], None, false, &mut rng);
     traffic.populate(&root, &d.car_types, &mut rng).expect("the traffic's models");
     crate::traffic::place::traffic_fill_apply(&w.drive.world, &mut traffic, plan, false, None);
-    let placed = traffic.cars.iter().filter(|c| c.lane.is_some()).count();
     let mut enc: Option<Encounters> = None;
     if encounters {
         let routes: Arc<dyn RouteCache> = Arc::new(Routes(root.clone()));
@@ -154,29 +158,38 @@ fn drive_on(secs: f32, dt: f32, encounters: bool, on_world: bool) -> Drove {
         e.ready();
         enc = Some(e);
     }
-    let triggers = ob_assets::frontend::career::triggers::RouteTriggers::load(&root);
-    let career = CareerView { stage: 1, intro_closed: false, owns_car: true, outrun_wins: 0, outrun_cap: 0 };
+    let roam = Roam {
+        traffic: Some(traffic),
+        encounters: enc,
+        style: None,
+        camera: None,
+        env: RoamEnv {
+            ai: Some(crate::setup_tests::ai_data()),
+            route_triggers: ob_assets::frontend::career::triggers::RouteTriggers::load(&root),
+            tricks: d.tricks.clone(),
+            metric: false,
+            challenge: false,
+            outrun_road_gap: false,
+            career: Some(Box::new(Career(view, frames))),
+        },
+    };
+    let stamps = w.stamps;
+    World::from_roam(w.drive.into_inner(), roam, None, None, rng, stamps, Default::default())
+}
+
+/// The career view of the drives: stage 1, a car owned, no outrun won and the stage's outrun cap 0.
+const CAREER: CareerView = CareerView { stage: 1, intro_closed: false, owns_car: true, outrun_wins: 0, outrun_cap: 0 };
+
+/// [`drive`]: the session's two phases lent each tick (as the game's update runs them), or `on_world` the same
+/// free roam handed to a [`World`] (`World::from_roam`) and run by `World::step`.
+fn drive_on(secs: f32, dt: f32, encounters: bool, on_world: bool) -> Drove {
+    let d = data();
+    let frames = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut w = roam_world(&d, encounters, CAREER, frames.clone());
+    let placed = w.roam.as_ref().unwrap().traffic.as_ref().unwrap().cars.iter().filter(|c| c.lane.is_some()).count();
     let roam =
-        RoamInput { career: Some(career), tricks: &d.tricks, metric: false, challenge: false, outrun_road_gap: false };
+        RoamInput { career: Some(CAREER), tricks: &d.tricks, metric: false, challenge: false, outrun_road_gap: false };
     if on_world {
-        let frames = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let roam = Roam {
-            traffic: Some(traffic),
-            encounters: enc,
-            style: None,
-            camera: None,
-            env: RoamEnv {
-                ai: Some(crate::setup_tests::ai_data()),
-                route_triggers: triggers,
-                tricks: d.tricks.clone(),
-                metric: false,
-                challenge: false,
-                outrun_road_gap: false,
-                career: Some(Box::new(Career(career, frames.clone()))),
-            },
-        };
-        let stamps = w.stamps;
-        let mut w = World::from_roam(w.drive.into_inner(), roam, None, None, rng, stamps, Default::default());
         let mut timers = Vec::new();
         let controls = Controls { throttle: 1.0, ..Default::default() };
         for _ in 0..(secs / dt) as u32 {
@@ -206,8 +219,12 @@ fn drive_on(secs: f32, dt: f32, encounters: bool, on_world: bool) -> Drove {
             timers,
         };
     }
-    let mut drive = Some(w.drive.into_inner());
-    let (mut scene, mut crowd, mut traffic, mut style, mut camera) = (None, None, Some(traffic), None, None);
+    // The same free roam's parts lent to the session each tick.
+    let Roam { traffic, encounters: mut enc, env, .. } = w.roam.take().unwrap();
+    let triggers = env.route_triggers;
+    let (drive, _, _, _, _, mut rng, _, _) = w.into_parts();
+    let mut drive = Some(drive);
+    let (mut scene, mut crowd, mut traffic, mut style, mut camera) = (None, None, traffic, None, None);
     let mut timers = Vec::new();
     for _ in 0..(secs / dt) as u32 {
         let mut s = RoamSession {
