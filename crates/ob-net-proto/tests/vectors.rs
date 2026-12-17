@@ -1,5 +1,5 @@
-//! Golden bytes: the wire format of protocol version 2 (0.11: the race messages; the room code's join exchange before
-//! them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
+//! Golden bytes: the wire format of protocol version 3 (0.12: version 2's race messages plus the did-not-finish report
+//! and result; the room code's join exchange before them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
 //! vectors, do not just edit them.
 
 use ob_net_proto::*;
@@ -76,6 +76,21 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
         ("pose-up", postcard::to_stdvec(&DatagramUp::Pose(pose)).unwrap()),
         ("pose-down", postcard::to_stdvec(&DatagramDown::Pose { player: 2, pose }).unwrap()),
         ("pong", postcard::to_stdvec(&DatagramDown::ClockPong { id: 9, client_us: 100, server_us: 200 }).unwrap()),
+        ("did-not-finish", postcard::to_stdvec(&ClientMsg::DidNotFinish).unwrap()),
+        (
+            "results-did-not-finish",
+            postcard::to_stdvec(&ServerMsg::Race(RaceEvent::Results {
+                setup: RaceSetup::sprint(7),
+                entries: vec![ResultEntry {
+                    player: 2,
+                    place: 1,
+                    status: FinishStatus::DidNotFinish,
+                    value: None,
+                    flagged: false,
+                }],
+            }))
+            .unwrap(),
+        ),
     ]
 }
 
@@ -97,11 +112,13 @@ const GOLDEN: &[(&str, &str)] = &[
         "0002ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03",
     ),
     ("pong", "010964c801"),
+    ("did-not-finish", "0a"),
+    ("results-did-not-finish", "050200070100010201030000"),
 ];
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 2);
+    assert_eq!(PROTOCOL_VERSION, 3);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
         for (n, b) in &v {

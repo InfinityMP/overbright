@@ -62,7 +62,7 @@ impl Game {
                 let mut options = screens::QR_MODE_MENU.to_vec();
                 // Clone extra: with no mod supplying a preset the strip is the original's seven.
                 if self.online_play.picking {
-                    // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X).
+                    // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
                 } else if !self.saved_races().is_empty() {
                     options.push(screens::SAVED_RACES_OPTION);

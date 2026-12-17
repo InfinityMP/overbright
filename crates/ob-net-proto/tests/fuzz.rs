@@ -56,6 +56,7 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::RaceReady,
         ClientMsg::FinishReport(RaceValue::Time(61_234)),
         ClientMsg::FinishReport(RaceValue::Score(9_000)),
+        ClientMsg::DidNotFinish,
         ClientMsg::AbortRace,
         ClientMsg::Leave,
     ]

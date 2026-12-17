@@ -13,6 +13,8 @@ enum Outcome {
     Finished { value: RaceValue },
     TimedOut,
     Left,
+    /// The racer's own game reported that its race ended without a finish.
+    DidNotFinish,
 }
 
 #[derive(Clone, Debug)]
@@ -157,6 +159,25 @@ impl Hub {
         self.send_room_if_exists(room);
     }
 
+    /// A racer says its race ended without a finish (a blown engine, a false start): the result line reads "did not
+    /// finish", in the order the reports came after the finishers. From the countdown on (a false start is a report before the green), once per racer.
+    pub(crate) fn did_not_finish(&mut self, cid: ConnId, pid: u32, room: &str, now: u64) {
+        let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
+        };
+        // From the countdown on: a false start is a report before the green.
+        if !matches!(race.stage, Stage::Countdown { .. } | Stage::Running { .. }) {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
+        }
+        let Some(r) = race.racer(pid) else { return };
+        if r.outcome.is_some() {
+            return; // reported already
+        }
+        r.outcome = Some((Outcome::DidNotFinish, now));
+        self.advance_room(room, now);
+        self.send_room_if_exists(room);
+    }
+
     fn send_room_if_exists(&mut self, room: &str) {
         if self.rooms.contains_key(room) {
             self.send_room(room);
@@ -295,7 +316,13 @@ impl Hub {
             }
             Stage::Countdown { go_at } => {
                 if race.racers.iter().all(|r| r.outcome.is_some()) {
-                    aborted = true;
+                    // Everybody out before the green: results when somebody reported a false start, else nothing
+                    // to show (all left).
+                    if race.racers.iter().any(|r| matches!(r.outcome, Some((Outcome::DidNotFinish, _)))) {
+                        finished = true;
+                    } else {
+                        aborted = true;
+                    }
                 } else if now >= go_at {
                     race.stage = Stage::Running { go_at, first_finish: None };
                     changed = true;
@@ -367,6 +394,7 @@ fn results(race: &ActiveRace) -> Vec<ResultEntry> {
             }
             Some((Outcome::TimedOut, at)) => rest.push((at, r.player, FinishStatus::TimedOut)),
             Some((Outcome::Left, at)) => rest.push((at, r.player, FinishStatus::Left)),
+            Some((Outcome::DidNotFinish, at)) => rest.push((at, r.player, FinishStatus::DidNotFinish)),
             None => {}
         }
     }

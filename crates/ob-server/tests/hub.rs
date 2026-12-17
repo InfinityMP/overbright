@@ -823,3 +823,73 @@ fn a_few_resets_are_fine_and_a_flood_of_them_is_flagged() {
     t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(3_000)));
     assert!(flagged(&results(&mut t, 1), 1));
 }
+
+/// A drag room: lanes are the game's grid slots, so the server needs nothing but the mode. A racer whose game reports
+/// "did not finish" (a blown engine, or a false start before the green) is listed so, without a time, after the
+/// finishers; the race ends without waiting for it.
+#[test]
+fn a_did_not_finish_report_is_listed_after_the_finishers_in_a_drag() {
+    for tracks in [None, Some(tracks())] {
+        let mut t = T::new(ServerConfig { tracks, ..cfg() });
+        start_race_with(&mut t, &["ann", "bob", "cat"], setup_for(RaceMode::Drag));
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 15 * S);
+        t.take(1);
+        t.ctl(2, ClientMsg::DidNotFinish);
+        t.ctl(2, ClientMsg::DidNotFinish); // twice: counted once
+        t.ctl(3, ClientMsg::FinishReport(RaceValue::Time(12_500)));
+        t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(13_000)));
+        let r = results(&mut t, 1);
+        let st: Vec<(u32, u8, FinishStatus, Option<RaceValue>)> =
+            r.iter().map(|e| (e.player, e.place, e.status, e.value)).collect();
+        assert_eq!(
+            st,
+            vec![
+                (3, 1, FinishStatus::Finished, Some(RaceValue::Time(12_500))),
+                (1, 2, FinishStatus::Finished, Some(RaceValue::Time(13_000))),
+                (2, 3, FinishStatus::DidNotFinish, None),
+            ]
+        );
+        assert_eq!(t.last_room(2).race, RacePhase::Idle);
+    }
+}
+
+/// A false start is a report before the green, while the room counts down; the others race on and the list shows it.
+#[test]
+fn a_false_start_before_the_green_is_a_did_not_finish_and_the_others_race_on() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drag));
+    let go = go_at(&mut t, 1);
+    assert!(t.now < go);
+    t.ctl(2, ClientMsg::DidNotFinish);
+    assert!(!t.take(2).iter().any(|m| matches!(m, ServerMsg::Error(_))), "accepted in the countdown");
+    t.advance(go - t.now + 15 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(14_000)));
+    let r = results(&mut t, 1);
+    let st: Vec<(u32, FinishStatus)> = r.iter().map(|e| (e.player, e.status)).collect();
+    assert_eq!(st, vec![(1, FinishStatus::Finished), (2, FinishStatus::DidNotFinish)]);
+}
+
+/// Everybody out before the green with a false start still ends in a results list; with nobody reporting one (all
+/// left) the room's race is cancelled as before.
+#[test]
+fn everybody_out_before_the_green_with_a_false_start_ends_in_results() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drag));
+    let _ = go_at(&mut t, 1);
+    t.ctl(1, ClientMsg::DidNotFinish);
+    t.ctl(2, ClientMsg::DidNotFinish);
+    let r = results(&mut t, 1);
+    assert!(r.iter().all(|e| e.status == FinishStatus::DidNotFinish && e.value.is_none()));
+    assert_eq!(r.len(), 2);
+}
+
+#[test]
+fn a_did_not_finish_without_a_race_is_turned_down() {
+    let mut t = T::new(cfg());
+    t.join(1, "ann", "r");
+    t.log.clear();
+    t.ctl(1, ClientMsg::DidNotFinish);
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::NoRace)));
+}

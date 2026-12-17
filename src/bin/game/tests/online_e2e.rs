@@ -512,6 +512,81 @@ fn the_online_street_x_race_starts_the_same_at_30_60_120_and_200_fps() {
     the_start_is_the_same_at_every_rate(screens::QrMode::StreetX);
 }
 
+/// A drag's staging and start lights are the common countdown (the original has no staging or Christmas tree of its
+/// own: docs/formats/career-2.md): the held start is released on the tick the go time falls on, at every display rate,
+/// and the race clock's green (the lights' end) is on the go time.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_drag_staging_and_start_lights_fall_on_the_same_step_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::Drag);
+}
+
+/// Both games finish a drag run: `blown` the host's engine blows after the green (the original's racer status 8: the
+/// race is over for it with no finish time), else the host's game jumps the light (the test driver's forced false
+/// start, before the green). The bot finishes. Both results lists, the host's own and the bot's, show the host as
+/// "did not finish" with no time, after the bot's finish.
+fn a_drag_racer_who_did_not_finish(blown: bool) {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = host_with_bot(if blown { "drag-blown" } else { "drag-false-start" });
+    let track = game.quick_track_select(screens::QrMode::Drag, 0.0).unwrap().tracks[0].number;
+    let setup = RaceSetup { mode: RaceMode::Drag, track: u32::from(track), laps: 1, options: 0 };
+    game.online_play.net.as_ref().unwrap().pick_race(setup);
+    assert!(play_until(&mut game, &mut bot, 60.0, |g, b| matches!(g.mode, Mode::Race(_))
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { setup: s, .. } if *s == setup))));
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 20.0, |g, _| matches!(g.online_play.stage, Stage::Armed { .. })));
+    let Stage::Armed { go_at_us, .. } = game.online_play.stage else { unreachable!() };
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
+    let clock = |g: &Game| if let Mode::Race(r) = &g.mode { r.timing.clock } else { f32::NAN };
+    if blown {
+        assert!(play_until(&mut game, &mut bot, 30.0, |g, _| clock(g) >= 0.5), "the green has passed");
+        let t = clock(&game);
+        let Mode::Race(r) = &mut game.mode else { unreachable!() };
+        r.racers.me.dropped = Some(8);
+        r.racers.me.finished = Some(t);
+        assert!(game.online_race_finished(t).is_some(), "the blown engine ends the race for the game");
+    } else {
+        assert!(clock(&game) < 0.0, "before the green");
+        assert!(matches!(game.online_report_did_not_finish(), crate::update::Flow::Stop));
+    }
+    assert!(matches!(game.mode, Mode::Explore), "back in free roam");
+    assert_eq!(game.online_play.stage, Stage::DidNotFinish);
+    // The bot finishes once a believable time has passed (the host's server knows the track's shortest time).
+    let min_ms = game.online_track_table().min_race_ms(&setup).expect("the track is known");
+    let bot_ms = min_ms.max(2_000) + 500;
+    assert!(play_until(&mut game, &mut bot, 90.0, |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
+        >= go_at_us + u64::from(bot_ms) * 1000 + 1_500_000));
+    let nb = bot.events.len();
+    bot.net.finish(bot_ms);
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, b| g.online_play.results.is_some()
+        && b.events[nb..].iter().any(|e| matches!(e, NetEvent::Results { .. }))));
+    let shown = |lines: &[ResultLine]| -> Vec<(String, u8, FinishStatus, Option<u32>)> {
+        lines.iter().map(|l| (l.name.clone(), l.place, l.status, l.time_ms)).collect()
+    };
+    let want = vec![
+        ("Guest".to_string(), 1, FinishStatus::Finished, Some(bot_ms)),
+        ("Host".to_string(), 2, FinishStatus::DidNotFinish, None),
+    ];
+    assert_eq!(shown(&game.online_play.results.clone().unwrap().0), want, "the game's own list");
+    let theirs = bot.events[nb..].iter().find_map(|e| if let NetEvent::Results { lines, .. } = e { Some(lines.clone()) } else { None });
+    assert_eq!(shown(&theirs.unwrap()), want, "the other game's list");
+    assert_eq!(game.online_play.stage, Stage::None, "the results end the wait");
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_blown_engine_in_an_online_drag_is_a_did_not_finish_in_both_results_lists() {
+    a_drag_racer_who_did_not_finish(true);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_false_start_in_an_online_drag_is_a_did_not_finish_in_both_results_lists() {
+    a_drag_racer_who_did_not_finish(false);
+}
+
 /// A real game hosting in its own room with a bot guest in it, both drawn (the games' tests below start from here).
 fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("ob-online-{tag}-{}", std::process::id()));
@@ -564,7 +639,7 @@ fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&m
     false
 }
 
-/// The host's pause menu, "Online Race": the mode strip with the four modes that race online, the track list, the
+/// The host's pause menu, "Online Race": the mode strip with the five modes that race online, the track list, the
 /// options of the race (laps and direction, nothing of the single-player field), and the room is told the pick. Back
 /// walks the same way out, to the pause menu.
 #[test]
@@ -584,6 +659,7 @@ fn the_pause_menu_picks_a_circuit_with_its_laps() {
         vec![
             Action::QrMode(screens::QrMode::Circuit),
             Action::QrMode(screens::QrMode::Sprint),
+            Action::QrMode(screens::QrMode::Drag),
             Action::QrMode(screens::QrMode::StreetX),
             Action::QrMode(screens::QrMode::Url),
         ],
