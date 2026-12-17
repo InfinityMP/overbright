@@ -18,21 +18,28 @@ impl Game {
     /// random numbers (the game's are not touched), avoiding the car
     /// types out now. Loaded on a thread; swapped in only while that slot
     /// is still parked and no outrun runs.
-    pub(crate) fn outrun_variety_frame(&mut self) {
+    pub(crate) fn outrun_variety_frame(&mut self, e: &mut Encounters, d: &Drive, ai: &AiData) {
         if ob_settings::qol::outrun_variety() {
-            self.outrun_variety_step();
+            self.outrun_variety_racers(e, d, ai);
         }
     }
 
-    /// [`Game::outrun_variety_frame`] with the row on.
+    /// [`Game::outrun_variety_frame`] with the row on, on the game's own free-roam state.
     pub(crate) fn outrun_variety_step(&mut self) {
-        let human = match self.sim.ai.as_ref() {
-            Some(ai) if self.sim.encounters.as_ref().is_some_and(|e| e.variety.iter().any(|&v| v)) => self.human_perf(ai),
-            _ => None,
-        };
-        let (Some(e), Some(d), Some(ai)) = (self.sim.encounters.as_mut(), self.sim.drive.as_ref(), self.sim.ai.as_ref()) else {
+        if self.sim.encounters.is_none() || self.sim.drive.is_none() || self.sim.ai.is_none() {
             return;
+        }
+        let (Some(mut e), Some(d), Some(ai)) = (self.sim.encounters.take(), self.sim.drive.take(), self.sim.ai.take()) else {
+            unreachable!("checked above")
         };
+        self.outrun_variety_racers(&mut e, &d, &ai);
+        (self.sim.encounters, self.sim.drive, self.sim.ai) = (Some(e), Some(d), Some(ai));
+    }
+
+    /// [`Game::outrun_variety_frame`] with the row on: the encounter racers `e`, the player's drive `d` and the AI
+    /// data `ai` (the world's, lent for the tick).
+    pub(crate) fn outrun_variety_racers(&mut self, e: &mut Encounters, d: &Drive, ai: &AiData) {
+        let human = if e.variety.iter().any(|&v| v) { self.human_perf_of(ai, Some(d)) } else { None };
         if e.pending.is_some() || e.cars.is_empty() {
             return;
         }

@@ -64,8 +64,15 @@ and 200 fps to the same outcome and state.
 
 `--simulate-world` is a caller of it too (`Game::simulate_roam`: the map test has no career; the opt-in Outrun Variety
 with street racers keeps the game's update, whose loads are the game's), byte for byte the game update's run
-(`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). The game's own free roam still
-lends its fields to a `RoamSession` each tick (its career's rules between the phases are the game's).
+(`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). The game's own free roam
+(career and Quick Race free roam, the map test's drive) runs on the world too (`Game::update_roam`,
+src/bin/game/update/explore.rs): each tick its state (the drive, the traffic, the encounters, the style manager, the
+event cameras, a shop scene, the shared generator and what the ticks read) is lent to a `World`
+(`World::lend_roam`), stepped with the career's side as a `RoamCareer` (`GameCareer`: the profile's outrun timer,
+inbox, Rachel's lines, the bank and the opt-in Outrun Variety through `RoamCareer::encounter_racers`) by
+`World::step_lent_roam`, and given back; the game's update lends the collision stamps around the whole tick, so that
+step numbers from the lend in force. The career's per-tick rules after the cars' step stay the game's
+(`update_explore`).
 
 Still the game's: `--replay` (its
 feed's presses — the camera, the shifts, the reset — and the dt of each recorded tick, and a run recorded with sound,
@@ -118,12 +125,13 @@ menus the race's ending scene behind the post-race screens
 (`ending_scene`).
 
 **Free roam is a two-phase tick.** `step` runs the encounter
-frame and returns its `EncounterTick`; the glue (`update::explore`) then
+frame and returns its `EncounterTick`; the career's side (`RoamCareer::encounter_tick`; the game's
+`GameCareer`, `update::explore`) then
 runs the outrun's career consequences in their old order (the profile's
 outrun timer, the SMS_OUTRUN_INTRO inbox messages, Rachel's start line
 with its hint draw on the shared generator, the outrun result with its draw on it, Rachel's
-end line with its draw, the save, the speech, the outrun variety) and
-calls `Session::step_roam(input, result_bank)`: a won outrun's bank onto
+end line with its draw, the save, the speech, then the outrun variety in
+`RoamCareer::encounter_racers`) and `World::step` calls `Session::step_roam(input, result_bank)`: a won outrun's bank onto
 the race-over message, then the player's car, the traffic and the
 encounter racers (`step_explore`) and the free-roam style manager. The
 rest of the free-roam update (the career's clock, the GPS and the zone,

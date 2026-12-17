@@ -1,19 +1,93 @@
-use super::{Flow, TickControls};
-use crate::sim::session::EncounterTick;
+use super::{Flow, TickControls, career_view};
+use crate::sim::session::{EncounterTick, SceneTick};
 use crate::*;
+use ob_core::game_rng::GameRng;
+
+/// The career's side of free roam's tick on the world (`ob_world::RoamCareer`): the game's profile and data, its
+/// speech and its Outrun Variety loads, lent while the world holds free roam's state.
+struct GameCareer<'a>(&'a mut Game);
+
+impl ob_world::RoamCareer for GameCareer<'_> {
+    fn view(&self) -> Option<ob_world::encounters::CareerView> {
+        self.0.profile.as_ref().map(|p| career_view(p, &self.0.game_data.career))
+    }
+    fn encounter_tick(&mut self, tick: EncounterTick, rng: &mut GameRng) -> Option<i32> {
+        self.0.explore_encounters(tick, rng)
+    }
+    fn encounter_racers(&mut self, encounters: &mut ob_world::encounters::Encounters, drive: &Drive, ai: &AiData) {
+        self.0.outrun_variety_frame(encounters, drive, ai);
+    }
+}
 
 impl Game {
-    /// Free roam's update (no shop scene running): the encounters (their
-    /// frame ran in the session: `tick`), the outrun's career
-    /// consequences, the car (the session's second phase), the career's
-    /// clock, Rachel, the SMS, the world challenge and the markers.
-    /// `Flow::Stop` where the update ended early. `world_dt` is the
-    /// world's step under an event camera's slow motion (0x5EA370; the
-    /// session's `TickEvents::roam_dt`).
-    pub(super) fn update_explore(&mut self, dt: f32, world_dt: f32, input: &TickControls, tick: EncounterTick) -> Flow {
-        let TickControls { controls } = *input;
-        let result_bank = self.explore_encounters(tick);
-        self.sim_roam(world_dt, controls, result_bank);
+    /// Free roam's tick on the world crate: free roam's state (the drive, the traffic, the encounters, the style
+    /// manager, the event cameras, a shop scene, the shared generator and what the ticks read) lent to an
+    /// `ob_world::World` for the tick (`World::lend_roam`) and stepped with the career's side between its two phases
+    /// (`GameCareer`, `World::step_lent_roam`), then given back; a shop scene's end is the flow's, and free roam's
+    /// update goes on with the career's per-tick rules (`update_explore`).
+    pub(super) fn update_roam(&mut self, dt: f32, input: &TickControls) -> Result<()> {
+        let span = ob_core::prof::acc::span("tick:   sim step");
+        let ticks = self.pacing.tick_settings;
+        let settings = ob_world::RaceSettings {
+            lap_info: self.settings.players[0].lap_info,
+            camera: self.settings.players[0].camera,
+            fov_offset: Some(ticks.fov_offset),
+            free_purge: ticks.free_purge,
+        };
+        // 0x513D30 / 0x513E00: no outrun offered or engaged while a world
+        // challenge runs (career +0xC08 = 0x85B948 set).
+        let challenge = self.career_world.challenge.is_some() && self.profile.is_some() && !self.race_flow.quick_free_run;
+        let roam = ob_world::Roam {
+            traffic: self.sim.traffic.take(),
+            encounters: self.sim.encounters.take(),
+            style: self.sim.roam_style.take(),
+            camera: self.sim.roam_camera.take(),
+            env: ob_world::RoamEnv {
+                ai: self.sim.ai.take(),
+                route_triggers: std::mem::take(&mut self.sim.route_triggers),
+                tricks: std::mem::take(&mut self.game_data.tricks),
+                metric: self.settings.metric,
+                challenge,
+                outrun_road_gap: ticks.outrun_road_gap,
+                career: None,
+            },
+        };
+        let rng = std::mem::take(&mut self.rng);
+        let mut world =
+            ob_world::World::lend_roam(self.sim.drive.take(), roam, self.sim.scene.take(), self.sim.crowd.take(), rng, settings);
+        let report = world.step_lent_roam(&ob_world::TickInputs { controls: input.controls, dt }, &mut GameCareer(self));
+        let (drive, roam, scene, crowd, rng) = world.into_roam_parts();
+        (self.sim.drive, self.sim.scene, self.sim.crowd, self.rng) = (drive, scene, crowd, rng);
+        (self.sim.traffic, self.sim.encounters, self.sim.roam_style, self.sim.roam_camera) =
+            (roam.traffic, roam.encounters, roam.style, roam.camera);
+        (self.sim.ai, self.sim.route_triggers, self.game_data.tricks) = (roam.env.ai, roam.env.route_triggers, roam.env.tricks);
+        drop(span);
+        // The tick's contact sounds into the session's queues (the
+        // audio's `impact_sounds` takes them), in their order.
+        self.sim.contact_sounds.append(report.contacts);
+        let events = report.events.unwrap_or_default();
+        self.sim_sounds(&events.sounds);
+        let flow = if events.scene.is_some() {
+            // The shop scene's frame ran in the world; its end is the flow's.
+            if let Some(SceneTick::Ended(run)) = events.scene {
+                self.shop_scene_end(*run, dt);
+            }
+            Flow::Go
+        } else {
+            let _span = ob_core::prof::acc::span("tick:   free roam");
+            self.update_explore(dt)
+        };
+        if flow == Flow::Go {
+            self.tick_camera_motion(dt);
+        }
+        Ok(())
+    }
+
+    /// Free roam's update after the world's tick (no shop scene running;
+    /// the encounters, the outrun's career consequences and the cars ran
+    /// in it): the career's clock, Rachel, the SMS, the world challenge
+    /// and the markers. `Flow::Stop` where the update ended early.
+    fn update_explore(&mut self, dt: f32) -> Flow {
         // 0x551330: a career's free roam (race type 0x89E7B0 = 0, so
         // not during an outrun) adds the frame time to the driving
         // time and sends the timed messages (0x529760); an urgent
@@ -39,12 +113,12 @@ impl Game {
     }
 
     /// The career's side of the race status's free-roam frame (the
-    /// frame itself is the session's, `Session::encounters_frame`): the
+    /// frame itself is the world's, `Session::encounters_frame`): the
     /// profile's outrun timer, an outrun's start and end (the inbox,
-    /// Rachel's lines and their draws on the shared generator, the bank), the outrun
-    /// variety. Returns a won outrun's bank for the race-over message
-    /// (the session's second phase writes it).
-    fn explore_encounters(&mut self, tick: EncounterTick) -> Option<i32> {
+    /// Rachel's lines and their draws on the shared generator `rng`, the
+    /// bank). Returns a won outrun's bank for the race-over message
+    /// (the world's second phase writes it).
+    fn explore_encounters(&mut self, tick: EncounterTick, rng: &mut GameRng) -> Option<i32> {
         if let Some(timer) = tick.timer
             && let Some(p) = self.profile.as_mut()
         {
@@ -64,7 +138,6 @@ impl Game {
         if tick.started
             && let Some(p) = self.profile.as_mut()
         {
-            let rng = &mut self.rng;
             let line = p.hints.outrun_start(&mut |n| rng.below(n));
             self.rachel_outrun(line);
         }
@@ -74,22 +147,20 @@ impl Game {
         if let Some(won) = tick.ended
             && let Some(p) = self.profile.as_mut()
         {
-            let bank = p.outrun_result(&self.game_data.career, won, &mut self.rng);
+            let bank = p.outrun_result(&self.game_data.career, won, rng);
             // 0x541330 → 0x5110C0(won): Rachel's line on the result
             // (its 0x533320 / 0x4F92A0 marker and HUD rebuilds: see
             // formats.md, Outrun).
-            let rng = &mut self.rng;
             let line = p.hints.outrun_end(won, &mut |n| rng.below(n));
             let _ = p.commit();
             self.rachel_outrun(line);
-            // Written into the encounters' result by the session's
-            // second phase (`Session::step_roam`, before the car; the
-            // outrun variety below reads no result).
+            // Written into the encounters' result by the world's second
+            // phase (`Session::step_roam`, before the car; the outrun
+            // variety, `GameCareer::encounter_racers`, reads no result).
             if won {
                 result_bank = Some(i32::from(bank));
             }
         }
-        self.outrun_variety_frame();
         result_bank
     }
 
