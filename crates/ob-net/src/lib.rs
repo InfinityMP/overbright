@@ -36,7 +36,7 @@ mod plain_socket;
 pub mod stats;
 mod tls;
 
-pub use client::{Client, ClientEvent, ClientOptions, JoinRequest, Meet};
+pub use client::{Client, ClientEvent, ClientOptions, HandoverState, JoinRequest, Meet};
 pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
 pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
@@ -356,6 +356,14 @@ pub async fn connect_room(
     Ok((endpoint, c, target, PathKind::Relayed))
 }
 
+/// A UDP port that is free now, on all addresses (#719: the port a joiner would host on if the host left; it is bound
+/// only for this call). Counted as a network attempt like every socket this crate opens. `None` when none could be bound.
+pub fn reserve_port() -> Option<u16> {
+    note_attempt();
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.local_addr().ok().map(|a| a.port())
+}
+
 /// This machine's address on the local network, as the operating system would route a packet to the internet from
 /// (a UDP socket "connected" to a documentation address: nothing is sent). For a join code on a LAN; players across the
 /// internet need the router's public address instead. `None` when the machine has no route.
@@ -364,4 +372,17 @@ pub fn local_address_guess() -> Option<std::net::IpAddr> {
     s.connect("192.0.2.1:9").ok()?;
     let ip = s.local_addr().ok()?.ip();
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+/// The digest of a resume token (#719): what the host's server hands the successor instead of the token, so the
+/// successor can recognise a player coming back with its token, but cannot use the digest to take the player's slot
+/// at the host that is leaving.
+pub fn resume_digest(token: &[u8; 16]) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"overbright resume digest v1");
+    h.update(token);
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&h.finalize()[..16]);
+    out
 }

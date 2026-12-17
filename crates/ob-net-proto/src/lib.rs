@@ -30,7 +30,8 @@ pub use validate::Validate;
 /// exchange carries it too), with the words to update.
 ///
 /// 1: 0.10.0. 2: 0.11 (the race messages, and the room code: the join exchange covers the certificate and starts with
-/// this version). 3: 0.12 (a racer's "did not finish" report and result).
+/// this version). 3: 0.12 (a racer's "did not finish" report and result; the host's handover to a successor, #718:
+/// `Reach`, `SuccessorKey`, `SuccessorAck`, `BeSuccessor`, `Successor`, `HandoverToken`, `HandoverReady`).
 pub const PROTOCOL_VERSION: u16 = 3;
 
 /// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It names the transport,
@@ -53,6 +54,8 @@ pub mod limits {
     pub const ROOM_CHARS: usize = 24;
     /// Free text (reasons, the client's build string), characters.
     pub const TEXT_CHARS: usize = 120;
+    /// Addresses one player reports where it would listen as a successor.
+    pub const MAX_REACH_ADDRS: usize = 4;
     /// Players in one room (the server's own limit may be lower).
     pub const MAX_PLAYERS: usize = 16;
     /// The highest quick-chat phrase number.

@@ -79,8 +79,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
-   mode (Sprint, Circuit, Street X, URL or Drag), then the track; for a lapped mode or a track that runs both ways a
-   last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+   mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
+   tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
 11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
    pause menu has **Let Player Back In** while somebody is removed.
 
@@ -229,11 +229,32 @@ next one from free roam.
   Your group's meeting server needs the relay switched on for that.
 - If you can run neither a meeting server nor open a port, forward UDP port 27020 by hand as above.
 
+## Drift online
+
+A Drift race is scored as in the single-player game: each game works out its own drift points with the game's own
+scoring (the same rules, so a drift is worth the same online as offline), the race ends for you when you finish your
+laps, and the results list orders everybody by score, highest first. The scoring runs on the game's fixed 1/60 s
+step, so the score does not depend on your frame rate.
+
+The score cannot be checked from outside your game: the server does not see your inputs, only your car's position.
+It does hold every reported score to a ceiling: no score above what the original's scoring can earn in the time
+since the green is accepted, and a score above it is refused and flagged like an impossible time. A score under the
+ceiling is taken as reported, so the results page says **score not checked**. Play Drift with people you would trust
+with a time too.
+
 ## What is not there yet (#616)
 
-- If the host leaves, the session ends for everybody. Preparing a successor and keeping the session alive when the
-  host leaves, in free roam and during a race: #718, #719, #720.
-- Drag and Drift races online: #725, #726. Outrun races online are not planned yet: #616.
+- **If the host leaves in free roam, the session goes on.** The game prepares for it while everybody is connected: it
+  names the first player the others can reach as the successor (a player that joined through a meeting server counts as
+  reachable; on a local network a player is reached at its address there), that player's game makes its server key in
+  advance, and every player's game keeps the key's fingerprint. When the host quits, or its game has not answered for
+  about two seconds, the successor's game starts the server and the others reconnect to it, checking that it holds
+  exactly that key: same room, same names, a notice says who hosts now. Players on the internet need a meeting server
+  (or the successor's forwarded port) to find the new host. A player that is the only one left alone just stays alone.
+  **The same goes for a race.** If the host leaves in the middle of a race, the others keep driving, finish and get one
+  results list. The host's own car did not finish. A result the host had already got before leaving is shown, marked as
+  doubted, because nobody who is still there can vouch for it.
+- Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
 - Lobby races started from the game's LAN tab: #6. A list of servers, Quick match and an Online tab: #738.
 - Many players at once, beyond eight: #793, #794.

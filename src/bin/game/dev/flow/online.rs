@@ -3,7 +3,7 @@
 //! start does (`OVERBRIGHT_ONLINE_*`, `online_net.rs`), goes to free roam, and plays:
 //!
 //! - the host waits for `OB_ONLINE_PLAYERS` players (default 2) to be in the room, then picks the race: the mode
-//!   `OB_ONLINE_MODE` (`sprint` default, `circuit`, `url`, `streetx`, `drag`), the track `OB_ONLINE_TRACK` (default the first
+//!   `OB_ONLINE_MODE` (`sprint` default, `circuit`, `url`, `streetx`, `drift`, `drag`), the track `OB_ONLINE_TRACK` (default the first
 //!   of that mode's Quick Race list) and, for the lapped modes, `OB_ONLINE_LAPS` laps (default 2);
 //! - every player loads it, is held for the server's go time, and the car is driven to the finish by the AI racer
 //!   controller that drives the player's car past the line (`Autopilot`);
@@ -60,8 +60,9 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         "circuit" => screens::QrMode::Circuit,
         "url" => screens::QrMode::Url,
         "streetx" => screens::QrMode::StreetX,
+        "drift" => screens::QrMode::Drift,
         "drag" => screens::QrMode::Drag,
-        _ => anyhow::bail!("online: unknown race mode {mode_wanted:?} (OB_ONLINE_MODE: sprint, circuit, url, streetx, drag)"),
+        _ => anyhow::bail!("online: unknown race mode {mode_wanted:?} (OB_ONLINE_MODE: sprint, circuit, url, streetx, drift, drag)"),
     };
     let laps_wanted: u8 = var("OB_ONLINE_LAPS", 2u8).clamp(1, 10);
     let false_start = var("OB_ONLINE_FALSE_START", 0u8) != 0;
@@ -259,6 +260,13 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let me = std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default();
     let time_ms =
         seen.finish.map(|f| f.0).or_else(|| results.iter().find(|l| l.name == me.trim()).and_then(|l| l.time_ms));
+    // A drift race: the score this game reported (the offline scoring's total) and the one the results list gives it.
+    let _ = writeln!(out, "score={}", game.online_play.reported_score.map_or_else(|| "-".to_string(), |p| p.to_string()));
+    let _ = writeln!(
+        out,
+        "result_score={}",
+        results.iter().find(|l| l.name == me_name.trim()).and_then(|l| l.score()).map_or_else(|| "-".to_string(), |p| p.to_string())
+    );
     let _ = writeln!(out, "finish_ms={}", time_ms.map_or_else(|| "-".to_string(), |t| t.to_string()));
     if let Some((t, server_ms)) = seen.finish {
         let _ = writeln!(out, "report_after_ms={:.0}", server_ms - f64::from(t));
@@ -274,7 +282,7 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             l.place,
             l.name,
             l.status,
-            l.time_ms.map_or_else(|| "-".to_string(), |t| t.to_string())
+            l.time_ms.or(l.score()).map_or_else(|| "-".to_string(), |t| t.to_string())
         );
     }
     let _ = writeln!(out, "seconds={:.1}", began.elapsed().as_secs_f32());

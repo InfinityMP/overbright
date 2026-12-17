@@ -28,6 +28,7 @@ rules inside a container with two interfaces.
 |---|---|
 | `linux-60-144`, `linux-30-200`, `linux-netem`, `three-games` | a race to the results with each client behind a router; the third game is a second client |
 | `circuit-30-200`, `url-60-144`, `streetx-60-120` | a lapped race of three games (the host and two clients, each in another car so the finishes are well apart): every game ran the mode and counted its laps, the games took different grid slots, the live order's place at the line is the results' place (unless two finishes are within 400 ms), and the green falls on the go time at 30, 60, 120 and 200 fps |
+| `drift-30-200` | a Drift race of three games (host 30 fps, clients 200 and 60 fps, each in another car): every game scored itself, the score a game reported is its line of the results, the list is ordered by score, the laps counted, and the games took different grid slots. The live order is not shown for a score race, so there is no place-at-the line check (#726) |
 | `drag-60-144` | a Drag race (no laps) of two games, host 60 fps and a client behind a cone router at 144 fps; the client's game jumps the light (`OB_ONLINE_FALSE_START=1`, the test driver's way: the original has no false-start rule) and reports "did not finish". Both results lists show it as `DidNotFinish` with no time, the host's game finishes, and the green of the finisher falls on the go time |
 | `wine-60-144` | the Windows client under Wine in its own container, behind a cone router like the Linux clients; the host is on the public network. Wine is not Windows: the real Windows run is tracked in #691 |
 | `nat-blocked` | a host behind a router without a forwarded port cannot be reached: the client fails with a connection error, no race (a passing negative check) |
@@ -44,7 +45,7 @@ rules inside a container with two interfaces.
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call; the check passes only if a planted socket and the game with online on are seen by the same tracer |
 
-The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url`, `streetx` or `drag`; another value is an
+The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url`, `streetx`, `drift` or `drag`; another value is an
 error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode
 from `OB_ONLINE_LAPS` (default 2). `OB_ONLINE_CAR` picks each game's car.
 

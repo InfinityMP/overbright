@@ -59,6 +59,10 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::DidNotFinish,
         ClientMsg::AbortRace,
         ClientMsg::Leave,
+        ClientMsg::Reach(Reach { kind: ReachKind::Mapped, addrs: vec!["203.0.113.9:27020".parse().unwrap()] }),
+        ClientMsg::Reach(Reach::rendezvous()),
+        ClientMsg::SuccessorKey { fingerprint: [7; 16] },
+        ClientMsg::SuccessorAck { fingerprint: [7; 16] },
     ]
 }
 
@@ -98,7 +102,51 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Error(ErrorCode::BadRace),
         ServerMsg::Error(ErrorCode::NotHost),
         ServerMsg::Kicked(KickReason::RateLimit),
+        ServerMsg::BeSuccessor,
+        ServerMsg::Successor(Some(SuccessorInfo {
+            player: 3,
+            fingerprint: [7; 16],
+            kind: ReachKind::Public,
+            addrs: vec!["[2001:db8::1]:27020".parse().unwrap()],
+        })),
+        ServerMsg::Successor(None),
+        ServerMsg::HandoverToken { room: 0xABCD, token: [9; 16] },
+        ServerMsg::HandoverReady { successor: 3 },
+        ServerMsg::Error(ErrorCode::NotSuccessor),
+        ServerMsg::Roster(HandoverRoster {
+            room: "lobby".into(),
+            code: Some((0x1234, 0x56789)),
+            next_player: 5,
+            players: vec![RosterEntry {
+                player: 2,
+                profile: Profile { name: "Ann".into(), car: 3, color: 0x336699 },
+                digest: [4; 16],
+            }],
+            barred: vec!["cy".into()],
+        }),
+        ServerMsg::RaceCarry(None),
+        ServerMsg::RaceCarry(Some(sample_carry())),
     ]
+}
+
+fn sample_carry() -> RaceCarry {
+    RaceCarry {
+        setup: RaceSetup { mode: RaceMode::Circuit, track: 4, laps: 2, options: 0 },
+        stage: CarryStage::Running { go_at_us: 20_000_000, first_finish_us: Some(70_000_000) },
+        host: 1,
+        server_us: 71_000_000,
+        racers: vec![
+            CarryRacer {
+                player: 2,
+                ready: true,
+                outcome: Some(CarryOutcome::Finished { value: RaceValue::Time(50_123), at_us: 70_100_000 }),
+                flagged: false,
+                flags: 0,
+                watch: Some(CarryWatch { anchor: [1.0, 2.0, 3.0], anchor_us: 70_000_000, path_m: 1234.5, resets: 1, epoch: 3 }),
+            },
+            CarryRacer { player: 3, ready: true, outcome: None, flagged: true, flags: 2, watch: None },
+        ],
+    }
 }
 
 fn decode_back<T: serde::Serialize + serde::de::DeserializeOwned + Validate>(m: &T) -> T {
