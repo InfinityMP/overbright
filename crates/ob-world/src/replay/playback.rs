@@ -1,4 +1,5 @@
 use crate::*;
+use ob_formats::formats::camera_data::CameraGroup;
 
 /// Where a skip goes: a marker (index into the recording's LAP_SNAPSHOTs)
 /// or THE_PRESENT, the state the replay was entered from (0x4C10B0 takes

@@ -40,7 +40,10 @@ pub mod qol {
 pub mod asset_layer;
 /// The camera tracks of the original's bundles, from the open items of a mounted base set or the original's bytes.
 pub mod cameras {
-    pub use ob_asset_format::cameras::groups;
+    /// The groups of chunk `id` in game file `file` below `root` ([`ob_asset_format::cameras::groups`]).
+    pub fn groups(root: &std::path::Path, file: &str, id: u32) -> Vec<ob_formats::formats::camera_data::CameraGroup> {
+        ob_asset_format::cameras::groups(root, file, id)
+    }
 }
 pub mod magazines;
 pub mod open_lists;

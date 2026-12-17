@@ -1,5 +1,6 @@
 use ob_core::detmath;
 use crate::*;
+use ob_formats::formats::camera_data::{CameraGroup, ROUTE_CAMERAS};
 
 /// The route cameras of a track's bundle (0x44A6C0's chunk 0x8003B200);
 /// none when the bundle has no such chunk.

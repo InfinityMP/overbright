@@ -331,7 +331,7 @@ non-printable character is not claimed and stays whole. Items are stored (not de
 place. The game reads cameras through `ob_assets::cameras::groups` (the route cameras of a replay, the typed cameras
 of the replay director, the shop scenes' generic cameras): from the open item when the mounted base set holds it and
 the file was not replaced in the game folder, else from the original's bytes. Both ways give the same engine
-groups (Eq1, checked at graduation). Not yet in the text: `entry.fov` is kept as the original's two floats (unit
+groups (Eq1, checked at graduation). `entry.fov` stays as the original's two floats (unit
 **open**, as above).
 
 ### 3.6 Scene (`ob.scene/1.0`)
