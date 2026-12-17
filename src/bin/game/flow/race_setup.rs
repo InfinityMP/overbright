@@ -492,6 +492,7 @@ impl Game {
         let human = self.human_perf(ai);
         Some(
             Encounters::picks(
+                &ob_menus::frontend::quick_race::draw_names,
                 &self.game_data.car_types,
                 &self.game_data.parts,
                 (&self.game_data.career.packages, &self.game_data.car_records, human),

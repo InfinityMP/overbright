@@ -9,8 +9,10 @@
 
 pub mod ai;
 pub mod draw_id;
+pub mod encounters;
 pub mod drive_style;
 pub mod event_camera;
+pub mod explore;
 pub mod player;
 pub mod progress;
 pub mod public_check;
@@ -57,6 +59,7 @@ pub(crate) use {race::frame::*, race::step::*, race::*, replay::camera::*, repla
 #[allow(unused_imports)]
 pub(crate) use {replay::snapshot::*, traffic::place::*, traffic::think::*, traffic::*};
 pub(crate) use draw_id::*;
+pub(crate) use {encounters::ai::*, encounters::draw::*, encounters::*};
 pub(crate) use player::{lift_car, world_steps};
 pub(crate) use drive_style::*;
 
@@ -65,7 +68,9 @@ pub use rules::{CATCH_UP_CAP, SessionRules, Verdict};
 pub use replay::snapshot::{DriveSnapshot, RaceExtra, RaceKey, RaceSnapshot, SetupKey, TrafficExtra, WorldSnapshot};
 pub use replay::state_diff::FieldDifference;
 pub use replay::state_file::StateFile;
-pub use sim_world::{DriveSlot, RaceEnv, RaceSettings, TickInputs, TickReport, World, WorldSetup, step_drive};
+pub use sim_world::{
+    DriveSlot, RaceEnv, RaceSettings, Roam, RoamCareer, RoamEnv, TickInputs, TickReport, World, WorldSetup, step_drive,
+};
 
 // The test kit (crates/ob-testkit, docs/developing/testing.md) for this crate's unit tests, bound to this crate.
 #[cfg(test)]
@@ -87,3 +92,6 @@ mod restore_tests;
 
 #[cfg(test)]
 mod crossbuild_tests;
+
+#[cfg(test)]
+mod roam_tests;

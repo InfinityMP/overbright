@@ -211,6 +211,8 @@ traffic ob-world
 stream ob-world
 # A whole race run headless on the world alone (the map editor's --simulate of a race calls it).
 world_loop ob-world
+explore ob-world
+encounters ob-world
 
 audio ob-audio
 

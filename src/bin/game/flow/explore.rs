@@ -177,7 +177,11 @@ impl Game {
             let human = self.human_perf(ai);
             encounters = Encounters::new(
                 &self.game_data.root,
-                &self.game_data.caches,
+                &(std::sync::Arc::new(GameRoutes {
+                    caches: self.game_data.caches.clone(),
+                    root: self.game_data.root.clone(),
+                }) as std::sync::Arc<dyn ob_world::encounters::RouteCache>),
+                &ob_menus::frontend::quick_race::draw_names,
                 &self.game_data.car_types,
                 &self.game_data.parts,
                 (&self.game_data.career.packages, &self.game_data.car_records, human),

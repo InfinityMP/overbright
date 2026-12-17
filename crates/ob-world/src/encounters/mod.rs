@@ -4,6 +4,50 @@ use crate::*;
 pub mod ai;
 pub mod draw;
 
+/// The routes the encounters need, memoised by the game (its caches of what the game files give): free roam's pruned
+/// network for a career stage and the racers' routes with their racing speeds for a class, SUV flag and speed mode.
+pub trait RouteCache: Send + Sync {
+    /// RoutesFreeRoam.bin pruned as free roam loads it for career `stage`.
+    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>>;
+    /// [`RouteCache::free_roam`] with the racing speeds for the racers' best class, SUV flag and speed mode.
+    fn encounter(
+        &self,
+        stage: u32,
+        curves: Option<&ob_sim::ai::route::ClassCurves>,
+        speeds: Option<(usize, bool, usize)>,
+    ) -> Result<std::sync::Arc<ob_sim::ai::route::AiRoutes>>;
+}
+
+/// What the encounters read of the career profile and its data (the game builds it from its `Profile` and
+/// `CareerData` for the tick; the career types live in the front end's crate, above the world's).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CareerView {
+    /// The career's stage.
+    pub stage: u8,
+    /// Stage 0's races closed again (0x86347E).
+    pub intro_closed: bool,
+    /// The player owns a car (0x86347D clear).
+    pub owns_car: bool,
+    /// The stage's outrun wins so far.
+    pub outrun_wins: u32,
+    /// The stage definition's outrun cap (+0x40, `required`; -1 none).
+    pub outrun_cap: i8,
+}
+
+impl CareerView {
+    /// Whether the career's encounter side may ask for opponents now (0x513D30, [`ob_sim::outrun::offered`]).
+    pub fn outruns_offered(&self, challenge: bool, timer: f32) -> bool {
+        ob_sim::outrun::offered(
+            self.stage,
+            (self.owns_car, self.intro_closed),
+            challenge,
+            self.outrun_wins,
+            self.outrun_cap,
+            timer,
+        )
+    }
+}
+
 /// The class the encounter racers' racing lines are computed for
 /// (0x5DDFD0): the best (lowest) performance class of the loaded racers,
 /// whose performance is matched to the player's; 3 with none.
@@ -149,12 +193,13 @@ impl Encounters {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         root: &std::path::Path,
-        caches: &std::sync::Arc<Caches>,
+        routes: &std::sync::Arc<dyn RouteCache>,
+        draw_names: &dyn Fn(&mut ob_core::game_rng::GameRng, usize) -> Vec<String>,
         car_types: &[ob_assets::car::CarType],
         parts: &ob_formats::formats::parts::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
         ai: &AiData,
-        track: Option<&career::Track>,
+        track: Option<&ob_map::frontend::career::Track>,
         player: &Car,
         (difficulty, throttle): (usize, usize),
         stage: u32,
@@ -162,7 +207,7 @@ impl Encounters {
         ahead: &mut Vec<(RivalKey, std::thread::JoinHandle<Result<Car>>)>,
     ) -> Result<Encounters> {
         let packages = perf.0;
-        let (picks, loads) = Self::picks(car_types, parts, perf, ai, player, difficulty, rng);
+        let (picks, loads) = Self::picks(draw_names, car_types, parts, perf, ai, player, difficulty, rng);
         // The cars load on threads while free roam starts; `ready` joins
         // them before the first placement (they are all parked till
         // then), each with its matched performance (`load_upgraded`).
@@ -188,7 +233,7 @@ impl Encounters {
             eprintln!("[time] encounter cars loaded ahead: {} of {}", taken.iter().flatten().count(), loads.len());
         }
         let root_owned = root.to_path_buf();
-        let caches_owned = caches.clone();
+        let routes_owned = routes.clone();
         let curves = ai.curves.clone();
         let job = std::thread::Builder::new()
             .name("encounter cars".into())
@@ -215,12 +260,12 @@ impl Encounters {
                         .collect();
                     let speeds = speeds
                         .map(|(suv, mode)| (encounter_class(cars.iter().filter_map(|c| c.as_ref().ok())), suv, mode));
-                    let routes = encounter_routes(&caches_owned, &root_owned, stage, curves.as_ref(), speeds);
+                    let routes = routes_owned.encounter(stage, curves.as_ref(), speeds);
                     (cars, routes)
                 })
             })
             .context("the encounter cars' thread")?;
-        let file = (*free_roam_routes(caches, root, stage)?).clone();
+        let file = (*routes.free_roam(stage)?).clone();
         let routes = ob_sim::ai::route::AiRoutes {
             file,
             track: 4000,
@@ -266,6 +311,7 @@ impl Encounters {
     /// performance).
     #[allow(clippy::type_complexity)]
     pub fn picks(
+        draw_names: &dyn Fn(&mut ob_core::game_rng::GameRng, usize) -> Vec<String>,
         car_types: &[ob_assets::car::CarType],
         parts: &ob_formats::formats::parts::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
@@ -277,7 +323,7 @@ impl Encounters {
         let draw = EncounterDraw::new(car_types, ai, player);
         // The draws first (a car's load draws none), then the cars
         // loaded side by side.
-        let _names = ob_menus::frontend::quick_race::draw_names(rng, 8);
+        let _names = draw_names(rng, 8);
         let t_picks = ob_core::prof::span("Encounters::new: picks");
         let mut picks = Vec::new();
         for _ in 0..ob_sim::outrun::CARS {
@@ -551,7 +597,7 @@ impl Encounters {
         road_cars.extend(traffic.iter().copied());
         road_cars.extend(self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| {
             let mut rc = road_car(i + 1, &c.car, &c.state, self.road_prev.get(&(i + 1)).copied(), true, false, sample_dt);
-            rc.action = crate::sim::ai::racer::racer_action(c.controller.actions.as_ref(), &c.unstuck);
+            rc.action = crate::ai::racer::racer_action(c.controller.actions.as_ref(), &c.unstuck);
             rc
         }));
         self.road_prev = road_cars.iter().map(|c| (c.id, c.velocity)).collect();
@@ -635,8 +681,7 @@ impl Encounters {
         &mut self,
         d: &Drive,
         traffic: &[ob_sim::ai::actions::RoadCar],
-        profile: Option<&Profile>,
-        data: &CareerData,
+        profile: Option<&CareerView>,
         ai: &AiData,
         metric: bool,
         challenge: bool,
@@ -651,7 +696,7 @@ impl Encounters {
         let player_node = self.player_node(&d.state);
         if self.outrun.is_none() {
             self.timer -= dt;
-            if self.career == 0 && profile.is_some_and(|p| p.outruns_offered(data, challenge, self.timer)) {
+            if self.career == 0 && profile.is_some_and(|p| p.outruns_offered(challenge, self.timer)) {
                 self.career = 1;
             }
         }

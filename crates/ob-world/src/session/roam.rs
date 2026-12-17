@@ -1,25 +1,25 @@
-use super::{Session, SimSound, TickEvents, TickInput, EncounterTick};
-use crate::{
-    CareerData, Profile, ShotRoad, crash_route, event_shot, jump_flight, road_car, roam_style_frame, step_explore,
-};
+use super::{EncounterTick, RoamSession as Session, SimSound, TickEvents, TickInput};
+use crate::encounters::CareerView;
+use crate::{ShotRoad, crash_route, event_shot, jump_flight, road_car, roam_style_frame};
+use crate::explore::step_explore;
 use glam::Vec3;
 
 /// What free roam's simulation reads from the career and the data
 /// (shared and immutable for the tick, built by the glue).
-pub(crate) struct RoamInput<'a> {
-    /// The career profile, if any (the encounters read its stage and
-    /// intro flags).
-    pub(crate) profile: Option<&'a Profile>,
-    /// The career's data.
-    pub(crate) career: &'a CareerData,
+pub struct RoamInput<'a> {
+    /// What the encounters read of the career profile and its data, if there is a profile (its stage, intro flags and
+    /// outrun wins).
+    pub career: Option<CareerView>,
     /// The style manager's trick definitions (the free-roam style
     /// manager's set-up).
-    pub(crate) tricks: &'a [ob_sim::drift::TrickDef],
+    pub tricks: &'a [ob_sim::drift::TrickDef],
     /// The player's units option.
-    pub(crate) metric: bool,
+    pub metric: bool,
     /// A world challenge runs in a career's free roam (career +0xC08 =
     /// 0x85B948 set): no outrun is offered or engaged.
-    pub(crate) challenge: bool,
+    pub challenge: bool,
+    /// Outrun Road Gap (`enh.outrun_road_gap`, opt-in, not native): the outrun's gap measured along the road.
+    pub outrun_road_gap: bool,
 }
 
 impl Session<'_> {
@@ -50,17 +50,16 @@ impl Session<'_> {
                                 false,
                                 e.road_dt.unwrap_or(dt),
                             );
-                            crate::sim::ai::racer::traffic_road_path(&mut rc, c, &t.routes);
+                            crate::ai::racer::traffic_road_path(&mut rc, c, &t.routes);
                             rc
                         })
                         .collect()
                 });
-                e.road_gap = input.settings.outrun_road_gap;
+                e.road_gap = roam.outrun_road_gap;
                 let ended = e.frame(
                     d,
                     &traffic,
-                    roam.profile,
-                    roam.career,
+                    roam.career.as_ref(),
                     ai,
                     roam.metric,
                     roam.challenge,
@@ -80,7 +79,7 @@ impl Session<'_> {
     /// after the outrun's career consequences): a won outrun's bank on
     /// the race-over message (`result_bank`, the career's answer), then
     /// the player's car, the traffic and the free-roam style manager.
-    pub(crate) fn step_roam(&mut self, input: &TickInput, result_bank: Option<i32>) -> TickEvents {
+    pub fn step_roam(&mut self, input: &TickInput, result_bank: Option<i32>) -> TickEvents {
         let mut events = TickEvents::default();
         let dt = input.dt;
         let controls = input.controls;

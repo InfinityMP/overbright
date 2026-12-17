@@ -189,10 +189,10 @@ pub(crate) use ob_world::replay::playback::*;
 pub(crate) use ob_world::replay::record::*;
 pub(crate) use ob_world::replay::snapshot::*;
 pub(crate) use loads::cache::*;
-pub(crate) use sim::encounters::*;
-pub(crate) use sim::encounters::ai::*;
-pub(crate) use sim::encounters::draw::*;
-pub(crate) use sim::explore::*;
+pub(crate) use ob_world::encounters::*;
+pub(crate) use ob_world::encounters::ai::*;
+pub(crate) use ob_world::encounters::draw::*;
+pub(crate) use ob_world::explore::*;
 pub(crate) use ob_world::traffic::*;
 #[cfg_attr(not(test), allow(unused_imports))] // the tests place cars with it
 pub(crate) use ob_world::traffic::place::*;

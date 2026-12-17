@@ -1,10 +1,8 @@
 #![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 
-pub(crate) use ob_world::{ai, race, traffic};
+pub(crate) use ob_world::{ai, encounters, race, traffic};
 pub(crate) mod car_id;
-pub(crate) mod encounters;
 pub(crate) mod event_camera;
-pub(crate) mod explore;
 pub(crate) mod drive;
 pub(crate) mod effects;
 

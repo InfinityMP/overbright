@@ -159,6 +159,7 @@ fn an_ai_driver_finishes_two_laps_of_the_generated_city() {
             free_purge: false,
             ai: Some(&ai),
             route_triggers: &triggers,
+            roam: None,
         });
         ticks += 1;
         let st = &drive.as_ref().unwrap().state;

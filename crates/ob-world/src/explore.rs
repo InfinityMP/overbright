@@ -36,7 +36,7 @@ pub fn step_explore_traced(
 ) {
     use ob_sim::drive::{Input, Racer, step_world};
     if t.is_none() && e.as_ref().is_none_or(|e| e.cars.iter().all(|c| !c.active)) {
-        ob_world::step_drive(d, &ob_world::TickInputs { controls: player, dt }, rng, sounds);
+        crate::step_drive(d, &crate::TickInputs { controls: player, dt }, rng, sounds);
         return;
     }
     let racers: Vec<ob_sim::ai::traffic::Other> = e

@@ -18,10 +18,10 @@ use std::path::PathBuf;
 pub(crate) struct Data {
     pub(crate) root: PathBuf,
     pub(crate) car_types: Vec<CarType>,
-    car_records: Vec<(String, Vec<u8>)>,
-    parts: ob_formats::formats::parts::PartDb,
-    presets: Vec<Preset>,
-    packages: Vec<Package>,
+    pub(crate) car_records: Vec<(String, Vec<u8>)>,
+    pub(crate) parts: ob_formats::formats::parts::PartDb,
+    pub(crate) presets: Vec<Preset>,
+    pub(crate) packages: Vec<Package>,
     pub(crate) tricks: Vec<ob_sim::drift::TrickDef>,
     pub(crate) ai: AiData,
 }
