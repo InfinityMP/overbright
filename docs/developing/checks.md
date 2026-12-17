@@ -610,8 +610,8 @@ runs the same script (#691). The summary line says so every time.
 
 **The runner** is the ob-world test `crossbuild_tests::crossbuild_run` (`crates/ob-world/src/crossbuild_tests.rs`),
 started once per run with `OB_CROSSBUILD_RUN` and `OB_CROSSBUILD_OUT`. It writes one line per tick: the tick, the
-world's state hash and the root hash (xxh3 over every field of the world's snapshot, the state file's body), then the
-root hash of the state at the end. One world per process because the collision stamps' counters are process-wide: a
+world's state hash, the root hash (`ob_world::state_hash`, the run file's) and the snapshot's checksum (xxh3 over every
+field of the world's snapshot, the state file's body), then the root hash and the checksum of the state at the end. One world per process because the collision stamps' counters are process-wide: a
 second world in the same process would start from the first one's counters.
 
 **The runs.**
@@ -916,7 +916,7 @@ velocity, tint, fog, horizon fog, flare blink, screen flash), `envf` (the
 env cube's per-tick schedule: the tick's schedule index, the faces due at
 it and the eye they are rendered from; not the drawn-frame counter) and `aud` (what has been posted
 to the mixer: voices started, each live voice's source, handle, gain, pitch,
-pan and send). The same function gives the root hash: `state_hash::parts` is the twelve sub-hashes (every column above except `step`, `dt`, `rate`, `all`, `global` and `clk`, which are not state, hold the drawn-frame counter or follow the wall clock) and `state_hash::root` folds them in that order; run files written with the hash channel carry it on every `H` line (`ob.run/1.4`, runs.md). It adds no column, so the rate and sim gates are unchanged. `hashdiff.py` (the sim gate) matches columns by name, compares
+pan and send). The last column, `root`, is the root hash (`ob_world::state_hash`: the run file's `H` root, `ob.run/1.5`, runs.md), over the world's parts only, the same definition a bare `ob_world::World` gives; its parts are in the columns above, so it adds nothing the rate gate does not already count (`root` is `fail` across rates, `report` in the sim gate: an older base binary does not print it). `hashdiff.py` (the sim gate) matches columns by name, compares
 the common ones and says which only one side prints; the policy file's
 `parity` field: legacy columns `fail`, v2 columns `report`. `clk` also holds
 the GameClock (tick, package clock, real-time clock, sim clock, world

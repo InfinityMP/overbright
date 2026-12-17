@@ -160,8 +160,3 @@ pub(crate) fn frame_trace(game: &Game, poses: &crate::render::snapshot::FramePos
         t.z
     );
 }
-
-/// The root hash of the world as it stands (the run file's hash channel, ob.run/1.4).
-pub(crate) fn root_hash(game: &Game) -> Option<u64> {
-    Some(super::state_hash::root_of(game))
-}

@@ -9,9 +9,10 @@
 //! collision stamps' counters are process-wide, so a second world in the same process would start from the first
 //! one's counters.
 //!
-//! Each tick's line: its number, the world's state hash (`setup_tests::world_hash`) and the root hash (xxh3 of every
-//! field of the world's snapshot, the state file's body; `-` while a start scene holds the world and it has none).
-//! The last line: `end` and the root hash of the state at the end.
+//! Each tick's line: its number, the world's state hash (`setup_tests::world_hash`), the root hash (the one state
+//! hash, `crate::state_hash`, as run files carry it) and the snapshot's checksum (xxh3 of every field of the world's
+//! snapshot, the state file's body; `-` while a start scene holds the world and it has none). The last line: `end`,
+//! the root hash and the snapshot's checksum of the state at the end.
 use crate::restore_tests::{FLOWS, Frames, ON_SECS, input};
 use crate::setup_tests::{data, world_hash};
 use crate::state_tests::{Kind, build};
@@ -20,8 +21,8 @@ use crate::{World, testkit};
 use ob_core::frame_clock::TickClock;
 use std::fmt::Write as _;
 
-/// The root hash of the world now: xxh3 over its snapshot's encoding (None while it has no snapshot).
-fn root(w: &World) -> Option<u64> {
+/// The snapshot's checksum: xxh3 over its encoding (None while it has no snapshot).
+fn snap(w: &World) -> Option<u64> {
     let snap = w.snapshot()?;
     Some(xxhash_rust::xxh3::xxh3_64(&postcard::to_stdvec(&snap).expect("the snapshot encodes")))
 }
@@ -53,13 +54,13 @@ impl Out {
         let Out { text, ticks } = self;
         w.advance_frame_each(clock, ns, input, |w| {
             *ticks += 1;
-            let _ = writeln!(text, "{}\t{:016x}\t{}", ticks, world_hash(w), hex(root(w)));
+            let _ = writeln!(text, "{}\t{:016x}\t{:016x}\t{}", ticks, world_hash(w), w.root_hash(), hex(snap(w)));
             dump(*ticks, w);
         });
     }
 
     fn end(mut self, w: &World) -> String {
-        let _ = writeln!(self.text, "end\t{}", hex(root(w)));
+        let _ = writeln!(self.text, "end\t{:016x}\t{}", w.root_hash(), hex(snap(w)));
         self.text
     }
 }

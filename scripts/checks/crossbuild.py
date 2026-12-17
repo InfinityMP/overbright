@@ -106,7 +106,12 @@ def compare_tables(a, b):
             xa, ya = x.split("\t"), y.split("\t")
             if xa[0] == "end" or ya[0] == "end":
                 return f"{'the end' if xa[0] == ya[0] else 'the length'} differs (line {i + 1})"
-            col = "the world's state hash" if xa[1:2] != ya[1:2] else "the root hash (a snapshot field)"
+            if xa[1:2] != ya[1:2]:
+                col = "the world's state hash"
+            elif xa[2:3] != ya[2:3]:
+                col = "the root hash"
+            else:
+                col = "the snapshot's checksum (a snapshot field)"
             return f"tick {xa[0]} differs ({col})"
     if len(la) != len(lb):
         return f"{len(lb)} lines against the reference's {len(la)}"
