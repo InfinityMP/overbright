@@ -49,12 +49,11 @@ pub fn write_folder(root: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(format!("{REGION}.BUN")), &w.track)?;
     std::fs::write(dir.join(format!("STREAM{REGION}.BUN")), &w.stream)?;
-    let r = routes::build();
     let rdir = dir.join(format!("ROUTES{REGION}"));
     std::fs::create_dir_all(&rdir)?;
-    std::fs::write(rdir.join(format!("Paths{}.bin", routes::TRACK)), &r.paths)?;
-    std::fs::write(rdir.join(format!("Routes{}F.bin", routes::TRACK)), &r.routes)?;
-    std::fs::write(rdir.join("TrackPosMarkersAll.bin"), &r.markers)?;
+    for (name, bytes) in routes::named_files() {
+        std::fs::write(rdir.join(name), bytes)?;
+    }
     for (path, bytes) in car::files() {
         let file = root.join(path);
         std::fs::create_dir_all(file.parent().expect("a folder"))?;

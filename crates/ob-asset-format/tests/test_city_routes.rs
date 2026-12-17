@@ -16,7 +16,7 @@ const ROUTES: &str = "TRACKS/ROUTESL4RA/Routes4001F.bin";
 const MARKERS: &str = "TRACKS/ROUTESL4RA/TrackPosMarkersAll.bin";
 
 /// The digest of the generated route files (paths, routes, markers).
-const DIGEST: u64 = 0x279660987666ca9a;
+const DIGEST: u64 = 0x49a23f0dd6189e11;
 
 #[test]
 fn the_route_files_are_the_same_bytes_every_time() {
@@ -80,8 +80,8 @@ fn the_roads_kinds_decode_every_chunk_of_the_generated_files() {
     let paths = toml("world/L4RA/routes/paths.toml");
     assert!(paths.contains("track = 4001") && paths.contains("loops = 1") && paths.contains("kind = 4"), "{paths}");
     let markers = toml("world/L4RA/routes/markers/All.toml");
-    assert_eq!(markers.matches("[[marker]]").count(), routes::GRID_SLOTS + 5, "{markers}");
-    assert!(markers.contains("ForwardStartingPosition") && markers.contains("SplitTimeBoundary3"), "{markers}");
+    assert_eq!(markers.matches("[[marker]]").count(), 2 * (routes::GRID_SLOTS + 2) + 3, "{markers}");
+    assert!(markers.contains("ForwardStartingPosition") && markers.contains("BackwardStartLine") && markers.contains("SplitTimeBoundary3"), "{markers}");
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn the_format_parsers_read_the_chunks() {
     // Markers: the chunk body after its 8-byte header.
     let body = &f.markers[8..];
     let list = track_markers::parse(body).unwrap();
-    assert_eq!(list.len(), routes::GRID_SLOTS + 5);
+    assert_eq!(list.len(), 2 * (routes::GRID_SLOTS + 2) + 3);
     assert!(list.iter().all(|m| m.track == routes::TRACK));
     assert_eq!(track_markers::encode(&list), body);
     // Paths: the container's children.

@@ -1194,6 +1194,13 @@ checkpoint list, a reset zone, eight grid slots, start, finish and split markers
 (`ob_testcity::ai`, the tuning, rating bounds and class curves in `GlobalB`'s chunk layouts). `crates/ob-asset-format/tests/test_city_routes.rs`
 decodes every chunk with the roads kinds and pins the bytes by a digest; `crates/ob-world/tests/test_city_lap.rs` loads the
 route with `load_route` and `AiRoutes::load`, seats the AI driver (`Autopilot`) on the grid and runs two laps headless; it
-finishes in 4742 ticks on the road, and the finish time's bits are pinned (`TESTCITY_PRINT=1` prints them). The lap uses the public
+finishes in 4781 ticks on the road, and the finish time's bits are pinned (`TESTCITY_PRINT=1` prints them). The lap uses the public
 check's synthetic car with its tyre grip raised to what the AI's corner speeds assume; the generated car of slice 3 replaces it.
-The later slices (a car, the shared files, a booting race, the public check on the set) are in the issue.
+Slice 4 adds the reverse direction, free roam with traffic and barriers. The routes folder also holds `Routes4001B.bin` (the same road with its
+points in reverse order), the backward markers (grid, start and finish line), and `RoutesFreeRoam.bin` / `PathsFreeRoam.bin`
+(the road with its points open to the traffic fill); the generated car's table record is a traffic model. The world gets concrete
+barriers (collision walls and boxes) beside both edges of the ring road. `crates/ob-world/tests/test_city_reverse.rs` runs the AI two
+laps clockwise; `test_city_traffic.rs` runs free roam with the free-roam traffic on the generated car (`World::from_roam`) with the player at
+full throttle into the outer barrier: the car stops at it, the traffic stays on the road. Both run at 30, 60, 120 and 200 drawn frames a
+second and compare the end state bit for bit. `crates/ob-world/tests/common` is their shared set-up. The later slices (the shared files,
+a booting game on the set, the public check on the set) are in the issue.

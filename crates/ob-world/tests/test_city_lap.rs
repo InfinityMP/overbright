@@ -63,7 +63,7 @@ fn off_line(line: &[routes::Point], p: Vec2) -> f32 {
 }
 
 /// The ticks the two laps take and the finish time's bits.
-const FINISH: (u32, u32) = (4750, 1117319138);
+const FINISH: (u32, u32) = (4781, 1117386873);
 
 #[test]
 fn an_ai_driver_finishes_two_laps_of_the_generated_city() {

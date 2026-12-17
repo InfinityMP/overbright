@@ -81,6 +81,24 @@ pub fn centreline() -> Vec<Point> {
     out
 }
 
+/// The circuit's centreline the other way round (clockwise): the same points in reverse order, each facing the other
+/// way, with the distances measured along the new direction. The backward route file (`Routes4001B.bin`) holds these.
+pub fn centreline_backward() -> Vec<Point> {
+    let fwd = centreline();
+    let raw: Vec<Point> = fwd.iter().rev().map(|p| Point { dir: [-p.dir[0], -p.dir[1]], ..*p }).collect();
+    let n = raw.len();
+    let mut coord = 0.0f32;
+    (0..n)
+        .map(|i| {
+            let (a, b) = (raw[i].at, raw[(i + 1) % n].at);
+            let next = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            let p = Point { coord, next, ..raw[i] };
+            coord += next;
+            p
+        })
+        .collect()
+}
+
 /// The circuit's length, m.
 pub fn length() -> f32 {
     centreline().iter().map(|p| p.next).sum()
@@ -99,6 +117,8 @@ pub const RECORD_ID: u16 = 1;
 /// A control point's flags: the record id, bit 11 (a start point for racers), bit 27 (for a human racer) and the
 /// traffic intersection bits 19 to 24 all set (none).
 const POINT_FLAGS: u32 = RECORD_ID as u32 | 0x800 | 0x0800_0000 | 0x01F8_0000;
+/// The extra flag bits of free roam's points: the traffic fill may place a car here (bits 25 and 26).
+const TRAFFIC_BITS: u32 = 0x0600_0000;
 
 fn route_record(points: &[Point]) -> Vec<u8> {
     let mut r = vec![0u8; ROUTE_RECORD];
@@ -137,12 +157,12 @@ fn route_record(points: &[Point]) -> Vec<u8> {
     r
 }
 
-fn route_point(p: &Point, junction: Option<u16>) -> Vec<u8> {
+fn route_point(p: &Point, junction: Option<u16>, traffic: bool) -> Vec<u8> {
     let mut b = vec![0u8; ROUTE_POINT];
     put_f32(&mut b, 0, p.at[0]);
     put_f32(&mut b, 4, p.at[1]);
     put_f32(&mut b, 8, p.coord);
-    put_u32(&mut b, 0x0C, POINT_FLAGS);
+    put_u32(&mut b, 0x0C, POINT_FLAGS | if traffic { TRAFFIC_BITS } else { 0 });
     put_u16(&mut b, 0x10, (p.next * 256.0).round() as u16); // 1/256 m
     // z (+0x12, i16 in 1/8 m) is 0: the floor is flat.
     let hw = (HALF_WIDTH * 256.0) as u16;
@@ -154,7 +174,7 @@ fn route_point(p: &Point, junction: Option<u16>) -> Vec<u8> {
     put_u16(&mut b, 0x1E, 0xFFFF);
     // Lane positions (1/128 of the half width): the two racing lines in the middle, traffic lanes 2 to 5 on the right
     // side forward, 6 to 9 on the left.
-    let lanes: [i8; 10] = [0, 0, 32, 64, 96, 112, -32, -64, -96, -112];
+    let lanes: [i8; 10] = [0, 0, 24, 48, 72, 88, -24, -48, -72, -88];
     for (k, v) in lanes.into_iter().enumerate() {
         b[0x22 + k] = v as u8;
     }
@@ -168,11 +188,24 @@ fn route_point(p: &Point, junction: Option<u16>) -> Vec<u8> {
 /// `Routes4001F.bin`: the records chunk, then the junction chunk (the 4 zero bytes and one race link, type 2, from the
 /// last point to the first).
 pub fn routes_file() -> Vec<u8> {
-    let points = centreline();
-    let mut body = route_record(&points);
+    routes_file_of(&centreline(), false)
+}
+
+/// `RoutesFreeRoam.bin`: the same road with its points open to the traffic fill.
+pub fn routes_file_free_roam() -> Vec<u8> {
+    routes_file_of(&centreline(), true)
+}
+
+/// `Routes4001B.bin`: the same road travelled the other way.
+pub fn routes_file_backward() -> Vec<u8> {
+    routes_file_of(&centreline_backward(), false)
+}
+
+fn routes_file_of(points: &[Point], traffic: bool) -> Vec<u8> {
+    let mut body = route_record(points);
     let last = points.len() - 1;
     for (i, p) in points.iter().enumerate() {
-        body.extend(route_point(p, (i == last).then_some(0)));
+        body.extend(route_point(p, (i == last).then_some(0), traffic));
     }
     let mut o = Out::default();
     o.leaf(0x34121, &body);
@@ -306,29 +339,45 @@ fn marker(name: &str, slot: u32, at: [f32; 3], heading_bam16: u16) -> Vec<u8> {
 }
 
 /// The grid slot `k`'s position, behind the start line: two cars a row, rows 8 m apart, the pole slot nearest the line.
-pub fn grid_slot(k: usize) -> [f32; 2] {
+/// Backward the cars face -x and the grid lies on the other side of the line (+x), the road's right-hand side mirrored.
+pub fn grid_slot_in(k: usize, backward: bool) -> [f32; 2] {
     let line = centreline()[START_POINT].at;
     let row = (k / 2) as f32;
     let side = if k % 2 == 0 { -2.5 } else { 2.5 };
-    [line[0] - 8.0 - 8.0 * row, line[1] + side]
+    if backward { [line[0] + 8.0 + 8.0 * row, line[1] - side] } else { [line[0] - 8.0 - 8.0 * row, line[1] + side] }
 }
 
-/// `TrackPosMarkersAll.bin`: the chunk's body starts with 8 bytes of `0x11`.
+/// The forward grid slot `k`.
+pub fn grid_slot(k: usize) -> [f32; 2] {
+    grid_slot_in(k, false)
+}
+
+/// `TrackPosMarkersAll.bin`: the chunk's body starts with 8 bytes of `0x11`. The forward markers, the backward grid, start
+/// and finish line (the same line, heading -x) and the three split boundaries (shared by both ways).
 pub fn markers_file() -> Vec<u8> {
     let pts = centreline();
     let mut body = vec![0x11u8; 8];
-    for k in 0..GRID_SLOTS {
-        let at = grid_slot(k);
-        body.extend(marker("ForwardStartingPosition", k as u32, [at[0], at[1], 0.0], 0));
+    let bam = |dir: [f32; 2]| {
+        ((dir[1].atan2(dir[0]).rem_euclid(std::f32::consts::TAU)) / std::f32::consts::TAU * 65536.0) as u16
+    };
+    for (way, backward) in [("Forward", false), ("Backward", true)] {
+        let heading = if backward { 32768 } else { 0 };
+        for k in 0..GRID_SLOTS {
+            let at = grid_slot_in(k, backward);
+            body.extend(marker(&format!("{way}StartingPosition"), k as u32, [at[0], at[1], 0.0], heading));
+        }
+        let line = pts[START_POINT].at;
+        body.extend(marker(&format!("{way}StartLine"), 0, [line[0], line[1], 0.0], heading));
+        body.extend(marker(&format!("{way}FinishLine"), 0, [line[0], line[1], 0.0], heading));
     }
-    let line = pts[START_POINT].at;
-    body.extend(marker("ForwardStartLine", 0, [line[0], line[1], 0.0], 0));
-    body.extend(marker("ForwardFinishLine", 0, [line[0], line[1], 0.0], 0));
     for (k, q) in [1usize, 2, 3].into_iter().enumerate() {
         let at = pts[q * PER_QUARTER].at;
-        let dir = pts[q * PER_QUARTER].dir;
-        let bam = ((dir[1].atan2(dir[0]).rem_euclid(std::f32::consts::TAU)) / std::f32::consts::TAU * 65536.0) as u16;
-        body.extend(marker(&format!("SplitTimeBoundary{}", k + 1), 0, [at[0], at[1], 0.0], bam));
+        body.extend(marker(
+            &format!("SplitTimeBoundary{}", k + 1),
+            0,
+            [at[0], at[1], 0.0],
+            bam(pts[q * PER_QUARTER].dir),
+        ));
     }
     let mut o = Out::default();
     o.leaf(0x34146, &body);
@@ -344,4 +393,19 @@ pub struct RouteFiles {
 
 pub fn build() -> RouteFiles {
     RouteFiles { paths: paths_file(), routes: routes_file(), markers: markers_file() }
+}
+
+/// The files of `TRACKS/ROUTES<REGION>/` by name: the forward and backward race routes (the same road; the control points
+/// in reverse order for the backward one), free roam's routes and
+/// paths (the same road with its traffic lanes: the loaders of explore mode and of a race read the same record layout).
+pub fn named_files() -> Vec<(String, Vec<u8>)> {
+    let r = build();
+    vec![
+        (format!("Paths{TRACK}.bin"), r.paths.clone()),
+        (format!("Routes{TRACK}F.bin"), r.routes.clone()),
+        (format!("Routes{TRACK}B.bin"), routes_file_backward()),
+        ("PathsFreeRoam.bin".into(), r.paths),
+        ("RoutesFreeRoam.bin".into(), routes_file_free_roam()),
+        ("TrackPosMarkersAll.bin".into(), r.markers),
+    ]
 }
