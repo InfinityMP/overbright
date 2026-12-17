@@ -2594,6 +2594,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "ob-core",
  "ob-formats",
+ "ob-testcity",
  "ob-testkit",
  "png",
  "rayon",
@@ -2624,6 +2625,7 @@ dependencies = [
  "ob-formats",
  "ob-map",
  "ob-settings",
+ "ob-testcity",
  "ob-testkit",
  "profiling",
  "rayon",
@@ -2947,6 +2949,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ob-testcity"
+version = "0.11.0"
+dependencies = [
+ "glam",
+ "ob-formats",
+]
+
+[[package]]
 name = "ob-testkit"
 version = "0.11.0"
 
@@ -2962,6 +2972,7 @@ dependencies = [
  "ob-map",
  "ob-settings",
  "ob-sim",
+ "ob-testcity",
  "ob-testkit",
  "postcard",
  "serde",

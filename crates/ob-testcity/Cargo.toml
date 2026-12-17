@@ -1,0 +1,13 @@
+[package]
+name = "ob-testcity"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's test city: a small world made entirely from our own generated data, so checks and contributors run with no original game data (issue #92). Dev only."
+license.workspace = true
+publish = false
+
+# Dev only: no program of the release depends on it (it is a dev-dependency of the crates whose tests read the city).
+# It writes the original's file layouts from numbers in its own source; it reads no game file and no input file.
+[dependencies]
+ob-formats = { path = "../ob-formats" }
+glam.workspace = true

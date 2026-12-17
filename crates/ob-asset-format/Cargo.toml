@@ -28,6 +28,8 @@ xxhash-rust.workspace = true
 
 [dev-dependencies]
 ob-testkit = { path = "../ob-testkit" }
+# The test city: roads, routes and markers made from our own generated data (issue #92).
+ob-testcity = { path = "../ob-testcity" }
 
 [features]
 # No hooks of its own; declared so a workspace build or test with `--features dev-harness` (the checks' `cargo

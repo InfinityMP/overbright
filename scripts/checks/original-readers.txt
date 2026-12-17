@@ -18,6 +18,8 @@ depends ob-render
 depends ob-settings
 depends ob-sim
 depends ob-world
+# ob-testcity writes the original's layouts from its own numbers (#92), so the generated files go through every reader the game has; it reads no file of the original
+depends ob-testcity
 depends ob-studio
 depends ob-studio-gui
 uses examples ai_routes bundle jdlz texture tpf
@@ -37,3 +39,4 @@ uses ob-studio bundle collision jdlz magazines parts roads solid texture visibil
 uses ob-studio-gui roads visibility
 # ob-world carries the simulation code moved out of the game, which reads the road, AI-route and camera-track data directly until those kinds graduate
 uses ob-world ai_routes bundle camera_tracks parts roads
+uses ob-testcity collision parts texture

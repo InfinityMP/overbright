@@ -26,6 +26,8 @@ postcard.workspace = true
 xxhash-rust.workspace = true
 
 [dev-dependencies]
+# The test city: a world, roads and routes made from our own generated data (issue #92).
+ob-testcity = { path = "../ob-testcity" }
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
