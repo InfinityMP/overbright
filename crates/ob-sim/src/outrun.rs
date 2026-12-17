@@ -202,7 +202,7 @@ const TRAIL_MAX: usize = 1500;
 /// measures the straight car-to-car line ([`behind`]); with the option on, a
 /// chaser on the leader's path is that far behind as the leader has driven
 /// since the chaser's place on it ([`RoadTrail::gap`]).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RoadTrail {
     /// (position, distance driven at it), oldest first.
     points: Vec<(Vec3, f32)>,

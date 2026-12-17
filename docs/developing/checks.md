@@ -615,9 +615,9 @@ field of the world's snapshot, the state file's body), then the root hash and th
 second world in the same process would start from the first one's counters.
 
 **The runs.**
-- The world flows of the rate gate (the snapshot gate's: `firstrace firstdrag postrace racing explore` and the drift
-  race) at 30, 60, 120 and 200 fps and the jittered schedule, from the world's start to the end of the snapshot
-  gate's run. `menus garage scenes replay outrun` have no world of their own (the game runs them) and are named n/a.
+- The world flows of the rate gate (the snapshot gate's: `firstrace firstdrag postrace racing explore outrun` and the
+  drift race) at 30, 60, 120 and 200 fps and the jittered schedule, from the world's start to the end of the snapshot
+  gate's run. `menus garage scenes replay` have no world of their own (the game runs them) and are named n/a.
 - The recorded runs in `scripts/checks/crossbuild/runs/*.run`: the player's held actions per drawn frame at 60 fps
   on free roam (two), the drag race, the test track's sprint and the city sprint with traffic, the races with the
   player's own controls (no autopilot). The files were made by a seeded script at the controls
@@ -661,7 +661,7 @@ runner again with `OB_CROSSBUILD_DUMP=<tick>`: it writes that tick's snapshot as
 (`<table>.<tick>.json`), and a `diff` of two builds' files names the field. Last line:
 
 ```
-CROSSBUILD: PASS (35 runs (30 flow runs, 5 recorded) x 3 builds: glibc, musl, Windows under Wine (Wine is not Windows; real Windows open: #691); … ticks of each build equal, and every end; symbols ok; n/a: menus garage scenes replay outrun; …)
+CROSSBUILD: PASS (40 runs (35 flow runs, 5 recorded) x 3 builds: glibc, musl, Windows under Wine (Wine is not Windows; real Windows open: #691); … ticks of each build equal, and every end; symbols ok; n/a: menus garage scenes replay; …)
 ```
 
 In the checks it is the step `crossbuild` (fast and full), scoped by the part `crossbuild`: a change to ob-world or

@@ -62,6 +62,7 @@ pub const ENCOUNTER_HOLD: f32 = 2.0;
 
 /// An outrun (race state 0x89E7B0 = 7): the player against one encounter
 /// car.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Outrun {
     pub opponent: usize,
     /// Seconds since it started (0x607190 starts the racers' clocks).

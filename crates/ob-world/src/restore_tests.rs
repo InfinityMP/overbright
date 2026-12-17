@@ -32,7 +32,7 @@ pub(crate) struct Flow {
     pub(crate) throttle: bool,
 }
 
-pub(crate) const FLOWS: [Flow; 6] = [
+pub(crate) const FLOWS: [Flow; 7] = [
     // The first race: a sprint with three rivals, the player's car on the AI racer controller.
     Flow { name: "firstrace", kind: Kind::Finished, write_after: Some(12), throttle: false },
     // The drag race: the player's DragCarController.
@@ -43,17 +43,18 @@ pub(crate) const FLOWS: [Flow; 6] = [
     Flow { name: "racing", kind: Kind::Traffic, write_after: Some(12), throttle: false },
     // The explore bench: free roam.
     Flow { name: "explore", kind: Kind::Roam, write_after: Some(8), throttle: true },
+    // The outrun: career free roam with its traffic and encounter racers, an outrun running against one of them.
+    Flow { name: "outrun", kind: Kind::Outrun, write_after: Some(4), throttle: true },
     // Not a rate gate flow: the drift race (its style and drift managers, the drift board).
     Flow { name: "drift", kind: Kind::Drift, write_after: Some(12), throttle: false },
 ];
 
 /// The rate gate's flows with no world state of their own, and why.
-pub(crate) const NO_WORLD: [(&str, &str); 5] = [
+pub(crate) const NO_WORLD: [(&str, &str); 4] = [
     ("menus", "the front end, no world"),
     ("garage", "the front end, no world"),
     ("scenes", "a scene running has no snapshot"),
     ("replay", "a replay being watched has no snapshot; the recording is in racing's state"),
-    ("outrun", "free roam's encounters are the game's, not the world's"),
 ];
 
 /// Display schedules (the rate gate's RATES and a jittered one).

@@ -25,10 +25,10 @@ sys.path.insert(0, HERE)
 import detmath  # noqa: E402  (the simulation's scope and its test files)
 
 # The world flows of the rate gate (crates/ob-world/src/restore_tests.rs FLOWS) and the drift race; its schedules.
-FLOWS = ["firstrace", "firstdrag", "postrace", "racing", "explore", "drift"]
+FLOWS = ["firstrace", "firstdrag", "postrace", "racing", "explore", "outrun", "drift"]
 SCHEDS = ["30", "60", "120", "200", "jitter:7"]
 # The rate gate's flows with no world of their own (restore_tests.rs NO_WORLD): run by the game, not the world crate.
-NO_WORLD = ["menus", "garage", "scenes", "replay", "outrun"]
+NO_WORLD = ["menus", "garage", "scenes", "replay"]
 TEST = "crossbuild_tests::crossbuild_run"
 
 # C library math functions whose last bit differs between libraries (and the compiler's integer-power helpers):

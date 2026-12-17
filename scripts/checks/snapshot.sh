@@ -1,10 +1,10 @@
 #!/bin/bash
 # snapshot.sh OUTDIR [repo]: the snapshot gate (docs/developing/state-file.md "The snapshot gate", issue #697). For every
-# flow of the rate gate that runs a world (firstrace, firstdrag, postrace, racing, explore, and the drift race) at 30,
+# flow of the rate gate that runs a world (firstrace, firstdrag, postrace, racing, explore, outrun, and the drift race) at 30,
 # 60, 120, 200 fps and a jittered schedule: one process runs the world by drawn frames, writes the state file
 # (ob.state) and runs on; a second, fresh process builds a world of the same setup, restores the file and runs on with
 # the same frames. Every tick's hash after the write and the whole state at the end must be equal, bit for bit. The
-# rate gate's flows without a world state (menus, garage, scenes, replay, outrun) are named as n/a.
+# rate gate's flows without a world state (menus, garage, scenes, replay) are named as n/a.
 # The gate is the ob-world test restore_tests::a_state_file_restores_in_a_new_process_bit_for_bit (ignored by
 # cargo test), run with --ignored; it starts its own test binary for each run. Files (state files, per-tick tables,
 # each run's log) in OUTDIR. Last line: "SNAPSHOT: PASS (...)" or "SNAPSHOT: FAIL (...)".
