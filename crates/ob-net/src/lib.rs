@@ -66,6 +66,9 @@ pub(crate) fn note_attempt() {
     ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How long a client lets each wait of a connection take while it keeps making progress (the server's whole-join cap, `ob-server`'s `join_cap_us`).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// A connection that heard nothing for this long is closed (keep-alives go at a third of it).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
 

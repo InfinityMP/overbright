@@ -66,8 +66,14 @@ pub struct ServerConfig {
     pub max_strikes: u32,
     /// Messages dropped for the rate limit tolerated before the client is removed.
     pub max_overflow: u32,
-    /// Time from connecting to a good join.
+    /// The step budget of a joiner: how long each step of a join (QUIC handshake, the code's proof, the hello, the join)
+    /// may take before the next one is done. Every completed step starts a fresh budget, which also grows by 8 round
+    /// trips of the joiner's measured link, so a slow link is not cut off while it keeps making progress and a joiner
+    /// that stalls is dropped after about this long. Default 5 s.
     pub hello_timeout_us: u64,
+    /// The whole join, from the first packet to being in the room, however well the steps go (so a joiner cannot
+    /// keep a slot by progressing a little at a time). Default 30 s.
+    pub join_cap_us: u64,
     /// The countdown from "everyone is ready" to go. A game holds its loaded race and plays the start scene and the
     /// countdown (about 11 s for a sprint) so that the green falls on the go time; a shorter countdown leaves no room
     /// for that and the race starts late. Default 14 s.
@@ -131,6 +137,7 @@ impl Default for ServerConfig {
             max_strikes: 8,
             max_overflow: 60,
             hello_timeout_us: 5_000_000,
+            join_cap_us: 30_000_000,
             countdown_us: 14_000_000,
             load_timeout_us: 30_000_000,
             straggler_timeout_us: 30_000_000,
@@ -192,6 +199,10 @@ enum Stage {
 pub(crate) struct Conn {
     stage: Stage,
     connected_us: u64,
+    /// When the last step of the join was completed (the connection, the hello).
+    progress_us: u64,
+    /// What this connection's measured round trips add to the step budget.
+    link_us: u64,
     /// Taken out of its room by the server: it may stay connected without joining (the hello timeout is off).
     parked: bool,
     strikes: u32,
@@ -341,10 +352,17 @@ impl Hub {
 
     /// A new connection.
     pub fn connect(&mut self, cid: ConnId, now: u64) {
+        self.connect_with_rtt(cid, now, 0);
+    }
+
+    /// [`Hub::connect`] for a connection whose round trip time is known: each step of its join may take 8 of them more.
+    pub fn connect_with_rtt(&mut self, cid: ConnId, now: u64, rtt_us: u64) {
         let c = &self.cfg;
         let conn = Conn {
             stage: Stage::New,
             connected_us: now,
+            progress_us: now,
+            link_us: rtt_us.min(c.join_cap_us / 8).saturating_mul(8),
             parked: false,
             strikes: 0,
             overflow: 0,
@@ -358,8 +376,8 @@ impl Hub {
     }
 
     /// A new connection that may only take an old slot back ([`ClientMsg::Join`] with a valid resume token).
-    pub fn connect_resume_only(&mut self, cid: ConnId, now: u64) {
-        self.connect(cid, now);
+    pub fn connect_resume_only(&mut self, cid: ConnId, now: u64, rtt_us: u64) {
+        self.connect_with_rtt(cid, now, rtt_us);
         if let Some(c) = self.conns.get_mut(&cid) {
             c.resume_only = true;
         }
@@ -413,7 +431,10 @@ impl Hub {
             .conns
             .iter()
             .filter(|(_, c)| {
-                !c.parked && !matches!(c.stage, Stage::Joined(_)) && now.saturating_sub(c.connected_us) > self.cfg.hello_timeout_us
+                !c.parked
+                    && !matches!(c.stage, Stage::Joined(_))
+                    && (now.saturating_sub(c.progress_us) > self.cfg.hello_timeout_us.saturating_add(c.link_us)
+                        || now.saturating_sub(c.connected_us) > self.cfg.join_cap_us)
             })
             .map(|(&id, _)| id)
             .collect();
@@ -496,6 +517,7 @@ impl Hub {
                 }
                 if let Some(c) = self.conns.get_mut(&cid) {
                     c.stage = Stage::Greeted;
+                    c.progress_us = now;
                 }
                 let pose_hz = self.cfg.pose_hz;
                 self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz });

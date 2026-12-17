@@ -27,7 +27,9 @@ pub struct ClientOptions {
     pub build: String,
     /// Tests: the seeded lossy link this client sends through.
     pub link: Option<LinkProfile>,
-    /// How long the handshake may take.
+    /// How long each wait of the connection may take (the QUIC handshake, each message of the code's proof). A slow link
+    /// that keeps progressing gets this long (default [`crate::CONNECT_TIMEOUT`], the server's whole-join cap); a host
+    /// that does not answer at all is given up on sooner, when QUIC's idle timeout ([`crate::IDLE_TIMEOUT`]) ends.
     pub connect_timeout: Duration,
     /// Connect through a relay (`ob-server --relay`) instead of straight to the host: the code's address is not used.
     pub relay: Option<crate::RelayVia>,
@@ -55,7 +57,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: Duration::from_secs(5), relay: None, meet: None, reach: None, pin: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None }
     }
 }
 
@@ -389,17 +391,38 @@ async fn run(
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
     ev: mpsc::Sender<ClientEvent>,
 ) -> Result<(), String> {
-    let (endpoint, conn, host_addr, path) = match opts.meet {
-        Some(m) => crate::connect_room(m.code, m.rendezvous, m.relay, opts.link, opts.connect_timeout)
-            .await
-            .map_err(|e| e.to_string())?,
-        None => {
-            let (e, c) = crate::connect_raw_via(&code, opts.relay, opts.link, opts.connect_timeout)
+    // Connecting can take a while on a poor link: closing the client (the player cancels) ends it at once.
+    let connecting = async {
+        match opts.meet {
+            Some(m) => crate::connect_room(m.code, m.rendezvous, m.relay, opts.link, opts.connect_timeout)
                 .await
-                .map_err(|e| e.to_string())?;
-            let path = if opts.relay.is_some() { crate::PathKind::Relayed } else { crate::PathKind::Direct };
-            (e, c, code.addr, path)
+                .map_err(|e| e.to_string()),
+            None => {
+                let (e, c) = crate::connect_raw_via(&code, opts.relay, opts.link, opts.connect_timeout)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let path = if opts.relay.is_some() { crate::PathKind::Relayed } else { crate::PathKind::Direct };
+                Ok((e, c, code.addr, path))
+            }
         }
+    };
+    let cancelled = async {
+        loop {
+            match cmd_rx.recv().await {
+                Some(Cmd::Close | Cmd::Abandon) | None => break,
+                Some(_) => {}
+            }
+        }
+    };
+    let (endpoint, conn, host_addr, path) = tokio::select! {
+        r = connecting => r.map_err(|why| {
+            if why.contains("timed out") {
+                "could not reach the host: no answer. Check the code, that the host is online and that its UDP port is reachable".to_string()
+            } else {
+                why
+            }
+        })?,
+        () = cancelled => return Ok(()),
     };
     let connected_at = Instant::now();
     *lock(&sh.path) = Some(path);

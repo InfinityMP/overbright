@@ -486,7 +486,7 @@ impl Drop for ServerHandle {
 
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool),
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -512,7 +512,7 @@ async fn serve(
 ) {
     let origin = Instant::now();
     let max_conns = cfg.max_players * 2;
-    let hello_timeout = Duration::from_micros(cfg.hello_timeout_us);
+    let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
     let mut hub = Hub::new(cfg);
     let (seed, race_seed, base) = seed;
@@ -557,7 +557,7 @@ async fn serve(
                 open.fetch_add(1, Ordering::Relaxed);
                 let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, hello_timeout, auth2).await;
+                    connection(incoming, cid, tx, budget, auth2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -570,9 +570,9 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us) => {
                         outs.insert(cid, tx);
-                        if resume_only { hub.connect_resume_only(cid, t) } else { hub.connect(cid, t) }
+                        if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
                     }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
@@ -640,10 +640,35 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
     stats.conns.store(hub.conn_count(), Ordering::Relaxed);
 }
 
+/// How long a joiner gets: each step of the join (handshake, code proof, control stream) has `step` plus 8 round trips
+/// of the link, measured on the connection; a step that completes starts the next one afresh, but all of them together
+/// are held to `cap`.
+#[derive(Clone, Copy)]
+struct JoinBudget {
+    step: Duration,
+    cap: Duration,
+}
+
+impl JoinBudget {
+    /// The QUIC handshake: the link is not measured yet, so three steps' worth (a handshake over a lossy link is the
+    /// slowest part of a join, and a stalled one costs one slot of the address's few).
+    fn handshake(&self) -> Duration {
+        (self.step * 3).min(self.cap)
+    }
+
+    /// The next step of a join that began at `start`, on `conn`.
+    fn step(&self, conn: &quinn::Connection, start: Instant) -> Duration {
+        let rtt = conn.rtt().min(self.cap / 8);
+        (self.step + rtt * 8).min(self.cap.saturating_sub(start.elapsed()))
+    }
+}
+
 /// One connection: handshake, the control stream, then reading until it ends.
-async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, hello_timeout: Duration, auth: Arc<Auth>) {
+async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, budget: JoinBudget, auth: Arc<Auth>) {
+    let start = Instant::now();
     let Ok(connecting) = incoming.accept() else { return };
-    let Ok(Ok(conn)) = tokio::time::timeout(hello_timeout, connecting).await else { return };
+    let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
+    let rtt = conn.rtt();
     // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
     // certificate already.
     let alpn = conn
@@ -653,7 +678,15 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     // Nothing of the room reaches the connection, and nothing it sends is read, before this decision: the control
     // stream is accepted and the hub told only after it.
     let resume_only = if alpn.as_deref() == Some(ob_net::PAKE_ALPN) {
-        if let Err(why) = ob_net::pake::authenticate_host(&conn, &auth.guard, &auth.cert_hash, hello_timeout).await {
+        // Each message of the proof has a step's time; the whole proof has two steps' and the cap's remainder.
+        let step = budget.step(&conn, start);
+        let proof = ob_net::pake::authenticate_host(&conn, &auth.guard, &auth.cert_hash, step);
+        let whole = (step * 2).min(budget.cap.saturating_sub(start.elapsed()));
+        let proof = match tokio::time::timeout(whole, proof).await {
+            Ok(r) => r,
+            Err(_) => Err(ob_net::AuthFailure::Protocol),
+        };
+        if let Err(why) = proof {
             log::info!("a joiner was not accepted: {why:?}");
             conn.close(3u32.into(), b"not accepted");
             return;
@@ -662,12 +695,12 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     } else {
         !auth.accept_long_codes
     };
-    let Ok(Ok((send, mut recv))) = tokio::time::timeout(hello_timeout, conn.accept_bi()).await else {
+    let Ok(Ok((send, mut recv))) = tokio::time::timeout(budget.step(&conn, start), conn.accept_bi()).await else {
         conn.close(1u32.into(), b"no control stream");
         return;
     };
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only)).await.is_err() {
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));
