@@ -770,3 +770,93 @@ fn graduated_visibility_and_effects_are_read_from_items_and_equal_the_originals_
     }
     ob_core::game_fs::unmount();
 }
+
+/// Every file of `dir` below `root` (recursive), as `/`-separated paths relative to `root`.
+fn files_below(root: &Path, dir: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.join(dir)];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(r) = p.strip_prefix(root) {
+                out.push(r.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_audio_and_movies_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use std::io::{Read, Seek, SeekFrom};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    // A scratch folder the run owns; with OB_AUDIO_OUT set, the base set is made there (and kept) instead.
+    let s = Scratch::new("mount-audio-real");
+    let out = std::env::var_os("OB_AUDIO_OUT").map(PathBuf::from).unwrap_or_else(|| s.path().to_path_buf());
+    let (game, base) = (out.join("game"), out.join("base"));
+    make_tree(&game);
+    let mut paths: Vec<String> = ["SOUND", "SDATA", "MOVIES"].iter().flat_map(|d| files_below(&root, d)).collect();
+    paths.push("GLOBAL/GLOBALB.BUN".to_string());
+    assert!(paths.len() > 40, "{} files", paths.len());
+    for p in &paths {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(root.join(p), &to).or_else(|_| std::fs::copy(root.join(p), &to).map(|_| ())).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: ["audio", "audio-streams", "movies", "movie-table"].map(String::from).to_vec(),
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    let (mut open_files, mut compared) = (0usize, 0u64);
+    for p in &paths {
+        if p == "SDATA/sdat.viv" {
+            // The archive is read in pieces, in place: compare in blocks against the file itself.
+            let mut a = ob_core::game_fs::open_reader(&root.join(p)).unwrap();
+            let mut b = std::fs::File::open(root.join(p)).unwrap();
+            assert!(matches!(a, ob_core::game_fs::FileReader::Pieces(_)), "sdat.viv is read in pieces");
+            let len = b.seek(SeekFrom::End(0)).unwrap();
+            assert_eq!(a.seek(SeekFrom::End(0)).unwrap(), len);
+            let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+            // Block by block from a start that is not aligned to any entry, then a seek back across the middle.
+            for start in [0u64, 7, len / 2 + 3] {
+                a.seek(SeekFrom::Start(start)).unwrap();
+                b.seek(SeekFrom::Start(start)).unwrap();
+                loop {
+                    let n = b.read(&mut y).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    a.read_exact(&mut x[..n]).unwrap();
+                    assert!(x[..n] == y[..n], "sdat.viv differs in the block ending at {}", b.stream_position().unwrap());
+                    compared += n as u64;
+                    if start != 0 && compared > len * 2 {
+                        break;
+                    }
+                }
+            }
+            open_files += 1;
+            continue;
+        }
+        let want = std::fs::read(root.join(p)).unwrap();
+        let got = ob_core::game_fs::read_file(&root.join(p)).unwrap();
+        assert!(got == want, "{p}: {} bytes where the original has {}", got.len(), want.len());
+        compared += want.len() as u64;
+        open_files += 1;
+    }
+    assert_eq!(open_files, paths.len());
+    assert!(compared > 100 << 20, "{compared} bytes compared");
+    ob_core::game_fs::unmount();
+}

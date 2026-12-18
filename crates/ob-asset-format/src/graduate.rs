@@ -23,7 +23,7 @@
 use crate::bundle::{self, Bundle, Method, Writer};
 use crate::digest::{Alg, Digest};
 use crate::import::{self, Progress, Record, kept_path, map_path};
-use crate::residual::{self, Container, FileMap, Node, ProofCounts, Source};
+use crate::residual::{self, Container, Fate, FileMap, Node, Proof, ProofCounts, Source};
 pub mod estimate;
 pub mod multi;
 
@@ -230,6 +230,12 @@ pub trait Kind: Sync {
         node: &Node,
         out: &mut Vec<u8>,
     ) -> Result<(), String>;
+    /// The item whose stored bytes are, byte for byte, what the encoder writes for `node` (a stored stream or image):
+    /// a reader of the mounted set then serves that slice instead of rebuilding the file ([`piece_specs`]). None
+    /// when the encoder makes the bytes.
+    fn stored_item(&self, _original: &str, _node: &Node) -> Option<String> {
+        None
+    }
     /// The unit's model by the original's parser on `input`.
     fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String>;
     /// The unit's model by the loader of the open files.
@@ -278,6 +284,10 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::ui::TEXTURES_FRONTB,
         &crate::ui::UI,
         &crate::ui::UI_GLOBALB,
+        &crate::audio::AUDIO,
+        &crate::streams::AUDIO_STREAMS,
+        &crate::movies::MOVIES,
+        &crate::movies::MOVIE_TABLE,
     ]
 }
 
@@ -464,6 +474,46 @@ pub fn rebuild_original(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: 
     let out = rebuild_with_map(kind, unit, &items, &store, original, &map, 0, &[])?;
     let _c = ob_core::prof::span("rebuild original: check");
     residual::check_content(&map, &out).map_err(|r| r.in_pack(unit))?;
+    Ok(out)
+}
+
+/// One part of a file made of stored items ([`piece_specs`]).
+pub enum PieceSpec {
+    Bytes(Vec<u8>),
+    /// The stored bytes of this item.
+    Item(String),
+    Fill(u64, u8),
+}
+
+/// The file `original` as parts, with no rebuild: kept and shadow bytes, fills, and items whose stored bytes are what
+/// the encoder writes ([`Kind::stored_item`]). Err for a file with any other node (it is rebuilt instead).
+pub fn piece_specs(kind: &dyn Kind, bundle: &Bundle, original: &str) -> Result<Vec<PieceSpec>, Refusal> {
+    let store = BundleStore(bundle);
+    let map = store.map(original)?;
+    if !map.container.content_is_original() {
+        return Err(lay3(format!("{original} is stored decoded")));
+    }
+    let kept = store.kept(original)?;
+    map.check_kept(&kept)?;
+    let mut out = Vec::new();
+    for n in &map.nodes {
+        let bad = |m: &str| lay3(format!("{original}: node {} {m}", n.path));
+        match n.fate {
+            Fate::Fill if !n.chunk => out.push(PieceSpec::Fill(n.size, n.fill)),
+            Fate::Kept => {
+                let k = n.kept.as_ref().ok_or_else(|| bad("has no kept range"))?;
+                out.push(PieceSpec::Bytes(k.slice(&kept).ok_or_else(|| bad("lies outside the kept file"))?.to_vec()));
+            }
+            Fate::Decoded if n.proof == Some(Proof::Values) => {
+                let k = n.kept.as_ref().ok_or_else(|| bad("has no kept range"))?;
+                out.push(PieceSpec::Bytes(k.slice(&kept).ok_or_else(|| bad("lies outside the kept file"))?.to_vec()));
+            }
+            Fate::Decoded if n.patch.is_none() => {
+                out.push(PieceSpec::Item(kind.stored_item(original, n).ok_or_else(|| bad("is made by the encoder"))?));
+            }
+            _ => return Err(bad("is not a stored part")),
+        }
+    }
     Ok(out)
 }
 

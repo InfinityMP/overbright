@@ -33,6 +33,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod ai_tuning;
+pub mod audio;
 pub mod bundle;
 pub mod cameras;
 pub mod career;
@@ -54,6 +55,7 @@ pub mod layering;
 pub mod magazines;
 pub mod manifest;
 pub mod modpack;
+pub mod movies;
 pub mod meshes;
 pub mod mount;
 pub mod names;
@@ -68,6 +70,7 @@ pub mod route_paths;
 mod refusal;
 pub mod rules;
 pub mod smackables;
+pub mod streams;
 pub mod strings;
 pub mod layer_ops;
 pub mod visibility;

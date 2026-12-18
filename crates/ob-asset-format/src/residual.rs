@@ -167,7 +167,7 @@ impl KeptRef {
         self.count * self.layout.elem_size()
     }
 
-    fn slice<'a>(&self, kept: &'a [u8]) -> Option<&'a [u8]> {
+    pub(crate) fn slice<'a>(&self, kept: &'a [u8]) -> Option<&'a [u8]> {
         let end = self.offset.checked_add(self.byte_len())?;
         kept.get(usize::try_from(self.offset).ok()?..usize::try_from(end).ok()?)
     }

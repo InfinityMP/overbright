@@ -295,6 +295,7 @@ mod tests {
             keys: 2,
             records: keys.iter().enumerate().map(|(i, k)| (i as u32 * 0x100, k.to_vec())).collect(),
             end: keys.len() as u32 * 0x100,
+            unit: 0x100,
             base: 0,
             history,
             ring: (0, vec![0xFF; history as usize]),
