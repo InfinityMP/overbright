@@ -183,7 +183,12 @@ impl OnlinePrefs {
         })
     }
 
-    /// Whether the game can be started online with these choices (else the page says what is missing).
+    /// The game offers time trials with these choices: verified play on and a server listed.
+    pub fn plays_trials(&self) -> bool {
+        self.on && self.verified && !self.servers.is_empty()
+    }
+
+    /// Whether the game can host or join a room with these choices (else the page says what is missing).
     pub fn problem(&self) -> Option<String> {
         if self.name.trim().is_empty() {
             return Some("Type your name.".into());
@@ -260,12 +265,30 @@ pub fn read_report(identity: &Path) -> Option<PortmapReport> {
     PortmapReport::parse(&std::fs::read_to_string(status_file(identity)).ok()?)
 }
 
-/// The environment the game is started with: empty with Online off (or the choices not usable), so the game does
-/// what it always did.
+/// The environment the game is started with: empty with Online off (or nothing usable chosen), so the game does what
+/// it always did. A room (host or join) and verified play stand on their own: time trials need no join code.
 pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
-    if !p.on || p.problem().is_some() {
+    if !p.on {
         return Vec::new();
     }
+    let mut v = if p.problem().is_none() { room_env(p, identity) } else { Vec::new() };
+    if p.plays_trials() {
+        let name = p.name.trim();
+        if v.is_empty() && !name.is_empty() {
+            v.push((ENV_NAME.into(), name.to_string()));
+        }
+        let list: Vec<String> =
+            p.servers.iter().map(|s| format!("{}{}", s.addr, s.cert.map_or(String::new(), |c| format!("@{}", hex32(&c))))).collect();
+        v.push((ENV_VERIFIED.into(), list.join(";")));
+        if let Some(dir) = identity.parent() {
+            v.push((ENV_KEYS.into(), keys_dir(dir).display().to_string()));
+        }
+    }
+    v
+}
+
+/// [`game_env`]'s part for a room: the name, the role and how to connect (the choices are usable).
+fn room_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
     let mut v = vec![(ENV_NAME.to_string(), p.name.trim().to_string())];
     match p.mode {
         Mode::Join => v.push((ENV_JOIN.into(), p.code.trim().to_string())),
@@ -287,14 +310,6 @@ pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
         }
     }
     v.push((ENV_CONNECTION.into(), connection_file(identity).display().to_string()));
-    if p.verified && !p.servers.is_empty() {
-        let list: Vec<String> =
-            p.servers.iter().map(|s| format!("{}{}", s.addr, s.cert.map_or(String::new(), |c| format!("@{}", hex32(&c))))).collect();
-        v.push((ENV_VERIFIED.into(), list.join(";")));
-        if let Some(dir) = identity.parent() {
-            v.push((ENV_KEYS.into(), keys_dir(dir).display().to_string()));
-        }
-    }
     v
 }
 
@@ -532,6 +547,23 @@ mod tests {
         assert!(p.problem().is_some() && game_env(&p, Path::new("/x")).is_empty());
         p.name = " ".into();
         assert!(p.problem().unwrap().contains("name"));
+    }
+
+    /// The page's defaults (Join with no code) with verified play on and a server listed: the game gets the trials and
+    /// nothing about a room.
+    #[test]
+    fn time_trials_need_no_join_code() {
+        let sv = VpServer { addr: "203.0.113.5:27040".into(), cert: None };
+        let p = OnlinePrefs { on: true, name: "Ann".into(), verified: true, servers: vec![sv], ..Default::default() };
+        assert!(p.problem().unwrap().contains("join code"));
+        let want = [(ENV_NAME, "Ann"), (ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
+        let want: Vec<_> = want.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let id = Path::new("/data/online-host.id");
+        assert_eq!(game_env(&p, id), want);
+        // A wrong code or no name: the same trials (without a name the game uses its own default).
+        assert_eq!(game_env(&OnlinePrefs { code: "nonsense".into(), ..p.clone() }, id), want);
+        assert_eq!(game_env(&OnlinePrefs { name: " ".into(), ..p.clone() }, id), want[1..]);
+        assert!(game_env(&OnlinePrefs { on: false, ..p }, id).is_empty());
     }
 
     #[test]

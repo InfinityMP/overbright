@@ -5444,6 +5444,7 @@ fn build_online(b: &mut Builder, m: &Model) {
         }
     }
     if let Some(p) = o.problem() {
+        let p = if o.plays_trials() { format!("{p} Time trials work without it.") } else { p };
         b.status(Mark::Info, &p);
     }
     if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
