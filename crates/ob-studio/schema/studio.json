@@ -1907,6 +1907,27 @@
           "required": "no",
           "merge": false,
           "label": "The career event whose win offers the car in the car lot (default: offered from the start)"
+        },
+        {
+          "key": "engine",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The original car whose engine sound the car has (default: the copied car's)"
+        },
+        {
+          "key": "zero-60",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "The car's 0-60 mph factor: the dyno's time is the standing start's times this (default: the copied car's)"
+        },
+        {
+          "key": "zero-100",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "The car's 0-100 mph factor (default: the copied car's)"
         }
       ]
     },
@@ -1928,6 +1949,55 @@
           "required": "no",
           "merge": false,
           "label": "The career event (a name from `career show`); leave out for from the start"
+        }
+      ]
+    },
+    {
+      "name": "cars.engine",
+      "kind": "edit",
+      "summary": "Set the original car whose engine sound an added car has (engine, shifts, turbo and skids), or with no --engine the copied car's again (as one undo step)",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added car's name"
+        },
+        {
+          "key": "engine",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The original car (a racer, such as RX7); leave out for the copied car's"
+        }
+      ]
+    },
+    {
+      "name": "cars.times",
+      "kind": "edit",
+      "summary": "Set an added car's own 0-60 and 0-100 mph factors, which the dyno's times are worked out with; one left out is the copied car's again (as one undo step)",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added car's name"
+        },
+        {
+          "key": "zero-60",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "The 0-60 mph factor (the original cars have 0.81 to 1.344)"
+        },
+        {
+          "key": "zero-100",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "The 0-100 mph factor (the original cars have 1 to 1.38)"
         }
       ]
     },

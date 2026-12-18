@@ -76,6 +76,9 @@ A pack declares each car it adds in `cars/added.toml` (the file Studio's Cars wo
 name = "OBTEST"            # the new car type (the name of its unit folder, cars/OBTEST/)
 copy_of = "PEUGOT"         # the car it starts from: a car the game has, or one added before it
 unlock = "STAGE_0_CIRCUIT_1"  # optional: the career event whose win offers the car (a name from `career show`)
+engine = "RX7"             # optional: the original car whose engine sound it has
+zero_60_factor = 0.95      # optional: its 0–60 and 0–100 mph factors (0.1 to 10)
+zero_100_factor = 1.1
 
 [[added.preset]]           # optional: preset rides of the new car
 name = "OBTEST_STREET"     # a new preset name
@@ -105,7 +108,8 @@ added car it keeps:
   `copy_of` the game does not have or a full part database (256 groups) leaves the car out with a log line.
 
 The program's tables keyed by type index (engine sound, 0–60 factors; cars.md §5) are read at the index of the car
-an added car's copy chain starts from, so a copy of the 206 sounds as the 206.
+an added car's copy chain starts from, so a copy of the 206 sounds as the 206, unless the car names its own
+([Engine sound and 0–60 factors](#engine-sound-and-060-factors)).
 
 What the game does with them:
 
@@ -121,6 +125,31 @@ What the game does with them:
   same rule. See "In the career" below.
 - The traffic and every native table read only the original 46; the native save's owned bits are computed on the
   game's own part database.
+
+## Engine sound and 0–60 factors
+
+The original keeps two things about a car inside the program, by its place in the car table, so a record cannot change
+them. An added car can have its own of both. Each value is optional; a value left out is the copied car's, and a copy
+of an added car starts from that car's values.
+
+- **`engine`** is the name of an original car, matched without regard to case. The added car then uses that car's row of
+  the engine table (0x459240, 0x7F2230): the engine recording and banks at each engine level, the shift and turbo
+  sounds and the skid sounds, and the sound tracks of the race-start and ending scenes, which the original picks by the same index. It can be any
+  of the 31 racers. A traffic car or an unknown name is refused in Studio and on the command line; a pack written by
+  hand with such a name keeps the copied car's sound, and the log and Studio's checks say so.
+- **`zero_60_factor`** and **`zero_100_factor`** are what the dyno multiplies its computed 0–60 and 0–100 mph times by
+  (0x7FC120, 0x7FC1D8). The original cars have 0.81 to 1.344 and 1 to 1.38. They are display values only: they change
+  no physics, no AI and no rating bar. The car's real acceleration is in its record (Values in Data).
+  The car lot's three bars and the performance class come from the record too and never read these factors.
+
+**A recording of the pack's own.** A pack can bring engine recordings and give them to a car by name
+([audio.md](asset-format/audio.md) §3.3); the name can be an added car's. The recording replaces the accelerating (and
+decelerating) engine layer, and the rest (banks, shifts, turbo, skids, volumes) stays that of `engine`. On the command
+line: `engine add`, then `engine assign --car OBTEST --recording MyCar_V8`. Banks, shift and turbo sounds of a pack's
+own are not supported.
+
+Computer-driven cars and other players' cars use the same engine choice at their stock engine level; like every car but
+the player's, they play the banks and not an assigned recording.
 
 ## In the career: lot, garage and saves
 
@@ -194,7 +223,10 @@ declaration; `NFSU2_TRY_PACK=<pack id>` turns it on for one run.
 The record, the registry and loading an added car in a race are in. What remains is tracked in #94 (add-ons) and
 #97 (the open file formats).
 
-- **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's (#94).
+- **Engine banks, shift and turbo sounds of a pack's own**: an added car chooses among the original cars' and can have
+  its own engine recording, not its own banks.
+- **The other lists keyed by type index** (the hatchback and closed-roof lists, the Hummer's headlights; cars.md §5):
+  an added car matches none of them.
 - **Added cars in the open format** (glTF meshes, texture folders): a unit is still in the original's encoding.
   Original cars already load their solids from glTF; the added car's side is in #97.
 
@@ -213,6 +245,12 @@ Parts added for a car (and for any car) are in [add-on-parts.md](add-on-parts.md
   packs adding OBTEST: one kept at type 47, one in the clash list; the 46 base types, every base car's walk of every
   slot and the base presets unchanged; the added car walks its source's parts and loads through `Car::load`; all
   gone when the packs are off.
+- `crates/ob-assets/src/car/registry/tests.rs` `own_engine_and_factors_are_kept_inherited_and_checked`,
+  `the_declared_engine_and_factors_read_and_write_back`: the own values without game data.
+- `crates/ob-assets/src/mod_packs/tests.rs` `an_added_car_has_its_own_engine_and_factors`: with the game's data, a car
+  with its own values has them, one without has the 206's, and all 46 original cars' are the same with the pack on and off.
+- `src/bin/game/tests/own_engine.rs` `an_added_car_drives_with_its_own_engine_and_times`: the running game, at 30, 60,
+  120 and 200 fps: the engine, shift, turbo and skid records the car sounds with, and the dyno's times.
 - `crates/ob-menus/src/frontend/career/native_map/fresh.rs` `the_written_profile_is_the_originals`: the new
   profile is the original's byte for byte, also with an added type after the 46.
 - `crates/ob-menus/src/frontend/career/lists.rs` `added_cars_are_offered_after_the_originals`: the lot and Quick

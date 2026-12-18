@@ -283,7 +283,7 @@ impl Importer for Car {
         let disk = |e: std::io::Error| Failed::Disk(e.to_string());
         let copy = note_copy(&u).map_err(Failed::Disk)?.unwrap_or_else(|| DEFAULT_COPY.to_string());
         let before = declared(mod_dir).map_err(Failed::Disk)?;
-        let entry = AddedCar { name: u.name.clone(), copy_of: copy, pack: None, unlock: None };
+        let entry = AddedCar { name: u.name.clone(), copy_of: copy, pack: None, unlock: None, tables: Default::default() };
         let mut text = before
             .clone()
             .unwrap_or_else(|| "# Cars this mod adds (Studio, Cars). Each is a copy of another car.\n".into());

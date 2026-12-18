@@ -336,7 +336,9 @@ impl Tables {
   `zero_100_factor`, `sound_index`, the opponent pools, the lot and Quick Race lists, the hatch and scoop lists)
   needs a row per added car. The reserved route: such tables gain a `by_car` form, rows keyed by `car:<NAME>`
   instead of by position, filled for the original types from the built-in values and for added types from their
-  packs (`[ext.OB_addon_car]` until then). Refused today.
+  packs (`[ext.OB_addon_car]` until then). Refused today. Three of them an added car can already have of its own, in its
+  declaration: the sound index (`engine`, an original car's), `zero_60_factor` and `zero_100_factor`
+  ([add-on cars](../add-on-cars.md#engine-sound-and-060-factors)).
 
 ## 10. Open points
 

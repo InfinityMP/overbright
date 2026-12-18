@@ -35,7 +35,7 @@ fn base() -> (Vec<(String, Vec<u8>)>, PartDb, Vec<Vec<u8>>) {
 }
 
 fn car(name: &str, copy_of: &str, source: &str) -> NewCar {
-    NewCar { name: name.into(), copy_of: copy_of.into(), source: source.into(), record: None, presets: vec![], unlock: None }
+    NewCar { name: name.into(), copy_of: copy_of.into(), source: source.into(), record: None, presets: vec![], unlock: None, tables: Tables::default() }
 }
 
 #[test]
@@ -200,4 +200,44 @@ fn a_full_part_database_refuses_a_new_group() {
     let mut d = db.clone();
     assert_eq!(d.append_group(0x42, &[], &[]), None);
     assert_eq!(d.groups.len(), 256);
+}
+
+/// A car's own engine and 0–60 factors: none given is none kept (the base car's are read), a given one is kept as the
+/// game spells the car, a copy of an added car starts from its values, and an engine the game does not have leaves
+/// the car in the list with its base's sound.
+#[test]
+fn own_engine_and_factors_are_kept_inherited_and_checked() {
+    let (mut b, db, p) = base();
+    let mut taxi = record("TAXI", 2, 0);
+    taxi[0x844..0x848].copy_from_slice(&2u32.to_le_bytes());
+    b.push(("TAXI".into(), taxi));
+    let mut r = Registry::new(b, &db, p);
+    assert_eq!(r.engine_cars(), ["PEUGOT", "FOCUS"], "a traffic car has no engine set");
+    let own = |engine: Option<&str>, z60, z100| Tables { engine: engine.map(str::to_string), zero_60_factor: z60, zero_100_factor: z100 };
+    let mut add = |name: &str, copy: &str, t: Tables| r.add(NewCar { tables: t, ..car(name, copy, "a") }).unwrap();
+    add("OBPLAIN", "PEUGOT", Tables::default());
+    add("OBOWN", "PEUGOT", own(Some("focus"), Some(0.9), None));
+    add("OBCOPY", "OBOWN", own(None, None, Some(1.2)));
+    add("OBTRAFFIC", "PEUGOT", own(Some("TAXI"), None, None));
+    add("OBNOPE", "OBOWN", own(Some("NOPE"), None, None));
+    let of = |n: &str| r.get(n).unwrap().clone();
+    assert!(of("OBPLAIN").tables.is_empty());
+    assert_eq!(of("OBOWN").tables, own(Some("FOCUS"), Some(0.9), None));
+    assert_eq!(of("OBCOPY").tables, own(Some("FOCUS"), Some(0.9), Some(1.2)));
+    assert_eq!((of("OBCOPY").base.as_str(), of("OBCOPY").unknown_engine), ("PEUGOT", None));
+    assert_eq!((of("OBTRAFFIC").tables.engine, of("OBTRAFFIC").unknown_engine.as_deref()), (None, Some("TAXI")));
+    assert_eq!((of("OBNOPE").tables.engine.as_deref(), of("OBNOPE").unknown_engine.as_deref()), (Some("FOCUS"), Some("NOPE")));
+}
+
+#[test]
+fn the_declared_engine_and_factors_read_and_write_back() {
+    let entry = |t: &str| toml::Value::Table(t.parse().unwrap());
+    let t = Tables::read(&entry("engine = \" RX7 \"\nzero_60_factor = 0.95\nzero_100_factor = 1\n")).unwrap();
+    assert_eq!(t, Tables { engine: Some("RX7".into()), zero_60_factor: Some(0.95), zero_100_factor: Some(1.0) });
+    assert_eq!(Tables::read(&entry(&t.write())).unwrap(), t);
+    assert_eq!(Tables::read(&entry("name = \"X\"")).unwrap().write(), "", "no key without a value");
+    for bad in ["engine = 3", "engine = \"\"", "zero_60_factor = 0", "zero_60_factor = \"fast\"", "zero_100_factor = 11.0", "zero_100_factor = nan"] {
+        let why = Tables::read(&entry(bad)).unwrap_err();
+        assert!(why.contains(bad.split(' ').next().unwrap()), "{bad}: {why}");
+    }
 }

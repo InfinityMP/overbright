@@ -729,6 +729,12 @@ fn run_shot(cli: &Cli) -> Result<()> {
         && s.nav.workspace == Workspace::Changes
     {
         s.changes.focus = i.min(s.changes.lines().len().saturating_sub(1));
+    } else if let Some(i) = cli.select
+        && s.nav.workspace == Workspace::Cars
+    {
+        // Frames so the game's cars and the mod's are listed, then the focused row.
+        shot::frames(&mut s, size, scale, 2);
+        s.cars.focus = i.min(s.cars.lines().len().saturating_sub(1));
     } else if let Some(i) = cli.select {
         // One frame so World opens the mod, then the selection.
         shot::frames(&mut s, size, scale, 1);

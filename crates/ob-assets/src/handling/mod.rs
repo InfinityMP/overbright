@@ -481,6 +481,17 @@ pub fn launch_times(h: &Handling, type_index: usize) -> LaunchTimes {
     launch_run(h, type_index, |_| {})
 }
 
+/// The 0-60 and 0-100 mph factors of the car type `type_index` (0x7FC120 / 0x7FC1D8). An added car has its own where
+/// its pack gives them, else its base car's ([`crate::car::added`]).
+pub fn launch_factors(type_index: usize) -> [f32; 2] {
+    let at = crate::car::added::table_index(type_index);
+    let own = crate::car::added::own_factors(type_index);
+    [
+        own[0].unwrap_or_else(|| ZERO_60_FACTOR.get(at).copied().unwrap_or(0.0)),
+        own[1].unwrap_or_else(|| ZERO_100_FACTOR.get(at).copied().unwrap_or(0.0)),
+    ]
+}
+
 /// One step of the standing start [`launch_run`] walks, after the step's push is applied.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LaunchStep {
@@ -499,17 +510,18 @@ pub struct LaunchStep {
 
 /// [`launch_times`] with a look at every step: `visit` is called once per 1/60 s step, after it, in the order the
 /// game's loop walks them. The loop and its figures are the ones `launch_times` returns.
-pub fn launch_run(h: &Handling, type_index: usize, mut visit: impl FnMut(&LaunchStep)) -> LaunchTimes {
+pub fn launch_run(h: &Handling, type_index: usize, visit: impl FnMut(&LaunchStep)) -> LaunchTimes {
+    launch_run_by(h, launch_factors(type_index), visit)
+}
+
+/// [`launch_run`] with the 0-60 and 0-100 factors given (a car that is not in the game yet: Studio's bench).
+pub fn launch_run_by(h: &Handling, [f60, f100]: [f32; 2], mut visit: impl FnMut(&LaunchStep)) -> LaunchTimes {
     const H: f32 = 1.0 / 60.0;
     let g = &h.gearbox;
     let split = g.rear_split;
     let final_drive = split * g.final_drive_rear + (1.0 - split) * g.final_drive_front;
     let radius = (1.0 - split) * h.wheel_radii[0] + split * h.wheel_radii[1];
     let (up, _) = shift_points(h);
-    // An added car reads its base car's factors (crate::car::added::table_index).
-    let type_index = crate::car::added::table_index(type_index);
-    let f60 = ZERO_60_FACTOR.get(type_index).copied().unwrap_or(0.0);
-    let f100 = ZERO_100_FACTOR.get(type_index).copied().unwrap_or(0.0);
     let mut out = LaunchTimes::default();
     let (mut v, mut t, mut x) = (0.0f32, 0.0f32, 0.0f32);
     let (mut clutch, mut out_stroke, mut shifting) = (1.0f32, true, false);

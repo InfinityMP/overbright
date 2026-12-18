@@ -1759,6 +1759,67 @@ fn an_added_cars_unlock_is_set_shown_and_cleared_as_steps() {
     assert!(out.contains("Set the unlock of car OB_CAR"), "{out}");
 }
 
+#[test]
+fn an_added_cars_engine_and_times_are_set_shown_and_cleared_as_steps() {
+    let (s, dir) = fixture("cli-tables", false);
+    let e = car_env();
+    let cases: &[(&str, &[&str], i32)] = &[
+        ("cars-add-tables", &["cars", "add", "--mod", "<mod>", "--name", "OB_CAR", "--from", "ALPHA", "--engine", "alpha", "--zero-60", "0.95"], cli::OK),
+        ("cars-tables-show", &["cars", "show", "--mod", "<mod>"], cli::OK),
+        ("cars-engine-unknown", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR", "--engine", "NOPE"], cli::USAGE),
+        ("cars-engine-same", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR", "--engine", "ALPHA"], cli::OK),
+        ("cars-engine-clear", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+        ("cars-times-set", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--zero-60", "0.9", "--zero-100", "1.1"], cli::OK),
+        ("cars-times-bad", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--zero-60", "0"], cli::USAGE),
+        ("cars-times-unknown-car", &["cars", "times", "--mod", "<mod>", "--name", "NOPE", "--zero-60", "1"], cli::USAGE),
+        ("cars-times-dry-run", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--dry-run"], cli::OK),
+        ("cars-times-clear", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+    ];
+    for (case, words, code) in cases {
+        assert_eq!(golden(case, words, &s, &dir, &e), *code, "{case}");
+        let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+        if *case == "cars-times-dry-run" {
+            assert!(file.contains("zero_60_factor = 0.9\nzero_100_factor = 1.1\n") && !file.contains("engine"), "{file}");
+        }
+    }
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("name = \"OB_CAR\"") && !file.contains("factor"), "{file}");
+    let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
+    assert!(out.contains("Set the engine of car OB_CAR") && out.contains("Set the 0-60 factors of car OB_CAR"), "{out}");
+}
+
+/// With the game's own files: an engine is one of the racers (a traffic car or an unknown name is refused, nothing
+/// written), and the bench works out the added car's times with its own factors.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_cars_engine_and_times_with_the_games_cars() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-tables-real", false);
+    let e = Env::system();
+    let go = |w: &[&str]| {
+        let mut w = w.to_vec();
+        w.extend(["--mod", "<mod>", "--game", &root, "--json"]);
+        run(&w, &dir, &e)
+    };
+    for bad in ["TAXI", "NOPE"] {
+        let (code, out, err) = go(&["cars", "add", "--name", "OB_CAR", "--from", "PEUGOT", "--engine", bad]);
+        assert!(code == cli::USAGE && format!("{out}{err}").contains(&format!("no car {bad} with an engine sound")), "{out}{err}");
+        assert!(!dir.join("cars/added.toml").exists(), "nothing written");
+    }
+    let (code, out, err) = go(&["cars", "add", "--name", "OB_CAR", "--from", "PEUGOT", "--engine", "rx7", "--zero-60", "0.5"]);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    let launch = |car: &str| -> (f64, f64) {
+        let (code, out, err) = go(&["bench", "launch", "--car", car]);
+        assert_eq!(code, cli::OK, "{out}{err}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let v = v.get("result").unwrap_or(&v).clone();
+        (v["zero_60"].as_f64().unwrap(), v["zero_100"].as_f64().unwrap())
+    };
+    let (own, base) = (launch("OB_CAR"), launch("PEUGOT"));
+    let f = f64::from(ob_assets::handling::launch_factors(ob_studio::engine_sounds::car_types(std::path::Path::new(&root)).iter().position(|c| c == "PEUGOT").unwrap())[0]);
+    assert!((own.0 / base.0 - 0.5 / f).abs() < 1e-3 && own.1 == base.1, "{own:?} {base:?}");
+}
+
 /// With the game's own files: a typed unlock that is not an event of the career is refused (it would keep the car
 /// locked for good) with the way to find a real one, and a real one is stored as the career spells it.
 #[test]

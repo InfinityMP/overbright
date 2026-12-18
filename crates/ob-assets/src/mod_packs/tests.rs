@@ -1492,6 +1492,59 @@ fn added_cars_go_through_the_one_registry() {
     }
 }
 
+/// An added car's own engine sound and 0–60 factors, with the game's files: a car that names them has them, one that
+/// does not has its base car's, and every original car's stay what they are with the pack on and off.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_car_has_its_own_engine_and_factors() {
+    use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types};
+    use crate::handling::{launch_factors, launch_times};
+    let _serial = serial();
+    let home = scratch("tables-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("tables-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    mount(&[]);
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&ob_core::game_root(), "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base = parse_car_types(&globalb).unwrap();
+    let all = || -> Vec<_> {
+        (0..NATIVE_CAR_TYPES)
+            .map(|i| (added::sound_index_of(i), launch_factors(i), launch_times(&base[i].handling, i)))
+            .collect()
+    };
+    let native = all();
+    car_pack(
+        "obtest-own",
+        Some("OBOWN"),
+        "[[added]]\nname = \"OBPLAIN\"\ncopy_of = \"PEUGOT\"\n\n[[added]]\nname = \"OBOWN\"\ncopy_of = \"PEUGOT\"\n\
+         engine = \"rx7\"\nzero_60_factor = 0.5\n",
+    );
+    modpack::set_enabled(&mods_dir(), "obtest-own", true).unwrap();
+    mount(&[]);
+    let index = |n: &str| base.iter().position(|t| t.name == n).unwrap();
+    let (peugot, rx7) = (index("PEUGOT"), index("RX7"));
+    let slot = |n: &str| added::registry().get(n).unwrap().slot;
+    let (plain, own) = (slot("OBPLAIN"), slot("OBOWN"));
+    assert_eq!(all(), native, "the original cars' with the pack on");
+    assert_eq!((added::sound_index_of(plain), launch_factors(plain)), (peugot, launch_factors(peugot)));
+    assert_eq!((added::sound_index_of(own), added::table_index(own)), (rx7, peugot));
+    assert_eq!(launch_factors(own), [0.5, launch_factors(peugot)[1]]);
+    // The car as the game's lists and the dyno have it: its type index leads to its own figures.
+    let h = &added::added_car_types().into_iter().find(|t| t.name == "OBOWN").unwrap().handling;
+    let (its, bases) = (launch_times(h, h.type_index), launch_times(&base[peugot].handling, peugot));
+    assert!((its.zero_60 / bases.zero_60 - 0.5 / launch_factors(peugot)[0]).abs() < 1e-5, "{its:?} {bases:?}");
+    assert_eq!((its.zero_100, its.quarter), (bases.zero_100, bases.quarter));
+    modpack::set_enabled(&mods_dir(), "obtest-own", false).unwrap();
+    mount(&[]);
+    assert_eq!(all(), native, "the original cars' with the pack off");
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).ok();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
 fn line_race() -> MapMod {
     use ob_map::tools::map::format::{CustomRace, RaceKind};
     let mut m = full_mod();

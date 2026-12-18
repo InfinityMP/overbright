@@ -41,8 +41,73 @@ pub const PRESET_SIZE: usize = 0x338;
 /// The longest car or preset name: the record's name field is 0x20 bytes, the last the terminator.
 pub const NAME_MAX: usize = 31;
 
+/// The range a 0–60 or 0–100 factor may have. The original's are 0.81 to 1.38; the range is ours: wide enough for
+/// any car, and a time stays a time (never 0, which the dyno shows as "n/a").
+pub const FACTOR_RANGE: std::ops::RangeInclusive<f32> = 0.1..=10.0;
+
+/// An added car's own values for the program's tables keyed by car type (docs/modding/add-on-cars.md, "Engine sound
+/// and 0–60 factors"). A value left out is the one of the car it is a copy of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tables {
+    /// The original car whose engine sound it has (the switch 0x459240: the row of 0x7F2230 with the engine, shift
+    /// and turbo records, and the skid class).
+    pub engine: Option<String>,
+    /// The 0–60 mph factor (0x7FC120): the dyno's time is the standing start's times this.
+    pub zero_60_factor: Option<f32>,
+    /// The 0–100 mph factor (0x7FC1D8).
+    pub zero_100_factor: Option<f32>,
+}
+
+impl Tables {
+    /// The values of one `[[added]]` entry of `cars/added.toml`; why they do not read.
+    pub fn read(entry: &toml::Value) -> Result<Tables, String> {
+        let engine = match entry.get("engine") {
+            None => None,
+            Some(v) => match v.as_str().map(str::trim) {
+                Some(e) if !e.is_empty() => Some(e.to_string()),
+                _ => return Err("`engine` is not a car's name".into()),
+            },
+        };
+        let factor = |key: &str| match entry.get(key) {
+            None => Ok(None),
+            Some(v) => {
+                let n = v.as_float().or_else(|| v.as_integer().map(|i| i as f64));
+                check_factor(n.unwrap_or(f64::NAN) as f32).map(Some).map_err(|e| format!("`{key}` {e}"))
+            }
+        };
+        Ok(Tables { engine, zero_60_factor: factor("zero_60_factor")?, zero_100_factor: factor("zero_100_factor")? })
+    }
+
+    /// The lines of the entry these values are; nothing for a value left out.
+    pub fn write(&self) -> String {
+        let mut out = String::new();
+        if let Some(e) = &self.engine {
+            out.push_str(&format!("engine = {e:?}\n"));
+        }
+        for (key, v) in [("zero_60_factor", self.zero_60_factor), ("zero_100_factor", self.zero_100_factor)] {
+            if let Some(v) = v {
+                out.push_str(&format!("{key} = {v:?}\n"));
+            }
+        }
+        out
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Tables::default()
+    }
+}
+
+/// `v` as a 0–60 or 0–100 factor, or why it cannot be one.
+pub fn check_factor(v: f32) -> Result<f32, String> {
+    if FACTOR_RANGE.contains(&v) {
+        Ok(v)
+    } else {
+        Err(format!("is a number from {} to {}", FACTOR_RANGE.start(), FACTOR_RANGE.end()))
+    }
+}
+
 /// One added car as a source gives it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NewCar {
     /// The car type name (`A`–`Z`, `0`–`9`, `_`, at most [`NAME_MAX`]).
     pub name: String,
@@ -60,6 +125,8 @@ pub struct NewCar {
     /// The career event whose win unlocks the car in the car lot (its name, as the career's event table spells it);
     /// None: offered from the start. Read by the career's lists, not by the registry.
     pub unlock: Option<String>,
+    /// Its own engine sound and 0–60 factors.
+    pub tables: Tables,
 }
 
 /// One preset ride an added car brings.
@@ -70,7 +137,7 @@ pub struct NewPreset {
 }
 
 /// An added car in the registry.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AddedType {
     pub name: String,
     /// Its type index ([`FIRST_ADDED_SLOT`] on).
@@ -79,8 +146,8 @@ pub struct AddedType {
     pub source: String,
     /// Its car type record before the packs' overlays.
     pub record: Vec<u8>,
-    /// The base car whose program-table values stand for it (engine sound, 0–60 factor): the end of its
-    /// `copy_of` chain.
+    /// The base car its `copy_of` chain starts from: the program tables keyed by type index are read at it, for what
+    /// `tables` does not give.
     pub base: String,
     /// The number of its own parts (its group's).
     pub parts: usize,
@@ -88,6 +155,11 @@ pub struct AddedType {
     pub presets: Vec<String>,
     /// The career event whose win unlocks it in the car lot (None: offered from the start).
     pub unlock: Option<String>,
+    /// Its own engine sound and 0–60 factors, those of an added car it is a copy of included; the engine as the game
+    /// spells it, and only one the game has ([`Registry::engine_cars`]).
+    pub tables: Tables,
+    /// An `engine` the declaration names that the game does not have: the car keeps its base's sound.
+    pub unknown_engine: Option<String>,
 }
 
 /// A name two or more sources add: the car of the first is kept.
@@ -208,17 +280,29 @@ impl Registry {
             return Err("no free part group (the database holds at most 256)".into());
         }
         // The source: a base car's record and own parts, or an added car's.
-        let (source_record, source_parts, source_hash, base) =
+        let (source_record, source_parts, source_hash, base, mut tables) =
             if let Some((n, r)) = self.base.iter().find(|(n, _)| *n == car.copy_of) {
                 let h = bin_hash(n);
-                (r.clone(), self.own_parts.get(&h).cloned().unwrap_or_default(), h, n.clone())
+                (r.clone(), self.own_parts.get(&h).cloned().unwrap_or_default(), h, n.clone(), Tables::default())
             } else if let Some(a) = self.added.iter().find(|a| a.name == car.copy_of) {
                 let h = bin_hash(&a.name);
                 let parts = self.groups.iter().find(|g| g.hash == h).map(|g| g.parts.clone()).unwrap_or_default();
-                (a.record.clone(), parts, h, a.base.clone())
+                (a.record.clone(), parts, h, a.base.clone(), a.tables.clone())
             } else {
                 return Err(format!("there is no car {} to copy", car.copy_of));
             };
+        let mut unknown_engine = None;
+        if let Some(e) = &car.tables.engine {
+            match self.engine_cars().into_iter().find(|b| b.eq_ignore_ascii_case(e)) {
+                Some(b) => tables.engine = Some(b),
+                None => {
+                    log::warn!("added car {name} of {}: no car {e} with an engine sound; it keeps {base}'s", car.source);
+                    unknown_engine = Some(e.clone());
+                }
+            }
+        }
+        tables.zero_60_factor = car.tables.zero_60_factor.or(tables.zero_60_factor);
+        tables.zero_100_factor = car.tables.zero_100_factor.or(tables.zero_100_factor);
         let mut record = match &car.record {
             Some(r) if r.len() != CAR_TYPE_SIZE => {
                 return Err(format!("the record is {} bytes, a car type record is {CAR_TYPE_SIZE}", r.len()));
@@ -273,6 +357,8 @@ impl Registry {
             parts: source_parts.len(),
             presets: car.presets.iter().map(|p| p.name.clone()).collect(),
             unlock: car.unlock.clone(),
+            tables,
+            unknown_engine,
         });
         self.presets.extend(presets);
         Ok(slot)
@@ -286,6 +372,13 @@ impl Registry {
     /// The base car names, in type-index order.
     pub fn base_names(&self) -> Vec<String> {
         self.base.iter().map(|(n, _)| n.clone()).collect()
+    }
+
+    /// The base cars an added car can take its engine sound from, in type-index order: the racers. The original's
+    /// switch 0x459240 has a case for each of them; the traffic types (record +0x844 = 2) fall to its default.
+    pub fn engine_cars(&self) -> Vec<String> {
+        let racer = |r: &[u8]| r.get(0x844..0x848).is_none_or(|k| k != 2u32.to_le_bytes());
+        self.base.iter().filter(|(_, r)| racer(r)).map(|(n, _)| n.clone()).collect()
     }
 
     /// The added cars, in slot order.

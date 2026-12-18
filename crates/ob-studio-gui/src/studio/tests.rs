@@ -626,7 +626,8 @@ fn a_car_folder_is_imported_through_the_dialog_and_a_second_pack_with_the_car_sh
     // The Cars workspace lists it, and its checks name the other pack.
     s.nav.workspace = Workspace::Cars;
     s.cars_feed();
-    let (out, _) = frames(&mut s, size, 1.0, 2);
+    // A window tall enough for the form and the Checks under it.
+    let (out, _) = frames(&mut s, (1536, 1300), 1.0, 2);
     let t = shapes_text(&out);
     assert!(t.iter().any(|t| t.contains("OBFIX: harbour-edits adds a car with the same name")), "{t:?}");
     let _ = std::fs::remove_dir_all(&dir);

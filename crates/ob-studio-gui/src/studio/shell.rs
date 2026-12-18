@@ -1282,7 +1282,9 @@ impl Studio {
             self.verdict = Some(words::t(words::GAME_FOLDER_NOT_SET).into());
             return;
         };
-        let cars = ob_studio::engine_sounds::car_types(&game);
+        let mut cars = ob_studio::engine_sounds::car_types(&game);
+        let added = self.doc_text(ob_studio::cars::FILE);
+        cars.extend(ob_studio::cars::read(added.as_deref()).unwrap_or_default().cars.into_iter().map(|c| c.name));
         self.engine_form = Some(super::engine_form::Dialog::use_for_car(name, cars, self.bench.car.as_deref()));
     }
 
@@ -4505,9 +4507,10 @@ impl Studio {
                 let inner = slab.shrink2(vec2(20.0, 14.0));
                 let focused = self.nav.area == Area::View && self.nav.legend();
                 let text = self.bench_text();
+                let added = self.doc_text(ob_studio::cars::FILE);
                 let originals = self.records_of(ob_studio::records::CAR);
                 let env = self.bench_env();
-                let src = bench::Source { originals, text: text.as_deref(), has_mod: self.open_mod().is_some(), env };
+                let src = bench::Source { originals, text: text.as_deref(), added: added.as_deref(), has_mod: self.open_mod().is_some(), env };
                 if let Some(a) = self.bench.draw(ui, inner, focused, src) {
                     self.bench_ask(a);
                 }
