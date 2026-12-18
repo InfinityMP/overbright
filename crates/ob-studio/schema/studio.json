@@ -234,6 +234,13 @@
           "label": "Checkpoints"
         },
         {
+          "key": "ai_line",
+          "type": "list of vec2",
+          "required": "no",
+          "merge": true,
+          "label": "AI line"
+        },
+        {
           "key": "grid",
           "type": "list of table",
           "required": "no",
