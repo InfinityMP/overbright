@@ -23,7 +23,9 @@ Online race (`src/bin/game/online_race.rs`):
 1. `online_net_tick` (once per simulation tick from `update::update_end`; it runs in the front end too) polls the
    connection and hands each event to `online_event`.
 2. `online_event(NetEvent::Load { setup, racers })` asks `online_free_roam()` first. Today that is true only in free
-   roam or its pause, map and statistics screens; in the front end the game sits the race out and the server counts
+   roam or its pause, map and statistics screens (`online_doing()` names the activity: free roam, paused, the room's
+   race, a career race, a shop, a scene or other menus; `Doing::busy` is the rule, and the busy player's note names
+   the activity, #767); in the front end the game sits the race out and the server counts
    it out after its load time-out (`ob-server` `load_timeout_us`, 30 s).
 3. `online_begin_race` writes the pick into the mode's Quick Race record (track, laps, direction; `opponents = 0`,
    `traffic = 0`, no lap knock-out), builds the event with `quick_event`, takes the car from the drive or, with no

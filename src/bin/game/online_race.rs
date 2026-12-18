@@ -55,6 +55,47 @@ pub(crate) enum Stage {
     DidNotFinish,
 }
 
+/// What a player in the room is doing (`Game::online_doing`). Only free roam and its pause can be loaded into the
+/// room's race; every other activity is busy, and a busy player sits the race out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Doing {
+    /// Driving free roam.
+    FreeRoam,
+    /// Free roam's own pause, its World Map or its statistics: free roam is held under it.
+    Paused,
+    /// In the room's own race.
+    OnlineRace,
+    /// A race of its own (a career event, a challenge), its pause, results and reward.
+    CareerRace,
+    /// A shop, the garage or a car lot, and their screens.
+    Shop,
+    /// A scene: a shop's drive-in, a story scene, a movie, a magazine shoot.
+    Scene,
+    /// Any other screen (a dialog, a message, the front end).
+    Menus,
+}
+
+impl Doing {
+    /// Busy: a load of the room's race is not answered. The room's own race is not busy (a second load is ignored by
+    /// the race itself).
+    pub(crate) fn busy(self) -> bool {
+        !matches!(self, Doing::FreeRoam | Doing::Paused | Doing::OnlineRace)
+    }
+
+    /// The words for a note: "you are {words}".
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Doing::FreeRoam => "in free roam",
+            Doing::Paused => "paused",
+            Doing::OnlineRace => "in the online race",
+            Doing::CareerRace => "in a career race",
+            Doing::Shop => "in a shop",
+            Doing::Scene => "in a scene",
+            Doing::Menus => "in the menus",
+        }
+    }
+}
+
 /// The online part of the game (a field of [`Game`]).
 #[derive(Default)]
 pub(crate) struct OnlinePlay {
@@ -92,6 +133,11 @@ pub(crate) struct OnlinePlay {
 impl OnlinePlay {
     pub(crate) fn note(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now()));
+    }
+
+    /// The notice on screen now (its text), if any.
+    pub(crate) fn notice(&self) -> Option<&str> {
+        self.notice.as_ref().filter(|n| n.1.elapsed() < NOTICE_SHOWN).map(|n| n.0.as_str())
     }
 
     /// The race is held on its grid until the go time is near.
@@ -254,20 +300,65 @@ impl Game {
 
     /// Whether this game is in free roam (or its own pause / map / statistics over it) and so can be loaded into an
     /// online race. A career or Quick Race, a shop and its scenes, the garage, a dialog, a movie, a message and
-    /// every other screen are busy: loading would throw that away.
+    /// every other screen are busy: loading would throw that away (`online_doing`).
     pub(crate) fn online_free_roam(&self) -> bool {
-        if self.online_play.stage != Stage::None {
-            return true; // already in the room's race: `online_begin_race` ignores a second load itself
-        }
         // The front end, no world loaded (the lobby's screens): the load is Quick Race's own from its car select.
         if self.online_play.from_front_end && self.sim.drive.is_none() && matches!(self.mode, Mode::Menu(_)) {
             return true;
         }
+        // Already in the room's race: `online_begin_race` ignores a second load itself.
+        !self.online_doing().busy()
+    }
+
+    /// What this player is doing, as the room's busy rule and the notes name it. Reads the mode and the screen only:
+    /// nothing of the simulation is changed or read for it beyond what is shown.
+    pub(crate) fn online_doing(&self) -> Doing {
+        if self.online_play.stage != Stage::None {
+            return Doing::OnlineRace;
+        }
         match &self.mode {
-            Mode::Explore => self.sim.scene.is_none() && self.scenes.audio_tail.is_none(),
-            Mode::Menu(Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false)))
-            | Mode::Menu(Menu::InGameMap(_) | Menu::Status(_)) => true,
-            _ => false,
+            Mode::Explore if self.sim.scene.is_some() || self.scenes.audio_tail.is_some() => Doing::Scene,
+            Mode::Explore => Doing::FreeRoam,
+            Mode::Race(_) => Doing::CareerRace,
+            Mode::Menu(m) => match m {
+                Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false))
+                | Menu::InGameMap(_)
+                | Menu::Status(_) => Doing::Paused,
+                _ if self.sim.scene.is_some() => Doing::Scene,
+                Menu::Movie(_) | Menu::Cover(_) | Menu::Showcase(_) => Doing::Scene,
+                // A race's pause, its results, the reward and the statistics after it: the race is not over for the
+                // player until the post-race menu is left.
+                Menu::Icons(_, MenuKind::RacePause | MenuKind::PostRace | MenuKind::PauseOptions(true))
+                | Menu::Results(..)
+                | Menu::Reward(_)
+                | Menu::Stats(_) => Doing::CareerRace,
+                _ if self.sim.paused_race.is_some() => Doing::CareerRace,
+                // The garage, the car lots, the shops and their screens.
+                Menu::Icons(
+                    _,
+                    MenuKind::Crib
+                    | MenuKind::Graphics
+                    | MenuKind::VinylLayer
+                    | MenuKind::RimBrand
+                    | MenuKind::PerfCategory
+                    | MenuKind::PerfPackage
+                    | MenuKind::Dyno
+                    | MenuKind::Tuning
+                    | MenuKind::TuneMode
+                    | MenuKind::CustomizeCategory,
+                )
+                | Menu::CarLot(_)
+                | Menu::LotDeal(_)
+                | Menu::Parts(_)
+                | Menu::Paint(_)
+                | Menu::ChooseHud(_)
+                | Menu::DynoChart(_)
+                | Menu::TuneGraph(_)
+                | Menu::DynoResults(_)
+                | Menu::TuneSliders(_)
+                | Menu::BrandSelect(..) => Doing::Shop,
+                _ => Doing::Menus,
+            },
         }
     }
 
@@ -277,7 +368,8 @@ impl Game {
             // answer the load, the server counts it out after the load time-out as any non-loader, and the results
             // list shows who sat out. Back in free roam the player joins the next race.
             NetEvent::Load { .. } if !self.online_free_roam() => {
-                self.online_play.note("A race was picked: you are busy, so you sit this one out");
+                let doing = self.online_doing().words();
+                self.online_play.note(format!("A race was picked: you are {doing}, so you sit this one out"));
             }
             NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => self.online_begin_race(setup, racers),
             // Another mode comes with its own slice: this game does not answer the load, so the server counts it out
