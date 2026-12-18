@@ -370,7 +370,7 @@ impl Game {
             // UI_Main's LAN and Online screens are pushed over it too
             // (GarageMain stays up, as the original under Wine
             // shows).
-            Mode::Menu(Menu::LanServers(..) | Menu::IspConnect(_) | Menu::EaLogin(..)) => true,
+            Mode::Menu(Menu::LanServers(..) | Menu::IspConnect(_) | Menu::EaLogin(..) | Menu::TrialBoard(_)) => true,
             // The memory card screens: over the profile manager's garage;
             // at boot (no garage up yet) over the title.
             Mode::Menu(Menu::McMain(_) | Menu::McList(_) | Menu::McMessage(..)) => self.garage_fe.view.is_some(),

@@ -23,13 +23,14 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--port N` | 27020 | The UDP port it listens on. |
 | `--bind ADDR` | 0.0.0.0 | The local address it listens on. |
 | `--advertise IP` | the bind address (127.0.0.1 for 0.0.0.0) | The address the join code names: the one players reach the server at. |
+| `--game-dir DIR` | none (or `OVERBRIGHT_SERVER_GAME_DIR`) | The folder of your own copy of the game: the server then has track data ([The server's game data](operator-data.md)). A bad folder is a plain error and the server does not start. |
 | `--identity FILE` | none | Keeps the server's key and certificate in FILE (made if missing) and the room code (room part and secret) in `FILE.secret`, so the codes stay the same across restarts (a renewed code is written there). Without it every start makes a new key and a new code. |
 | `--no-long-codes` | off | A long code (pinned certificate) then only takes a dropped player's slot back with its resume token. Without this option long codes join as new players without the secret, so anybody who can reach the server can join; use it when the room code's secret should protect the server. |
 | `--max-players N` | 64 | Most players connected at once. |
 | `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
 
-Nothing is stored except the identity file. Logging follows `RUST_LOG` (default `info`).
+Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
 
 ## Network
 
@@ -44,8 +45,9 @@ Nothing is stored except the identity file. Logging follows `RUST_LOG` (default 
   list is ordered by that value. Every server refuses a time under `min_race_ms` and one longer than has passed
   since the go. A server that has track data (`ServerConfig::tracks`: a hosting game fills it from its own copy of the
   game data) also refuses a time under laps times the track's minimum lap time (the route length at 240 m/s) and
-  picks of tracks it does not have. A standalone `ob-server` has no track data until it reads the operator's copy
-  (#729, 0.12): until then it applies only the `min_race_ms` and time-since-go checks, and accepts any track number.
+  picks of tracks it does not have. A standalone `ob-server` has track data from `--game-dir` (the operator's own copy,
+  [operator-data.md](operator-data.md)); without it it applies only the `min_race_ms` and time-since-go checks, accepts any track number and says so at its start.
+  `ob-server prepare --game-dir DIR` checks a copy and prints what it found.
   A racer's game that ends its race without a finish (a blown engine in a drag, or a false start forced by the test
   driver) sends `DidNotFinish`: accepted from the countdown on, once per racer, and listed as `FinishStatus::DidNotFinish`
   with no value, after the finishers in the order the reports came. With everybody out before the green and a
@@ -64,6 +66,64 @@ Nothing is stored except the identity file. Logging follows `RUST_LOG` (default 
   banned. The room-logic tests (`tests/hub.rs`) cover teleport, speed, resets, removal and rejoin, and drive honest
   racers in every mode at 30, 60 and 200 fps on a 40 ms / 10 ms jitter / 2 % loss link without a flag. The host's pause menu has
   **Let Player Back In** while somebody is removed (`Net::let_rejoin`).
+
+## Verified-play server (`--verified`)
+
+`ob-server --verified --store FILE [--identity FILE] [--port N] [--bind ADDR] [--max-run BYTES] [--retain-days N]` runs a server for
+verified time trials (#689): players sign in with a key of their own and submit run files. With `--game-dir DIR` it
+also offers time trials and a daily run, re-simulates each submitted attempt in the verify worker and keeps boards and
+ghosts (#733; options, flow and threat model: [trials.md](trials.md)). The game contains no address of one.
+
+- **The player's key.** One Ed25519 key per server, made on the player's PC the first time they use that server
+  (`ob_net::player_key::KeyStore`): no account, no password, no e-mail. The game keeps it in its own data folder,
+  one file per server named by the server certificate's fingerprint; on Unix the folder is 0700 and each file 0600
+  (a key file others can read is set back to 0600 when loaded); on Windows it inherits the per-user folder's access
+  list. A damaged key file is reported and left alone, never replaced. The short fingerprint a player reads out to
+  an operator is four groups of hex digits (`3f2a-9c01-77de-4b10`). Ed25519 comes from `ring`, the library rustls
+  already uses: there is no second crypto stack.
+- **Sign-in.** Its own QUIC protocol (ALPN `overbright-vp/1`, version 2; `ob_net_proto::verified`; written down in [the protocol spec](verified-protocol.md)): the client says
+  hello, the server sends a fresh 32-byte nonce, the client signs the TLS session's exported key material
+  (label `EXPORTER-overbright-vp-sign-in`), the server certificate's SHA-256, the nonce and its public key, behind a
+  fixed domain string. The signature therefore holds on that one connection to that one server: replayed on another
+  connection, or passed on by a server in the middle (which has another certificate and another TLS session), it
+  does not verify. The client may pin the certificate's fingerprint; without a pin, a different server's certificate
+  simply gets a different key, so a planted server learns nothing it could use elsewhere.
+- **Submissions.** A run is announced with its size, SHA-256 and the player's signature over the server's
+  certificate hash, the run's hash and its size; the server checks the size cap and the signature before it takes
+  any bytes, then receives the bytes in parts of at most 3072 bytes, checks the hash and that they are a run file
+  (UTF-8 text starting with the `OBSIM` header, no NUL; docs/modding/asset-format/runs.md), and stores it. A refused
+  run leaves the connection usable; a refused sign-in or a broken message closes it.
+- **Witnessed runs** (#732, [the spec](verified-protocol.md#witnessed-runs)): a trial's inputs streamed live while it is
+  driven are stamped with the server's clock; a stream whose lag (arrival minus the run's own time) moves by no more
+  than 3 s plus 0.5 % of the run's time (`VpConfig::witness`), and whose lines are exactly the submitted run's, gives
+  the run the mark "witnessed" once it verifies. The store keeps only that mark (`attempts.witnessed`); the arrival
+  times and the stream itself are held in memory while it lasts.
+- **The store** (`--store FILE`, SQLite in WAL mode, made 0600 on Unix, `secure_delete` on): players (key, display name, first
+  and last sign-in), runs by content hash (each set of bytes kept once), submissions (which key sent which run, with
+  its signature and time, so the first submitter can be credited) and results (the verify worker's verdict). No
+  addresses, no e-mail and nothing from the game's files. Caps: 100 000 players, 1 000 runs per player, 4 GiB of
+  runs in all; a full store refuses and never drops data by itself; retention (`--retain-days`, default 365: players not seen for that long and a player's older submissions are deleted at the start and every hour), the ban list and the `players`, `export`, `delete`, `ban`, `unban`, `bans`, `prune` and `backup` commands are the operator kit ([running a server](../running-a-server.md), `crates/ob-server/src/kit.rs`). A banned key's sign-in is refused (`VpRefusal::Banned`) and its times leave the boards.
+- **Limits** (`VpConfig`): every message costs a token. Per address (after QUIC proved it with a retry): 10
+  connections in a burst, then 30 a minute; 8 open at once; 1024 open in all. Per connection: 40 control messages in
+  a burst, then 240 a minute (over it: refused and closed), and apart from them 200 `Inputs` of a witnessed stream in a
+burst, then 1,800 a minute. Per key: 10 submissions in a burst, then 60 an hour, and
+  64 MiB of run bytes an hour with a burst of two of the largest runs. A run is at most 4 MiB (`--max-run`; the
+  protocol's own cap is 16 MiB); at most 32 runs are received at once in all, so held bytes stay bounded. The hello
+  and the sign-in must come within 10 s; a signed-in connection silent for 60 s is closed.
+- **Launcher.** The Online page lists servers and drives `ob_net::verified::probe` (connect, pin, sign in) on a worker only when the player presses Test; `KeyStore::export` and `delete` back the page's Export and Delete.
+- **Online off.** Nothing of this runs in the game: the game links `ob-server` without its `store` feature, opens no
+  verified-play connection and reads or makes no key (`ob_net::player_key::key_store_uses()`, checked by the game's
+  Online-off tests beside `network_attempts()`).
+
+The program prints its address, the certificate's fingerprint (in groups of four, as the launcher shows it), the store's path and the retention. Keep `--identity`: a player's key
+belongs to the server's certificate, so a new certificate makes every player new.
+
+Tests: `crates/ob-server/tests/verified.rs` (loopback QUIC: sign-in with a key from a key store, a forged signature,
+a signature replayed on another connection and one made for another server refused, a duplicate run stored once, the
+size cap, the rate limits on messages, submissions and connections, a wrong pin, a silent client dropped), the
+session and store unit tests in `crates/ob-server/src/verified.rs` and `run_store.rs`, the key store tests in
+`crates/ob-net/src/player_key.rs`, and every verified-play message in `crates/ob-net-proto/tests/fuzz.rs` with golden
+bytes in `tests/vectors.rs`.
 
 ## Host handover, prepared (#718)
 
@@ -370,7 +430,7 @@ The launcher's **Connection** line tells a player whether the room was found and
 ## Tests
 
 ```
-cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence
+cargo test --release -p ob-net-proto -p ob-net -p ob-server -p ob-presence   # ob-server's default `store` feature includes the verified-play tests
 ```
 
 `crates/ob-server/tests/hub.rs` drives the room logic without a network; `tests/network.rs` runs real

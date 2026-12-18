@@ -153,6 +153,10 @@ pub struct Header {
     pub rules: bool,
     /// The run carries its inputs (`inputs=1`): it can be re-simulated, not only played as a ghost.
     pub inputs: bool,
+    /// A verified time trial's attempt word (`attempt=`, hex; docs/modding/asset-format/runs.md, "Portable runs"): the
+    /// server's token for the attempt the run was recorded under. Empty for every other run; a reader keeps it out of
+    /// the fields above, so a file read back has none.
+    pub attempt: String,
 }
 
 impl Header {
@@ -637,6 +641,9 @@ impl Line {
                     }
                     if h.inputs {
                         o.push_str(" inputs=1");
+                    }
+                    if !h.attempt.is_empty() {
+                        let _ = write!(o, " attempt={}", h.attempt);
                     }
                 }
             }

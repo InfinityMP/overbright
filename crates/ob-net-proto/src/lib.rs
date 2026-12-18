@@ -21,6 +21,7 @@
 pub mod codec;
 mod msg;
 mod validate;
+pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;

@@ -241,6 +241,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
     }
     // Online play, only when the launcher (or the environment) asked for it.
     game.online_net_start();
+    game.trials_start();
     // The window reads the real controllers too (hot-plug through gilrs).
     let t = ob_core::prof::span("start: controllers");
     game.platform.pads = ob_pad::pad::host::Host::new(true);

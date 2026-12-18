@@ -620,6 +620,13 @@ fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
             }
             v
         }
+        // The example run files of the format's docs, and one with the portable-run keys.
+        "obrun" => {
+            let ex = |n: &str| std::fs::read(format!("{}/docs/modding/asset-format/examples/runs/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let replay = String::from_utf8(ex("replay.obrun")).unwrap();
+            let portable = replay.replacen('\n', &format!(" math=1 build={} inputs=1\n", ob_verify::build()), 1);
+            vec![ex("race.obrun"), ex("drive.obrun"), ex("ai.obrun"), replay.into_bytes(), portable.into_bytes()]
+        }
         "options" => {
             let mut s = ob_menus::frontend::options::Settings::default();
             s.enh.parse("enh.hud_scale", "120");

@@ -12,7 +12,7 @@ use super::font::{Cut, Face, Fonts};
 use super::layout::{Align, Builder, Ctrl, Link, build_fit};
 use super::model::{
     BrowseFor, Dialog, DialogAsk, DirEntry, Env, Graphics, Issue, ListKind, Model, Picked, ProbeState, Problem, Verdict,
-    path_parts, windows_form,
+    VpNote, path_parts, windows_form,
 };
 use super::run::ErrorKind;
 use super::ui::{Edit, Event, Id, Input, Key, Mark, Rect, Ui, UiState, apply_edit, handle};
@@ -222,6 +222,8 @@ pub struct App<'e> {
     pub saves_ctx: Option<super::saves::jobs::Ctx>,
     /// The update check's or install's worker ([`super::update_check`], [`super::update_swap`]).
     pub update_rx: Option<std::sync::mpsc::Receiver<UpdateMsg>>,
+    /// The Online page's connection test on its worker (verified play).
+    pub vp_rx: Option<std::sync::mpsc::Receiver<super::model::VpProbeDone>>,
 }
 
 /// What the update worker sends back.
@@ -381,6 +383,35 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
         ),
         _ => {}
     }
+    if screen == Screen::Online {
+        match &m.ask {
+            Some(Dialog::VpExportKey(i, dest)) => {
+                let (addr, fp) = vp_dialog_names(m, *i);
+                b.dialog(
+                    "Export your key?",
+                    &format!(
+                        "This writes a copy of your key for {addr} ({fp}) into {}. Anyone who gets that file can sign in \
+                         as you on that server: keep it private.",
+                        dest.display()
+                    ),
+                    &[("vp_cancel", words::CANCEL), ("vp_export_yes", "Export key")],
+                );
+            }
+            Some(Dialog::VpDeleteKey(i)) => {
+                let (addr, fp) = vp_dialog_names(m, *i);
+                b.dialog(
+                    "Delete your key?",
+                    &format!(
+                        "This deletes your key for {addr} ({fp}) from this computer. It cannot be made again: the server \
+                         would know you as a new player, and your runs there stay under the old key. Export it first if you \
+                         may want it back."
+                    ),
+                    &[("vp_cancel", "Keep it"), ("vp_delete_yes", "Delete key")],
+                );
+            }
+            _ => {}
+        }
+    }
     if screen == Screen::Saves {
         super::saves_page::dialog(b, m);
     }
@@ -467,6 +498,16 @@ pub fn build(b: &mut Builder, m: &Model, screen: Screen) {
             &[("keep", "Keep it"), ("remove_yes", "Remove")],
         );
     }
+}
+
+/// A listed server's address and the short fingerprint of the player's key for it (for a dialog).
+fn vp_dialog_names(m: &Model, i: usize) -> (String, String) {
+    let addr = m.online.servers.get(i).map_or_else(String::new, |s| s.addr.clone());
+    let fp = match m.vp.keys.get(i) {
+        Some(super::model::VpKey::Have(fp)) => fp.clone(),
+        _ => String::new(),
+    };
+    (addr, fp)
 }
 
 /// The open copy question's lines: what would be copied, what is already
@@ -2680,6 +2721,7 @@ impl<'e> App<'e> {
             saves_rx: None,
             saves_ctx: None,
             update_rx: None,
+            vp_rx: None,
         };
         a.rebuild(fonts);
         a
@@ -3825,6 +3867,16 @@ impl<'e> App<'e> {
                     let yes = *id == "update_yes";
                     self.set_updates(yes);
                 }
+                Event::Activate("vp_export_yes") => {
+                    if let Some(Dialog::VpExportKey(i, dest)) = m.ask.take() {
+                        self.vp_export(i, &dest);
+                    }
+                }
+                Event::Activate("vp_delete_yes") => {
+                    if let Some(Dialog::VpDeleteKey(i)) = m.ask.take() {
+                        self.vp_delete(i);
+                    }
+                }
                 Event::Activate("reset_yes") => {
                     self.reset_defaults();
                     self.model.ask = None;
@@ -4564,6 +4616,10 @@ impl<'e> App<'e> {
             return true;
         }
         if self.poll_studio() | self.poll_game_data() || self.poll_saves() {
+            self.rebuild(fonts);
+            return true;
+        }
+        if self.poll_vp() {
             self.rebuild(fonts);
             return true;
         }
@@ -5379,6 +5435,110 @@ fn build_online(b: &mut Builder, m: &Model) {
         };
         b.status(mark, &c.summary());
     }
+    build_verified(b, m);
+}
+
+/// The ids of the per-server buttons (the list holds at most [`super::online::MAX_SERVERS`]).
+const VP_TEST: [Id; 6] = ["vp_test_0", "vp_test_1", "vp_test_2", "vp_test_3", "vp_test_4", "vp_test_5"];
+const VP_EXPORT: [Id; 6] = ["vp_export_0", "vp_export_1", "vp_export_2", "vp_export_3", "vp_export_4", "vp_export_5"];
+const VP_DELETE: [Id; 6] = ["vp_delete_0", "vp_delete_1", "vp_delete_2", "vp_delete_3", "vp_delete_4", "vp_delete_5"];
+const VP_REMOVE: [Id; 6] = ["vp_remove_0", "vp_remove_1", "vp_remove_2", "vp_remove_3", "vp_remove_4", "vp_remove_5"];
+const VP_TRUST: [Id; 6] = ["vp_trust_0", "vp_trust_1", "vp_trust_2", "vp_trust_3", "vp_trust_4", "vp_trust_5"];
+const VP_KEEP: [Id; 6] = ["vp_keep_0", "vp_keep_1", "vp_keep_2", "vp_keep_3", "vp_keep_4", "vp_keep_5"];
+
+/// Verified play on the Online page: the switch, the servers the player listed (add by address, remove) and, for each,
+/// the fingerprint it showed the first time (pinned), the player's own key for it (export, delete) and a connection
+/// test. With the switch off nothing below it is shown, no key is read or made and no connection is opened.
+fn build_verified(b: &mut Builder, m: &Model) {
+    use super::model::VpKey;
+    use super::online::{MAX_SERVERS, server_fingerprint};
+    let o = &m.online;
+    b.section_a("Verified play (time trials a server keeps and checks)");
+    b.toggle("vp_on", "Verified play", o.verified);
+    if !o.verified {
+        b.row_note(
+            "Off: no key is made and no verified-play connection is opened. Turn it on to list a server that keeps and \
+             checks your runs. You sign in with a key made on this computer for each server: no account, password or e-mail.",
+        );
+        return;
+    }
+    b.row_note(
+        "Add the address of a server whose operator you trust. The first test pins the fingerprint it shows; a different \
+         one later is flagged. Your key for a server is made the first time you test it, stays on this computer and is \
+         never sent: the server learns only its public half.",
+    );
+    b.row_note(
+        "A server keeps your display name, your key's public half and the runs you submit, and its operator can see your \
+         address while you connect. The operator is responsible for that data: to get a copy or have it deleted, give \
+         them the fingerprint of your key. The game shows the same notice before its first connection.",
+    );
+    b.section_a("Add a server");
+    b.buttons(
+        Align::Left,
+        vec![
+            Ctrl::Field { id: "vp_add", text: m.vp.add.clone(), placeholder: "For example 203.0.113.5:27040".into() },
+            Ctrl::Button { id: "vp_add_btn", text: "Add".into(), primary: false, enabled: o.servers.len() < MAX_SERVERS },
+        ],
+    );
+    if let Some(p) = &m.vp.add_problem {
+        b.status(Mark::Info, p);
+    }
+    if o.servers.is_empty() {
+        b.row_note("No servers yet. The game holds no server address: it is told only the ones you list here.");
+    }
+    let busy = m.vp.testing();
+    for (i, s) in o.servers.iter().enumerate().take(MAX_SERVERS) {
+        b.section_a(&format!("Server {}: {}", i + 1, s.addr));
+        match &s.cert {
+            Some(c) => b.status(Mark::Ok, &format!("Server fingerprint (pinned): {}", server_fingerprint(c))),
+            None => b.status(Mark::Info, "Not contacted yet. Its fingerprint is pinned the first time you test it."),
+        }
+        let key = m.vp.keys.get(i).cloned().unwrap_or_default();
+        match &key {
+            VpKey::Have(fp) => b.status(Mark::Ok, &format!("Your key for this server: {fp} (tell the operator this)")),
+            VpKey::None => b.status(Mark::Info, "You have no key for this server yet. It is made when you first test it."),
+            VpKey::Damaged(why) => b.status(Mark::Error, &format!("Your key file for this server cannot be used: {why}")),
+        }
+        match m.vp.note(&s.addr) {
+            Some(VpNote::Testing) => b.status(Mark::Info, "Testing: connecting and signing in ..."),
+            Some(VpNote::SignedIn { new_player }) => b.status(
+                Mark::Ok,
+                if *new_player {
+                    "Test passed: signed in. The server did not know this key before; you are new there."
+                } else {
+                    "Test passed: signed in. The server knows this key."
+                },
+            ),
+            Some(VpNote::Failed(w)) => b.status(Mark::Error, w),
+            Some(VpNote::Said(mark, w)) => b.status(*mark, w),
+            Some(VpNote::Changed(seen)) => b.message_with(
+                Mark::Warn,
+                "This server's fingerprint changed",
+                &format!(
+                    "It showed {} but you pinned {}. Either its operator renewed its certificate (your key for it is then \
+                     new, and your old runs stay under the old key) or something else answers at this address. Trust it \
+                     only if the operator told you.",
+                    server_fingerprint(seen),
+                    s.cert.as_ref().map_or_else(String::new, server_fingerprint)
+                ),
+                vec![Ctrl::button(VP_KEEP[i], "Keep the old one"), Ctrl::button(VP_TRUST[i], "Trust the new one")],
+            ),
+            None => {}
+        }
+        let have = matches!(key, VpKey::Have(_));
+        b.buttons(
+            Align::Left,
+            vec![
+                Ctrl::Button { id: VP_TEST[i], text: "Test".into(), primary: false, enabled: !busy },
+                Ctrl::Button { id: VP_EXPORT[i], text: "Export key".into(), primary: false, enabled: have },
+                Ctrl::Button { id: VP_DELETE[i], text: "Delete key".into(), primary: false, enabled: have },
+                Ctrl::button(VP_REMOVE[i], "Remove server"),
+            ],
+        );
+    }
+    if !o.servers.is_empty() {
+        b.row_note("Remove server forgets the address and its pin; a key you made stays until you delete it.");
+    }
 }
 
 /// The room code the page shows and Copy copies: a running host's own (the meeting server may have given another room
@@ -5426,13 +5586,192 @@ impl App<'_> {
         let m = &mut self.model;
         m.online_report = (m.online.on && m.online.portmap).then(|| self.env.online_report()).flatten();
         m.online_code = (m.online.on && m.online.mode == super::online::Mode::Host).then(|| self.env.online_host_code(&m.online));
+        self.refresh_vp_keys();
+    }
+
+    /// Reads the player's key for each listed server (only with Online and Verified play on: else no key file is
+    /// touched).
+    fn refresh_vp_keys(&mut self) {
+        use super::model::VpKey;
+        let m = &mut self.model;
+        m.vp.keys = if m.online.on && m.online.verified {
+            m.online
+                .servers
+                .iter()
+                .map(|s| match s.cert {
+                    None => VpKey::None,
+                    Some(c) => match self.env.vp_key(&c) {
+                        Ok(Some(fp)) => VpKey::Have(fp),
+                        Ok(None) => VpKey::None,
+                        Err(e) => VpKey::Damaged(e),
+                    },
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    }
+
+    /// Re-reads the page's online data (tests).
+    #[cfg(test)]
+    pub fn refresh_online_code_for_test(&mut self) {
+        self.refresh_online_code();
+    }
+
+    /// A connection test is running (the window keeps polling).
+    pub fn vp_busy(&self) -> bool {
+        self.vp_rx.is_some()
+    }
+
+    fn poll_vp(&mut self) -> bool {
+        use ob_net::verified::Probe;
+        let Some(rx) = &self.vp_rx else { return false };
+        let (addr, r) = match rx.try_recv() {
+            Ok(d) => d,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.vp_rx = None;
+                self.model.vp.notes.retain(|(_, n)| *n != VpNote::Testing);
+                return true;
+            }
+        };
+        self.vp_rx = None;
+        let idx = self.model.online.servers.iter().position(|s| s.addr == addr);
+        let note = match (r, idx) {
+            (_, None) => {
+                // The server was removed while the test ran: nothing to say.
+                self.model.vp.clear_note(&addr);
+                self.refresh_vp_keys();
+                return true;
+            }
+            (Err(w), _) => VpNote::Failed(w),
+            (Ok(Probe::SignedIn { cert, new_player }), Some(i)) => {
+                if self.model.online.servers[i].cert.is_none() {
+                    // First contact: its certificate is pinned from now on.
+                    self.model.online.servers[i].cert = Some(cert);
+                    self.save_online_prefs();
+                }
+                VpNote::SignedIn { new_player }
+            }
+            (Ok(Probe::Reached { cert }), Some(i)) => {
+                if self.model.online.servers[i].cert.is_none() {
+                    self.model.online.servers[i].cert = Some(cert);
+                    self.save_online_prefs();
+                }
+                VpNote::Said(Mark::Ok, "The server answered.".into())
+            }
+            (Ok(Probe::CertChanged { seen }), _) => VpNote::Changed(seen),
+        };
+        self.model.vp.set_note(&addr, note);
+        self.refresh_vp_keys();
+        true
+    }
+
+    fn save_online_prefs(&mut self) {
+        if let Err(e) = self.env.save_online(&self.model.online) {
+            self.model.message = Some((Mark::Error, format!("Online settings not saved: {e}")));
+        }
+    }
+
+    fn vp_export(&mut self, i: usize, dest: &Path) {
+        let Some(s) = self.model.online.servers.get(i).cloned() else { return };
+        let note = match s.cert.map(|c| self.env.vp_export_key(&c, dest)) {
+            Some(Ok(Some(p))) => VpNote::Said(Mark::Ok, format!("Key written to {}. Keep that file private.", p.display())),
+            Some(Ok(None)) | None => VpNote::Said(Mark::Info, "There is no key to export.".into()),
+            Some(Err(e)) => VpNote::Said(Mark::Error, format!("Could not export the key: {e}")),
+        };
+        self.model.vp.set_note(&s.addr, note);
+        self.refresh_vp_keys();
+    }
+
+    fn vp_delete(&mut self, i: usize) {
+        let Some(s) = self.model.online.servers.get(i).cloned() else { return };
+        let note = match s.cert.map(|c| self.env.vp_delete_key(&c)) {
+            Some(Ok(true)) => VpNote::Said(Mark::Ok, "Key deleted.".into()),
+            Some(Ok(false)) | None => VpNote::Said(Mark::Info, "There was no key to delete.".into()),
+            Some(Err(e)) => VpNote::Said(Mark::Error, format!("Could not delete the key: {e}")),
+        };
+        self.model.vp.set_note(&s.addr, note);
+        self.refresh_vp_keys();
+        self.st.focus = Some(VP_TEST[i.min(VP_TEST.len() - 1)]);
+    }
+
+    /// The verified-play buttons of the Online page (Online and Verified play on; the switch itself is handled first).
+    fn vp_event(&mut self, e: &Event) {
+        use super::online::{MAX_SERVERS, VpServer, check_server_address};
+        if let Event::Edit("vp_add", ed) = e {
+            apply_edit(&mut self.model.vp.add, &mut self.st.cursor, ed);
+            self.model.vp.add = self.model.vp.add.chars().filter(|c| !c.is_whitespace()).take(64).collect();
+            self.model.vp.add_problem = None;
+            return;
+        }
+        let Event::Activate(id) = e else { return };
+        let at = |ids: &[Id; 6]| ids.iter().position(|x| x == id).filter(|i| *i < self.model.online.servers.len());
+        if matches!(*id, "vp_add" | "vp_add_btn") {
+            let r = check_server_address(&self.model.vp.add).and_then(|a| {
+                let addr = a.to_string();
+                if self.model.online.servers.iter().any(|s| s.addr == addr) {
+                    Err("That server is already in the list.".to_string())
+                } else if self.model.online.servers.len() >= MAX_SERVERS {
+                    Err(format!("The list holds at most {MAX_SERVERS} servers. Remove one first."))
+                } else {
+                    Ok(addr)
+                }
+            });
+            match r {
+                Ok(addr) => {
+                    self.model.online.servers.push(VpServer { addr, cert: None });
+                    self.model.vp.add.clear();
+                    self.model.vp.add_problem = None;
+                    self.save_online_prefs();
+                }
+                Err(w) => self.model.vp.add_problem = Some(w),
+            }
+        } else if let Some(i) = at(&VP_TEST) {
+            if self.vp_rx.is_some() {
+                return;
+            }
+            let s = self.model.online.servers[i].clone();
+            let Ok(addr) = s.addr.parse() else { return };
+            let name = self.model.online.name.trim().to_string();
+            self.model.vp.set_note(&s.addr, VpNote::Testing);
+            self.vp_rx = Some(self.env.vp_probe(super::model::VpProbeReq { addr, pinned: s.cert, name }));
+        } else if let Some(i) = at(&VP_EXPORT) {
+            let dest = self.env.home().unwrap_or_default();
+            self.model.ask = Some(Dialog::VpExportKey(i, dest));
+        } else if let Some(i) = at(&VP_DELETE) {
+            self.model.ask = Some(Dialog::VpDeleteKey(i));
+        } else if let Some(i) = at(&VP_REMOVE) {
+            let s = self.model.online.servers.remove(i);
+            self.model.vp.clear_note(&s.addr);
+            self.save_online_prefs();
+            self.st.focus = Some("vp_add");
+        } else if let Some(i) = at(&VP_TRUST) {
+            let s = self.model.online.servers[i].clone();
+            if let Some(VpNote::Changed(seen)) = self.model.vp.note(&s.addr).cloned() {
+                self.model.online.servers[i].cert = Some(seen);
+                self.model.vp.set_note(
+                    &s.addr,
+                    VpNote::Said(Mark::Info, "Pinned the new fingerprint. Test again to sign in with your key for it.".into()),
+                );
+                self.save_online_prefs();
+            }
+        } else if let Some(i) = at(&VP_KEEP) {
+            let a = self.model.online.servers[i].addr.clone();
+            self.model.vp.clear_note(&a);
+        }
+        self.refresh_vp_keys();
     }
 
     fn online_event(&mut self, e: &Event) {
         use super::online::{Mode, OnlinePrefs};
         let before = self.model.online.clone();
+        if self.model.online.on && self.model.online.verified {
+            self.vp_event(e);
+        }
         match e {
             Event::Toggle("online_on") => self.model.online.on = !self.model.online.on,
+            Event::Toggle("vp_on") if self.model.online.on => self.model.online.verified = !self.model.online.verified,
             Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;

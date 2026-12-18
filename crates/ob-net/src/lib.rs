@@ -16,7 +16,8 @@
 //!   (direct, then punched, then relayed);
 //! - [`relay`]: the relay's protocol and the socket layers on both sides (channels to synthetic addresses);
 //! - [`link`]: a seeded lossy link (latency, jitter, loss, reordering) in the socket layer, for tests;
-//! - [`clock`]: the clock offset estimate.
+//! - [`clock`]: the clock offset estimate;
+//! - [`player_key`] and [`verified`]: the player's per-server key and the verified-play sign-in and run submission.
 //!
 //! Nothing here opens a socket until [`Client::connect`] or [`listen`] is called.
 
@@ -27,11 +28,13 @@ pub mod identity;
 pub mod discovery;
 pub mod link;
 pub mod pake;
+pub mod player_key;
 pub mod punch;
 pub mod relay;
 pub mod rendezvous;
 pub mod portmap;
 pub mod status;
+pub mod verified;
 mod plain_socket;
 pub mod stats;
 mod tls;
@@ -45,7 +48,7 @@ pub use punch::{PathKind, PunchHandle};
 pub use relay::{RelayHandle, RelayVia};
 pub use stats::NetStats;
 pub use status::{ConnStatus, Phase, Route};
-pub use tls::{FINGERPRINT_LEN, fingerprint_of};
+pub use tls::{FINGERPRINT_LEN, fingerprint_of, grouped_hex};
 
 pub use quinn;
 
@@ -62,8 +65,20 @@ pub fn network_attempts() -> u64 {
     ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+thread_local! {
+    static ATTEMPTS_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Like [`network_attempts`], but only the attempts made on the calling thread. Every entry point counted here is
+/// called synchronously on the caller's thread, so a test that drives one game instance on its own thread reads
+/// exactly that instance's attempts, however many other tests run beside it in the same process.
+pub fn network_attempts_here() -> u64 {
+    ATTEMPTS_HERE.with(|c| c.get())
+}
+
 pub(crate) fn note_attempt() {
     ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ATTEMPTS_HERE.with(|c| c.set(c.get() + 1));
 }
 
 /// How long a client lets each wait of a connection take while it keeps making progress (the server's whole-join cap, `ob-server`'s `join_cap_us`).
@@ -133,7 +148,20 @@ pub fn listen_as(
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     let socket = std::net::UdpSocket::bind(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
-    endpoint_on(socket, identity, rendezvous)
+    endpoint_on(socket, identity, if rendezvous { tls::Service::Meeting } else { tls::Service::Game })
+}
+
+/// [`listen`] for a verified-play server (it answers [`ob_net_proto::verified::VERIFIED_ALPN`] and nothing else).
+pub fn listen_verified(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+) -> Result<quinn::Endpoint, NetError> {
+    note_attempt();
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let socket = std::net::UdpSocket::bind(addr)?;
+    let socket = link::wrap_socket(socket, link, &*runtime)?;
+    endpoint_on(socket, identity, tls::Service::Verified)
 }
 
 /// A meeting server that is also a relay: relay messages on its port go to `service`, QUIC to the endpoint.
@@ -145,7 +173,7 @@ pub fn listen_relay_server(
 ) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
-    endpoint_on(relay::DemuxSocket::new(socket, service), identity, true)
+    endpoint_on(relay::DemuxSocket::new(socket, service), identity, tls::Service::Meeting)
 }
 
 /// [`listen`] for a game's server that relayed joiners may reach through the relay at `relay`: the same socket also
@@ -159,7 +187,7 @@ pub fn listen_relayed(
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
     let (socket, handle) = relay::RelaySocket::new(socket, relay, false)?;
-    Ok((endpoint_on(socket, identity, false)?, handle))
+    Ok((endpoint_on(socket, identity, tls::Service::Game)?, handle))
 }
 
 /// [`listen`] for a host that registers with a meeting server: the listening socket punches when the meeting server
@@ -182,15 +210,15 @@ pub fn listen_meeting(
         }
         None => (socket, None),
     };
-    Ok((endpoint_on(socket, identity, false)?, punch, relay))
+    Ok((endpoint_on(socket, identity, tls::Service::Game)?, punch, relay))
 }
 
 fn endpoint_on(
     socket: Arc<dyn quinn::AsyncUdpSocket>,
     identity: &ServerIdentity,
-    rendezvous: bool,
+    service: tls::Service,
 ) -> Result<quinn::Endpoint, NetError> {
-    let crypto = tls::server_crypto(identity, rendezvous)?;
+    let crypto = tls::server_crypto(identity, service)?;
     let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     cfg.transport_config(Arc::new(transport_config()));
     cfg.migration(false);

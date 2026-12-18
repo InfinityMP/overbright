@@ -96,6 +96,7 @@ impl Game {
             // clears the search timer); Back from the list goes to UI_Main
             // (0x4FB740: the network closed, 0x5031B0(0)).
             Menu::LanServers(..) => self.lan_servers_key(key)?,
+            Menu::TrialBoard(..) => self.trial_board_key(key)?,
             // Credits (0x4B87B0): Back → UI_OptionsMain.
             Menu::Credits(..) => self.credits_key(key)?,
             Menu::Controls(..) => self.controls_key(key, now)?,

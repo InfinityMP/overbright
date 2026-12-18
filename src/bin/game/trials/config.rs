@@ -1,0 +1,107 @@
+//! Where verified play is set up: the launcher's two environment variables (crates/ob-launcher `online.rs`). Both are
+//! set only with Online and Verified play on and a server listed; with either missing nothing of this feature exists.
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+/// A verified-play server of the player's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Server {
+    pub(crate) addr: SocketAddr,
+    /// The pinned certificate's SHA-256 (None: not contacted yet).
+    pub(crate) cert: Option<[u8; 32]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Config {
+    pub(crate) servers: Vec<Server>,
+    /// The folder of the player's keys.
+    pub(crate) keys: PathBuf,
+    /// The name the board shows (`OVERBRIGHT_ONLINE_NAME`).
+    pub(crate) name: String,
+}
+
+fn parse_hex32(t: &str) -> Option<[u8; 32]> {
+    if t.len() != 64 || !t.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+impl Config {
+    /// The set-up from the environment: None unless both variables are set and name a server.
+    pub(crate) fn from_env() -> Option<Config> {
+        Self::from_vars(|k| std::env::var(k).ok())
+    }
+
+    pub(crate) fn from_vars(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
+        let list = get("OVERBRIGHT_ONLINE_VERIFIED").filter(|s| !s.trim().is_empty())?;
+        let keys = PathBuf::from(get("OVERBRIGHT_ONLINE_KEYS").filter(|s| !s.trim().is_empty())?);
+        let servers: Vec<Server> = list
+            .split(';')
+            .filter_map(|e| {
+                let (addr, cert) = match e.trim().split_once('@') {
+                    Some((a, c)) => (a, parse_hex32(c)),
+                    None => (e.trim(), None),
+                };
+                Some(Server { addr: addr.parse().ok()?, cert })
+            })
+            .collect();
+        if servers.is_empty() {
+            return None;
+        }
+        let name = get("OVERBRIGHT_ONLINE_NAME")
+            .map(|n| n.trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Player".into());
+        Some(Config { servers, keys, name })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+    }
+
+    #[test]
+    fn nothing_without_both_variables_and_a_server() {
+        assert!(Config::from_vars(vars(&[])).is_none());
+        assert!(Config::from_vars(vars(&[("OVERBRIGHT_ONLINE_VERIFIED", "127.0.0.1:27030")])).is_none());
+        assert!(Config::from_vars(vars(&[("OVERBRIGHT_ONLINE_KEYS", "/k")])).is_none());
+        assert!(
+            Config::from_vars(vars(&[
+                ("OVERBRIGHT_ONLINE_VERIFIED", "not an address"),
+                ("OVERBRIGHT_ONLINE_KEYS", "/k")
+            ]))
+            .is_none()
+        );
+        assert!(
+            Config::from_vars(vars(&[("OVERBRIGHT_ONLINE_VERIFIED", " "), ("OVERBRIGHT_ONLINE_KEYS", "/k")])).is_none()
+        );
+    }
+
+    #[test]
+    fn the_list_is_read_with_its_pins() {
+        let cert = "ab".repeat(32);
+        let list: &'static str = Box::leak(format!("127.0.0.1:27030@{cert};10.0.0.2:27030;bad").into_boxed_str());
+        let pairs: &'static [(&str, &str)] = Box::leak(
+            vec![
+                ("OVERBRIGHT_ONLINE_VERIFIED", list),
+                ("OVERBRIGHT_ONLINE_KEYS", "/k"),
+                ("OVERBRIGHT_ONLINE_NAME", "Ann"),
+            ]
+            .into_boxed_slice(),
+        );
+        let c = Config::from_vars(vars(pairs)).unwrap();
+        assert_eq!(c.servers.len(), 2);
+        assert_eq!(c.servers[0].cert, Some([0xab; 32]));
+        assert_eq!(c.servers[1].cert, None);
+        assert_eq!(c.name, "Ann");
+    }
+}

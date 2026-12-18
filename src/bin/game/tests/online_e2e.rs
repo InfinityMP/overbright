@@ -11,7 +11,8 @@ use ob_presence::RemotePlayers;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-/// The tests share the process-wide attempt counter: one at a time.
+/// The loopback tests run one at a time (they share ports and timing). The Online-off tests do not need it: they read
+/// the per-thread counters, which only their own game bumps.
 pub(super) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn names() -> Vec<String> {
@@ -1002,28 +1003,30 @@ fn the_host_lets_a_removed_player_back_in_from_the_pause_menu() {
 /// With Online off nothing opens a socket: no `Net`, no network attempt, in the game and in building its menus.
 #[test]
 fn online_off_makes_no_network_attempt() {
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let before = ob_net::network_attempts();
+    let before = ob_net::network_attempts_here();
+    let keys = ob_net::player_key::key_store_uses_here();
     assert!(OnlineConfig::from_vars(|_| None).is_none());
     let p = crate::online_race::OnlinePlay::default();
     assert!(p.net.is_none());
     let v = screens::explore_pause_menu_online(false, false, false, true);
     assert!(v.iter().all(|o| o.action != Action::OnlineRace), "the native list is unchanged");
-    assert_eq!(ob_net::network_attempts(), before);
+    assert_eq!(ob_net::network_attempts_here(), before);
+    assert_eq!(ob_net::player_key::key_store_uses_here(), keys, "no verified-play key is read or made");
 }
 
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_game_without_online_ticks_without_a_network_attempt() {
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let before = ob_net::network_attempts();
+    let before = ob_net::network_attempts_here();
+    let keys = ob_net::player_key::key_store_uses_here();
     let mut game = Game::new().unwrap();
     game.online_net_start();
     for _ in 0..30 {
         game.step_for(1.0 / 60.0).unwrap();
     }
     assert!(game.online_play.net.is_none());
-    assert_eq!(ob_net::network_attempts(), before, "no socket was opened");
+    assert_eq!(ob_net::network_attempts_here(), before, "no socket was opened");
+    assert_eq!(ob_net::player_key::key_store_uses_here(), keys, "no verified-play key was read or made");
 }
 
 /// A player busy in a career race, a shop or a shop scene is never pulled into the host's online race: its game does

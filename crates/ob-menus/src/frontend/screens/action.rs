@@ -56,6 +56,19 @@ pub enum Action {
     SavedRaces,
     /// The nth preset of that list.
     SavedRace(usize),
+    /// Clone extra (Time Trials, listed in the mode strip only with verified play on and a server listed): the
+    /// server's trials.
+    TimeTrials,
+    /// The nth trial of the list (its Race and Board choices follow).
+    Trial(usize),
+    /// Race the picked trial (its car is chosen next).
+    TrialRace,
+    /// The picked trial's board.
+    TrialBoard,
+    /// The nth car of the trial's class.
+    TrialCar(usize),
+    /// The nth row of the board: race its ghost.
+    TrialRow(usize),
     // UI_OptionsMain (0x4B6240)
     Setting(u32),
     // UI_PauseOptionsMain (0x4C3000): the same handlers (0x49A620…) set

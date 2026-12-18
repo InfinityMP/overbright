@@ -116,7 +116,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             let id = ServerIdentity::generate().unwrap();
-            let mut scfg = quinn::ServerConfig::with_crypto(Arc::new(tls::server_crypto(&id, false).unwrap()));
+            let mut scfg = quinn::ServerConfig::with_crypto(Arc::new(tls::server_crypto(&id, tls::Service::Game).unwrap()));
             scfg.transport_config(Arc::new(crate::transport_config()));
             let runtime = quinn::default_runtime().unwrap();
             let s = PlainSocket::wrap(std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap();

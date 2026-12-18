@@ -170,6 +170,9 @@ pub struct Streamer<W: std::io::Write> {
     /// The header of a run with the inputs channel, written with the first frame (whether the run has sound is
     /// known then: the window opens its audio after the recording started).
     held_header: Option<Header>,
+    /// Each input line as written (no newline), handed on as well: a verified trial streams them live (#732). None:
+    /// nothing but the file.
+    pub input_tap: Option<Box<dyn FnMut(&str) + Send>>,
 }
 
 impl<W: std::io::Write> Streamer<W> {
@@ -195,6 +198,7 @@ impl<W: std::io::Write> Streamer<W> {
             marks: 0,
             marked: 0,
             held_header: None,
+            input_tap: None,
         }
     }
 
@@ -444,7 +448,12 @@ impl<W: std::io::Write> Streamer<W> {
         if self.channels.inputs {
             // A tick nothing was noted for (no driving input read) still has its line: the replay puts it back.
             let i = input.unwrap_or_default();
-            self.put(&Line::Input(Input { tick: self.tick, dt, ..i }))?;
+            let line = Line::Input(Input { tick: self.tick, dt, ..i }).write();
+            writeln!(self.out, "{line}")?;
+            self.lines += 1;
+            if let Some(tap) = self.input_tap.as_mut() {
+                tap(&line);
+            }
         }
         // The player's problem marks: where the car is now, the checkpoint it heads for.
         let next = frame.cars.iter().find(|c| c.id == 0).map_or(0, |c| if c.place > 0 { c.checkpoint + 1 } else { 0 });

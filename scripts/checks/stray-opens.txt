@@ -98,9 +98,12 @@ crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves,
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	1	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
+crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
+crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)
 crates/ob-net/src/portmap.rs	1	system files (/proc/net/route, the default route's gateway for the NAT-PMP request)
 crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state file (ob.state) the player or a tester names
+src/bin/game/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
 crates/ob-assets/src/mod_packs/gameplay.rs	1	the player's packs and mods (user-chosen paths): the gameplay files a run file's data hash covers (tests write their own scratch files)

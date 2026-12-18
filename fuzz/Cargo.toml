@@ -26,6 +26,9 @@ path = "../crates/ob-formats"
 [dependencies.ob-menus]
 path = "../crates/ob-menus"
 
+[dependencies.ob-verify]
+path = "../crates/ob-verify"
+
 [dependencies.ob-sim]
 path = "../crates/ob-sim"
 
@@ -235,6 +238,13 @@ bench = false
 [[bin]]
 name = "feng_font"
 path = "fuzz_targets/feng_font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "run_verify"
+path = "fuzz_targets/run_verify.rs"
 test = false
 doc = false
 bench = false
