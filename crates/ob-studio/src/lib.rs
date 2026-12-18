@@ -19,6 +19,7 @@ pub mod bench_runs;
 pub mod bisect;
 pub mod builds;
 pub mod career_board;
+pub mod districts;
 pub mod places;
 pub mod career_check;
 pub mod cars;

@@ -1185,6 +1185,8 @@ pub const SAVES_LAST_APPLY: &str = "Last apply";
 pub const SAVES_UNDONE: &str = "The copy is back to its earlier state";
 pub const SAVES_NOTHING_TO_UNDO: &str = "No earlier state to go back to";
 pub const SAVES_EXPERIMENTAL: &str = "Experimental";
+/// Under a Data table that has experimental columns (shared with `data show`).
+pub const DATA_EXPERIMENTAL_NOTE: &str = ob_studio::data::EXPERIMENTAL_NOTE;
 pub const SAVES_EXPERIMENTAL_NOTE: &str = "Experimental fields are written where the file keeps them, but what the game does with an unusual value is not traced. They change the copy only.";
 pub const SAVES_ESC_AGAIN: &str = "The draft is not applied: Esc again closes the copy and drops it";
 pub const SAVES_ENTER_TO_TYPE: &str = "Enter types a new value; on and off fields switch with Enter";
@@ -1685,6 +1687,7 @@ pub const ALL: &[&str] = &[
     SAVES_NOTHING_TO_UNDO,
     SAVES_EXPERIMENTAL,
     SAVES_EXPERIMENTAL_NOTE,
+    DATA_EXPERIMENTAL_NOTE,
     SAVES_ESC_AGAIN,
     SAVES_ENTER_TO_TYPE,
     SAVES_BANK,

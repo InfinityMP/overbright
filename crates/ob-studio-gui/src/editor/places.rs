@@ -204,7 +204,7 @@ pub fn screen(layer: &Layer, proj: &Proj, rect: Rect) -> Vec<Option<Pos2>> {
 
 /// The ground point under screen point `at` in the plane `z` metres up: the overview's x, y, or where the camera's
 /// ray meets the plane (None: the ray does not reach it).
-fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2, z: f32) -> Option<Vec2> {
+pub(super) fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2, z: f32) -> Option<Vec2> {
     match super::viewport::top_view(ctx) {
         Some((top, shown)) => Some(top.to_world(shown, at)),
         None => {

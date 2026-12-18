@@ -965,3 +965,66 @@ fn every_data_tab_draws_readable_labels_and_cells_with_the_games_records() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+/// The career values whose reaction to an unusual value was not traced: their column headers carry the save
+/// editor's word under the label, the table says what it means, and a column that is traced carries neither; drawn
+/// at every review size inside the header and the page.
+#[test]
+fn experimental_career_columns_are_labelled_and_the_traced_ones_are_not() {
+    use ob_asset_format::records as rec;
+    let dir = maps("experimental-columns");
+    let originals = |kind: &str| -> Vec<Vec<u8>> {
+        (0..3)
+            .map(|i| {
+                let mut r = vec![0u8; rec::record_size(kind)];
+                if kind == rec::EVENT {
+                    r.extend_from_slice(format!("EV{i}").as_bytes());
+                } else if kind == rec::SPONSOR {
+                    r.extend_from_slice(format!("SP{i}").as_bytes());
+                }
+                r
+            })
+            .collect()
+    };
+    for (kind, labelled) in [(rec::EVENT, true), (rec::SPONSOR, false)] {
+        let rows = ob_studio::records::rows(&originals(kind), &rec::File::new(kind), &rec::Stack::new());
+        assert!(!rows.is_empty(), "{kind}");
+        let experimental: Vec<&str> = ob_studio::data::columns(kind).iter().filter(|c| c.experimental).map(|c| c.label).collect();
+        assert_eq!(!experimental.is_empty(), labelled, "{kind}: {experimental:?}");
+        let drawn = matrix::page(
+            &format!("data experimental {kind}"),
+            3,
+            |_, _| {
+                let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+                s.go(&Address::parse("ob://harbour-edits/@data").unwrap()).unwrap();
+                s.data.set_kind(kind, &rows);
+                s.data.row = Some(1);
+                s
+            },
+            |s, l, size, _| {
+                let mut bad = vec![];
+                let (out, _) = frames(s, (size.w, size.h), matrix::scale_of(size), 1);
+                let texts = shown_texts(&out);
+                let head = s.data.last.header.unwrap_or(egui::Rect::NOTHING);
+                let tags = texts.iter().filter(|(x, r, _)| x == "Experimental" && head.contains_rect(r.shrink(0.5))).count();
+                if labelled && tags == 0 {
+                    bad.push(format!("{kind}: no column header carries Experimental in {head:?}"));
+                }
+                if !labelled && texts.iter().any(|(x, _, _)| x.contains("Experimental")) {
+                    bad.push(format!("{kind}: a traced table says Experimental"));
+                }
+                let note = texts.iter().any(|(x, r, whole)| x.starts_with("Experimental: ") && x.contains("not traced") && r.width() >= 0.5 * whole);
+                if labelled && !note && l.view.width() > 600.0 {
+                    bad.push(format!("{kind}: the note under the title is not drawn"));
+                }
+                if labelled {
+                    // The header grew by one line; the rows still start under it and inside the page.
+                    bad.extend(matrix::inside_view(l, &s.data.last.rows));
+                }
+                bad
+            },
+        );
+        assert!(drawn >= 12, "{kind}: {drawn}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

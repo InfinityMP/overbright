@@ -13,6 +13,7 @@ pub mod lamps;
 pub mod menu;
 pub mod modes;
 pub mod overlay;
+pub mod districts;
 pub mod places;
 pub mod props;
 pub mod race_strip;

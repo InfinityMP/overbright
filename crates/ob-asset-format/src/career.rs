@@ -636,6 +636,48 @@ pub fn catalog(kind: &str) -> Vec<records::Field> {
         .collect()
 }
 
+/// The editable values whose reader is traced but whose reaction to an **unusual** value is not (docs/modding/career.md,
+/// "Experimental values"): the game reads a table or array of a fixed size with them, or a range the trace covers is
+/// narrower than the one the record's type allows. Studio labels these Experimental in the Data grid and on the command
+/// line; every other editable career value is **traced** for any value its type holds. `key` is a field's key with its
+/// numbers written as `#` (`race.#.laps`). Marked from the traced ranges in docs/formats/career-1.md and career-2.md,
+/// not from a probe of the original's reaction.
+pub const UNTRACED: &[(&str, &str, &str)] = &[
+    (
+        "event",
+        "traffic",
+        "the race's traffic level picks a row of the traffic tables; levels 0 to 3 are the traced ones",
+    ),
+    (
+        "event",
+        "throttle",
+        "the AI throttle level picks one of four caps (0.93, 0.97, 1.0, 1.0, 0x783A28); no bound on it was traced",
+    ),
+    (
+        "event",
+        "race.#.laps",
+        "the standings and the lap chart are traced for up to 21 laps (10 or 11 rows in the chart); the field holds up to 99",
+    ),
+    (
+        "stage",
+        "skill.#",
+        "the opponents' skill is traced from 0 to 10 (the car pick compares it with scaled ratings); other values are not",
+    ),
+    (
+        "track",
+        "drag_fill_m.#",
+        "the drag set-up fill's step is traced at 31 m; what 0x42E4A0 does with a very small or large step is not",
+    ),
+];
+
+/// Why a value of `kind`'s field `key` is experimental, or `None` when its reader is traced for any value
+/// ([`UNTRACED`]).
+pub fn untraced(kind: &str, key: &str) -> Option<&'static str> {
+    let shape: String =
+        key.split('.').map(|w| if !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit()) { "#" } else { w }).collect::<Vec<_>>().join(".");
+    UNTRACED.iter().find(|(k, f, _)| *k == kind && *f == shape).map(|(_, _, why)| *why)
+}
+
 // ---- the string pool and the names ------------------------------------------------------------------------------
 
 /// The career's string pool: NUL-terminated strings laid end to end. The kind takes it only when every string is

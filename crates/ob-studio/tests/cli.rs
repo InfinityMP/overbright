@@ -1546,6 +1546,50 @@ fn the_dyno_reads_a_car_and_holds_edits_to_the_games_range_until_the_mod_opts_in
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// One career event as the game's file stores it (its name after the record's bytes).
+fn event_env() -> Env {
+    use ob_asset_format::records as rec;
+    let mut e = vec![0u8; rec::EVENT_SIZE];
+    e[0x30..0x34].copy_from_slice(&1500u32.to_le_bytes());
+    e[0x7D] = 3;
+    e.extend_from_slice(b"S2_CIRCUIT_3");
+    Env { records: Box::new(move |_, kind| Ok(if kind == rec::EVENT { vec![e.clone()] } else { Vec::new() })), ..env() }
+}
+
+#[test]
+fn career_values_the_original_was_not_traced_for_are_labelled_experimental_on_the_command_line() {
+    let (_s, dir) = fixture("cli-career-experimental", false);
+    let e = event_env();
+    let show = |words: &[&str]| run(words, &dir, &e);
+    // Which columns are labelled: the table lists them, and the JSON carries the flag on exactly those.
+    let (code, out, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event"]);
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(out.contains("experimental: race.0.laps, race.1.laps, race.2.laps, race.3.laps, traffic, throttle"), "{out}");
+    assert!(!out.contains("experimental: purse") && !out.contains(", purse"), "{out}");
+    let (_, json, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event", "--json"]);
+    let v: Value = serde_json::from_str(&json).unwrap();
+    let flagged: Vec<&str> =
+        v["columns"].as_array().unwrap().iter().filter(|c| c["experimental"] == true).filter_map(|c| c["field"].as_str()).collect();
+    assert_eq!(flagged, ["race.0.laps", "race.1.laps", "race.2.laps", "race.3.laps", "traffic", "throttle"]);
+    // Narrowed to a traced column, there is no note.
+    let (_, out, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event", "--columns", "purse"]);
+    assert!(!out.contains("experimental"), "{out}");
+    // A kind that is not the career's has no experimental column.
+    let (_, out, _) = show(&["data", "kinds", "--mod", "<mod>"]);
+    assert!(out.contains("throttle (experimental)") && !out.contains("purse (experimental)"), "{out}");
+    // An edit of a traced value says nothing; an edit of an experimental one says so and names why.
+    let set = |field: &str, value: &str| {
+        run(&["data", "set", "--mod", "<mod>", "--kind", "event", "--row", "event:S2_CIRCUIT_3", "--field", field, "--value", value, "--dry-run"], &dir, &e)
+    };
+    let (code, out, _) = set("purse", "2000");
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(!out.contains("experimental"), "{out}");
+    let (code, out, _) = set("throttle", "9");
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(out.contains("experimental: throttle: the AI throttle level"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn bench_env() -> Env {
     use ob_asset_format::records as rec;
     let car = |name: &str, k: f64| {

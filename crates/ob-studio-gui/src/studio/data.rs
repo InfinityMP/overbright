@@ -543,7 +543,7 @@ impl Page {
                 }
                 let col = if cur && focused { rgb(t.on_play) } else if cur { rgb(t.lime) } else { rgb(t.ink) };
                 p.text(r.center(), Align2::CENTER_CENTER, label, draw::label_font(15.0), col);
-                if super::draw::named(ui.interact(r, egui::Id::new(("data-kind", k)), egui::Sense::click()), label).clicked() {
+                if super::draw::named(ui.interact(r, egui::Id::new(("data-sub-kind", k)), egui::Sense::click()), label).clicked() {
                     self.kind_pick = Some(k);
                 }
                 sx = r.right() + 6.0;
@@ -632,6 +632,19 @@ impl Page {
             clip.text(pos2(inner.left(), top + 11.0), Align2::LEFT_CENTER, n, font("body", 13.0), rgb(t.lime));
         }
         top += 26.0;
+        // A table with experimental columns says what that means, in the save editor's words, until a note of the
+        // page's own replaces it.
+        if self.note.is_none() && !self.on_dyno() && grid.columns.iter().any(|c| c.experimental) {
+            let mut clip = p.clone();
+            clip.set_clip_rect(Rect::from_min_max(pos2(inner.left(), top - 26.0), pos2(bx, top - 4.0)));
+            clip.text(
+                pos2(inner.left(), top - 15.0),
+                Align2::LEFT_CENTER,
+                format!("{}: {}", words::t(words::SAVES_EXPERIMENTAL), words::t(words::DATA_EXPERIMENTAL_NOTE)),
+                font("body", 13.0),
+                crate::editor::overlay::colour::WARN,
+            );
+        }
         if self.on_dyno() {
             let body = Rect::from_min_max(pos2(inner.left(), top), inner.max);
             self.grid = Some(grid);
@@ -677,19 +690,22 @@ impl Page {
             }
         }
         let cols_x = |top: f32, h: f32| Rect::from_min_size(pos2(x0, top), vec2(width, h));
-        // The header.
-        let head = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), HEAD_H));
+        // The header: a second line under the label of an experimental column says so (the save editor's word and
+        // colour), so a table that has one is a little taller.
+        let any_experimental = grid.columns.iter().any(|c| c.experimental);
+        let head_h = if any_experimental { HEAD_H + 12.0 } else { HEAD_H };
+        let head = Rect::from_min_size(pos2(inner.left(), top), vec2(inner.width(), head_h));
         p.rect_filled(head, 6.0, theme::over(t.panel, t.slab.over(t.page)));
         drawn.header = Some(head);
-        let head_view = cols_x(top, HEAD_H);
+        let head_view = cols_x(top, head_h);
         if name_w > 0.0 {
             let mut clip = p.clone();
-            clip.set_clip_rect(Rect::from_min_size(pos2(inner.left(), top), vec2(name_w - 6.0, HEAD_H)));
-            clip.text(pos2(inner.left() + 10.0, top + HEAD_H / 2.0), Align2::LEFT_CENTER, words::t(words::NAME), font(LABEL, 14.0), rgb(t.dim));
+            clip.set_clip_rect(Rect::from_min_size(pos2(inner.left(), top), vec2(name_w - 6.0, head_h)));
+            clip.text(pos2(inner.left() + 10.0, top + head_h / 2.0), Align2::LEFT_CENTER, words::t(words::NAME), font(LABEL, 14.0), rgb(t.dim));
         }
         let mut cx = x0 - self.hscroll;
         for (i, c) in grid.columns.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(cx, top), vec2(widths[i], HEAD_H));
+            let r = Rect::from_min_size(pos2(cx, top), vec2(widths[i], head_h));
             if r.right() < head_view.left() || r.left() > head_view.right() {
                 cx += widths[i];
                 continue;
@@ -711,14 +727,28 @@ impl Page {
             }
             let mut clip = p.clone();
             clip.set_clip_rect(r.shrink2(vec2(4.0, 0.0)).intersect(head_view));
+            let tagged = c.experimental;
             clip.text(
-                pos2(r.left() + 10.0, r.center().y),
+                pos2(r.left() + 10.0, if tagged { r.center().y - 7.0 } else { r.center().y }),
                 Align2::LEFT_CENTER,
                 format!("{}{arrow}", c.label),
                 font(LABEL, 14.0),
                 rgb(if c.editable { t.ink } else { t.dim }),
             );
-            if super::draw::named(ui.interact(r.intersect(head_view), egui::Id::new(("data-head", i)), egui::Sense::click()), c.label.clone()).clicked() {
+            if tagged {
+                clip.text(
+                    pos2(r.left() + 10.0, r.center().y + 10.0),
+                    Align2::LEFT_CENTER,
+                    words::t(words::SAVES_EXPERIMENTAL),
+                    font(LABEL, 11.0),
+                    crate::editor::overlay::colour::WARN,
+                );
+            }
+            let head_resp = super::draw::named(ui.interact(r.intersect(head_view), egui::Id::new(("data-head", i)), egui::Sense::click()), c.label.clone());
+            if let Some(why) = ob_studio::data::untraced(grid.kind, c.field) {
+                head_resp.clone().on_hover_text(format!("{}: {why}", words::t(words::SAVES_EXPERIMENTAL)));
+            }
+            if head_resp.clicked() {
                 self.col = i;
                 self.row = None;
                 self.anchor = None;

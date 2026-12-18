@@ -172,6 +172,30 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 
 While the right mouse button is held the tool keys fly the camera instead (W A S D, Q / E).
 
+## Districts
+
+World's **View ▸ Districts** draws the thirteen district records of Bayview's free roam as outlines with the game's names, read
+only: twelve carry a name of the game's table (Jackson Heights, Pigeon Park, Beacon Hill East and West, Hotels, Finance, Fort
+Union, South Market, Stadium, Airport, Coal Harbour East and West) and one carries none (name 0, shown as UNNAMED; the table's
+thirteenth name, El Norte, has no record), so the game announces nothing for that one. A district is a route trigger of kind 0x11 in the region's route data
+([asset-format/roads-ai.md §3.2](asset-format/roads-ai.md)): the game tests the player's position against its ground box and then
+its polygon (the first record that holds the point is the player's zone) and, from career stage 2, a change of zone may start
+Rachel's line for that neighbourhood ([formats/audio.md](../formats/audio.md), "Neighbourhood lines"). Nothing else reads a district.
+A click on a district's name selects it; the **District** panel in the Properties column gives its corners, area, box and
+name hash and says that it is read only. The tree's **Districts** branch lists them with a Show button that flies
+the view there. The layer shows only on free roam's region (L4RA) and is view state: it is never in the mod.
+
+A district cannot be edited yet: the only way a pack changes one is by carrying the region's whole route data
+(`world/L4RA/routes/paths.toml`), which Studio does not edit, and the game would read the new outline only for its zone test
+and Rachel's line. Moving a district would need an overlay like the places' (`records/place.toml`) for kind-0x11 records; none
+exists, and nothing is guessed here.
+
+**How the layer is checked.** `ob_studio::districts` reads the real route data (thirteen records with an outline each: twelve table names and one unnamed, and
+the layer's test agrees with the game's own zone lookup) and builds districts from synthetic triggers (an L-shaped polygon and a
+box, area, centre and the even-odd test checked against the game's own); `studio::world_tests` draws World with the layer on at
+the six review sizes for the mouse, keys and pad (both names inside the view, the panel's facts and its read-only line) and takes a click on a name.
+Shots: `--workspace world --districts [--district N] --view top`.
+
 ## Places
 
 World's **View ▸ Places** (P) draws the game's places over the view, read only: the shops, the garage, the car lots,
