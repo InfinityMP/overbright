@@ -2024,3 +2024,84 @@ fn saves_compare_takes_any_two_profiles_or_copies_and_locked_fields_say_why() {
     assert_eq!(code, cli::USAGE);
     assert!(err.contains("read only (the game's own record)"), "{err}");
 }
+
+/// Two districts side by side and one place, as the game builds their records.
+fn world_env() -> Env {
+    use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
+    use ob_assets::frontend::career::{districts, places};
+    let square = |name: &str, x: f32| {
+        let mut polygon = [Vec2::ZERO; TRIGGER_POINTS];
+        for (i, p) in [(x, 0.0), (x + 100.0, 0.0), (x + 100.0, 100.0), (x, 100.0)].into_iter().enumerate() {
+            polygon[i] = Vec2::from(p);
+        }
+        let (position, gps) = (Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0));
+        let hash = ob_formats::formats::hash::bin_hash(name);
+        let t = Trigger { name: hash, position, gps, min: polygon[0], max: polygon[2], polygon, points: 4 };
+        (t, name.to_string())
+    };
+    let zones: Vec<Vec<u8>> =
+        [square("AIRPORT", 0.0), square("HOTELS", 100.0)].iter().map(|(t, n)| districts::original_record(t, n)).collect();
+    let place = places::original_record(&square("", 0.0).0, None, "CRIB_1");
+    Env {
+        records: Box::new(move |_, kind| {
+            Ok(match kind {
+                ob_studio::records::DISTRICT => zones.clone(),
+                ob_studio::records::PLACE => vec![place.clone()],
+                _ => Vec::new(),
+            })
+        }),
+        ..env()
+    }
+}
+
+#[test]
+fn districts_and_places_are_edited_on_the_command_line_as_in_the_world_view() {
+    let (_s, dir) = fixture("cli-world", false);
+    let e = world_env();
+    let go = |words: &[&str]| run(&[&words[..2], &["--mod", "<mod>"], &words[2..]].concat(), &dir, &e);
+    let file = |name: &str| std::fs::read_to_string(dir.join("records").join(name)).unwrap_or_default();
+    let (code, out, _) = go(&["districts", "show"]);
+    assert!(code == cli::OK && out.contains("AIRPORT") && out.contains("4 corners"), "{out}");
+    // A dry run writes nothing.
+    let grow = ["districts", "move", "--district", "airport", "--corner", "2", "--x", "160", "--y", "0"];
+    let (code, out, err) = go(&[&grow[..], &["--dry-run"]].concat());
+    assert!(code == cli::OK && file("district.toml").is_empty(), "{out}{err}");
+    // The move, with what is worth knowing about it.
+    let (code, out, err) = go(&grow);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(out.contains("check: AIRPORT and HOTELS share about"), "{out}");
+    assert!(file("district.toml").contains("p.1.x") && !file("district.toml").contains("p.1.y"), "{}", file("district.toml"));
+    // The same finding in the mod's checks.
+    let (_, out, _) = go(&["checks", "run"]);
+    assert!(out.contains("AIRPORT and HOTELS share about") && out.contains("cannot lock the career"), "{out}");
+    // A corner in, a corner out, a name.
+    assert_eq!(go(&["districts", "insert", "--district", "HOTELS", "--corner", "1"]).0, cli::OK);
+    let (_, out, _) = go(&["districts", "show", "--district", "HOTELS"]);
+    assert!(out.contains("corner  5:") && out.contains("corner  2: 150.00, 0.00"), "{out}");
+    assert_eq!(go(&["districts", "delete", "--district", "HOTELS", "--corner", "2"]).0, cli::OK);
+    assert!(!file("district.toml").contains("HOTELS"), "back to the game's outline: no entry");
+    assert_eq!(go(&["districts", "name", "--district", "AIRPORT", "--name", "el norte"]).0, cli::OK);
+    let (_, out, _) = go(&["districts", "show"]);
+    assert!(out.contains("shows EL_NORTE"), "{out}");
+    // Refusals say why.
+    let (code, _, err) = go(&["districts", "name", "--district", "AIRPORT", "--name", "Gotham"]);
+    assert!(code == cli::FAILED && err.contains("is not one of"), "{err}");
+    let (code, _, err) = go(&["districts", "name", "--district", "AIRPROT", "--name", "none"]);
+    assert!(code == cli::USAGE && err.contains("Did you mean `AIRPORT`"), "{err}");
+    let (code, _, err) = go(&["districts", "delete", "--district", "AIRPORT", "--corner", "0"]);
+    assert!(code == cli::FAILED && err.contains("counted from 1"), "{err}");
+    // One step each, and the way back.
+    assert_eq!(go(&["districts", "reset", "--district", "AIRPORT"]).0, cli::OK);
+    assert!(!file("district.toml").contains("AIRPORT"));
+    let (_, out, _) = go(&["history", "show"]);
+    assert!(out.contains("District AIRPORT: corner 2") && out.contains("District AIRPORT: name EL NORTE"), "{out}");
+    // A place.
+    let (code, out, err) = go(&["places", "move", "--place", "CRIB_1", "--x", "25.5", "--z", "3"]);
+    assert!(code == cli::OK && out.contains("experimental: z"), "{out}{err}");
+    let (_, out, _) = go(&["places", "show"]);
+    assert!(out.contains("moved by 25.50, 0.00"), "{out}");
+    assert_eq!(go(&["places", "move", "--place", "CRIB_1"]).0, cli::USAGE, "nothing to change");
+    assert_eq!(go(&["places", "reset", "--place", "CRIB_1"]).0, cli::OK);
+    assert!(!file("place.toml").contains("CRIB_1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

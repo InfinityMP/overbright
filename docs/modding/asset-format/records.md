@@ -9,7 +9,7 @@ Rule prefix: `REC`.
 
 ## 1. Scope
 
-A mod pack changes **single fields** of records the game reads without carrying the record. Three kinds, and the career's eight below them:
+A mod pack changes **single fields** of records the game reads without carrying the record. The kinds are the three below, the career's eight, the magazines' and free roam's two (`place`, `district`):
 
 | Kind | Records | Name of a record | Read where the game reads them |
 |---|---|---|---|
@@ -32,11 +32,17 @@ place in its record is `ob_asset_format::career`'s layout):
 | `trick` | 39 style tricks of 0x30 bytes (0x34A07): `min_time`, `timeout_s`, `threshold`, `cap`, `max_multiplier`, `multiplier_step`, `points`, `max_count` | the trick's index (`trick:3`) | `ob_sim::drift::parse_tricks` |
 | `track` | 131 track records of 0x128 bytes (0x34201): `hidden`, `default_record_ms.<k>`, `traffic.<k>`, `start_gap_m.<k>`, `drag_fill_m.<k>`, `traffic_with.<k>`, `map_left`, `map_top`, `map_size`, `map_zoom`, `map_window.<k>`, `map_window_fixed` | the track number (`track:4014`; a number two records share applies to both) | `CareerData::load` |
 
-A place is the last kind (`place`, [career.md §12.5](career.md#125-moved-places-the-place-overlay)): a shop, the garage, a car lot or a
+A place (`place`, [career.md §12.5](career.md#125-moved-places-the-place-overlay)): a shop, the garage, a car lot or a
 race start, named by its shop's name (`CRIB_1`, `CC_CAR_LOT_1`) or its race start trigger's (`EV_12`). Its fields are
 `x`, `y`, `z` (where the place's trigger stands, in metres), `heading` (degrees, the turn of the car's drive-in marker) and
 `gps.x`, `gps.y`, `gps.z` (where the GPS aims, as an offset from the place); the game moves the trigger's box and polygon,
 the marker and the shop's glow, ring and smoke by the same amount.
+
+A district (`district`, [career.md §12.6](career.md#126-edited-districts-the-district-overlay)) is one of the thirteen
+neighbourhood outlines of free roam, named by the game's name for it (`AIRPORT`; the one without a name is `UNNAMED`). Its
+fields are `name` (one of the game's thirteen names, or `none`), `points` (how many corners, 3 to 16) and `p.<k>.x`,
+`p.<k>.y` (corner `k` from 0, in metres). Places and districts are records the game builds when it starts, from the region's
+route data; they can be changed, not added or taken away.
 
 Names, counts, stages, categories, hashes and flags are not fields, so a save's keys (events and shops by hash, cash pickups
 by flag) never move.
@@ -68,11 +74,11 @@ Not on this page: whole-record replacement and added car types ([cars.md](cars.m
 | Field | Type | Req. | Meaning |
 |---|---|---|---|
 | `schema` | string | yes | `ob.record-overlay/1.0` |
-| `kind` | string | yes | `car`, `part`, `preset` or a career kind; MUST equal the file name without `.toml` (`REC.1`) |
+| `kind` | string | yes | `car`, `part`, `preset`, a career kind, `place` or `district`; MUST equal the file name without `.toml` (`REC.1`) |
 | `set` | array of tables | no | the entries, in file order |
 | `set[].record` | string | yes | the record's name |
 | `set[].field` | string | yes | a field of the kind (§3.2) |
-| `set[].value` | float, integer or boolean | yes | the new value, in the field's own type and unit |
+| `set[].value` | float, integer, boolean, or a word of the field's list (a district's `name`) | yes | the new value, in the field's own type and unit |
 | `set[].guard` | as `value` | no | the original's value the author changed; Studio always writes it |
 
 Two entries MUST NOT name the same record and field (`REC.4`). A file is at most 1 MiB. Floats are written with
@@ -108,13 +114,15 @@ unused entries; the game reads only the first `count` (+0x08), which an overlay 
 Packs are applied weakest first, so the pack the player ranks first has the last word ([layering.md](layering.md)
 §2); a field no pack names keeps the original's exact bytes. An entry whose `guard` differs from this install's
 value (`REC.5`) or whose record does not exist (`REC.6`) is left out with a log line; the rest of the file applies.
+A district's corners are one shape: when a pack changes their number (`points`), the corners of the strongest pack that
+touches that outline apply whole and the other packs' corners are left out; a `name` merges as any field does (`REC.8`).
 A file that is refused (`REC.1`–`REC.4`, `REC.7`, `CONV.*`) is left out whole, with its reason.
 
 The engine's built-in tables have their own files (`tables/`, [engine-tables.md](engine-tables.md)).
 
 ## 5. In Studio and on the command line
 
-Studio's Data page shows each kind as a tab (Cars, Parts, Preset cars): one row per record, one column per field,
+Studio's Data page shows each kind as a tab (Cars, Parts, Preset cars, Career, Magazines, World): one row per record, one column per field,
 the original's value, yours and another mod's; an edit, a fill, a paste or a CSV import is one undo step of the
 mod's history, written to `records/<kind>.toml` with the original's value as the guard. The command line does the
 same with `data show|set|import --kind car|part|preset` ([studio-cli.md](../studio-cli.md)).
@@ -131,6 +139,7 @@ same with `data show|set|import --kind car|part|preset` ([studio-cli.md](../stud
 | REC.5 | A `guard` unlike the value in this install's record: the entry is left out, the rest of the file applies (warning). |
 | REC.6 | A `record` this install does not have: the entry is left out (warning). |
 | REC.7 | An overlay file over 1 MiB. |
+| REC.8 | A district's corners next to another pack that changes the number of corners: the strongest pack's outline applies whole, the others' corners are left out; an outline with a new number of corners and a stale `guard` is left out whole (warning). |
 <!-- /generated -->
 
 ## Beyond the original's limits

@@ -161,7 +161,9 @@ fn catalog_cells(kind: &str) -> Vec<Cell> {
                 records::Ty::I8 => Ty::I8,
                 records::Ty::U32 | records::Ty::Bool32 => Ty::U32,
                 records::Ty::I32 => Ty::I32,
-                records::Ty::U16 | records::Ty::I16 => unreachable!("the car records have no 16-bit field"),
+                records::Ty::U16 | records::Ty::I16 | records::Ty::Word(_) => {
+                    unreachable!("the car records have no 16-bit and no word field")
+                }
             },
         })
         .collect()

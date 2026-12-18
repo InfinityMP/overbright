@@ -95,7 +95,7 @@ and the career's own names ([career.md](career.md)).
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
-| `kind` | u32 | – | yes | – | `+0x00`. 0–20. Known uses: 3 car block (not named `PCDEMO`), 4 reset zone, 5 and 6 rain cover and drive-by sound zones, 7 and 20 drive-by sound zones (`src/audio/world/tunnel.rs:6`, `src/bin/game/loads/drive_in.rs:619`), 11 shortcut, 13 event marker / photo spot, 14 shop, 16 traffic zone, 17 neighbourhood (a district: Studio draws them in World, read only, [map-editor.md](../map-editor.md#districts)), 18 engage tip, 19 cash pickup; 12 and 15 **open**. |
+| `kind` | u32 | – | yes | – | `+0x00`. 0–20. Known uses: 3 car block (not named `PCDEMO`), 4 reset zone, 5 and 6 rain cover and drive-by sound zones, 7 and 20 drive-by sound zones (`src/audio/world/tunnel.rs:6`, `src/bin/game/loads/drive_in.rs:619`), 11 shortcut, 13 event marker / photo spot, 14 shop, 16 traffic zone, 17 neighbourhood (a district: edited field by field with the `district` overlay, [career.md §12.6](career.md#126-edited-districts-the-district-overlay), and in Studio's World, [map-editor.md](../map-editor.md#districts)), 18 engage tip, 19 cash pickup; 12 and 15 **open**. |
 | `position` | vec2 | m | yes | – | `+0x04` x, y. |
 | `direction` | vec2 | – | no | `[0.0, 0.0]` | `+0x0C`. Kinds 3 and 4: the heading the car is placed with (`src/ai/route/mod.rs:117`); other kinds **open** (EV_01 reads 1, 0). |
 | `z_m` | f32 | m | no | `0.0` | `+0x14`. |

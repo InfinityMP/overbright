@@ -1280,7 +1280,13 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   0x4FFC50, the first kind 13–15 record (mask 0xE000) with that hash.
   Events (marker +0x28, `EV_nn`) and photo spots (milestone +0x2C) are
   kind 13, shops (+0x3C) kind 14; `EV_01` is an 8 × 8 m box at (374,
-  1167), z 35. Verified; +0x0C / +0x10 (1, 0 for EV_01) not traced. The
+  1167), z 35. Verified; +0x0C / +0x10 (1, 0 for EV_01) not traced. Kind
+  0x11 is a district: thirteen records in L4RA, 5 to 12 corners, the box
+  the corners' own (verified in the data); asked for only by 0x5EB0A0 (the
+  player's zone) and 0x525703 (Rachel's neighbourhood line), never by a
+  kind mask of 0x5D9C80 (traced), so no event, area, traffic or map
+  depends on one; a save keeps the last one's name hash (the hints'
+  +0x1C, zeroed on load, 0x529240). The
   shops are also world triggers (the track bundle's 0x37090 chunks: the
   load handler 0x43A460 → 0x43A040 appends each chunk's data (16-aligned)
   to the list at 0x827EF0 + 0x38 (0x479130), the unload 0x438C60 →

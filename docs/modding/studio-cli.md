@@ -115,6 +115,15 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `data set` | edit | Write one cell as the grid does (`--kind`, `--row` the row's key as `data show` gives it, `--field` the column, `--value` as typed into the cell): one undo step, with a request, a diff and `--dry-run` like any edit |
 | `data export` | run | Write one kind's table as a CSV file to `--to` (never inside the game's folder), as `data show` narrows it (`--kind`; optional `--search`, `--filter`, `--sort`, `--desc`): a `row` column with each row's key, then the columns by their field names |
 | `data import` | edit | Bring a CSV file (`--from`, as `data export` writes it; a column by its field or label) back as cell edits for `--kind`: only the cells that differ, each checked like `data set`, all as one undo step with a request, a diff and `--dry-run` like any edit; one refused cell (or an unknown row or column) refuses the whole file |
+| `places show` | read | Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves (`--place` letters of the name to narrow it) |
+| `places move` | edit | Move one (`--place CRIB_1`, any of `--x`, `--y`, and the experimental `--z`, `--heading`, `--gps-x`, `--gps-y`, `--gps-z`): one undo step that writes `records/place.toml` |
+| `places reset` | edit | Put a moved place back (`--place`) |
+| `districts show` | read | The districts of free roam with the name each shows, its size and corners, with the mod's edits (`--district` for one, with every corner) |
+| `districts name` | edit | Give a district another of the game's thirteen names (`--district AIRPORT --name EL_NORTE`, or `none`): one undo step that writes `records/district.toml`, with what is worth knowing about the edit |
+| `districts move` | edit | Move one corner (`--district`, `--corner` counted from 1, `--x`, `--y`) |
+| `districts insert` | edit | Add a corner after another one (`--district`, `--corner`; `--x` and `--y`, default halfway to the next corner) |
+| `districts delete` | edit | Take a corner out (`--district`, `--corner`) |
+| `districts reset` | edit | Make a district the game's own again (`--district`) |
 | `strings languages` | read | The languages the game can start in: the game's own files and the languages mods add, which one the game is set to, and how many strings this mod gives in each |
 | `strings addlanguage` | edit | Add a language to the mod (`--name`, such as `Klingon`): its manifest `text/<language>/language.toml`, so the launcher offers it, one undo step; its strings start as the English ones and are changed with `data set --kind strings` or `strings import` |
 | `strings export` | run | Write a language's strings (`--language`, default the one the game is set to) as a translator's table to `--to` (never inside the game's folder): CSV, or PO for a `.po` file, every string with the original's text beside the mod's; `--changed` only the strings the mod gives |

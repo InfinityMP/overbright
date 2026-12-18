@@ -174,31 +174,50 @@ While the right mouse button is held the tool keys fly the camera instead (W A S
 
 ## Districts
 
-World's **View ▸ Districts** draws the thirteen district records of Bayview's free roam as outlines with the game's names, read
-only: twelve carry a name of the game's table (Jackson Heights, Pigeon Park, Beacon Hill East and West, Hotels, Finance, Fort
-Union, South Market, Stadium, Airport, Coal Harbour East and West) and one carries none (name 0, shown as UNNAMED; the table's
-thirteenth name, El Norte, has no record), so the game announces nothing for that one. A district is a route trigger of kind 0x11 in the region's route data
-([asset-format/roads-ai.md §3.2](asset-format/roads-ai.md)): the game tests the player's position against its ground box and then
-its polygon (the first record that holds the point is the player's zone) and, from career stage 2, a change of zone may start
-Rachel's line for that neighbourhood ([formats/audio.md](../formats/audio.md), "Neighbourhood lines"). Nothing else reads a district.
-A click on a district's name selects it; the **District** panel in the Properties column gives its corners, area, box and
-name hash and says that it is read only. The tree's **Districts** branch lists them with a Show button that flies
-the view there. The layer shows only on free roam's region (L4RA) and is view state: it is never in the mod.
+World's **View ▸ Districts** draws the thirteen district records of Bayview's free roam as outlines with the game's names: twelve
+carry a name of the game's table (Jackson Heights, Pigeon Park, Beacon Hill East and West, Hotels, Finance, Fort Union, South
+Market, Stadium, Airport, Coal Harbour East and West) and one carries none (shown as UNNAMED; the table's thirteenth name, El
+Norte, has no record). The game shows a district's name on the screen when you drive in, and from career stage 2 it may start
+Rachel's line for that neighbourhood. Nothing else reads a district, so no edit of one can lock the career
+([asset-format/career.md §12.6](asset-format/career.md#126-edited-districts-the-district-overlay)).
 
-A district cannot be edited yet: the only way a pack changes one is by carrying the region's whole route data
-(`world/L4RA/routes/paths.toml`), which Studio does not edit, and the game would read the new outline only for its zone test
-and Rachel's line. Moving a district would need an overlay like the places' (`records/place.toml`) for kind-0x11 records; none
-exists, and nothing is guessed here.
+A click on a district's name selects it, and the tree's **Districts** branch lists them with a Show button that flies the
+view there. The layer shows only on free roam's region (L4RA).
 
-**How the layer is checked.** `ob_studio::districts` reads the real route data (thirteen records with an outline each: twelve table names and one unnamed, and
-the layer's test agrees with the game's own zone lookup) and builds districts from synthetic triggers (an L-shaped polygon and a
-box, area, centre and the even-odd test checked against the game's own); `studio::world_tests` draws World with the layer on at
-the six review sizes for the mouse, keys and pad (both names inside the view, the panel's facts and its read-only line) and takes a click on a name.
-Shots: `--workspace world --districts [--district N] --view top`.
+### Editing a district
+
+The selected district shows a round handle on every corner and a small one on the middle of every edge. Drag a corner to move it;
+drag a middle to add a corner there. Esc puts it back, and letting go is one step of the mod's history that writes
+`records/district.toml`, so Ctrl+Z takes it back. An outline has 3 to 16 corners, as many as the game's record holds.
+
+The **District** panel in the Properties column has the same by numbers: the **Name** (one of the game's thirteen, or none), each
+corner's position with **+** (a corner halfway to the next one) and **-** (remove it), **Back to the game's own** and **Open its
+row in Data** (the Data page's **World** tab). The command line has `districts show`, `name`, `move`, `insert`, `delete` and
+`reset` ([studio-cli.md](studio-cli.md)).
+
+The panel says what is worth knowing about your edit while you drag, and the Problems list (and `checks run`) has it too, with the
+place on the map. These are warnings; none of them stops a test or an export:
+
+* the outline crosses itself (the game leaves the part between out) or encloses no ground;
+* two districts share ground they did not share before (the game takes the one listed first) or one lies wholly under others;
+* ground that was in the district is in none now (the name shown last stays);
+* an entry that names no district of this install, or whose original value differs here.
+
+A test drive that is running takes a changed district at once. The Changes page has a row per edited district with its name and its
+outline as one value, and says when another mod's outline wins; a mod pack exports the file with the rest.
+
+**How the layer is checked.** `ob_studio::districts` reads the real route data (thirteen records with an outline each, and the
+layer's test agrees with the game's own zone lookup) and checks the edits and every finding on drawn squares; `studio::world_tests`
+draws World with the layer on at the six review sizes for the mouse, keys and pad (both names inside the view, the panel with a
+seeded edit), takes a click on a name and drags a corner and an edge's middle (one step each, Esc, undo). In the game,
+`tests::districts` drives into a renamed and a reshaped district at 30, 60, 120 and 200 frames a second and compares a
+career save with the mod, without it and after it is removed (only the name of the neighbourhood last entered differs while the mod is
+on, and the game clears it when it loads). Shots: `--workspace world --districts [--district N]
+--view top`.
 
 ## Places
 
-World's **View ▸ Places** (P) draws the game's places over the view, read only: the shops, the garage, the car lots,
+World's **View ▸ Places** (P) draws the game's places over the view: the shops, the garage, the car lots,
 the event starts, the hidden cash pickups and the engage tips of Bayview's free roam, each as a lettered marker (S, G,
 C, E, $, T) where the game puts its icon (the centre of the route trigger's ground box, as the minimap and the World
 Map do; [asset-format/career.md §12](asset-format/career.md#12-place-markers-shops-garage-car-lots-race-starts)). A
@@ -222,10 +241,13 @@ Events that share one start move together.
 
 The **Place** panel in the Properties column shows the selected place: how far it was moved, its fields (position x and y,
 and for the experimental ones below, one step each), **Back to where the game puts it** and, for a place with a Data row,
-**Open its row in Data**. **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
+**Open its row in Data** (an event start's event). **Open its position in Data** goes to the place's own row (the Data page's
+**World** tab). **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
 moves a place's trigger, ground box, marker, emitters and GPS point together (traced), but what it does with an unusual
 height, heading or GPS point was not traced, so those fields change the mod only and say so. Nothing is moved outside
-`records/place.toml`; with no entry in it the game's places are the original's, bit for bit.
+`records/place.toml`; with no entry in it the game's places are the original's, bit for bit. Places can be moved, not added or taken away: a save knows
+shops and events by name, so the list stays the game's. The command line has `places show`, `places move` and `places reset`. A
+running test drive takes a moved place the next time it starts.
 
 For an event start the panel answers **Why is this locked** for each event that starts there: whether it opens in some
 play-through, and for every lock the rule it breaks by name and the limit's number

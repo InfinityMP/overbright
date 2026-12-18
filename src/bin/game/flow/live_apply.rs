@@ -95,6 +95,10 @@ impl Game {
         ob_assets::car::reload_overlays();
         ob_assets::mod_packs::remount_tables();
         let root = self.game_data.root.clone();
+        // The districts: the next look at the player's zone finds it by the new outlines and announces it again.
+        if self.sim.route_triggers.reload_zones(&root) {
+            self.sim.zone = Default::default();
+        }
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))
             .map_err(|e| format!("GLOBALB.BUN: {e}"))?;
         let (car_types, car_records) = (

@@ -31,7 +31,7 @@ const WINDOW_STATE: &str =
 fn workspace(w: Workspace) -> Cli {
     match w {
         Workspace::Home => Has(&["pack create", "pack repair", "game find"]),
-        Workspace::World => Has(&["props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "collision mesh", "checks run"]),
+        Workspace::World => Has(&["places show", "places move", "places reset", "districts show", "districts name", "districts move", "districts insert", "districts delete", "districts reset", "props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "collision mesh", "checks run"]),
         Workspace::Races => Has(&["race create", "race set", "race point add", "race tracks", "checks run"]),
         Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
         Workspace::Looks => Has(&["looks open", "looks watch", "looks import", "looks list", "looks find"]),
@@ -147,9 +147,9 @@ fn action(a: &Action) -> Cli {
         | Action::CollisionFullHeight => WindowOnly(VIEWING),
         // Whether other races' barriers are drawn in World: a view setting, like the camera views.
         Action::RaceBarriers => WindowOnly(VIEWING),
-        // The places layer is a view of records Data already holds (events, cash pickups); the shops and tips have no editable fields.
+        // The layer is a view; moving a place in it is `places.move`.
         Action::Places => WindowOnly(VIEWING),
-        // The districts layer draws route data the game reads as it is; nothing in it can be edited yet.
+        // The layer is a view; its edits are `districts.name|move|insert|delete|reset`.
         Action::Districts => WindowOnly(VIEWING),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)

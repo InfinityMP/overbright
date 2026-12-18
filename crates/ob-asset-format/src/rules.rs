@@ -135,6 +135,7 @@ rules! {
     Rec5 "REC.5" "records.md" r#"A `guard` unlike the value in this install's record: the entry is left out, the rest of the file applies (warning)."#;
     Rec6 "REC.6" "records.md" r#"A `record` this install does not have: the entry is left out (warning)."#;
     Rec7 "REC.7" "records.md" r#"An overlay file over 1 MiB."#;
+    Rec8 "REC.8" "records.md" r#"A district's corners next to another pack that changes the number of corners: the strongest pack's outline applies whole, the others' corners are left out; an outline with a new number of corners and a stale `guard` is left out whole (warning)."#;
     Tbl1 "TBL.1" "engine-tables.md" r#"Unknown table name, or `table` unlike the file name."#;
     Tbl2 "TBL.2" "engine-tables.md" r#"The table is not overridable: its class (`fixed`, `formula`, `decoder`, `derived`) is named."#;
     Tbl3 "TBL.3" "engine-tables.md" r#"Shape mismatch: a path that does not exist, an array of the wrong length, a value of the wrong type, an unknown struct field."#;

@@ -349,4 +349,9 @@ fn touches_names_regions_sections_and_the_neighbours_that_draw_them() {
     let tex = Row { kind: super::looks::TEXTURE, key: "world:0x0000001A".into(), added: false, values: vec![] };
     let t = touches(&tex, Some(&vis));
     assert!(!t.affects_play && t.line().ends_with("looks only"));
+    // A moved place and an edited district do, as the pack that holds them says.
+    for kind in crate::records::WORLD_KINDS {
+        let row = Row { kind, key: "AIRPORT".into(), added: false, values: vec![] };
+        assert!(touches(&row, None).affects_play, "{kind}");
+    }
 }

@@ -460,6 +460,16 @@ impl Studio {
                     let m = changes::Mode::from_query(query).ok_or_else(|| format!("Changes has no view {a}"))?;
                     self.changes.mode = m;
                 }
+                // Data on one row (a place's or a district's from Changes).
+                let asked = |n: &str| query.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+                if let (Workspace::Data, Some(kind)) = (w, asked("kind")) {
+                    let kind = ob_studio::data::all_kinds()
+                        .into_iter()
+                        .find(|k| *k == kind)
+                        .ok_or_else(|| format!("Data has no kind {kind}"))?;
+                    self.career_ask(career::Ask::Data { kind, row: asked("row").unwrap_or_default() });
+                    return Ok(());
+                }
                 self.workspace(w);
                 Ok(())
             }

@@ -566,6 +566,102 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "places.show",
+        kind: CommandKind::Read,
+        summary: "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",
+        args: &[
+            f("place", TEXT, Req::No, "Only places whose name has these letters"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "places.move",
+        kind: CommandKind::Edit,
+        summary: "Move a shop, the garage, a car lot or a race start of free roam (as one undo step); its trigger, marker, glow, map icon and GPS point go with it",
+        args: &[
+            f("place", TEXT, Req::Yes, "The place, as `places show` names it (CRIB_1, EV_12)"),
+            f("x", F32, Req::No, "Position east, in metres"),
+            f("y", F32, Req::No, "Position north, in metres"),
+            f("z", F32, Req::No, "Height, in metres (experimental)"),
+            f("heading", F32, Req::No, "Heading of the car's scene, 0 to 360 degrees (experimental; not for race starts)"),
+            f("gps-x", F32, Req::No, "GPS point east of the place, in metres (experimental)"),
+            f("gps-y", F32, Req::No, "GPS point north of the place, in metres (experimental)"),
+            f("gps-z", F32, Req::No, "GPS point above the place, in metres (experimental)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "places.reset",
+        kind: CommandKind::Edit,
+        summary: "Put a moved place back where the game has it (as one undo step)",
+        args: &[
+            f("place", TEXT, Req::Yes, "The place, as `places show` names it (CRIB_1, EV_12)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.show",
+        kind: CommandKind::Read,
+        summary: "The districts of free roam, each with the name it shows, its size and its corners, with the mod's edits on them",
+        args: &[
+            f("district", TEXT, Req::No, "Only this district, with every corner"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.name",
+        kind: CommandKind::Edit,
+        summary: "Give a district another of the game's thirteen names (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("name", TEXT, Req::Yes, "The name (EL_NORTE), or none: it then shows and says nothing"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.move",
+        kind: CommandKind::Edit,
+        summary: "Move one corner of a district's outline (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("x", F32, Req::Yes, "Position east, in metres"),
+            f("y", F32, Req::Yes, "Position north, in metres"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.insert",
+        kind: CommandKind::Edit,
+        summary: "Add a corner to a district's outline after another one (as one undo step; at most 16 corners)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("x", F32, Req::No, "Position east, in metres (default: halfway to the next corner)"),
+            f("y", F32, Req::No, "Position north, in metres"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.delete",
+        kind: CommandKind::Edit,
+        summary: "Take a corner out of a district's outline (as one undo step; at least 3 stay)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.reset",
+        kind: CommandKind::Edit,
+        summary: "Make a district the game's own again, its name and its outline (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
         name: "hud.export",
         kind: CommandKind::Read,
         summary: "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",

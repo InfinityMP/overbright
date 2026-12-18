@@ -154,7 +154,7 @@ impl Studio {
         let lit = self.career.card().map(|c| c.row.clone()).filter(|r| !r.is_empty());
         let ask = self.editor.as_mut().and_then(|h| h.app.state.as_mut()).and_then(|s| {
             s.places.board_event = lit;
-            s.places.ask.take()
+            s.places.ask.take().or_else(|| s.districts.ask.take())
         });
         if let Some(crate::editor::places::Ask::Data(d)) = ask {
             self.career_ask(super::career::Ask::Data { kind: d.kind, row: d.row });
@@ -772,11 +772,11 @@ impl Studio {
 
     /// The view: the strips over it (the game window, read-only), the editor's view, the hint line under it.
     pub(super) fn editor_view(&mut self, ui: &mut egui::Ui, l: &Layout) {
-        self.editor_view_in(ui, l.view);
+        self.editor_view_in(ui, l.view, l.drawer);
     }
 
-    /// The editor's view in `area` (the window's view area, or a pop-out's body).
-    pub(super) fn editor_view_in(&mut self, ui: &mut egui::Ui, area: Rect) {
+    /// The editor's view in `area` (the window's view area, or a pop-out's body); `covered`: the drawer over it.
+    pub(super) fn editor_view_in(&mut self, ui: &mut egui::Ui, area: Rect, covered: Option<Rect>) {
         let ctx = self.ctx.clone();
         let Some(app) = self.editor_app() else { return };
         // The mod's checks run every frame the editor is open (not only while Races or Validation is drawn), so the
@@ -827,6 +827,7 @@ impl Studio {
         ui.painter().rect_filled(view, 0.0, draw::page_fill());
         ui.scope_builder(UiBuilder::new().max_rect(view), |ui| {
             ui.set_clip_rect(view);
+            app.covered = covered;
             app.view_ui(ui);
         });
         if hide {

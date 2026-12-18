@@ -3723,7 +3723,8 @@ be checked there; the hint slots and clocks were (below).
   differs from +0x9B4 and is not 0, +0x9B8 = the hash of
   "NEIGHBOURHOOD_%s" (0x50B9C0) over the name 0x5D3DF0 finds for its
   +0x30 among the thirteen (0x800C38, bin hashes; 0 when none); +0x9B4
-  = +0x9B0. **Inferred** in the clone: the open list's order for the
+  = +0x9B0. +0x9B8 has one more reader, the HUD's region name (0x4A9E70,
+  front-end.md, "Region name"); kind 0x11 is asked for nowhere else (**traced**). **Inferred** in the clone: the open list's order for the
   slots', the 8-frame phase. Then, with +0x28, +0xC, no +0x18 and +0x19 = n whose
   flag is clear: kind 0xF (n) in 4000, flag n set, +0x19 = 0; +0x28 = 0.
 * **Firing** 0x53E0C0 (jump table 0x53E618; Career = (1, a, b)):

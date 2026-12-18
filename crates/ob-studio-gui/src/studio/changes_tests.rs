@@ -780,3 +780,62 @@ fn a_races_ai_line_is_a_row_of_the_changes_page_and_only_a_race_with_one_has_it(
     assert!(plain.values.iter().all(|v| v.field != "ai_line"), "a race without a line shows no such row");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// #183: a moved place and an edited district are rows with their original; another mod that gives the outline another number
+/// of corners wins it whole; a reset gives the outline back as one step that undo takes back; Show leads to the row
+/// in Data.
+#[test]
+fn places_and_districts_are_rows_that_reset_and_lose_like_any_other() {
+    use ob_asset_format::records::{DISTRICT, File, PLACE};
+    let dir = maps("world");
+    let put_file = |folder: &str, f: &File| {
+        let edir = store::editor_dir(&dir, folder);
+        let path = dir.join(folder);
+        let mut h = History::open(&path, &edir, &ob_studio::mod_docs(&path), "test", Arc::new(history::disk::Real)).unwrap();
+        let docs = BTreeMap::from([(ob_studio::records::file_of(&f.kind).to_string(), Some(ob_studio::records::write(f)))]);
+        h.transact("test", "Edit the world", None, &docs, None).unwrap();
+        h.save().unwrap();
+    };
+    let file = |kind: &str, sets: &[(&str, &str, f64, f64)]| {
+        let mut f = File::new(kind);
+        for (r, k, v, g) in sets {
+            f.set(r, k, *v, Some(*g)).unwrap();
+        }
+        f
+    };
+    put_file("harbour-edits", &file(PLACE, &[("CRIB_1", "x", 12.0, 4.0)]));
+    let mine = file(DISTRICT, &[("AIRPORT", "name", 5.0, 11.0), ("AIRPORT", "p.0.x", 8.0, 2.0), ("AIRPORT", "p.3.y", 9.0, 3.0)]);
+    put_file("harbour-edits", &mine);
+    let d = load(&dir, "harbour-edits").unwrap();
+    let row = |d: &super::Data, key: &str| d.rows.iter().find(|r| r.key == key).cloned().unwrap_or_else(|| panic!("{key}"));
+    let place = row(&d, "place:CRIB_1");
+    assert_eq!((place.values[0].yours.clone(), place.values[0].original.clone()), (Some(12.0.into()), Some(4.0.into())));
+    let airport = row(&d, "district:AIRPORT");
+    let fields: Vec<&str> = airport.values.iter().map(|v| v.field.as_str()).collect();
+    assert_eq!(fields, ["name", "outline"]);
+    assert!(airport.values.iter().all(|v| v.from == From::Yours));
+    assert_eq!(super::item_words(&d, &airport), ("AIRPORT".into(), "District".into()));
+    assert!(d.steps.last().unwrap().items.contains(&(DISTRICT.to_string(), "district:AIRPORT".to_string())));
+    // The other mod reshapes it: it wins the outline, the name stays yours.
+    put_file("drift-park", &file(DISTRICT, &[("AIRPORT", "points", 5.0, 6.0)]));
+    let d = load(&dir, "harbour-edits").unwrap();
+    let airport = row(&d, "district:AIRPORT");
+    assert_eq!(airport.values[0].from, From::Yours);
+    assert_eq!(airport.values[1].from, From::Other("drift-park".into()));
+    assert!(d.clashes.iter().any(|c| c.key == "district:AIRPORT" && c.field == "outline"));
+    // Reset of the outline: one step, the name stays; undo brings it back.
+    let path = dir.join("harbour-edits").join(ob_studio::districts::FILE);
+    let before = std::fs::read(&path).unwrap();
+    super::reset(&dir, "harbour-edits", &[(DISTRICT.into(), "district:AIRPORT".into(), "outline".into())], "Reset").unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("HOTELS") && !text.contains("p.0.x"), "{text}");
+    let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+    s.go(&Address::parse("ob://harbour-edits/@changes").unwrap()).unwrap();
+    s.changes.undo(false);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "undo is byte-exact");
+    // Show: the Data page's World tab.
+    let to = super::jump(&d, &airport, None).unwrap();
+    s.go(&Address::parse(&to).unwrap()).unwrap();
+    assert_eq!((s.nav.workspace, s.data.kind), (Workspace::Data, DISTRICT));
+    let _ = std::fs::remove_dir_all(&dir);
+}

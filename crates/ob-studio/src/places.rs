@@ -140,7 +140,19 @@ pub const FIELDS: [PlaceField; 7] = [
     PlaceField { key: "gps.z", label: "GPS point z from the place", unit: "m", experimental: true, needs_marker: false },
 ];
 
+/// What the game does with an unusual value of a place's `field` was not traced: why, or None for a traced field.
+pub fn untraced(field: &str) -> Option<&'static str> {
+    FIELDS.iter().find(|f| f.key == field && f.experimental).map(|_| {
+        "the place's trigger, marker and GPS point take it, but what the game does with an unusual value was not traced"
+    })
+}
+
 impl Place {
+    /// The Data row of the place's own record (where it stands); None for a place no overlay can move.
+    pub fn place_row(&self) -> Option<DataRow> {
+        self.record.clone().filter(|_| self.movable()).map(|row| DataRow { kind: records::PLACE, row })
+    }
+
     /// Whether the overlay can move it (it has a name there and its record was read).
     pub fn movable(&self) -> bool {
         self.record.is_some() && self.original.is_some()
@@ -228,8 +240,8 @@ fn centre(t: &Trigger) -> Vec3 {
     Vec3::new(c.x, c.y, t.position.z)
 }
 
-/// The places of `root`'s career, in the order of their kinds and then of the records.
-pub fn load(root: &Path) -> Result<Vec<Place>> {
+/// The places as the career data and the route data have them, each movable one with the record the game builds.
+fn read(root: &Path) -> Result<(CareerData, Vec<Place>)> {
     let data = CareerData::load(root).context("the career data")?;
     let mut places = from(
         &data,
@@ -237,13 +249,25 @@ pub fn load(root: &Path) -> Result<Vec<Place>> {
         &RouteTriggers::load_kind(root, 13),
         &RouteTriggers::load(root),
     );
-    attach(root, &data, &mut places);
+    attach_records(root, &mut places);
+    Ok((data, places))
+}
+
+/// The built records of every place the overlay can move, unmoved (the Data page's and the command line's rows).
+pub fn originals(root: &Path) -> Result<Vec<Vec<u8>>> {
+    Ok(read(root)?.1.into_iter().filter(Place::movable).filter_map(|p| p.original).collect())
+}
+
+/// The places of `root`'s career, in the order of their kinds and then of the records.
+pub fn load(root: &Path) -> Result<Vec<Place>> {
+    let (data, mut places) = read(root)?;
+    attach_locks(&data, &mut places);
     Ok(places)
 }
 
-/// What the install adds to each place: the overlay's name for a race start (found from its trigger's hash), the
-/// record the game builds for each movable place, and the lock answers of its events.
-fn attach(root: &Path, data: &CareerData, places: &mut [Place]) {
+/// What the install adds to each place: the overlay's name for a race start (found from its trigger's hash) and the
+/// record the game builds for each movable place.
+fn attach_records(root: &Path, places: &mut [Place]) {
     for p in places.iter_mut().filter(|p| p.kind == Kind::EventStart) {
         p.record = game::start_name(p.trigger);
     }
@@ -257,6 +281,10 @@ fn attach(root: &Path, data: &CareerData, places: &mut [Place]) {
         p.original = Some(o.record.clone());
         p.marker = o.marker;
     }
+}
+
+/// Why each event that starts at a place is open or locked.
+fn attach_locks(data: &CareerData, places: &mut [Place]) {
     let analysis = crate::career_check::Analysis::new(data);
     for p in places.iter_mut().filter(|p| p.kind == Kind::EventStart) {
         p.locks = p
@@ -366,7 +394,7 @@ pub fn from(data: &CareerData, shops: &[Trigger], starts: &[Trigger], more: &Rou
 pub fn no_row(kind: Kind) -> &'static str {
     match kind {
         Kind::Tip => "Tips have no Data rows: nothing in a tip's record can be changed yet",
-        _ => "Shops, the garage and the car lots have no Data rows: nothing in their records can be changed yet",
+        _ => "This install has no record of this name, so it has no Data row",
     }
 }
 

@@ -44,8 +44,14 @@ pub const SHOWCASE_SETUP: &str = rec::SHOWCASE_SETUP;
 /// The magazine kinds, in the Data page's order.
 pub const MAGAZINE_KINDS: [&str; 6] =
     [MAGAZINE_CAMERA, MAGAZINE_SETUP, MAGAZINE_ENVMAP, SHOWCASE_CAMERA, SHOWCASE_LIGHT, SHOWCASE_SETUP];
+/// The moved places ([`crate::places`]) and the edited districts ([`crate::districts`]) of free roam: records the game
+/// builds when it starts, one row a place or district.
+pub const PLACE: &str = rec::PLACE;
+pub const DISTRICT: &str = rec::DISTRICT;
+/// The free-roam kinds, in the Data page's order.
+pub const WORLD_KINDS: [&str; 2] = [PLACE, DISTRICT];
 /// Every record kind, in the Data page's order.
-pub const KINDS: [&str; 17] = [
+pub const KINDS: [&str; 19] = [
     CAR,
     PART,
     PRESET,
@@ -63,9 +69,11 @@ pub const KINDS: [&str; 17] = [
     SHOWCASE_CAMERA,
     SHOWCASE_LIGHT,
     SHOWCASE_SETUP,
+    PLACE,
+    DISTRICT,
 ];
 /// The overlay files in a mod's folder (documents of its history), in [`KINDS`] order.
-pub const FILES: [&str; 17] = [
+pub const FILES: [&str; 19] = [
     "records/car.toml",
     "records/part.toml",
     "records/preset.toml",
@@ -83,7 +91,14 @@ pub const FILES: [&str; 17] = [
     "records/showcase-camera.toml",
     "records/showcase-light.toml",
     "records/showcase-setup.toml",
+    crate::places::FILE,
+    crate::districts::FILE,
 ];
+
+/// Whether `kind` is one of free roam's built records (places, districts).
+pub fn is_world(kind: &str) -> bool {
+    WORLD_KINDS.contains(&kind)
+}
 
 /// Whether `kind` is one of the magazines'.
 pub fn is_magazine(kind: &str) -> bool {
@@ -102,10 +117,6 @@ pub fn file_of(kind: &str) -> &'static str {
 
 /// The kind whose overlay file `doc` is.
 pub fn kind_of_file(doc: &str) -> Option<&'static str> {
-    // The moved places are an overlay file of the history too (items per record and field), but no Data kind.
-    if doc == crate::places::FILE {
-        return Some(rec::PLACE);
-    }
     FILES.iter().position(|f| *f == doc).map(|i| KINDS[i])
 }
 
@@ -149,6 +160,8 @@ pub fn originals(root: &std::path::Path, kind: &str) -> Result<Vec<Vec<u8>>, Str
             let p = career.child(0x34A15).ok_or("no performance packages in the career data")?;
             Ok(p.body.chunks_exact(rec::PART_SIZE).map(<[u8]>::to_vec).collect())
         }
+        PLACE => crate::places::originals(root).map_err(|e| format!("{e:#}")),
+        DISTRICT => Ok(crate::districts::load(root).into_iter().map(|d| d.original).collect()),
         k if is_career(k) => rec_career(&read("GLOBAL/GLOBALB.BUN")?, k),
         k if is_magazine(k) => {
             let (id, _, _) = ob_asset_format::magazines::place(k).ok_or("not a magazine kind")?;

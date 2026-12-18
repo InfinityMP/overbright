@@ -12,6 +12,7 @@
 pub mod looks;
 pub mod map;
 pub mod touches;
+pub mod world;
 
 use std::collections::BTreeSet;
 

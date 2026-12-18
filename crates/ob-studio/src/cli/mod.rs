@@ -35,6 +35,7 @@ pub mod ops;
 pub mod runs;
 pub mod strings;
 mod vcs;
+pub mod world;
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -253,6 +254,10 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
+        "places.show" | "places.move" | "places.reset" | "districts.show" | "districts.name" | "districts.move"
+        | "districts.insert" | "districts.delete" | "districts.reset" => {
+            with_mod(line, |m| world::run(cmd.name, line, env, m))
+        }
         "props.solids" | "race.tracks" | "looks.find" | "game.find" => find::run(cmd.name, line, env),
         "runs.list" | "runs.show" | "runs.findings" | "runs.telemetry" | "runs.ai" | "runs.perf" | "runs.profile" | "runs.compare" | "runs.diff" | "runs.check" | "runs.rename" | "runs.delete"
         | "runs.note" => with_mod(line, |m| runs::run(cmd.name, line, m)),
@@ -1026,6 +1031,15 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
         status = Some(report.status());
         found.extend(report.findings);
         found.sort_by_key(|c| (std::cmp::Reverse(c.level), c.ok));
+    }
+    // The districts the mod edits, next to the game's own.
+    let edited = history.doc(crate::districts::FILE).filter(|t| !t.trim().is_empty());
+    if let Some(Ok(file)) = edited.map(crate::districts::read_overlay)
+        && let Ok(root) = game_root(line, env)
+        && let Ok(records) = (env.records)(&root, crate::records::DISTRICT)
+    {
+        let own: Vec<_> = records.iter().map(|r| crate::districts::District::of_record(r)).collect();
+        found.extend(crate::districts::checks(&own, &file));
     }
     // The mod's check rules ([`crate::automation::rules`]), beside the built-in ones.
     let docs = |name: &str| history.doc(name).map(str::to_string);

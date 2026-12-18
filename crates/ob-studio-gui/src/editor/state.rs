@@ -142,7 +142,7 @@ pub struct EditorState {
     pub race_barriers: bool,
     /// The places layer (View ▸ Places): shops, garage, car lots, event starts, cash pickups and tips, read only.
     pub places: super::places::Layer,
-    /// The districts layer (View ▸ Districts): the free roam's neighbourhoods as outlines, read only.
+    /// The districts layer (View ▸ Districts): the free roam's neighbourhoods as outlines, edited as an overlay.
     pub districts: super::districts::Layer,
     /// What the view leaves out (H, Shift+H, this mod's changes only): view state, never in the mod.
     pub filter: super::views::ViewFilter,

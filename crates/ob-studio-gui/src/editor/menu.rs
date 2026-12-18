@@ -799,7 +799,7 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
     let districts = app.state.as_ref().is_some_and(|s| s.districts.on);
     if ui
         .add_enabled(open, egui::Button::selectable(districts, "Districts"))
-        .on_hover_text("The thirteen neighbourhoods of free roam as outlines with the game's names (read only)")
+        .on_hover_text("The thirteen neighbourhoods of free roam as outlines with the game's names, to reshape and rename")
         .clicked()
     {
         out.push(Action::Districts);

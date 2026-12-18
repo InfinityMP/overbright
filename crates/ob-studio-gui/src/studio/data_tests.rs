@@ -273,6 +273,12 @@ fn the_record_kinds_draw_at_the_review_sizes() {
                 let name = format!("REC{i}");
                 match kind {
                     rec::PART => r[0] = i as u8,
+                    // Where a built record keeps its name.
+                    rec::PLACE => r[0x20..0x20 + name.len()].copy_from_slice(name.as_bytes()),
+                    rec::DISTRICT => {
+                        let n = ob_asset_format::districts::NAME_AT;
+                        r[n..n + name.len()].copy_from_slice(name.as_bytes())
+                    }
                     rec::PRESET => r[0x28..0x28 + name.len()].copy_from_slice(name.as_bytes()),
                     _ => r[..name.len()].copy_from_slice(name.as_bytes()),
                 }

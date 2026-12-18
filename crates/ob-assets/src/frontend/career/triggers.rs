@@ -78,7 +78,7 @@ pub struct RouteTriggers {
     /// every Paths file).
     shortcuts: Vec<Trigger>,
     /// The kind-0x11 records: the neighbourhoods (+0x30 the bin hash of a
-    /// name in 0x5D3DF0's table, 0x800C38).
+    /// name in 0x5D3DF0's table, 0x800C38), with the packs' edits applied ([`super::districts`]).
     zones: Vec<Trigger>,
     /// The places the packs moved ([`super::places`]); the records above are already moved.
     places: super::places::Places,
@@ -126,12 +126,15 @@ impl RouteTriggers {
         // Moved places (record overlay kind `place`): none mounted, nothing changes.
         let places = super::places::Places::load(root);
         places.apply_triggers(&mut records);
+        // Edited districts (record overlay kind `district`): none mounted, nothing changes.
+        let mut zones = Self::parse(&data, 0x11..=0x11);
+        super::districts::apply(&mut zones);
         RouteTriggers {
             records,
             tips: Self::parse(&data, 0x12..=0x12),
             banks: Self::parse(&data, 0x13..=0x13),
             shortcuts: Self::parse(&data, 0xB..=0xB),
-            zones: Self::parse(&data, 0x11..=0x11),
+            zones,
             places,
         }
     }
@@ -144,6 +147,22 @@ impl RouteTriggers {
     /// The kind 13 to 15 records exactly as the game's file holds them (no pack's moved places), with their kind.
     pub fn original_records(root: &Path) -> Vec<(u32, Trigger)> {
         Self::parse_kinds(&Self::paths_file(root), 13..=15)
+    }
+
+    /// The kind-0x11 records exactly as the game's file holds them (no pack's edited districts).
+    pub fn original_zones(root: &Path) -> Vec<Trigger> {
+        Self::parse(&Self::paths_file(root), 0x11..=0x11)
+    }
+
+    /// The districts read again with the packs' overlays as they are now (a Studio test run whose mod changed);
+    /// whether any of them changed.
+    pub fn reload_zones(&mut self, root: &Path) -> bool {
+        let mut zones = Self::original_zones(root);
+        super::districts::apply(&mut zones);
+        let key = |t: &Trigger| (t.name, t.points, t.polygon, t.min, t.max);
+        let changed = !zones.iter().map(key).eq(self.zones.iter().map(key));
+        self.zones = zones;
+        changed
     }
 
     /// The moved places of the mounted packs (empty with no `place` overlay).

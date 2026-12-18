@@ -3226,6 +3226,269 @@
     {
       "columns": [
         {
+          "editable": true,
+          "field": "x",
+          "label": "Position x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "y",
+          "label": "Position y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "experimental": true,
+          "field": "z",
+          "label": "Position z",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "experimental": true,
+          "field": "heading",
+          "label": "Heading",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "experimental": true,
+          "field": "gps.x",
+          "label": "GPS point x from the place",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "experimental": true,
+          "field": "gps.y",
+          "label": "GPS point y from the place",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "experimental": true,
+          "field": "gps.z",
+          "label": "GPS point z from the place",
+          "type": "float"
+        }
+      ],
+      "kind": "place",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
+          "editable": true,
+          "field": "name",
+          "label": "Shown name",
+          "type": "enum"
+        },
+        {
+          "editable": true,
+          "field": "points",
+          "label": "Corners",
+          "type": "int"
+        },
+        {
+          "editable": true,
+          "field": "p.0.x",
+          "label": "Corner 1 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.0.y",
+          "label": "Corner 1 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.1.x",
+          "label": "Corner 2 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.1.y",
+          "label": "Corner 2 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.2.x",
+          "label": "Corner 3 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.2.y",
+          "label": "Corner 3 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.3.x",
+          "label": "Corner 4 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.3.y",
+          "label": "Corner 4 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.4.x",
+          "label": "Corner 5 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.4.y",
+          "label": "Corner 5 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.5.x",
+          "label": "Corner 6 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.5.y",
+          "label": "Corner 6 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.6.x",
+          "label": "Corner 7 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.6.y",
+          "label": "Corner 7 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.7.x",
+          "label": "Corner 8 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.7.y",
+          "label": "Corner 8 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.8.x",
+          "label": "Corner 9 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.8.y",
+          "label": "Corner 9 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.9.x",
+          "label": "Corner 10 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.9.y",
+          "label": "Corner 10 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.10.x",
+          "label": "Corner 11 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.10.y",
+          "label": "Corner 11 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.11.x",
+          "label": "Corner 12 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.11.y",
+          "label": "Corner 12 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.12.x",
+          "label": "Corner 13 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.12.y",
+          "label": "Corner 13 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.13.x",
+          "label": "Corner 14 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.13.y",
+          "label": "Corner 14 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.14.x",
+          "label": "Corner 15 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.14.y",
+          "label": "Corner 15 y",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.15.x",
+          "label": "Corner 16 x",
+          "type": "float"
+        },
+        {
+          "editable": true,
+          "field": "p.15.y",
+          "label": "Corner 16 y",
+          "type": "float"
+        }
+      ],
+      "kind": "district",
+      "rows": 0
+    },
+    {
+      "columns": [
+        {
           "editable": false,
           "field": "label",
           "label": "Label",

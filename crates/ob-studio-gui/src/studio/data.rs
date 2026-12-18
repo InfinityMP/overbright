@@ -43,6 +43,10 @@ pub fn kind_name(kind: &str) -> &'static str {
         career_name(kind)
     } else if ob_studio::records::is_magazine(kind) {
         magazine_name(kind)
+    } else if kind == ob_studio::records::PLACE {
+        words::t(words::WORLD_PLACES)
+    } else if kind == ob_studio::records::DISTRICT {
+        words::t(words::WORLD_DISTRICTS)
     } else {
         words::t(words::RACES)
     }
@@ -492,12 +496,17 @@ impl Page {
         let tw = tg.size().x;
         p.galley(pos2(inner.left(), y0 + 14.0 - tg.size().y / 2.0), tg, rgb(t.lime));
         let mut x = inner.left() + tw + 18.0;
-        // The eight career kinds share one tab, "Career"; a second row names them while it is the current one.
+        // The eight career kinds share one tab, "Career"; a second row names them while it is the current one. The
+        // magazines' kinds and free roam's (places, districts) do the same.
         let in_career = ob_studio::records::is_career(self.kind);
         let in_magazines = ob_studio::records::is_magazine(self.kind);
+        let in_world = ob_studio::records::is_world(self.kind);
         let tabs: Vec<&'static str> = all_kinds()
             .into_iter()
-            .filter(|k| !ob_studio::records::is_career(k) && !ob_studio::records::is_magazine(k))
+            .filter(|k| {
+                use ob_studio::records as r;
+                !r::is_career(k) && !r::is_magazine(k) && !r::is_world(k)
+            })
             .collect();
         let mut tab_list: Vec<(&'static str, &'static str, bool)> = Vec::new();
         for k in tabs {
@@ -505,6 +514,7 @@ impl Page {
             if k == ob_studio::records::PRESET {
                 tab_list.push((ob_studio::records::CAREER_KINDS[0], words::t(words::SAVES_CAREER), in_career));
                 tab_list.push((ob_studio::records::MAGAZINE_KINDS[0], words::t(words::MAGAZINES_TAB), in_magazines));
+                tab_list.push((ob_studio::records::WORLD_KINDS[0], words::t(words::WORLD_2), in_world));
             }
         }
         for (k, label, cur) in tab_list {
@@ -528,11 +538,16 @@ impl Page {
         }
         // The career's own tabs.
         let mut sub_h = 0.0;
-        if in_career || in_magazines {
+        if in_career || in_magazines || in_world {
             sub_h = 34.0;
             let mut sx = inner.left();
-            let group: &[&'static str] =
-                if in_career { &ob_studio::records::CAREER_KINDS } else { &ob_studio::records::MAGAZINE_KINDS };
+            let group: &[&'static str] = if in_career {
+                &ob_studio::records::CAREER_KINDS
+            } else if in_magazines {
+                &ob_studio::records::MAGAZINE_KINDS
+            } else {
+                &ob_studio::records::WORLD_KINDS
+            };
             for &k in group {
                 let label = kind_name(k);
                 let g = p.layout_no_wrap(label.into(), draw::label_font(15.0), rgb(t.ink));

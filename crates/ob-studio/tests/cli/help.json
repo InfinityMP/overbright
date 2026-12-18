@@ -1055,6 +1055,276 @@
       "words": "career check"
     },
     {
+      "command": "places.show",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "Only places whose name has these letters",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",
+      "words": "places show"
+    },
+    {
+      "command": "places.move",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--z",
+          "label": "Height, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--heading",
+          "label": "Heading of the car's scene, 0 to 360 degrees (experimental; not for race starts)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-x",
+          "label": "GPS point east of the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-y",
+          "label": "GPS point north of the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-z",
+          "label": "GPS point above the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Move a shop, the garage, a car lot or a race start of free roam (as one undo step); its trigger, marker, glow, map icon and GPS point go with it",
+      "words": "places move"
+    },
+    {
+      "command": "places.reset",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Put a moved place back where the game has it (as one undo step)",
+      "words": "places reset"
+    },
+    {
+      "command": "districts.show",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "Only this district, with every corner",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The districts of free roam, each with the name it shows, its size and its corners, with the mod's edits on them",
+      "words": "districts show"
+    },
+    {
+      "command": "districts.name",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--name",
+          "label": "The name (EL_NORTE), or none: it then shows and says nothing",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Give a district another of the game's thirteen names (as one undo step)",
+      "words": "districts name"
+    },
+    {
+      "command": "districts.move",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres",
+          "needed": true,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": true,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Move one corner of a district's outline (as one undo step)",
+      "words": "districts move"
+    },
+    {
+      "command": "districts.insert",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres (default: halfway to the next corner)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Add a corner to a district's outline after another one (as one undo step; at most 16 corners)",
+      "words": "districts insert"
+    },
+    {
+      "command": "districts.delete",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a corner out of a district's outline (as one undo step; at least 3 stay)",
+      "words": "districts delete"
+    },
+    {
+      "command": "districts.reset",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Make a district the game's own again, its name and its outline (as one undo step)",
+      "words": "districts reset"
+    },
+    {
       "command": "hud.export",
       "flags": [
         {
