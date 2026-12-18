@@ -137,14 +137,14 @@ fn the_kind_graduates_a_stream_file_and_keeps_an_odd_one_whole() {
         encode_flare_pack(&flare_pack(s), at, &mut stream);
     }
     let (items, decoded) = testkit::kind_round(&LIGHTING, "world-L4RA", &[("TRACKS/STREAML4RA.BUN", stream.clone())]);
-    assert!(decoded >= 2, "{decoded} decoded nodes");
+    assert_eq!(decoded, 6, "every pack is decoded, the repeats of an id too");
     assert_eq!(items.0.keys().collect::<Vec<_>>(), ["world/L4RA/flares.toml", "world/L4RA/lights.toml"]);
     // One damaged light pack: no light item at all, the flares still go.
     let mut broken = stream.clone();
     broken[8 + 8 + 4] = 9; // header word that must be zero
     let (items, decoded) = testkit::kind_round(&LIGHTING, "world-L4RA", &[("TRACKS/STREAML4RA.BUN", broken)]);
     assert_eq!(items.0.keys().collect::<Vec<_>>(), ["world/L4RA/flares.toml"]);
-    assert!(decoded >= 1);
+    assert_eq!(decoded, 3);
     // The track file's fog.
     let mut track = Vec::new();
     chunk_bytes(PARAMETER_MAPS, &encode_fog(&fog(true)), &mut track);
@@ -163,7 +163,9 @@ fn the_reference_install_round_trips_every_chunk() {
         assert_eq!((decoded, items.0.len()), (1, 1), "{r} fog");
         maps += parse_fog(containers(&track, PARAMETER_MAPS)[0].1).unwrap().len();
         let stream = std::fs::read(root.join(format!("TRACKS/STREAM{r}.BUN"))).unwrap();
-        let (items, _) = testkit::kind_round(&LIGHTING, &unit, &[(&format!("TRACKS/STREAM{r}.BUN"), stream.clone())]);
+        let (items, decoded) = testkit::kind_round(&LIGHTING, &unit, &[(&format!("TRACKS/STREAM{r}.BUN"), stream.clone())]);
+        let packs_n = containers(&stream, LIGHT_PACK).len() + containers(&stream, FLARE_PACK).len();
+        assert_eq!(decoded, packs_n, "{r}: every pack is decoded");
         let want = if containers(&stream, FLARE_PACK).is_empty() { 1 } else { 2 };
         assert_eq!(items.0.len(), want, "{r} stream");
         for (a, b) in containers(&stream, LIGHT_PACK) {
