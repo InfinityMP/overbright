@@ -583,13 +583,10 @@ impl Viewport {
             }
             Goal::At(at) => {
                 self.leave_top(s, None);
-                let ground = s
-                    .session
-                    .world
-                    .collision()
-                    .ground_at(at.extend(500.0))
-                    .map_or(s.camera.position.z.min(0.0), |(z, _)| z);
-                s.camera = cam::fly_to(&s.camera, at.extend(ground));
+                let collision = s.session.world.collision();
+                let target = nearest_ground(&|p| collision.ground_at(p).map(|(z, _)| z), at)
+                    .unwrap_or_else(|| at.extend(s.camera.position.z.min(0.0)));
+                s.camera = cam::fly_to(&s.camera, target);
             }
             Goal::Camera(p, yaw, pitch) => {
                 self.leave_top(s, None);
@@ -1574,9 +1571,60 @@ pub fn ground_hit_with(ground: &dyn Fn(Vec3) -> Option<f32>, eye: Vec3, dir: Vec
     None
 }
 
+/// The ground at `at`, or the nearest there is within [`NEAR_GROUND`] metres (looked for in rings): the middle of a
+/// district can lie inside a block, where the city has no ground at all.
+pub fn nearest_ground(ground: &dyn Fn(Vec3) -> Option<f32>, at: Vec2) -> Option<Vec3> {
+    let here = |p: Vec2| ground(p.extend(500.0)).map(|z| p.extend(z));
+    here(at).or_else(|| {
+        (1..=(NEAR_GROUND / GROUND_STEP) as u32).find_map(|ring| {
+            let r = ring as f32 * GROUND_STEP;
+            (0..ring * 6).find_map(|i| here(at + Vec2::from_angle(i as f32 / (ring * 6) as f32 * std::f32::consts::TAU) * r))
+        })
+    })
+}
+
+/// How far [`nearest_ground`] looks, and the distance between its rings and their points (m).
+const NEAR_GROUND: f32 = 600.0;
+const GROUND_STEP: f32 = 6.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Show" of each of the game's districts looks at ground inside that district, also where its middle has none (Pigeon
+    /// Park's is a park, 234 m from the nearest street).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn every_district_shows_ground() {
+        let root = crate::testkit::game_root();
+        let world = ob_assets::world::World::load(&root, "L4RA").unwrap();
+        let ground = |p: Vec3| world.collision().ground_at(p).map(|(z, _)| z);
+        let camera = ob_core::draw::camera::Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let (mut moved, mut outside) = (0, Vec::new());
+        for d in ob_studio::districts::load(&root) {
+            let t = nearest_ground(&ground, d.centre).unwrap_or_else(|| panic!("{}: no ground", d.name));
+            let away = t.truncate().distance(d.centre);
+            moved += usize::from(away > 0.0);
+            let c = cam::fly_to(&camera, t);
+            let inside = d.contains(t.truncate());
+            if !inside {
+                outside.push(d.name.clone());
+            }
+            println!("{}: centre {} ground {t} ({away:.0} m away, inside {inside}), camera {} yaw {} pitch {}", d.name, d.centre, c.position, c.yaw, c.pitch);
+        }
+        assert!(outside.is_empty(), "looks at another district: {outside:?}");
+        assert!(moved > 0, "some district's middle has no ground");
+    }
+
+    #[test]
+    fn a_place_without_ground_gives_the_nearest_street() {
+        // A street along x = 40..52 at height 35, nothing elsewhere.
+        let street = |p: Vec3| (40.0..=52.0).contains(&p.x).then_some(35.0);
+        assert_eq!(nearest_ground(&street, Vec2::new(45.0, 9.0)), Some(Vec3::new(45.0, 9.0, 35.0)), "ground here: here");
+        let t = nearest_ground(&street, Vec2::new(0.0, 9.0)).unwrap();
+        assert!((40.0..=52.0).contains(&t.x) && t.z == 35.0 && (t.y - 9.0).abs() < 25.0, "{t:?}");
+        assert_eq!(nearest_ground(&|_| None, Vec2::ZERO), None);
+    }
     use glam::Mat4;
 
     #[test]
