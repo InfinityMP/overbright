@@ -29,6 +29,10 @@
 #                    (OB_ONLINE_FALSE_START, the test driver's way: the original has no false-start rule) and reports
 #                    "did not finish": both results lists show it so, and the host's game finishes the run
 #   three-games      two clients (cone router 144 fps, symmetric router 30 fps) and the host (60 fps): three games
+#   host-leaves      the host's container is stopped hard while three games roam: the named successor takes over, the other
+#                    client is back within 10 s in the same room with the same code and names (#719)
+#   host-leaves-mid-race  the same during a race, clients at 30 and 200 fps: both finish, their results lists agree and
+#                    show the old host as "left" (#720)
 #   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
 #                    negative check (the client must fail with a connection error, no race, no report)
 #   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
