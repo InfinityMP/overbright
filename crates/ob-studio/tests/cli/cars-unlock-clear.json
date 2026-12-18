@@ -1,0 +1,8 @@
+{
+  "command": "cars.unlock",
+  "exit": 0,
+  "format": 1,
+  "name": "OB_CAR",
+  "ok": true,
+  "unlock": null
+}

@@ -75,6 +75,7 @@ A pack declares each car it adds in `cars/added.toml` (the file Studio's Cars wo
 [[added]]
 name = "OBTEST"            # the new car type (the name of its unit folder, cars/OBTEST/)
 copy_of = "PEUGOT"         # the car it starts from: a car the game has, or one added before it
+unlock = "STAGE_0_CIRCUIT_1"  # optional: the career event whose win offers the car (a name from `career show`)
 
 [[added.preset]]           # optional: preset rides of the new car
 name = "OBTEST_STREET"     # a new preset name
@@ -114,8 +115,10 @@ What the game does with them:
 - **Quick Race** offers the added cars after the original's (a Quick Race car is not saved). Customize is not
   offered for one: a customized car becomes a My Cars record of the native save.
 - The **career car lot** (the showroom: one screen in UG2) offers them after the original's, under the same rules
-  (a stock car; offered once the event its unlock record names is won, and a pack's car has none, so from the
-  start). See "In the career" below.
+  (a stock car; offered once the event its unlock record names is won; a pack's car has none unless its
+  declaration names one with `unlock`, so from the start otherwise: the event's name is matched without regard to
+  case, and an event the career does not have keeps the car locked, Studio's checks say so). Quick Race follows the
+  same rule. See "In the career" below.
 - The traffic and every native table read only the original 46; the native save's owned bits are computed on the
   game's own part database.
 
@@ -191,8 +194,6 @@ declaration; `NFSU2_TRY_PACK=<pack id>` turns it on for one run.
 The record, the registry and loading an added car in a race are in. What remains is tracked in #94 (add-ons) and
 #97 (the open file formats).
 
-- **Unlock rules of its own.** An added car is in the lot from the start; a pack cannot yet give it an unlock
-  event (#94).
 - **The program's tables for an added car of its own**: its engine sound and 0–60 factors are its base car's (#94).
 - **Added cars in the open format** (glTF meshes, texture folders): a unit is still in the original's encoding.
   Original cars already load their solids from glTF; the added car's side is in #97.

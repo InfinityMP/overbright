@@ -1893,6 +1893,34 @@
           "required": "yes",
           "merge": false,
           "label": "The car to copy"
+        },
+        {
+          "key": "unlock",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The career event whose win offers the car in the car lot (default: offered from the start)"
+        }
+      ]
+    },
+    {
+      "name": "cars.unlock",
+      "kind": "edit",
+      "summary": "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
+      "args": [
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The added car's name"
+        },
+        {
+          "key": "event",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The career event (a name from `career show`); leave out for from the start"
         }
       ]
     },

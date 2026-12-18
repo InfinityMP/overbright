@@ -16,6 +16,7 @@ pub(super) fn run(name: &str, line: &args::Line, env: &Env, m: &Mod) -> Done {
     let r = match name {
         "cars.show" => show(line, env, m),
         "cars.add" => add(line, env, m),
+        "cars.unlock" => unlock(line, env, m),
         "cars.part.add" => part_add(line, env, m),
         "cars.part.remove" => part_remove(line, env, m),
         _ => remove(line, env, m),
@@ -67,7 +68,7 @@ fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let added = list_of(&open(m, None)?)?;
     let reg = registry(line, env, m, &added)?;
     let checks = cars::all_checks(&*reg);
-    let mut text: Vec<String> = added.cars.iter().map(|c| format!("{}: copy of {}", c.name, c.copy_of)).collect();
+    let mut text: Vec<String> = added.cars.iter().map(|c| format!("{}: copy of {}{}", c.name, c.copy_of, c.unlock.as_deref().map_or(String::new(), |u| format!(", unlocked by {u}")))).collect();
     if text.is_empty() {
         text.push("The mod adds no cars.".into());
     }
@@ -75,7 +76,7 @@ fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let parts = part_list(&open(m, None)?, &added, line, env)?;
     text.extend(parts.iter().map(|p| format!("part {}: {} slot {}{}{}", p.0.name, p.0.car, p.0.slot, p.0.level.map_or(String::new(), |l| format!(" level {l}")), p.1.as_ref().map_or(String::new(), |b| format!(" (problem: {b})")))));
     let parts_json: Vec<Value> = parts.iter().map(|(p, bad)| json!({ "name": p.name, "car": p.car, "slot": p.slot, "level": p.level, "problem": bad })).collect();
-    let cars_json: Vec<Value> = added.cars.iter().map(|c| json!({ "name": c.name, "copy_of": c.copy_of })).collect();
+    let cars_json: Vec<Value> = added.cars.iter().map(|c| json!({ "name": c.name, "copy_of": c.copy_of, "unlock": c.unlock })).collect();
     let checks_json: Vec<Value> =
         checks.iter().map(|k| json!({ "level": word(k.level), "car": k.car, "text": k.text })).collect();
     Ok(Done { code: OK, doc: json!({ "count": cars_json.len(), "cars": cars_json, "checks": checks_json, "parts": parts_json }), text })
@@ -105,13 +106,49 @@ fn add(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
     let now = list_of(&h)?;
     let reg = registry(line, env, m, &now)?;
-    let next = cars::add_copy(&*reg, &now, &name, &from).map_err(|why| fail(USAGE, why.join("; ")))?;
-    let doc = json!({ "name": name, "copy_of": from });
+    let mut next = cars::add_copy(&*reg, &now, &name, &from).map_err(|why| fail(USAGE, why.join("; ")))?;
+    let event = line.args.get("unlock").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    if event.is_some() {
+        let events = game_events(line, env);
+        next = cars::set_unlock(&next, &name, event, &events).map_err(|why| fail(USAGE, format!("--unlock: {why}")))?;
+    }
+    let unlock = next.get(&name).and_then(|c| c.unlock.clone());
+    let doc = json!({ "name": name, "copy_of": from, "unlock": unlock });
     if line.switch("dry-run") {
         return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {name} would be made as a copy of {from}")] });
     }
     commit(&mut h, env, &format!("Add car {name}"), &next)?;
-    Ok(Done { code: OK, doc, text: vec![format!("Made {name} as a copy of {from}")] })
+    let note = unlock.map_or(String::new(), |u| format!(", offered in the car lot once {u} is won"));
+    Ok(Done { code: OK, doc, text: vec![format!("Made {name} as a copy of {from}{note}")] })
+}
+
+/// The career's event names, when the game's data reads (else none: any name is taken as typed).
+fn game_events(line: &args::Line, env: &Env) -> Vec<String> {
+    game_root(line, env).ok().and_then(|r| cars::career_events(&r).ok()).unwrap_or_default()
+}
+
+/// `cars unlock`: the career event whose win offers an added car in the car lot, or (no `--event`) the car offered
+/// from the start again.
+fn unlock(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
+    let name = cars::tidy(text_arg(line, "name")?);
+    let event = line.args.get("event").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
+    let now = list_of(&h)?;
+    let next = cars::set_unlock(&now, &name, event, &game_events(line, env)).map_err(|why| fail(USAGE, why))?;
+    let unlock = next.get(&name).and_then(|c| c.unlock.clone());
+    let doc = json!({ "name": name, "unlock": unlock });
+    let what = match &unlock {
+        Some(u) => format!("{name} is offered in the car lot once the event {u} is won"),
+        None => format!("{name} is offered in the car lot from the start"),
+    };
+    if line.switch("dry-run") {
+        return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {what}")] });
+    }
+    if next == now {
+        return Ok(Done { code: OK, doc, text: vec![format!("Nothing changed: {what}")] });
+    }
+    commit(&mut h, env, &format!("Set the unlock of car {name}"), &next)?;
+    Ok(Done { code: OK, doc, text: vec![what] })
 }
 
 fn remove(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {

@@ -41,6 +41,8 @@ pub struct Car {
     pub copy_of: String,
     /// The pack that adds it; None for the mod being edited.
     pub pack: Option<String>,
+    /// The career event whose win offers it in the car lot.
+    pub unlock: Option<String>,
 }
 
 /// The view: the registry made over the game's data from the mod's declarations and the other packs'.
@@ -50,6 +52,8 @@ pub struct View {
     declared: Vec<NewCar>,
     /// Each source's folder (the mod's, when it has one; the packs').
     dirs: Vec<(String, PathBuf)>,
+    /// The career's event names, when the caller has them: an unlock naming another is an error.
+    events: Vec<String>,
 }
 
 impl View {
@@ -92,7 +96,13 @@ impl View {
                 Err(e) => log::warn!("mod pack {id}: {FILE} does not read: {e}"),
             }
         }
-        Ok(View { reg, declared, dirs })
+        Ok(View { reg, declared, dirs, events: Vec::new() })
+    }
+
+    /// The career's event names, so that checks can judge an added car's `unlock`.
+    pub fn with_events(mut self, events: Vec<String>) -> View {
+        self.events = events;
+        self
     }
 
     /// The registry behind the view.
@@ -114,6 +124,7 @@ impl View {
                 name: a.name.clone(),
                 copy_of: a.copy_of.clone(),
                 pack: (a.source != MINE).then(|| a.source.clone()),
+                unlock: a.unlock.clone(),
             })
             .collect()
     }
@@ -169,6 +180,13 @@ impl View {
                 ));
             }
             out.push((Level::Info, format!("type {}, {} parts of its own copied from {}", a.slot, a.parts, a.copy_of)));
+            match a.unlock.as_deref() {
+                None => out.push((Level::Info, "offered in the car lot from the start".into())),
+                Some(e) if !self.events.is_empty() && !self.events.iter().any(|x| x.eq_ignore_ascii_case(e)) => {
+                    out.push((Level::Error, format!("the career has no event {e}: the car would stay locked")));
+                }
+                Some(e) => out.push((Level::Info, format!("offered in the car lot once the event {e} is won"))),
+            }
         }
         out
     }

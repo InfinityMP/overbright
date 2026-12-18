@@ -36,7 +36,7 @@ fn workspace(w: Workspace) -> Cli {
         Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
         Workspace::Looks => Has(&["looks open", "looks watch", "looks import", "looks list", "looks find"]),
         Workspace::Bench => Has(&["bench launch", "bench compare", "bench runs", "bench find", "dyno show", "dyno set", "dyno beyond"]),
-        Workspace::Cars => Has(&["cars show", "cars add", "cars remove", "cars part add", "cars part remove"]),
+        Workspace::Cars => Has(&["cars show", "cars add", "cars unlock", "cars remove", "cars part add", "cars part remove"]),
         Workspace::Career => Has(&["career show", "career check"]),
         Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud set", "hud start", "hud export"]),
         Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs diff", "runs diffstates", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),

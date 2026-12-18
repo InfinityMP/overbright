@@ -1694,6 +1694,53 @@ fn add_on_parts_are_added_listed_and_removed_as_steps_with_the_loaders_refusals(
 }
 
 #[test]
+fn an_added_cars_unlock_is_set_shown_and_cleared_as_steps() {
+    let (s, dir) = fixture("cli-unlock", false);
+    let e = car_env();
+    let cases: &[(&str, &[&str], i32)] = &[
+        ("cars-add-unlock", &["cars", "add", "--mod", "<mod>", "--name", "OB_CAR", "--from", "ALPHA", "--unlock", "S2_CIRCUIT_3"], cli::OK),
+        ("cars-unlock-show", &["cars", "show", "--mod", "<mod>"], cli::OK),
+        ("cars-unlock-dry-run", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1", "--dry-run"], cli::OK),
+        ("cars-unlock-set", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1"], cli::OK),
+        ("cars-unlock-same", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1"], cli::OK),
+        ("cars-unlock-unknown-car", &["cars", "unlock", "--mod", "<mod>", "--name", "NOPE", "--event", "S3_SPRINT_1"], cli::USAGE),
+        ("cars-unlock-clear", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+    ];
+    for (case, words, code) in cases {
+        assert_eq!(golden(case, words, &s, &dir, &e), *code, "{case}");
+    }
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("name = \"OB_CAR\"") && !file.contains("unlock"), "{file}");
+    let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
+    assert!(out.contains("Set the unlock of car OB_CAR"), "{out}");
+}
+
+/// With the game's own files: a typed unlock that is not an event of the career is refused (it would keep the car
+/// locked for good) with the way to find a real one, and a real one is stored as the career spells it.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_unlock_that_is_not_a_career_event_is_refused_with_the_games_events() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-unlock-real", false);
+    let e = car_env();
+    let add = |event: &'static str| ["cars", "add", "--mod", "<mod>", "--game", &root, "--name", "OB_CAR", "--from", "PEUGOT", "--unlock", event].map(String::from);
+    let go = |w: [String; 12]| {
+        let w: Vec<&str> = w.iter().map(String::as_str).collect();
+        run(&w, &dir, &e)
+    };
+    let (code, _, err) = go(add("NO_SUCH_EVENT"));
+    assert_eq!(code, cli::USAGE, "{err}");
+    assert!(err.contains("the career has no event NO_SUCH_EVENT") && err.contains("career show"), "{err}");
+    assert!(!dir.join("cars/added.toml").exists(), "nothing written");
+    let (code, _, err) = go(add("s2_circuit_3"));
+    assert_eq!(code, cli::OK, "{err}");
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("unlock = \"S2_CIRCUIT_3\""), "{file}");
+    let (code, _, err) = run(&["cars", "unlock", "--mod", "<mod>", "--game", &root, "--name", "OB_CAR", "--event", "STAGE_0_NOPE"], &dir, &e);
+    assert_eq!(code, cli::USAGE, "{err}");
+}
+
+#[test]
 fn an_added_cars_own_values_are_data_rows_and_edits_go_into_the_mods_car_overlay() {
     let (_s, dir) = fixture("cli-added-car", false);
     let e = car_env();

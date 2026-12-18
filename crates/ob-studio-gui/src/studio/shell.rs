@@ -192,6 +192,8 @@ pub struct Studio {
     /// folder.
     /// The car registry over the game's data for the open mod's list: what it was built for, and it.
     cars_registry: Option<(CarsKey, Option<std::sync::Arc<ob_studio::cars::PackRegistry>>)>,
+    /// The career's event names of the game folder they were read for (the Cars workspace's unlock row).
+    cars_events_of: Option<(Option<std::path::PathBuf>, Vec<String>)>,
     record_originals: Vec<(std::path::PathBuf, &'static str, std::sync::Arc<Vec<Vec<u8>>>)>,
     /// The game's strings of the language in use (read once per game folder and language).
     pub(crate) text_originals: Option<(std::path::PathBuf, String, std::sync::Arc<Vec<ob_studio::strings::Original>>)>,
@@ -321,6 +323,7 @@ impl Studio {
             game: None,
             car_textures: None,
             cars_registry: None,
+            cars_events_of: None,
             record_originals: Vec::new(),
             text_originals: None,
             player: None,
@@ -1710,9 +1713,21 @@ impl Studio {
         }
         let reg = self.pack_registry(text.clone());
         self.cars.cars.set_registry(reg);
+        self.cars_events();
         let others = self.open_mod().map(|m| ob_studio::cars::others_of(&m.dir)).unwrap_or_default();
         self.cars.cars.set_others(others);
         self.builds_feed();
+    }
+
+    /// The career's event names go to the Cars workspace, read once per game folder.
+    fn cars_events(&mut self) {
+        let game = self.game.clone().flatten();
+        if self.cars_events_of.as_ref().is_some_and(|(g, _)| *g == game) {
+            return;
+        }
+        let events = game.as_deref().and_then(|g| ob_studio::cars::career_events(g).ok()).unwrap_or_default();
+        self.cars.cars.set_events(events.clone());
+        self.cars_events_of = Some((game, events));
     }
 
     /// The registry over the game's data for the open mod's list of added cars (`text`), made again only when the game,

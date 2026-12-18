@@ -35,7 +35,7 @@ fn names_follow_the_games_rules() {
 fn a_clash_or_a_missing_source_is_refused_with_every_reason() {
     let mine = add_copy(&stub(Added::default()), &Added::default(), "MINE", "TAXI").unwrap();
     let mut reg = stub(mine.clone());
-    reg.others.push(AddedCar { name: "THEIRS".into(), copy_of: "TAXI".into(), pack: Some("big-pack".into()) });
+    reg.others.push(AddedCar { name: "THEIRS".into(), copy_of: "TAXI".into(), pack: Some("big-pack".into()), unlock: None });
     let e = add_copy(&reg, &mine, "TAXI", "NOPE").unwrap_err();
     assert_eq!(e.len(), 2, "{e:?}");
     assert!(e[0].contains("game has"));
@@ -84,4 +84,31 @@ fn no_file_adds_nothing() {
     assert_eq!(read(None).unwrap(), Added::default());
     assert!(Added::default().write().is_none());
     assert!(read(Some("added = 3")).is_err());
+}
+
+#[test]
+fn an_unlock_is_written_read_back_judged_and_cleared() {
+    let events: Vec<String> = ["S2_CIRCUIT_3", "S3_SPRINT_1"].iter().map(|s| s.to_string()).collect();
+    let a = add_copy(&stub(Added::default()), &Added::default(), "OBCAR", "TAXI").unwrap();
+    assert!(!a.write().unwrap().contains("unlock"), "native text: no key without an unlock");
+    let b = set_unlock(&a, "OBCAR", Some(" s2_circuit_3 "), &events).unwrap();
+    assert_eq!(b.get("OBCAR").unwrap().unlock.as_deref(), Some("S2_CIRCUIT_3"));
+    let text = b.write().unwrap();
+    assert!(text.contains("unlock = \"S2_CIRCUIT_3\""));
+    assert_eq!(read(Some(&text)).unwrap(), b);
+    // The game's own loader reads the same key.
+    let decl = ob_assets::car::added::read_declarations(&text, "p").unwrap();
+    assert_eq!(decl[0].unlock.as_deref(), Some("S2_CIRCUIT_3"));
+    // An event the career lacks is refused; without the career's names any name is taken as typed.
+    assert!(set_unlock(&a, "OBCAR", Some("NOPE"), &events).unwrap_err().contains("no event NOPE"));
+    assert_eq!(set_unlock(&a, "OBCAR", Some("NOPE"), &[]).unwrap().get("OBCAR").unwrap().unlock.as_deref(), Some("NOPE"));
+    assert!(set_unlock(&a, "NOCAR", None, &events).is_err());
+    // Cleared: the car is offered from the start again and the key is gone.
+    let c = set_unlock(&b, "OBCAR", None, &events).unwrap();
+    assert_eq!(c, a);
+    assert!(!c.write().unwrap().contains("unlock"));
+    // The Changes view shows it; a bad value is a reading error in both readers.
+    assert_eq!(rows(&b)[0].values.len(), 2);
+    assert!(read(Some("[[added]]\nname = \"X\"\ncopy_of = \"TAXI\"\nunlock = 3\n")).is_err());
+    assert!(ob_assets::car::added::read_declarations("[[added]]\nname = \"X\"\ncopy_of = \"TAXI\"\nunlock = \"\"\n", "p").is_err());
 }
