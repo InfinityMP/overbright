@@ -103,6 +103,25 @@ fn fixture(dir: &Path) -> Vec<(String, String)> {
     add(dir, "frontend/ui/packages/UI_Main.toml", "frontend/ui/packages/UI_Main.toml", package);
     let hud = crate::hud_layout::HudLayout::default().write();
     add(dir, crate::hud_layout::FILE, crate::hud_layout::FILE, hud.as_bytes());
+    // Animation: channels of the world, a car and a scene, the scene's own files, the table of race scenes
+    let bank = "schema = \"ob.anim-banks/1.0\"\n[[object]]\nkind = \"bank\"\nencoding = \"keys\"\n";
+    for d in ["world/L4RA/anim", "cars/PEUGOT/anim", "scenes/ShopEnter1/anim"] {
+        add(dir, &format!("{d}/mine.banks.toml"), &format!("{d}/mine.banks.toml"), bank.as_bytes());
+        add(dir, &format!("{d}/mine.keys.bin"), &format!("{d}/mine.keys.bin"), &[0; 8]);
+    }
+    for (f, t) in [
+        ("cars/PEUGOT/anim/mine.pivots.toml", "ob.part-pivots/1.0"),
+        ("scenes/ShopEnter1/scene.toml", "ob.scene/1.0"),
+        ("scenes/ShopEnter1/events.toml", "ob.scene-events/1.0"),
+        ("global/anim/mine.scene-table.toml", "ob.scene-table/1.0"),
+    ] {
+        add(dir, f, f, format!("schema = \"{t}\"\n").as_bytes());
+    }
+    // text/<language>/: the credits and the save texts
+    let credits = "schema = \"ob.credits/1.0\"\nlines = [\"ME\"]\n";
+    add(dir, "text/english/credits/UK_ENGLISH.toml", "text/english/credits/UK_ENGLISH.toml", credits.as_bytes());
+    let memcard = "schema = \"ob.memcard-text/1.0\"\nlocale = \"ENGLISH\"\n[[text]]\ntext = \"Yes\"\n";
+    add(dir, "text/english/memcard.toml", "text/english/memcard.toml", memcard.as_bytes());
     // builds/: car builds
     let build = "format = \"overbright-car-build\"\nversion = 1\nname = \"Mine\"\ncar = \"OBCAR\"\npack = \"other-pack\"\n\n[parts]\n";
     add(dir, "builds/mine.toml", "builds/mine.toml", build.as_bytes());

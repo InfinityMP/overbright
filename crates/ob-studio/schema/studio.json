@@ -4743,6 +4743,82 @@
       ]
     },
     {
+      "name": "strings.files",
+      "kind": "read",
+      "summary": "The game's credits and save texts as the files a mod changes them with (text/<language>/credits/<FILE>.toml, text/<language>/memcard.toml): their names, or one of them",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "This file, as the list names it (default: list the names)"
+        },
+        {
+          "key": "to",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Write to this file (default: print it); never over an existing file"
+        }
+      ]
+    },
+    {
+      "name": "anim.list",
+      "kind": "read",
+      "summary": "What the game animates: the regions, cars and in-engine scenes, or one's files and channels",
+      "args": [
+        {
+          "key": "unit",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global (default: list them)"
+        }
+      ]
+    },
+    {
+      "name": "anim.export",
+      "kind": "read",
+      "summary": "One of the game's animation channels, or a scene's own file, as the file a mod changes it with (docs/modding/animation.md)",
+      "args": [
+        {
+          "key": "unit",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global"
+        },
+        {
+          "key": "channel",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "This channel, as `anim list` names it"
+        },
+        {
+          "key": "file",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "This file instead: scene.toml, events.toml, pivots.toml or scene-table.toml"
+        },
+        {
+          "key": "to",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Write to this file (default: print it); never over an existing file"
+        }
+      ]
+    },
+    {
+      "name": "anim.check",
+      "kind": "read",
+      "summary": "The mod's animation, scene, credits and save-text files as the game takes them: what is used and what is not, with the reason",
+      "args": []
+    },
+    {
       "name": "strings.export",
       "kind": "run",
       "summary": "Write a language's strings as a translator's table: CSV (hash, label, original, text) or, for a `.po` file, PO; with the original's text beside the mod's",

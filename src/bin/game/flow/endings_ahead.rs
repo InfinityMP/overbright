@@ -48,12 +48,8 @@ pub(crate) fn crowd_of(
     root: &std::path::Path,
     scene: &ob_sim::shop_scene::Scene,
 ) -> Option<std::sync::Arc<ob_assets::character::SceneCharacters>> {
-    let bundle = format!("NIS/Scene_{}_BundleB.bun", scene.kind.name());
-    ob_core::game_fs::read(root, &bundle)
+    ob_assets::character::SceneCharacters::load(root, &scene.kind.name())
         .ok()
-        .and_then(|b| {
-            ob_assets::character::SceneCharacters::parse_at(Some(&ob_core::game_fs::path(root, &bundle)), &b).ok()
-        })
         .filter(|c| !c.instances.is_empty())
         .map(std::sync::Arc::new)
 }

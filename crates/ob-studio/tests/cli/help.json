@@ -3531,6 +3531,79 @@
       "words": "strings addlanguage"
     },
     {
+      "command": "strings.files",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "This file, as the list names it (default: list the names)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: print it); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The game's credits and save texts as the files a mod changes them with (text/<language>/credits/<FILE>.toml, text/<language>/memcard.toml): their names, or one of them",
+      "words": "strings files"
+    },
+    {
+      "command": "anim.list",
+      "flags": [
+        {
+          "flag": "--unit",
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global (default: list them)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "What the game animates: the regions, cars and in-engine scenes, or one's files and channels",
+      "words": "anim list"
+    },
+    {
+      "command": "anim.export",
+      "flags": [
+        {
+          "flag": "--unit",
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--channel",
+          "label": "This channel, as `anim list` names it",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--file",
+          "label": "This file instead: scene.toml, events.toml, pivots.toml or scene-table.toml",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: print it); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "One of the game's animation channels, or a scene's own file, as the file a mod changes it with (docs/modding/animation.md)",
+      "words": "anim export"
+    },
+    {
+      "command": "anim.check",
+      "flags": [],
+      "kind": "read",
+      "summary": "The mod's animation, scene, credits and save-text files as the game takes them: what is used and what is not, with the reason",
+      "words": "anim check"
+    },
+    {
       "command": "strings.export",
       "flags": [
         {

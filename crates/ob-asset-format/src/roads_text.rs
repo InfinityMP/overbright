@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Floats in the original's data are kept exactly, whatever they hold.
-const ANY: Allow = Allow { infinite: true, nan: true };
+pub(crate) const ANY: Allow = Allow { infinite: true, nan: true };
 
 /// The reader of one TOML table: every key taken is marked; [`Tab::finish`] refuses the rest (CONV.4).
 pub(crate) struct Tab<'a> {
@@ -63,6 +63,14 @@ impl<'a> Tab<'a> {
             None => Ok(None),
             Some(toml::Value::String(s)) => Ok(Some(s)),
             Some(v) => Err(self.err(Rule::Conv6, key, format!("a string was expected, found {}", v.type_str()))),
+        }
+    }
+
+    pub fn bool(&mut self, key: &'a str, default: bool) -> Result<bool, Refusal> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(toml::Value::Boolean(b)) => Ok(*b),
+            Some(v) => Err(self.err(Rule::Conv6, key, format!("true or false was expected, found {}", v.type_str()))),
         }
     }
 

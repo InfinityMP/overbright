@@ -15,7 +15,8 @@
         "kinds": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/u16" } },
         "slots": { "type": "array", "maxItems": 4096, "items": { "$ref": "common.schema.json#/$defs/u16" } },
         "frames": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "width": { "type": "integer", "minimum": 1, "maximum": 64 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 1024 },
+        "rows": { "type": "array", "minItems": 1, "maxItems": 65535, "items": { "type": "array", "minItems": 1, "maxItems": 1024, "items": { "type": "number" } } },
         "values": { "$ref": "common.schema.json#/$defs/arrayDescriptor" },
         "extras": { "$ref": "common.schema.json#/$defs/extras" },
         "ext": { "$ref": "common.schema.json#/$defs/ext" }
@@ -61,7 +62,7 @@
         "allOf": [
           { "if": { "properties": { "encoding": { "const": "eagl" } } }, "then": { "required": ["file"] } },
           { "if": { "properties": { "encoding": { "const": "bones" } } }, "then": { "required": ["bone", "name"], "properties": { "kind": { "const": "skeleton" } } } },
-          { "if": { "properties": { "encoding": { "const": "keys" } } }, "then": { "required": ["channel"], "properties": { "kind": { "const": "bank" }, "channel": { "items": { "anyOf": [ { "required": ["slots", "frames", "width", "values"] }, { "properties": { "op": { "const": "merge" } }, "required": ["op", "disabled"] } ] } } } } }
+          { "if": { "properties": { "encoding": { "const": "keys" } } }, "then": { "required": ["channel"], "properties": { "kind": { "const": "bank" }, "channel": { "items": { "anyOf": [ { "required": ["slots"], "oneOf": [ { "required": ["values"] }, { "required": ["rows"] } ] }, { "required": ["disabled"] } ] } } } } }
         ],
         "additionalProperties": false
       }

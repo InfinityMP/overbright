@@ -96,6 +96,19 @@ pub struct LoopPlayer {
     pub range: [u16; 2],
 }
 
+impl LoopPlayer {
+    /// The pause limit and the start frame of a piece whose animation is `length` frames long (0x438860: flag 0x200
+    /// draws the pause, 0x400 the start frame).
+    fn start(&self, length: f32) -> (f32, f32) {
+        let pause = if self.flags & 0x200 != 0 {
+            (LOOP_RANDOM * (length as f64 / 30.0 / self.speed as f64) * 0.5) as f32
+        } else {
+            self.delay[1]
+        };
+        (pause, if self.flags & 0x400 != 0 { (LOOP_RANDOM * length as f64) as f32 } else { 0.0 })
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LoopPiece {
     /// The entity's hash (its controller's vtable +0xC, 0x439F40).
@@ -302,6 +315,73 @@ impl World {
         }
     }
 
+    /// Puts a mod pack's channels (`ANM_…_q`, `_t`, `_s`) over the region's world animations: the doors' and loops'
+    /// lengths and the pieces' poses follow. Returns the changes that could not be made.
+    pub fn change_channels(&mut self, changes: &[ob_asset_format::anim::keys::ChannelChange]) -> Vec<String> {
+        use ob_asset_format::anim::keys::{Change, FromKeys};
+        use ob_formats::formats::channel_data::Channel;
+        let mut bad = Vec::new();
+        for c in changes {
+            let Some((base, kind @ ("q" | "t" | "s"))) = c.name.rsplit_once('_') else {
+                bad.push(format!("channel {}: a world channel's name ends in _q, _t or _s", c.name));
+                continue;
+            };
+            let hash = ob_formats::formats::hash::bin_hash(base);
+            let mut a = self.world_anims.animations.remove(&hash).unwrap_or_default();
+            let place = match kind {
+                "q" => &mut a.rotation,
+                "t" => &mut a.translation,
+                _ => &mut a.scale,
+            };
+            match (&c.change, place.is_some()) {
+                (Change::Replace(k), true) | (Change::Add(k), false) => *place = Some(Channel::from_keys(k)),
+                (Change::Off, true) => *place = None,
+                (Change::Add(_), true) => bad.push(format!("channel {}: the game has it, use \"replace\"", c.name)),
+                (_, false) => bad.push(format!("channel {}: there is no such channel", c.name)),
+            }
+            if a.rotation.is_some() || a.translation.is_some() || a.scale.is_some() {
+                self.world_anims.animations.insert(hash, a);
+            }
+        }
+        if bad.len() < changes.len() {
+            self.take_animations();
+        }
+        bad
+    }
+
+    /// The region's world animations from the game's files again, for a running world whose packs changed
+    /// ([`crate::mod_packs::anims::reload_world`] puts the packs' channels over them). The doors stay as far open as
+    /// they are.
+    pub(crate) fn reload_animations(&mut self, root: &std::path::Path, region: &str) -> std::io::Result<()> {
+        let track = ob_core::game_fs::path(root, &format!("TRACKS/{region}.BUN"));
+        self.world_anims = ob_asset_format::world_anims::world_animations(&track, &ob_core::game_fs::read_file(&track)?);
+        self.take_animations();
+        self.map_overlay.loaded_stale = true;
+        Ok(())
+    }
+
+    /// Every animated piece's world transform as it stands.
+    pub fn animation_poses(&self) -> Vec<(usize, Mat4)> {
+        self.all_door_poses().into_iter().chain(self.loops.iter().flat_map(|l| self.loop_poses(l))).collect()
+    }
+
+    /// The lengths and poses of the doors and loops from the animations as they are now.
+    fn take_animations(&mut self) {
+        let anims = &self.world_anims.animations;
+        for d in &mut self.doors {
+            d.state.length = d.pieces.iter().map(|p| anims.get(&p.1).map_or(0, |a| a.frames())).max().unwrap_or(0) as f32;
+        }
+        for lp in &mut self.loops {
+            for p in &mut lp.pieces {
+                p.length = anims.get(&p.animation).map_or(0.0, |a| a.length());
+                (p.pause, p.frame) = lp.player.start(p.length);
+            }
+        }
+        for (p, t) in self.animation_poses() {
+            self.placements[p].transform = t;
+        }
+    }
+
     /// Each slat's world transform at the door's frame.
     pub fn door_poses(&self, door: &WorldDoor) -> Vec<(usize, Mat4)> {
         door.pieces
@@ -383,13 +463,7 @@ impl World {
                 let Some(e) = entities.iter().find(|e| e.hash == hash) else { continue };
                 let solid = self.solid_by_hash.get(&e.solid).copied().filter(|&s| !self.solids[s].indices.is_empty());
                 let length = self.world_anims.animations.get(&e.animation).map_or(0.0, |a| a.length());
-                // 0x438860: flag 0x200 draws the pause, 0x400 the start frame.
-                let pause = if flags & 0x200 != 0 {
-                    (LOOP_RANDOM * (length as f64 / 30.0 / speed as f64) * 0.5) as f32
-                } else {
-                    inst.delay[1]
-                };
-                let frame = if flags & 0x400 != 0 { (LOOP_RANDOM * length as f64) as f32 } else { 0.0 };
+                let (pause, frame) = player.start(length);
                 let placement = match solid {
                     Some(solid) => {
                         let s = &self.solids[solid];

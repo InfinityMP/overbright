@@ -23,6 +23,7 @@ pub mod formats {
     pub mod bundle;
     pub mod camera_data;
     pub mod camera_tracks;
+    pub mod channel_data;
     pub mod collision;
     pub mod comp;
     pub mod eagl;
@@ -45,11 +46,13 @@ pub mod formats {
     pub mod mpf;
     pub mod native_save;
     pub mod parameter_map;
+    pub mod part_anim_data;
     pub mod parts;
     pub mod reader;
     pub mod roads;
     pub mod route_edit;
     pub mod scenery;
+    pub mod skeleton_data;
     pub mod smackable;
     pub mod smackable_data;
     pub mod speech_banks;

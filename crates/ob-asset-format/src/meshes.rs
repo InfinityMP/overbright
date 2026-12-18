@@ -626,12 +626,19 @@ impl Kind for Meshes {
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
+        self.decode_plugged(input, &crate::graduate::multi::NoPlug)
+    }
+
+    fn decode_plugged(&self, input: &UnitInput, plug: &dyn crate::graduate::multi::Plug) -> Result<Decoded, String> {
         let mut d = Decoded::default();
         for f in &input.files {
             let mut list = 0usize;
             let mut runs: BTreeMap<u64, Run> = BTreeMap::new();
             let geometry = is_geometry(f.path);
             let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| {
+                if let Some(claim) = plug.claim(f, c) {
+                    return claim;
+                }
                 if geometry && c.id == LIST && c.is_container {
                     for r in list_runs(f.path, list, c.offset, c.body) {
                         runs.insert(r.first_offset, r);

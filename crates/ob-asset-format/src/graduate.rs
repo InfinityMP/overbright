@@ -288,6 +288,13 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::streams::AUDIO_STREAMS,
         &crate::movies::MOVIES,
         &crate::movies::MOVIE_TABLE,
+        &crate::string_tables::STRING_TABLES,
+        &crate::text_files::TEXT_FILES,
+        &crate::anim::banks::ANIM_BANKS,
+        &crate::anim::banks::ANIM_PARTS,
+        &crate::anim::banks::ANIM_GLOBALB,
+        &crate::anim::scene::SCENES,
+        &crate::anim::table::SCENE_TABLE,
     ]
 }
 

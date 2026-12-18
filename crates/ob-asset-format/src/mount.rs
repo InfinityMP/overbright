@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::anim::banks::{ANIM_BANKS, ANIM_GLOBALB, ANIM_PARTS};
 use crate::bundle::{self, Bundle};
 use crate::digest::Digest;
 use crate::import::{self, kept_path, unit_of};
@@ -283,6 +284,30 @@ static CHUNK_ITEMS: [ChunkItems; 5] = [
     },
 ];
 
+/// The text and scene items, served the same way.
+static TEXT_ITEMS: [ChunkItems; 4] = [
+    ChunkItems {
+        kind: &crate::string_tables::STRING_TABLES,
+        folder: crate::string_tables::FOLDER,
+        items_of_file: crate::string_tables::items_of_file,
+    },
+    ChunkItems {
+        kind: &crate::text_files::TEXT_FILES,
+        folder: crate::text_files::FOLDER,
+        items_of_file: crate::text_files::items_of_file,
+    },
+    ChunkItems {
+        kind: &crate::anim::scene::SCENES,
+        folder: crate::anim::SCENE_FOLDER,
+        items_of_file: crate::anim::scene::items_of_file,
+    },
+    ChunkItems {
+        kind: &crate::anim::table::SCENE_TABLE,
+        folder: crate::anim::SCENE_FOLDER,
+        items_of_file: crate::anim::table::items_of_file,
+    },
+];
+
 /// A mounted base set: every game file by its upper-case game path.
 pub struct BaseSet {
     id: String,
@@ -317,6 +342,8 @@ pub struct BaseSet {
     /// The menu files whose packages and fonts are items (upper-case key): the bundle and the folder `ui/<file>/` of
     /// their items (the ui kinds).
     ui_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
+    /// The game files whose animation objects are items: the bundle, and what their items' paths begin with.
+    anim_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
     /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
     world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
@@ -579,6 +606,7 @@ impl BaseSet {
         let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
         let mut camera_files = HashMap::new();
         let mut ui_files = HashMap::new();
+        let mut anim_files = HashMap::new();
         let mut chunk_items: HashMap<(&str, String), Vec<(String, ob_core::game_fs::Mapped)>> = HashMap::new();
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
@@ -610,6 +638,12 @@ impl BaseSet {
                         ui_files.insert(key.clone(), (b.clone(), format!("{dir}/")));
                     }
                 }
+                if [&ANIM_BANKS, &ANIM_PARTS, &ANIM_GLOBALB].iter().any(|k| ur.has_kind(crate::graduate::Kind::name(*k)))
+                    && let Some(prefix) = crate::anim::banks::prefix_of(&f.path)
+                    && b.get(&format!("{prefix}banks.toml")).is_some()
+                {
+                    anim_files.insert(key.clone(), (b.clone(), prefix));
+                }
                 if ur.has_kind(crate::graduate::Kind::name(&crate::cameras::CAMERA_TRACKS))
                     && crate::cameras::is_camera_file(&f.path)
                     && let Some(item) = crate::cameras::item_path(&unit, &f.path)
@@ -621,7 +655,7 @@ impl BaseSet {
                         camera_files.insert(key.clone(), m);
                     }
                 }
-                for c in CHUNK_ITEMS.iter().filter(|c| ur.has_kind(c.kind.name())) {
+                for c in CHUNK_ITEMS.iter().chain(&TEXT_ITEMS).filter(|c| ur.has_kind(c.kind.name())) {
                     let Some(map) = b.shared_map() else { continue };
                     for (rest, item) in (c.items_of_file)(&f.path) {
                         if let Some(e) = b.get(&item).filter(|e| e.mapped()) {
@@ -714,6 +748,7 @@ impl BaseSet {
             camera_files,
             chunk_items,
             ui_files,
+            anim_files,
             world_files,
             hashed,
             partial: false,
@@ -950,6 +985,9 @@ impl ob_core::game_fs::Layer for BaseSet {
         if folder.eq_ignore_ascii_case(crate::ui::FOLDER) {
             return self.folder_items_of(key, &self.ui_files);
         }
+        if folder.eq_ignore_ascii_case(crate::anim::FOLDER) {
+            return self.folder_items_of(key, &self.anim_files);
+        }
         if folder.eq_ignore_ascii_case(crate::cameras::FOLDER) {
             // The camera chunk's text, when the kind took the chunk (a chunk it left whole has no item) and the file
             // was not replaced in the game folder.
@@ -959,7 +997,7 @@ impl ob_core::game_fs::Layer for BaseSet {
                 _ => Vec::new(),
             };
         }
-        if let Some(c) = CHUNK_ITEMS.iter().find(|c| folder.eq_ignore_ascii_case(c.folder)) {
+        if let Some(c) = CHUNK_ITEMS.iter().chain(&TEXT_ITEMS).find(|c| folder.eq_ignore_ascii_case(c.folder)) {
             // The items of the file's chunks, unless the file was replaced in the game folder.
             let held = self.files.contains_key(key) && !self.added.contains(key);
             let items = self.chunk_items.get(&(c.folder, key.to_string())).filter(|_| held);

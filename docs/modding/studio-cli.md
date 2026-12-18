@@ -137,6 +137,10 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `districts insert` | edit | Add a corner after another one (`--district`, `--corner`; `--x` and `--y`, default halfway to the next corner) |
 | `districts delete` | edit | Take a corner out (`--district`, `--corner`) |
 | `districts reset` | edit | Make a district the game's own again (`--district`) |
+| `strings files` | read | The game's credits and save messages as the files a mod changes them with: their names, or with `--file` one of them, printed or written to `--to` (never over a file). See [translations.md](translations.md) |
+| `anim list` | read | What the game animates: the regions, cars and in-engine scenes; with `--unit` one's files and channels. See [Animation](animation.md) |
+| `anim export` | read | One channel (`--channel`) or one file (`--file scene.toml`, `events.toml`, `pivots.toml`, `scene-table.toml`) of a `--unit` as the file a mod starts from, printed or written to `--to` (never over a file) |
+| `anim check` | read | The mod's animation, scene, credits and save-message files as the game takes them: what is used and what is left out, with the reason (exit 3 when something is) |
 | `strings languages` | read | The languages the game can start in: the game's own files and the languages mods add, which one the game is set to, and how many strings this mod gives in each |
 | `strings addlanguage` | edit | Add a language to the mod (`--name`, such as `Klingon`): its manifest `text/<language>/language.toml`, so the launcher offers it, one undo step; its strings start as the English ones and are changed with `data set --kind strings` or `strings import` |
 | `strings export` | run | Write a language's strings (`--language`, default the one the game is set to) as a translator's table to `--to` (never inside the game's folder): CSV, or PO for a `.po` file, every string with the original's text beside the mod's; `--changed` only the strings the mod gives |

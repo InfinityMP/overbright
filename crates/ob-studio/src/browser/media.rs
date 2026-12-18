@@ -425,7 +425,7 @@ impl Media for GameMedia {
         let file = self.files("LANGUAGES", ".bin").into_iter().find(|f| {
             f.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(&format!("{language}.bin")))
         })?;
-        let table = Strings::parse(&ob_core::game_fs::read(&self.root, &file).ok()?).ok()?;
+        let table = Strings::load(&self.root, &file).ok()?;
         let mut lines: Vec<Line> = table.map.into_iter().map(|(hash, text)| Line { hash, text }).collect();
         lines.sort_by_key(|l| l.hash);
         Some(lines)

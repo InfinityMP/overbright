@@ -55,8 +55,21 @@ another case) and the game starts in it with `--language Klingon`. The language'
 start from the English file's. Only one-byte letters the game's English fonts have are shown unless you add fonts.
 The game's own languages are chosen as before: the ones whose file is in the game's `LANGUAGES` folder and that the
 engine can show (English, French, German, Italian, Spanish, Dutch, Swedish and Danish); English unless the player
-chooses another (**choice**; the original's `Language` setting is traced in docs/original/tracing/language.md). A language's own credits and save texts
-are not part of a pack's language yet; they read as the game reads a language that has none.
+chooses another (**choice**; the original's `Language` setting is traced in docs/original/tracing/language.md). A language's credits and save texts are files of their own, below.
+
+### Credits and save messages
+
+The Credits screen and the messages of the save dialogs ("Save successful", "Overwrite?") come from files of their own.
+A pack gives them in `text/<language>/credits/<FILE>.toml` and `text/<language>/memcard.toml`. Start from the game's:
+
+```sh
+overbright-studio-cli strings files
+overbright-studio-cli strings files --file text/german/memcard.toml --to my-pack/text/german/memcard.toml
+```
+
+Edit the texts and leave their number and order as they are: the game asks for the save messages by place. Such a file
+takes the original's place whole, and with several packs the strongest one's counts. One that does not read is left out
+and the log says why; `anim check` names it before you play. The screens read the file when they open.
 
 ### Tables for translators
 

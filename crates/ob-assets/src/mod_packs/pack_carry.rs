@@ -95,6 +95,39 @@ pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+/// The animation files of the mod (`world/<REGION>/anim/`, `cars/<CAR>/anim/`, `scenes/<NAME>/` and `global/anim/`,
+/// see [`super::anims`]) with the key arrays beside them, and its credits and save texts
+/// (`text/<language>/credits/`, `memcard.toml`). A text file that does not read is left out.
+pub(super) fn anim_and_text_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let ends = [".banks.toml", ".pivots.toml", ".scene-table.toml"];
+    let anim = |n: &str, p: &Path| n.ends_with(".bin") || ends.iter().any(|e| n.ends_with(e)) && is_toml(p);
+    let units = |kind: &str| -> Vec<String> {
+        let Ok(rd) = ob_core::dir_order::read_dir(dir.join(kind)) else { return Vec::new() };
+        let mut v: Vec<String> = rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+        v.sort();
+        v
+    };
+    walk(dir, "global/anim", 0, &anim, &mut out);
+    for kind in ["world", "cars", "scenes"] {
+        for u in units(kind) {
+            walk(dir, &format!("{kind}/{u}/anim"), 0, &anim, &mut out);
+            if kind == "scenes" {
+                let scene = |n: &str, p: &Path| matches!(n, "scene.toml" | "events.toml") && is_toml(p);
+                walk(dir, &format!("{kind}/{u}"), 0, &scene, &mut out);
+            }
+        }
+    }
+    for (file, lines) in super::text_files::check_mod(dir) {
+        if lines.is_ok()
+            && let Ok(b) = std::fs::read(dir.join(&file))
+        {
+            out.push((file, b));
+        }
+    }
+    out
+}
+
 /// The world files of the mod's regions (`world/<REGION>/horizon.toml`, ..., kept when they read), see
 /// [`super::world_files`].
 pub(super) fn world_files(dir: &Path) -> Vec<(String, Vec<u8>)> {

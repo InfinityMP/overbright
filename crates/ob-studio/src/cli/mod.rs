@@ -16,6 +16,7 @@
 //! - **Checks**: `checks run` runs the map checks ([`crate::validate`]) and exits 3 when one finds an error.
 
 pub mod agents;
+mod anim;
 pub mod automation;
 pub mod args;
 pub mod browser;
@@ -256,6 +257,10 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
         "hud.packages" => hud::packages(line, env),
+        "anim.list" => anim::list(line, env),
+        "anim.export" => anim::export(line, env),
+        "anim.check" => with_mod(line, |m| anim::check(line, env, m)),
+        "strings.files" => anim::texts(line, env),
         "world.files" => world::files(line, env).unwrap_or_else(|d| d),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
         "places.show" | "places.move" | "places.reset" | "districts.show" | "districts.name" | "districts.move"

@@ -1,7 +1,7 @@
 //! The world animations' entities and instances as open files: kind `world-anims` (docs/modding/asset-format/world.md
 //! §3.6). Every `0x37080` (entity) and `0x37090` (instance) chunk of `TRACKS/<R>.BUN` is one record of
 //! `world/<R>/anims.toml` (`ob.world-anims/1.0`), in file order per list; a region without any has no file. The
-//! animations they name stay in the track file's banks (`0xE34010`, docs/modding/asset-format/animation.md).
+//! animations they name are the track file's banks (`0xE34010`, the `anim-banks` kind: [`crate::anim`]).
 //!
 //! Every byte is a field of the text or derived; the item is written only when all of the file's chunks come back
 //! byte for byte ([`crate::region_items`]). The game reads it through [`world_animations`].
@@ -11,7 +11,8 @@ use crate::roads_text::{self as rt, Tab};
 use crate::text;
 use crate::{Refusal, Rule};
 use glam::Mat4;
-use ob_formats::formats::world_anim_data::{ENTITY, Entity, INSTANCE, Instance, WorldAnimations};
+use ob_formats::formats::bundle;
+use ob_formats::formats::world_anim_data::{BANK, ENTITY, Entity, INSTANCE, Instance, WorldAnimations};
 use std::path::Path;
 
 /// The folder of the engine's reader the item is served under ([`ob_core::game_fs::items_of`]).
@@ -283,11 +284,16 @@ impl Anims {
     }
 }
 
-/// The world animations of track file `track` (`TRACKS/<R>.BUN`; `bytes`: the file as the game read it): the entities
-/// and instances from the open file when the mounted base set holds it, else from the original's bytes; the animations
-/// from the file's banks.
+/// The world animations of track file `track` (`TRACKS/<R>.BUN`; `bytes`: the file as the game read it): the entities,
+/// the instances and the animations from the open files when the mounted base set holds them, else from the original's
+/// bytes.
 pub fn world_animations(track: &Path, bytes: &[u8]) -> WorldAnimations {
-    let mut w = WorldAnimations::parse(bytes);
+    let banks = crate::anim::Objects::open(track);
+    let mut w = WorldAnimations::default();
+    bundle::chunks(bytes, 0).filter(|c| c.id != BANK || banks.is_none()).for_each(|c| w.add(c));
+    if let Some(b) = banks {
+        w.add_channels(b.channels(&|_| true));
+    }
     if let Some(a) = ri::open(track, FOLDER, REST, parse_text) {
         w.entities = a.engine_entities();
         w.instances = a.engine_instances();

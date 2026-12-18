@@ -36,13 +36,13 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 
-use ob_formats::formats::bundle::{chunks, read_u32};
+use ob_formats::formats::bundle::read_u32;
 use ob_formats::formats::camera_data::{CameraGroup, CameraTrack, GENERIC_CAMERAS};
-use ob_formats::formats::eagl;
-use ob_formats::formats::eagl::Channel;
+use ob_asset_format::anim::scene::Header;
+use ob_formats::formats::channel_data::Channel;
 use crate::track_camera;
 
 pub mod audio;
@@ -139,45 +139,48 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// The scene from the game's files (the base set's open ones where it holds them) with the mod packs' changes.
     pub fn load(root: &Path, kind: SceneKind) -> Result<Scene> {
-        let bun = ob_core::game_fs::read(root, &format!("NIS/Scene_{}_BundleB.bun", kind.name())).context("the scene bundle")?;
-        let track = ob_core::game_fs::read_to_string(root, &format!("NIS/Scene_{}_EvtTrk.txt", kind.name())).unwrap_or_default();
-        Scene::parse(kind, &bun, &track)
+        let files = ob_assets::mod_packs::anims::SceneFiles::open(root, &kind.name()).map_err(anyhow::Error::msg)?;
+        let header = files.header().cloned().unwrap_or_default();
+        let channels = files.channels(&|n| n.starts_with("ZPM_Car"));
+        Scene::of(kind, header, channels, &files.track())
     }
 
-    pub fn parse(kind: SceneKind, bun: &[u8], track: &str) -> Result<Scene> {
-        let mut scene = Scene { kind, hash: 0, scene_type: 0, length: 0.0, cars: 0, marks: [0; 2], description: String::new(), car_rotation: None, car_translation: None, racers: Default::default(), doors: parse_door_events(track), wheel_events: wheels::parse(track), audio_events: audio::sorted(audio::parse(track)), effect_events: effects::parse(track), flashes: crate::screen_flash::parse(track) };
+    /// The scene of a header, its banks' channels in order and its event track's lines.
+    fn of(kind: SceneKind, header: Header, channels: Vec<(String, Channel)>, track: &str) -> Result<Scene> {
+        let mut scene = Scene {
+            kind,
+            hash: header.hash,
+            scene_type: header.scene_type,
+            length: header.length as f32,
+            cars: header.cars,
+            marks: header.marks,
+            description: header.description,
+            car_rotation: None,
+            car_translation: None,
+            racers: Default::default(),
+            doors: parse_door_events(track),
+            wheel_events: wheels::parse(track),
+            audio_events: audio::sorted(audio::parse(track)),
+            effect_events: effects::parse(track),
+            flashes: crate::screen_flash::parse(track),
+        };
         let mut rotations: [Option<Channel>; 8] = Default::default();
-        for c in chunks(bun, 0) {
-            match c.id {
-                0x8003_7020 => {
-                    if let Some(h) = chunks(c.body, c.offset).find(|h| h.id == 0x0003_7030) {
-                        scene.hash = read_u32(h.body, 0);
-                        scene.scene_type = read_u32(h.body, 0x18);
-                        scene.length = read_u32(h.body, 0x28) as f32;
-                        if h.body.len() >= 0x34 {
-                            scene.cars = read_u32(h.body, 0x24);
-                            scene.marks = [read_u32(h.body, 0x2C), read_u32(h.body, 0x30)];
-                            scene.description = h.body[0x34..].iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
-                        }
-                    }
-                }
-                0x00E3_4010 => {
-                    for (name, channel) in eagl::parse_bank(c.aligned(16)).unwrap_or_default() {
-                        match name.as_str() {
-                            "ZPM_Car1_q" => scene.car_rotation = Some(channel.clone()),
-                            "ZPM_Car1_t" => scene.car_translation = Some(channel.clone()),
-                            _ => {}
-                        }
-                        let slot = |suffix: &str| name.strip_prefix("ZPM_Car").and_then(|r| r.strip_suffix(suffix)).and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=8).contains(n));
-                        if let Some(n) = slot("_q") {
-                            rotations[n - 1] = Some(channel);
-                        } else if let Some(n) = slot("_t") {
-                            scene.racers[n - 1] = Some((None, channel));
-                        }
-                    }
-                }
+        for (name, channel) in channels {
+            match name.as_str() {
+                "ZPM_Car1_q" => scene.car_rotation = Some(channel.clone()),
+                "ZPM_Car1_t" => scene.car_translation = Some(channel.clone()),
                 _ => {}
+            }
+            let slot = |suffix: &str| {
+                let n = name.strip_prefix("ZPM_Car")?.strip_suffix(suffix)?.parse::<usize>().ok()?;
+                (1..=8).contains(&n).then_some(n)
+            };
+            if let Some(n) = slot("_q") {
+                rotations[n - 1] = Some(channel);
+            } else if let Some(n) = slot("_t") {
+                scene.racers[n - 1] = Some((None, channel));
             }
         }
         for (r, q) in scene.racers.iter_mut().zip(rotations) {
@@ -358,15 +361,7 @@ pub struct RaceEntry {
 
 impl IntroTable {
     pub fn load(root: &Path) -> Result<IntroTable> {
-        let raw = ob_core::game_fs::read(root, "GLOBAL/InGameCommon.bun").context("InGameCommon.bun")?;
-        let data = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw).unwrap_or(raw) } else { raw };
-        let mut found = None;
-        ob_formats::formats::bundle::walk(chunks(&data, 0), &mut |c| {
-            if c.id == 0x0003_7070 && found.is_none() {
-                found = Some(c.body.to_vec());
-            }
-        });
-        let t = found.context("no NIS table (0x37070)")?;
+        let t = ob_assets::mod_packs::anims::scene_table(root).map_err(anyhow::Error::msg)?;
         Ok(IntroTable::parse(&t))
     }
 

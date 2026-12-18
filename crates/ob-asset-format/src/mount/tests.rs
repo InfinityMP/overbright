@@ -18,6 +18,12 @@ fn imported(name: &str) -> (Scratch, PathBuf, PathBuf, PathBuf) {
 /// The layer is one per process: tests that mount it take turns.
 pub(crate) static MOUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A game file's bytes, read while no other test of this file has its set mounted.
+fn original(root: &Path, p: &str) -> Vec<u8> {
+    let _turn = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::fs::read(ob_core::game_fs::path(root, p)).unwrap()
+}
+
 fn content(p: &str) -> bool {
     let top = p.split('/').next().unwrap().to_ascii_uppercase();
     crate::import::CONTENT_FOLDERS.iter().any(|c| c.eq_ignore_ascii_case(&top))
@@ -246,13 +252,13 @@ fn graduated_route_files_open_to_the_originals_bytes() {
     let (game, base) = (s.path().join("game"), s.path().join("base"));
     make_tree(&game);
     let mut wanted = vec!["TRACKS/L4RA.BUN".to_string(), "TRACKS/STREAML4RA.BUN".to_string()];
-    for e in std::fs::read_dir(ob_core::game_fs::path(&root, "TRACKS/ROUTESL4RA")).unwrap() {
+    for e in std::fs::read_dir(root.join("TRACKS/ROUTESL4RA")).unwrap() {
         wanted.push(format!("TRACKS/ROUTESL4RA/{}", e.unwrap().file_name().to_string_lossy()));
     }
     for p in &wanted {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -278,7 +284,7 @@ fn graduated_route_files_open_to_the_originals_bytes() {
     let (mut t_open, mut t_whole) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
     let (mut items, mut kept) = (0, 0);
     for (path, key) in &keys {
-        let want = std::fs::read(ob_core::game_fs::path(&root, path)).unwrap();
+        let want = original(&root, path);
         let t = std::time::Instant::now();
         let got = open.open_route(key);
         t_open += t.elapsed();
@@ -348,6 +354,25 @@ fn only_route_files_are_read_from_open_items() {
     }
 }
 
+/// Each reader asks for its items by folder: two kinds under one name would hide one kind's items from its reader.
+#[test]
+fn every_served_folder_has_one_kind_of_items() {
+    let mut f = vec![
+        "textures",
+        crate::ui::FOLDER,
+        crate::anim::FOLDER,
+        crate::cameras::FOLDER,
+        crate::anim::SCENE_FOLDER,
+        crate::string_tables::FOLDER,
+        crate::text_files::FOLDER,
+    ];
+    f.extend(CHUNK_ITEMS.iter().map(|c| c.folder));
+    let all = f.len();
+    f.sort_unstable();
+    f.dedup();
+    assert_eq!(f.len(), all, "{f:?}");
+}
+
 #[test]
 fn collision_items_count_only_when_the_kind_took_every_chunk() {
     use crate::residual::{FileMap, Fate, Node};
@@ -386,7 +411,7 @@ fn graduated_collision_items_are_the_originals_chunks() {
     for p in ["TRACKS/L4RA.BUN", "TRACKS/STREAML4RA.BUN"] {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -488,7 +513,7 @@ fn graduated_camera_tracks_are_read_from_items_and_equal_the_originals() {
     for (p, _) in files {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -534,7 +559,7 @@ fn graduated_lighting_is_read_from_items_and_equals_the_originals() {
     for p in [track, stream] {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -661,7 +686,7 @@ fn graduated_menus_are_read_from_items_and_equal_the_originals() {
     for p in files.iter().map(String::as_str).chain(["GLOBAL/InGameCommon.bun"]) {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {

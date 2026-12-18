@@ -509,8 +509,8 @@ data_test!(smackables, {
 
 data_test!(part_animations, {
     let s = read("CARS/COROLLA/PARTS_ANIMATIONS.bin");
-    truncations("zam::PartAnimations::parse", &s, |b| {
-        black_box(zam::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
+    truncations("part_anim_data::PartAnimations::parse", &s, |b| {
+        black_box(part_anim_data::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
     });
 });
 

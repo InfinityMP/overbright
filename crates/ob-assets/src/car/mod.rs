@@ -139,8 +139,8 @@ pub struct Car {
     /// [`light_flares`].
     pub light_flares: Vec<crate::glow::CarFlare>,
     /// The hood, trunk and door animations
-    /// (`CARS\<CAR>\PARTS_ANIMATIONS.BIN`, [`ob_formats::formats::zam`]).
-    pub animations: Option<ob_formats::formats::zam::PartAnimations>,
+    /// (`CARS\<CAR>\PARTS_ANIMATIONS.BIN`, [`ob_formats::formats::part_anim_data`]).
+    pub animations: Option<ob_formats::formats::part_anim_data::PartAnimations>,
     /// Which animation each channel plays for the fitted parts (0x61F830).
     pub part_styles: crate::part_anim::Styles,
     /// The exhaust markers, car space (the list at render info +0x598 that

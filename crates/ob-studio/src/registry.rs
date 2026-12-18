@@ -1496,6 +1496,38 @@ pub const COMMANDS: &[Command] = &[
         args: &[f("name", TEXT, Req::Yes, "The language's name: letters, digits and _, starting with a letter (Klingon)")],
     },
     Command {
+        name: "strings.files",
+        kind: CommandKind::Read,
+        summary: "The game's credits and save texts as the files a mod changes them with (text/<language>/credits/<FILE>.toml, text/<language>/memcard.toml): their names, or one of them",
+        args: &[
+            f("file", TEXT, Req::No, "This file, as the list names it (default: list the names)"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
+    },
+    Command {
+        name: "anim.list",
+        kind: CommandKind::Read,
+        summary: "What the game animates: the regions, cars and in-engine scenes, or one's files and channels",
+        args: &[f("unit", TEXT, Req::No, "world/<REGION>, cars/<CAR>, scenes/<NAME> or global (default: list them)")],
+    },
+    Command {
+        name: "anim.export",
+        kind: CommandKind::Read,
+        summary: "One of the game's animation channels, or a scene's own file, as the file a mod changes it with (docs/modding/animation.md)",
+        args: &[
+            f("unit", TEXT, Req::Yes, "world/<REGION>, cars/<CAR>, scenes/<NAME> or global"),
+            f("channel", TEXT, Req::No, "This channel, as `anim list` names it"),
+            f("file", TEXT, Req::No, "This file instead: scene.toml, events.toml, pivots.toml or scene-table.toml"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
+    },
+    Command {
+        name: "anim.check",
+        kind: CommandKind::Read,
+        summary: "The mod's animation, scene, credits and save-text files as the game takes them: what is used and what is not, with the reason",
+        args: &[],
+    },
+    Command {
         name: "strings.export",
         kind: CommandKind::Run,
         summary: "Write a language's strings as a translator's table: CSV (hash, label, original, text) or, for a `.po` file, PO; with the original's text beside the mod's",
