@@ -6,6 +6,10 @@
 //! [[added]]
 //! name = "OBTEST"          # the new car type
 //! copy_of = "PEUGOT"       # the car whose record, parts and slot overrides it starts from
+//! unlock = "S2_CIRCUIT_3"  # optional: the career event whose win offers it in the car lot (default: from the start)
+//! engine = "RX7"           # optional: the original car whose engine sound it has (default: copy_of's)
+//! zero_60_factor = 0.95    # optional: its 0–60 and 0–100 mph factors (default: copy_of's)
+//! zero_100_factor = 1.1
 //!
 //! [[added.preset]]         # optional: preset rides of the new car, each a copy of a preset ride
 //! name = "OBTEST_STREET"
@@ -22,11 +26,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use ob_formats::formats::bundle;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::reader::read_cstr;
+use ob_formats::formats::part_data::PartDb;
 
-use super::registry::{NewCar, NewPreset, Registry};
-use super::{CAR_TYPE_SIZE, CAR_TYPES, CarType};
+use super::registry::{NewCar, NewPreset, Registry, Tables};
+use super::{CAR_TYPE_SIZE, CarType};
 
 /// Where a pack declares its added cars.
 pub const FILE: &str = "cars/added.toml";
@@ -49,17 +53,22 @@ pub fn read_declarations(text: &str, source: &str) -> Result<Vec<NewCar>, String
                 presets.push(NewPreset { name: pn, copy_of: pc });
             }
         }
-        out.push(NewCar { name, copy_of, source: source.to_string(), record: None, presets });
+        let unlock = match e.get("unlock") {
+            None => None,
+            Some(v) => match v.as_str().map(str::trim) {
+                Some(u) if !u.is_empty() => Some(u.to_string()),
+                _ => return Err(format!("added car {name}: `unlock` is not a career event's name")),
+            },
+        };
+        let tables = Tables::read(e).map_err(|why| format!("added car {name}: {why}"))?;
+        out.push(NewCar { name, copy_of, source: source.to_string(), record: None, presets, unlock, tables });
     }
     Ok(out)
 }
 
 /// The preset ride records of GLOBALB (chunk 0x30220) as the file holds them.
 pub fn preset_records_original(globalb: &[u8]) -> Vec<Vec<u8>> {
-    bundle::chunks(globalb, 0)
-        .find(|c| c.id == 0x30220)
-        .map(|c| c.body.chunks_exact(super::registry::PRESET_SIZE).map(<[u8]>::to_vec).collect())
-        .unwrap_or_default()
+    ob_asset_format::cars::preset_records(globalb).into_iter().flatten().map(<[u8]>::to_vec).collect()
 }
 
 /// The registry of the packs `roots` (weakest first, as [`crate::mod_packs::roots`] gives them) over the game's
@@ -78,7 +87,7 @@ pub fn build(globalb: &[u8], roots: &[(String, PathBuf)]) -> Registry {
         return Registry::default();
     }
     let base = super::car_type_records_original(globalb).unwrap_or_default();
-    let db = match PartDb::load(globalb) {
+    let db = match ob_asset_format::game_tables::part_db(globalb) {
         Ok(db) => db,
         Err(e) => {
             log::warn!("added cars: the part database does not read ({e:#}); no car is added");
@@ -168,9 +177,9 @@ pub fn added_car_types() -> Vec<CarType> {
 
 /// The part database for drawing and dressing cars: the base set's, with the added cars' groups after the last
 /// (base groups and parts keep their indices) and the packs' add-on parts after those. The native save's owned bits are computed on the base set's alone
-/// ([`PartDb::load`]).
+/// ([`ob_asset_format::game_tables::part_db`]).
 pub fn part_db(globalb: &[u8]) -> Result<PartDb> {
-    let mut db = PartDb::load(globalb)?;
+    let mut db = ob_asset_format::game_tables::part_db(globalb)?;
     let reg = registry();
     if !reg.added().is_empty() {
         reg.extend_part_db(&mut db);
@@ -182,12 +191,9 @@ pub fn part_db(globalb: &[u8]) -> Result<PartDb> {
 
 /// A base car type's index and record by name, as GLOBALB holds it.
 fn base_record(globalb: &[u8], name: &str) -> Option<(usize, Vec<u8>)> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES)?;
-    chunk
-        .payload()
-        .chunks_exact(CAR_TYPE_SIZE)
+    ob_asset_format::cars::type_records(globalb)?
         .enumerate()
-        .find(|(_, r)| bundle::read_cstr(r, 0, 0x20) == name)
+        .find(|(_, r)| read_cstr(r, 0, 0x20) == name)
         .map(|(i, r)| (i, r.to_vec()))
 }
 
@@ -201,9 +207,9 @@ pub fn find_record(globalb: &[u8], name: &str) -> Option<(usize, Vec<u8>)> {
     added_record(name).filter(|_| has_unit(name))
 }
 
-/// The type index the program's index-keyed tables (engine sound, 0–60 factors, cars.md §5) are read at for the car
-/// type `type_index`: itself for a base type, the base car its copy chain starts from for an added one (a copy of
-/// the 206 sounds and times as the 206). An index the registry does not know is returned as it is.
+/// The type index the program's index-keyed tables (cars.md §5) are read at for the car type `type_index`: itself for a
+/// base type, the base car its copy chain starts from for an added one. An index the registry does not know is returned
+/// as it is. The engine sound and the 0–60 factors can be the car's own: [`sound_index_of`], [`own_factors`].
 pub fn table_index(type_index: usize) -> usize {
     if type_index < super::NATIVE_CAR_TYPES {
         return type_index;
@@ -214,4 +220,34 @@ pub fn table_index(type_index: usize) -> usize {
         .find(|a| a.slot == type_index)
         .and_then(|a| reg.base_names().iter().position(|n| *n == a.base))
         .unwrap_or(type_index)
+}
+
+/// The type index the engine sound tables (the switch 0x459240 and what it selects) are read at for the car type
+/// `type_index`: itself for a base type; for an added one the car its `engine` names, else its base car.
+pub fn sound_index_of(type_index: usize) -> usize {
+    if type_index < super::NATIVE_CAR_TYPES {
+        return type_index;
+    }
+    let reg = registry();
+    reg.added()
+        .iter()
+        .find(|a| a.slot == type_index)
+        .and_then(|a| {
+            let car = a.tables.engine.as_ref().unwrap_or(&a.base);
+            reg.base_names().iter().position(|n| n == car)
+        })
+        .unwrap_or(type_index)
+}
+
+/// The 0–60 and 0–100 mph factors the added car of type `type_index` has of its own; None for a factor that is its
+/// base car's, and for a base type.
+pub fn own_factors(type_index: usize) -> [Option<f32>; 2] {
+    if type_index < super::NATIVE_CAR_TYPES {
+        return [None; 2];
+    }
+    let reg = registry();
+    reg.added()
+        .iter()
+        .find(|a| a.slot == type_index)
+        .map_or([None; 2], |a| [a.tables.zero_60_factor, a.tables.zero_100_factor])
 }

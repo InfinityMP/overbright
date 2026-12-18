@@ -22,7 +22,17 @@
 #   url-60-144       the same URL race: host 60 fps, clients 144 and 30 fps
 #   streetx-60-120   the same Street X race: host 60 fps, clients 120 and 200 fps
 #                    (the lapped cases make each game drive another car, so the finishes are well apart)
+#   drift-30-200     a Drift race of OB_ONLINE_LAPS (default 2) laps, three games: host 30 fps, clients 200 and 60 fps; each
+#                    game reports its own drift score, the results list orders by score (highest first) and marks it
+#                    as not checked, and every game finished (the server's score cap refused none, #726)
+#   drag-60-144      a Drag race (no laps): host 60 fps, the client (cone router) 144 fps; the client's game jumps the light
+#                    (OB_ONLINE_FALSE_START, the test driver's way: the original has no false-start rule) and reports
+#                    "did not finish": both results lists show it so, and the host's game finishes the run
 #   three-games      two clients (cone router 144 fps, symmetric router 30 fps) and the host (60 fps): three games
+#   host-leaves      the host's container is stopped hard while three games roam: the named successor takes over, the other
+#                    client is back within 10 s in the same room with the same code and names (#719)
+#   host-leaves-mid-race  the same during a race, clients at 30 and 200 fps: both finish, their results lists agree and
+#                    show the old host as "left" (#720)
 #   nat-blocked      the host behind a router without a forwarded port: the client cannot reach it, a passing
 #                    negative check (the client must fail with a connection error, no race, no report)
 #   nat-forwarded    the same, with the router forwarding the host's UDP port: the race is played (the control that
@@ -91,7 +101,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 url-60-144 streetx-60-120 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -292,6 +302,9 @@ kv() { sed -n "s/^$2=//p" "$1" | head -1; }
 fail() { say "$1: FAIL ($2)"; FAIL+=("$1"); }
 RACE_MODE=${OB_ONLINE_MODE:-sprint}
 RACE_LAPS=${OB_ONLINE_LAPS:-2}
+# FALSE_START: the games (0 the host, 1.. the clients) whose test driver forces a false start (a "did not finish" report).
+FALSE_START=""
+fs_env() { [[ " $FALSE_START " == *" $1 "* ]] && echo 1 || echo 0; }
 # CAR_MIX=1: the games drive two different cars (240SX and COROLLA, alternating from the host), so they finish apart
 # and the order at the line is not a coin toss; the 350Z the other cases use is left out because the test's AI driver
 # is slow with it on Street X's track (a 2 lap run takes it about 100 s, the others about 60 s, and the server's time-out
@@ -359,7 +372,7 @@ run_case() {
   "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN "${hnet[@]}" \
     -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
     -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id ${adv:+-e OVERBRIGHT_ONLINE_ADVERTISE="$adv"} "${henv[@]}" \
-    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" "${rvenv[@]}" "${htmo[@]}" -e OB_ONLINE_CAR="$(car_of 0)" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" "${rvenv[@]}" "${htmo[@]}" -e OB_ONLINE_CAR="$(car_of 0)" -e OB_ONLINE_FALSE_START="$(fs_env 0)" \
     "$IMG" sh -c "$pre; $net_cmd; exec /ob/game --flow online" > "$d/host.log" 2>&1 &
   local hpid=$!
   local code=""
@@ -427,7 +440,7 @@ run_case() {
       clname="ob-online-$$-$N-c$n"; CONTAINERS+=("$clname")
       "$PODMAN" run --rm --stop-timeout 1 --name "$clname" --cap-add NET_ADMIN "${cnet[@]}" \
         -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$cd:/work" "${cenvc[@]}" "${tmo[@]}" \
-        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" -e OB_ONLINE_CAR="$(car_of "$n")" \
+        -e OVERBRIGHT_ONLINE_NAME="$cname" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$cfps" "${rvenv[@]}" -e OB_ONLINE_CAR="$(car_of "$n")" -e OB_ONLINE_FALSE_START="$(fs_env "$n")" \
         "$IMG" sh -c "$gw; exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
     fi
     cpids+=($!)
@@ -484,15 +497,24 @@ run_case() {
       awk -v t="$(kv "$f" held_ticks)" -v n="$(kv "$f" need_s)" 'BEGIN { d = t - n * 60; exit !(d <= 1.5 && d >= -1.5) }' \
         || why+=("$who held $(kv "$f" held_ticks) ticks for $(kv "$f" need_s) s")
       awk -v n="$(kv "$f" need_s)" 'BEGIN { exit !(n >= 1.0) }' || why+=("$who: only $(kv "$f" need_s) s to hold")
+      [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
+      # A game that forced a false start reported "did not finish" before the green: no green, no line crossed, no time.
+      [ "$(kv "$f" did_not_finish)" = 1 ] && continue
       awk -v g="$(kv "$f" green_err_ms)" 'BEGIN { exit !(g == g + 0 && g >= -5 && g <= 1000 / 60 + 5) }' \
         || why+=("$who green $(kv "$f" green_err_ms) ms from the go time (longest frame $(kv "$f" longest_hold_frame_ms) ms)")
       awk -v d="$(kv "$f" finish_drift_ms)" 'BEGIN { if (d < 0) d = -d; exit !(d == d + 0 && d <= 250) }' \
         || why+=("$who crossed the line at $(kv "$f" crossed_ms) ms race time, $(kv "$f" crossed_server_ms) ms on the server clock")
       awk -v a="$(kv "$f" finish_ms)" -v b="$(kv "$f" crossed_ms)" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(d <= 17) }' \
         || why+=("$who reported $(kv "$f" finish_ms) ms for a crossing at $(kv "$f" crossed_ms) ms")
-      [ "$who" = host ] || diff <(grep '^result=' "$h") <(grep '^result=' "${f}") > /dev/null || why+=("the results lists differ ($who)")
     done
-    [ "$(grep -c '^result=.*|Finished|' "$h")" = "$players" ] || why+=("not $players finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    local nfs; nfs=$(wc -w <<< "$FALSE_START")
+    [ "$(grep -c '^result=.*|Finished|' "$h")" = "$((players - nfs))" ] || why+=("not $((players - nfs)) finished lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    # Every forced false start is a "did not finish" line, with no time, in the host's list and in each client's.
+    [ "$(grep -c '^result=.*|DidNotFinish|-$' "$h")" = "$nfs" ] || why+=("not $nfs did-not-finish lines: $(grep '^result=' "$h" | tr '\n' ' ')")
+    for r in "${reps[@]}"; do
+      who=${r%%:*}; f=${r#*:}
+      [ "$(grep -c '^result=.*|DidNotFinish|-$' "$f")" = "$nfs" ] || why+=("$who's results list has not $nfs did-not-finish lines")
+    done
     # The path each client took, and what the relay carried (its last line: forwarded packets).
     local want="" fwd
     case $expect in race-punched) want=punched ;; race-relayed) want=relayed ;; race-lan) want=direct ;; esac
@@ -528,13 +550,25 @@ run_case() {
     for r in "${reps[@]}"; do
       who=${r%%:*}; f=${r#*:}
       [ "$(kv "$f" mode)" = "$RACE_MODE" ] || why+=("$who raced $(kv "$f" mode), not $RACE_MODE")
-      [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps)" = "$RACE_LAPS" ] || why+=("$who ran $(kv "$f" laps) laps, not $RACE_LAPS")
-      [ "$RACE_MODE" = sprint ] || [ "$(kv "$f" laps_done)" = "$RACE_LAPS" ] || why+=("$who counted $(kv "$f" laps_done) laps, not $RACE_LAPS")
+      # Sprint and Drag are one run of the track: one lap, not the lapped modes' OB_ONLINE_LAPS.
+      [ "$RACE_MODE" = sprint ] || [ "$RACE_MODE" = drag ] || [ "$(kv "$f" laps)" = "$RACE_LAPS" ] || why+=("$who ran $(kv "$f" laps) laps, not $RACE_LAPS")
+      [ "$RACE_MODE" = sprint ] || [ "$RACE_MODE" = drag ] || [ "$(kv "$f" laps_done)" = "$RACE_LAPS" ] || why+=("$who counted $(kv "$f" laps_done) laps, not $RACE_LAPS")
       slots="$slots $(kv "$f" grid_slot)"
-      [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
+      if [ "$RACE_MODE" = drift ]; then
+        # A score race has no live order. The score this game reported is its line of the results.
+        [ "$(kv "$f" score)" = "$(kv "$f" result_score)" ] && [ "$(kv "$f" score)" != - ] \
+          || why+=("$who reported score $(kv "$f" score), the results list gives it $(kv "$f" result_score)")
+        continue_checks=0
+      else continue_checks=1; fi
+      [ "$continue_checks" = 0 ] || [ "$(kv "$f" did_not_finish)" = 1 ] \
+        || [ "$(kv "$f" line_place)" = "$(kv "$f" result_place)" ] \
         || awk -v g="$(kv "$f" neighbour_gap_ms)" 'BEGIN { exit !(g == g + 0 && g < 400) }' \
         || why+=("$who: the live order said place $(kv "$f" line_place) at the line, the results $(kv "$f" result_place) ($(kv "$f" neighbour_gap_ms) ms from the next)")
     done
+    if [ "$RACE_MODE" = drift ]; then
+      # Highest score first.
+      grep '^result=' "$h" | awk -F'|' '{ print $4 }' | sort -rn -c 2> /dev/null || why+=("the results are not in score order: $(grep '^result=' "$h" | tr '\n' ' ')")
+    fi
     [ "$(echo $slots | tr ' ' '\n' | sort -u | wc -l)" = "$players" ] || why+=("the games did not take $players different grid slots:$slots")
   fi
   local sum
@@ -819,6 +853,115 @@ run_socket_trace() {
   fi
 }
 
+# ---- the host leaves (#719, #720) -------------------------------------------------------------------------------------
+# Three games on one network (the successor is dialled at its address on it, as on a local network): the host (60 fps) and
+# two clients. Everybody holds the successor's key ("online: handover ready" in each client's log); then the host's
+# container is killed hard (SIGKILL: no handover, no goodbye; the others notice by its silence). A host's game that
+# quits by itself says goodbye first; the harder case is the one tested here.
+#   host-leaves           free roam (OB_ONLINE_ROAM=1): within 10 s the two others are in the room again under the same
+#                         room code and the same names, one of them hosts, and each sees the other's car.
+#   host-leaves-mid-race  a sprint, killed 8 s after both clients' cars were released: both finish, on one results list that
+#                         both games show, the host's line is not a finish, and each game's reported time is its crossing's.
+# run_leave NAME MID CLIENT1FPS CLIENT2FPS
+run_leave() {
+  local name=$1 mid=$2 f1=$3 f2=$4 hfps=60
+  N=$((N + 1)); reap
+  local port=$((PORT_BASE + N)) d=$O/$name roam=$((1 - mid)) players=3
+  mkdir -p "$d/host" "$d/client1" "$d/client2"
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  local hname="ob-online-$$-$N-host" tmo=$((150 + 150 * mid))
+  say "$name: host (container, $hfps fps, public) killed $([ $mid = 1 ] && echo mid-race || echo in free roam); clients $f1 and $f2 fps on the same network; port $port"
+  CONTAINERS+=("$hname")
+  local cenvc=(-e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info
+    -e OB_ONLINE_PLAYERS="$players" -e OB_ONLINE_MODE=sprint -e OB_ONLINE_REPORT=/work/report.txt -e OB_ONLINE_ROAM="$roam" -e OB_ONLINE_TIMEOUT="$tmo")
+  "$PODMAN" run --rm --stop-timeout 1 --name "$hname" --cap-add NET_ADMIN --network "$(net pub):ip=10.$NB.0.10" \
+    -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/host:/work" "${cenvc[@]}" \
+    -e OVERBRIGHT_ONLINE_NAME=Host -e OVERBRIGHT_ONLINE_HOST=/work/host.id -e OVERBRIGHT_ONLINE_ADVERTISE="10.$NB.0.10" \
+    -e OVERBRIGHT_ONLINE_PORT="$port" -e OB_ONLINE_FPS="$hfps" -e OB_ONLINE_CAR=350Z \
+    "$IMG" sh -c "exec /ob/game --flow online" > "$d/host.log" 2>&1 &
+  local hpid=$! code="" _
+  for _ in $(seq 600); do
+    code=$(sed -n 's/^online: join code //p' "$d/host.log" 2> /dev/null | head -1)
+    [ -n "$code" ] && break
+    kill -0 "$hpid" 2> /dev/null || break
+    sleep 0.5
+  done
+  [ -n "$code" ] || { stop_ctr "$hname"; wait "$hpid" 2> /dev/null; fail "$name" "the host printed no join code; $d/host.log"; return; }
+  local room; room=$(sed -n 's/^online: room code //p' "$d/host.log" | head -1)
+  local cpids=() n fps
+  for n in 1 2; do
+    fps=$f1; [ $n = 2 ] && fps=$f2
+    local cn="ob-online-$$-$N-c$n"; CONTAINERS+=("$cn")
+    "$PODMAN" run --rm --stop-timeout 1 --name "$cn" --cap-add NET_ADMIN --network "$(net pub):ip=10.$NB.0.$((29 + n))" \
+      -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$d/client$n:/work" "${cenvc[@]}" \
+      -e OVERBRIGHT_ONLINE_NAME="Guest$([ $n = 1 ] || echo 2)" -e OVERBRIGHT_ONLINE_JOIN="$code" -e OB_ONLINE_FPS="$fps" -e OB_ONLINE_CAR=350Z \
+      "$IMG" sh -c "exec /ob/game --flow online" > "$d/client$n.log" 2>&1 &
+    cpids+=($!)
+  done
+  local why=() ready=0 kill_ms=0 t
+  # Wait until the moment: everybody holds the successor's key (and, mid-race, both cars are released), then kill the host.
+  for t in $(seq 360); do
+    if grep -q '^online: handover ready' "$d/client1.log" && grep -q '^online: handover ready' "$d/client2.log" \
+      && { [ $mid = 0 ] || { grep -q '^online: race running' "$d/client1.log" && grep -q '^online: race running' "$d/client2.log"; }; }; then
+      ready=1; break
+    fi
+    kill -0 "$hpid" 2> /dev/null || break
+    sleep 0.5
+  done
+  if [ $ready = 1 ]; then
+    [ $mid = 0 ] || sleep 8
+    kill_ms=$(date +%s%3N)
+    "$PODMAN" kill -s KILL "$hname" > "$d/kill.log" 2>&1 || why+=("the host's container could not be killed ($d/kill.log)")
+  else
+    why+=("the moment to kill the host never came (handover ready / race running missing in the client logs)")
+  fi
+  wait "$hpid" 2> /dev/null
+  local crcs=()
+  for n in 1 2; do wait "${cpids[$((n - 1))]}"; crcs+=($?); done
+  stop_ctr "$hname"
+  local c1=$d/client1/report.txt c2=$d/client2/report.txt
+  for n in 1 2; do
+    [ -s "$d/client$n/report.txt" ] || why+=("no client $n report (rc ${crcs[$((n - 1))]}; $(grep -m1 -E 'online: (connection closed|no results)' "$d/client$n.log" | cut -c1-160))")
+    [ "$(ck_bad "$d/client$n.log")" = 0 ] || why+=("client $n log has panic/validation lines")
+    [ "$(kv "$d/client$n/report.txt" link_lost)" = 1 ] || why+=("client $n never lost its link: the host was not really gone")
+  done
+  local touched; touched=$(player_touched)
+  [ -z "$touched" ] || why+=("the player's folders changed: $touched")
+  local sum="kill at $kill_ms"
+  if [ ${#why[@]} = 0 ] && [ $mid = 0 ]; then
+    local hosts=0 back
+    for n in 1 2; do
+      local f=$d/client$n/report.txt
+      [ "$(kv "$f" roam_names)" = "Guest,Guest2" ] || why+=("client $n sees the names '$(kv "$f" roam_names)', not Guest,Guest2")
+      [ "$(kv "$f" roam_players)" = 2 ] || why+=("client $n sees $(kv "$f" roam_players) players")
+      [ "$(kv "$f" roam_poses)" -ge 20 ] || why+=("client $n took only $(kv "$f" roam_poses) poses from the new server in 6 s")
+      back=$(( $(kv "$f" roam_back_unix_ms) - kill_ms ))
+      [ "$back" -ge 0 ] && [ "$back" -le 10000 ] || why+=("client $n was back after $back ms (limit 10000)")
+      sum="$sum; client$n back after $back ms, host=$(kv "$f" roam_is_host), room $(kv "$f" roam_room_code), poses $(kv "$f" roam_poses)"
+      if [ "$(kv "$f" roam_is_host)" = 1 ]; then
+        hosts=$((hosts + 1))
+        [ "$(kv "$f" roam_room_code)" = "$room" ] || why+=("the new host's room code '$(kv "$f" roam_room_code)' is not the old one '$room'")
+      fi
+    done
+    [ $hosts = 1 ] || why+=("$hosts of the two games host now, not 1")
+  elif [ ${#why[@]} = 0 ]; then
+    local lists=0 f
+    diff <(grep '^result=' "$c1") <(grep '^result=' "$c2") > /dev/null || why+=("the results lists differ: $(grep '^result=' "$c1" | tr '\n' ' ') / $(grep '^result=' "$c2" | tr '\n' ' ')")
+    [ "$(grep -c '^result=.*|Guest2\?|Finished|' "$c1")" = 2 ] || why+=("not both guests finished: $(grep '^result=' "$c1" | tr '\n' ' ')")
+    [ "$(grep -c '^result=' "$c1")" = 3 ] || why+=("the list has not 3 lines: $(grep '^result=' "$c1" | tr '\n' ' ')")
+    grep -q '^result=.*|Host|Finished|' "$c1" && why+=("the killed host is listed as finished")
+    for f in "$c1" "$c2"; do
+      awk -v a="$(kv "$f" finish_ms)" -v b="$(kv "$f" crossed_ms)" 'BEGIN { d = a - b; if (d < 0) d = -d; exit !(a == a + 0 && d <= 250) }' \
+        || why+=("$(basename "$(dirname "$f")") reported $(kv "$f" finish_ms) ms for a crossing at $(kv "$f" crossed_ms) ms")
+      # The crossing on the new server's clock (the go time was moved onto it) agrees with the race time within 250 ms.
+      awk -v d="$(kv "$f" finish_drift_ms)" 'BEGIN { if (d < 0) d = -d; exit !(d == d + 0 && d <= 250) }' \
+        || why+=("$(basename "$(dirname "$f")") crossed the line at $(kv "$f" crossed_ms) ms race time, $(kv "$f" crossed_server_ms) ms on the new server's clock")
+    done
+    sum="$sum; $(grep '^result=' "$c1" | tr '\n' ' '); client1 role $(kv "$c1" role) finish $(kv "$c1" finish_ms) crossed $(kv "$c1" crossed_ms) drift $(kv "$c1" finish_drift_ms); client2 role $(kv "$c2" role) finish $(kv "$c2" finish_ms) crossed $(kv "$c2" crossed_ms) drift $(kv "$c2" finish_drift_ms)"
+  fi
+  if [ ${#why[@]} = 0 ]; then say "$name: PASS ($sum)"; else fail "$name" "$(IFS=';'; echo "${why[*]}") ($sum)"; fi
+}
+
 for c in $CASES; do
   case $c in
     linux-60-144) run_case "$c" 60 public 0 race linux:144:cone ;;
@@ -827,7 +970,9 @@ for c in $CASES; do
     # the host's frame rate and the first client's.
     circuit-30-200) RACE_MODE=circuit CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     url-60-144) RACE_MODE=url CAR_MIX=1; run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    drift-30-200) RACE_MODE=drift CAR_MIX=1; run_case "$c" 30 public 0 race linux:200:symmetric linux:60:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
     streetx-60-120) RACE_MODE=streetx CAR_MIX=1; run_case "$c" 60 public 0 race linux:120:cone linux:200:symmetric; RACE_MODE=${OB_ONLINE_MODE:-sprint} CAR_MIX=0 ;;
+    drag-60-144) RACE_MODE=drag FALSE_START=1; run_case "$c" 60 public 0 race linux:144:cone; RACE_MODE=${OB_ONLINE_MODE:-sprint} FALSE_START="" ;;
     wine-60-144) run_case "$c" 60 public 0 race wine:144:cone ;;
     linux-netem) run_case "$c" 60 public 1 race linux:60:cone ;;
     three-games) run_case "$c" 60 public 0 race linux:144:cone linux:30:symmetric ;;
@@ -838,6 +983,8 @@ for c in $CASES; do
     relay-symmetric) run_case "$c" 30 symmetric-rv 0 race-relayed linux:200:symmetric ;;
     punch-wine) run_case "$c" 60 cone-rv 0 race-punched wine:60:cone ;;
     lan-short-code) run_case "$c" 60 public 0 race-lan linux:120:direct ;;
+    host-leaves) run_leave "$c" 0 60 60 ;;
+    host-leaves-mid-race) run_leave "$c" 1 30 200 ;;
     rendezvous) run_rendezvous ;;
     relay) run_relay ;;
     nat-upnp)

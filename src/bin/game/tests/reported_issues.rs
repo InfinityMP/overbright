@@ -4,6 +4,8 @@
 //! also need a GPU or private XDG homes and run only on request
 //! (`cargo test -- --ignored NAME`).
 use super::*;
+use ob_world::encounters::Outrun;
+use ob_world::race::EXPLORE_REGION;
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

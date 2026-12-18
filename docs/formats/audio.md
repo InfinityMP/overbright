@@ -3269,7 +3269,7 @@ traffic engine's level for given position fields).
 
 ## Speech and music archive (SDATA/sdat.viv; 2026-10-29)
 
-Ported in `crates/ob-formats/src/formats/viv.rs`, `src/audio/{schl,microtalk,ealayer3,
+Ported in `crates/ob-formats/src/formats/viv.rs`, `crates/ob-asset-format/src/sound_archive.rs`, `src/audio/{schl,microtalk,ealayer3,
 mp3_tables,speech,music,streams}.rs`; tests `tests/speech_music.rs`, the
 selftest's "streams" step, probe the maintainer's probe `speech_probe`.
 
@@ -3723,7 +3723,8 @@ be checked there; the hint slots and clocks were (below).
   differs from +0x9B4 and is not 0, +0x9B8 = the hash of
   "NEIGHBOURHOOD_%s" (0x50B9C0) over the name 0x5D3DF0 finds for its
   +0x30 among the thirteen (0x800C38, bin hashes; 0 when none); +0x9B4
-  = +0x9B0. **Inferred** in the clone: the open list's order for the
+  = +0x9B0. +0x9B8 has one more reader, the HUD's region name (0x4A9E70,
+  front-end.md, "Region name"); kind 0x11 is asked for nowhere else (**traced**). **Inferred** in the clone: the open list's order for the
   slots', the 8-frame phase. Then, with +0x28, +0xC, no +0x18 and +0x19 = n whose
   flag is clear: kind 0xF (n) in 4000, flag n set, +0x19 = 0; +0x28 = 0.
 * **Firing** 0x53E0C0 (jump table 0x53E618; Career = (1, a, b)):

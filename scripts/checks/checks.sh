@@ -268,6 +268,19 @@ if [ "$SET" != shots ]; then
   while IFS= read -r l; do say "  $l"; skip_private "selftest: ${l#SKIP: }"; done < <(grep -E '^SKIP: ' "$O/selftest.log")
 fi
 
+# ---- the game on a generated test set (test_set.sh, docs/developing/checks.md "The test city", issue #92) ----
+# The game starts on a folder `ob-testcity` generated alone (the original's folder masked by an empty one), races two
+# laps with the autopilot at 30, 60, 120 and 200 drawn frames a second with one result, and draws three pictures.
+if [ "$SET" != shots ]; then
+  run test_set_build 1800 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+  if [ $RC != 0 ]; then tail -5 "$O/test_set_build.log" | tee -a "$OUT"; fail test_set_build
+  else
+    run test_set 900 "$HERE/test_set.sh" "$BIN" "$CARGO_TARGET_DIR/$CK_PDIR/examples/gen" "$O/test_set"
+    say "test_set rc=$RC ${STEP_S[test_set]} s: $(grep -E '^TEST SET: ' "$O/test_set.log" | tail -1 | cut -c11-200)"
+    [ $RC = 0 ] || { tail -3 "$O/test_set.log" | cut -c1-240 | tee -a "$OUT"; fail test_set; }
+  fi
+fi
+
 # ---- prepare (docs/developing/prepare.md): game --prepare on empty folders, twice, a first load, a killed run ----
 if [ "$SET" != shots ]; then
   run prepare 900 "$HERE/prepare.sh" "$O/prepare" "$BIN"
@@ -494,8 +507,9 @@ elif [ "$SET" != shots ]; then
   if [ ! -d "$REPO/scripts/tests" ]; then
     SKIPPED+=("pytests (needs the maintainer's private set laid over the checkout)")
     say "scripts/tests: SKIP (not in this tree: the importers' tests are in the maintainer's private set)"
-  elif python3 -I -c 'import PIL' 2> /dev/null; then
-    run pytests 300 python3 -I -m unittest discover -s "$REPO/scripts/tests"
+  elif PY_PIL=$(for p in python3 /usr/bin/python3; do "$p" -I -c 'import PIL' 2> /dev/null && echo "$p" && break; done) && [ -n "$PY_PIL" ]; then
+    # The first python3 on the path may lack Pillow while the system's has it.
+    run pytests 300 "$PY_PIL" -I -m unittest discover -s "$REPO/scripts/tests"
     say "scripts/tests rc=$RC: $(grep -E '^(Ran|OK|FAILED)' "$O/pytests.log" | tr '\n' ' ')"; [ $RC = 0 ] || fail pytests
   else
     say "scripts/tests: SKIP (no Python Pillow)"; SKIPPED+=(pytests)
@@ -510,6 +524,19 @@ if [ "$SET" = full ] || [ -n "${LAVAPIPE:-}" ]; then
   if [ $RC = 3 ]; then
     if [ "${LAVAPIPE:-}" = require ]; then fail "lavapipe (no driver, LAVAPIPE=require)"; else SKIPPED+=(lavapipe); fi
   elif [ $RC != 0 ]; then fail lavapipe; fi
+fi
+# The server's container image (server_image.sh, docs/developing/checks.md "The server image", issue #735): built, started
+# rootless with a read-only root, a test client signs in, a SIGTERM stops it cleanly. The full set, or SERVER_IMAGE=1;
+# SERVER_IMAGE=off leaves it out (recorded as skipped); no podman or no network for the base image: skipped (rc 77),
+# never a pass (inside a gate it fails).
+if [ "$SET" = full ] || [ -n "${SERVER_IMAGE:-}" ]; then
+  if [ "${SERVER_IMAGE:-}" = off ]; then say "server_image: SKIP (SERVER_IMAGE=off)"; SKIPPED+=(server_image)
+  else
+    run server_image 3600 "$HERE/server_image.sh" "$O/server_image" "$REPO"
+    say "server_image rc=$RC ${STEP_S[server_image]} s: $(grep -E '^SERVER_IMAGE: ' "$O/server_image.log" | tail -1 | cut -c14-260)"
+    if [ $RC = 77 ]; then SKIPPED+=(server_image)
+    elif [ $RC != 0 ]; then tail -5 "$O/server_image.log" | cut -c1-240 | tee -a "$OUT"; fail server_image; fi
+  fi
 fi
 # The Windows build under Wine (wine_smoke.sh, docs/developing/checks.md "Wine smoke"), report-only for now:
 # its line and time in the summary, never a failure — except when the Windows build itself does not

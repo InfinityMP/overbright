@@ -13,9 +13,12 @@ build = "build.rs"
 ob-formats = { path = "../ob-formats" }
 # The importer: atomic writes, renames and the free-space query (import.rs).
 ob-core = { path = "../ob-core" }
+anyhow.workspace = true
 log.workspace = true
 memmap2.workspace = true
 miniz_oxide.workspace = true
+# KTX 2.0 supercompression (textures.md §3.3).
+ruzstd.workspace = true
 # The PNG items of the textures kind (textures.md §3.3).
 png.workspace = true
 rayon.workspace = true
@@ -28,6 +31,8 @@ xxhash-rust.workspace = true
 
 [dev-dependencies]
 ob-testkit = { path = "../ob-testkit" }
+# The test city: roads, routes and markers made from our own generated data (issue #92).
+ob-testcity = { path = "../ob-testcity" }
 
 [features]
 # No hooks of its own; declared so a workspace build or test with `--features dev-harness` (the checks' `cargo

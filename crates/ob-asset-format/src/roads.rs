@@ -14,7 +14,7 @@
 //! bytes (Eq2 by identity: the `u_*` fields of roads-ai.md are open and stay where they are).
 //!
 //! A file that does not fit (a cut-off record, other chunk ids or order, a junction prefix that is not zero, ids that
-//! are not ascending, a limit of roads-ai.md §3.8 broken) is kept whole in the residual, never refused: the
+//! are not ascending, a limit of roads-ai.md §3.9 broken) is kept whole in the residual, never refused: the
 //! edition becomes `custom`. A damaged *item* is refused by [`read_routes`] / [`read_road`] with the rule it breaks.
 //!
 //! Everything else of a Paths file (`0x3414A`, `0x3414C`, `0x3414D`), the markers files and every other file of the
@@ -54,7 +54,7 @@ const CH_PATHS: u32 = 0x8003_4147;
 const CH_NODES: u32 = 0x34148;
 const CH_SEGMENTS: u32 = 0x34149;
 
-/// roads-ai.md §3.8.
+/// roads-ai.md §3.9.
 const MAX_RECORDS: usize = 4096;
 const MAX_RECORD_ID: u16 = 2048;
 const MAX_JUNCTIONS: usize = 65_534;
@@ -702,6 +702,9 @@ impl Session for RoadsSession {
 impl Kind for Roads {
     fn name(&self) -> &'static str {
         "roads"
+    }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
     }
 
     fn since_epoch(&self) -> u32 {

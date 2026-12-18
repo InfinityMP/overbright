@@ -1,0 +1,11 @@
+{
+  "command": "cars.times",
+  "copy_of": "ALPHA",
+  "engine": null,
+  "exit": 0,
+  "format": 1,
+  "name": "OB_CAR",
+  "ok": true,
+  "zero_100_factor": 1.1,
+  "zero_60_factor": 0.9
+}

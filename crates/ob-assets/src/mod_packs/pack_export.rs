@@ -213,7 +213,8 @@ pub fn export_dir(
     files.extend(builds);
     // The engine sounds the mod carries (Studio's Browser, Engine sounds): its recordings with their GINs and its
     // assignment, the format's own files, kept when they read (audio.md §3.3).
-    let audio = engine_sound_files(dir);
+    let mut audio = engine_sound_files(dir);
+    audio.extend(super::pack_carry::sound_files(dir));
     let has_audio = !audio.is_empty();
     files.extend(audio);
     // The added cars and record overlays the mod carries (Studio's Cars workspace and Data page).
@@ -224,7 +225,11 @@ pub fn export_dir(
     let has_text = !text.is_empty();
     files.extend(text);
     let fonts = super::pack_carry::language_font_files(dir);
-    let has_text = has_text || !fonts.is_empty();
+    // The animation files and the credits and save texts.
+    let anim = super::pack_carry::anim_and_text_files(dir);
+    let has_anim = anim.iter().any(|f| !f.0.starts_with("text/"));
+    let has_text = has_text || !fonts.is_empty() || anim.iter().any(|f| f.0.starts_with("text/"));
+    files.extend(anim);
     files.extend(fonts);
     // The engine table overrides (`tables/<name>.toml`) and the UI art (texture images, shared fonts) of the mod.
     let tables = super::pack_carry::table_files(dir);
@@ -233,10 +238,19 @@ pub fn export_dir(
     let ui_art = super::pack_carry::ui_art_files(dir);
     let has_ui_art = !ui_art.is_empty();
     files.extend(ui_art);
+    let movies = super::pack_carry::movie_files(dir);
+    let has_movies = !movies.is_empty();
+    files.extend(movies);
+    let world = super::pack_carry::world_files(dir);
+    let has_world = !world.is_empty();
+    files.extend(world);
     let textures = files.iter().filter(|f| f.0.contains("/textures/images/")).count();
     let mut contents = Vec::new();
-    if !map.props.is_empty() || !map.collision.is_empty() {
+    if !map.props.is_empty() || !map.collision.is_empty() || !map.lamps.is_empty() || has_world {
         contents.push("world");
+    }
+    if !map.roads.is_empty() {
+        contents.push("routes");
     }
     if !map.races.is_empty() {
         contents.push("races");
@@ -259,8 +273,14 @@ pub fn export_dir(
     if has_text {
         contents.push("text");
     }
+    if has_anim {
+        contents.push("anim");
+    }
     if has_tables {
         contents.push("tables");
+    }
+    if has_movies {
+        contents.push("movies");
     }
     let (origin, share_as) = if !derived.is_empty() {
         ("from-game-files", "local-only")
@@ -286,6 +306,7 @@ pub fn export_dir(
             affects_play: !map.props.is_empty()
                 || !map.races.is_empty()
                 || !map.collision.is_empty()
+                || !map.roads.is_empty()
                 || has_audio
                 || has_cars
                 || has_career

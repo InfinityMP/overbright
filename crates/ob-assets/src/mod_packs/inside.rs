@@ -29,6 +29,8 @@ pub struct Inside {
     pub textures: usize,
     /// Collision edits (walls and grounds drawn, faces taken out).
     pub collision: usize,
+    /// Edits of the roads and their lanes.
+    pub roads: usize,
     /// The cars it adds (`cars/added.toml`), each a copy of another car: `NAME (copy of CAR)`.
     pub added_cars: Vec<String>,
     /// The record overlays it brings (`records/<kind>.toml`): the kind, the records it changes and the values.
@@ -100,6 +102,7 @@ impl Inside {
             (self.moved, "moved prop", "moved props"),
             (self.deleted, "deleted prop", "deleted props"),
             (self.collision, "collision edit", "collision edits"),
+            (self.roads, "road edit", "road edits"),
             (self.added, "added prop", "added props"),
             (self.textures, "texture", "textures"),
         ]
@@ -184,6 +187,7 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
         if let Ok(Some(map)) = super::content::read(&root) {
             out.races = map.races.len();
             out.collision = map.collision.len();
+            out.roads = map.roads.len();
             out.race_lines = map
                 .races
                 .iter()
@@ -192,7 +196,7 @@ pub fn inside_of(p: &modpack::Installed, base: Option<&BaseId>, installed: bool)
                     format!("{} ({}{laps}, {})", if r.name.trim().is_empty() { &r.id } else { r.name.trim() }, r.kind.name(), n(r.checkpoints.len(), "checkpoint", "checkpoints"))
                 })
                 .collect();
-            let mut regions = BTreeSet::new();
+            let mut regions: BTreeSet<String> = ob_map::tools::map::roads::regions(&map.roads).into_iter().collect();
             for e in &map.props {
                 match e {
                     PropEdit::Move { target, position, .. } => {

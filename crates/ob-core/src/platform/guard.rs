@@ -16,8 +16,14 @@ pub fn in_guard() -> bool {
 
 /// Runs `f` as a guarded call: [`in_guard`] is true inside it.
 pub fn enter<T>(f: impl FnOnce() -> T) -> T {
+    // Left again on a panic too (the callers catch it), so the thread is not quiet for good.
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            GUARDED.with(|g| g.set(g.get() - 1));
+        }
+    }
     GUARDED.with(|g| g.set(g.get() + 1));
-    let r = f();
-    GUARDED.with(|g| g.set(g.get() - 1));
-    r
+    let _leave = Leave;
+    f()
 }

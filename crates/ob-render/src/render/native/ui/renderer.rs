@@ -172,7 +172,7 @@ impl UiRenderer {
 
     /// Notes whether `t` was uploaded from the HD UI Art pack (the same
     /// cached lookup `upload_texture` made).
-    pub(super) fn mark_hd(&mut self, gpu: &Gpu, t: &ob_formats::formats::texture::Texture) {
+    pub(super) fn mark_hd(&mut self, gpu: &Gpu, t: &ob_formats::formats::texture_data::Texture) {
         use crate::render::texture_pack::{Domain, enabled, replacement};
         if enabled(Domain::Ui) && replacement(Domain::Ui, t, gpu.device.limits().max_texture_dimension_2d).is_some() {
             self.hd.insert(t.hash);
@@ -217,7 +217,7 @@ impl UiRenderer {
 
     /// Uploads `texture` and binds it under its hash (e.g. the magazine
     /// cover's streamed layers), replacing what was there.
-    pub fn add_texture(&mut self, gpu: &Gpu, texture: &ob_formats::formats::texture::Texture) {
+    pub fn add_texture(&mut self, gpu: &Gpu, texture: &ob_formats::formats::texture_data::Texture) {
         let view = upload_texture(gpu, texture, self.bc);
         self.textures.insert(texture.hash, bind_texture(&gpu.device, &self.layout, &view, &self.sampler));
         self.mark_hd(gpu, texture);
@@ -243,7 +243,7 @@ impl UiRenderer {
     /// Whether `quads` draw a destination-alpha texture, so the frame's
     /// alpha is set to 0 before them (see [`UiRenderer::record`]).
     pub fn masked(assets: &Assets, quads: &[Quad]) -> bool {
-        use ob_formats::formats::texture::Blend;
+        use ob_formats::formats::texture_data::Blend;
         quads.iter().any(|q| {
             matches!(
                 q.texture.and_then(|h| assets.textures.get(&h)).map(|t| t.blend),

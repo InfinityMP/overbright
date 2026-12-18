@@ -198,7 +198,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         let mut boot_seed = boot_seed;
         let mut run_header = None;
         if let Some((path, tick)) = &take_over {
-            let h = game.start_feed(path, Some(*tick))?;
+            let h = game.start_feed(path, *tick)?;
             boot_seed = h.seed;
             run_header = Some(h);
             game.rng = ob_core::game_rng::GameRng::boot(boot_seed);
@@ -231,6 +231,9 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         if ghost_instead.is_some() {
             game.hud_state.toast = Some(("RUN NOT RE-SIMULATED - SHOWN AS A GHOST".into(), game.now() + 6000.0));
         }
+    } else if matches!(command, Command::Window { .. }) && ob_assets::qol::setup::is_test_set(&game.game_data.root) {
+        // A generated test set has no menus (docs/developing/checks.md, "The test city"): straight onto its grid.
+        game.start_test_set()?;
     } else if !matches!(command, Command::Window { no_boot: true }) {
         // The boot screens first (0x4D9580), unless asked to skip them.
         let _t = ob_core::prof::span("start: boot screen");
@@ -238,6 +241,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
     }
     // Online play, only when the launcher (or the environment) asked for it.
     game.online_net_start();
+    game.trials_start();
     // The window reads the real controllers too (hot-plug through gilrs).
     let t = ob_core::prof::span("start: controllers");
     game.platform.pads = ob_pad::pad::host::Host::new(true);
@@ -321,7 +325,7 @@ pub(crate) struct MapTest {
     /// `--ghost <file>`: a recorded run shown as a see-through car in the window run (`enh::ghost`); off unless asked.
     pub(crate) ghost: Option<std::path::PathBuf>,
     /// `--run-channels drive,hash`: the run file's opt-in channels (a simulation's or a recording's).
-    pub(crate) channels: crate::enh::sim_stream::Channels,
+    pub(crate) channels: ob_world::stream::Channels,
     /// `--telemetry <port>`: each tick's channels as a JSON line over UDP to this machine's port (a local address
     /// only; off unless asked, and the run is the same with it on).
     pub(crate) telemetry: Option<std::net::SocketAddr>,
@@ -531,7 +535,7 @@ impl MapTest {
                     }
                     "--run-channels" => {
                         twice(channels.is_some())?;
-                        channels = Some(crate::enh::sim_stream::Channels::parse(&v)?);
+                        channels = Some(ob_world::stream::Channels::parse(&v)?);
                     }
                     "--sim-seconds" => {
                         twice(seconds.is_some())?;
@@ -849,7 +853,7 @@ mod map_test_tests {
 
     #[test]
     fn a_window_run_is_recorded_with_record_and_the_channels_are_opt_in() {
-        use crate::enh::sim_stream::Channels;
+        use ob_world::stream::Channels;
         let t = MapTest::parse(&args(&["--map-mod", "m", "--map-race", "r", "--record", "/d/run.obrun"])).unwrap().unwrap();
         assert_eq!((t.record.as_deref(), t.channels), (Some(std::path::Path::new("/d/run.obrun")), Channels::default()));
         let t = MapTest::parse(&args(&["--map-mod", "m", "--map-at", "1,2,3,4", "--record", "r.obrun", "--run-channels", "drive,hash"]))

@@ -8,6 +8,8 @@
 
 pub mod doc;
 pub mod gltf;
+pub mod files;
+pub mod skinned;
 mod read;
 mod lists;
 pub use lists::{MESH_LISTS, MESH_LISTS_GLOBALB, MeshLists};
@@ -26,7 +28,8 @@ use ob_formats::formats::solid as engine;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
-const LIST: u32 = 0x8013_4000;
+/// A solid list's chunk.
+pub const LIST: u32 = 0x8013_4000;
 
 pub struct Meshes;
 
@@ -608,6 +611,9 @@ impl Kind for Meshes {
     fn name(&self) -> &'static str {
         "meshes"
     }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[("CARS/WHEELS/GEOMETRY*.BIN", 1_150), ("CARS/*/GEOMETRY*.BIN", 1_500)], crate::graduate::estimate::PLAIN)
+    }
     fn since_epoch(&self) -> u32 {
         3
     }
@@ -623,12 +629,19 @@ impl Kind for Meshes {
     }
 
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
+        self.decode_plugged(input, &crate::graduate::multi::NoPlug)
+    }
+
+    fn decode_plugged(&self, input: &UnitInput, plug: &dyn crate::graduate::multi::Plug) -> Result<Decoded, String> {
         let mut d = Decoded::default();
         for f in &input.files {
             let mut list = 0usize;
             let mut runs: BTreeMap<u64, Run> = BTreeMap::new();
             let geometry = is_geometry(f.path);
             let sc = ChunkScaffold::build(&f.bytes, "kept", &mut |c| {
+                if let Some(claim) = plug.claim(f, c) {
+                    return claim;
+                }
                 if geometry && c.id == LIST && c.is_container {
                     for r in list_runs(f.path, list, c.offset, c.body) {
                         runs.insert(r.first_offset, r);

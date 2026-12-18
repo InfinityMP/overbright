@@ -62,7 +62,7 @@ fn garage(pack: Option<&std::path::Path>) -> Garage {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_pack_that_moves_the_garage_moves_prompt_icons_gps_and_car() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
@@ -123,7 +123,7 @@ fn a_move_written_the_way_studio_writes_it_is_seen_by_the_game_and_undone() {
     use ob_asset_format::records::{self as rec, File};
     use ob_assets::frontend::career::places::{move_icon, original_places};
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {

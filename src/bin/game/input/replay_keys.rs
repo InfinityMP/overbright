@@ -2,6 +2,7 @@
 //! statement order unchanged).
 
 use crate::*;
+use ob_world::replay::playback::SkipTo;
 
 impl Game {
     /// UI_ReplayControl's keys (0x4D7BD0): Back (0x911AB364 →

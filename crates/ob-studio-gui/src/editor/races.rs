@@ -25,7 +25,7 @@ use ob_assets::tools::map::edit::RacePart;
 use ob_map::tools::map::ops::{Op, kind_title};
 use ob_map::tools::map::race;
 use ob_map::tools::map::race::RoadPoint;
-use ob_map::tools::map::format::{CustomRace, MAX_CHECKPOINTS, MAX_GRID, MAX_LAPS, MapMod, RaceKind, Spot};
+use ob_map::tools::map::format::{CustomRace, MAX_AI_LINE, MAX_CHECKPOINTS, MAX_GRID, MAX_LAPS, MapMod, RaceKind, Spot};
 
 use ob_menus::tools::map::assets::TrackInfo;
 
@@ -55,6 +55,8 @@ pub enum Tool {
     Grid,
     Start,
     Finish,
+    /// Points of the AI line, the racing line the opponents drive (docs/modding/map-editor.md, "AI line").
+    AiLine,
 }
 
 /// A race's route as drawn: the whole road when it builds, else each leg's.
@@ -76,7 +78,7 @@ pub struct Races {
     tracks: Option<(String, Vec<TrackInfo>)>,
     tested: Option<Tested>,
     /// What the checks and previews were made from.
-    seen: Option<(MapMod, Vec<u16>)>,
+    seen: Option<(MapMod, Vec<u16>, Option<String>)>,
     pub checks: Vec<Check>,
     /// The quick checks alone, and the placement run (a few objects a frame; None before the first and after a
     /// change of the mod starts it again).
@@ -135,6 +137,7 @@ pub fn point_xy(r: &CustomRace, p: RacePoint) -> Option<Vec2> {
         RacePart::Grid => race::effective_grid(r).get(p.index).map(|g| g.position.truncate()),
         RacePart::Start => r.start.map(|s| s.position.truncate()),
         RacePart::Finish => r.finish.map(|s| s.position.truncate()),
+        RacePart::AiLine => r.ai_line.get(p.index).copied(),
     }
 }
 
@@ -154,6 +157,7 @@ pub fn points(r: &CustomRace) -> Vec<(RacePoint, Vec2)> {
     );
     out.extend(r.start.map(|s| (RacePoint { part: RacePart::Start, index: 0 }, s.position.truncate())));
     out.extend(r.finish.map(|s| (RacePoint { part: RacePart::Finish, index: 0 }, s.position.truncate())));
+    out.extend(r.ai_line.iter().enumerate().map(|(i, &c)| (RacePoint { part: RacePart::AiLine, index: i }, c)));
     out
 }
 
@@ -227,6 +231,17 @@ pub fn place_op(
             }
             Ok(add(RacePart::Checkpoint, Some(insert_at.min(r.checkpoints.len())), 0.0))
         }
+        Tool::AiLine => {
+            if r.ai_line.len() >= MAX_AI_LINE {
+                return Err(format!("An AI line holds at most {MAX_AI_LINE} points"));
+            }
+            // After the selected AI line point, else at the end.
+            let index = match selected {
+                Some(RacePoint { part: RacePart::AiLine, index }) => (index + 1).min(r.ai_line.len()),
+                _ => r.ai_line.len(),
+            };
+            Ok(add(RacePart::AiLine, Some(index), 0.0))
+        }
         Tool::Start => {
             // Facing the first checkpoint (the second when the start is on the first).
             let want = r.checkpoints.iter().find(|c| c.distance(xy) > 10.0).map_or(camera_dir, |c| *c - xy);
@@ -280,6 +295,10 @@ pub fn move_point(r: &mut CustomRace, p: RacePoint, at: Vec3, road: Option<RoadP
             Some(s) => r.finish = Some(turn(s)),
             None => return false,
         },
+        RacePart::AiLine => match r.ai_line.get_mut(p.index) {
+            Some(c) => *c = at.truncate(),
+            None => return false,
+        },
     }
     true
 }
@@ -292,6 +311,7 @@ pub fn point_op(r: &CustomRace, p: RacePoint) -> Option<Op> {
         RacePart::Grid => race::effective_grid(r).get(p.index).map(|g| (g.position, Some(g.heading)))?,
         RacePart::Start => r.start.map(|s| (s.position, Some(s.heading)))?,
         RacePart::Finish => r.finish.map(|s| (s.position, Some(s.heading)))?,
+        RacePart::AiLine => (r.ai_line.get(p.index)?.extend(0.0), None),
     };
     Some(Op::MovePoint { race: r.id.clone(), point: p, position, heading })
 }
@@ -301,6 +321,7 @@ fn after_delete(r: &CustomRace, p: RacePoint) -> Option<RacePoint> {
     let n = match p.part {
         RacePart::Checkpoint => r.checkpoints.len(),
         RacePart::Grid => race::effective_grid(r).len(),
+        RacePart::AiLine => r.ai_line.len(),
         _ => 0,
     };
     (n > 0).then(|| RacePoint { part: p.part, index: p.index.min(n - 1) })
@@ -380,10 +401,13 @@ impl Races {
             self.then_checkpoints = false;
         }
         let tracks: Vec<u16> = self.tracks(s).iter().map(|t| t.number).collect();
-        if self.seen.as_ref().is_some_and(|(m, t)| *m == s.session.map && *t == tracks) {
+        // The districts are a file of their own beside the map, with checks in the same list.
+        let districts = s.session.history.as_ref().and_then(|h| h.doc(ob_studio::districts::FILE));
+        if self.seen.as_ref().is_some_and(|(m, t, d)| *m == s.session.map && *t == tracks && d.as_deref() == districts) {
             self.tick(s);
             return;
         }
+        let districts = districts.map(String::from);
         if self.tested.is_none() {
             self.tested = Some(Tested::load(&ob_map::tools::map::store::editor_dir(&s.maps, &s.session.folder)));
         }
@@ -413,7 +437,7 @@ impl Races {
             .iter()
             .map(|r| preview(s.nets.get(&r.track).and_then(|n| n.as_ref()), r, &ground))
             .collect();
-        self.seen = Some((s.session.map.clone(), tracks));
+        self.seen = Some((s.session.map.clone(), tracks, districts));
     }
 
     /// Start the placement and collision checks over the mod as it is now (the old run is dropped). The roads the
@@ -665,6 +689,7 @@ impl Races {
             Tool::Grid => format!("Click road: add a grid slot, or move the selected one · {del}: remove"),
             Tool::Start => "Click road: start line, facing the first checkpoint".to_string(),
             Tool::Finish => "Click road: finish line (sprint); a circuit finishes at its start".to_string(),
+            Tool::AiLine => format!("Click: add a point to the AI line, the racing line the opponents drive (none: the base track's own) · drag: move · {del}: remove"),
         }
     }
 
@@ -805,6 +830,33 @@ impl Races {
                         egui::FontId::proportional(11.0),
                         colour,
                     );
+                }
+            }
+            // The AI line: the racing line the opponents drive, a curve through small numbered points.
+            if !r.ai_line.is_empty() {
+                let amber = rgb(t.warn);
+                if r.ai_line.len() >= 2 {
+                    let curve = ob_map::tools::map::ai_line::curve(&r.ai_line, r.kind.loops());
+                    let mut pts: Vec<Vec3> = curve.iter().map(|&c| ground(c)).collect();
+                    if r.kind.loops() && let Some(&first) = pts.first() {
+                        pts.push(first);
+                    }
+                    line(&pts, egui::Stroke::new(2.5, amber), false);
+                }
+                for (i, &c) in r.ai_line.iter().enumerate() {
+                    let Some(q) = to(ground(c)) else { continue };
+                    let selected = sel(RacePoint { part: RacePart::AiLine, index: i });
+                    painter.circle_filled(q, 7.0, if selected { amber } else { page });
+                    painter.circle_stroke(q, 7.0, egui::Stroke::new(2.0, amber));
+                    if labels || selected {
+                        painter.text(
+                            q + egui::vec2(10.0, -8.0),
+                            egui::Align2::LEFT_BOTTOM,
+                            format!("AI {}", i + 1),
+                            egui::FontId::proportional(11.0),
+                            amber,
+                        );
+                    }
                 }
             }
             // Checkpoints: numbered discs; the distance to the next one.
@@ -984,6 +1036,7 @@ impl Races {
             RacePart::Grid => format!("Grid slot {}", p.index + 1),
             RacePart::Start => "Start line".into(),
             RacePart::Finish => "Finish line".into(),
+            RacePart::AiLine => format!("AI line point {}", p.index + 1),
         };
         ui.heading(egui::RichText::new(&title).italics().color(rgb(t.lime)));
         let (mut x, mut y) = (xy.x, xy.y);
@@ -1047,7 +1100,7 @@ impl Races {
                 let mut snapped = s.session.map.races[k].clone();
                 move_point(&mut snapped, p, at, Some(rp));
                 if let Some(mv) = point_op(&snapped, p) {
-                    let label = format!("Snap {} to road", title.to_lowercase());
+                    let label = format!("Snap {} to road", ob_map::tools::map::ops::lower_first(&title));
                     let _ = undo::run(s, Op::Group { label, ops: vec![mv] });
                 }
             }

@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3};
 
 use super::lighting::{CameraAxes, CarLighting, IN_GAME_RIG, RigLight, axes_lighting};
-use ob_formats::formats::lights::{LightPack, WorldLight};
+use ob_formats::formats::light_data::{LightPack, WorldLight};
 
 /// The car-lighting options a frame's cars are lit with, read once per
 /// frame: every layer of [`WorldLights::car`] is one of these, so

@@ -115,7 +115,135 @@ pub trait Layer: Send + Sync {
         None
     }
     /// A short name for log lines (the base set's id).
+    /// The file as a run of slices of mapped items, small owned parts and zero fill, when it is made of them and a
+    /// reader need not have it rebuilt in one buffer (a large archive of stored streams). None for every other file.
+    fn pieces(&self, _key: &str) -> Option<Pieces> {
+        None
+    }
     fn name(&self) -> &str;
+}
+
+/// One part of a [`Pieces`] file.
+#[derive(Clone)]
+pub enum Piece {
+    Mapped(Mapped),
+    Owned(Arc<[u8]>),
+    /// This many bytes of `fill`.
+    Fill(u64, u8),
+}
+
+impl Piece {
+    fn len(&self) -> u64 {
+        match self {
+            Piece::Mapped(m) => m.len() as u64,
+            Piece::Owned(o) => o.len() as u64,
+            Piece::Fill(n, _) => *n,
+        }
+    }
+}
+
+/// A file made of parts, in order, with no gap.
+#[derive(Clone, Default)]
+pub struct Pieces {
+    parts: Vec<Piece>,
+    /// Start of each part.
+    starts: Vec<u64>,
+    len: u64,
+}
+
+impl Pieces {
+    pub fn new(parts: Vec<Piece>) -> Pieces {
+        let (mut starts, mut len) = (Vec::with_capacity(parts.len()), 0u64);
+        for p in &parts {
+            starts.push(len);
+            len += p.len();
+        }
+        Pieces { parts, starts, len }
+    }
+
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Copies the bytes from `at` into `buf`; the number copied (0 at the end).
+    pub fn read_at(&self, at: u64, buf: &mut [u8]) -> usize {
+        let (mut at, mut done) = (at, 0usize);
+        while done < buf.len() && at < self.len {
+            let i = self.starts.partition_point(|&s| s <= at) - 1;
+            let (off, want) = ((at - self.starts[i]) as usize, buf.len() - done);
+            let n = match &self.parts[i] {
+                Piece::Mapped(m) => copy_from(&m[off..], &mut buf[done..]),
+                Piece::Owned(o) => copy_from(&o[off..], &mut buf[done..]),
+                Piece::Fill(total, b) => {
+                    let n = want.min((*total as usize).saturating_sub(off));
+                    buf[done..done + n].fill(*b);
+                    n
+                }
+            };
+            if n == 0 {
+                break;
+            }
+            done += n;
+            at += n as u64;
+        }
+        done
+    }
+}
+
+fn copy_from(src: &[u8], dst: &mut [u8]) -> usize {
+    let n = src.len().min(dst.len());
+    dst[..n].copy_from_slice(&src[..n]);
+    n
+}
+
+/// A seekable reader over [`Pieces`].
+pub struct PiecesReader {
+    pieces: Pieces,
+    pos: u64,
+}
+
+impl PiecesReader {
+    pub fn new(pieces: Pieces) -> PiecesReader {
+        PiecesReader { pieces, pos: 0 }
+    }
+}
+
+impl std::io::Read for PiecesReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.pieces.read_at(self.pos, buf);
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for PiecesReader {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        let to = match pos {
+            std::io::SeekFrom::Start(n) => Some(n),
+            std::io::SeekFrom::End(d) => self.pieces.len.checked_add_signed(d),
+            std::io::SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+        };
+        self.pos = to.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "seek before the start"))?;
+        Ok(self.pos)
+    }
+}
+
+/// The layer's parts of the game file at `path`, unless a copy in the game folder replaced it.
+fn pieces_of(path: &Path) -> Option<Pieces> {
+    if super::added::lookup(path).is_some() {
+        return None;
+    }
+    let g = MOUNT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let m = g.as_ref()?;
+    let k = key_of_path(m, path)?;
+    let p = m.layer.pieces(&k)?;
+    FROM_LAYER.fetch_add(1, Ordering::Relaxed);
+    LAYER_BYTES.fetch_add(p.len(), Ordering::Relaxed);
+    Some(p)
 }
 
 struct Mount {
@@ -236,15 +364,49 @@ pub const ROUTE_CACHE: &str = "open-route";
 /// The route file at `path` as the engine's route parsers read it: the open items' data when the mounted base set
 /// holds them (made once, then read from the asset cache), else the game file ([`read_file`]). The same bytes the
 /// parsers see either way.
+///
+/// With a filter added ([`add_route_filter`]: a mod that edits the road network is on) the bytes are the filter's.
 pub fn read_route(path: &Path) -> std::io::Result<Vec<u8>> {
+    let data = read_original_route(path)?;
+    Ok(filtered(path, &data).unwrap_or(data))
+}
+
+/// The route file at `path` as the original has it, whatever filters there are.
+pub fn read_original_route(path: &Path) -> std::io::Result<Vec<u8>> {
     match route_cached(path) {
         Some(b) => Ok(b.to_vec()),
         None => read_file(path),
     }
 }
 
+/// What a mod makes of a route file: the path and the bytes read so far in, its bytes out; None leaves them as they are.
+type RouteFilter = Box<dyn Fn(&Path, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+static ROUTE_FILTERS: RwLock<Vec<RouteFilter>> = RwLock::new(Vec::new());
+
+/// Adds a filter to every later [`read_route`] and [`open_route_file`], after the ones already there. Without one
+/// both give the original's bytes untouched.
+pub fn add_route_filter(filter: impl Fn(&Path, &[u8]) -> Option<Vec<u8>> + Send + Sync + 'static) {
+    ROUTE_FILTERS.write().unwrap_or_else(std::sync::PoisonError::into_inner).push(Box::new(filter));
+}
+
+fn filtered(path: &Path, data: &[u8]) -> Option<Vec<u8>> {
+    let filters = ROUTE_FILTERS.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut out: Option<Vec<u8>> = None;
+    for f in filters.iter() {
+        if let Some(b) = f(path, out.as_deref().unwrap_or(data)) {
+            out = Some(b);
+        }
+    }
+    out
+}
+
 /// [`read_route`] as [`open_file`] gives a file.
 pub fn open_route_file(path: &Path) -> std::io::Result<FileBytes> {
+    let file = open_original_route(path)?;
+    Ok(filtered(path, &file).map_or(file, FileBytes::Read))
+}
+
+fn open_original_route(path: &Path) -> std::io::Result<FileBytes> {
     match route_cached(path) {
         Some(b) => Ok(FileBytes::Read(b.to_vec())),
         None => open_file(path),
@@ -508,6 +670,7 @@ pub fn open_file(path: &Path) -> std::io::Result<FileBytes> {
 /// the layer's bytes, else the file itself.
 pub enum FileReader {
     Layer(std::io::Cursor<Mapped>),
+    Pieces(PiecesReader),
     File(std::fs::File),
 }
 
@@ -521,6 +684,7 @@ impl std::io::Read for FileReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             FileReader::Layer(c) => c.read(buf),
+            FileReader::Pieces(p) => p.read(buf),
             FileReader::File(f) => f.read(buf),
         }
     }
@@ -530,6 +694,7 @@ impl std::io::Seek for FileReader {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
         match self {
             FileReader::Layer(c) => c.seek(pos),
+            FileReader::Pieces(p) => p.seek(pos),
             FileReader::File(f) => f.seek(pos),
         }
     }
@@ -537,6 +702,9 @@ impl std::io::Seek for FileReader {
 
 /// `File::open` of a game file at `path`, through the layer.
 pub fn open_reader(path: &Path) -> std::io::Result<FileReader> {
+    if let Some(p) = pieces_of(path) {
+        return Ok(FileReader::Pieces(PiecesReader::new(p)));
+    }
     match lookup(path).bytes(&path.display()) {
         Some(b) => b.map(|b| FileReader::Layer(std::io::Cursor::new(b))),
         None => std::fs::File::open(path).map(FileReader::File),

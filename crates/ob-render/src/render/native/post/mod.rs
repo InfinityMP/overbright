@@ -360,7 +360,7 @@ impl PostFx {
     #[allow(clippy::too_many_arguments)]
     /// The rain for the next [`PostFx::apply`] (taken by it); RAINDROPPC
     /// for the lens drops.
-    pub fn set_rain(&mut self, gpu: &Gpu, rain: RainFrame, raindrop: Option<&ob_formats::formats::texture::Texture>) {
+    pub fn set_rain(&mut self, gpu: &Gpu, rain: RainFrame, raindrop: Option<&ob_formats::formats::texture_data::Texture>) {
         if !rain.drops.is_empty()
             && let Some(t) = raindrop
         {

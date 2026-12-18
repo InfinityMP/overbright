@@ -142,7 +142,7 @@ pub fn with_derived_slots(
 /// every slot's part points ([`PartDb::visual_rating`]).
 pub fn ride_visual_rating(
     db: &PartDb,
-    costs: &ob_formats::formats::parts::CostTable,
+    costs: &ob_formats::formats::part_data::CostTable,
     car: &str,
     stock_paint: u32,
     ride: &std::collections::BTreeMap<u8, u32>,

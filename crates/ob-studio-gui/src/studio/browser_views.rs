@@ -108,6 +108,7 @@ impl Page {
             Data::Movie(_) => words::PREVIEW_MOVIE,
             Data::Speech(_) => words::PREVIEW_SPEECH,
             Data::Engine(_) => words::PREVIEW_ENGINE,
+            Data::Media(_) => words::PREVIEW_MEDIA,
         };
         let g = clip.layout(words::t(kind_line).to_string(), font("body", 13.0), rgb(t.dim), text_w);
         let gh = g.size().y;
@@ -216,6 +217,26 @@ impl Page {
                         }
                         drawn.buttons.push(nr);
                     }
+                }
+            }
+            Data::Media(m) => {
+                // Take the file out, put the last one back, add another.
+                let mut x = br.left();
+                for (label, what) in [
+                    (words::t(words::MEDIA_REMOVE), Act::RemoveMedia { rel: m.rel.clone() }),
+                    (words::t(words::MEDIA_UNDO), Act::RestoreMedia),
+                    (words::t(words::MEDIA_ADD), Act::AddMedia),
+                ] {
+                    let w = clip.layout_no_wrap(label.to_string(), draw::label_font(14.0), rgb(t.ink)).size().x + 28.0;
+                    let b = Rect::from_min_size(pos2(x, br.top()), vec2(w, 24.0));
+                    if b.right() > r.right() - 4.0 {
+                        break;
+                    }
+                    if ui.put(b, small_button(label, false)).clicked() {
+                        *act = Some(what);
+                    }
+                    drawn.buttons.push(b);
+                    x = b.right() + 8.0;
                 }
             }
             _ => {}

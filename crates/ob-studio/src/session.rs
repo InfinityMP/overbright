@@ -162,6 +162,8 @@ pub struct MapSession {
     /// The set of added placements changed: a renderer must be built
     /// again.
     pub adds_changed: bool,
+    /// The region's road network, for the road operations and the checks (empty until [`MapSession::set_roads`]).
+    pub roads: crate::roads::Roads,
 }
 
 fn adds(m: &MapMod) -> Vec<&PropEdit> {
@@ -196,9 +198,21 @@ impl MapSession {
             dirty: false,
             world_changed: true,
             adds_changed: true,
+            roads: Default::default(),
         };
         s.apply_map();
         s
+    }
+
+    /// Give the session the region's roads: its open-world route file as the original has it
+    /// (`MapAssets::roads_file`). Without it an original road cannot be edited.
+    pub fn set_roads(&mut self, original: Vec<u8>) {
+        self.roads = crate::roads::Roads::new(original);
+    }
+
+    /// The region's roads with the mod's edits.
+    pub fn road_view(&self) -> std::rc::Rc<crate::roads::View> {
+        self.roads.view(&self.map, &self.region)
     }
 
     /// Run `op` as one undo step named [`Op::label`]. A refused op
@@ -677,6 +691,18 @@ impl MapSession {
                 edit::drop_to_ground(&mut self.map, &folder, &mut self.world, &region, i)?;
                 self.world_changed = true;
             }
+            op @ (Op::PutRoad { .. }
+            | Op::EditRoadPoint { .. }
+            | Op::InsertRoadPoint { .. }
+            | Op::DeleteRoadPoint { .. }
+            | Op::SetRoadLanes { .. }
+            | Op::SplitRoad { .. }
+            | Op::JoinRoads { .. }
+            | Op::SeparateRoads { .. }
+            | Op::DeleteRoad { .. }
+            | Op::ResetRoad { .. }) => {
+                crate::roads::edit(&mut self.map, &self.roads, &region, op, c, &mut self.refused_why)?;
+            }
             Op::RemoveCollision { target } => match target {
                 CollisionKey::Drawn(id) => {
                     let k = self.map.collision.iter().position(|e| e.id() == Some(id.as_str())).ok_or(Refused::NoCollision)?;
@@ -847,6 +873,12 @@ impl MapSession {
                         r.finish = Some(spot);
                         0
                     }
+                    RacePart::AiLine => {
+                        ensure(r.ai_line.len() < max_points(part), Refused::Full)?;
+                        let i = index.unwrap_or(r.ai_line.len()).min(r.ai_line.len());
+                        r.ai_line.insert(i, position.truncate());
+                        i
+                    }
                 };
                 c.race = Some(race);
                 c.point = Some(RacePoint { part, index });
@@ -869,6 +901,7 @@ impl MapSession {
                     }
                     RacePart::Start => r.start = Some(turn(r.start.ok_or(Refused::NoPoint)?)),
                     RacePart::Finish => r.finish = Some(turn(r.finish.ok_or(Refused::NoPoint)?)),
+                    RacePart::AiLine => *r.ai_line.get_mut(point.index).ok_or(Refused::NoPoint)? = position.truncate(),
                 }
                 c.race = Some(race);
                 c.point = Some(point);
@@ -892,6 +925,10 @@ impl MapSession {
                     }
                     RacePart::Finish => {
                         r.finish.take().ok_or(Refused::NoPoint)?;
+                    }
+                    RacePart::AiLine => {
+                        ensure(point.index < r.ai_line.len(), Refused::NoPoint)?;
+                        r.ai_line.remove(point.index);
                     }
                 }
                 c.race = Some(race);
@@ -938,6 +975,7 @@ impl MapSession {
                     c.added.append(&mut sub.added);
                     c.notes.append(&mut sub.notes);
                     c.race = sub.race.or(c.race.take());
+                    c.road = sub.road.or(c.road.take());
                     c.point = sub.point.or(c.point.take());
                 }
             }
@@ -976,6 +1014,8 @@ fn valid_race(r: &CustomRace) -> bool {
         && (1..=MAX_LAPS).contains(&r.laps)
         && r.checkpoints.len() <= max_points(RacePart::Checkpoint)
         && r.grid.len() <= max_points(RacePart::Grid)
+        && r.ai_line.len() <= max_points(RacePart::AiLine)
+        && r.ai_line.iter().all(|c| valid_position(c.extend(0.0)))
         && r.checkpoints.iter().all(|c| valid_position(c.extend(0.0)))
         && spots.clone().all(|s| valid_position(s.position) && s.heading.is_finite())
 }

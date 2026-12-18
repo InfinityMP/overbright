@@ -58,7 +58,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-860.2, -842.4), mv(-805.1, -799.2), PropEdit::Delete { target: target(-700.0) }],
         races: vec![race],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     let drift = MapMod {
         name: "Drift park".into(),
@@ -67,7 +67,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -801.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     put(&d, "harbour-edits", &harbour);
     put(&d, "drift-park", &drift);
@@ -663,7 +663,7 @@ fn three(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -795.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     put(&d, "night-run", &night);
     std::fs::write(d.join("enabled.txt"), "harbour-edits\ndrift-park\nnight-run\n").unwrap();
@@ -759,5 +759,99 @@ fn a_car_edit_is_one_history_step_that_undo_takes_back() {
     p.load("harbour-edits");
     p.undo(false);
     assert!(std::fs::read_to_string(&file).unwrap_or_default().is_empty(), "undo takes the overlay back");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_races_ai_line_is_a_row_of_the_changes_page_and_only_a_race_with_one_has_it() {
+    let d = maps("ai-line");
+    let mut race = CustomRace::new("lined", 1, RaceKind::Sprint);
+    race.ai_line = vec![glam::Vec2::new(0.0, 0.0), glam::Vec2::new(40.0, 5.5), glam::Vec2::new(90.0, 6.0)];
+    let m = MapMod { name: "Lined".into(), races: vec![race], ..Default::default() };
+    put(&d, "lined", &m);
+    std::fs::write(d.join("enabled.txt"), "harbour-edits\nlined\n").unwrap();
+    let data = load(&d, "lined").unwrap();
+    let row = data.rows.iter().find(|r| r.kind == ob_studio::changes::map::RACE && r.key.ends_with("lined")).expect("the race row");
+    let v = row.values.iter().find(|v| v.field == "ai_line").expect("an AI line value");
+    assert_eq!(super::value_text("ai_line", v.yours.as_ref().unwrap()), "3 points");
+    assert_eq!(super::field_name("ai_line"), "AI line");
+    let other = load(&d, "harbour-edits").unwrap();
+    let plain = other.rows.iter().find(|r| r.kind == ob_studio::changes::map::RACE).unwrap();
+    assert!(plain.values.iter().all(|v| v.field != "ai_line"), "a race without a line shows no such row");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// #183: a moved place and an edited district are rows with their original; another mod that gives the outline another number
+/// of corners wins it whole; a reset gives the outline back as one step that undo takes back; Show leads to the row
+/// in Data.
+#[test]
+fn places_and_districts_are_rows_that_reset_and_lose_like_any_other() {
+    use ob_asset_format::records::{DISTRICT, File, PLACE};
+    let dir = maps("world");
+    let put_file = |folder: &str, f: &File| {
+        let edir = store::editor_dir(&dir, folder);
+        let path = dir.join(folder);
+        let mut h = History::open(&path, &edir, &ob_studio::mod_docs(&path), "test", Arc::new(history::disk::Real)).unwrap();
+        let docs = BTreeMap::from([(ob_studio::records::file_of(&f.kind).to_string(), Some(ob_studio::records::write(f)))]);
+        h.transact("test", "Edit the world", None, &docs, None).unwrap();
+        h.save().unwrap();
+    };
+    let file = |kind: &str, sets: &[(&str, &str, f64, f64)]| {
+        let mut f = File::new(kind);
+        for (r, k, v, g) in sets {
+            f.set(r, k, *v, Some(*g)).unwrap();
+        }
+        f
+    };
+    put_file("harbour-edits", &file(PLACE, &[("CRIB_1", "x", 12.0, 4.0)]));
+    let mine = file(DISTRICT, &[("AIRPORT", "name", 5.0, 11.0), ("AIRPORT", "p.0.x", 8.0, 2.0), ("AIRPORT", "p.3.y", 9.0, 3.0)]);
+    put_file("harbour-edits", &mine);
+    let d = load(&dir, "harbour-edits").unwrap();
+    let row = |d: &super::Data, key: &str| d.rows.iter().find(|r| r.key == key).cloned().unwrap_or_else(|| panic!("{key}"));
+    let place = row(&d, "place:CRIB_1");
+    assert_eq!((place.values[0].yours.clone(), place.values[0].original.clone()), (Some(12.0.into()), Some(4.0.into())));
+    let airport = row(&d, "district:AIRPORT");
+    let fields: Vec<&str> = airport.values.iter().map(|v| v.field.as_str()).collect();
+    assert_eq!(fields, ["name", "outline"]);
+    assert!(airport.values.iter().all(|v| v.from == From::Yours));
+    assert_eq!(super::item_words(&d, &airport), ("AIRPORT".into(), "District".into()));
+    assert!(d.steps.last().unwrap().items.contains(&(DISTRICT.to_string(), "district:AIRPORT".to_string())));
+    // The other mod reshapes it: it wins the outline, the name stays yours.
+    put_file("drift-park", &file(DISTRICT, &[("AIRPORT", "points", 5.0, 6.0)]));
+    let d = load(&dir, "harbour-edits").unwrap();
+    let airport = row(&d, "district:AIRPORT");
+    assert_eq!(airport.values[0].from, From::Yours);
+    assert_eq!(airport.values[1].from, From::Other("drift-park".into()));
+    assert!(d.clashes.iter().any(|c| c.key == "district:AIRPORT" && c.field == "outline"));
+    // Reset of the outline: one step, the name stays; undo brings it back.
+    let path = dir.join("harbour-edits").join(ob_studio::districts::FILE);
+    let before = std::fs::read(&path).unwrap();
+    super::reset(&dir, "harbour-edits", &[(DISTRICT.into(), "district:AIRPORT".into(), "outline".into())], "Reset").unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("HOTELS") && !text.contains("p.0.x"), "{text}");
+    let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+    s.go(&Address::parse("ob://harbour-edits/@changes").unwrap()).unwrap();
+    s.changes.undo(false);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "undo is byte-exact");
+    // Show: the Data page's World tab.
+    let to = super::jump(&d, &airport, None).unwrap();
+    s.go(&Address::parse(&to).unwrap()).unwrap();
+    assert_eq!((s.nav.workspace, s.data.kind), (Workspace::Data, DISTRICT));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A road's field names end before the source mark of their row.
+#[test]
+fn the_names_of_a_roads_fields_fit_their_column() {
+    let dir = maps("road-names");
+    let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+    frames(&mut s, (960, 600), 1.0, 1);
+    let room = super::SOURCE_X - super::NAME_X;
+    for field in ["lanes_forward", "lanes_backward", "speed", "racers", "joins", "start", "end", "points", "widths", "point_120", "width_120", "split_120"] {
+        let name = super::field_name(field);
+        let font = crate::editor::theme::font("body", 15.0);
+        let wide = s.ctx.fonts_mut(|f| f.layout_no_wrap(name.clone(), font, egui::Color32::WHITE).size().x);
+        assert!(wide > 20.0 && wide <= room, "{name:?} is {wide:.0} wide, its column {room:.0}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

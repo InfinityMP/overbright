@@ -11,6 +11,9 @@ pub enum Line {
     Done,
     /// `error=<why>`, or `ok=0`.
     Failed(String),
+    /// `crash=<line>`: the run crashed (no Rust panic), in the words of
+    /// `ob_core::diag::native_crash`.
+    Crashed(String),
 }
 
 /// Reads one output line (`key=value`); None for anything else (the
@@ -27,6 +30,7 @@ pub fn parse_line(line: &str) -> Option<Line> {
         "ok" if v == "1" => Some(Line::Done),
         "ok" => Some(Line::Failed("the game could not finish preparing".into())),
         "error" => Some(Line::Failed(v.to_string())),
+        "crash" => Some(Line::Crashed(v.to_string())),
         _ => None,
     }
 }
@@ -50,6 +54,7 @@ mod tests {
         assert_eq!(parse_line("step=a/b x"), None);
         assert_eq!(parse_line("ok=1\r"), Some(Line::Done));
         assert!(matches!(parse_line("ok=0"), Some(Line::Failed(_))));
+        assert_eq!(parse_line("crash=at x.dll, a=b"), Some(Line::Crashed("at x.dll, a=b".into())));
         assert_eq!(parse_line("error=no GPU adapter"), Some(Line::Failed("no GPU adapter".into())));
     }
 }

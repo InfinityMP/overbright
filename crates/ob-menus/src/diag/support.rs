@@ -522,7 +522,7 @@ fn game_folder(given: Option<&Path>) -> String {
 /// what plays ([`ob_settings::qol::crash::music_state`]).
 fn music(given: Option<&Path>, in_game: bool) -> String {
     let mut v = match given.map(Path::to_path_buf).or_else(ob_assets::qol::setup::find) {
-        Some(root) => ob_formats::formats::viv::music_files(&root).lines(),
+        Some(root) => ob_asset_format::sound_archive::music_files(&root).lines(),
         None => vec!["no game folder found".into()],
     };
     if in_game {

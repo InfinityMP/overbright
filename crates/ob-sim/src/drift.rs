@@ -8,7 +8,7 @@
 //! trick, "DRIFT"; the style manager's update (0x56FD20 → 0x56E930) runs
 //! each trick's state machine, banking a drift's points when it ends.
 
-use ob_formats::formats::bundle::{chunks, read_f32, read_u32, walk};
+use ob_asset_format::game_tables;
 
 /// One entry of the trick table (chunk 0x34A07).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -41,47 +41,27 @@ pub struct TrickDef {
     pub max_count: i8,
 }
 
-/// The trick table: GLOBALB chunk 0x34A07, its body 16-byte aligned
-/// (0x56C4D0 takes `(header + 0x17) & ~0xF`).
+/// The trick table of GLOBALB, with the packs' record overlays (records.md, kind `trick`) on the values a mod may change.
 pub fn parse_tricks(globalb: &[u8]) -> Vec<TrickDef> {
-    let mut out = Vec::new();
-    walk(chunks(globalb, 0), &mut |c| {
-        if c.id != 0x34A07 {
-            return;
-        }
-        let skip = ((c.offset + 0xF) & !0xF) - c.offset;
-        let Some(body) = c.body.get(skip..) else { return };
-        out = body
-            .chunks_exact(0x30)
-            .map(|r| {
-                // The packs' record overlays (records.md, kind `trick`) change the values a mod may change.
-                if ob_assets::car::has_overlays(ob_assets::car::career_kinds::TRICK) {
-                    let mut r = r.to_vec();
-                    ob_assets::car::apply_overlays_of(ob_assets::car::career_kinds::TRICK, &mut r);
-                    return trick_def(&r);
-                }
-                trick_def(r)
-            })
-            .collect();
-    });
-    out
-}
-
-fn trick_def(r: &[u8]) -> TrickDef {
-    TrickDef {
-        name: read_u32(r, 0),
-        index: r[4],
-        continuous: r[6] != 0,
-        mask: r[7],
-        min_time: read_f32(r, 0x08),
-        timeout: read_f32(r, 0x0C),
-        threshold: read_f32(r, 0x10),
-        cap: read_f32(r, 0x14),
-        max_multiplier: read_f32(r, 0x18),
-        multiplier_step: read_f32(r, 0x1C),
-        points: read_f32(r, 0x28),
-        max_count: r[0x2C] as i8,
-    }
+    use ob_assets::car::{apply_overlays_of, career_kinds::TRICK, has_overlays};
+    let overlay = |r: &mut [u8]| apply_overlays_of(TRICK, r);
+    game_tables::tricks(globalb, if has_overlays(TRICK) { Some(&overlay) } else { None })
+        .into_iter()
+        .map(|t| TrickDef {
+            name: t.name,
+            index: t.index,
+            continuous: t.continuous,
+            mask: t.mask,
+            min_time: t.min_time,
+            timeout: t.timeout,
+            threshold: t.threshold,
+            cap: t.cap,
+            max_multiplier: t.max_multiplier,
+            multiplier_step: t.multiplier_step,
+            points: t.points,
+            max_count: t.max_count,
+        })
+        .collect()
 }
 
 /// The style manager's mode mask for a race (0x56EBF0).

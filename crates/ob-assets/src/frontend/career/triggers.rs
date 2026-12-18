@@ -5,7 +5,7 @@ use std::path::Path;
 
 use glam::{Vec2, Vec3};
 
-use ob_formats::formats::bundle::{chunks, read_f32, read_u16, read_u32};
+use ob_formats::formats::reader::{read_f32, read_u16, read_u32};
 use ob_formats::formats::hash::bin_hash;
 use crate::frontend::career::routes::load_markers;
 
@@ -78,7 +78,7 @@ pub struct RouteTriggers {
     /// every Paths file).
     shortcuts: Vec<Trigger>,
     /// The kind-0x11 records: the neighbourhoods (+0x30 the bin hash of a
-    /// name in 0x5D3DF0's table, 0x800C38).
+    /// name in 0x5D3DF0's table, 0x800C38), with the packs' edits applied ([`super::districts`]).
     zones: Vec<Trigger>,
     /// The places the packs moved ([`super::places`]); the records above are already moved.
     places: super::places::Places,
@@ -126,12 +126,15 @@ impl RouteTriggers {
         // Moved places (record overlay kind `place`): none mounted, nothing changes.
         let places = super::places::Places::load(root);
         places.apply_triggers(&mut records);
+        // Edited districts (record overlay kind `district`): none mounted, nothing changes.
+        let mut zones = Self::parse(&data, 0x11..=0x11);
+        super::districts::apply(&mut zones);
         RouteTriggers {
             records,
             tips: Self::parse(&data, 0x12..=0x12),
             banks: Self::parse(&data, 0x13..=0x13),
             shortcuts: Self::parse(&data, 0xB..=0xB),
-            zones: Self::parse(&data, 0x11..=0x11),
+            zones,
             places,
         }
     }
@@ -146,9 +149,30 @@ impl RouteTriggers {
         Self::parse_kinds(&Self::paths_file(root), 13..=15)
     }
 
+    /// The kind-0x11 records exactly as the game's file holds them (no pack's edited districts).
+    pub fn original_zones(root: &Path) -> Vec<Trigger> {
+        Self::parse(&Self::paths_file(root), 0x11..=0x11)
+    }
+
+    /// The districts read again with the packs' overlays as they are now (a Studio test run whose mod changed);
+    /// whether any of them changed.
+    pub fn reload_zones(&mut self, root: &Path) -> bool {
+        let mut zones = Self::original_zones(root);
+        super::districts::apply(&mut zones);
+        let key = |t: &Trigger| (t.name, t.points, t.polygon, t.min, t.max);
+        let changed = !zones.iter().map(key).eq(self.zones.iter().map(key));
+        self.zones = zones;
+        changed
+    }
+
     /// The moved places of the mounted packs (empty with no `place` overlay).
     pub fn places(&self) -> &super::places::Places {
         &self.places
+    }
+
+    /// The kind-0x11 records, the neighbourhoods, in the file's order (Studio's Districts layer).
+    pub fn zones(&self) -> &[Trigger] {
+        &self.zones
     }
 
     /// The first kind-0x11 trigger holding a point (0x5D9C00(point, 0x11,
@@ -300,25 +324,21 @@ pub fn world_triggers(root: &Path, region: &str) -> HashMap<u32, Trigger> {
     let Ok(data) = ob_core::game_fs::read(root, &format!("TRACKS/{region}.BUN")) else {
         return HashMap::new();
     };
-    chunks(&data, 0)
-        .filter(|c| c.id == 0x37090)
-        .filter_map(|c| {
-            let b = c.payload();
-            (b.len() >= 0xA0).then(|| {
-                let lo = Vec2::new(read_f32(b, 0x80), read_f32(b, 0x84));
-                let hi = Vec2::new(read_f32(b, 0x90), read_f32(b, 0x94));
-                let position = Vec3::new(read_f32(b, 0x70), read_f32(b, 0x74), read_f32(b, 0x78));
-                let t = Trigger {
-                    name: read_u32(b, 0x20),
-                    position,
-                    gps: position,
-                    min: lo.min(hi),
-                    max: lo.max(hi),
-                    polygon: [Vec2::ZERO; TRIGGER_POINTS],
-                    points: 0,
-                };
-                (t.name, t)
-            })
+    ob_asset_format::stream_sections::trigger_records(&data)
+        .map(|b| {
+            let lo = Vec2::new(read_f32(b, 0x80), read_f32(b, 0x84));
+            let hi = Vec2::new(read_f32(b, 0x90), read_f32(b, 0x94));
+            let position = Vec3::new(read_f32(b, 0x70), read_f32(b, 0x74), read_f32(b, 0x78));
+            let t = Trigger {
+                name: read_u32(b, 0x20),
+                position,
+                gps: position,
+                min: lo.min(hi),
+                max: lo.max(hi),
+                polygon: [Vec2::ZERO; TRIGGER_POINTS],
+                points: 0,
+            };
+            (t.name, t)
         })
         .collect()
 }

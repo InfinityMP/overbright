@@ -37,6 +37,9 @@
 //! own save folder, `NFSU2_PLAYTHROUGH_JOBS` at once (4), logs in
 //! `NFSU2_PLAYTHROUGH_DIR` (a temp folder).
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::progress::race_lines;
+use ob_world::race::Race;
 
 const DT: f32 = 1.0 / 30.0;
 
@@ -2094,7 +2097,7 @@ fn shop_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         let cost = if p.owned.contains(&(c.slot, fit)) {
             0
         } else {
-            game.game_data.career.costs.price(ob_formats::formats::parts::SLOT_CATEGORIES[c.slot as usize], level)
+            game.game_data.career.costs.price(ob_formats::formats::part_data::SLOT_CATEGORIES[c.slot as usize], level)
         };
         if gain > 1e-4 && cost <= cash && best.is_none_or(|(_, _, g, _)| gain > g + 1e-4) {
             best = Some((ci, usize::MAX, gain, cost));

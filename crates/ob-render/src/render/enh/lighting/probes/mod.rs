@@ -32,7 +32,7 @@ use std::sync::{Arc, RwLock};
 
 use glam::{Vec3, Vec4};
 
-use ob_formats::formats::ai_routes::RouteFile;
+use ob_formats::formats::route_data::RouteFile;
 
 mod field;
 pub use field::*;

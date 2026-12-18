@@ -27,6 +27,8 @@ art; every pack is one you add yourself.
 | Page | What it covers |
 |---|---|
 | [Sound packs](sound-packs.md) | Engine and car sound packs in the game folder, the Car Sound Tuner setting, and what to check when a pack is not heard. |
+| [Sounds in a mod pack](pack-sounds.md) | A mod pack's own speech, ambience, menu and effect sounds in WAV, FLAC, Ogg or MP3 in place of the game's, with the original's volume, looping and place. |
+| [Replacement movies](replacement-movies.md) | A mod pack's own video in place of one of the game's movies (intro, scenes, tutorials), and what happens when the file does not play. |
 
 ## Race mods
 
@@ -64,6 +66,9 @@ art; every pack is one you add yourself.
 | [Studio HUD](studio-hud.md) | See the in-game HUD on every screen shape and place its parts: offsets, sizes, anchors, each change one step of the mod's history. |
 | [Studio Looks](studio-looks.md) | Paint a game texture in your own paint program: work files, each save one step of the mod's history, live in the test game. |
 | [HUD layout](hud-layout.md) | Move, resize or hide objects of the in-game HUD from a mod pack; the native HUD stays the default. |
+| [Menus and fonts](menus.md) | Change any object of the menus and the HUD (colour, place, text, picture, animation) and single characters of the fonts from a mod pack. |
+| [Animation](animation.md) | Change single animations: doors, searchlights and trains of the city, the cars' opening parts, the paths, events and characters of the in-engine scenes. |
+| [Fog, effects and visible sections](world-effects.md) | Change a region's horizon fog, its placed smoke and steam, the effects themselves and which sections are drawn from where, from a mod pack. |
 | [Translating the tools' words](translations.md) | A language file for the launcher's, the editor's and Studio's own words. |
 
 ## Asset format (draft)

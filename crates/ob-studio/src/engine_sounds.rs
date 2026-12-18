@@ -63,6 +63,23 @@ pub fn car_types(root: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The cars the mod in `mod_dir` adds (`cars/added.toml`), each with the type index its engine sound is read at: the car
+/// its `engine` names, else the game's car it is a copy of. One whose car the game does not have is left out.
+fn added_types(mod_dir: &Path, types: &[String]) -> Vec<(String, usize)> {
+    let text = std::fs::read_to_string(mod_dir.join(crate::cars::FILE)).ok();
+    let added = crate::cars::read(text.as_deref()).unwrap_or_default();
+    let index = |car: &str| types.iter().position(|t| t.eq_ignore_ascii_case(car));
+    added
+        .cars
+        .iter()
+        .filter_map(|c| {
+            let engine = crate::cars::tables_of(&added, &c.name).engine;
+            let at = engine.as_deref().and_then(index).or_else(|| index(&crate::cars::base_of(&added, &c.name)?))?;
+            Some((c.name.clone(), at))
+        })
+        .collect()
+}
+
 /// The accel recording (GIN file name) the executable picks for car type `t` at engine `level` (0x459240,
 /// 0x7F2230, 0x7F0DE0; without the Car Sound Tuner opt-in).
 pub fn native_gin(t: usize, level: usize) -> Option<String> {
@@ -106,7 +123,8 @@ pub fn list(root: Option<&Path>, mod_dir: Option<&Path>) -> Vec<Recording> {
         }
         assignments = loaded.assignments;
     }
-    for (t, car) in types.iter().enumerate() {
+    let added = mod_dir.map(|m| added_types(m, &types)).unwrap_or_default();
+    for (t, car) in types.iter().enumerate().chain(added.iter().map(|(car, t)| (*t, car))) {
         for level in 0..es::LEVELS {
             if let Some(g) = native_gin(t, level)
                 && let Some(r) = out.iter_mut().find(|r| r.name.eq_ignore_ascii_case(&g))
@@ -404,9 +422,11 @@ pub struct Assigned {
     pub lines: usize,
 }
 
-/// The car type the game has under `car` (any case), as the game spells it.
-pub fn car_named(root: Option<&Path>, car: &str) -> Result<String, Refused> {
-    let types = root.map(car_types).unwrap_or_default();
+/// The car type the game has, or the mod in `mod_dir` adds, under `car` (any case), as it is spelled there.
+pub fn car_named(root: Option<&Path>, mod_dir: &Path, car: &str) -> Result<String, Refused> {
+    let mut types = root.map(car_types).unwrap_or_default();
+    let added = std::fs::read_to_string(mod_dir.join(crate::cars::FILE)).ok();
+    types.extend(crate::cars::read(added.as_deref()).unwrap_or_default().cars.into_iter().map(|c| c.name));
     types
         .iter()
         .find(|t| t.eq_ignore_ascii_case(car))
@@ -426,7 +446,7 @@ pub fn assign_named(
     recording: Option<&str>,
     decel: Option<&str>,
 ) -> Result<Assigned, Refused> {
-    let car = car_named(root, car)?;
+    let car = car_named(root, mod_dir, car)?;
     let levels = parse_levels(levels).map_err(|e| usage(format!("--levels: {e}")))?;
     let (rec, decel) = (recording.filter(|r| !r.is_empty()), decel.filter(|r| !r.is_empty()));
     for r in rec.iter().chain(decel.iter()) {

@@ -450,7 +450,9 @@ fn world_text_is_the_old_file() {
     // the native pipelines' code as before): was 149_138, 0x9019_f7e8_5f43_59c6. Then for the SSR mask's
     // entries (`wet_mask`, `reflect_mrt`) taking it the same way, so the mask from the main view keeps the
     // mask pass's frames: was 149_961, 0xefc3_ad2e_1e23_fdde.
-    assert_old_text(ShaderId::World, 150_351, 0x0a71_4515_5862_bd8c);
+    // Re-pinned for a comment-only change (`world_fade.wgsl`, the sample mask valid now, #865): was 150_351,
+    // 0x0a71_4515_5862_bd8c.
+    assert_old_text(ShaderId::World, 150_238, 0x953d_6ab0_99c1_1ae3);
 }
 
 #[test]
@@ -510,16 +512,12 @@ fn ui_text_is_the_old_file() {
 
 /// Vulkan SPIR-V: every module the renderer builds, written to SPIR-V by the
 /// same naga the Vulkan backend uses (its writer options as wgpu-hal sets them
-/// for a Vulkan 1.1 device), passes `spirv-val --target-env vulkan1.1`. naga
-/// can write SPIR-V that is invalid for Vulkan (gfx-rs/wgpu#7311: a written
-/// `@builtin(sample_mask)` as a scalar, VUID-SampleMask-SampleMask-04359), and
-/// some drivers crash compiling such a module. The only entry points still
-/// writing the sample mask are built only with MSAA: the alpha-to-coverage
-/// forms (`*coverage*`) and LOD Fade's per-sample dither (`*_fade_ms`,
-/// `*_fade_mrt_ms`; at 1 sample the fade discards instead). They stay invalid
-/// until naga writes `SampleMask` as an array (the follow-up naga fix), are
-/// left out of the check, and nothing else may write it. Skipped (with a
-/// note) where `spirv-val` is not installed.
+/// for a Vulkan 1.1 device), passes `spirv-val --target-env vulkan1.1`. A
+/// driver may crash on a module that is not valid (#155, #682: a written
+/// `@builtin(sample_mask)` as a scalar, VUID-SampleMask-SampleMask-04359,
+/// gfx-rs/wgpu#7311; third_party/naga writes it as the array Vulkan wants).
+/// Skipped (with a note) where `spirv-val` is not installed;
+/// [`sample_mask_is_written_as_an_array`] needs no tool.
 #[test]
 fn every_module_is_valid_vulkan_spirv() {
     use naga::back::spv;
@@ -584,44 +582,13 @@ fn every_module_is_valid_vulkan_spirv() {
     };
     let (mut checked, mut failures) = (0, Vec::new());
     for (what, src) in &sources {
-        let Ok(mut module) = naga::front::wgsl::parse_str(src) else { continue };
+        let Ok(module) = naga::front::wgsl::parse_str(src) else { continue };
         if module.entry_points.is_empty() {
             continue; // a library piece another module includes
         }
         let caps = naga::valid::Capabilities::all();
         let Ok(info) = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&module) else {
             continue;
-        };
-        // Which entry points write the sample mask.
-        let writes_mask = |m: &naga::Module, ep: &naga::EntryPoint| {
-            let Some(r) = &ep.function.result else { return false };
-            let is_mask =
-                |b: &Option<naga::Binding>| matches!(b, Some(naga::Binding::BuiltIn(naga::BuiltIn::SampleMask)));
-            if is_mask(&r.binding) {
-                return true;
-            }
-            match &m.types[r.ty].inner {
-                naga::TypeInner::Struct { members, .. } => members.iter().any(|mb| is_mask(&mb.binding)),
-                _ => false,
-            }
-        };
-        let writers: Vec<String> =
-            module.entry_points.iter().filter(|ep| writes_mask(&module, ep)).map(|ep| ep.name.clone()).collect();
-        for name in &writers {
-            // Known invalid until the naga fix: MSAA-only entry points (see above).
-            let msaa_only = name.contains("coverage") || name.ends_with("_fade_ms") || name.ends_with("_fade_mrt_ms");
-            assert!(
-                msaa_only,
-                "{what}: {name} writes @builtin(sample_mask) (invalid Vulkan SPIR-V, wgpu#7311)"
-            );
-        }
-        if !writers.is_empty() {
-            module.entry_points.retain(|ep| !writers.contains(&ep.name));
-        }
-        let info = if writers.is_empty() {
-            info
-        } else {
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps).validate(&module).unwrap()
         };
         let (module, info) =
             naga::back::pipeline_constants::process_overrides(&module, &info, None, &Default::default())
@@ -651,4 +618,52 @@ fn every_module_is_valid_vulkan_spirv() {
     eprintln!("every_module_is_valid_vulkan_spirv: {checked} modules checked");
     assert!(checked >= 84 + 7 + 12, "only {checked} modules reached SPIR-V");
     assert!(failures.is_empty(), "{} invalid:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The `SampleMask` built-in is a 32-bit integer array in the SPIR-V, read
+/// and written (VUID-SampleMask-SampleMask-04359; naga's own writer makes it
+/// a scalar, gfx-rs/wgpu#7311). Read from the words, so it runs on every
+/// machine: every form that writes the mask is given to all drivers but
+/// AMD's own (#865: Intel's on Windows too).
+#[test]
+fn sample_mask_is_written_as_an_array() {
+    use naga::back::spv;
+    let world = WorldKey::all().into_iter().map(|k| (format!("{k:?}"), registry::world(k)));
+    let car = crate::render::native::car::source_for_tests(false, false, false);
+    let input = "@fragment fn fs(@builtin(sample_mask) m: u32) -> @builtin(sample_mask) u32 { return m & 5u; }";
+    let mut masks = 0;
+    for (what, src) in world.chain([("car".into(), car), ("input".into(), input.into())]) {
+        let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap();
+        let (module, info) =
+            naga::back::pipeline_constants::process_overrides(&module, &info, None, &Default::default()).unwrap();
+        let options = spv::Options { lang_version: (1, 3), ..Default::default() };
+        let words = spv::write_vec(&module, &info, &options, None).unwrap();
+        // (opcode, operands) of every instruction after the five header words.
+        let mut instructions = Vec::new();
+        let mut at = 5;
+        while at < words.len() {
+            let n = (words[at] >> 16) as usize;
+            instructions.push((words[at] & 0xFFFF, &words[at + 1..at + n]));
+            at += n;
+        }
+        const DECORATE: u32 = 71;
+        const VARIABLE: u32 = 59;
+        const TYPE_POINTER: u32 = 32;
+        const TYPE_ARRAY: u32 = 28;
+        const BUILT_IN: u32 = 11;
+        const SAMPLE_MASK: u32 = 20;
+        for (_, d) in instructions.iter().filter(|(op, a)| *op == DECORATE && a[1..] == [BUILT_IN, SAMPLE_MASK]) {
+            let (_, var) = instructions.iter().find(|(op, a)| *op == VARIABLE && a[1] == d[0]).unwrap();
+            let (_, pointer) = instructions.iter().find(|(op, a)| *op == TYPE_POINTER && a[0] == var[0]).unwrap();
+            assert!(
+                instructions.iter().any(|(op, a)| *op == TYPE_ARRAY && a[0] == pointer[2]),
+                "{what}: a SampleMask variable is no array (invalid Vulkan SPIR-V, wgpu#7311)"
+            );
+            masks += 1;
+        }
+    }
+    assert!(masks > 10, "only {masks} SampleMask variables seen");
 }

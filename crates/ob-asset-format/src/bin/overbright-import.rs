@@ -19,7 +19,7 @@
 use ob_asset_format::import::{self, Edition, Options, Outcome, Verdict};
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint|plan|graduate|cook|bench-unit [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest] [--kind <name>] [--without-kind <name>] [--unit <name>] [--cook]";
+const USAGE: &str = "usage: overbright-import import|verify|repair|fingerprint|plan|estimate|graduate|cook|bench-unit [--game <dir>] [--base <dir>] [--id <id>] [--force] [--manifest] [--kind <name>] [--without-kind <name>] [--unit <name>] [--cook] [--against <set>]";
 
 fn main() {
     std::process::exit(run(std::env::args().skip(1).collect()));
@@ -27,6 +27,31 @@ fn main() {
 
 fn line(l: &str) {
     println!("{l}");
+}
+
+fn print_estimate(set: &std::path::Path, e: &ob_asset_format::graduate::estimate::Estimate) {
+    use ob_asset_format::graduate::estimate::size_text;
+    // Per kind: the new-bundle bytes of the files the kind answered for (a unit of several kinds splits by file).
+    let mut per: std::collections::BTreeMap<&str, (usize, u64)> = Default::default();
+    for u in &e.units {
+        for (k, b) in &u.by_kind {
+            let r = per.entry(k).or_default();
+            r.0 += 1;
+            r.1 += b;
+        }
+    }
+    for (k, (n, b)) in &per {
+        line(&format!("estimate_kind={k} units={n} after={}", size_text(*b)));
+    }
+    let free = ob_core::platform::fs::free_space(set).map_or("unknown".to_string(), size_text);
+    line(&format!(
+        "estimate_total now={} after={} growth={} needs={} free={free} basis={:?}",
+        size_text(e.old),
+        size_text(e.new),
+        size_text(e.growth),
+        size_text(e.peak),
+        e.basis
+    ));
 }
 
 fn fail(msg: impl std::fmt::Display) -> i32 {
@@ -45,6 +70,7 @@ fn run(argv: Vec<String>) -> i32 {
     let (mut force, mut manifest, mut cook) = (false, false, false);
     let (mut only_kinds, mut only_units, mut without_kinds) = (Vec::new(), Vec::new(), Vec::<String>::new());
     let (mut set, mut json, mut trace): (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) = (None, None, None);
+    let mut against: Option<PathBuf> = None;
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -54,6 +80,7 @@ fn run(argv: Vec<String>) -> i32 {
             "--force" => force = true,
             "--cook" => cook = true,
             "--set" => set = it.next().map(PathBuf::from),
+            "--against" => against = it.next().map(PathBuf::from),
             "--json" => json = it.next().map(PathBuf::from),
             "--trace" => trace = it.next().map(PathBuf::from),
             "--kind" => only_kinds.extend(it.next()),
@@ -142,7 +169,30 @@ fn run(argv: Vec<String>) -> i32 {
                 return match ob_asset_format::graduate::plan(&set, &kinds) {
                     Ok(p) => {
                         for (unit, step) in p {
-                            line(&format!("unit={unit} {step:?}"));
+                            // `--kind` and `--unit` limit the list as they limit a graduation.
+                            let name = match &step {
+                                ob_asset_format::graduate::Step::Graduate { kind }
+                                | ob_asset_format::graduate::Step::Regraduate { kind, .. }
+                                | ob_asset_format::graduate::Step::Current { kind } => (*kind).to_string(),
+                                ob_asset_format::graduate::Step::Unknown { kind } => kind.clone(),
+                                _ => String::new(),
+                            };
+                            if (only_kinds.is_empty() && only_units.is_empty())
+                                || ob_asset_format::graduate::estimate::selected(&unit, &name, &only_kinds, &only_units)
+                            {
+                                line(&format!("unit={unit} {step:?}"));
+                                if let ob_asset_format::graduate::Step::Regraduate { from, to, .. } = &step {
+                                    line(&format!(
+                                        "note={unit}: written by an older decoder (version {from}, now {to}); it stays readable as it is, and `graduate` re-derives it from the set's own open files (no game folder needed)"
+                                    ));
+                                }
+                            }
+                        }
+                        // What the graduation would write, and what the disk must have (import.md §10).
+                        let threads = ob_asset_format::graduate::GradOptions::default().threads;
+                        match ob_asset_format::graduate::estimate::plan_estimate(&set, &kinds, threads, &only_kinds, &only_units) {
+                            Ok(e) => print_estimate(&set, &e),
+                            Err(r) => return fail(r),
                         }
                         line("ok=1");
                         0
@@ -193,6 +243,29 @@ fn run(argv: Vec<String>) -> i32 {
                         line(&format!("failed={u} {r}"));
                     }
                     fail(format!("{} unit(s) did not pass their proof and stay as they were", rep.failed.len()))
+                }
+                Err(r) => fail(r),
+            }
+        }
+        Some("estimate") => {
+            // The estimate against a fully graduated set: `--set <set with the record> --against <graduated set>`
+            // (the same folder for one set). Sizes only; nothing is read of the bundles' content.
+            let (Some(rs), Some(a)) = (set.clone(), against.clone().or_else(|| set.clone())) else {
+                return fail("estimate needs --set <dir> and --against <dir>");
+            };
+            let mut kinds = ob_asset_format::graduate::builtin();
+            kinds.retain(|k| !without_kinds.iter().any(|w| w == k.name()));
+            match ob_asset_format::graduate::estimate::compare(&rs, &a, &kinds) {
+                Ok(rows) => {
+                    let (mut e, mut t) = (0u64, 0u64);
+                    for c in &rows {
+                        line(&format!("unit={} estimate={} actual={} kinds={}", c.unit, c.estimate, c.actual, c.kinds));
+                        e += c.estimate;
+                        t += c.actual;
+                    }
+                    line(&format!("estimate_total={e} actual_total={t} ratio={:.3}", e as f64 / t.max(1) as f64));
+                    line("ok=1");
+                    0
                 }
                 Err(r) => fail(r),
             }

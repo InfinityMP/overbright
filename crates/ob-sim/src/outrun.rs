@@ -202,7 +202,7 @@ const TRAIL_MAX: usize = 1500;
 /// measures the straight car-to-car line ([`behind`]); with the option on, a
 /// chaser on the leader's path is that far behind as the leader has driven
 /// since the chaser's place on it ([`RoadTrail::gap`]).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RoadTrail {
     /// (position, distance driven at it), oldest first.
     points: Vec<(Vec3, f32)>,
@@ -420,8 +420,8 @@ pub fn pursuit_cap(distance: f32, target_speed: f32) -> f32 {
 /// not native; docs/original/outrun.md): from the control point nearest `at`,
 /// travelled along `dir`, the racer search (0x415130, `racer_search`)
 /// stepped until it moves, `seed` drawing its junctions, for `metres`.
-pub fn road_path(f: &ob_formats::formats::ai_routes::RouteFile, at: glam::Vec3, dir: glam::Vec2, metres: f32, seed: u32) -> Vec<glam::Vec3> {
-    let grid = ob_formats::formats::ai_routes::PointGrid::new(f);
+pub fn road_path(f: &ob_formats::formats::route_data::RouteFile, at: glam::Vec3, dir: glam::Vec2, metres: f32, seed: u32) -> Vec<glam::Vec3> {
+    let grid = ob_formats::formats::route_data::PointGrid::new(f);
     let Some((r, c)) = grid.nearest(f, at) else { return Vec::new() };
     let backward = f.direction(r, c, false).dot(dir) < 0.0;
     let mut rng = ob_core::game_rng::GameRng(seed);

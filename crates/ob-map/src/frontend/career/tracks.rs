@@ -70,3 +70,39 @@ impl Track {
         self.name.split_once(") ").map_or(&self.name, |(_, t)| t)
     }
 }
+
+impl Track {
+    /// The tracks of chunk 0x34201's body (0x128-byte records), in table order. The game's loader
+    /// (`CareerData::load`) and the headless server's (`ob-operator`) read the table through this one function.
+    pub fn parse_table(body: &[u8]) -> Vec<Track> {
+        ob_asset_format::game_tables::track_records(body)
+            .into_iter()
+            .enumerate()
+            .map(|(order, r)| Track {
+                number: r.number,
+                order,
+                hidden: r.hidden,
+                icon: r.icon,
+                drift_kind: r.drift_kind,
+                reversible: r.reversible,
+                name: r.name,
+                path: r.path,
+                region: r.region,
+                flags: r.flags,
+                length: r.length,
+                default_record: r.default_record,
+                map_left: r.map[0],
+                map_top: r.map[1],
+                map_size: r.map[2],
+                map_zoom: r.map[3],
+                map_window: r.map_window,
+                map_window_fixed: r.map_window_fixed,
+                traffic: r.traffic,
+                traffic_with: r.traffic_with,
+                start_kind: r.start_kind,
+                start_gap: r.start_gap,
+                drag_fill: r.drag_fill,
+            })
+            .collect()
+    }
+}

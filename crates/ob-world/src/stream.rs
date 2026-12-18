@@ -28,9 +28,8 @@ pub struct StreamIn<'a> {
     pub world: WorldView<'a>,
     /// The run has sound (a mixer, with or without a device): the header says so.
     pub sound: bool,
-    /// The root hash over every part of the world after the tick (`ob.run/1.4`, the hash channel), when the
-    /// caller can give it: the game's dev build does; its shipping build and a bare [`World`](crate::World) give
-    /// None and the `H` record has no root column.
+    /// The root hash of the world after the tick ([`crate::state_hash`], `ob.run/1.5`) with the hash channel on:
+    /// the game and a bare [`World`](crate::World) give the same value; None: the `H` record has no root column.
     pub root: Option<u64>,
 }
 
@@ -171,6 +170,9 @@ pub struct Streamer<W: std::io::Write> {
     /// The header of a run with the inputs channel, written with the first frame (whether the run has sound is
     /// known then: the window opens its audio after the recording started).
     held_header: Option<Header>,
+    /// Each input line as written (no newline), handed on as well: a verified trial streams them live (#732). None:
+    /// nothing but the file.
+    pub input_tap: Option<Box<dyn FnMut(&str) + Send>>,
 }
 
 impl<W: std::io::Write> Streamer<W> {
@@ -196,6 +198,7 @@ impl<W: std::io::Write> Streamer<W> {
             marks: 0,
             marked: 0,
             held_header: None,
+            input_tap: None,
         }
     }
 
@@ -445,7 +448,12 @@ impl<W: std::io::Write> Streamer<W> {
         if self.channels.inputs {
             // A tick nothing was noted for (no driving input read) still has its line: the replay puts it back.
             let i = input.unwrap_or_default();
-            self.put(&Line::Input(Input { tick: self.tick, dt, ..i }))?;
+            let line = Line::Input(Input { tick: self.tick, dt, ..i }).write();
+            writeln!(self.out, "{line}")?;
+            self.lines += 1;
+            if let Some(tap) = self.input_tap.as_mut() {
+                tap(&line);
+            }
         }
         // The player's problem marks: where the car is now, the checkpoint it heads for.
         let next = frame.cars.iter().find(|c| c.id == 0).map_or(0, |c| if c.place > 0 { c.checkpoint + 1 } else { 0 });

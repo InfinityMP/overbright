@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::RivalKey;
 
 /// What a car load for a drive is keyed on: the car, its parts, its
 /// performance packages and its tuning settings (`drive_in_loaded`'s
@@ -9,7 +10,6 @@ pub(crate) type CarKey =
 /// What a rival's car load is keyed on: `line_up_rivals`'
 /// `Car::load_upgraded` arguments (the car, its parts, its performance
 /// packages).
-pub(crate) use ob_world::race::RivalKey;
 
 /// A career race's rivals loading ahead while its UI_EngageRaceDialog is
 /// up (background loading, as [`Preload`]): the line-up and the looks drawn

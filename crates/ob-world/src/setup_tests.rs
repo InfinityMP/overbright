@@ -18,10 +18,10 @@ use std::path::PathBuf;
 pub(crate) struct Data {
     pub(crate) root: PathBuf,
     pub(crate) car_types: Vec<CarType>,
-    car_records: Vec<(String, Vec<u8>)>,
-    parts: ob_formats::formats::parts::PartDb,
-    presets: Vec<Preset>,
-    packages: Vec<Package>,
+    pub(crate) car_records: Vec<(String, Vec<u8>)>,
+    pub(crate) parts: ob_formats::formats::part_data::PartDb,
+    pub(crate) presets: Vec<Preset>,
+    pub(crate) packages: Vec<Package>,
     pub(crate) tricks: Vec<ob_sim::drift::TrickDef>,
     pub(crate) ai: AiData,
 }
@@ -39,7 +39,7 @@ pub(crate) fn data() -> Data {
     Data {
         car_types: ob_assets::car::parse_car_types(&globalb).unwrap(),
         car_records: ob_assets::car::car_type_records(&globalb).unwrap(),
-        parts: ob_formats::formats::parts::PartDb::load(&globalb).unwrap(),
+        parts: ob_formats::formats::part_data::PartDb::load(&globalb).unwrap(),
         presets: ob_assets::car::parse_presets(&globalb),
         packages: career.child(0x34A15).map(|c| ob_assets::performance::parse(c.body)).unwrap_or_default(),
         tricks: ob_sim::drift::parse_tricks(&globalb),
@@ -332,6 +332,19 @@ pub(crate) fn world_hash(w: &crate::World) -> u64 {
         words.push(r.racers.me.along.to_bits());
         words.push(r.racers.ai_frames as u32);
     }
+    if let Some(r) = w.roam.as_ref() {
+        for (i, c) in r.traffic.iter().flat_map(|t| t.cars.iter()).enumerate() {
+            h.car(100 + i as u32, c.state.position, c.state.orientation, c.state.velocity, c.state.spin);
+        }
+        words.extend(r.traffic.as_ref().map(|t| t.field.rng.0));
+        if let Some(e) = r.encounters.as_ref() {
+            for (i, c) in e.cars.iter().enumerate() {
+                h.car(200 + i as u32, c.state.position, c.state.orientation, c.state.velocity, c.state.spin);
+            }
+            words.extend([u32::from(e.state), u32::from(e.career), e.timer.to_bits(), e.clock.to_bits()]);
+            words.extend(e.outrun.as_ref().map(|o| o.clock.to_bits()));
+        }
+    }
     for x in words {
         h.tick(u64::from(x));
     }
@@ -383,6 +396,64 @@ fn a_race_snapshot_restores_into_a_new_world_and_runs_on_identically() {
     }
 }
 
+/// Every race type run some ticks, its snapshot restored into a new world in the same process, and both run on: every
+/// tick's root hash (`state_hash`, the one a run file's `H` record carries) is the uninterrupted run's.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_race_of_every_type_goes_on_from_its_snapshot_with_every_ticks_root_hash() {
+    testkit::game();
+    let d = data();
+    let dt = 1.0 / 60.0;
+    let roots = |w: &mut crate::World, n: u32, controls: Controls| -> Vec<u64> {
+        (0..n)
+            .map(|_| {
+                w.step(&crate::TickInputs { controls, dt });
+                w.root_hash()
+            })
+            .collect()
+    };
+    for (kind, mode, track, rivals) in [
+        (EventKind::Circuit, RaceMode::FreeRoam, 4705, 3),
+        (EventKind::Sprint, RaceMode::FreeRoam, 4705, 3),
+        (EventKind::Drag, RaceMode::Drag, 4709, 0),
+        (EventKind::Drift, RaceMode::Drift, 4705, 3),
+        (EventKind::StreetX, RaceMode::StreetX, 4705, 3),
+        (EventKind::Special, RaceMode::FreeRoam, 4705, 3),
+    ] {
+        let ev = event(kind, track, rivals, false);
+        let new = || race_world(&d, &ev, mode, true, rivals, None).0;
+        let mut a = new();
+        // Steering changes lanes in a drag race, into its wall.
+        let steer = if kind == EventKind::Drag { 0.0 } else { 0.05 };
+        let go = Controls { throttle: 1.0, steer, ..Default::default() };
+        let before = roots(&mut a, 420, go);
+        let snap = a.snapshot().expect("a snapshot of a race with no scene");
+        // Each tick of the running race changes the hash; a race that is over (a drag car's engine given up) stands.
+        let mut running = 0;
+        let straight: Vec<u64> = (0..300)
+            .map(|_| {
+                let last = a.root_hash();
+                let root = roots(&mut a, 1, go)[0];
+                if a.outcome.is_none() {
+                    running += 1;
+                    assert_ne!(root, last, "{kind:?}: tick {running} after the snapshot left the hash as it was");
+                }
+                root
+            })
+            .collect();
+        assert!(running >= 60, "{kind:?}: the race ran on after its snapshot: {running} ticks");
+        // A new world, driven another way first so the restore has something to overwrite.
+        let mut b = new();
+        let other = roots(&mut b, 150, Controls { brake: 1.0, steer: -0.6, ..Default::default() });
+        assert_ne!(other.last(), before.get(149), "{kind:?}: another run");
+        b.restore(&snap).unwrap();
+        assert_eq!(Some(&b.root_hash()), before.last(), "{kind:?}: the restored state's hash");
+        let on = roots(&mut b, 300, go);
+        let first = on.iter().zip(&straight).position(|(x, y)| x != y);
+        assert_eq!(first, None, "{kind:?}: the first tick after the snapshot whose root hash differs");
+    }
+}
+
 /// The hash of the world a snapshot holds (a fresh world with it restored).
 fn snap_hash(snap: &crate::WorldSnapshot, d: &Data, ev: &Event, mode: RaceMode) -> u64 {
     let (mut w, _) = race_world(d, ev, mode, true, 3, None);
@@ -423,6 +494,20 @@ fn a_world_streams_its_race_as_a_run_file() {
 /// (`setup::start_scene`), the player's slot on the AI racer controller, then `world_loop::run` through the scene, the
 /// countdown, the green light, the race and every racer's finish to the results, at a display of `fps`.
 fn whole_race(d: &Data, ev: &Event, fps: u32) -> (String, &'static str, crate::race::RaceOutcome, u64) {
+    let (run, why, outcome, hash, _) = whole_race_with(d, ev, fps, None);
+    (run, why, outcome, hash)
+}
+
+/// [`whole_race`]; `perturb`: None runs `world_loop::run`; Some runs its loop here and writes the state hash's parts
+/// of every frame with the shared generator held aside (`shared_rng_tests::parts_but_the_generator`), Some(true) with
+/// the shared generator (`World::rng`) changed after every drawn frame of the run (a stand-in for the game's sound
+/// draws on it, `shared_rng_tests`).
+fn whole_race_with(
+    d: &Data,
+    ev: &Event,
+    fps: u32,
+    perturb: Option<bool>,
+) -> (String, &'static str, crate::race::RaceOutcome, u64, Vec<[u64; 6]>) {
     use crate::stream::{Channels, Streamer};
     let (mut w, _) = race_world(d, ev, RaceMode::FreeRoam, true, 3, None);
     let race = w.race.as_mut().unwrap();
@@ -446,12 +531,35 @@ fn whole_race(d: &Data, ev: &Event, fps: u32) -> (String, &'static str, crate::r
     let mut clock = ob_core::frame_clock::TickClock::default();
     let mut s = Streamer::with_channels(Vec::new(), Channels { hash: true, ..Default::default() });
     let input = crate::world_loop::LoopInput::default();
-    let why = crate::world_loop::run(&mut w, &mut clock, &input, &mut s, 1_000_000_000 / u64::from(fps), 900.0, &|| false)
-        .unwrap();
+    let mut parts = Vec::new();
+    let why = if let Some(perturb) = perturb {
+        // `world_loop::run`'s loop, the generator changed after each frame.
+        let mut time = 0.0f32;
+        let mut frames = 0u64;
+        loop {
+            if time >= 900.0 {
+                break "limit";
+            }
+            let dt = w.advance_frame(&mut clock, 1_000_000_000 / u64::from(fps), &input);
+            time += dt.max(1.0 / 120.0);
+            let step = s.step(&w.stream_in(), ob_map::tools::map::sim::format::SimMode::Race, dt).unwrap();
+            parts.push(crate::shared_rng_tests::parts_but_the_generator(&w));
+            if perturb {
+                w.rng.0 ^= crate::shared_rng_tests::perturbation(frames);
+            }
+            frames += 1;
+            if let Some(why) = step {
+                break why;
+            }
+        }
+    } else {
+        crate::world_loop::run(&mut w, &mut clock, &input, &mut s, 1_000_000_000 / u64::from(fps), 900.0, &|| false)
+            .unwrap()
+    };
     s.end(why).unwrap();
     let race = w.race.as_ref().unwrap();
     let outcome = w.outcome.clone().unwrap_or_else(|| race.outcome(race.racers.me.finished.unwrap_or(0.0)));
-    (String::from_utf8(s.out).unwrap(), why, outcome, world_hash(&w))
+    (String::from_utf8(s.out).unwrap(), why, outcome, world_hash(&w), parts)
 }
 
 #[test]
@@ -474,5 +582,37 @@ fn a_whole_race_runs_on_the_world_alone_to_its_results_at_any_frame_rate() {
     for fps in [30, 120, 200] {
         let (_, other_why, other, other_hash) = whole_race(&d, &ev, fps);
         assert_eq!((other_why, &other, other_hash), (why, &outcome, hash), "{fps} fps");
+    }
+}
+
+/// A whole race (its start scene, countdown, race and results) with the shared generator changed after every frame
+/// writes the same run file at 30, 60, 120 and 200 fps, as a run is compared (`shared_rng_tests::without_root`):
+/// nothing a run compares reads it (`shared_rng_tests`; the camera director and the weather do, and neither is in the
+/// file). The root column covers the generator itself and moves with nothing else: every part of the state hash is the
+/// same every frame with the generator held aside.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_whole_race_is_the_same_file_whatever_the_shared_generator_holds() {
+    use crate::shared_rng_tests::without_root;
+    testkit::game();
+    let d = data();
+    let ev = event(EventKind::Sprint, 4705, 3, false);
+    for fps in [30, 60, 120, 200] {
+        let (plain, why, outcome, _, _) = whole_race_with(&d, &ev, fps, None);
+        let (_, _, _, _, plain_parts) = whole_race_with(&d, &ev, fps, Some(false));
+        let (perturbed, pwhy, poutcome, _, perturbed_parts) = whole_race_with(&d, &ev, fps, Some(true));
+        assert_eq!(why, "finish", "{fps} fps: the race runs to its end");
+        assert_ne!(plain, perturbed, "{fps} fps: the root column covers the shared generator");
+        let (plain, perturbed) = (without_root(&plain), without_root(&perturbed));
+        let first = plain.lines().zip(perturbed.lines()).position(|(a, b)| a != b);
+        assert_eq!(first.map(|i| (plain.lines().nth(i), perturbed.lines().nth(i))), None, "{fps} fps: the first line");
+        assert_eq!((plain.lines().count(), pwhy, &poutcome), (perturbed.lines().count(), why, &outcome), "{fps} fps");
+        assert_eq!(plain_parts.len(), perturbed_parts.len(), "{fps} fps: the frames");
+        let first = plain_parts.iter().zip(&perturbed_parts).position(|(a, b)| a != b);
+        let moved = first.map(|t| {
+            let names = crate::state_hash::PARTS.iter().enumerate();
+            (t, names.filter(|(i, _)| plain_parts[t][*i] != perturbed_parts[t][*i]).map(|(_, n)| *n).collect::<Vec<_>>())
+        });
+        assert_eq!(moved, None, "{fps} fps: the first frame and the parts of the root the shared generator moved");
     }
 }

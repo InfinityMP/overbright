@@ -9,7 +9,7 @@
 //! what that frame would build it for ([`BuildKey`]); otherwise the frame
 //! builds it in place as before. A renderer that has not drawn holds no
 //! state, so the frame draws the same either way.
-use crate::sim::car_id::CarId;
+use ob_world::draw_id::CarId;
 use crate::*;
 
 /// What a car renderer is built from besides its car (`CarRenderer::new`):

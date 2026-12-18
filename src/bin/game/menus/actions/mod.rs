@@ -14,6 +14,9 @@ impl Game {
             self.online_pick_open();
             return Ok(());
         }
+        if self.trials_action(action)? {
+            return Ok(());
+        }
         if action == Action::LetBackIn {
             self.mode = self.icon_menu(MenuKind::RemovedPlayers);
             return Ok(());
@@ -64,6 +67,7 @@ impl Game {
         let next = match action {
             // Handled at the top.
             Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) => return Ok(()),
+            Action::TimeTrials | Action::Trial(_) | Action::TrialRace | Action::TrialBoard | Action::TrialCar(_) | Action::TrialRow(_) => return Ok(()),
             Action::Unavailable | Action::Inert => return Ok(()),
             Action::Career
             | Action::QuickRace

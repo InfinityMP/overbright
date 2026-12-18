@@ -47,6 +47,7 @@ region ob-core
 state_serde ob-core
 
 exe_tables ob-formats
+codecs ob-formats
 formats ob-formats
 
 frontend::career::routes ob-map
@@ -55,6 +56,7 @@ tools::map::draw ob-map
 tools::map::format ob-map
 tools::map::ops ob-map
 tools::map::race ob-map
+tools::map::roads ob-map
 tools::map::share ob-map
 tools::map::sim ob-map
 tools::map::store ob-map
@@ -94,6 +96,7 @@ mod_packs ob-assets
 # The open mesh lists and magazines of the base set (U8): an asset module the world parser reads.
 open_lists ob-assets
 movie ob-assets
+media ob-assets
 particles ob-assets
 game_assets ob-assets
 model_fixes ob-assets
@@ -139,6 +142,7 @@ frontend::feng::parse ob-assets
 frontend::feng::state ob-assets
 frontend::feng::strings ob-assets
 frontend::career::events ob-assets
+frontend::career::districts ob-assets
 frontend::career::places ob-assets
 frontend::career::triggers ob-assets
 
@@ -211,6 +215,9 @@ traffic ob-world
 stream ob-world
 # A whole race run headless on the world alone (the map editor's --simulate of a race calls it).
 world_loop ob-world
+explore ob-world
+encounters ob-world
+state_hash ob-world
 
 audio ob-audio
 
@@ -239,17 +246,21 @@ launcher ob-launcher
 package ob-testkit
 package ob-net-proto
 package ob-net
-package ob-server
 package ob-core
 package ob-presence
 package ob-look
 package ob-formats
+package ob-testcity
 package ob-asset-format
 package ob-map
 package ob-settings
 package ob-assets
 package ob-sim
 package ob-world
+package ob-verify
+package ob-operator
+package ob-verify-worker
+package ob-server
 package ob-pad
 package ob-audio
 package ob-render
@@ -269,6 +280,10 @@ forbid ob-settings winit cpal egui wgpu
 forbid ob-assets winit cpal egui wgpu
 forbid ob-sim winit cpal egui gilrs wgpu
 forbid ob-world wgpu winit cpal gilrs egui
+# The re-simulation library: the world crate and below, no window, GPU, audio or pad.
+forbid ob-verify wgpu winit cpal gilrs egui
+# The server's locked-down verify worker: the re-simulation library in a process of its own.
+forbid ob-verify-worker wgpu winit cpal gilrs egui
 forbid ob-pad winit cpal egui
 forbid ob-audio winit egui
 forbid ob-render cpal egui
@@ -280,6 +295,7 @@ forbid ob-look wgpu winit cpal egui
 # The online protocol, transport and server: no window, GPU, audio or game code.
 forbid ob-net-proto wgpu winit cpal egui
 forbid ob-net wgpu winit cpal egui
+forbid ob-operator wgpu winit cpal gilrs egui
 forbid ob-server wgpu winit cpal egui
 forbid ob-presence wgpu winit cpal egui
 forbid nfsu2 egui

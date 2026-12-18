@@ -22,9 +22,9 @@ pub use self::typed_director::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::ai_routes::RouteRecord;
-    use ob_formats::formats::camera_tracks::CameraEntry;
-    use ob_formats::formats::camera_tracks::CameraTrack;
+    use ob_formats::formats::route_data::RouteRecord;
+    use ob_formats::formats::camera_data::CameraEntry;
+    use ob_formats::formats::camera_data::CameraTrack;
     use glam::{Mat4, Vec3};
 
     fn entry(start: f32, eye: [[f32; 3]; 2], mover: u8) -> CameraEntry {
@@ -212,7 +212,7 @@ mod typed_tests {
         let root = crate::testkit::game_root();
         let data = std::fs::read(root.join("GLOBAL/InGameCommon.bun")).unwrap();
         let groups = ob_formats::formats::bundle::chunks(&data, 0)
-            .find(|c| c.id == ob_formats::formats::camera_tracks::TYPED_CAMERAS)
+            .find(|c| c.id == ob_formats::formats::camera_data::TYPED_CAMERAS)
             .and_then(|c| ob_formats::formats::camera_tracks::parse_camera_tracks(c).ok())
             .unwrap();
         let got: Vec<(u32, usize)> = groups.iter().map(|g| (g.key, g.tracks.len())).collect();
@@ -254,8 +254,8 @@ mod typed_tests {
 #[cfg(test)]
 mod native_fix_tests {
     use super::*;
-    use ob_formats::formats::ai_routes::RouteRecord;
-    use ob_formats::formats::camera_tracks::{CameraEntry, CameraGroup, CameraKind, CameraTrack};
+    use ob_formats::formats::route_data::RouteRecord;
+    use ob_formats::formats::camera_data::{CameraEntry, CameraGroup, CameraKind, CameraTrack};
     use ob_core::game_rng::GameRng;
     use glam::{Mat3, Mat4, Vec3};
 

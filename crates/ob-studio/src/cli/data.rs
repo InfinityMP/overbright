@@ -8,7 +8,7 @@ use super::{AUTHOR, Done, Env, FAILED, Mod, NO_GAME, OK, USAGE, args, diff, fail
 use crate::history::{History, Outcome, disk};
 use std::sync::Arc;
 use crate::changes::From;
-use crate::data::{self, Column, Grid, KINDS, RECORD_KINDS, TEXT_KINDS};
+use crate::data::{self, Column, EXPERIMENTAL_NOTE, Grid, KINDS, RECORD_KINDS, TEXT_KINDS};
 use crate::records;
 use ob_asset_format::records as rec;
 
@@ -69,8 +69,15 @@ fn ty_word(c: &Column) -> &'static str {
     }
 }
 
+/// What the command line calls a value whose reaction to an unusual value was not traced (the save editor's word).
+const EXPERIMENTAL: &str = "experimental";
+
 fn column_json(c: &Column) -> Value {
-    json!({ "field": c.field, "label": c.label, "type": ty_word(c), "editable": c.editable })
+    let mut v = json!({ "field": c.field, "label": c.label, "type": ty_word(c), "editable": c.editable });
+    if c.experimental {
+        v["experimental"] = json!(true);
+    }
+    v
 }
 
 fn kinds(line: &args::Line, env: &Env, m: &Mod, h: &History, map: &ob_map::tools::map::format::MapMod, pack: &str) -> Done {
@@ -90,7 +97,15 @@ fn kinds(line: &args::Line, env: &Env, m: &Mod, h: &History, map: &ob_map::tools
     let text = list
         .iter()
         .map(|k| {
-            let cols: Vec<&str> = k["columns"].as_array().into_iter().flatten().filter_map(|c| c["field"].as_str()).collect();
+            let cols: Vec<String> = k["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| {
+                    let f = c["field"].as_str()?;
+                    Some(if c["experimental"] == true { format!("{f} ({})", EXPERIMENTAL) } else { f.to_string() })
+                })
+                .collect();
             format!("{:<10} {:>5} rows  {}", k["kind"].as_str().unwrap_or(""), k["rows"], cols.join(", "))
         })
         .collect();
@@ -202,6 +217,11 @@ fn show(line: &args::Line, env: &Env, m: &Mod, h: &History, map: &ob_map::tools:
     if rows.is_empty() {
         lines.push(format!("No {kind} rows{}", if all > 0 { " match" } else { "" }));
     }
+    let experimental: Vec<&Column> = g.columns.iter().filter(|c| c.experimental).collect();
+    if !experimental.is_empty() {
+        let names: Vec<&str> = experimental.iter().map(|c| c.field).collect();
+        lines.push(format!("{EXPERIMENTAL}: {} ({EXPERIMENTAL_NOTE})", names.join(", ")));
+    }
     Done {
         code: OK,
         text: lines,
@@ -306,16 +326,10 @@ fn try_edit_records(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done>
         d
     };
     let dry = line.switch("dry-run");
-    let mut h = if dry {
-        History::open_read(&m.dir, &m.edir, &crate::mod_docs(&m.dir), Arc::new(disk::Real))
-    } else {
-        History::open(&m.dir, &m.edir, &crate::mod_docs(&m.dir), AUTHOR, Arc::new(disk::Real))
-    }
-    .map_err(|e| fail(FAILED, format!("{}: {e}", m.dir.display())))?;
+    let mut h = open_for(m, dry)?;
     let cmd = line.command.map_or("", |c| c.name);
     let dyno = cmd.starts_with("dyno.");
     let kind = if dyno { records::CAR } else { records::kind(&t("kind")).unwrap_or(records::CAR) };
-    let file_name = records::file_of(kind);
     let (mine, originals) = record_inputs(line, env, &h, kind)?;
     let rows = records::rows(&originals, &mine, &rec::Stack::new());
     let g = Grid::from_rows(kind, &rows).ok_or_else(|| fail(FAILED, format!("no {kind} rows")))?;
@@ -364,10 +378,45 @@ fn try_edit_records(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done>
     } else {
         records::label(kind, &edits)
     };
+    write_step(&mut h, dry, &label, &file, &originals, &edits)
+}
+
+/// The mod's history as an edit of its overlay files needs it: read only for a dry run.
+pub(super) fn open_for(m: &Mod, dry: bool) -> Result<History, Done> {
+    let docs = crate::mod_docs(&m.dir);
+    if dry {
+        History::open_read(&m.dir, &m.edir, &docs, Arc::new(disk::Real))
+    } else {
+        History::open(&m.dir, &m.edir, &docs, AUTHOR, Arc::new(disk::Real))
+    }
+    .map_err(|e| fail(FAILED, format!("{}: {e}", m.dir.display())))
+}
+
+/// The overlay `file` as one step named `label` of the mod's history (a dry run says what it would change): the step's
+/// items, its diff, what the file's values are worth a warning for, and which of `edits` are experimental.
+pub(super) fn write_step(
+    h: &mut History,
+    dry: bool,
+    label: &str,
+    file: &rec::File,
+    originals: &[Vec<u8>],
+    edits: &[data::CellEdit],
+) -> Result<Done, Done> {
+    let kind = file.kind.as_str();
+    let file_name = records::file_of(kind);
     let before = h.doc(file_name).unwrap_or_default().to_string();
-    let after = records::write(&file);
-    let warnings = rec::warnings(&file, &originals);
+    let after = records::write(file);
+    let warnings = rec::warnings(file, originals);
     let mut doc = json!({ "label": label, "warnings": warnings });
+    // A career value whose reaction to an unusual value was not traced: said on its own line, not as a warning.
+    let experimental: Vec<(&str, &str)> = edits
+        .iter()
+        .filter_map(|e| data::untraced(kind, e.field).map(|why| (e.field, why)))
+        .collect();
+    if !experimental.is_empty() {
+        doc["experimental"] = json!(experimental.iter().map(|(f, why)| json!({ "field": f, "why": why })).collect::<Vec<_>>());
+    }
+    let experimental_lines = experimental.iter().map(|(f, why)| format!("  {EXPERIMENTAL}: {f}: {why}"));
     if after == before {
         doc["outcome"] = json!("unchanged");
         return Ok(Done { code: OK, doc, text: vec![format!("Nothing to change: {label}")] });
@@ -380,6 +429,7 @@ fn try_edit_records(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done>
         .map(|i| format!("  {} {}", i["change"].as_str().unwrap_or(""), i["item"].as_str().unwrap_or("")))
         .collect();
     text.extend(warnings.iter().map(|w| format!("  warning: {w}")));
+    text.extend(experimental_lines);
     if dry {
         doc["outcome"] = json!("dry_run");
         text.insert(0, format!("Dry run, nothing written. {label} would change {} item(s):", items.len()));
@@ -395,7 +445,7 @@ fn try_edit_records(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done>
         return Err(d);
     }
     let docs = std::collections::BTreeMap::from([(file_name.to_string(), Some(after))]);
-    let seq = match h.transact(AUTHOR, &label, None, &docs, None) {
+    let seq = match h.transact(AUTHOR, label, None, &docs, None) {
         Ok(Outcome::Made(seq)) => seq,
         Ok(Outcome::Unchanged) => h.seq(),
         Ok(Outcome::Refused(why)) => return Err(fail(FAILED, format!("refused: {why}"))),

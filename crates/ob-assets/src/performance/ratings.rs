@@ -1,4 +1,4 @@
-use ob_formats::formats::bundle::read_f32;
+use ob_formats::formats::reader::read_f32;
 
 /// The stat ranges the shops' ratings normalise by: career chunk 0x34A32,
 /// 30 floats the loader (0x599472) copies to 0x86B3D0. [0..1] top speed

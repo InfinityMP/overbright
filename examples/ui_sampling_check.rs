@@ -13,7 +13,7 @@ use ob_menus::frontend::{Assets, Quad};
 use ob_render::render::Gpu;
 use ob_render::render::ui::UiRenderer;
 use ob_render::render::display::Place;
-use ob_formats::formats::texture::{Texture, PixelFormat, Blend};
+use ob_formats::formats::texture_data::{Texture, PixelFormat, Blend};
 
 const HASH: u32 = 0xDEAD1234;
 /// The fixture (8 × 8): a diagonal of two colours.

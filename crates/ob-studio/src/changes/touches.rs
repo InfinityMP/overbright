@@ -1,14 +1,14 @@
 //! "What this change touches" (Studio's Changes view, docs/modding/studio.md "Changes"): for one item, the map regions
 //! and stream sections its values are in, the neighbouring sections that draw those sections (the game's visible-
 //! section lists, so the sections a player sees the change from), and whether it affects play (the tag a save records,
-//! docs/modding/asset-format/layering.md §8): placements and races do, textures alone do not.
+//! docs/modding/asset-format/layering.md §8): placements, races and roads do, textures alone do not.
 
 use std::collections::BTreeSet;
 
 use glam::Vec2;
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
-use super::{Row, looks::TEXTURE, map::{PLACEMENT, RACE}};
+use super::{Row, looks::TEXTURE, map::{PLACEMENT, RACE, ROAD}};
 
 /// What one item touches.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,7 +53,7 @@ fn position(row: &Row) -> Option<Vec2> {
 
 /// What `row` touches; `vis` is the city's section lists when they are loaded.
 pub fn touches(row: &Row, vis: Option<&Visibility>) -> Touches {
-    let mut t = Touches { affects_play: row.kind == PLACEMENT || row.kind == RACE, ..Default::default() };
+    let mut t = Touches { affects_play: [PLACEMENT, RACE, ROAD].contains(&row.kind) || crate::records::is_world(row.kind), ..Default::default() };
     if row.kind == TEXTURE {
         return t;
     }
@@ -73,6 +73,9 @@ pub fn touches(row: &Row, vis: Option<&Visibility>) -> Touches {
         {
             sections.insert(s);
         }
+    }
+    if row.kind == ROAD {
+        t.regions.extend(row.key.split('/').next().map(str::to_string));
     }
     if let Some(v) = vis {
         let seen: BTreeSet<u32> = v

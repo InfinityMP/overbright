@@ -27,7 +27,7 @@ pub const KINDS: [&str; 2] = [PLACEMENT, RACE];
 /// The kinds of the game's own records the grid also shows ([`crate::records`]): their rows are not a mod's map
 /// items but the game's records with the mod's overlay on top. The window's tabs list [`KINDS`]; the command line
 /// takes both.
-pub const RECORD_KINDS: [&str; 17] = crate::records::KINDS;
+pub const RECORD_KINDS: [&str; 19] = crate::records::KINDS;
 
 /// The game's strings: a row per string of one language ([`crate::strings`]); the command line takes it.
 pub const TEXT_KINDS: [&str; 1] = [crate::strings::KIND];
@@ -60,6 +60,10 @@ pub enum Ty {
     Count(&'static str),
 }
 
+/// What Studio says under a table that has experimental columns (the Data page, `data show`).
+pub const EXPERIMENTAL_NOTE: &str =
+    "The game reads these, but what it does with an unusual value was not traced.";
+
 /// One column.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Column {
@@ -71,6 +75,9 @@ pub struct Column {
     pub ty: Ty,
     /// A cell of it can be edited here (the format writes it).
     pub editable: bool,
+    /// The column's reader is traced but its reaction to an unusual value is not (a career value of
+    /// `ob_asset_format::career::UNTRACED`, a place's height, heading or GPS point): Studio labels it Experimental.
+    pub experimental: bool,
 }
 
 /// (row field, schema key, type, editable)
@@ -105,8 +112,8 @@ fn mode_ty() -> ob_asset_format::fields::Ty {
 pub fn columns(kind: &str) -> Vec<Column> {
     if kind == crate::strings::KIND {
         return vec![
-            Column { field: "label", schema: "label", label: "Label", ty: Ty::Text, editable: false },
-            Column { field: "text", schema: "text", label: "Text", ty: Ty::Text, editable: true },
+            Column { field: "label", schema: "label", label: "Label", ty: Ty::Text, editable: false, experimental: false },
+            Column { field: "text", schema: "text", label: "Text", ty: Ty::Text, editable: true, experimental: false },
         ];
     }
     if crate::records::kind(kind).is_some() {
@@ -116,12 +123,22 @@ pub fn columns(kind: &str) -> Vec<Column> {
                 let (min, max) = f.range();
                 let ty = if f.ty.is_bool() {
                     Ty::Bool
+                } else if let Some(words) = f.ty.words() {
+                    Ty::Enum(words)
                 } else if f.ty.is_float() {
                     Ty::Float { min, max }
                 } else {
                     Ty::Int { min: min as i64, max: max as i64 }
                 };
-                Column { field: f.key.as_str(), schema: f.key.as_str(), label: f.label.as_str(), ty, editable: true }
+                Column {
+                    field: f.key.as_str(),
+                    schema: f.key.as_str(),
+                    // Beside the column of the records' own names.
+                    label: if kind == crate::records::DISTRICT && f.key == "name" { "Shown name" } else { &f.label },
+                    ty,
+                    editable: true,
+                    experimental: untraced(kind, &f.key).is_some(),
+                }
             })
             .collect();
     }
@@ -139,8 +156,18 @@ pub fn columns(kind: &str) -> Vec<Column> {
             label: k.fields.iter().find(|f| f.key == schema).map_or("", |f| f.label),
             ty,
             editable,
+            experimental: false,
         })
         .collect()
+}
+
+/// Why a value of a career kind's field is experimental (its reader is traced, its reaction to an unusual value is
+/// not), or `None` for a traced field and for every kind that is not the career's.
+pub fn untraced(kind: &str, field: &str) -> Option<&'static str> {
+    if kind == crate::records::PLACE {
+        return crate::places::untraced(field);
+    }
+    crate::records::is_career(kind).then(|| ob_asset_format::career::untraced(kind, field)).flatten()
 }
 
 /// A number as a cell writes it: up to three decimals, none left over.

@@ -36,13 +36,13 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 
-use ob_formats::formats::bundle::{chunks, read_u32};
-use ob_formats::formats::camera_tracks::{CameraGroup, CameraTrack, GENERIC_CAMERAS, parse_camera_tracks};
-use ob_formats::formats::eagl;
-use ob_formats::formats::eagl::Channel;
+use ob_asset_format::scene_files::{self, EndingEntry, IntroEntry, RaceEntry};
+use ob_formats::formats::camera_data::{CameraGroup, CameraTrack, GENERIC_CAMERAS};
+use ob_asset_format::anim::scene::Header;
+use ob_formats::formats::channel_data::Channel;
 use crate::track_camera;
 
 pub mod audio;
@@ -139,45 +139,48 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// The scene from the game's files (the base set's open ones where it holds them) with the mod packs' changes.
     pub fn load(root: &Path, kind: SceneKind) -> Result<Scene> {
-        let bun = ob_core::game_fs::read(root, &format!("NIS/Scene_{}_BundleB.bun", kind.name())).context("the scene bundle")?;
-        let track = ob_core::game_fs::read_to_string(root, &format!("NIS/Scene_{}_EvtTrk.txt", kind.name())).unwrap_or_default();
-        Scene::parse(kind, &bun, &track)
+        let files = ob_assets::mod_packs::anims::SceneFiles::open(root, &kind.name()).map_err(anyhow::Error::msg)?;
+        let header = files.header().cloned().unwrap_or_default();
+        let channels = files.channels(&|n| n.starts_with("ZPM_Car"));
+        Scene::of(kind, header, channels, &files.track())
     }
 
-    pub fn parse(kind: SceneKind, bun: &[u8], track: &str) -> Result<Scene> {
-        let mut scene = Scene { kind, hash: 0, scene_type: 0, length: 0.0, cars: 0, marks: [0; 2], description: String::new(), car_rotation: None, car_translation: None, racers: Default::default(), doors: parse_door_events(track), wheel_events: wheels::parse(track), audio_events: audio::sorted(audio::parse(track)), effect_events: effects::parse(track), flashes: crate::screen_flash::parse(track) };
+    /// The scene of a header, its banks' channels in order and its event track's lines.
+    fn of(kind: SceneKind, header: Header, channels: Vec<(String, Channel)>, track: &str) -> Result<Scene> {
+        let mut scene = Scene {
+            kind,
+            hash: header.hash,
+            scene_type: header.scene_type,
+            length: header.length as f32,
+            cars: header.cars,
+            marks: header.marks,
+            description: header.description,
+            car_rotation: None,
+            car_translation: None,
+            racers: Default::default(),
+            doors: parse_door_events(track),
+            wheel_events: wheels::parse(track),
+            audio_events: audio::sorted(audio::parse(track)),
+            effect_events: effects::parse(track),
+            flashes: crate::screen_flash::parse(track),
+        };
         let mut rotations: [Option<Channel>; 8] = Default::default();
-        for c in chunks(bun, 0) {
-            match c.id {
-                0x8003_7020 => {
-                    if let Some(h) = chunks(c.body, c.offset).find(|h| h.id == 0x0003_7030) {
-                        scene.hash = read_u32(h.body, 0);
-                        scene.scene_type = read_u32(h.body, 0x18);
-                        scene.length = read_u32(h.body, 0x28) as f32;
-                        if h.body.len() >= 0x34 {
-                            scene.cars = read_u32(h.body, 0x24);
-                            scene.marks = [read_u32(h.body, 0x2C), read_u32(h.body, 0x30)];
-                            scene.description = h.body[0x34..].iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
-                        }
-                    }
-                }
-                0x00E3_4010 => {
-                    for (name, channel) in eagl::parse_bank(c.aligned(16)).unwrap_or_default() {
-                        match name.as_str() {
-                            "ZPM_Car1_q" => scene.car_rotation = Some(channel.clone()),
-                            "ZPM_Car1_t" => scene.car_translation = Some(channel.clone()),
-                            _ => {}
-                        }
-                        let slot = |suffix: &str| name.strip_prefix("ZPM_Car").and_then(|r| r.strip_suffix(suffix)).and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=8).contains(n));
-                        if let Some(n) = slot("_q") {
-                            rotations[n - 1] = Some(channel);
-                        } else if let Some(n) = slot("_t") {
-                            scene.racers[n - 1] = Some((None, channel));
-                        }
-                    }
-                }
+        for (name, channel) in channels {
+            match name.as_str() {
+                "ZPM_Car1_q" => scene.car_rotation = Some(channel.clone()),
+                "ZPM_Car1_t" => scene.car_translation = Some(channel.clone()),
                 _ => {}
+            }
+            let slot = |suffix: &str| {
+                let n = name.strip_prefix("ZPM_Car")?.strip_suffix(suffix)?.parse::<usize>().ok()?;
+                (1..=8).contains(&n).then_some(n)
+            };
+            if let Some(n) = slot("_q") {
+                rotations[n - 1] = Some(channel);
+            } else if let Some(n) = slot("_t") {
+                scene.racers[n - 1] = Some((None, channel));
             }
         }
         for (r, q) in scene.racers.iter_mut().zip(rotations) {
@@ -238,20 +241,7 @@ impl Scene {
 /// `GLOBAL\InGameFreeRoam.bun`, keyed by the scenes' hashes (one track
 /// each for the shop scenes, "Track 0").
 pub fn load_cameras(root: &Path) -> Vec<CameraGroup> {
-    let Ok(raw) = ob_core::game_fs::read(root, "GLOBAL/InGameFreeRoam.bun") else { return Vec::new() };
-    let data = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw).unwrap_or(raw) } else { raw };
-    let mut out = Vec::new();
-    let mut stack = vec![(&data[..], 0usize)];
-    while let Some((d, base)) = stack.pop() {
-        for c in chunks(d, base) {
-            if c.id == GENERIC_CAMERAS {
-                out.extend(parse_camera_tracks(c).unwrap_or_default());
-            } else if c.id & 0x8000_0000 != 0 {
-                stack.push((c.body, c.offset));
-            }
-        }
-    }
-    out
+    ob_assets::cameras::groups(root, "GLOBAL/InGameFreeRoam.bun", GENERIC_CAMERAS)
 }
 
 impl Scene {
@@ -293,27 +283,6 @@ impl Scene {
     }
 }
 
-/// A race start scene of the NIS table (chunk 0x80037050 → 0x37070 in
-/// `GLOBAL\InGameCommon.bun`, kept at 0x827AD4 by 0x431870): the race
-/// intro list is the table's fourth (count +0x0C, 0x14-byte entries from
-/// +0x2BC).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IntroEntry {
-    /// +0x00: BinHash("IntroNis<nn>").
-    pub hash: u32,
-    /// +0x05: flags; 0x40 marks it a race start scene, the low bits the
-    /// grid slots (1 << (slot − 1)) a human racer may start from.
-    pub flags: u8,
-    /// +0x06 / +0x07: the racer counts it is for.
-    pub min_racers: u8,
-    pub max_racers: u8,
-    /// +0x08: the start kind it is for (the track record's +0xF6).
-    pub start_kind: u8,
-    /// +0x0C: the scene car each grid slot takes (0x436840's car number,
-    /// table byte (index·5 + 0xAF)·4 + 0x0B + slot).
-    pub slot_cars: [u8; 4],
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct IntroTable {
     pub entries: Vec<IntroEntry>,
@@ -338,75 +307,23 @@ pub struct IntroTable {
     pub ending_masks: Vec<(u16, u16)>,
 }
 
-/// A race ending scene (0x436840 case 1; 8 bytes from table +0x25C).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EndingEntry {
-    /// +0x00: BinHash("EndingNis<nn>").
-    pub hash: u32,
-    /// +0x04: the variant, handed out with the hash (the camera track,
-    /// "Track %d").
-    pub variant: u8,
-    /// +0x05: flags (0x40 offline single player, 0x80 see
-    /// [`IntroTable::ending_candidates`]).
-    pub flags: u8,
-    pub rest: [u8; 2],
-}
-
-/// A single-player race start scene (0x436840 case 0; 12 bytes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RaceEntry {
-    /// +0x00: BinHash("IntroNis<nn>").
-    pub hash: u32,
-    /// +0x04: the variant (case 0 hands it out with the hash: the scene's
-    /// camera track, "Track %d").
-    pub variant: u8,
-    /// +0x05: flags, 0x40 and the grid slots a human may start from.
-    pub flags: u8,
-    /// +0x06 / +0x07: the racer counts.
-    pub min_racers: u8,
-    pub max_racers: u8,
-    /// +0x08: the start kind (track record +0xF6).
-    pub start_kind: u8,
-}
-
 impl IntroTable {
     pub fn load(root: &Path) -> Result<IntroTable> {
-        let raw = ob_core::game_fs::read(root, "GLOBAL/InGameCommon.bun").context("InGameCommon.bun")?;
-        let data = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw).unwrap_or(raw) } else { raw };
-        let mut found = None;
-        ob_formats::formats::bundle::walk(chunks(&data, 0), &mut |c| {
-            if c.id == 0x0003_7070 && found.is_none() {
-                found = Some(c.body.to_vec());
-            }
-        });
-        let t = found.context("no NIS table (0x37070)")?;
+        let t = ob_assets::mod_packs::anims::scene_table(root).map_err(anyhow::Error::msg)?;
         Ok(IntroTable::parse(&t))
     }
 
     pub fn parse(t: &[u8]) -> IntroTable {
-        let count = |o: usize| if t.len() >= o + 4 { read_u32(t, o) as usize } else { 0 };
-        let entries = (0..count(0x0C))
-            .filter_map(|k| {
-                let e = t.get(0x2BC + k * 0x14..0x2BC + (k + 1) * 0x14)?;
-                Some(IntroEntry { hash: read_u32(e, 0), flags: e[5], min_racers: e[6], max_racers: e[7], start_kind: e[8], slot_cars: [e[0xC], e[0xD], e[0xE], e[0xF]] })
-            })
-            .collect();
-        let list = |at: usize, n: usize| (0..n).filter_map(|k| t.get(at + k * 0xC..at + k * 0xC + 4).map(|r| (u16::from_le_bytes([r[0], r[1]]), u16::from_le_bytes([r[2], r[3]])))).collect();
-        let race_list = (0..count(0x00))
-            .filter_map(|k| {
-                let e = t.get(0x1C + k * 12..0x1C + (k + 1) * 12)?;
-                Some(RaceEntry { hash: read_u32(e, 0), variant: e[4], flags: e[5], min_racers: e[6], max_racers: e[7], start_kind: e[8] })
-            })
-            .collect();
-        let masks = |at: usize, n: usize| (0..n).filter_map(|k| t.get(at + k * 0xC..at + k * 0xC + 0xC).map(|r| (u16::from_le_bytes([r[0], r[1]]), read_u32(r, 4), u16::from_le_bytes([r[8], r[9]])))).collect();
-        let ending_list = (0..count(0x04))
-            .filter_map(|k| {
-                let e = t.get(0x25C + k * 8..0x25C + (k + 1) * 8)?;
-                Some(EndingEntry { hash: read_u32(e, 0), variant: e[4], flags: e[5], rest: [e[6], e[7]] })
-            })
-            .collect();
-        let ending_masks = (0..count(0x18)).filter_map(|k| t.get(0x91C + k * 0xC..0x91C + k * 0xC + 0xC).map(|r| (u16::from_le_bytes([r[0], r[1]]), u16::from_le_bytes([r[10], r[11]])))).collect();
-        IntroTable { entries, tracks: [list(0x37C, count(0x14)), list(0x91C, count(0x18))], race_list, track_masks: [masks(0x37C, count(0x14)), masks(0x91C, count(0x18))], ending_list, ending_masks }
+        let table = scene_files::scene_table(t);
+        let masks = |list: &[scene_files::TrackMask]| list.iter().filter_map(|m| m.race.map(|(low, high)| (m.track, low, high))).collect();
+        IntroTable {
+            tracks: [0, 1].map(|k| table.tracks[k].iter().map(|m| (m.track, m.starts)).collect()),
+            track_masks: [0, 1].map(|k| masks(&table.tracks[k])),
+            ending_masks: table.tracks[1].iter().filter_map(|m| m.endings.map(|e| (m.track, e))).collect(),
+            entries: table.starts,
+            race_list: table.race,
+            ending_list: table.endings,
+        }
     }
 
     /// The scenes 0x436840 case 3 may pick for a race: the track's own

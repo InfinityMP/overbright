@@ -1110,6 +1110,15 @@ The menus are FEng packages: FRONTEND/FrontB.lzc (137), GLOBAL/GlobalB.lzc
   0x4F4E70 (0x1), cash reward 0x4F5060 (0, 0x80) and bank 0x4F4F10
   (0, 0x80000); the outrun meter 0x4F87E0 (0, 0x40, HUD_FEATURE_GETAWAY_METER,
   update 0x4DABD0, see Outrun) is built in every HUD.
+  - **Region name** (**verified** 2026-12-17 in the original under Wine, pictures and memory, stage-5 save; ctor 0x4F4E70, built by 0x4F90EA in career free roam, updated from 0x4EC6B4): 0x4A9E70
+    takes the player's +0x9B8 (the `NEIGHBOURHOOD_<name>` hash of the district last entered, 0x5EB050, docs/formats/audio.md);
+    when it is not 0 and differs from the last one shown (+0x24), `Region_Message` gets that text and runs `ZoomIn` (1800
+    package ms, 1.5 s: in and growing for 0.25 s, gone in the last 0.07 s). Each city start builds the player (+0x9B8 = 0) and
+    the element (+0x24 = 0) anew, so Resume Career and the way back from a shop or a race show the name again, also of the
+    same neighbourhood; after a shop it waits for the HUD, at the end of the drive-out scene. The unnamed outline (hash 0)
+    shows nothing, and coming back from it to the neighbourhood shown last shows nothing either. With Explore Map Mode off
+    (mask 0x1 clear) nothing shows; turned on again, a change missed shows at once. In a career race the element does not
+    exist. `hud/region.rs`.
   - **Hide all at build** (**verified** 2026-10-31, run wrongway, in the
     disassembly and in the original's memory under Wine): outside a drag
     race (0x89E7D8 / 0x890108) and with 0x89E7E5 and 0x836474 clear (**not
@@ -1356,8 +1365,8 @@ The menus are FEng packages: FRONTEND/FrontB.lzc (137), GLOBAL/GlobalB.lzc
     stamped placement (+0x974). So free roam resets like a race (kept
     speed, kind-4 zone, node within 150 m, saved place — not a 1 m lift)
     and saves its places too. Clone: `racer_reset::{reset_key,
-    may_reset}`; the key handler (src/bin/game/input/dispatch.rs,
-    `reset_key_allowed`, the shop fixes) gates both paths: the controller condition
+    may_reset}`; the key's gate (crates/ob-world/src/world_loop.rs,
+    `reset_allowed`, the shop fixes) is one for both paths: the controller condition
     is the human driver's race-start hold (car +0x30 is the driver /
     input block: 0x41E37E reads its +0x2B4 and brakes through 0x5EB900 on
     the same object; 0x410430 writes it — `CarState::held`; car +0x24 = 1

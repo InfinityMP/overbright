@@ -1,7 +1,7 @@
 //! Online play in the game (experimental): the connection's tick, the status text, and the race the host picks.
 //!
 //! Everything here returns at once while `Game::online_play.net` is `None` (the default, and always with Online off).
-//! The race flow: the host picks a mode (Sprint, Circuit, URL or Street X), a track and, for the lapped modes, the laps
+//! The race flow: the host picks a mode (Sprint, Circuit, URL, Street X or Drag), a track and, for the lapped modes, the laps
 //! (pause menu, "Online Race", through the Quick Race screens) -> the server tells everybody to load it -> each game
 //! starts that race alone on the track, on its own grid slot (no rivals, no traffic: the other players are
 //! render-only ghosts, never in the simulation) and says it is ready -> the server names the go time -> the race is
@@ -11,9 +11,10 @@
 //! list appears once the server has everybody's time (or the time-outs); the results are the final order.
 
 use crate::online_net::{LocalCar, Net, NetEvent, OnlineConfig, PoseSeen, ResultLine};
-use ob_net_proto::{RaceMode, RaceSetup, race_options};
+use ob_net_proto::{RaceMode, RaceSetup, RaceValue, Scoring, race_options};
 use ob_server::{TrackRules, TrackTable};
 use crate::*;
+use ob_world::progress::Progress;
 use ob_net_proto::{Activity, FinishStatus};
 use ob_render::render::display::UiFrame;
 use std::collections::BTreeMap;
@@ -49,6 +50,9 @@ pub(crate) enum Stage {
     Finished {
         time_ms: u32,
     },
+    /// The race ended without a finish for this player (a blown or totaled car, or a forced false start) and the
+    /// room was told; waiting for the results.
+    DidNotFinish,
 }
 
 /// The online part of the game (a field of [`Game`]).
@@ -75,6 +79,11 @@ pub(crate) struct OnlinePlay {
     back_to: Option<(Vec3, f32)>,
     /// The last car index told to the room.
     car: Option<u16>,
+    /// The drift score this game reported at its finish (score races only), for the HUD's line.
+    pub(crate) reported_score: Option<u32>,
+    /// The race time this game reported at its finish (ms), kept for the harness's report: the results may arrive in
+    /// the frame after the report (the last finisher's, over a fast link), before a tick shows `Stage::Finished`.
+    pub(crate) reported_time_ms: Option<u32>,
 }
 
 impl OnlinePlay {
@@ -261,8 +270,8 @@ impl Game {
                 self.online_play.note("A race was picked: you are busy, so you sit this one out");
             }
             NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => self.online_begin_race(setup, racers),
-            // Drag and Drift come with their own slices (#725, #726): this game does not answer the load, so the
-            // server counts it out of that race.
+            // Another mode comes with its own slice: this game does not answer the load, so the server counts it out
+            // of that race.
             NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),
             NetEvent::Go { go_at_us } => {
                 if let Stage::Ready { lead } = self.online_play.stage {
@@ -273,7 +282,7 @@ impl Game {
             }
             NetEvent::Results { lines, .. } => {
                 self.online_play.results = Some((lines, Instant::now()));
-                if matches!(self.online_play.stage, Stage::Finished { .. }) {
+                if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
                 }
             }
@@ -390,7 +399,7 @@ impl Game {
         }
         let lead = match &self.mode {
             Mode::Race(r) if r.timing.origin < 0.0 => -r.timing.origin,
-            _ => crate::sim::race::COUNTDOWN,
+            _ => ob_world::race::COUNTDOWN,
         };
         // The game's own grid slots: each racer on the slot its place in the server's list says (the humans in
         // racer order, as the original numbers them: 0x5264B0).
@@ -401,6 +410,8 @@ impl Game {
         self.online_play.last_setup = Some(setup);
         self.online_play.racers = racers;
         self.online_play.order = RaceOrder::default();
+        self.online_play.reported_score = None;
+        self.online_play.reported_time_ms = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
@@ -482,14 +493,42 @@ impl Game {
         if self.online_play.stage != Stage::Running {
             return None;
         }
+        // A car that blew its engine or was totaled is out of the race (the original's racer status 8 or 9, which keeps
+        // no finish time): the room lists it as "did not finish", not with the clock it stopped at.
+        if matches!(&self.mode, Mode::Race(r) if r.racers.me.dropped.is_some()) {
+            return Some(self.online_report_did_not_finish());
+        }
         let time_ms = (time * 1000.0).round().max(0.0) as u32;
+        // A score race reports the game's own drift score, worked out by the offline scoring code on the fixed
+        // simulation tick (so it does not depend on the display rate); the server holds it to a cap, nothing more
+        // (docs/developing/ob-server.md, "Drift scores").
+        let score = match (&self.mode, self.online_play.setup) {
+            (Mode::Race(r), Some(s)) if s.mode.scoring() == Scoring::Score => Some(drift_score(r.score())),
+            _ => None,
+        };
+        self.online_play.reported_score = score;
+        self.online_play.reported_time_ms = Some(time_ms);
         if let Some(n) = self.online_play.net.as_ref() {
-            n.finish(time_ms);
+            match score {
+                Some(points) => n.finish_value(RaceValue::Score(points)),
+                None => n.finish(time_ms),
+            }
         }
         self.online_play.stage = Stage::Finished { time_ms };
         self.online_play.results = None;
         self.online_back_to_roam();
         Some(crate::update::Flow::Stop)
+    }
+
+    /// Tells the room this player's race ended without a finish and returns to free roam to wait for the results.
+    pub(crate) fn online_report_did_not_finish(&mut self) -> crate::update::Flow {
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.did_not_finish();
+        }
+        self.online_play.stage = Stage::DidNotFinish;
+        self.online_play.results = None;
+        self.online_back_to_roam();
+        crate::update::Flow::Stop
     }
 
     /// The status, notice, waiting text and results as HUD text (top left), only while online or with something to
@@ -517,21 +556,27 @@ impl Game {
                 let left = go_at_us.saturating_sub(p.net.as_ref().map_or(0, Net::server_time_us)) as f32 / 1.0e6;
                 lines.push((format!("Race starts in {left:.0} s"), LIME));
             }
+            Stage::Finished { .. } if p.reported_score.is_some() => {
+                let score = p.reported_score.unwrap_or(0);
+                lines.push((format!("Your score {score} - waiting for the others"), LIME));
+            }
             Stage::Finished { time_ms } => {
                 let place = p.order.at_line.map(|n| format!(" - {} at the line", ordinal(n))).unwrap_or_default();
                 lines.push((format!("Your time {}{place} - waiting for the others", fmt_time(time_ms)), LIME));
             }
+            Stage::DidNotFinish => lines.push(("Did not finish - waiting for the others".into(), LIME)),
             Stage::Running if matches!(self.mode, Mode::Race(_)) => lines.extend(p.order.hud_lines(p.setup)),
             _ => {}
         }
         if let Some((res, at)) = &p.results
             && at.elapsed() < RESULTS_SHOWN
         {
-            lines.push(("Race results".into(), LIME));
+            lines.push((results_title(res).into(), LIME));
             for r in res {
-                let t = match (r.status, r.time_ms) {
-                    (FinishStatus::Finished, Some(ms)) => fmt_time(ms),
-                    (FinishStatus::TimedOut, _) => "did not finish".to_string(),
+                let t = match (r.status, r.value, r.time_ms) {
+                    (FinishStatus::Finished, Some(RaceValue::Score(points)), _) => format!("{points} points"),
+                    (FinishStatus::Finished, _, Some(ms)) => fmt_time(ms),
+                    (FinishStatus::TimedOut | FinishStatus::DidNotFinish, ..) => "did not finish".to_string(),
                     _ => "left".to_string(),
                 };
                 let mark = if r.flagged { "  (flagged)" } else { "" };
@@ -564,7 +609,8 @@ pub(crate) fn qr_mode(mode: RaceMode) -> Option<screens::QrMode> {
         RaceMode::Circuit => Some(screens::QrMode::Circuit),
         RaceMode::Url => Some(screens::QrMode::Url),
         RaceMode::StreetX => Some(screens::QrMode::StreetX),
-        RaceMode::Drag | RaceMode::Drift => None,
+        RaceMode::Drift => Some(screens::QrMode::Drift),
+        RaceMode::Drag => Some(screens::QrMode::Drag),
     }
 }
 
@@ -575,7 +621,9 @@ pub(crate) fn race_mode(mode: screens::QrMode) -> Option<RaceMode> {
         screens::QrMode::Circuit => Some(RaceMode::Circuit),
         screens::QrMode::Url => Some(RaceMode::Url),
         screens::QrMode::StreetX => Some(RaceMode::StreetX),
-        screens::QrMode::Drag | screens::QrMode::Drift | screens::QrMode::FreeRun => None,
+        screens::QrMode::Drift => Some(RaceMode::Drift),
+        screens::QrMode::Drag => Some(RaceMode::Drag),
+        screens::QrMode::FreeRun => None,
     }
 }
 
@@ -611,7 +659,7 @@ pub(crate) const ME: u32 = u32::MAX;
 /// order is the server's results).
 #[derive(Default)]
 pub(crate) struct RaceOrder {
-    runs: BTreeMap<u32, Progress>,
+    pub(crate) runs: BTreeMap<u32, Progress>,
     pub(crate) names: Vec<(u32, String)>,
     /// The order now, first to last ([`ME`] for this game's player).
     pub(crate) order: Vec<u32>,
@@ -651,6 +699,10 @@ impl RaceOrder {
         let Some(place) = self.me_place else { return Vec::new() };
         let laps = setup.filter(|s| s.mode.lapped()).map(|s| s.laps);
         let lap = laps.map(|l| format!("  -  Lap {}/{l}", self.lap.min(l))).unwrap_or_default();
+        // A score race has no order on the road: the others' scores arrive only in the results.
+        if setup.is_some_and(|s| s.mode.scoring() == Scoring::Score) {
+            return vec![(format!("Drift{lap}"), LIME)];
+        }
         let mut v = vec![(format!("Position {place}/{}{lap}", self.order.len()), LIME)];
         for (i, id) in self.order.iter().enumerate() {
             let name = if *id == ME {
@@ -662,6 +714,22 @@ impl RaceOrder {
         }
         v
     }
+}
+
+/// The results list's heading: a score race's scores come from each game and are held only to a ceiling, and the
+/// heading says so.
+pub(crate) fn results_title(lines: &[ResultLine]) -> &'static str {
+    if lines.iter().any(|r| matches!(r.value, Some(RaceValue::Score(_)))) {
+        "Race results - score not checked"
+    } else {
+        "Race results"
+    }
+}
+
+/// A drift score for the finish report: the style manager's total (what the offline results list shows), never
+/// negative (a wall hit can take the total below 0).
+pub(crate) fn drift_score(total: Option<i32>) -> u32 {
+    total.unwrap_or(0).max(0) as u32
 }
 
 /// A race time as m:ss.cc.
@@ -677,6 +745,11 @@ mod tests {
     fn times_read_as_minutes_seconds_hundredths() {
         assert_eq!(fmt_time(62_340), "1:02.34");
         assert_eq!(fmt_time(999), "0:00.99");
+    }
+
+    #[test]
+    fn a_drift_score_is_never_negative() {
+        assert_eq!((drift_score(Some(-30)), drift_score(Some(8400)), drift_score(None)), (0, 8400, 0));
     }
 
     #[test]

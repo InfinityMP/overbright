@@ -14,7 +14,8 @@
             "checkpoint",
             "grid",
             "start",
-            "finish"
+            "finish",
+            "ai_line"
           ],
           "flag": "--part",
           "label": "Part",
@@ -41,7 +42,7 @@
         }
       ],
       "kind": "edit",
-      "summary": "Add a checkpoint or grid slot, or place the start or finish line",
+      "summary": "Add a checkpoint, grid slot or AI line point, or place the start or finish line",
       "words": "race point add"
     }
   ],

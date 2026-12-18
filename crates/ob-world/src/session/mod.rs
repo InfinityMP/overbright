@@ -9,8 +9,10 @@ mod countdown;
 mod live;
 mod race_scene;
 mod replay;
+mod roam;
 mod shop_scene;
 
+pub use roam::RoamInput;
 pub use shop_scene::SceneTick;
 
 use crate::{AiData, Controls, Drive, Race, SceneCrowd, ShopRun};
@@ -50,6 +52,8 @@ pub struct TickInput<'a> {
     pub ai: Option<&'a AiData>,
     /// The region's route triggers.
     pub route_triggers: &'a RouteTriggers,
+    /// What free roam reads from the career and the data (`None` outside free roam).
+    pub roam: Option<&'a RoamInput<'a>>,
 }
 
 /// A sound the simulation asks for (the audio glue posts it on the tick).
@@ -125,6 +129,36 @@ pub struct Session<'a> {
     pub crowd: &'a mut Option<SceneCrowd>,
     /// The game's shared generator (0x7EA624; generator 1 in docs/original/rng.md).
     pub rng: &'a mut GameRng,
+}
+
+/// A tick's state with free roam's: the world's ([`Session`]) and the encounters, the traffic, the free-roam racer's
+/// style manager and the event cameras. [`RoamSession::step`] is the tick's first phase, [`RoamSession::step_roam`]
+/// free roam's second (the career's rules run between them, in the game).
+pub struct RoamSession<'a> {
+    /// The races, replays and scenes.
+    pub world: Session<'a>,
+    /// Free roam's random encounters and outrun.
+    pub encounters: &'a mut Option<crate::Encounters>,
+    /// Free roam's traffic.
+    pub traffic: &'a mut Option<crate::Traffic>,
+    /// The free-roam racer's style manager (the game's `SimSession::roam_style`).
+    pub roam_style: &'a mut Option<(ob_sim::drift::StyleManager, f32, f32, ob_sim::style::Misc)>,
+    /// Free roam's event cameras.
+    pub roam_camera: &'a mut Option<crate::RaceCamera>,
+}
+
+impl RoamSession<'_> {
+    /// One tick of the world's simulation: the world's step, then free roam's first phase (the encounter manager's
+    /// frame; the career's rules act on it, then `step_roam`).
+    pub fn step(&mut self, input: &TickInput) -> TickEvents {
+        let (mut events, roam_due) = self.world.step(input);
+        if roam_due {
+            let dt = self.roam_world_dt(input.dt);
+            events.roam_dt = Some(dt);
+            events.encounters = Some(self.encounters_frame(dt, input));
+        }
+        events
+    }
 }
 
 impl Session<'_> {

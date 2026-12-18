@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::Race;
 
 pub(crate) enum Mode {
     /// A menu over a black background.
@@ -69,6 +70,8 @@ pub(crate) enum Menu {
     /// UI_PC_LAN_ServerSelect, opened at this time, and whether its
     /// "Looking for LAN servers ..." dialog is up.
     LanServers(f32, bool),
+    /// A Time Trials board (#734), in MC_List's look.
+    TrialBoard(screens::TrialBoard),
     /// UI_OLEALogin, and the connect helper's dialog up over it (0x4CFCB0
     /// / 0x4EFE40): its text and when it opened (NaN: open it now).
     EaLogin(screens::EaLogin, Option<(u32, f32)>),
@@ -281,6 +284,11 @@ pub(crate) enum MenuKind {
     SavedRaces,
     /// The online host's list of removed players, opened from the pause menu.
     RemovedPlayers,
+    /// Time Trials (#734, verified play): the server's trials, the picked trial's choices, the cars of its class and
+    /// its board, all in the Quick Race mode screen's package.
+    Trials,
+    TrialActions,
+    TrialCars,
     Options,
     Rewards,
     Profile,
@@ -320,7 +328,12 @@ impl MenuKind {
             MenuKind::Main => "UI_Main",
             MenuKind::Career => "UI_StartCareer",
             MenuKind::Crib => "UI_CareerCrib",
-            MenuKind::QrMode | MenuKind::SavedRaces | MenuKind::RemovedPlayers => "UI_QRModeSelect",
+            MenuKind::QrMode
+            | MenuKind::SavedRaces
+            | MenuKind::RemovedPlayers
+            | MenuKind::Trials
+            | MenuKind::TrialActions
+            | MenuKind::TrialCars => "UI_QRModeSelect",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

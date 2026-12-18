@@ -22,6 +22,8 @@
 use crate::changes::{From, Row, Value};
 use crate::session::Level;
 
+use ob_assets::car::registry::Tables;
+
 /// Where the mod keeps its added cars.
 pub const FILE: &str = "cars/added.toml";
 /// The row kind of an added car in the Changes view.
@@ -33,13 +35,17 @@ pub const NAME_MAX: usize = 31;
 pub const STUB_MAX_ADDED: usize = 16;
 
 /// A car added by a pack.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AddedCar {
     pub name: String,
     /// The car it was copied from (a base car's name, or another added car's).
     pub copy_of: String,
     /// The pack that adds it (None: the mod being edited).
     pub pack: Option<String>,
+    /// The career event whose win offers it in the car lot (its name, e.g. `S2_CIRCUIT_3`); None: from the start.
+    pub unlock: Option<String>,
+    /// Its own engine sound and 0–60 factors (a value left out: the copied car's).
+    pub tables: Tables,
 }
 
 /// One finding about an added car.
@@ -66,6 +72,8 @@ pub enum Clash {
 pub trait CarRegistry {
     /// The game's own cars, in type-index order.
     fn base_cars(&self) -> Vec<String>;
+    /// The game's cars an added car can take its engine sound from, in type-index order.
+    fn engine_cars(&self) -> Vec<String>;
     /// Every added car in force.
     fn added_cars(&self) -> Vec<AddedCar>;
     /// Why `name` cannot be used for a new car, if it cannot.
@@ -77,7 +85,7 @@ pub trait CarRegistry {
 }
 
 /// The mod's list of added cars.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Added {
     pub cars: Vec<AddedCar>,
 }
@@ -92,7 +100,15 @@ pub fn read(text: Option<&str>) -> Result<Added, String> {
             let s = |k: &str| e.get(k).and_then(toml::Value::as_str).map(str::to_string);
             let name = s("name").ok_or(format!("added car {}: no `name`", i + 1))?;
             let copy_of = s("copy_of").ok_or(format!("added car {name}: no `copy_of`"))?;
-            cars.push(AddedCar { name, copy_of, pack: None });
+            let unlock = match e.get("unlock") {
+                None => None,
+                Some(v) => match v.as_str().map(str::trim) {
+                    Some(u) if !u.is_empty() => Some(u.to_string()),
+                    _ => return Err(format!("added car {name}: `unlock` is not a career event's name")),
+                },
+            };
+            let tables = Tables::read(e).map_err(|why| format!("added car {name}: {why}"))?;
+            cars.push(AddedCar { name, copy_of, pack: None, unlock, tables });
         }
     }
     Ok(Added { cars })
@@ -107,6 +123,10 @@ impl Added {
         let mut out = String::from("# Cars this mod adds (Studio, Cars). Each is a copy of another car.\n");
         for c in &self.cars {
             out.push_str(&format!("\n[[added]]\nname = {:?}\ncopy_of = {:?}\n", c.name, c.copy_of));
+            if let Some(u) = &c.unlock {
+                out.push_str(&format!("unlock = {u:?}\n"));
+            }
+            out.push_str(&c.tables.write());
         }
         Some(out)
     }
@@ -156,11 +176,105 @@ pub fn add_copy(reg: &dyn CarRegistry, now: &Added, name: &str, copy_of: &str) -
     }
     if why.is_empty() {
         let mut out = now.clone();
-        out.cars.push(AddedCar { name: name.into(), copy_of: copy_of.into(), pack: None });
+        out.cars.push(AddedCar { name: name.into(), copy_of: copy_of.into(), pack: None, unlock: None, tables: Tables::default() });
         Ok(out)
     } else {
         Err(why)
     }
+}
+
+/// The car lot's unlock of the added car `name` set to the career event `event` (None: offered from the start): the
+/// new list. `events` are the career's event names; when it is not empty, an event it lacks is refused. An empty
+/// `events` (the game's data is not at hand) accepts any name, which the checks then cannot judge.
+pub fn set_unlock(now: &Added, name: &str, event: Option<&str>, events: &[String]) -> Result<Added, String> {
+    let mut out = now.clone();
+    let Some(car) = out.cars.iter_mut().find(|c| c.name == name) else { return Err(format!("the mod adds no car {name}")) };
+    car.unlock = match event.map(str::trim).filter(|e| !e.is_empty()) {
+        None => None,
+        Some(e) => Some(unlock_event(e, events)?),
+    };
+    Ok(out)
+}
+
+/// The engine sound and the 0–60 factors of the added car `name` (a value left out: the copied car's): the new list.
+/// `engines` are the cars an engine can be taken from ([`CarRegistry::engine_cars`]); a name that is not one of them is
+/// refused, and so is a factor out of range.
+pub fn set_tables(now: &Added, name: &str, tables: &Tables, engines: &[String]) -> Result<Added, String> {
+    let mut out = now.clone();
+    let Some(car) = out.cars.iter_mut().find(|c| c.name == name) else { return Err(format!("the mod adds no car {name}")) };
+    let factor = |what: &str, v: Option<f32>| {
+        v.map(|v| ob_assets::car::registry::check_factor(v).map_err(|e| format!("the {what} factor {e}"))).transpose()
+    };
+    car.tables = Tables {
+        engine: tables.engine.as_deref().map(|e| engine_car(e, engines)).transpose()?,
+        zero_60_factor: factor("0-60", tables.zero_60_factor)?,
+        zero_100_factor: factor("0-100", tables.zero_100_factor)?,
+    };
+    Ok(out)
+}
+
+/// `name` as the game spells the car, when an engine sound can be taken from it (any case).
+pub fn engine_car(name: &str, engines: &[String]) -> Result<String, String> {
+    engines
+        .iter()
+        .find(|e| e.eq_ignore_ascii_case(name.trim()))
+        .cloned()
+        .ok_or_else(|| format!("the game has no car {} with an engine sound; one of: {}", name.trim(), engines.join(", ")))
+}
+
+/// A typed 0–60 or 0–100 factor; nothing typed is the copied car's.
+pub fn factor_of(text: &str) -> Result<Option<f32>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let v = t.replace(',', ".").parse().unwrap_or(f32::NAN);
+    ob_assets::car::registry::check_factor(v).map(Some).map_err(|e| format!("`{t}`: a factor {e}"))
+}
+
+/// The car the added car `name`'s copy chain starts from: a car the mod does not add. None when `name` is not the mod's,
+/// or its chain never ends.
+pub fn base_of(added: &Added, name: &str) -> Option<String> {
+    let mut at = added.get(name)?;
+    // Bounded: a loop has no base.
+    for _ in 0..=added.cars.len() {
+        match added.get(&at.copy_of) {
+            Some(next) => at = next,
+            None => return Some(at.copy_of.clone()),
+        }
+    }
+    None
+}
+
+/// The own values in force for the added car `name`: its own, then those of the mod's cars it is a copy of.
+pub fn tables_of(added: &Added, name: &str) -> Tables {
+    let mut out = Tables::default();
+    let mut at = added.get(name);
+    for _ in 0..=added.cars.len() {
+        let Some(c) = at else { break };
+        out.engine = out.engine.or_else(|| c.tables.engine.clone());
+        out.zero_60_factor = out.zero_60_factor.or(c.tables.zero_60_factor);
+        out.zero_100_factor = out.zero_100_factor.or(c.tables.zero_100_factor);
+        at = added.get(&c.copy_of);
+    }
+    out
+}
+
+/// `event` as the career spells it: matched without regard to case against `events` (empty: taken as typed).
+pub fn unlock_event(event: &str, events: &[String]) -> Result<String, String> {
+    if events.is_empty() {
+        return Ok(event.to_string());
+    }
+    match events.iter().find(|e| e.eq_ignore_ascii_case(event)) {
+        Some(e) => Ok(e.clone()),
+        None => Err(format!("the career has no event {event}; use a name from `career show`")),
+    }
+}
+
+/// The career's event names (the ones a car can be unlocked by) of the game folder `game`.
+pub fn career_events(game: &std::path::Path) -> Result<Vec<String>, String> {
+    let d = ob_menus::frontend::career::CareerData::load(game).map_err(|e| format!("the career data: {e:#}"))?;
+    Ok(d.events.iter().map(|e| e.name.clone()).filter(|n| !n.is_empty()).collect())
 }
 
 /// `name` taken out (with the cars copied from it, which would have no source): the new list, and what went.
@@ -184,17 +298,20 @@ pub fn rows(added: &Added) -> Vec<Row> {
     added
         .cars
         .iter()
-        .map(|c| Row {
-            kind: KIND,
-            key: format!("car:{}", c.name),
-            added: true,
-            values: vec![Value {
-                field: "copy_of".into(),
+        .map(|c| {
+            let value = |field: &str, v: &str| Value {
+                field: field.into(),
                 from: From::Yours,
-                game: Some(toml::Value::String(c.copy_of.clone())),
-                yours: Some(toml::Value::String(c.copy_of.clone())),
+                game: Some(toml::Value::String(v.to_string())),
+                yours: Some(toml::Value::String(v.to_string())),
                 original: None,
-            }],
+            };
+            let mut values = vec![value("copy_of", &c.copy_of)];
+            values.extend(c.unlock.as_deref().map(|u| value("unlock", u)));
+            values.extend(c.tables.engine.as_deref().map(|e| value("engine", e)));
+            values.extend(c.tables.zero_60_factor.map(|v| value("zero_60_factor", &v.to_string())));
+            values.extend(c.tables.zero_100_factor.map(|v| value("zero_100_factor", &v.to_string())));
+            Row { kind: KIND, key: format!("car:{}", c.name), added: true, values }
         })
         .collect()
 }
@@ -228,7 +345,9 @@ impl PackRegistry {
             .map_err(|e| format!("GLOBALB.BUN: {e}"))?;
         let others: Vec<(String, std::path::PathBuf)> =
             ob_assets::mod_packs::roots().into_iter().filter(|(_, d)| Some(d.as_path()) != mod_dir).collect();
-        ob_assets::car::registry_view::View::new(&globalb, (mine, mod_dir), &others).map(PackRegistry)
+        let events = career_events(game).unwrap_or_default();
+        ob_assets::car::registry_view::View::new(&globalb, (mine, mod_dir), &others)
+            .map(|v| PackRegistry(v.with_events(events)))
     }
 }
 
@@ -237,8 +356,12 @@ impl CarRegistry for PackRegistry {
         self.0.base_cars()
     }
 
+    fn engine_cars(&self) -> Vec<String> {
+        self.0.engine_cars()
+    }
+
     fn added_cars(&self) -> Vec<AddedCar> {
-        self.0.added_cars().into_iter().map(|c| AddedCar { name: c.name, copy_of: c.copy_of, pack: c.pack }).collect()
+        self.0.added_cars().into_iter().map(|c| AddedCar { name: c.name, copy_of: c.copy_of, pack: c.pack, unlock: c.unlock, tables: c.tables }).collect()
     }
 
     fn clash(&self, name: &str) -> Option<Clash> {
@@ -291,6 +414,11 @@ impl CarRegistry for StubRegistry {
         self.base.clone()
     }
 
+    /// Every car: the file alone does not say which of them are traffic.
+    fn engine_cars(&self) -> Vec<String> {
+        self.base.clone()
+    }
+
     fn added_cars(&self) -> Vec<AddedCar> {
         self.mine.cars.iter().cloned().chain(self.others.iter().cloned()).collect()
     }
@@ -328,6 +456,9 @@ impl CarRegistry for StubRegistry {
         if !source_ok {
             add(Level::Error, format!("the car it was copied from, {}, is not in this game", car.copy_of));
         }
+        if let Some(e) = car.tables.engine.as_deref().filter(|e| !self.base.iter().any(|b| b.eq_ignore_ascii_case(e))) {
+            add(Level::Error, format!("the game has no car {e} to take the engine sound from"));
+        }
         if self.mine.cars.len() > STUB_MAX_ADDED {
             add(Level::Warning, format!("{} cars added; Studio's stand-in registry allows {STUB_MAX_ADDED}", self.mine.cars.len()));
         }
@@ -341,15 +472,7 @@ impl CarRegistry for StubRegistry {
     }
 
     fn preview_source(&self, name: &str) -> Option<String> {
-        let mut at = self.mine.get(name)?;
-        // A copy of a copy shows what the first of the chain is a copy of (bounded: a loop shows nothing).
-        for _ in 0..=self.mine.cars.len() {
-            match self.mine.get(&at.copy_of) {
-                Some(next) => at = next,
-                None => return self.base.iter().any(|b| *b == at.copy_of).then(|| at.copy_of.clone()),
-            }
-        }
-        None
+        base_of(&self.mine, name).filter(|b| self.base.contains(b))
     }
 }
 

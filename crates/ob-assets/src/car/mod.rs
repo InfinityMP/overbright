@@ -10,15 +10,16 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 
-use ob_formats::formats::bundle;
-use ob_formats::formats::bundle::{id, read_cstr, read_f32, read_u16, read_u32, read_vec3};
+use ob_asset_format::meshes::files::{self, PartFile};
+use ob_formats::formats::reader::{read_cstr, read_f32, read_u16, read_u32, read_vec3};
 use ob_formats::formats::hash::{bin_hash, bin_hash_from};
-use ob_formats::formats::parts::PartDb;
-use ob_formats::formats::solid::{Solid, parse_solid_list};
-use ob_formats::formats::texture::{Texture, parse_texture_pack};
+use ob_formats::formats::part_data::PartDb;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
 use crate::handling::{Handling, parse_handling};
 
 mod assets;
+pub mod global_tables;
 mod lights;
 mod load;
 mod lod;
@@ -36,6 +37,8 @@ pub mod registry_view;
 pub mod sample_unit;
 mod names;
 mod skin;
+#[cfg(test)]
+mod vinyl_bench;
 #[cfg(test)]
 mod vinyl_data_tests;
 mod wheels;
@@ -90,7 +93,7 @@ pub struct Car {
     /// the car has none, when the game uses [`DEFAULT_HULL`].
     pub hull: Vec<Vec3>,
     /// The hull's vertex links (0x5AFBB0's climb); empty for the default box.
-    pub hull_links: ob_formats::formats::collision::HullLinks,
+    pub hull_links: ob_formats::formats::collision_data::HullLinks,
     /// The hull's reach (0x5AE530), worked out once at load: its
     /// farthest point from the origin and its highest and lowest z, each
     /// from 0. See [`Car::hull_reach`].
@@ -138,8 +141,8 @@ pub struct Car {
     /// [`light_flares`].
     pub light_flares: Vec<crate::glow::CarFlare>,
     /// The hood, trunk and door animations
-    /// (`CARS\<CAR>\PARTS_ANIMATIONS.BIN`, [`ob_formats::formats::zam`]).
-    pub animations: Option<ob_formats::formats::zam::PartAnimations>,
+    /// (`CARS\<CAR>\PARTS_ANIMATIONS.BIN`, [`ob_formats::formats::part_anim_data`]).
+    pub animations: Option<ob_formats::formats::part_anim_data::PartAnimations>,
     /// Which animation each channel plays for the fitted parts (0x61F830).
     pub part_styles: crate::part_anim::Styles,
     /// The exhaust markers, car space (the list at render info +0x598 that
@@ -495,7 +498,7 @@ mod shared_part_tests {
         let root = crate::testkit::game_root();
         let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
         let raw = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap()).unwrap();
-        let career = bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
+        let career = ob_formats::formats::bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
         let packages = crate::performance::parse(career.child(0x34A15).unwrap().body);
         let preset = parse_presets(&globalb).into_iter().find(|p| p.name == "DDAY_PLAYER_CAR").unwrap();
         let perf = preset.perf(&packages);
@@ -524,7 +527,7 @@ mod shared_part_tests {
         let root = crate::testkit::game_root();
         let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
         let raw = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap()).unwrap();
-        let career = bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
+        let career = ob_formats::formats::bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
         let packages = crate::performance::parse(career.child(0x34A15).unwrap().body);
         let preset = parse_presets(&globalb).into_iter().find(|p| p.name == "DDAY_PLAYER_CAR").unwrap();
         let perf = preset.perf(&packages);
@@ -546,7 +549,7 @@ mod shared_part_tests {
         let root = crate::testkit::game_root();
         let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
         let raw = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap()).unwrap();
-        let career = bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
+        let career = ob_formats::formats::bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
         let packages = crate::performance::parse(career.child(0x34A15).unwrap().body);
         let preset = parse_presets(&globalb).into_iter().find(|p| p.name == "DDAY_PLAYER_CAR").unwrap();
         let perf = preset.perf(&packages);
@@ -680,7 +683,7 @@ mod shared_part_tests {
         assert!(types.iter().all(|t| t.composited_skin != t.traffic));
         let car = Car::load(&root, "PICKUP").unwrap();
         let skin = &car.textures[&skin_hash("PICKUP")];
-        assert_eq!((skin.width, skin.height, skin.format), (128, 128, ob_formats::formats::texture::PixelFormat::Dxt1));
+        assert_eq!((skin.width, skin.height, skin.format), (128, 128, ob_formats::formats::texture_data::PixelFormat::Dxt1));
     }
 
     /// 0x625AE1 / 0x6243F4: Rachel's 350Z's spoiler (group 0, at the
@@ -737,7 +740,7 @@ mod shared_part_tests {
         // not shut (0x6233D9).
         let root = crate::testkit::game_root();
         let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
-        let db = ob_formats::formats::parts::PartDb::load(&globalb).unwrap();
+        let db = ob_formats::formats::part_data::PartDb::load(&globalb).unwrap();
         let mut after = None;
         let cobra = std::iter::from_fn(|| {
             let p = db.find_after("RX7", 9, after)?;

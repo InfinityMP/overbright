@@ -420,7 +420,7 @@ fn read(rel: &str) -> std::sync::Arc<Vec<u8>> {
         return b.clone();
     }
     let root = common::game_root();
-    let p = ob_formats::formats::viv::find_ci(&root, rel).unwrap_or_else(|| panic!("seed file {rel} is not in the game"));
+    let p = ob_core::game_fs::find(&root, rel).unwrap_or_else(|| panic!("seed file {rel} is not in the game"));
     let mut b = Vec::new();
     {
         use std::io::Read;
@@ -496,8 +496,8 @@ fn seeds_of(t: &Target) -> Vec<Vec<u8>> {
             }
             Seed::Viv(file, magic) => {
                 let root = common::game_root();
-                let p = ob_formats::formats::viv::find_ci(&root, file).unwrap_or_else(|| panic!("{file} is not in the game"));
-                let viv = ob_formats::formats::viv::Viv::open(&p).unwrap_or_else(|| panic!("{file} does not open"));
+                let p = ob_core::game_fs::find(&root, file).unwrap_or_else(|| panic!("{file} is not in the game"));
+                let viv = ob_asset_format::sound_archive::SoundArchive::open_file(&p).unwrap_or_else(|| panic!("{file} does not open"));
                 let mut all = Vec::new();
                 for e in &viv.entries {
                     if let Some(h) = viv.read_range(e, 0, 4096)
@@ -605,7 +605,20 @@ fn zip() -> Vec<u8> {
 }
 
 fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
+    // The synthetic media of crates/ob-assets/tests/media (made by make_fixtures.py; no game file).
+    let media = |names: &[&str]| -> Vec<Vec<u8>> {
+        names.iter().map(|n| std::fs::read(format!("{}/crates/ob-assets/tests/media/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap()).collect()
+    };
     match kind {
+        "media_audio" => media(&["tone.flac", "tone.ogg", "tone.opus", "tone.mp3"]),
+        "open_audio" => vec![
+            b"schema = \"ob.mix-map/1.0\"\nname = \"X\"\n\n[[section]]\nevent = [[1, 2, 3, 4, 5, 6, 7]]\n".to_vec(),
+            b"schema = \"ob.reverb-preset/1.0\"\nname = \"X\"\nversion = 0x0B00\n".to_vec(),
+            b"schema = \"ob.sound-bank/1.0\"\nbank = \"A/B\"\nimage = { file = \"B.bin\", offset = 0, count = 64, layout = \"abk_image\" }\nmodule_count = 1\n".to_vec(),
+            ob_asset_format::audio::Fx { version: 0x0B00, configs: vec![Default::default(); 6] }.encode(),
+        ],
+        "open_movie" => vec![b"\x20schema = \"ob.movie/1.0\"\nname = \"X\"\n".to_vec(), b"\x08DKIF\0\0\x20\0VP61".to_vec()],
+        "media_movie" => media(&["bars.ivf", "bars.webm", "bars.mkv", "bars_flac.mkv"]),
         "tpf" => vec![zip(), b"0x12345678|SPEED2.EXE_0x12345678.dds\n0xABCDEF01|x.dds\n".to_vec()],
         "texwizard" => vec![
             br#"{ "textures": [ [ "ROAD", "_ROAD" ], [ "0x1234ABCD", "0xBEEF" ], ], // a comment
@@ -619,6 +632,13 @@ fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
                 v.push(common::private("tests/fixtures/native_saves/career_complete.sav").to_vec());
             }
             v
+        }
+        // The example run files of the format's docs, and one with the portable-run keys.
+        "obrun" => {
+            let ex = |n: &str| std::fs::read(format!("{}/docs/modding/asset-format/examples/runs/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let replay = String::from_utf8(ex("replay.obrun")).unwrap();
+            let portable = replay.replacen('\n', &format!(" math=1 build={} inputs=1\n", ob_verify::build()), 1);
+            vec![ex("race.obrun"), ex("drive.obrun"), ex("ai.obrun"), replay.into_bytes(), portable.into_bytes()]
         }
         "options" => {
             let mut s = ob_menus::frontend::options::Settings::default();
@@ -652,7 +672,7 @@ fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
         }
         "vp6" => {
             if cfg!(ob_game) {
-                let m = ob_assets::movie::Movie::parse(read("MOVIES/blank.vp6").to_vec()).expect("blank.vp6");
+                let m = ob_formats::formats::movie::Movie::parse(read("MOVIES/blank.vp6").to_vec()).expect("blank.vp6");
                 m.frames.iter().take(4).map(|(_, c)| m.payload(c).to_vec()).collect()
             } else {
                 Vec::new()

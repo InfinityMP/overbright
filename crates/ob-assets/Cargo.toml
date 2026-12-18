@@ -14,9 +14,16 @@ links = "ob_assets"
 # game's data, the front end's parsers, the texture packs and mods, the map tools' world side). On the layers
 # below it only; no window or audio crate, checked by scripts/checks/crate_layers.sh.
 [dependencies]
-# FLAC engine recordings of mod packs (`engine_sounds`): a pure-Rust decoder, MPL-2.0 (GPL-3.0-compatible), FLAC
-# only (THIRD-PARTY-NOTICES.md).
-symphonia = { version = "0.5.5", default-features = false, features = ["flac"] }
+# Open audio files of mod packs (FLAC engine recordings, `engine_sounds`; sounds, speech lines and movie soundtracks,
+# `media`): Symphonia's pure-Rust decoders, MPL-2.0 (GPL-3.0-compatible), only these formats and codecs built in
+# (THIRD-PARTY-NOTICES.md, docs/developing/media-licences.md).
+symphonia = { version = "0.5.5", default-features = false, features = ["flac", "ogg", "vorbis", "mp3", "wav", "pcm"] }
+# Opus (RFC 6716) for pack sounds and movie soundtracks: pure Rust, no unsafe code, MIT OR Apache-2.0.
+opus-decoder = "0.1.1"
+# AV1 replacement movies (feature `av1`, `media::av1`): rav1d, the Rust port of dav1d (BSD-2-Clause), and the Matroska /
+# WebM reader (Zlib OR MIT OR Apache-2.0). Both pure Rust; rav1d's optional assembly needs nasm and is off here.
+rav1d = { version = "1.1.0", default-features = false, features = ["bitdepth_8", "bitdepth_16"], optional = true }
+matroska-demuxer = { version = "0.8.2", optional = true }
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
 ob-map = { path = "../ob-map" }
@@ -47,6 +54,8 @@ libc.workspace = true
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
+# The test city: a world made from our own generated data (issue #92).
+ob-testcity = { path = "../ob-testcity" }
 # The lower crates' test helpers (their `dev-harness` hooks), on for this crate's own test build only.
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
 ob-formats = { path = "../ob-formats", features = ["dev-harness"] }
@@ -54,5 +63,10 @@ ob-map = { path = "../ob-map", features = ["dev-harness"] }
 ob-settings = { path = "../ob-settings", features = ["dev-harness"] }
 
 [features]
+# AV1 replacement movies (IVF, WebM, MKV). Off for the crates that never play a movie (the world and the servers).
+av1 = ["dep:rav1d", "dep:matroska-demuxer"]
+# rav1d's assembly kernels (x86-64 and ARM64): a build needs nasm (x86-64) and is faster to decode with; the shipping
+# build leaves it off unless its image has nasm (docs/developing/media-licences.md).
+av1-asm = ["av1", "rav1d/asm"]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).
 dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness", "ob-map/dev-harness", "ob-settings/dev-harness"]

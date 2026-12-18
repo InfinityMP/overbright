@@ -5,8 +5,8 @@ Status: **draft 1 — stage 0 and the graduation machinery implemented** (`crate
 #97 (the `cars` kind, unit `global`, is the first: [cars.md](cars.md)). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
 apply. Schema of the import record: [`schemas/import.schema.json`](schemas/import.schema.json).
 
-The importer turns the player's own installed copy of the game into a base set, once. It is the only part of
-Overbright that reads the original game's file formats; everything else reads the base set.
+The importer turns the player's own installed copy of the game into a base set, once. The game then reads
+the set's open files, and the original's bytes where the set holds no open file (§4.3.1).
 
 Prior art taken: an edition database with per-file hashes and an order-independent identity (OpenGOAL's extractor,
 https://github.com/open-goal/jak-project; OpenTTD's base-set files with per-file checksums,
@@ -194,6 +194,25 @@ for one kind its own).
   in-place patchers and other tools writing into it. When it notices that the folder changed (size, time, inode of
   its files), it says so once and offers to bring the change in as a mod or to ignore it.
 
+#### 4.3.1 Who reads the original's encodings
+
+The game's crates take typed data from `ob-asset-format`, which reads it from the open files of the mounted set and,
+where the set holds none, from the original's bytes. `scripts/checks/original_readers.py` checks this: its list
+(`original-readers.txt`) names the crates that still call a parser of the original's encodings, each with the reason.
+
+- **Data no kind holds as open files** (the stitch sounds' records, the light materials, the world's triggers, the
+  markers and the collision volume in a car's geometry) is read by the layer too, from the bytes
+  [`game_fs`](#reading-through-the-asset-layer) gives for the file, which a set gives back exactly.
+- **The control files of the speech and the music** (`.csi`, `.evt`, `.idx`, `.mpf`) are read from the residual's shadow
+  copy, not from `bank.toml` and `map.toml`: the import has proven that both hold the same values (Eq1), and the copy is
+  read without parsing text when the game starts.
+- **Decoding a stored bitstream is not reading an original container.** The open files keep the sounds, the speech, the
+  music and the movies' pictures in their original coding and are never encoded again, so the game needs the decoders
+  with a set mounted too. A decoder takes one block, frame or header as a slice and knows no file layout. They stay
+  beside the code that plays them: EA-XA, MicroTalk and EALayer3 in `ob_audio::audio::codec`, the movies' EA-XA in
+  `ob_assets::movie`. VP6 and the tags of EA's audio header, which more than one crate uses, are `ob_formats::codecs`.
+- **Mod files are not the game's files.** TexMod packages are read by `ob-assets`, the cars a player imports by Studio.
+
 ## 5. Steps
 
 | Step | Work | Reference desktop [guess] |
@@ -345,6 +364,35 @@ the game folder (a linked set, §4.2, is for developers only); the player frees 
 need is the base set plus the staging overhead (none: staging is the final folder until the rename) plus the cache's
 first cook. Per-kind sizes are on the kind pages; the totals are in [parity.md](parity.md) §4. The `base` location
 can be moved to another drive (`locations.txt`, docs/playing/platform-dirs.md).
+
+**Graduation needs more than the import.** The import alone is the original's size (the reference install: 1.80 GB of
+files become a base set of 1.80 GB). Graduating every kind makes a set of **about 2.7 GB** (measured on the reference
+install, fully graduated; 2.70 GB with the audio and the movies, which are not graduated and stay as they are, 0.28 GB):
+39 % (1.05 GB) is the original files kept beside the open ones (the compressed packs have no encoder), 24 % (0.64 GB)
+the 29 cars' vinyl images, 22 % (0.60 GB) solids as glTF, 10 % (0.26 GB) the images of the plain packs, and everything
+else under 5 %. The vinyl images are the reason the set is not 20 GB: each car has 1,787 to 1,791 of them, 512 × 512
+palette pixels with 7 levels (627 MB per car), and they are stored as **KTX 2.0 files with Zstandard levels**
+(textures.md §3.3), 22 MB per car; stored whole (version 2 of the textures kind) they made a set of 20.5 GB. The images of
+the other block-compressed packs (car textures, magazines) of 64 KiB or more are stored the same way; the plain packs'
+images and the small ones stay uncompressed and mapped. A set graduated before that (textures version 2) stays readable
+as it is; `overbright-import plan` lists its units as `Regraduate` with a note, and `graduate` re-derives them from the
+set's own files, one unit at a time (the new bundle is written beside the old one: the estimate's peak counts the old
+copies in flight, not the 20 GB the old bundles hold). A graduation therefore:
+
+1. **Estimates before it writes.** Every kind states how many bytes of the new bundle each of its files makes
+   (`Kind::estimate`, a required method: a kind without one does not compile). A kind that can work the size out from
+   the file answers *computed*; the others answer *measured*: a factor per file pattern measured on a fully graduated set
+   (a car's vinyl pack as a fixed part, 23 MB, plus the kept shadow), with a margin of 10 % (3 % on a fixed part). The need is the
+   sum of the growth of the units to do plus the old bundles of the units in flight (a new bundle is written beside
+   the old one). `overbright-import plan` prints it per kind and in total, and `graduate` prints it before the first
+   unit; `overbright-import estimate --set <dir> --against <dir>` compares it with an existing set. The reference
+   set's estimate is 11 % above its real size (2.69 GB for 2.42 GB), and no unit is below.
+2. **Refuses what does not fit**, in the import's words ("graduating needs 20.5 GB, 9.8 GB free on /home"), before
+   anything is written (`IMP.2`).
+3. **Checks again while it runs**: before each unit starts (room for its estimate), before the record is rewritten
+   (room for a second copy of it) and after each commit (room for what is left). When it fails, or a write fails with
+   "no space", the run stops: units already committed stay graduated and usable, the unit being worked on is as it was,
+   no `.new` file stays, and the message says how many units are done. The next run continues with the rest.
 
 ## 11. Legal and privacy notes
 

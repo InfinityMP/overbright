@@ -32,6 +32,7 @@ fx       fail    report
 vis      fail    report
 envf     fail    report
 aud      fail    report
+root     fail    report
 # Image classes of the racing bench's α = 0 frames (perf.sh rate_gates, rateimg.py). orig (Original), step
 # (Extreme with Anti-Aliasing 5, no volumetric fog) and hist (Extreme: the volumetric fog's history, the light
 # streaks, the motion blur's motion and noise phase, all on the ticks) and trail0 (step with Light Trails off: a 30 Hz

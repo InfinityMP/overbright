@@ -2,6 +2,7 @@
 //! `GameData`, and `Game::new`. The owners live with their behaviour
 //! (`shell::cadence::Pacing`, `loads::Loads`, `sim::SimSession` …).
 use crate::*;
+use ob_world::race::AiData;
 
 /// Ray Traced reflections (docs/notes/graphics/reflections.md "Ray-traced reflections (experimental)"): the frame's
 /// ray-query scene (the world, the cars where they are) for `ssr`.
@@ -50,6 +51,8 @@ pub(crate) struct Game {
     pub(crate) online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
     pub(crate) online_play: crate::online_race::OnlinePlay,
+    /// Verified time trials (#734): None unless the launcher set verified play up with a server listed.
+    pub(crate) trials: Option<crate::trials::Trials>,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
@@ -101,7 +104,7 @@ pub(crate) struct GameData {
     pub(crate) assets: Assets,
     pub(crate) career: CareerData,
     /// The part database (GLOBALB 0x80034602).
-    pub(crate) parts: ob_formats::formats::parts::PartDb,
+    pub(crate) parts: ob_formats::formats::part_data::PartDb,
     /// The car types: GLOBALB's 46 in type-index order, then the added cars of the mounted packs (positions from
     /// `ob_assets::car::NATIVE_CAR_TYPES` on; each one's type index is its `handling.type_index`, from 47). Native
     /// tables and the native save read only the first 46.
@@ -113,19 +116,19 @@ pub(crate) struct GameData {
     /// The preset rides (GLOBALB 0x30220).
     pub(crate) presets: Vec<ob_assets::car::Preset>,
     /// MAGAZINES_FRONTEND.BIN's photo-shoot cameras and setups.
-    pub(crate) magazines: Option<ob_formats::formats::magazines::Magazines>,
+    pub(crate) magazines: Option<ob_formats::formats::magazine_data::Magazines>,
     /// G35: the run's caches of what the game files give.
     pub(crate) caches: std::sync::Arc<Caches>,
 }
 
 impl GameData {
-    /// The type index the program's index-keyed tables (engine sound and the like) are read at for the car type
-    /// `name`: its place for a base type, its base car's for an added one (`ob_assets::car::added::table_index`);
-    /// 0 for a name the game does not have.
-    pub(crate) fn table_index(&self, name: &str) -> usize {
+    /// The type index the program's engine sound tables are read at for the car type `name`: its place for a base
+    /// type; for an added one the car its pack names as its engine, else its base car
+    /// (`ob_assets::car::added::sound_index_of`); 0 for a name the game does not have.
+    pub(crate) fn sound_type(&self, name: &str) -> usize {
         match self.car_types.iter().position(|t| t.name == name) {
             Some(i) if i < ob_assets::car::NATIVE_CAR_TYPES => i,
-            Some(i) => ob_assets::car::added::table_index(self.car_types[i].handling.type_index),
+            Some(i) => ob_assets::car::added::sound_index_of(self.car_types[i].handling.type_index),
             None => 0,
         }
     }
@@ -175,6 +178,8 @@ impl Game {
         let early = early();
         let root = ob_core::game_root();
         let _t = ob_core::prof::span("Game::new");
+        // The map mods' road edits are in every route file read from here on (none without such a mod).
+        ob_assets::tools::map::road_source::use_mods();
         // The front end's packages and the career's data load side by side.
         let (assets, data, beside) = std::thread::scope(|s| {
             let assets = s.spawn(|| Assets::load(&root));
@@ -185,7 +190,7 @@ impl Game {
         let (assets, mut data) = (assets?, data?);
         let route_triggers = career::RouteTriggers::load(&root);
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))?;
-        let mut parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
+        let mut parts = ob_asset_format::game_tables::part_db(&globalb)?;
         let mut car_types = ob_assets::car::parse_car_types(&globalb)?;
         // Opt-in (`enh.car_sound_tuner`): a Car Sound Tuner install's car sound records (scripts/CarSoundData), read
         // the way its plugin reads them; off, the executable's.
@@ -267,6 +272,7 @@ impl Game {
             ghost: None,
             online: Default::default(),
             online_play: Default::default(),
+            trials: None,
             feed: None,
             fe: menus::FeState::new(boot_profiles),
             save_flow: Default::default(),

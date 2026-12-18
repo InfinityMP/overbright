@@ -24,6 +24,8 @@
 use glam::{Mat3, Vec3};
 use serde::{Deserialize, Serialize};
 
+use ob_formats::formats::route_edit::{Lanes, PointKey, RoadKey, RoadPoint};
+
 use super::format::{CustomRace, MAX_CHECKPOINTS, MAX_GRID, MapMod, PropEdit, PropRef, RaceKind};
 
 /// What a race edit works on (in JSON `checkpoint`, `grid`, `start`,
@@ -36,10 +38,12 @@ pub enum RacePart {
     Grid,
     Start,
     Finish,
+    /// A point of the race's AI line (`ai_line`): the racing line its opponents drive.
+    AiLine,
 }
 
 impl RacePart {
-    pub const ALL: [RacePart; 4] = [RacePart::Checkpoint, RacePart::Grid, RacePart::Start, RacePart::Finish];
+    pub const ALL: [RacePart; 5] = [RacePart::Checkpoint, RacePart::Grid, RacePart::Start, RacePart::Finish, RacePart::AiLine];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -47,6 +51,7 @@ impl RacePart {
             RacePart::Grid => "Start grid",
             RacePart::Start => "Start line",
             RacePart::Finish => "Finish line",
+            RacePart::AiLine => "AI line",
         }
     }
 }
@@ -86,6 +91,12 @@ pub enum Refused {
     NoMesh,
     /// The mod has no placed lamp of that id.
     NoLamp,
+    /// The region has no such road, or the road no such point or join.
+    NoRoad,
+    /// A road keeps two points, and is split between its ends.
+    RoadEnd,
+    /// The two roads do not meet there.
+    RoadsApart,
     /// A value out of range: a position off the map or not a number, an
     /// id or a text the file format does not allow, a lap count.
     BadValue,
@@ -108,6 +119,9 @@ impl std::fmt::Display for Refused {
             Refused::NotAdded => "Only a prop this mod added gets collision from its mesh",
             Refused::NoMesh => "The model has no mesh to build collision from",
             Refused::NoLamp => "The map mod has no such lamp",
+            Refused::NoRoad => "There is no such road, road point or join",
+            Refused::RoadEnd => "A road keeps two points, and is split between its ends",
+            Refused::RoadsApart => "The two roads do not meet there",
             Refused::BadValue => "Value out of range",
         })
     }
@@ -232,6 +246,75 @@ pub enum Op {
     },
     /// Take a placed lamp away. "Remove lamp ID".
     RemoveLamp { id: String },
+
+    // ---- roads ----
+    /// A new road through `points`, or the added road of this `id` with other points, lanes or joins. A new
+    /// road's ends are joined to `start` and `end`, each a road's number or an added road's id; `lanes` left out
+    /// keeps the road's (a new one: one lane each way). `points` left out keeps them. "Add road ID" / "Change
+    /// road ID".
+    PutRoad {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        points: Option<Vec<RoadPoint>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lanes: Option<Lanes>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<RoadKey>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<RoadKey>,
+    },
+    /// Move a road's point to `position` and/or give it other half widths (left, right, metres). "Move road
+    /// point N of ROAD" / "Change width of ROAD".
+    EditRoadPoint {
+        road: RoadKey,
+        point: PointKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<[f32; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<[f32; 2]>,
+    },
+    /// A new point of a road after its point `after`, on the road's middle where `position` is left out. "Add
+    /// point to ROAD".
+    InsertRoadPoint {
+        road: RoadKey,
+        after: PointKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<[f32; 3]>,
+    },
+    /// Take a road's point out. "Delete road point N of ROAD".
+    DeleteRoadPoint { road: RoadKey, point: PointKey },
+    /// Give a road other traffic lanes. "Lanes of ROAD".
+    SetRoadLanes { road: RoadKey, lanes: Lanes },
+    /// Cut a road in two at a point; the later part gets the name `id` (`road-<n>` when left out) and stays joined
+    /// to the first. "Split ROAD".
+    SplitRoad {
+        road: RoadKey,
+        point: PointKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
+    /// Join two roads where they meet nearest `at`: an added road's end on the other is tied to it there, two
+    /// crossing roads get turns from each into the other. "Join A and B".
+    JoinRoads { a: RoadKey, b: RoadKey, at: [f32; 2] },
+    /// Take a join away: the join of this id, or an added road's end (`start` or `end`). "Take apart ROAD".
+    SeparateRoads {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        join: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        road: Option<RoadKey>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<RoadEnd>,
+    },
+    /// Take a road out: an added one leaves the mod, an original one carries no traffic any more and no one finds
+    /// a way over it. "Delete ROAD".
+    DeleteRoad { road: RoadKey },
+    /// Put an original road back as the original has it, or only its point `point`. "Reset ROAD".
+    ResetRoad {
+        road: RoadKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        point: Option<PointKey>,
+    },
 
     // ---- collision ----
     /// Take a piece of static collision out: an original face (a wall or
@@ -375,6 +458,9 @@ pub struct Change {
     /// The race point the op made or moved last (after it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point: Option<RacePoint>,
+    /// The road the op made or changed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road: Option<RoadKey>,
 }
 
 impl Op {
@@ -398,6 +484,20 @@ impl Op {
             Op::PutLamp { id, .. } if map.lamps.iter().any(|l| l.id == *id) => format!("Change lamp {id}"),
             Op::PutLamp { id, .. } => format!("Place lamp {id}"),
             Op::RemoveLamp { id } => format!("Remove lamp {id}"),
+            Op::PutRoad { id: Some(id), .. } if map.roads.iter().any(|c| c.edit.id() == Some(id)) => format!("Change road {id}"),
+            Op::PutRoad { id, .. } => format!("Add road {}", id.clone().unwrap_or_else(|| map.fresh_road_id("road"))),
+            Op::EditRoadPoint { road, position: None, .. } => format!("Change width of {}", road_name(road)),
+            Op::EditRoadPoint { road, point, .. } => format!("Move {} of {}", road_point_name(point), road_name(road)),
+            Op::InsertRoadPoint { road, .. } => format!("Add point to {}", road_name(road)),
+            Op::DeleteRoadPoint { road, point } => format!("Delete {} of {}", road_point_name(point), road_name(road)),
+            Op::SetRoadLanes { road, .. } => format!("Lanes of {}", road_name(road)),
+            Op::SplitRoad { road, .. } => format!("Split {}", road_name(road)),
+            Op::JoinRoads { a, b, .. } => format!("Join {} and {}", road_name(a), road_name(b)),
+            Op::SeparateRoads { join: Some(id), .. } => format!("Take apart {id}"),
+            Op::SeparateRoads { road, .. } => format!("Take apart {}", road.as_ref().map_or_else(|| "roads".into(), road_name)),
+            Op::DeleteRoad { road } => format!("Delete {}", road_name(road)),
+            Op::ResetRoad { road, point: None } => format!("Reset {}", road_name(road)),
+            Op::ResetRoad { road, point: Some(p) } => format!("Reset {} of {}", road_point_name(p), road_name(road)),
             Op::RemoveCollision { target: CollisionKey::Original(_) } => "Remove wall".into(),
             Op::RemoveCollision { target: CollisionKey::Drawn(id) } => format!("Remove {id}"),
             Op::DrawWall { .. } => "Draw wall".into(),
@@ -428,6 +528,13 @@ impl Op {
                 }
                 RacePart::Start => "Place start line".into(),
                 RacePart::Finish => "Place finish line".into(),
+                RacePart::AiLine => {
+                    let n = map.races.iter().find(|r| r.id == *race).map_or(0, |r| r.ai_line.len());
+                    match index {
+                        Some(i) if *i < n => format!("Insert AI line point {}", i + 1),
+                        _ => format!("Add AI line point {}", n + 1),
+                    }
+                }
             },
             Op::MovePoint { point, .. } => format!("Move {}", point_name(*point)),
             Op::DeletePoint { point, .. } => format!("Delete {}", point_name(*point)),
@@ -463,6 +570,30 @@ impl Op {
     }
 }
 
+/// One end of an added road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoadEnd {
+    Start,
+    End,
+}
+
+/// A road as the undo list and the panels name it: "road 469", an added one by its id.
+pub fn road_name(road: &RoadKey) -> String {
+    match road {
+        RoadKey::Original(n) => format!("road {n}"),
+        RoadKey::Added(id) => id.clone(),
+    }
+}
+
+/// A road's point as the undo list and the panels name it: "point 4" (from 1), an inserted one by its id.
+pub fn road_point_name(point: &PointKey) -> String {
+    match point {
+        PointKey::Index(n) => format!("point {}", u32::from(*n) + 1),
+        PointKey::Added(id) => id.clone(),
+    }
+}
+
 /// The name a prop goes by in the undo list: its solid's name.
 pub fn prop_name(map: &MapMod, key: &PropKey) -> String {
     match key {
@@ -482,6 +613,17 @@ pub fn point_name(p: RacePoint) -> String {
         RacePart::Grid => format!("grid slot {}", p.index + 1),
         RacePart::Start => "start line".into(),
         RacePart::Finish => "finish line".into(),
+        RacePart::AiLine => format!("AI line point {}", p.index + 1),
+    }
+}
+
+/// `text` with its first letter lower case, as a label goes after a verb ("Move checkpoint 3"); a name in capitals
+/// ("AI line point 2") keeps them.
+pub fn lower_first(text: &str) -> String {
+    let mut c = text.chars();
+    match c.next() {
+        Some(f) if !c.clone().next().is_some_and(char::is_uppercase) => f.to_lowercase().chain(c).collect(),
+        _ => text.to_string(),
     }
 }
 
@@ -502,6 +644,7 @@ pub fn max_points(part: RacePart) -> usize {
         RacePart::Checkpoint => MAX_CHECKPOINTS,
         RacePart::Grid => MAX_GRID,
         RacePart::Start | RacePart::Finish => 1,
+        RacePart::AiLine => super::format::MAX_AI_LINE,
     }
 }
 

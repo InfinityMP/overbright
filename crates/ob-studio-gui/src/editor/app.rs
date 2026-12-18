@@ -295,6 +295,10 @@ pub struct Cli {
     pub run: Option<menu::Command>,
     /// The collision layer shown (`--collision off|invisible|all`).
     pub collision: Option<super::collision::Show>,
+    /// The districts layer shown, with district N selected (`--districts`, `--district N`).
+    pub districts: Option<Option<usize>>,
+    /// The roads layer shown for editing, with this road selected (`--roads`, `--road KEY`).
+    pub road: Option<Option<String>>,
     /// The 3D camera placed (`--camera x,y,z[,yaw,pitch]`, metres and
     /// degrees; yaw 0 looks along +Y).
     pub camera: Option<[f32; 5]>,
@@ -322,12 +326,14 @@ impl Default for Cli {
             dialog: None,
             run: None,
             collision: None,
+            districts: None,
+            road: None,
             camera: None,
         }
     }
 }
 
-pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--camera x,y,z[,yaw,pitch]]";
+pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--camera x,y,z[,yaw,pitch]]";
 
 impl Cli {
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli> {
@@ -368,10 +374,10 @@ impl Cli {
                     })
                 }
                 "--tool" => {
-                    let v = val("--tool")?.to_ascii_lowercase();
+                    let v = val("--tool")?.to_ascii_lowercase().replace(['-', '_'], " ");
                     c.tool =
                         Some(menu::Tool::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(&v)).with_context(
-                            || format!("--tool: `{v}` (select, move, rotate, checkpoint, start, finish or grid)"),
+                            || format!("--tool: `{v}` (select, move, rotate, checkpoint, start, finish, grid or ai-line)"),
                         )?);
                 }
                 "--view" => {
@@ -422,6 +428,10 @@ impl Cli {
                             .with_context(|| format!("--collision: `{v}` (off, invisible or all)"))?,
                     );
                 }
+                "--districts" => c.districts = Some(c.districts.flatten()),
+                "--district" => c.districts = Some(Some(val("--district")?.parse().context("--district: not a number")?)),
+                "--roads" => c.road = Some(c.road.flatten()),
+                "--road" => c.road = Some(Some(val("--road")?)),
                 "--camera" => {
                     let v = val("--camera")?;
                     let n: Vec<f32> = v
@@ -536,6 +546,31 @@ pub fn pointer_taken(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(pointer_taken_id()).unwrap_or(false))
 }
 
+fn covered_id() -> egui::Id {
+    egui::Id::unique("editor.covered")
+}
+
+/// Say which part of the view a panel covers ([`App::covered`]): the overlays and the view's own buttons are neither drawn
+/// nor clicked there. They are painted in layers above the panel.
+pub(super) fn set_covered(ctx: &egui::Context, by: Option<egui::Rect>) {
+    ctx.data_mut(|d| d.insert_temp(covered_id(), by));
+}
+
+/// What is left of the view `rect` beside the panel over it ([`set_covered`]).
+pub(super) fn uncovered(ctx: &egui::Context, rect: egui::Rect) -> egui::Rect {
+    let by = ctx.data(|d| d.get_temp::<Option<egui::Rect>>(covered_id())).flatten();
+    match by.filter(|c| c.intersects(rect)) {
+        Some(c) => rect.with_max_x(c.left().clamp(rect.left(), rect.right())),
+        None => rect,
+    }
+}
+
+/// Whether the pointer is over the panel that lies over the view `rect` ([`set_covered`]).
+pub(super) fn on_panel(ctx: &egui::Context, rect: egui::Rect) -> bool {
+    let free = uncovered(ctx, rect);
+    ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| rect.contains(p) && !free.contains(p))
+}
+
 /// Whether the camera flies (right button held over the viewport): the
 /// single-letter keys are then the camera's.
 pub fn flying(ctx: &egui::Context) -> bool {
@@ -554,11 +589,12 @@ impl Panels {
         props.borrow_mut().tool = super::props::Tool::Select;
         Panels {
             viewport: Box::new(super::viewport::Viewport::new()),
-            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps), Box::new(super::places::TreePlaces)],
+            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps), Box::new(super::places::TreePlaces), Box::new(super::districts::TreeDistricts), Box::new(super::road_edit::TreeRoads)],
             properties: vec![
                 Box::new(parts::PropsPanel(props.clone())),
                 Box::new(parts::RacesPanel(races.clone())),
                 Box::new(super::places::PlacesPanel),
+                Box::new(super::districts::DistrictsPanel),
             ],
             tabs: vec![
                 ("browser", "Prop browser", Box::new(parts::BrowserTab(browser.clone()))),
@@ -578,9 +614,11 @@ impl Panels {
                 // Under the props' and races' marks.
                 Box::new(crate::studio::preview::GhostOverlay),
                 Box::new(super::collision::CollisionOverlay::default()),
+                Box::new(super::districts::DistrictsOverlay),
                 Box::new(super::places::PlacesOverlay),
                 Box::new(super::testplay::SpawnMarker),
                 Box::new(super::lamps::LampOverlay),
+                Box::new(super::road_edit::RoadsOverlay),
                 Box::new(parts::PropsOverlay { props: props.clone(), browser: browser.clone() }),
                 Box::new(parts::RacesOverlay { races: races.clone(), dragging: false }),
                 Box::new(super::sim::SimOverlay(sim.clone())),
@@ -619,7 +657,10 @@ mod parts {
                 if !s.selection.is_empty() {
                     s.lamps.selected = None;
                 }
-                if crate::editor::lamps::panel(s, ui) {
+                if (!s.selection.is_empty() || s.lamps.selected.is_some() || s.wall.is_some()) && s.road_edit.armed.is_none() {
+                    s.road_edit.selected = None;
+                }
+                if crate::editor::lamps::panel(s, ui) || crate::editor::road_edit::panel(s, ui) {
                     return;
                 }
                 self.0.borrow_mut().ui(s, ui);
@@ -1045,6 +1086,9 @@ pub struct App {
     pub layout: Layout,
     /// The view's rectangle in the last frame (points).
     pub view_rect: egui::Rect,
+    /// What lies over the view this frame (the inspector's drawer in a narrow window): the overlays neither draw nor
+    /// take the pointer there.
+    pub covered: Option<egui::Rect>,
     /// The tree was a rail in the last frame.
     pub tree_rail: bool,
     /// A fixed clock (`--shot`): no frame time in the status bar, the
@@ -1153,6 +1197,7 @@ impl App {
             untaken: Vec::new(),
             layout: Layout::default(),
             view_rect: egui::Rect::NOTHING,
+            covered: None,
             tree_rail: false,
             fixed_clock: false,
             shot_hover: None,
@@ -1704,6 +1749,24 @@ impl App {
                     s.places.on = !s.places.on;
                 }
             }
+            A::Districts => {
+                if let Some(s) = self.state.as_mut() {
+                    s.districts.on = !s.districts.on;
+                }
+            }
+            A::EditRoads => {
+                if let Some(s) = self.state.as_mut() {
+                    s.road_edit.on = !s.road_edit.on;
+                    if !s.road_edit.on {
+                        s.road_edit.armed = None;
+                    }
+                }
+            }
+            A::AddRoad => {
+                if let Some(s) = self.state.as_mut() {
+                    super::road_edit::arm_road(s);
+                }
+            }
             A::RaceBarriers => {
                 if let Some(s) = self.state.as_mut() {
                     s.race_barriers = !s.race_barriers;
@@ -1772,6 +1835,7 @@ impl App {
                     }
                     s.selection.clear();
                     s.wall = None;
+                    s.road_edit.armed = None;
                     s.draw = Some(d);
                 }
             }
@@ -2108,20 +2172,31 @@ impl App {
             u.ui(s, ui);
         }
         let rest = ui.available_rect_before_wrap();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| Self::view_rest(s, p, &mut self.view_rect, ui));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
+            Self::view_rest(s, p, &mut self.view_rect, self.covered, ui)
+        });
     }
 
     /// The view in the centre's rectangle left by the strips under it.
-    fn view_rest(s: &mut EditorState, p: &mut Panels, view_rect: &mut egui::Rect, ui: &mut egui::Ui) {
+    fn view_rest(
+        s: &mut EditorState,
+        p: &mut Panels,
+        view_rect: &mut egui::Rect,
+        covered: Option<egui::Rect>,
+        ui: &mut egui::Ui,
+    ) {
         // The overlays first (their own layer above the viewport's image),
         // so the viewport knows whether they took the pointer; each sees
         // whether one before it did.
         let rect = ui.max_rect();
         *view_rect = rect;
         let layer = egui::LayerId::new(OVERLAY_ORDER, egui::Id::unique("editor.viewport.overlay"));
-        let painter = ui.ctx().layer_painter(layer).with_clip_rect(rect);
-        let mut taken = false;
-        ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), false));
+        set_covered(ui.ctx(), covered);
+        let free = uncovered(ui.ctx(), rect);
+        let painter = ui.ctx().layer_painter(layer).with_clip_rect(free);
+        // A press on a panel over the view is the panel's.
+        let mut taken = on_panel(ui.ctx(), rect);
+        ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), taken));
         for o in p.overlays.iter_mut() {
             taken |= o.overlay(s, ui.ctx(), &painter, rect);
             ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), taken));
@@ -2857,6 +2932,21 @@ pub fn apply_cli_view(app: &mut App, cli: &Cli) {
         if let Some(c) = cli.collision {
             s.collision = c;
         }
+        if let Some(n) = cli.districts {
+            s.districts.on = true;
+            s.districts.selected = n;
+        }
+        if let Some(road) = &cli.road {
+            s.road_edit.on = true;
+            if let Some(k) = road.as_ref().and_then(|k| k.parse().ok()) {
+                let shown = s.session.road_view().road(&k).map(|r| (r.points[r.points.len() / 2].position, r.length()));
+                super::road_edit::select(s, k, None);
+                if let Some((middle, length)) = shown {
+                    let back = (length * 0.5).clamp(30.0, 250.0);
+                    s.camera = ob_core::draw::camera::Camera::looking_at(middle + glam::Vec3::new(-0.6 * back, -0.8 * back, 0.8 * back), middle);
+                }
+            }
+        }
         if let Some([x, y, z, yaw, pitch]) = cli.camera {
             s.camera.position = glam::Vec3::new(x, y, z);
             (s.camera.yaw, s.camera.pitch) = (yaw.to_radians(), pitch.to_radians());
@@ -3530,6 +3620,7 @@ mod tests {
             "Start",
             "Finish",
             "Grid",
+            "AI line",
             "Undo",
             "Redo",
             "Save",

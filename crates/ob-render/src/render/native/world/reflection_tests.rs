@@ -94,14 +94,14 @@ fn environment_capture_enhanced_detail_and_native_restore() {
     let _globals = crate::qol::test_globals();
     let gpu = pollster::block_on(Gpu::new(None, wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()))).unwrap();
     let mut world = World::default();
-    world.solids.push(ob_formats::formats::solid::Solid {
+    world.solids.push(ob_formats::formats::solid_data::Solid {
         name: "capture fixture".into(), hash: 1,
         bbox_min: [-1.0, -1.0, -1.0], bbox_max: [1.0, 1.0, 1.0],
         textures: vec![], normals: vec![], light_materials: vec![],
         vertices: [[0.0, -1.0, -1.0], [0.0, 1.0, -1.0], [0.0, 0.0, 1.0]].into_iter()
             .map(|position| Vertex { position, color: [255; 4], uv: [0.0; 2] }).collect(),
         indices: vec![0, 1, 2, 2, 1, 0],
-        materials: vec![ob_formats::formats::solid::Material { texture_slot: 0, light_material: 255, first_index: 0, index_count: 6, flags: 0 }],
+        materials: vec![ob_formats::formats::solid_data::Material { texture_slot: 0, light_material: 255, first_index: 0, index_count: 6, flags: 0 }],
         mesh_flags: 0, markers: vec![], light_markers: vec![],
     });
     world.placements.push(ob_assets::world::Placement {
@@ -288,10 +288,10 @@ fn road_planar_capture_geometry_effects_and_native_fallback() {
         let min = vertices.iter().fold(Vec3::splat(f32::INFINITY), |v, p| v.min(Vec3::from(p.position)));
         let max = vertices.iter().fold(Vec3::splat(f32::NEG_INFINITY), |v, p| v.max(Vec3::from(p.position)));
         let mut world = World::default();
-        world.solids.push(ob_formats::formats::solid::Solid {
+        world.solids.push(ob_formats::formats::solid_data::Solid {
             name: "planar capture fixture".into(), hash: 1, bbox_min: min.to_array(), bbox_max: max.to_array(),
             textures: vec![], normals: vec![], light_materials: vec![], vertices, indices: vec![0, 1, 2, 2, 1, 0],
-            materials: vec![ob_formats::formats::solid::Material { texture_slot: 0, light_material: 255, first_index: 0, index_count: 6, flags: MESH_FLAG_REFLECTIVE }],
+            materials: vec![ob_formats::formats::solid_data::Material { texture_slot: 0, light_material: 255, first_index: 0, index_count: 6, flags: MESH_FLAG_REFLECTIVE }],
             mesh_flags: MESH_FLAG_REFLECTIVE, markers: vec![], light_markers: vec![],
         });
         world.placements.push(ob_assets::world::Placement {

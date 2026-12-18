@@ -26,10 +26,12 @@
 //! (overbright level, nitrous blur, tint, fog, horizon fog, the flare
 //! blink, the screen flash), `envf` (the drawn-frame counter the env-cube
 //! faces follow) and `aud`
-//! (what has been posted to the mixer). scripts/checks/rate-columns.txt
-//! says which of them each gate counts.
+//! (what has been posted to the mixer), then `root`: the root hash
+//! (`ob_world::state_hash`, the run file's, the world crate's).
+//! scripts/checks/rate-columns.txt says which of them each gate counts.
 use crate::*;
 use std::io::Write as _;
+use ob_world::state_hash::{Feed, ai, car, traffic};
 use xxhash_rust::xxh3::Xxh3;
 
 struct Sink {
@@ -42,77 +44,9 @@ fn sink() -> &'static Option<std::sync::Mutex<Sink>> {
     SINK.get_or_init(|| {
         let path = std::env::var_os("NFSU2_STATE_HASH")?;
         let mut out = std::io::BufWriter::new(std::fs::File::create(&path).ok()?);
-        writeln!(out, "step\tdt\tall\tglobal\tplayer\trace\trivals\ttraffic\t{}", V2.join("\t")).ok()?;
+        writeln!(out, "step\tdt\tall\tglobal\tplayer\trace\trivals\ttraffic\t{}\troot", V2.join("\t")).ok()?;
         Some(std::sync::Mutex::new(Sink { out, step: 0 }))
     })
-}
-
-/// Bits of the state fed to a hasher.
-trait Feed {
-    fn f(&mut self, v: f32);
-    fn v3(&mut self, v: Vec3);
-    fn q(&mut self, v: Quat);
-    fn u(&mut self, v: u64);
-}
-
-impl Feed for Xxh3 {
-    fn f(&mut self, v: f32) {
-        self.update(&v.to_bits().to_le_bytes());
-    }
-    fn v3(&mut self, v: Vec3) {
-        for c in v.to_array() {
-            self.f(c);
-        }
-    }
-    fn q(&mut self, v: Quat) {
-        for c in v.to_array() {
-            self.f(c);
-        }
-    }
-    fn u(&mut self, v: u64) {
-        self.update(&v.to_le_bytes());
-    }
-}
-
-/// A car body's simulated state.
-fn car(h: &mut Xxh3, s: &CarState) {
-    h.v3(s.position);
-    h.q(s.orientation);
-    h.v3(s.velocity);
-    h.v3(s.world_acceleration);
-    h.v3(s.spin);
-    h.v3(s.angular_momentum);
-    h.f(s.rest_damping);
-    h.u(u64::from(s.rest));
-    h.f(s.handbrake_ramp);
-    h.u(s.hop as u64);
-    h.f(s.hop_timer);
-    h.f(s.steer_degrees);
-    h.f(s.last_gas);
-    h.f(s.brake_input);
-    h.f(s.rpm());
-    let gear = s.melo.as_ref().map(|m| m.gear).or(s.drivetrain.as_ref().map(|d| d.gear)).unwrap_or(1);
-    h.u(gear as u64);
-    h.u(s.nitrous.map_or(u64::MAX, |t| t.left as u64));
-}
-
-fn ai(h: &mut Xxh3, c: &ob_sim::drive::AiControls) {
-    h.f(c.steer_degrees);
-    h.f(c.gas);
-    h.f(c.brake);
-    h.f(c.handbrake);
-    h.u(c.gear as u64);
-    h.u(u64::from(c.nitrous));
-}
-
-fn traffic(h: &mut Xxh3, t: &Traffic) {
-    h.u(t.cars.len() as u64);
-    for c in &t.cars {
-        car(h, &c.state);
-        h.u(u64::from(c.lane.is_some()));
-        h.u(u64::from(c.stopped));
-        ai(h, &c.controls);
-    }
 }
 
 /// The state's component hashes: global, player, race, rivals, traffic.
@@ -225,36 +159,7 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
     e.u(game.sim.zone.0.map_or(u64::MAX, |z| z as u64));
     e.u(game.sim.zone.1.map_or(u64::MAX, |z| z as u64));
     if let Some(x) = game.sim.encounters.as_ref() {
-        e.u(u64::from(x.state));
-        e.u(u64::from(x.career));
-        e.f(x.timer);
-        e.u(x.target.map_or(u64::MAX, |t| t as u64));
-        e.u(u64::from(x.icon) | u64::from(x.start) << 1 | u64::from(x.forward) << 2);
-        e.f(x.clock);
-        e.f(x.race_clock_from);
-        e.u(u64::from(x.rng.0));
-        e.u(u64::from(x.field.rng.0));
-        e.u(x.throttle as u64);
-        e.update(format!("{:?}", x.result).as_bytes());
-        if let Some(o) = x.outrun.as_ref() {
-            e.u(o.opponent as u64);
-            e.f(o.clock);
-            e.u(u64::from(o.start_tick));
-            e.f(o.player);
-            e.f(o.rival);
-            e.u(u64::from(o.player_leads));
-        }
-        for k in &x.cars {
-            e.u(u64::from(k.active) | u64::from(k.held) << 1 | u64::from(k.recovery_pending) << 2);
-            if k.active {
-                car(&mut e, &k.state);
-            }
-            e.f(k.placed.unwrap_or(f32::NAN));
-            e.f(k.done.unwrap_or(f32::NAN));
-            e.u(k.belt_hold as u64);
-            e.u(k.belt_block_ticks as u64);
-            e.f(k.belt_rating);
-        }
+        ob_world::state_hash::encounters(&mut e, x);
     }
     let mut h = Xxh3::new();
     let hs = &game.hud_state;
@@ -382,7 +287,9 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
         v.f(d.screen_flash.amount());
     }
     let mut a = Xxh3::new();
-    if let Some(au) = game.audio.as_ref() {
+    // Under a verified session's rules the root is the same on every machine: the mixer's posted voices (their
+    // resampling step follows the device's rate, the songs its playback) are left out, as with no mixer.
+    if let Some(au) = game.audio.as_ref().filter(|_| !game.session_rules.is_on()) {
         for w in au.mixer.dev_posted() {
             a.u(w);
         }
@@ -429,7 +336,8 @@ fn rate_letter(game: &Game) -> char {
 /// The names of the parts of the world, in the order of [`parts`]: every column of the state hash that is a
 /// part of the simulation and does not depend on how the run is driven. Left out: `step`, `dt`, `rate` (not
 /// state), `all` (their legacy fold), `global` (it holds the drawn-frame counter, which differs by design) and
-/// `clk` (the wall clock outside a rate run).
+/// `clk` (the wall clock outside a rate run). These are the developer columns; the root hash (the last column,
+/// `root`, and the run file's) is `ob_world::state_hash`'s, over the simulation only ([`Game::root_hash`]).
 pub(crate) const PARTS: [&str; 12] = ["gsim", "player", "race", "rivals", "traffic", "enc", "hud", "fe", "fx", "vis", "envf", "aud"];
 
 /// The sub-hash of every part of the world (see [`PARTS`]).
@@ -437,21 +345,6 @@ pub(crate) fn parts(game: &Game) -> [u64; 12] {
     let c = components(game);
     let v = components_v2(game);
     [v[0], c[1], c[2], c[3], c[4], v[2], v[3], v[4], v[5], v[6], v[7], v[8]]
-}
-
-/// The root hash: one value over every part, in [`PARTS`] order. The one function run files, the rate gate's
-/// columns and tests agree on.
-pub(crate) fn root(parts: &[u64; 12]) -> u64 {
-    let mut h = Xxh3::new();
-    for &p in parts {
-        h.u(p);
-    }
-    h.digest()
-}
-
-/// The root hash of the world as it stands.
-pub(crate) fn root_of(game: &Game) -> u64 {
-    root(&parts(game))
 }
 
 /// After a step: its line (no-op unless `NFSU2_STATE_HASH` is set).
@@ -469,7 +362,7 @@ pub(crate) fn record(game: &Game, dt: f32) {
     s.step += 1;
     let _ = writeln!(
         s.out,
-        "{n}\t{:08x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{}\t{}",
+        "{n}\t{:08x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{:016x}\t{}\t{}\t{:016x}",
         dt.to_bits(),
         all.digest(),
         c[0],
@@ -478,7 +371,8 @@ pub(crate) fn record(game: &Game, dt: f32) {
         c[3],
         c[4],
         rate_letter(game),
-        v.map(|x| format!("{x:016x}")).join("\t")
+        v.map(|x| format!("{x:016x}")).join("\t"),
+        game.root_hash()
     );
     let _ = s.out.flush();
 }

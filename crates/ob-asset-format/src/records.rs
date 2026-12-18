@@ -35,12 +35,15 @@ pub const PLACE: &str = "place";
 pub const PLACE_SIZE: usize = 0x40;
 /// Where a place's name stands in its built record.
 pub const PLACE_NAME_AT: usize = 0x20;
+/// The kind of free roam's districts ([`crate::districts`]): the name a district carries and its outline's corners.
+pub use crate::districts::DISTRICT;
 /// Every kind an overlay may name.
 pub const KINDS: &[&str] = &[
     CAR,
     PART,
     PRESET,
     PLACE,
+    DISTRICT,
     EVENT,
     STAGE,
     SPONSOR,
@@ -114,6 +117,8 @@ pub enum Ty {
     Bool8,
     /// Four bytes, 0 or 1.
     Bool32,
+    /// One byte, the place of one of these words: files, tables and the command line name the word.
+    Word(&'static [&'static str]),
 }
 
 impl Ty {
@@ -128,12 +133,13 @@ impl Ty {
             Ty::U32 => (0.0, f64::from(u32::MAX)),
             Ty::I32 => (f64::from(i32::MIN), f64::from(i32::MAX)),
             Ty::Bool8 | Ty::Bool32 => (0.0, 1.0),
+            Ty::Word(w) => (0.0, w.len() as f64 - 1.0),
         }
     }
 
     pub fn size(self) -> usize {
         match self {
-            Ty::U8 | Ty::I8 | Ty::Bool8 => 1,
+            Ty::U8 | Ty::I8 | Ty::Bool8 | Ty::Word(_) => 1,
             Ty::U16 | Ty::I16 => 2,
             _ => 4,
         }
@@ -145,6 +151,23 @@ impl Ty {
 
     pub fn is_bool(self) -> bool {
         matches!(self, Ty::Bool8 | Ty::Bool32)
+    }
+
+    /// The words of a field that is one of a list.
+    pub fn words(self) -> Option<&'static [&'static str]> {
+        match self {
+            Ty::Word(w) => Some(w),
+            _ => None,
+        }
+    }
+
+    /// The value the word `s` stands for (any case), or why it is none.
+    fn value_of_word(self, s: &str) -> Result<f64, String> {
+        let words = self.words().unwrap_or(&[]);
+        match words.iter().position(|w| w.eq_ignore_ascii_case(s)) {
+            Some(i) => Ok(i as f64),
+            None => Err(format!("\"{s}\" is not one of {}", words.join(", "))),
+        }
     }
 }
 
@@ -297,11 +320,13 @@ pub fn catalog(kind: &str) -> &'static [Field] {
     static PART_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     static PRESET_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     static PLACE_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
+    static DISTRICT_FIELDS: OnceLock<Vec<Field>> = OnceLock::new();
     match kind {
         CAR => CAR_FIELDS.get_or_init(car_fields),
         PART => PART_FIELDS.get_or_init(part_fields),
         PRESET => PRESET_FIELDS.get_or_init(preset_fields),
         PLACE => PLACE_FIELDS.get_or_init(place_fields),
+        DISTRICT => DISTRICT_FIELDS.get_or_init(crate::districts::fields),
         k if is_career(k) => career_fields(k),
         k if crate::magazines::is_kind(k) => magazine_fields(k),
         _ => &[],
@@ -336,6 +361,7 @@ pub fn record_size(kind: &str) -> usize {
         PART => PART_SIZE,
         PRESET => PRESET_SIZE,
         PLACE => PLACE_SIZE,
+        DISTRICT => crate::districts::SIZE,
         k if crate::magazines::is_kind(k) => crate::magazines::record_size(k),
         k => crate::career::Table::of_kind(k).map_or(0, |t| t.size()),
     }
@@ -352,6 +378,7 @@ pub fn record_name(kind: &str, record: &[u8]) -> String {
         }
         PRESET if record.len() >= 0x48 => name_of(&record[0x28..]),
         PLACE if record.len() >= PLACE_SIZE => name_of(&record[PLACE_NAME_AT..]),
+        DISTRICT if record.len() >= crate::districts::SIZE => name_of(&record[crate::districts::NAME_AT..]),
         k if is_career(k) => crate::career::record_name(k, record),
         k if crate::magazines::is_kind(k) => crate::magazines::record_name(k, record),
         _ => name_of(record),
@@ -416,7 +443,7 @@ pub fn read(f: &Field, record: &[u8]) -> f64 {
     let u = || u32::from_le_bytes(b.try_into().expect("4 bytes"));
     match f.ty {
         Ty::F32 => f64::from(f32::from_bits(u())),
-        Ty::U8 | Ty::Bool8 => f64::from(b[0]),
+        Ty::U8 | Ty::Bool8 | Ty::Word(_) => f64::from(b[0]),
         Ty::I8 => f64::from(b[0] as i8),
         Ty::U16 => f64::from(u16::from_le_bytes([b[0], b[1]])),
         Ty::I16 => f64::from(i16::from_le_bytes([b[0], b[1]])),
@@ -431,7 +458,7 @@ pub fn write(f: &Field, record: &mut [u8], value: f64) {
     let at = f.offset;
     match f.ty {
         Ty::F32 => record[at..at + 4].copy_from_slice(&(value as f32).to_le_bytes()),
-        Ty::U8 | Ty::Bool8 => record[at] = value as u8,
+        Ty::U8 | Ty::Bool8 | Ty::Word(_) => record[at] = value as u8,
         Ty::I8 => record[at] = (value as i8) as u8,
         Ty::U16 => record[at..at + 2].copy_from_slice(&(value as u16).to_le_bytes()),
         Ty::I16 => record[at..at + 2].copy_from_slice(&(value as i16).to_le_bytes()),
@@ -444,6 +471,8 @@ pub fn write(f: &Field, record: &mut [u8], value: f64) {
 pub fn text_of(f: &Field, v: f64) -> String {
     if f.ty.is_bool() {
         (if v != 0.0 { "yes" } else { "no" }).into()
+    } else if let Some(w) = f.ty.words() {
+        w.get(v as usize).map_or_else(|| format!("{}", v as i64), |w| w.to_string())
     } else if f.ty.is_float() {
         float::write_f32(v as f32)
     } else {
@@ -455,6 +484,8 @@ pub fn text_of(f: &Field, v: f64) -> String {
 pub fn toml_of(f: &Field, v: f64) -> toml::Value {
     if f.ty.is_bool() {
         toml::Value::Boolean(v != 0.0)
+    } else if f.ty.words().is_some() {
+        toml::Value::String(text_of(f, v))
     } else if f.ty.is_float() {
         // The shortest digits of the f32, so the file reads back the same bits.
         toml::Value::Float(format!("{}", v as f32).parse::<f64>().unwrap_or(v))
@@ -472,6 +503,8 @@ pub fn parse_text(f: &Field, s: &str) -> Result<f64, String> {
             "no" | "false" | "0" | "off" => 0.0,
             _ => return Err(format!("\"{s}\" is not yes or no")),
         }
+    } else if f.ty.words().is_some() {
+        f.ty.value_of_word(s)?
     } else {
         s.parse::<f64>().map_err(|_| format!("\"{s}\" is not a number"))?
     };
@@ -516,6 +549,10 @@ pub struct File {
 }
 
 fn number(f: &Field, v: &toml::Value) -> Result<f64, Refusal> {
+    if f.ty.words().is_some() {
+        let word = v.as_str().ok_or_else(|| format!("a name was expected, found {}", v.type_str()));
+        return word.and_then(|w| f.ty.value_of_word(w)).map_err(|e| Refusal::new(Rule::Rec3, e));
+    }
     match v {
         toml::Value::Boolean(b) if f.ty.is_bool() => Ok(f64::from(u8::from(*b))),
         toml::Value::Boolean(_) => Err(Refusal::new(Rule::Rec3, "a number was expected, found boolean")),
@@ -638,11 +675,11 @@ impl File {
     }
 }
 
-fn same(f: &Field, a: f64, b: f64) -> bool {
+pub(crate) fn same(f: &Field, a: f64, b: f64) -> bool {
     if f.ty.is_float() { (a as f32).to_bits() == (b as f32).to_bits() } else { a == b }
 }
 
-/// Why an entry was left out when the packs were applied (`REC.5`, `REC.6`): the entry is skipped, nothing else.
+/// Why an entry was left out when the packs were applied (`REC.5`, `REC.6`, `REC.8`): the entry is skipped, nothing else.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skip {
     pub pack: String,
@@ -703,12 +740,17 @@ impl Stack {
         }
         let name = record_name(kind, record);
         let original = record.to_vec();
-        for (pack, file) in &self.layers {
+        let held = if kind == DISTRICT { crate::districts::left_out(&self.layers, &name, &original) } else { Vec::new() };
+        for (i, (pack, file)) in self.layers.iter().enumerate() {
             if file.kind != kind {
                 continue;
             }
             for e in file.entries.iter().filter(|e| e.record == name) {
                 let Some(f) = field(kind, &e.field) else { continue };
+                if let Some((_, _, why)) = held.iter().find(|(l, key, _)| *l == i && *key == e.field) {
+                    skipped.push(Skip { pack: pack.clone(), entry: e.clone(), refusal: why.clone() });
+                    continue;
+                }
                 if let Some(g) = e.guard {
                     let now = read(f, &original);
                     if !same(f, g, now) {
@@ -754,6 +796,14 @@ impl Stack {
 
     /// The pack whose entry decides `record`'s `key` (the strongest that names it), with its value.
     pub fn winner(&self, record: &str, key: &str) -> Option<(&str, f64)> {
+        let districts = self.layers.first().is_some_and(|(_, f)| f.kind == DISTRICT);
+        if districts && crate::districts::is_outline(key) {
+            // One pack gives the outline when one changes its number of corners.
+            if let Some(p) = crate::districts::outline_pack(&self.layers, record) {
+                let of = self.layers.iter().rev().filter(|(q, _)| q == p);
+                return of.filter_map(|(p, f)| f.get(record, key).map(|e| (p.as_str(), e.value))).next();
+            }
+        }
         self.layers.iter().rev().find_map(|(p, f)| f.get(record, key).map(|e| (p.as_str(), e.value)))
     }
 }
@@ -799,6 +849,10 @@ pub fn warnings(file: &File, records: &[Vec<u8>]) -> Vec<String> {
         let Some(i) = catalog(&file.kind).iter().position(|f| f.key == e.field) else { continue };
         let f = &catalog(&file.kind)[i];
         let (lo, hi) = obs[i];
+        // Where a place or a district's corner stands has no range of the game's own.
+        if [PLACE, DISTRICT].contains(&file.kind.as_str()) {
+            continue;
+        }
         if !file.beyond_limits && lo.is_finite() && (e.value < lo || e.value > hi) {
             out.push(format!(
                 "{} {}: {} is beyond the game's own values ({} to {})",

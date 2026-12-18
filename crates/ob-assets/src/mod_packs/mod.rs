@@ -12,6 +12,7 @@
 //! log says why; clashes between packs are logged, never errors.
 
 pub mod added_cars;
+pub mod anims;
 mod car_builds;
 mod pack_carry;
 mod content;
@@ -20,16 +21,22 @@ pub mod gameplay;
 mod convert;
 mod inside;
 mod layers;
+pub mod movies;
+mod road_layers;
 mod pack_export;
+pub mod sounds;
 mod report;
 pub mod strings;
 pub mod sidecar;
 mod stack;
+pub mod text_files;
 pub mod ui_art;
+pub mod world_files;
 
 pub use inside::{Inside, inside};
 pub use stack::{Layer, LayerKind, hud_layer, texture_layers, texture_stack_dirs};
 
+pub use road_layers::{ROAD, reset_road, road_layer};
 pub use layers::{added_key, heading, layers, placement_key, race_key};
 pub use credits::Credit;
 pub use report::{of_id as report_of_id, of_path as report_of_path, text as report_text};
@@ -200,6 +207,11 @@ pub fn remount_tables() {
     crate::engine_tables::mount(&overlay_roots());
 }
 
+/// Reads the HUD layout again from the mounted packs and the test run's mod (an edit during a Studio test run).
+pub fn remount_hud_layout() {
+    crate::hud_layout::mount(&overlay_roots());
+}
+
 /// The texture folders of the mounted packs (the world's, or the cars' with `car`), the strongest pack first. None
 /// mounted: empty.
 pub fn texture_dirs(car: bool) -> Vec<PathBuf> {
@@ -281,7 +293,7 @@ pub fn mount(taken: &[String]) -> Mounted {
     if extra.is_none() && !mods_dir().join(modpack::ORDER_FILE).is_file() {
         // Nothing is on: what an earlier mount left in force (packs, folders, HUD layout, engine tables) is not any
         // more (the engine tables' mount is a no-op unless an earlier one installed other tables).
-        crate::hud_layout::mount(&[]);
+        crate::hud_layout::mount(&with_test_mod(Vec::new()));
         ui_art::mount(&[]);
         strings::mount(&[]);
         crate::engine_tables::mount(&with_test_mod(Vec::new()));
@@ -322,7 +334,7 @@ pub fn mount(taken: &[String]) -> Mounted {
             log::warn!("mod packs clash: {} more not listed", clashes.len() - 20);
         }
     }
-    crate::hud_layout::mount(&roots);
+    crate::hud_layout::mount(&with_test_mod(roots.clone()));
     ui_art::mount(&roots);
     strings::mount(&roots);
     crate::engine_tables::mount(&with_test_mod(roots.clone()));
@@ -362,7 +374,7 @@ pub fn clash_pairs_with(base: Option<&BaseId>, extra: Option<&str>) -> Vec<(Stri
     pairs
 }
 
-/// What the packs `mods` (weakest first) both change: placements and races as the layering tables, the stronger
+/// What the packs `mods` (weakest first) both change: placements, races and roads as the layering tables, the stronger
 /// layer winning (layering.md §4).
 pub fn clashes(mods: &[(String, MapMod)]) -> Vec<Clash> {
     let (mut base, mut places, mut races) = (Vec::new(), Vec::new(), Vec::new());
@@ -376,9 +388,27 @@ pub fn clashes(mods: &[(String, MapMod)]) -> Vec<Clash> {
         places.push(p);
         races.push(r);
     }
+    let (mut road_base, mut roads) = (Vec::new(), Vec::new());
+    for (id, m) in mods.iter().filter(|m| !m.1.roads.is_empty()) {
+        let (b, l) = road_layer(m, id);
+        for (k, t) in b {
+            join_base(&mut road_base, k, t);
+        }
+        roads.push(l);
+    }
     let mut v = layering::merge(base, &places, &KindRules::ALL).clashes;
     v.extend(layering::merge(Vec::new(), &races, &KindRules::ALL).clashes);
+    // A road two mods cut at one point is cut once: no clash.
+    v.extend(layering::merge(road_base, &roads, &KindRules::ALL).clashes.into_iter().filter(|c| !c.field.as_deref().is_some_and(|f| f.starts_with("split_"))));
     v
+}
+
+/// What another mod knows of original item `key` added to what is known of it.
+pub fn join_base(base: &mut Vec<(String, toml::Table)>, key: String, known: toml::Table) {
+    match base.iter_mut().find(|b| b.0 == key) {
+        Some(b) => b.1.extend(known),
+        None => base.push((key, known)),
+    }
 }
 
 /// The packs `dir`'s `order.txt` switches on, checked as the game checks them, with the map mods they hold, weakest
@@ -395,11 +425,11 @@ pub fn stack_in(dir: &Path, base: Option<&BaseId>) -> (modpack::Plan, Vec<(Strin
 /// what an install unpacks. Changing either list changes what an unpacked folder holds: bump [`UNPACK_LAYOUT`] with it.
 pub const UNPACKED_FILES: &[&str] = &[store::FILE];
 /// The folders of [`UNPACKED_FILES`]: map data and images, cars and parts, front-end art, the HUD layout and fonts,
-/// strings, record overlays, engine tables, engine sounds, car builds and add-on vinyls.
+/// strings, record overlays, engine tables, engine sounds, car builds, add-on vinyls, replacement movies and in-engine scenes.
 pub const UNPACKED_DIRS: &[&str] =
-    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/", "vinyls/"];
+    &["textures/", "world/", "races/", "cars/", "global/", "frontend/", "text/", "records/", "tables/", "audio/", "builds/", "vinyls/", "movies/", "scenes/"];
 /// The layout of an unpacked folder: part of its name, so a folder unpacked with another list is unpacked again.
-pub const UNPACK_LAYOUT: u32 = 4;
+pub const UNPACK_LAYOUT: u32 = 6;
 
 /// Whether a pack file's entry `path` is unpacked (see [`UNPACKED_FILES`]).
 pub fn is_unpacked(path: &str) -> bool {

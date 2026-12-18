@@ -73,6 +73,12 @@ pub enum Action {
     RaceBarriers,
     /// View ▸ Places (P): the places layer over the view.
     Places,
+    /// View ▸ Districts: the free roam's neighbourhoods as outlines.
+    Districts,
+    /// View ▸ Edit roads: the region's roads and lanes, to select and change.
+    EditRoads,
+    /// Edit ▸ Add road: the next clicks put down a new road.
+    AddRoad,
     /// Arm a drawing tool (Edit ▸ Draw wall / Draw ground).
     Draw(super::collision::Draw),
     /// A camera preset (View ▸ Top view / Isometric view).
@@ -288,12 +294,14 @@ pub enum Tool {
     Start,
     Finish,
     Grid,
+    /// Draws the AI line, the racing line the opponents drive.
+    AiLine,
 }
 
 impl Tool {
     /// Every tool, in toolbar order.
-    pub const ALL: [Tool; 7] =
-        [Tool::Select, Tool::Move, Tool::Rotate, Tool::Checkpoint, Tool::Start, Tool::Finish, Tool::Grid];
+    pub const ALL: [Tool; 8] =
+        [Tool::Select, Tool::Move, Tool::Rotate, Tool::Checkpoint, Tool::Start, Tool::Finish, Tool::Grid, Tool::AiLine];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -304,6 +312,7 @@ impl Tool {
             Tool::Start => "Start",
             Tool::Finish => "Finish",
             Tool::Grid => "Grid",
+            Tool::AiLine => "AI line",
         }
     }
 
@@ -317,6 +326,7 @@ impl Tool {
             Tool::Start => "Start tool",
             Tool::Finish => "Finish tool",
             Tool::Grid => "Grid tool",
+            Tool::AiLine => "AI line tool",
         }
     }
 
@@ -330,6 +340,7 @@ impl Tool {
             Tool::Start => "editor.tool.start",
             Tool::Finish => "editor.tool.finish",
             Tool::Grid => "editor.tool.grid",
+            Tool::AiLine => "editor.tool.ai_line",
         }
     }
 
@@ -348,6 +359,7 @@ impl Tool {
             Tool::Start => Key::S,
             Tool::Finish => Key::X,
             Tool::Grid => Key::G,
+            Tool::AiLine => Key::A,
         }
     }
 
@@ -361,6 +373,7 @@ impl Tool {
             Tool::Start => "Start tool: a click on the road puts the start line",
             Tool::Finish => "Finish tool: a click on the road puts the finish line",
             Tool::Grid => "Grid tool: a click on the road adds a grid slot",
+            Tool::AiLine => "AI line tool: a click adds a point to the racing line the opponents drive",
         }
     }
 
@@ -371,6 +384,7 @@ impl Tool {
             Tool::Start => Some(races::Tool::Start),
             Tool::Finish => Some(races::Tool::Finish),
             Tool::Grid => Some(races::Tool::Grid),
+            Tool::AiLine => Some(races::Tool::AiLine),
             _ => None,
         }
     }
@@ -396,6 +410,7 @@ pub fn current_tool(s: &EditorState, p: &Props, r: &Races) -> Tool {
             races::Tool::Start => return Tool::Start,
             races::Tool::Finish => return Tool::Finish,
             races::Tool::Grid => return Tool::Grid,
+            races::Tool::AiLine => return Tool::AiLine,
             races::Tool::Select => {}
         }
     }
@@ -764,6 +779,10 @@ pub fn edit_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         }
         command(ui, s, "Remove wall", &bindings::label("editor.delete"), Command::RemoveWall);
     });
+    if item_why(ui, "Add road", "", (!open).then_some("Open a map mod first")) {
+        out.push(Action::AddRoad);
+        ui.close();
+    }
 }
 
 /// The View menu's items.
@@ -784,6 +803,22 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         .clicked()
     {
         out.push(Action::Places);
+    }
+    let edit_roads = app.state.as_ref().is_some_and(|s| s.road_edit.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(edit_roads, "Edit roads"))
+        .on_hover_text("The roads and lanes traffic, opponents and the GPS arrow follow: click one to change it")
+        .clicked()
+    {
+        out.push(Action::EditRoads);
+    }
+    let districts = app.state.as_ref().is_some_and(|s| s.districts.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(districts, "Districts"))
+        .on_hover_text("The thirteen neighbourhoods of free roam as outlines with the game's names, to reshape and rename")
+        .clicked()
+    {
+        out.push(Action::Districts);
     }
     let none = if open { None } else { Some("Open a map mod first") };
     if item_why(ui, "Show nearest road", "", none) {
@@ -941,9 +976,9 @@ pub fn help_items(_app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
 /// How much the toolbar spells out. The first tier that fits the window's
 /// width is used: 0 every label with its key and the snap steps; 1 no key
 /// hints or snap steps; 2 also no "Race" over the race tools, "Drive" for
-/// Drive here and tighter spacing. The buttons and their order are the
+/// Drive here and tighter spacing; 3 the tightest spacing and "AI" for the AI line tool. The buttons and their order are the
 /// same in every tier.
-pub const TIERS: usize = 3;
+pub const TIERS: usize = 4;
 
 /// The gap between the left group and the right one (Simulate, Drive
 /// here, Test race).
@@ -1044,7 +1079,7 @@ enum Part {
     Save,
 }
 
-const LEFT: [Part; 15] = [
+const LEFT: [Part; 16] = [
     Part::Tool(Tool::Select),
     Part::Tool(Tool::Move),
     Part::Tool(Tool::Rotate),
@@ -1055,6 +1090,7 @@ const LEFT: [Part; 15] = [
     Part::Tool(Tool::Start),
     Part::Tool(Tool::Finish),
     Part::Tool(Tool::Grid),
+    Part::Tool(Tool::AiLine),
     Part::SlotEnd,
     Part::Sep,
     Part::Undo,
@@ -1091,13 +1127,13 @@ fn part_job(
     if s.focus == Focus::World
         && matches!(
             part,
-            Part::SlotStart | Part::SlotEnd | Part::Tool(Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid)
+            Part::SlotStart | Part::SlotEnd | Part::Tool(Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid | Tool::AiLine)
         )
     {
         return None;
     }
     Some(match part {
-        Part::Tool(t) => label_job(t.name(), key(t), tool == t, t.unavailable(s).is_none()),
+        Part::Tool(t) => label_job(if tier >= 3 && t == Tool::AiLine { "AI" } else { t.name() }, key(t), tool == t, t.unavailable(s).is_none()),
         Part::Snap => snap_job(p, s.snap_mode, tool, tier),
         Part::Undo => label_job(words::t(words::UNDO), None, false, true),
         Part::Redo => label_job(words::t(words::REDO), None, false, true),
@@ -1113,7 +1149,11 @@ fn part_job(
 
 /// (pad, item spacing) of a tier.
 fn spacing(tier: usize) -> (f32, f32) {
-    if tier >= 2 { (6.0, 5.0) } else { (10.0, 8.0) }
+    match tier {
+        0 | 1 => (10.0, 8.0),
+        2 => (6.0, 5.0),
+        _ => (4.0, 3.0),
+    }
 }
 
 /// The right group's words: Drive here, Test race.
@@ -1349,10 +1389,11 @@ pub fn hint_job_in(s: &EditorState, p: &Props, r: &Races, plan: bool) -> egui::t
     let mut job = egui::text::LayoutJob::default();
     // A collision drawing tool names itself and what its clicks do; Esc steps back one level at a time.
     let drawing = s.draw.as_ref();
+    let roads = s.road_edit.armed.as_ref().filter(|_| drawing.is_none()).map(super::road_edit::hint);
     let name = match drawing {
         Some(super::collision::Draw::Wall { .. }) => "Draw wall".to_string(),
         Some(super::collision::Draw::Ground { .. }) => "Draw ground".to_string(),
-        None => format!("{} tool", tool.name()),
+        None => roads.map_or_else(|| format!("{} tool", tool.name()), |r| r.0.to_string()),
     };
     job.append(&name, 0.0, egui::TextFormat::simple(theme::font(theme::LABEL, 14.0), theme::lime()));
     let chip = hint_chip;
@@ -1360,12 +1401,19 @@ pub fn hint_job_in(s: &EditorState, p: &Props, r: &Races, plan: bool) -> egui::t
     if let Some(d) = drawing {
         chip(&mut job, "Esc", 14.0);
         job.append(&format!(" {}", super::collision::esc_words(d)), 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
+    } else if let Some(r) = roads {
+        chip(&mut job, "Esc", 14.0);
+        job.append(&format!(" {}", r.2), 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
     } else if tool.armed() {
         chip(&mut job, "Esc", 14.0);
         job.append(" back to Select", 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
     }
     let words: String = match (drawing, tool, s.focus) {
         (Some(d), _, _) => super::collision::draw_words(d).to_string(),
+        _ if roads.is_some() => roads.map_or(String::new(), |r| r.1.to_string()),
+        (None, Tool::Select, _) if s.road_edit.selected.is_some() => {
+            format!("Drag a point of the road to move it · {} deletes the point or the road", bindings::label("editor.delete"))
+        }
         (None, Tool::Select, _) if s.wall.is_some() => {
             format!("A wall is selected · {} removes it · click another wall to pick it", bindings::label("editor.delete"))
         }
@@ -1831,6 +1879,10 @@ mod tests {
             }
             let text = std::fs::read_to_string(&p).unwrap();
             for (at, _) in text.match_indices("Key::") {
+                // `RoadKey::…` and the like are no keyboard keys.
+                if text[..at].ends_with(|c: char| c.is_ascii_alphanumeric()) {
+                    continue;
+                }
                 let name: String =
                     text[at + 5..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                 if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {

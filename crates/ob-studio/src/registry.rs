@@ -202,16 +202,25 @@ const F32: Ty = Ty::Def("f32", &Ty::F32);
 const VEC3: Ty = Ty::Def("vec3", &Ty::Array { item: &F32, min: 3, max: Some(3), unique: false });
 const RGB: Ty = Ty::Def("rgb", &Ty::Array { item: &U8, min: 3, max: Some(3), unique: false });
 const MAT3: Ty = Ty::Def("mat3", &Ty::Array { item: &F32, min: 9, max: Some(9), unique: false });
+const VEC2: Ty = Ty::Def("vec2", &Ty::Array { item: &F32, min: 2, max: Some(2), unique: false });
+const LANE_LIST: Ty = Ty::Array { item: &F32, min: 0, max: Some(4), unique: false };
 const U8: Ty = Ty::Def("u8", &Ty::Int { min: 0, max: 255 });
 const OUTLINE: Ty = Ty::Array { item: &VEC3, min: 3, max: Some(32), unique: false };
 const U16: Ty = Ty::Def("u16", &Ty::Int { min: 0, max: 65535 });
 const U32: Ty = Ty::Def("u32", &Ty::Int { min: 0, max: u32::MAX as i64 });
 const SOLID: Ty = Ty::Ref("solid", &TEXT);
 const RACE_KIND: Ty = Ty::Enum(&["circuit", "sprint", "streetx", "drift"]);
-const PART: Ty = Ty::Enum(&["checkpoint", "grid", "start", "finish"]);
+const PART: Ty = Ty::Enum(&["checkpoint", "grid", "start", "finish", "ai_line"]);
 /// A JSON value of the shape the command's summary names (a whole race, a list of edits).
 const JSON: Ty = Ty::Def("json", &Ty::Extras);
 const KEY: Field = f("key", TEXT, Req::Yes, "Object");
+/// A road: an original one by its number, one of the mod's by its id (`roads show` lists them).
+const ROAD: Field = f("road", TEXT, Req::Yes, "Road (its number, or an added road's id)");
+const ROAD_POINT: Field = f("point", TEXT, Req::Yes, "Point (its number in the road from 0, or an inserted point's id)");
+const FORWARD: &str = "Lanes the way the points run: each one's middle, metres right of the road's middle";
+const BACKWARD: &str = "Lanes the other way, metres right of the road's middle (negative: left)";
+const LANE_SPEED: Field = f("speed", F32, Req::No, "Traffic speed, metres a second");
+const RACERS: Field = f("racers", Ty::Bool, Req::No, "Opponents on their own way may turn in");
 const RACE_ID: Field = f("race", TEXT, Req::Yes, "Race");
 const AT: Field = f("position", VEC3, Req::Yes, "Position");
 const HEADING: Field = f("heading", F32, Req::No, "Heading");
@@ -312,6 +321,91 @@ pub const COMMANDS: &[Command] = &[
         args: &[f("id", TEXT, Req::Yes, "Lamp")],
     },
     Command {
+        name: "roads.put",
+        kind: CommandKind::Edit,
+        summary: "Add a road through points (JSON [[x, y, z], ...], with the half widths behind them when they differ) or change the added one with this id; its ends join the roads named; what is left out keeps its value",
+        args: &[
+            f("id", TEXT, Req::No, "Road id (road-<n> when left out)"),
+            f("points", JSON, Req::No, "Points"),
+            f("width", F32, Req::No, "Half width on each side in metres, of points given without (7 when left out)"),
+            f("start", TEXT, Req::No, "The road its start joins"),
+            f("end", TEXT, Req::No, "The road its end joins"),
+            f("forward", LANE_LIST, Req::No, FORWARD),
+            f("backward", LANE_LIST, Req::No, BACKWARD),
+            LANE_SPEED,
+            RACERS,
+        ],
+    },
+    Command {
+        name: "roads.lanes",
+        kind: CommandKind::Edit,
+        summary: "Give a road other lanes: both lists, an empty one as [] (no lane that way)",
+        args: &[
+            ROAD,
+            f("forward", LANE_LIST, Req::Yes, FORWARD),
+            f("backward", LANE_LIST, Req::Yes, BACKWARD),
+            LANE_SPEED,
+            RACERS,
+        ],
+    },
+    Command {
+        name: "roads.point.add",
+        kind: CommandKind::Edit,
+        summary: "Put a point into a road after one of its points",
+        args: &[ROAD, f("after", TEXT, Req::Yes, "After this point"), f("position", VEC3, Req::No, "Position (the middle of the piece when left out)")],
+    },
+    Command {
+        name: "roads.point.move",
+        kind: CommandKind::Edit,
+        summary: "Move a road's point and/or give it other half widths",
+        args: &[ROAD, ROAD_POINT, f("position", VEC3, Req::No, "Position"), f("width", VEC2, Req::No, "Half widths left and right in metres")],
+    },
+    Command { name: "roads.point.delete", kind: CommandKind::Edit, summary: "Take a point out of a road", args: &[ROAD, ROAD_POINT] },
+    Command {
+        name: "roads.split",
+        kind: CommandKind::Edit,
+        summary: "Cut a road in two at one of its points; the parts stay joined",
+        args: &[ROAD, ROAD_POINT, f("id", TEXT, Req::No, "The later part's id (road-<n> when left out)")],
+    },
+    Command {
+        name: "roads.join",
+        kind: CommandKind::Edit,
+        summary: "Join two roads where they meet or cross near a place",
+        args: &[f("a", TEXT, Req::Yes, "Road"), f("b", TEXT, Req::Yes, "Other road"), f("at", VEC2, Req::Yes, "Near this place (x, y)")],
+    },
+    Command {
+        name: "roads.separate",
+        kind: CommandKind::Edit,
+        summary: "Take a join away: by its id, or an added road's end",
+        args: &[
+            f("join", TEXT, Req::No, "Join id"),
+            f("road", TEXT, Req::No, "Added road"),
+            f("end", Ty::Enum(&["start", "end"]), Req::No, "Which end of it"),
+        ],
+    },
+    Command {
+        name: "roads.delete",
+        kind: CommandKind::Edit,
+        summary: "Take a road out: an added one leaves the mod, an original one carries no traffic and no way leads over it",
+        args: &[ROAD],
+    },
+    Command {
+        name: "roads.reset",
+        kind: CommandKind::Edit,
+        summary: "Put an original road, or one of its points, back as the original has it",
+        args: &[ROAD, f("point", TEXT, Req::No, "Only this point")],
+    },
+    Command {
+        name: "roads.show",
+        kind: CommandKind::Read,
+        summary: "The roads with the mod's edits: those the mod changes and what is wrong with them, those near a place, or one with its points and lanes",
+        args: &[
+            f("road", TEXT, Req::No, "Only this road, with its points"),
+            f("near", VEC2, Req::No, "The roads near this place (x, y), nearest first"),
+            f("reach", F32, Req::No, "How near, in metres (60 when left out)"),
+        ],
+    },
+    Command {
         name: "collision.remove",
         kind: CommandKind::Edit,
         summary: "Take out a wall of the original's collision, or a drawn wall or ground",
@@ -378,7 +472,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "race.point.add",
         kind: CommandKind::Edit,
-        summary: "Add a checkpoint or grid slot, or place the start or finish line",
+        summary: "Add a checkpoint, grid slot or AI line point, or place the start or finish line",
         args: &[RACE_ID, POINT_PART, POINT_INDEX, AT, HEADING],
     },
     Command {
@@ -488,6 +582,38 @@ pub const COMMANDS: &[Command] = &[
         args: &[
             f("name", TEXT, Req::Yes, "The new car's name: capital letters, digits and _, up to 31 characters"),
             f("from", TEXT, Req::Yes, "The car to copy"),
+            f("unlock", TEXT, Req::No, "The career event whose win offers the car in the car lot (default: offered from the start)"),
+            f("engine", TEXT, Req::No, "The original car whose engine sound the car has (default: the copied car's)"),
+            f("zero-60", F32, Req::No, "The car's 0-60 mph factor: the dyno's time is the standing start's times this (default: the copied car's)"),
+            f("zero-100", F32, Req::No, "The car's 0-100 mph factor (default: the copied car's)"),
+        ],
+    },
+    Command {
+        name: "cars.unlock",
+        kind: CommandKind::Edit,
+        summary: "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("event", TEXT, Req::No, "The career event (a name from `career show`); leave out for from the start"),
+        ],
+    },
+    Command {
+        name: "cars.engine",
+        kind: CommandKind::Edit,
+        summary: "Set the original car whose engine sound an added car has (engine, shifts, turbo and skids), or with no --engine the copied car's again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("engine", TEXT, Req::No, "The original car (a racer, such as RX7); leave out for the copied car's"),
+        ],
+    },
+    Command {
+        name: "cars.times",
+        kind: CommandKind::Edit,
+        summary: "Set an added car's own 0-60 and 0-100 mph factors, which the dyno's times are worked out with; one left out is the copied car's again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("zero-60", F32, Req::No, "The 0-60 mph factor (the original cars have 0.81 to 1.344)"),
+            f("zero-100", F32, Req::No, "The 0-100 mph factor (the original cars have 1 to 1.38)"),
         ],
     },
     Command {
@@ -534,6 +660,112 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "world.files",
+        kind: CommandKind::Read,
+        summary: "The region's horizon fog, placed emitters, effects and visible lists, or one entry as the file a mod changes it with (world/<REGION>/<file>)",
+        args: &[
+            f("file", TEXT, Req::No, "horizon, emitters, effects or visibility (default: how many each has)"),
+            f("item", TEXT, Req::No, "Only this entry, as the list names it (a source's number, 226/0, an effect's name, a section)"),
+            f("to", TEXT, Req::No, "Write to this file (default: list the entries, or print the one of --item); never over an existing file"),
+        ],
+    },
+    Command {
+        name: "places.show",
+        kind: CommandKind::Read,
+        summary: "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",
+        args: &[
+            f("place", TEXT, Req::No, "Only places whose name has these letters"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "places.move",
+        kind: CommandKind::Edit,
+        summary: "Move a shop, the garage, a car lot or a race start of free roam (as one undo step); its trigger, marker, glow, map icon and GPS point go with it",
+        args: &[
+            f("place", TEXT, Req::Yes, "The place, as `places show` names it (CRIB_1, EV_12)"),
+            f("x", F32, Req::No, "Position east, in metres"),
+            f("y", F32, Req::No, "Position north, in metres"),
+            f("z", F32, Req::No, "Height, in metres (experimental)"),
+            f("heading", F32, Req::No, "Heading of the car's scene, 0 to 360 degrees (experimental; not for race starts)"),
+            f("gps-x", F32, Req::No, "GPS point east of the place, in metres (experimental)"),
+            f("gps-y", F32, Req::No, "GPS point north of the place, in metres (experimental)"),
+            f("gps-z", F32, Req::No, "GPS point above the place, in metres (experimental)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "places.reset",
+        kind: CommandKind::Edit,
+        summary: "Put a moved place back where the game has it (as one undo step)",
+        args: &[
+            f("place", TEXT, Req::Yes, "The place, as `places show` names it (CRIB_1, EV_12)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.show",
+        kind: CommandKind::Read,
+        summary: "The districts of free roam, each with the name it shows, its size and its corners, with the mod's edits on them",
+        args: &[
+            f("district", TEXT, Req::No, "Only this district, with every corner"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.name",
+        kind: CommandKind::Edit,
+        summary: "Give a district another of the game's thirteen names (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("name", TEXT, Req::Yes, "The name (EL_NORTE), or none: it then shows and says nothing"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.move",
+        kind: CommandKind::Edit,
+        summary: "Move one corner of a district's outline (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("x", F32, Req::Yes, "Position east, in metres"),
+            f("y", F32, Req::Yes, "Position north, in metres"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.insert",
+        kind: CommandKind::Edit,
+        summary: "Add a corner to a district's outline after another one (as one undo step; at most 16 corners)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("x", F32, Req::No, "Position east, in metres (default: halfway to the next corner)"),
+            f("y", F32, Req::No, "Position north, in metres"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.delete",
+        kind: CommandKind::Edit,
+        summary: "Take a corner out of a district's outline (as one undo step; at least 3 stay)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("corner", U32, Req::Yes, "The corner, counted from 1 as `districts show` lists them"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
+        name: "districts.reset",
+        kind: CommandKind::Edit,
+        summary: "Make a district the game's own again, its name and its outline (as one undo step)",
+        args: &[
+            f("district", TEXT, Req::Yes, "The district, as `districts show` names it (AIRPORT)"),
+            f("game", TEXT, Req::No, "The game folder (default: the one Overbright uses)"),
+        ],
+    },
+    Command {
         name: "hud.export",
         kind: CommandKind::Read,
         summary: "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",
@@ -542,8 +774,21 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "hud.fonts",
         kind: CommandKind::Read,
-        summary: "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin); never over a file",
-        args: &[f("to", TEXT, Req::No, "Write the font files into this folder (default: list the names)")],
+        summary: "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin or .toml); never over a file",
+        args: &[
+            f("to", TEXT, Req::No, "Write the font files into this folder (default: list the names)"),
+            f("format", TEXT, Req::No, "bin (default): the game's own format; toml: open files, of which a mod keeps the glyphs it changes"),
+        ],
+    },
+    Command {
+        name: "hud.packages",
+        kind: CommandKind::Read,
+        summary: "The game's menu and HUD packages, or one of them as the open file a mod changes it with (frontend/ui/packages/<NAME>.toml)",
+        args: &[
+            f("package", TEXT, Req::No, "This package (default: list the names)"),
+            f("object", TEXT, Req::No, "Only the object of this id: the file to start from for one element"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
     },
     Command {
         name: "hud.show",
@@ -554,7 +799,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "hud.art",
         kind: CommandKind::Read,
-        summary: "The UI textures and fonts the mod replaces (frontend/textures/images, frontend/ui/fonts), each with what it does",
+        summary: "The UI textures, fonts and menu packages the mod changes (frontend/textures/images, frontend/ui/fonts, frontend/ui/packages), each with what it does",
         args: &[],
     },
     Command {
@@ -1251,6 +1496,38 @@ pub const COMMANDS: &[Command] = &[
         args: &[f("name", TEXT, Req::Yes, "The language's name: letters, digits and _, starting with a letter (Klingon)")],
     },
     Command {
+        name: "strings.files",
+        kind: CommandKind::Read,
+        summary: "The game's credits and save texts as the files a mod changes them with (text/<language>/credits/<FILE>.toml, text/<language>/memcard.toml): their names, or one of them",
+        args: &[
+            f("file", TEXT, Req::No, "This file, as the list names it (default: list the names)"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
+    },
+    Command {
+        name: "anim.list",
+        kind: CommandKind::Read,
+        summary: "What the game animates: the regions, cars and in-engine scenes, or one's files and channels",
+        args: &[f("unit", TEXT, Req::No, "world/<REGION>, cars/<CAR>, scenes/<NAME> or global (default: list them)")],
+    },
+    Command {
+        name: "anim.export",
+        kind: CommandKind::Read,
+        summary: "One of the game's animation channels, or a scene's own file, as the file a mod changes it with (docs/modding/animation.md)",
+        args: &[
+            f("unit", TEXT, Req::Yes, "world/<REGION>, cars/<CAR>, scenes/<NAME> or global"),
+            f("channel", TEXT, Req::No, "This channel, as `anim list` names it"),
+            f("file", TEXT, Req::No, "This file instead: scene.toml, events.toml, pivots.toml or scene-table.toml"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
+    },
+    Command {
+        name: "anim.check",
+        kind: CommandKind::Read,
+        summary: "The mod's animation, scene, credits and save-text files as the game takes them: what is used and what is not, with the reason",
+        args: &[],
+    },
+    Command {
         name: "strings.export",
         kind: CommandKind::Run,
         summary: "Write a language's strings as a translator's table: CSV (hash, label, original, text) or, for a `.po` file, PO; with the original's text beside the mod's",
@@ -1331,6 +1608,51 @@ pub const COMMANDS: &[Command] = &[
         kind: CommandKind::Read,
         summary: "List and search the speech banks' lines (the records of each entry, with their keys), as the Browser's Speech chip does",
         args: &[f("text", TEXT, Req::No, "Words of the line's bank, entry or keys (all must be in it)")],
+    },
+    Command {
+        name: "media.list",
+        kind: CommandKind::Read,
+        summary: "List the sounds, speech lines and movies in open formats the mod brings (audio/sounds, audio/speech, movies), what each is, and whether the game would use it",
+        args: &[f("text", TEXT, Req::No, "Words of the place or file (all must be in it)")],
+    },
+    Command {
+        name: "media.check",
+        kind: CommandKind::Read,
+        summary: "Check the mod's sound and movie files: each must play (format, size and length limits) and name a place the game has; the exit code says whether every file passes",
+        args: &[f("text", TEXT, Req::No, "Words of the place or file (all must be in it)")],
+    },
+    Command {
+        name: "media.add",
+        kind: CommandKind::Run,
+        summary: "Add a sound (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3), a speech line or a movie (AV1 in IVF, WebM or Matroska, or the original's VP6) in place of one of the game's, after reading it and checking the place in the game",
+        args: &[
+            f("file", TEXT, Req::Yes, "The file to add"),
+            f("kind", TEXT, Req::Yes, "sound (a sound of a sound bank), speech (a line of a speech bank) or movie"),
+            f("bank", TEXT, Req::No, "sound: the bank below SOUND as the Sounds chip shows it (IG_GLOBAL/FX_Rain_MB); speech: UG2_Speech or nisaudio"),
+            f("slot", TEXT, Req::No, "sound: the sound's number in the bank"),
+            f("entry", TEXT, Req::No, "speech: the entry's id (decimal or 0x…)"),
+            f("record", TEXT, Req::No, "speech: the line's number in the entry"),
+            f("name", TEXT, Req::No, "movie: the game's name for it (Scene01, ealogo)"),
+            f("audio", TEXT, Req::No, "movie in IVF: the soundtrack file (WAV, FLAC, Ogg, Opus, MP3)"),
+        ],
+    },
+    Command {
+        name: "media.remove",
+        kind: CommandKind::Run,
+        summary: "Take one of the mod's sound or movie files out of the mod (an IVF movie's soundtrack file goes with it); it waits under .editor/media-removed and media restore puts it back",
+        args: &[f("file", TEXT, Req::Yes, "The file as media list names it (audio/sounds/FE/FE_MB/3.wav)")],
+    },
+    Command {
+        name: "media.restore",
+        kind: CommandKind::Run,
+        summary: "Put back the files the last media remove took out (refused while the mod has a file at one of their places)",
+        args: &[],
+    },
+    Command {
+        name: "media.export",
+        kind: CommandKind::Run,
+        summary: "Copy the mod's own sound and movie files into a folder, keeping their names under audio/ and movies/",
+        args: &[f("to", TEXT, Req::Yes, "The folder to write")],
     },
     Command {
         name: "engine.list",
@@ -1456,6 +1778,16 @@ pub fn command_of(op: &Op) -> &'static str {
         Op::RevertLook { .. } => "props.look.reset",
         Op::PutLamp { .. } => "lamps.put",
         Op::RemoveLamp { .. } => "lamps.remove",
+        Op::PutRoad { .. } => "roads.put",
+        Op::EditRoadPoint { .. } => "roads.point.move",
+        Op::InsertRoadPoint { .. } => "roads.point.add",
+        Op::DeleteRoadPoint { .. } => "roads.point.delete",
+        Op::SetRoadLanes { .. } => "roads.lanes",
+        Op::SplitRoad { .. } => "roads.split",
+        Op::JoinRoads { .. } => "roads.join",
+        Op::SeparateRoads { .. } => "roads.separate",
+        Op::DeleteRoad { .. } => "roads.delete",
+        Op::ResetRoad { .. } => "roads.reset",
         Op::RemoveCollision { .. } => "collision.remove",
         Op::DrawWall { .. } => "collision.wall",
         Op::DrawGround { .. } => "collision.ground",

@@ -16,6 +16,7 @@
 //! - **Checks**: `checks run` runs the map checks ([`crate::validate`]) and exits 3 when one finds an error.
 
 pub mod agents;
+mod anim;
 pub mod automation;
 pub mod args;
 pub mod browser;
@@ -26,15 +27,18 @@ pub mod bench;
 pub mod dyno;
 pub mod saves;
 pub mod engine;
+pub mod media;
 pub mod find;
 pub mod cars;
 pub mod career;
 pub mod hud;
 pub mod looks;
 pub mod ops;
+pub mod roads;
 pub mod runs;
 pub mod strings;
 mod vcs;
+pub mod world;
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -247,12 +251,22 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "modpack.export" => with_mod(line, |m| export_pack(line, m)),
         "modpack.convert" => convert_pack(line, env),
         "modpack.report" => report_pack(line),
-        "cars.show" | "cars.add" | "cars.remove" | "cars.part.add" | "cars.part.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
+        "cars.show" | "cars.add" | "cars.unlock" | "cars.engine" | "cars.times" | "cars.remove" | "cars.part.add" | "cars.part.remove" => with_mod(line, |m| crate::cli::cars::run(cmd.name, line, env, m)),
         "career.show" => career::show(line, env),
         "career.check" => career::check(line, env),
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
+        "hud.packages" => hud::packages(line, env),
+        "anim.list" => anim::list(line, env),
+        "anim.export" => anim::export(line, env),
+        "anim.check" => with_mod(line, |m| anim::check(line, env, m)),
+        "strings.files" => anim::texts(line, env),
+        "world.files" => world::files(line, env).unwrap_or_else(|d| d),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
+        "places.show" | "places.move" | "places.reset" | "districts.show" | "districts.name" | "districts.move"
+        | "districts.insert" | "districts.delete" | "districts.reset" => {
+            with_mod(line, |m| world::run(cmd.name, line, env, m))
+        }
         "props.solids" | "race.tracks" | "looks.find" | "game.find" => find::run(cmd.name, line, env),
         "runs.list" | "runs.show" | "runs.findings" | "runs.telemetry" | "runs.ai" | "runs.perf" | "runs.profile" | "runs.compare" | "runs.diff" | "runs.check" | "runs.rename" | "runs.delete"
         | "runs.note" => with_mod(line, |m| runs::run(cmd.name, line, m)),
@@ -277,6 +291,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "dyno.set" | "dyno.beyond" => with_mod(line, |m| data::edit_records(line, env, m)),
         "data.export" => with_mod(line, |m| data::export(line, env, m)),
         "collision.show" => collision::show(line, env),
+        "roads.show" => with_mod(line, |m| roads::show(line, env, m)),
         "browser.search" | "browser.used" | "browser.export" | "browser.sounds" | "browser.strings" | "browser.wav"
         | "browser.mesh" | "browser.area" | "browser.menus" | "browser.fonts" | "browser.animations"
         | "browser.magazines" | "browser.movies" | "browser.speech" => browser::run(cmd.name, line, env),
@@ -284,6 +299,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "browser.import" => with_mod(line, |m| browser::import(line, env, &m.dir)),
         "engine.list" | "engine.sweep" => engine::run(cmd.name, line, env, line.flag("mod").filter(|d| !d.is_empty()).map(PathBuf::from)),
         "engine.add" | "engine.assign" => with_mod(line, |m| engine::run(cmd.name, line, env, Some(m.dir.clone()))),
+        "media.list" | "media.check" | "media.add" | "media.remove" | "media.restore" | "media.export" => with_mod(line, |m| media::run(cmd.name, line, env, &m.dir)),
         "looks.open" | "looks.import" | "looks.watch" | "looks.list" => {
             with_mod(line, |m| crate::cli::looks::run(cmd.name, line, env, m))
         }
@@ -455,6 +471,14 @@ fn wants_floor(op: &Op) -> bool {
     }
 }
 
+/// Whether `op` edits a road, which needs the region's roads from the game.
+fn wants_roads(op: &Op) -> bool {
+    match op {
+        Op::Group { ops, .. } => ops.iter().any(wants_roads),
+        _ => crate::registry::command_of(op).starts_with("roads."),
+    }
+}
+
 /// `NoPlacement` → `no_placement`.
 fn snake(debug: &str) -> String {
     let mut s = String::new();
@@ -530,7 +554,9 @@ fn try_edit(line: &args::Line, cmd: &Command, env: &Env, m: &Mod) -> Result<Done
     } else {
         World::default()
     };
+    let roads = if wants_roads(&op) { (env.assets)(&game_root(line, env)?).roads_file(&region) } else { Vec::new() };
     let mut session = MapSession::new(&region, &m.folder, map, world);
+    session.set_roads(roads);
     // `props move --heading`: the prop's own rotation turned to the heading, its tilt kept (the Properties panel's
     // Heading); an upright one when the world does not have the prop (the session then refuses the move).
     let op = match (op, line.args.get("heading").and_then(Value::as_f64)) {
@@ -922,6 +948,18 @@ fn hud_export(line: &args::Line, env: &Env) -> Done {
     Done { code: OK, doc: json!({ "objects": n, "layout": text }), text: text.lines().map(str::to_string).collect() }
 }
 
+/// Writes `text` to the new file `to` (its folders made); never over an existing one.
+fn write_new(to: &str, text: &str) -> Result<(), Done> {
+    let path = Path::new(to);
+    if path.exists() {
+        return Err(fail(FAILED, format!("{to} exists already; the export never writes over a file")));
+    }
+    if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| fail(FAILED, format!("{}: {e}", d.display())))?;
+    }
+    std::fs::write(path, text).map_err(|e| fail(FAILED, format!("{to}: {e}")))
+}
+
 fn hud_fonts(line: &args::Line, env: &Env) -> Done {
     let root = match game_root(line, env) {
         Ok(r) => r,
@@ -932,6 +970,11 @@ fn hud_fonts(line: &args::Line, env: &Env) -> Done {
         Err(e) => return fail(NO_GAME, format!("the game's fonts do not load: {e:#}")),
     };
     let names: Vec<&str> = fonts.iter().map(|f| f.0.as_str()).collect();
+    let open = match line.args.get("format").and_then(Value::as_str).unwrap_or("bin") {
+        "toml" => true,
+        "bin" | "" => false,
+        o => return fail(USAGE, format!("--format: {o:?} is not bin or toml")),
+    };
     let Some(to) = line.args.get("to").and_then(Value::as_str).filter(|t| !t.is_empty()) else {
         return Done { code: OK, doc: json!({ "fonts": names }), text: names.iter().map(|s| s.to_string()).collect() };
     };
@@ -939,12 +982,17 @@ fn hud_fonts(line: &args::Line, env: &Env) -> Done {
         return fail(FAILED, format!("{to}: {e}"));
     }
     let mut written = 0;
-    for (name, bytes) in &fonts {
-        let path = Path::new(to).join(format!("{name}.bin"));
+    for (name, text) in &fonts {
+        let path = Path::new(to).join(format!("{name}.{}", if open { "toml" } else { "bin" }));
+        let bytes = if open { Ok(text.clone().into_bytes()) } else { ob_asset_format::ui::font_chunk(text) };
+        let bytes = match bytes {
+            Ok(b) => b,
+            Err(e) => return fail(FAILED, format!("{name}: {e}")),
+        };
         if path.exists() {
             return fail(FAILED, format!("{} exists already; the export never writes over a file", path.display()));
         }
-        if let Err(e) = std::fs::write(&path, bytes) {
+        if let Err(e) = std::fs::write(&path, &bytes) {
             return fail(FAILED, format!("{}: {e}", path.display()));
         }
         written += 1;
@@ -976,6 +1024,7 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
             Err(d) => return d,
         };
         let assets = (env.assets)(&root);
+        assets.set_roads(crate::roads::network(&map));
         tracks = assets.tracks(region).iter().map(|t| t.number).collect();
         for t in tracks.iter().copied().chain(map.races.iter().map(|r| r.track)) {
             nets.entry(t).or_insert_with(|| assets.road_net(t));
@@ -986,6 +1035,20 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
     }
     let tested = validate::Tested::load(&m.edir);
     let mut found = validate::checks(&map, &nets, &tracks, &tested);
+    // The mod's roads, against the region's network and the world's ground.
+    let mut roads_view = None;
+    if !map.roads.is_empty() {
+        let root = match game_root(line, env) {
+            Ok(r) => r,
+            Err(d) => return d,
+        };
+        let roads = crate::roads::Roads::new((env.assets)(&root).roads_file(region));
+        if !roads.known() {
+            return fail(NO_GAME, format!("the roads of {region} do not read from {}", root.display()));
+        }
+        roads_view = Some(roads.view(&map, region));
+    }
+    let ground = |w: &World, p| w.grid_ground(p);
     // The floor under the start, finish and grid and the mod's drawn and removed collision, from the region's
     // world with the mod on it (its drawn ground is a floor), read when the game is at hand.
     let spots = map.races.iter().any(|r| r.start.is_some() || r.finish.is_some() || !r.grid.is_empty());
@@ -993,13 +1056,16 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
     // run to the end here (a window runs them a few objects a frame and can cancel).
     let mut placement = json!({ "ran": false });
     let mut status: Option<String> = None;
-    if (spots || !map.collision.is_empty() || !map.props.is_empty())
+    if (spots || !map.collision.is_empty() || !map.props.is_empty() || roads_view.is_some())
         && let Ok(root) = game_root(line, env)
         && let Ok(mut world) = (env.world)(&root, region)
         && world.has_floors()
     {
         if !map.collision.is_empty() || !map.props.is_empty() {
             world.apply_map_mods(region, &[(m.folder.clone(), map.clone())]);
+        }
+        if let Some(v) = roads_view.take() {
+            found.extend(crate::roads::checks(&v, Some(&|p| ground(&world, p))));
         }
         let under = |p| world.road_height_below(p);
         found.extend(validate::floor_checks(&map, &under));
@@ -1009,6 +1075,7 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
         let mut road_nets = nets.clone();
         if !placement_checks::walls_of(&map, region).is_empty() {
             let assets = (env.assets)(&root);
+            assets.set_roads(crate::roads::network(&map));
             for t in assets.tracks(region).iter().map(|t| t.number) {
                 road_nets.entry(t).or_insert_with(|| assets.road_net(t));
             }
@@ -1026,6 +1093,18 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
         status = Some(report.status());
         found.extend(report.findings);
         found.sort_by_key(|c| (std::cmp::Reverse(c.level), c.ok));
+    }
+    if let Some(v) = roads_view {
+        found.extend(crate::roads::checks(&v, None));
+    }
+    // The districts the mod edits, next to the game's own.
+    let edited = history.doc(crate::districts::FILE).filter(|t| !t.trim().is_empty());
+    if let Some(Ok(file)) = edited.map(crate::districts::read_overlay)
+        && let Ok(root) = game_root(line, env)
+        && let Ok(records) = (env.records)(&root, crate::records::DISTRICT)
+    {
+        let own: Vec<_> = records.iter().map(|r| crate::districts::District::of_record(r)).collect();
+        found.extend(crate::districts::checks(&own, &file));
     }
     // The mod's check rules ([`crate::automation::rules`]), beside the built-in ones.
     let docs = |name: &str| history.doc(name).map(str::to_string);

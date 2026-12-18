@@ -1,0 +1,10 @@
+{
+  "command": "cars.unlock",
+  "error": {
+    "kind": "usage",
+    "message": "the mod adds no car NOPE"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

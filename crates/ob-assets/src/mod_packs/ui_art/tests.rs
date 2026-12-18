@@ -98,10 +98,10 @@ fn stems_name_hashes_or_names() {
 fn a_bad_font_names_its_reason() {
     let d = scratch("bad");
     put(&d, "a.bin", &font_bytes("A", "A", 0, &[(65, 5)]));
-    assert!(read_font(&d.join("a.bin")).unwrap_err().contains("line height"));
+    assert!(read_font(&d.join("a.bin"), None).unwrap_err().contains("line height"));
     put(&d, "b.bin", &font_bytes("B", "B", 12, &[]));
-    assert_eq!(read_font(&d.join("b.bin")).unwrap_err(), "no glyphs");
-    assert!(read_font(&d.join("none.bin")).is_err());
+    assert_eq!(read_font(&d.join("b.bin"), None).unwrap_err(), "no glyphs");
+    assert!(read_font(&d.join("none.bin"), None).is_err());
 }
 
 #[test]
@@ -136,5 +136,55 @@ fn a_languages_own_fonts_are_found_by_its_lower_case_key_and_only_for_it() {
     let mut other = HashMap::new();
     apply_fonts(&mut other, "German");
     assert!(other.is_empty(), "another language does not get it");
+    mount(&[]);
+}
+
+const DIALOG: &str = include_str!("../../../../../docs/modding/asset-format/examples/ui/frontend/ui/packages/UI_DemoDialog.toml");
+
+fn packages() -> FxHashMap<String, Package> {
+    let Applied::Added(p) = merge::package(&DIALOG.replacen("path =", "op = \"add\"\npath =", 1), "UI_DemoDialog", None).unwrap() else {
+        panic!("a new package")
+    };
+    [("UI_DemoDialog".to_string(), p)].into_iter().collect()
+}
+
+/// Two packs change the same package: both count, the stronger one where they meet; a file that does not read leaves
+/// what is below it, and no pack leaves the packages alone.
+#[test]
+fn package_files_layer_in_load_order() {
+    let _l = super::super::test_lock();
+    mount(&[]);
+    let native = packages();
+    let mut p = packages();
+    apply_packages(&mut p);
+    assert_eq!(p, native);
+    let head = "schema = \"ob.fe-package/1.1\"\nname = \"UI_DemoDialog.fng\"\n";
+    let (weak, strong, broken) = (scratch("pw"), scratch("ps"), scratch("pb"));
+    put(&weak, "frontend/ui/packages/UI_DemoDialog.toml", format!("{head}[[object]]\nid = 3\n[object.text]\ntext = \"weak\"\nwrap_width = 100\n").as_bytes());
+    put(&strong, "frontend/ui/packages/ui_demodialog.toml", format!("{head}[[object]]\nid = 3\n[object.text]\ntext = \"strong\"\n").as_bytes());
+    put(&strong, "frontend/ui/packages/NOT_THERE.toml", head.replace("UI_DemoDialog", "NOT_THERE").as_bytes());
+    put(&broken, "frontend/ui/packages/UI_DemoDialog.toml", b"not toml [");
+    mount(&[("weak".into(), weak), ("strong".into(), strong.clone()), ("broken".into(), broken)]);
+    apply_packages(&mut p);
+    assert_eq!(p.len(), 1, "a change of a package the game does not have adds nothing");
+    let o = &p["UI_DemoDialog"].objects[2];
+    assert_eq!((o.text.as_str(), o.max_width), ("strong", 100));
+    assert_eq!(p["UI_DemoDialog"].objects[..2], native["UI_DemoDialog"].objects[..2]);
+    mount(&[]);
+    assert_eq!(counts(&strong, "English"), (0, 0, 2));
+}
+
+/// An open font file changes the font of the same pack's binary file and the one below.
+#[test]
+fn an_open_font_file_changes_single_glyphs() {
+    let _l = super::super::test_lock();
+    let d = scratch("openfont");
+    put(&d, "frontend/ui/fonts/TESTFONT.bin", &font_bytes("TESTFONT", "TESTFONT", 20, &[(65, 5), (66, 6)]));
+    put(&d, "frontend/ui/fonts/TESTFONT.toml", b"schema = \"ob.font/1.0\"\nname = \"TESTFONT\"\nglyph = [{ code = 65, advance_px = 11 }]\n");
+    mount(&[("d".into(), d)]);
+    let mut fonts = HashMap::new();
+    apply_fonts(&mut fonts, "English");
+    let f = &fonts[&bin_hash("TESTFONT")];
+    assert_eq!((f.glyphs[&65].advance, f.glyphs[&66].advance, f.line_height), (11.0, 6.0, 20.0));
     mount(&[]);
 }

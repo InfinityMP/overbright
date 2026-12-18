@@ -51,7 +51,7 @@ pub fn named_app<'e>(env: &'e FakeEnv, fonts: &Fonts, name: &str, w: u32, h: u32
 
 /// The named states: (name, the screen it is shown on). The fake data of
 /// each comes from [`state_model`].
-pub const STATES: [(&str, Screen); 109] = [
+pub const STATES: [(&str, Screen); 114] = [
     ("update-no-roots", Screen::Main),
     ("update-rollback", Screen::Recover),
     ("update-ask", Screen::Main),
@@ -117,6 +117,7 @@ pub const STATES: [(&str, Screen); 109] = [
     ("prepare-running", Screen::Prepare),
     ("prepare-done", Screen::Prepare),
     ("prepare-failed", Screen::Prepare),
+    ("prepare-crashed", Screen::Prepare),
     ("game-data-offer", Screen::GameData),
     ("game-data-running", Screen::GameData),
     ("game-data-checking", Screen::GameData),
@@ -147,6 +148,10 @@ pub const STATES: [(&str, Screen); 109] = [
     ("online-join-relayed", Screen::Online),
     ("online-join-failed", Screen::Online),
     ("online-join-bad", Screen::Online),
+    ("online-vp-empty", Screen::Online),
+    ("online-vp-servers", Screen::Online),
+    ("online-vp-export", Screen::Online),
+    ("online-vp-delete", Screen::Online),
     ("storage-portable", Screen::Storage),
     ("storage-custom", Screen::Storage),
     ("storage-missing", Screen::Storage),
@@ -564,6 +569,35 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
                 ..Default::default()
             };
         }
+        "online-vp-empty" => {
+            m.online = super::online::OnlinePrefs { on: true, name: "Apex".into(), verified: true, ..Default::default() };
+        }
+        "online-vp-servers" | "online-vp-export" | "online-vp-delete" => {
+            use super::model::{FAKE_CERT, FAKE_CERT_OTHER, VpKey, VpNote};
+            use super::online::VpServer;
+            m.online = super::online::OnlinePrefs {
+                on: true,
+                name: "Apex".into(),
+                verified: true,
+                servers: vec![
+                    VpServer { addr: "203.0.113.5:27040".into(), cert: Some(FAKE_CERT) },
+                    VpServer { addr: "198.51.100.9:27040".into(), cert: None },
+                    VpServer { addr: "192.0.2.77:27041".into(), cert: Some(FAKE_CERT) },
+                    VpServer { addr: "192.0.2.80:27042".into(), cert: Some(FAKE_CERT_OTHER) },
+                ],
+                ..Default::default()
+            };
+            m.vp.keys = vec![VpKey::Have("3fa1-9c01-77de-4b10".into()), VpKey::None, VpKey::Have("3fa1-9c01-77de-4b10".into()), VpKey::None];
+            m.vp.set_note("203.0.113.5:27040", VpNote::SignedIn { new_player: false });
+            m.vp.set_note("192.0.2.77:27041", VpNote::Changed(FAKE_CERT_OTHER));
+            m.vp.set_note("192.0.2.80:27042", VpNote::Failed("No answer from 192.0.2.80:27042. Check the address and that the server's UDP port is open.".into()));
+            if name == "online-vp-export" {
+                m.ask = Some(super::model::Dialog::VpExportKey(0, PathBuf::from("/data/player")));
+            }
+            if name == "online-vp-delete" {
+                m.ask = Some(super::model::Dialog::VpDeleteKey(0));
+            }
+        }
         "storage-portable" => {
             m.portable.on = true;
             let data = PathBuf::from("/data/player/Games/overbright-0.3.0/data");
@@ -809,6 +843,9 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
             super::game_data::state(n, &mut m);
         }
         "prepare-failed" => m.prepare.state = super::prepare::State::Failed("it ended with code 1".into()),
+        "prepare-crashed" => {
+            m.prepare.state = super::prepare::State::Crashed("; inside the Intel Vulkan driver: x".into())
+        }
         "mods-busy" => {
             m.mods.busy = Some("Importing NFSU2 Redux HD Textures.tpf (1 of 2): 212 of 430 textures converted…".into())
         }
@@ -904,6 +941,15 @@ pub fn state_app<'e>(env: &'e FakeEnv, fonts: &Fonts, name: &str, w: u32, h: u32
     // Studio's state rows with the State row's help (the locks) beside them.
     if name.starts_with("dev-studio-") {
         a.st.focus = Some("studio_state");
+        a.rebuild(fonts);
+    }
+    // The verified-play states show the section the page scrolls to when its control has the focus.
+    if let Some(id) = match name {
+        "online-vp-empty" => Some("vp_add"),
+        "online-vp-servers" => Some("vp_test_2"),
+        _ => None,
+    } {
+        a.st.focus = Some(id);
         a.rebuild(fonts);
     }
     if name == "browse-many" {

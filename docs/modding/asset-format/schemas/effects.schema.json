@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "effects.schema.json",
+  "title": "world/<REGION>/effects.toml (ob.effects)",
+  "description": "world.md 3.8: the particle effect descriptions (0x35021), in file order. A base set's file has every field; a mod pack's file holds only the entries and fields it changes (world.md 4.5).",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.effects/1\\.[0-9]+$"
+    },
+    "effect": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/effect"
+      }
+    },
+    "extras": {
+      "$ref": "common.schema.json#/$defs/extras"
+    },
+    "ext": {
+      "$ref": "common.schema.json#/$defs/ext"
+    }
+  },
+  "required": [
+    "schema",
+    "effect"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "effect": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[!-~]+$"
+        },
+        "op": {
+          "enum": [
+            "merge",
+            "add",
+            "replace"
+          ],
+          "description": "mod packs only"
+        },
+        "texture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 47,
+          "pattern": "^[!-~]+$"
+        },
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 47,
+          "pattern": "^[!-~]+$"
+        },
+        "cone_spread": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "columns_log2": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "rows_log2": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "fps": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "random_frame": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "random_flip": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "carried": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "aspect": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "orientation": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "low_detail": {
+          "$ref": "common.schema.json#/$defs/u8"
+        },
+        "on_time_s": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "off_time_s": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "rate": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "life_s": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "speed": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "inherit": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "spin_range_deg": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "cone_deg": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "range_m": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "gravity": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "drag": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "max_pixels": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "marker_group": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "offset": {
+          "$ref": "common.schema.json#/$defs/vec3"
+        },
+        "extent": {
+          "$ref": "common.schema.json#/$defs/vec3"
+        },
+        "key_times": {
+          "$ref": "common.schema.json#/$defs/vec4"
+        },
+        "key_colours": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "common.schema.json#/$defs/vec4"
+          }
+        },
+        "key_sizes": {
+          "$ref": "common.schema.json#/$defs/vec4"
+        },
+        "key_spins": {
+          "$ref": "common.schema.json#/$defs/vec4"
+        },
+        "colour": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "common.schema.json#/$defs/vec4"
+          }
+        },
+        "size": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "common.schema.json#/$defs/vec4"
+          }
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -58,7 +58,7 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use ob_core::draw::quad::Quad;
 use crate::render::Camera;
 
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use crate::render::{Gpu, REFLECTION_FORMAT, WorldRenderer, bind_texture, create_depth, make_texture_layout_plain, upload_texture};
 
 /// Camera +0xC4 for view 3 (0x44BE48: 0x4E20), a binary angle.

@@ -1,0 +1,73 @@
+schema = "ob.route-edits/1.0"
+
+# A new road from original road 469 to the part of road 12 split off below.
+[[edit]]
+edit = "road"
+id = "by-pass"
+points = [
+  { position = [-1210.0, 450.0, 13.5], width = [7.0, 7.0] },
+  { position = [-1150.0, 480.0, 13.5], width = [7.0, 7.0] },
+  { position = [-1080.5, 466.25, 12.0], width = [7.0, 9.5] },
+]
+start = 469
+end = "east"
+forward = [2.0, 5.5]
+backward = [-3.5]
+speed = 20.0
+racers = true
+
+# Point 3 of road 469 moved, point 4 wider, point 5 taken out.
+[[edit]]
+edit = "point"
+road = 469
+point = 3
+at = [-1180.0, 420.5]
+position = [-1178.0, 424.0, 13.25]
+
+[[edit]]
+edit = "point"
+road = 469
+point = 4
+at = [-1165.0, 418.0]
+width = [9.0, 9.0]
+
+[[edit]]
+edit = "point"
+road = 469
+point = 5
+at = [-1150.0, 416.0]
+disabled = true
+
+[[edit]]
+edit = "insert"
+id = "bend"
+road = 469
+after = 6
+at = [-1135.0, 414.0]
+position = [-1128.0, 410.0, 13.0]
+width = [7.0, 7.0]
+
+[[edit]]
+edit = "split"
+id = "east"
+road = 12
+point = 8
+at = [-1081.0, 470.0]
+
+[[edit]]
+edit = "lanes"
+road = "east"
+at = [-1081.0, 470.0]
+forward = [1.75, 5.25]
+
+[[edit]]
+edit = "remove"
+road = 31
+at = [-980.0, 610.75]
+
+[[edit]]
+edit = "join"
+id = "crossing"
+a = "by-pass"
+b = 470
+at = [-1150.0, 480.0]

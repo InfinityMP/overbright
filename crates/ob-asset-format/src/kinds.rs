@@ -1,9 +1,10 @@
 //! The field tables of the layered kinds Studio edits first: `ob.placements` (world.md §3.9, §4) and `ob.race`
 //! (roads-ai.md §3.7). One table per kind gives the file check ([`check_placements`], [`check_race`]), the JSON
 //! Schema (`schemas/placements.schema.json`, `schemas/race.schema.json`, written by [`crate::docs`]) and Studio's
-//! inspector rows (each field's `label` and `merge`). [`run`]: the run file (`ob.run`), a kind of line records
+//! inspector rows (each field's `label` and `merge`). [`route_edits`]: `ob.route-edits` (§3.8) the same way. [`run`]: the run file (`ob.run`), a kind of line records
 //! whose one table of records does the same.
 
+pub mod route_edits;
 pub mod run;
 
 use crate::fields::{self, Field, Only, Pattern, Req, Ty};
@@ -307,8 +308,12 @@ pub const GRID_SLOT: &[Field] = &[
     field("disabled", Ty::Bool, Req::No, Only::Any, true, "Off"),
 ];
 
-/// The most checkpoints and grid slots of a race.
+/// The most checkpoints and grid slots of a race, and points of its AI line.
 pub const MAX_CHECKPOINTS: usize = 64;
+/// The most points of a race's AI line (`ai_line`, since `ob.race/1.1`).
+pub const MAX_AI_LINE: usize = 256;
+/// The newest minor version of `ob.race` this reader knows; 1.1 added `ai_line`.
+pub const RACE_MINOR: u32 = 1;
 pub const MAX_GRID: usize = 8;
 /// The race modes; `sprint` and `drift` run one lap.
 pub const MODES: &[&str] = &["circuit", "sprint", "streetx", "drift"];
@@ -354,6 +359,19 @@ pub const RACE: &[Field] = &[
         "Checkpoints",
     ),
     field(
+        "ai_line",
+        Ty::Array {
+            item: &Ty::Local("xy", &Ty::Array { item: &RACE_COORD, min: 2, max: Some(2), unique: false }),
+            min: 0,
+            max: Some(MAX_AI_LINE),
+            unique: false,
+        },
+        Req::No,
+        Only::Any,
+        true,
+        "AI line",
+    ),
+    field(
         "grid",
         Ty::Array { item: &Ty::Local("gridSlot", &Ty::Table(GRID_SLOT)), min: 0, max: Some(MAX_GRID), unique: false },
         Req::No,
@@ -371,6 +389,19 @@ pub const RACE: &[Field] = &[
 /// in a merge, one without `index` or with `op = "add"`), and one lap for `sprint` and `drift`.
 pub fn check_race(doc: &toml::Table) -> Result<(), Refusal> {
     fields::check_entry(doc, RACE, "id", None)?;
+    // A reader refuses a higher minor than it knows (conventions §3.3); `ai_line` needs 1.1.
+    let minor = doc
+        .get("schema")
+        .and_then(|s| s.as_str())
+        .and_then(|s| s.rsplit('.').next())
+        .and_then(|m| m.parse::<u32>().ok())
+        .unwrap_or(0);
+    if minor > RACE_MINOR {
+        return Err(Refusal::new(Rule::Conv6, "a newer minor version of ob.race than this reader knows").in_field("schema"));
+    }
+    if minor < 1 && doc.contains_key("ai_line") {
+        return Err(Refusal::new(Rule::Conv6, "`ai_line` needs schema ob.race/1.1").in_field("ai_line"));
+    }
     let addition = fields::is_addition(doc, "id");
     for (i, slot) in doc.get("grid").and_then(|g| g.as_array()).into_iter().flatten().enumerate() {
         let s = slot.as_table().expect("checked above");
@@ -471,6 +502,12 @@ mod tests {
         assert_eq!(r("key = \"docks-remix:sprint\"\nid = \"other\"").unwrap_err().rule, Rule::Conv4);
         assert_eq!(r("op = \"replace\"\nkey = \"docks-remix:sprint\"").unwrap_err().rule, Rule::Conv6);
         assert_eq!(r("id = \"s\"\ntrack = 1\nmode = \"drift\"\nlaps = 3").unwrap_err().rule, Rule::Conv6);
+        // The AI line is 1.1: a 1.0 file may not carry it, a 1.2 file is not read.
+        let r11 = |text: &str| check_race(&doc(&format!("schema = \"ob.race/1.1\"\n{text}")));
+        r11("id = \"s\"\ntrack = 1\nmode = \"sprint\"\nai_line = [[1.0, 2.0], [3.5, 4.0]]").unwrap();
+        assert_eq!(r("id = \"s\"\ntrack = 1\nmode = \"sprint\"\nai_line = [[1.0, 2.0]]").unwrap_err().rule, Rule::Conv6);
+        let r12 = check_race(&doc("schema = \"ob.race/1.2\"\nid = \"s\"\ntrack = 1\nmode = \"sprint\""));
+        assert_eq!(r12.unwrap_err().rule, Rule::Conv6);
         // The grid of another pack's race, slot by slot.
         r("key = \"docks-remix:sprint\"\ngrid = [{ index = 1, heading_deg = 40.0 }, { index = \"addon:0\", disabled = true }, { op = \"add\", position = [0.0, 0.0, 0.0], heading_deg = 1.0 }]").unwrap();
         assert_eq!(

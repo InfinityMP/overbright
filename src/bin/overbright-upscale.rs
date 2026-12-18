@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use ob_assets::upscale as up;
 use ob_assets::upscale_pack as pack;
 use ob_assets::upscale_pack::{ALL_TRACKS, MANIFEST, Progress};
@@ -181,7 +181,7 @@ fn sheet(a: &Args, prefix: &Path) -> Result<()> {
             let orig = t.decode_rgba();
             let (cw, ch) = (t.width.min(48), t.height.min(48));
             // Over the shown colour (premultiplied: decals keep their lettering in the alpha).
-            let shown: Vec<u8> = orig.chunks_exact(4).flat_map(|p| { let a = if t.blend == ob_formats::formats::texture::Blend::Alpha || t.alpha_test { p[3] as u32 } else { 255 }; [(p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, 255] }).collect();
+            let shown: Vec<u8> = orig.chunks_exact(4).flat_map(|p| { let a = if t.blend == ob_formats::formats::texture_data::Blend::Alpha || t.alpha_test { p[3] as u32 } else { 255 }; [(p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, 255] }).collect();
             let (cx, cy) = busiest(&shown, t.width, t.height, cw, ch);
             let k = e.width / t.width;
             let (ox, oy) = ((i as u32 % cols) * (2 * P + 8), (i as u32 / cols) * (P + 8));
@@ -197,8 +197,8 @@ fn sheet(a: &Args, prefix: &Path) -> Result<()> {
                     let bg = if ((x / 16) + (y / 16)) % 2 == 0 { 90.0 } else { 160.0 };
                     for p in [&mut p0, &mut p1] {
                         let al = if t.alpha_test {
-                            if p[3] > ob_formats::formats::texture::ALPHA_TEST_REF { 1.0 } else { 0.0 }
-                        } else if t.blend == ob_formats::formats::texture::Blend::Alpha {
+                            if p[3] > ob_formats::formats::texture_data::ALPHA_TEST_REF { 1.0 } else { 0.0 }
+                        } else if t.blend == ob_formats::formats::texture_data::Blend::Alpha {
                             p[3] as f32 / 255.0
                         } else {
                             1.0

@@ -148,7 +148,7 @@ impl Game {
         let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
         let renderer = self.render.world.as_ref();
         let textures = self.sim.drive.as_ref().map(|d| &d.world.textures);
-        let world = |slot: usize| -> Option<ob_formats::formats::texture::Texture> {
+        let world = |slot: usize| -> Option<ob_formats::formats::texture_data::Texture> {
             let hash = renderer?.slot_hash(slot)?;
             textures?.get(&hash).cloned()
         };

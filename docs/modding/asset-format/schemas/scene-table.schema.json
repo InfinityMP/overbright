@@ -137,11 +137,18 @@
           },
           "slot_cars": {
             "type": "array",
-            "minItems": 4,
-            "maxItems": 4,
+            "minItems": 6,
+            "maxItems": 6,
             "items": {
               "$ref": "common.schema.json#/$defs/u8"
             }
+          },
+          "variant": {
+            "$ref": "common.schema.json#/$defs/u8"
+          },
+          "rest": {
+            "type": "string",
+            "pattern": "^hex:([0-9a-f]{2}){2}$"
           }
         },
         "anyOf": [
@@ -221,6 +228,100 @@
     },
     "ext": {
       "$ref": "common.schema.json#/$defs/ext"
+    },
+    "u_list_0x29c": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "$ref": "common.schema.json#/$defs/u32"
+          },
+          "op": {
+            "const": "merge"
+          },
+          "scene": {
+            "$ref": "#/$defs/sceneRef"
+          },
+          "variant": {
+            "$ref": "common.schema.json#/$defs/u8"
+          },
+          "flags": {
+            "$ref": "common.schema.json#/$defs/u8"
+          },
+          "rest": {
+            "type": "string",
+            "pattern": "^hex:([0-9a-f]{2}){8}$"
+          },
+          "track": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "index"
+            ]
+          },
+          {
+            "required": [
+              "scene",
+              "variant",
+              "flags",
+              "track"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "shop": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "$ref": "common.schema.json#/$defs/u32"
+          },
+          "op": {
+            "const": "merge"
+          },
+          "scene": {
+            "$ref": "#/$defs/sceneRef"
+          },
+          "variant": {
+            "$ref": "common.schema.json#/$defs/u8"
+          },
+          "flags": {
+            "$ref": "common.schema.json#/$defs/u8"
+          },
+          "rest": {
+            "type": "string",
+            "pattern": "^hex:([0-9a-f]{2}){1}$"
+          },
+          "sides": {
+            "$ref": "common.schema.json#/$defs/u8"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "index"
+            ]
+          },
+          {
+            "required": [
+              "scene",
+              "variant",
+              "flags",
+              "sides"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

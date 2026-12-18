@@ -271,7 +271,7 @@ pub struct ShopRun {
     /// The shop's world trigger (0x827ED4).
     pub key: u32,
     /// The scene's camera track (`Scene::camera_track`).
-    pub camera: Option<ob_formats::formats::camera_tracks::CameraTrack>,
+    pub camera: Option<ob_formats::formats::camera_data::CameraTrack>,
 }
 
 /// A scene-owned snapshot keeps the exact race car's fitted art/handling,

@@ -67,144 +67,15 @@
 //! character effect is not traced).
 
 use anyhow::{Context, Result};
-use glam::{Mat4, Quat, Vec3, Vec3A};
+use glam::{Mat4, Vec3, Vec3A};
 
-use ob_formats::formats::bundle::{Chunk, chunks, read_f32, read_u16, read_u32};
-use ob_formats::formats::eagl;
-use ob_formats::formats::eagl::Channel;
+use ob_asset_format::anim::scene::{Character, original_scene};
+use ob_asset_format::anim::Objects;
+use ob_asset_format::meshes::skinned::{self, SkinRange, SkinVertex, SkinnedSolid};
+use ob_formats::formats::channel_data::Channel;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::texture::{Texture, parse_texture_pack};
-
-/// One bone of a skeleton (0x70 bytes).
-#[derive(Clone, Debug)]
-pub struct Bone {
-    pub parent: i32,
-    pub scale: Vec3,
-    pub rotation: Quat,
-    pub translation: Vec3,
-    /// The inverse bind matrix (column-major, from the file's row-vector
-    /// matrix).
-    pub inverse_bind: Mat4,
-}
-
-#[derive(Clone, Debug)]
-pub struct Skeleton {
-    /// The skeleton record's +0x00 (its low half is the animations'
-    /// compound +0x02).
-    pub hash: u32,
-    /// The name of `__Skeleton:::<name>` hashed (BinHash("Bip11")), what
-    /// an instance names.
-    pub name_hash: u32,
-    pub bones: Vec<Bone>,
-}
-
-/// An ELF object's `.data` and its symbols (name, value).
-fn elf_data(elf: &[u8]) -> Result<(&[u8], Vec<(String, usize)>)> {
-    let start = elf.windows(4).position(|w| w == b"\x7fELF").context("not an ELF object")?;
-    let elf = &elf[start..];
-    let u32_ = |o: usize| -> Result<u32> { Ok(read_u32(elf.get(o..o + 4).context("ELF bounds")?, 0)) };
-    let shoff = u32_(0x20)? as usize;
-    // Fuzzing: a cut-off header is an error, not a panic.
-    anyhow::ensure!(elf.len() >= 0x34, "ELF header");
-    let shnum = read_u16(elf, 0x30) as usize;
-    let sec = |i: usize, f: usize| u32_(shoff + 40 * i + 4 * f).map(|v| v as usize);
-    let (data_off, data_len) = (sec(1, 4)?, sec(1, 5)?);
-    let data = elf.get(data_off..data_off + data_len).context(".data bounds")?;
-    let sym = (0..shnum).find(|&i| sec(i, 1).is_ok_and(|t| t == 2)).context("no .symtab")?;
-    let strs = sec(sec(sym, 6)?, 4)?;
-    let mut out = Vec::new();
-    for i in 0..sec(sym, 5)? / 16 {
-        let so = sec(sym, 4)? + 16 * i;
-        let name_at = strs + u32_(so)? as usize;
-        let name = elf.get(name_at..).map(|s| String::from_utf8_lossy(s.split(|&c| c == 0).next().unwrap_or_default()).into_owned()).unwrap_or_default();
-        out.push((name, u32_(so + 4)? as usize));
-    }
-    Ok((data, out))
-}
-
-fn row_matrix(b: &[u8], at: usize) -> Mat4 {
-    let f: Vec<f32> = (0..16).map(|k| read_f32(b, at + 4 * k)).collect();
-    // Row-vector rows are the column-major columns.
-    Mat4::from_cols_array(&f.try_into().unwrap())
-}
-
-impl Skeleton {
-    pub fn parse(elf: &[u8]) -> Result<Skeleton> {
-        let (data, syms) = elf_data(elf)?;
-        let (name, at) = syms.iter().find(|(n, _)| n.starts_with("__Skeleton:::")).context("no skeleton symbol")?;
-        let name_hash = bin_hash(&name["__Skeleton:::".len()..]);
-        let count = read_u32(data.get(*at..at.saturating_add(0x10)).context("skeleton bounds")?, 8) as usize;
-        anyhow::ensure!(count.checked_mul(0x70).and_then(|n| n.checked_add(at + 0x10)).is_some_and(|end| data.len() >= end), "skeleton bounds");
-        let bones = (0..count)
-            .map(|i| {
-                let b = at + 0x10 + i * 0x70;
-                let v3 = |o: usize| Vec3::new(read_f32(data, b + o), read_f32(data, b + o + 4), read_f32(data, b + o + 8));
-                Bone {
-                    scale: v3(0),
-                    parent: read_u32(data, b + 0xC) as i32,
-                    rotation: Quat::from_xyzw(read_f32(data, b + 0x10), read_f32(data, b + 0x14), read_f32(data, b + 0x18), read_f32(data, b + 0x1C)),
-                    translation: v3(0x20),
-                    inverse_bind: row_matrix(data, b + 0x30),
-                }
-            })
-            .collect();
-        Ok(Skeleton { hash: read_u32(data, *at), name_hash, bones })
-    }
-
-    /// The bind pose as the 12-float bone blocks the channels write.
-    pub fn bind_pose(&self) -> Vec<f32> {
-        let mut p = vec![0.0; self.bones.len() * 12];
-        for (i, b) in self.bones.iter().enumerate() {
-            p[i * 12..i * 12 + 3].copy_from_slice(&b.scale.to_array());
-            p[i * 12 + 4..i * 12 + 8].copy_from_slice(&b.rotation.to_array());
-            p[i * 12 + 8..i * 12 + 11].copy_from_slice(&b.translation.to_array());
-        }
-        p
-    }
-
-    /// Model-space bone matrices from a pose (0x6E3B10: scale, then
-    /// rotation, then translation, under the parent's).
-    pub fn model_matrices(&self, pose: &[f32]) -> Vec<Mat4> {
-        let mut out: Vec<Mat4> = Vec::with_capacity(self.bones.len());
-        for (i, b) in self.bones.iter().enumerate() {
-            let at = |k: usize| pose.get(i * 12 + k).copied().unwrap_or(0.0);
-            let scale = Vec3::new(at(0), at(1), at(2));
-            let q = Quat::from_xyzw(at(4), at(5), at(6), at(7));
-            let q = if q.length_squared() > 1e-12 { q.normalize() } else { Quat::IDENTITY };
-            let local = Mat4::from_scale_rotation_translation(scale, q, Vec3::new(at(8), at(9), at(10)));
-            let parent = usize::try_from(b.parent).ok().filter(|&p| p < i).map(|p| out[p]);
-            out.push(parent.map_or(local, |p| p * local));
-        }
-        out
-    }
-
-    /// The skin palette (0x431400, skinned bank): each bone's model matrix
-    /// after its inverse bind matrix.
-    pub fn skin_matrices(&self, pose: &[f32]) -> Vec<Mat4> {
-        self.model_matrices(pose).iter().zip(&self.bones).map(|(m, b)| *m * b.inverse_bind).collect()
-    }
-}
-
-/// A skinned draw range.
-#[derive(Clone, Debug)]
-pub struct SkinRange {
-    pub texture_slot: u8,
-    pub first_index: u32,
-    pub index_count: u32,
-    /// The palette's bone numbers (bytes +0x21..+0x34).
-    pub palette: [u8; 19],
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SkinVertex {
-    pub position: Vec3,
-    pub normal: Vec3,
-    /// D3DCOLOR bytes (B, G, R, A).
-    pub color: [u8; 4],
-    pub uv: [f32; 2],
-    pub weights: [f32; 3],
-    pub bones: [u8; 3],
-}
+use ob_formats::formats::skeleton_data::Skeleton;
+use ob_formats::formats::texture_data::Texture;
 
 #[derive(Clone, Debug)]
 pub struct SkinnedModel {
@@ -322,96 +193,9 @@ impl SkinBounds {
 }
 
 impl SkinnedModel {
-    /// The skinned solids of a solid list (mesh flags bit 0).
-    pub fn parse_list(list: Chunk<'_>) -> Vec<SkinnedModel> {
-        list.children().filter(|c| c.id == 0x8013_4010).filter_map(|s| SkinnedModel::parse(s).ok()).collect()
-    }
-
-    /// The skinned solids of an open list (what [`SkinnedModel::parse_list`] gives for the same chunk).
-    fn from_open(list: &ob_asset_format::meshes::OpenList) -> Result<Vec<SkinnedModel>> {
-        use ob_asset_format::meshes::doc::Layout;
-        let docs = list.docs().map_err(anyhow::Error::msg)?;
-        Ok(docs.iter().filter_map(|d| SkinnedModel::from_doc(d).filter(|_| d.mesh.layout == Layout::Skinned60)).collect())
-    }
-
-    fn from_doc(d: &ob_asset_format::meshes::doc::Solid<'_>) -> Option<SkinnedModel> {
-        let m = &d.mesh;
-        if m.flags() & 1 == 0 || m.layout.stride() != 60 {
-            return None;
-        }
-        let f = |v: &[u8], o: usize| f32::from_le_bytes([v[o], v[o + 1], v[o + 2], v[o + 3]]);
-        let vertices: Vec<SkinVertex> = m
-            .vertices
-            .chunks_exact(60)
-            .map(|v| SkinVertex {
-                position: Vec3::new(f(v, 0), f(v, 4), f(v, 8)),
-                normal: Vec3::new(f(v, 12), f(v, 16), f(v, 20)),
-                color: [v[24], v[25], v[26], v[27]],
-                uv: [f(v, 28), f(v, 32)],
-                weights: [f(v, 36), f(v, 40), f(v, 44)],
-                bones: [f(v, 48) as u8, f(v, 52) as u8, f(v, 56) as u8],
-            })
-            .collect();
-        let word = |r: &[u8], o: usize| u32::from_le_bytes([r[o], r[o + 1], r[o + 2], r[o + 3]]);
-        let ranges: Vec<SkinRange> = m
-            .ranges
-            .iter()
-            .map(|r| SkinRange {
-                texture_slot: r[0x1C],
-                index_count: word(r, 0x0C),
-                first_index: word(r, 0x34),
-                palette: r[0x21..0x34].try_into().unwrap(),
-            })
-            .collect();
-        let n = ranges.iter().map(|r| (r.first_index + r.index_count) as usize).max().unwrap_or(0);
-        if m.indices.len() < n * 2 {
-            return None;
-        }
-        let indices: Vec<u16> = (0..n).map(|i| u16::from_le_bytes([m.indices[i * 2], m.indices[i * 2 + 1]])).collect();
-        if !indices.iter().all(|&i| (i as usize) < vertices.len()) {
-            return None;
-        }
-        Some(SkinnedModel { hash: d.hash(), name: d.name.clone(), textures: d.textures.clone(), vertices, indices, ranges })
-    }
-
-    fn parse(solid: Chunk<'_>) -> Result<SkinnedModel> {
-        let h = solid.child(0x0013_4011).context("solid header")?.aligned(16);
-        anyhow::ensure!(h.len() > 0xA4, "solid header");
-        let name: String = h[0xA4..].iter().take_while(|&&b| b != 0).map(|&b| b as char).collect();
-        let textures = solid.child(0x0013_4012).map(|t| t.body.chunks_exact(8).map(|e| read_u32(e, 0)).collect()).unwrap_or_default();
-        let mesh = solid.child(0x8013_4100).context("mesh")?;
-        let mh = mesh.child(0x0013_4900).context("mesh header")?.aligned(16);
-        anyhow::ensure!(mh.len() >= 0x38 && read_u32(mh, 0x0C) & 1 != 0, "not skinned");
-        let count = read_u32(mh, 0x34) as usize;
-        let vb = mesh.child(0x0013_4B01).context("vertices")?.payload();
-        anyhow::ensure!(vb.len() >= count * 60, "vertex bounds");
-        let vertices = vb[..count * 60]
-            .chunks_exact(60)
-            .map(|v| {
-                let f = |o: usize| read_f32(v, o);
-                SkinVertex {
-                    position: Vec3::new(f(0), f(4), f(8)),
-                    normal: Vec3::new(f(12), f(16), f(20)),
-                    color: [v[24], v[25], v[26], v[27]],
-                    uv: [f(28), f(32)],
-                    weights: [f(36), f(40), f(44)],
-                    bones: [f(48) as u8, f(52) as u8, f(56) as u8],
-                }
-            })
-            .collect();
-        let materials = read_u32(mh, 0x10) as usize;
-        let mb = mesh.child(0x0013_4B02).context("materials")?.payload();
-        let ranges: Vec<SkinRange> = mb
-            .chunks_exact(0x3C)
-            .take(materials)
-            .map(|m| SkinRange { texture_slot: m[0x1C], index_count: read_u32(m, 0x0C), first_index: read_u32(m, 0x34), palette: m[0x21..0x34].try_into().unwrap() })
-            .collect();
-        let ib = mesh.child(0x0013_4B03).context("indices")?.payload();
-        let n = ranges.iter().map(|r| (r.first_index + r.index_count) as usize).max().unwrap_or(0);
-        anyhow::ensure!(ib.len() >= n * 2, "index bounds");
-        let indices: Vec<u16> = (0..n).map(|i| read_u16(ib, i * 2)).collect();
-        anyhow::ensure!(indices.iter().all(|&i| (i as usize) < count), "index range");
-        Ok(SkinnedModel { hash: read_u32(h, 0x10), name, textures, vertices, indices, ranges })
+    fn of(s: SkinnedSolid) -> SkinnedModel {
+        let SkinnedSolid { hash, name, textures, vertices, indices, ranges } = s;
+        SkinnedModel { hash, name, textures, vertices, indices, ranges }
     }
 
     /// The model posed by a skin palette, under `world`: each range's
@@ -523,21 +307,19 @@ impl Instance {
 }
 
 impl Instance {
-    pub fn parse(c: Chunk<'_>) -> Option<Instance> {
-        // 0x4377F0: the record starts at (chunk + 0x17) & !0xF, i.e. the
-        // body's first 16-byte aligned byte.
-        let r = c.aligned(16);
-        (r.len() >= 0x88).then(|| Instance {
-            name: read_u32(r, 4),
-            matrix: row_matrix(r, 0x10),
-            solids: [read_u32(r, 0x50), read_u32(r, 0x54), read_u32(r, 0x58)],
-            anim: read_u32(r, 0x6C),
-            skeleton: read_u32(r, 0x70),
-            flags: read_u32(r, 0x0C),
-            rate: read_f32(r, 0x74),
-            delay: read_f32(r, 0x78),
-            range: (read_u32(r, 0x80), read_u32(r, 0x84)),
-        })
+    fn of(c: &Character) -> Instance {
+        Instance {
+            name: c.name,
+            // Row-vector rows are the column-major columns.
+            matrix: Mat4::from_cols_array(&c.matrix),
+            solids: c.solids,
+            anim: c.anim,
+            skeleton: c.skeleton,
+            flags: c.flags,
+            rate: c.rate,
+            delay: c.delay,
+            range: (c.range[0], c.range[1]),
+        }
     }
 }
 
@@ -552,41 +334,44 @@ pub struct SceneCharacters {
     pub instances: Vec<Instance>,
 }
 
+/// Whether a channel is a character's: not a car's path (`ZPM_`) and not a scenery object's (`XO_`).
+fn is_characters(name: &str) -> bool {
+    !name.starts_with("ZPM_") && !name.starts_with("XO_")
+}
+
 impl SceneCharacters {
+    /// The characters of a scene bundle's bytes.
     pub fn parse(bun: &[u8]) -> Result<SceneCharacters> {
-        SceneCharacters::parse_at(None, bun)
+        let objects = Objects::of(bun);
+        let mut out = SceneCharacters::models_of(None, bun);
+        out.set(objects.skeletons().map_err(anyhow::Error::msg)?, objects.channels(&is_characters), &original_scene(bun).1);
+        Ok(out)
     }
 
-    /// [`SceneCharacters::parse`] of the scene bundle at `path`, whose models come from the base set's open files
-    /// when it holds them.
-    pub fn parse_at(path: Option<&std::path::Path>, bun: &[u8]) -> Result<SceneCharacters> {
-        let open = path.and_then(ob_asset_format::meshes::open_numbered);
-        let mut list = 0usize;
-        let mut out = SceneCharacters::default();
-        for c in chunks(bun, 0) {
-            match c.id {
-                0x00E3_4009 => out.skeletons.push(Skeleton::parse(c.aligned(16))?),
-                0x00E3_4010 => {
-                    for (name, ch) in eagl::parse_bank(c.aligned(16)).unwrap_or_default() {
-                        if !name.starts_with("ZPM_") && !name.starts_with("XO_") {
-                            out.anims.push((bin_hash(&name), ch));
-                        }
-                    }
-                }
-                0x8013_4000 => {
-                    let n = list;
-                    list += 1;
-                    match open.as_ref().and_then(|o| o.get(&n)).map(|l| SkinnedModel::from_open(l)) {
-                        Some(Ok(m)) => out.models.extend(m),
-                        _ => out.models.extend(SkinnedModel::parse_list(c)),
-                    }
-                }
-                0xB330_0000 => out.textures.extend(parse_texture_pack(c).unwrap_or_default()),
-                0x8003_7020 => out.instances.extend(c.children().filter(|k| k.id == 0x0003_7040).filter_map(Instance::parse)),
-                _ => {}
-            }
-        }
+    /// The characters of the game's scene `name` (`IntroNis08`) with the mod packs' changes, from the base set's open
+    /// files where it holds them.
+    pub fn load(root: &std::path::Path, name: &str) -> Result<SceneCharacters> {
+        let scene = crate::mod_packs::anims::SceneFiles::open(root, name).map_err(anyhow::Error::msg)?;
+        let bundle = crate::mod_packs::anims::SceneFiles::bundle(name);
+        let bun = ob_core::game_fs::read(root, &bundle).with_context(|| bundle.clone())?;
+        let mut out = SceneCharacters::models_of(Some(&ob_core::game_fs::path(root, &bundle)), &bun);
+        out.set(scene.skeletons().map_err(anyhow::Error::msg)?, scene.channels(&is_characters), scene.characters());
         Ok(out)
+    }
+
+    fn set(&mut self, skeletons: Vec<Skeleton>, channels: Vec<(String, Channel)>, characters: &[Character]) {
+        self.skeletons = skeletons;
+        self.anims = channels.into_iter().map(|(n, c)| (bin_hash(&n), c)).collect();
+        self.instances = characters.iter().map(Instance::of).collect();
+    }
+
+    /// The models and textures of a scene bundle; the models from the base set's open files when it holds them.
+    fn models_of(path: Option<&std::path::Path>, bun: &[u8]) -> SceneCharacters {
+        SceneCharacters {
+            models: skinned::lists(path, bun).into_iter().map(SkinnedModel::of).collect(),
+            textures: ob_asset_format::textures::top_packs_of(bun).into_iter().flat_map(Result::unwrap_or_default).collect(),
+            ..Default::default()
+        }
     }
 
     /// One instance's model, skeleton and pose `t` seconds into the scene

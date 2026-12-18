@@ -39,7 +39,7 @@ pub struct CarRenderer {
     /// docs/modding/pack-hot-reload.md: the pack changes seen, and per
     /// texture (`textures`' index) its source, to upload it again.
     pub(super) pack_seen: u64,
-    pub(super) pack_textures: Vec<Option<ob_formats::formats::texture::Texture>>,
+    pub(super) pack_textures: Vec<Option<ob_formats::formats::texture_data::Texture>>,
     pub(super) surface_textures: Vec<Option<wgpu::BindGroup>>,
     pub(super) surface_jobs: Vec<SurfaceJob>,
     pub(super) surface_builder: Option<ob_assets::surface_maps::Builder<(u64, Option<ob_assets::surface_maps::CarMap>)>>,

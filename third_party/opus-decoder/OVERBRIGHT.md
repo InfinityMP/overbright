@@ -1,0 +1,16 @@
+# opus-decoder 0.1.1 with its debug logging removed
+
+This is opus-decoder 0.1.1 as published on crates.io (https://github.com/TadeuszWolfGang/Rusopus, MIT or Apache-2.0:
+`LICENSE-MIT`, `LICENSE-APACHE`, taken from that repository), used through `[patch.crates-io]` in the workspace's
+`Cargo.toml`. Its `tests` folder and the two unit test modules that read the RFC test vectors (`src/packet.rs`,
+`src/silk/mod.rs`) are left out, as the vectors are not part of the crate.
+
+**The change** (`src/celt/bands.rs`, `src/celt/mod.rs`, `src/celt/mdct.rs`): the published crate still holds its author's
+debug logging. While it decodes, it tries to open a log file at a fixed path in the author's home folder, several times a
+packet, and would write to it where that folder exists. All of that is removed. The decoding itself is unchanged: 73
+streams (speech, music and low delay; mono and stereo; 12 to 160 kbit/s; 2.5, 20 and 60 ms frames), each also with damaged
+packets, give the same samples and the same errors as the published crate.
+
+**When opus-decoder is updated:** if the new version opens no files, delete this folder, the two `[patch.crates-io]`
+entries (`Cargo.toml`, `fuzz/Cargo.toml`) and the `exclude` entry. The release scan of the packages reports the path if it
+comes back.

@@ -92,7 +92,7 @@ Generated from the code (crates/ob-asset-format/src/kinds/run.rs, `RUN`):
 |  | `az` | f32 m | no |  |
 | `H`: The state hash, every 60 ticks and after the last tick: the same seed gives the same hashes, so a replay or a second run shows the tick where it parted. | `tick` | u64 | yes | The last tick it covers. |
 |  | `hash` | hex u64 | yes | FNV-1a 64 over every tick so far: per car its id and the exact bits of its position, rotation, velocity and spin (runs.md 3.2). |
-|  | `root` | hex u64 | no | The root hash over every part of the world (the game's state hash: its sub-hashes folded in a fixed order; written with the hash channel, every tick). |
+|  | `root` | hex u64 | no | The root hash over every part of the world (written with the hash channel, every tick). From 1.5 the one state hash of the game and the world crate (`ob_world::state_hash`: xxh3 over the sub-hashes of world, player, race, rivals, traffic and encounters); in a 1.4 file the game's 0.11 developer hash, comparable only with another 1.4 file's. |
 | `R`: A racer's result at the end. | `car` | u32 | yes | The racer. |
 |  | `place` | u32 | yes | 1-based; 0 did not finish. |
 |  | `time` | f32 s or `-` | yes | The race time. |
@@ -171,7 +171,7 @@ simulation's or a recording's; no flag, and the file is as it was, `ob.run/1.0`,
   own, read after each update (`AiView` in the game: the target speed and the path's last point its think made); they
   are never written back.
 
-A file with `hash` says `schema=ob.run/1.4`: its `H` lines end with the root hash, a second 16-digit hex number, the game's own state hash over every part of the world after the tick (globals, car, race, rivals, traffic, encounters, HUD, front end, effects, visuals, the env cube's schedule, audio; the same function as the developer state hash columns, `docs/developing/checks.md`). A reader of 1.3 or older skips it, and a run file without it plays as before. A file with `drive` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
+A file with `hash` says `schema=ob.run/1.5`: its `H` lines end with the root hash, a second 16-digit hex number: the one state hash of the world after the tick, the same definition in the game, in the world crate (a headless run, a restored state file, a re-simulation) and in the checks (`ob_world::state_hash`). Each part of the world (the shared generator with the world clock's tick and the scene's frame; the player's car and camera; the race: its clock, every racer's progress and generator, the replay's playback; the rivals; the traffic; free roam's encounters and outrun) is hashed by the exact bits of its state (xxh3-64), and the root is xxh3-64 over those six sub-hashes in that order. What only the window holds (HUD, front end, effects, visuals, audio) is not in it: the developer columns hash those (`docs/developing/checks.md`). A 0.11 file says `schema=ob.run/1.4`: its root column is that release's developer hash over the window's parts as well; it still reads and plays, and its root compares only with another 1.4 file's (the difference report says so and compares the cars-only hash instead). A reader of 1.3 or older skips the column, and a run file without it plays as before. A file with `drive` says `schema=ob.run/1.1`; one with `inputs`, `ob.run/1.2`; one with `ai`, `ob.run/1.3`. A
 reader of 1.0 skips the trailing fields, a reader of 1.1 the `I` lines, the new header keys and the `mark` event, and a
 reader of 1.2 the `A` records, and reads the rest (§9). The example `examples/runs/ai.obrun` has the `A` records. The channels are read from the car after each update and never written back: the run is the same with them
 on or off (the same seed gives the same poses and the same `H` lines at the ticks both write).
@@ -265,7 +265,8 @@ part of the run file).
 A run with its inputs (3.3) is replayed from them: `game --map-file <mod> --map-race <id>` (or `--map-at` the
 header's spot, with its `--map-car` and `--map-clock`) `--replay <run> --replay-fps <n> --stream <file>` seeds the
 game with the header's seed, starts the test as the run started (the start-up's draws, the test, then the
-recording), and runs it headless at `n` frames a second: each frame is cut by the tick clock as a window of that
+recording), and runs it headless on the world crate alone (`ob_world::world_loop::replay`; a run recorded with
+sound has the sound's part of each tick beside it, on a mixer with no device) at `n` frames a second: each frame is cut by the tick clock as a window of that
 rate cuts it, and at each tick the run's inputs take the place of the keys, pads and wheel: its presses first, then
 its controls and actions held, the tick as long as it was recorded. Nothing else of the run is read back. The
 replay writes its own run file with every channel, and ends with the run's end word after the run's last tick (or
@@ -279,6 +280,11 @@ same bits on any PC, and the game writes `math=1` in the header. A run recorded 
 was computed with the system's own math library: it still reads, shows in Studio and plays as a ghost from its
 recorded positions (a verdict it got from the check before keeps it raceable), but it no longer re-simulates, so
 the check and `studio runs replay` refuse it with that reason; record it again to replay it.
+
+The re-simulation library `ob-verify` (docs/developing/verify.md) checks a run the same way without the game's
+window or update: the run's inputs are put back on the world crate alone and every line the run claims is compared
+as it is re-simulated, with a verdict (identical, differs at a tick and where, refused, ghost only) and the result
+the re-simulation reached, never the run's own.
 
 **Portable runs.** A run re-simulates on another PC only when everything the simulation reads matches what it was
 recorded with. The header records it: `build=` (the simulation build: the release's version), `math=`, `data=` (a

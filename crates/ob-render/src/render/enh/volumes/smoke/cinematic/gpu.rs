@@ -49,7 +49,7 @@ impl GpuSmoke2 {
         gpu: &Gpu,
         params: Params,
         library: &Library,
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
     ) -> GpuSmoke2 {
         let device = &gpu.device;
         let buffer = |label, size: u64, usage| {
@@ -347,7 +347,7 @@ impl GpuSmoke2 {
         }
     }
 
-    pub(super) fn tables(&mut self, gpu: &Gpu, library: &Library, palettes: &[ob_assets::particles::Cubic]) {
+    pub(super) fn tables(&mut self, gpu: &Gpu, library: &Library, palettes: &[ob_formats::formats::effect_data::Cubic]) {
         let n = library.descriptions.len().min(MAX_DESCS);
         let count = n + palettes.len();
         if count == self.color_count {

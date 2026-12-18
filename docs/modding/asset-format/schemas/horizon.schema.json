@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "horizon.schema.json",
+  "title": "world/<REGION>/horizon.toml (ob.horizon)",
+  "description": "world.md 3.7: the horizon fog sources (0x34250), in file order. A base set's file has every field; a mod pack's file holds only the entries and fields it changes (world.md 4.5).",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.horizon/1\\.[0-9]+$"
+    },
+    "source": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "extras": {
+      "$ref": "common.schema.json#/$defs/extras"
+    },
+    "ext": {
+      "$ref": "common.schema.json#/$defs/ext"
+    }
+  },
+  "required": [
+    "schema",
+    "source"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "source": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "op": {
+          "enum": [
+            "merge",
+            "add",
+            "replace"
+          ],
+          "description": "mod packs only"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "mod packs only"
+        },
+        "type": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "colour": {
+          "$ref": "common.schema.json#/$defs/vec3"
+        },
+        "position": {
+          "$ref": "common.schema.json#/$defs/vec3"
+        },
+        "start_m": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "full_m": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "u_0x30": {
+          "$ref": "common.schema.json#/$defs/f32"
+        },
+        "u_0x44": {
+          "$ref": "common.schema.json#/$defs/vec4"
+        },
+        "u_0x58": {
+          "$ref": "common.schema.json#/$defs/vec3"
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

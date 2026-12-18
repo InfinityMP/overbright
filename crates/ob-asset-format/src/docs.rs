@@ -5,7 +5,7 @@
 //! - the manifest's field tables (`<!-- generated:fields pack -->`, `<!-- generated:fields pack.base -->`), from
 //!   [`crate::manifest::FIELDS`] and [`crate::manifest::BASE_FIELDS`];
 //! - `schemas/pack.schema.json` and `schemas/pack-migrations.schema.json`, from the same field tables;
-//!   `schemas/placements.schema.json`, `schemas/race.schema.json` and `schemas/run.schema.json`, from
+//!   `schemas/placements.schema.json`, `schemas/race.schema.json`, `schemas/route-edits.schema.json` and `schemas/run.schema.json`, from
 //!   [`crate::kinds`];
 //! - the run file's record table (`<!-- generated:records run -->`), from [`crate::kinds::run::RUN`].
 //!
@@ -108,6 +108,7 @@ pub fn schemas() -> Vec<(&'static str, String)> {
         ("schemas/pack-migrations.schema.json", manifest::migrations_schema().pretty()),
         ("schemas/placements.schema.json", crate::kinds::placements_schema().pretty()),
         ("schemas/race.schema.json", crate::kinds::race_schema().pretty()),
+        ("schemas/route-edits.schema.json", crate::kinds::route_edits::schema().pretty()),
         ("schemas/run.schema.json", crate::kinds::run::run_schema().pretty()),
     ]
 }

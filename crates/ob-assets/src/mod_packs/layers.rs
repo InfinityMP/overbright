@@ -55,7 +55,7 @@ fn race_fields(r: &CustomRace) -> toml::Table {
                 .collect(),
         )
     };
-    table(vec![
+    let mut fields = vec![
         ("name", toml::Value::String(r.name.clone())),
         ("type", toml::Value::String(r.kind.name().into())),
         ("laps", toml::Value::Integer(r.laps as i64)),
@@ -63,7 +63,12 @@ fn race_fields(r: &CustomRace) -> toml::Table {
         ("backward", toml::Value::Boolean(r.backward)),
         ("checkpoints", pts(&r.checkpoints)),
         ("grid", toml::Value::Array(r.grid.iter().map(|s| v3(s.position)).collect())),
-    ])
+    ];
+    // Only a race with a drawn AI line has the row, so the others show as before.
+    if !r.ai_line.is_empty() {
+        fields.push(("ai_line", pts(&r.ai_line)));
+    }
+    table(fields)
 }
 
 /// One mod's layers (placements, races) and the originals its edits name.

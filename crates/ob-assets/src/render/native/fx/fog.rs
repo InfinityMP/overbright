@@ -20,7 +20,7 @@
 use glam::Vec2;
 
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::parameter_map::ParameterMap;
+use ob_formats::formats::fog_data::ParameterMap;
 use crate::world::World;
 
 const FOG_FAR: f32 = 250.0;

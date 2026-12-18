@@ -106,6 +106,10 @@ fn item_json(ix: &Index, kind: Kind, i: usize) -> Value {
             d["audio"] = json!(m.audio.map(|(c, r, s)| json!({ "channels": c, "rate": r, "samples": s })));
             d["rules"] = json!(m.rules.iter().map(|(k, v)| json!({ "rule": k, "value": v })).collect::<Vec<_>>());
         }
+        Data::Media(m) => {
+            d["file"] = json!(m.rel);
+            d["plays"] = json!(m.plays);
+        }
         Data::Speech(s) => {
             d["bank"] = json!(s.bank);
             d["entry"] = json!(s.entry);
@@ -177,13 +181,14 @@ fn read_media(line: &args::Line, env: &Env, ix: &mut Index, kind: Kind) -> Resul
 }
 
 fn search_kind(line: &args::Line, env: &Env, preset: Option<Kind>) -> Done {
-    let kinds: Vec<String> = Kind::ALL.iter().map(|k| word(k.name())).collect();
+    // The mod's own media files are `media list`, not a browser search of the game.
+    let kinds: Vec<String> = Kind::ALL.iter().filter(|k| **k != Kind::Media).map(|k| word(k.name())).collect();
     let tex: Vec<String> = TexFilter::ALL.iter().map(|k| word(k.name())).collect();
     let cats: Vec<String> = Filter::ALL.iter().map(|f| browse::filter_word(*f).to_string()).collect();
     let mut q = Query { text: text(line, "text"), ..Query::default() };
     let kind = text(line, "kind");
     if !kind.is_empty() {
-        match Kind::ALL.iter().find(|k| word(k.name()) == kind.to_ascii_lowercase()) {
+        match Kind::ALL.iter().filter(|k| **k != Kind::Media).find(|k| word(k.name()) == kind.to_ascii_lowercase()) {
             Some(k) => q.kind = *k,
             None => return bad("kind", &kind, &kinds),
         }

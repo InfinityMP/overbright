@@ -2,6 +2,9 @@
 //! docs/native-fixes/GS1.tsv). Each test states the native rule and its
 //! address.
 use super::*;
+use ob_world::player::lift_car;
+use ob_world::explore::step_explore;
+use ob_world::player::Drive;
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

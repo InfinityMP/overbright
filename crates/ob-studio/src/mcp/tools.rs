@@ -59,6 +59,7 @@ pub fn type_schema(ty: &Ty, key: &str) -> Value {
     let name = registry::type_name(ty);
     match name.as_str() {
         "vec3" => return json!({ "type": "array", "items": number(), "minItems": 3, "maxItems": 3 }),
+        "vec2" => return json!({ "type": "array", "items": number(), "minItems": 2, "maxItems": 2 }),
         "mat3" => {
             let row = json!({ "type": "array", "items": number(), "minItems": 3, "maxItems": 3 });
             return json!({ "type": "array", "items": row, "minItems": 3, "maxItems": 3 });

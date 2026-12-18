@@ -12,7 +12,7 @@
 
 use glam::{Mat3, Mat4, Vec3, Vec4};
 
-use ob_formats::formats::lights::{LightPack, WorldLight};
+use ob_formats::formats::light_data::{LightPack, WorldLight};
 
 // The record type sits with the engine's tables (`exe_tables::records`).
 pub use ob_formats::exe_tables::records::RigLight;
@@ -26,37 +26,12 @@ pub static IN_GAME_RIG: ob_formats::exe_tables::Table<[RigLight; 3]> = ob_format
 /// (0x63B89B).
 pub static DEFAULT_RIG: ob_formats::exe_tables::Table<[RigLight; 3]> = ob_formats::exe_tables::Table::new(|t| &t.default_rig);
 
-/// Chunk of named light setups (FRONTEND/FrontB; 0x48A280 keeps its
-/// records for 0x48A2D0's lookup by name hash).
-pub const LIGHT_SETUPS: u32 = 0x0003_B700;
-
-/// The named light setups in a bundle: records of 0x74 bytes, the name
-/// hash at +0 and the three lights at +0x20 + i·0x1C. The front end's
+/// The named light setups in a bundle, by name hash. The front end's
 /// platform scenes (0x4A7180) look theirs up by the scene's name (SHOWROOM,
 /// CRIB01, …; table 0x7F60E8) into the car's render info +0x904, which
 /// 0x63121C hands to 0x620AF0; in game 0x6316A6 passes 0x7F3F00 instead.
 pub fn parse_light_setups(bundle: &[u8]) -> std::collections::HashMap<u32, [RigLight; 3]> {
-    let mut setups = std::collections::HashMap::new();
-    ob_formats::formats::bundle::walk(ob_formats::formats::bundle::chunks(bundle, 0), &mut |c| {
-        if c.id != LIGHT_SETUPS {
-            return;
-        }
-        for r in c.body.chunks_exact(0x74) {
-            let f = |at: usize| f32::from_le_bytes(r[at..at + 4].try_into().unwrap());
-            let light = |i: usize| {
-                let at = 0x20 + 0x1C * i;
-                RigLight {
-                    camera_relative: u32::from_le_bytes(r[at..at + 4].try_into().unwrap()) != 0,
-                    theta: f(at + 4),
-                    phi: f(at + 8),
-                    colour: Vec3::new(f(at + 12), f(at + 16), f(at + 20)),
-                    intensity: f(at + 24),
-                }
-            };
-            setups.insert(u32::from_le_bytes(r[0..4].try_into().unwrap()), [light(0), light(1), light(2)]);
-        }
-    });
-    setups
+    ob_asset_format::scene_files::light_setups(bundle)
 }
 
 /// The axes of the game's camera as its look-at (0x5BA9B0) builds them:

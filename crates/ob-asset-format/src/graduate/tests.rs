@@ -18,15 +18,16 @@ enum Flaw {
 /// A kind over synthetic chunk files: every leaf chunk of id 0x100 is a "part" (an item `<dir>/NNNN.bin` holding
 /// the chunk's body); everything else is kept. No game data.
 struct Parts {
+    units: &'static [&'static str],
     version: u32,
     dir: &'static str,
     flaw: Flaw,
 }
 
-static GOOD: Parts = Parts { version: 1, dir: "parts", flaw: Flaw::None };
-static GOOD_V2: Parts = Parts { version: 2, dir: "parts2", flaw: Flaw::None };
-static BAD_MODEL: Parts = Parts { version: 1, dir: "parts", flaw: Flaw::Model };
-static BAD_ENCODER: Parts = Parts { version: 1, dir: "parts", flaw: Flaw::Encoder };
+static GOOD: Parts = Parts { units: &["cars-PEUGOT"], version: 1, dir: "parts", flaw: Flaw::None };
+static GOOD_V2: Parts = Parts { units: &["cars-PEUGOT"], version: 2, dir: "parts2", flaw: Flaw::None };
+static BAD_MODEL: Parts = Parts { units: &["cars-PEUGOT"], version: 1, dir: "parts", flaw: Flaw::Model };
+static BAD_ENCODER: Parts = Parts { units: &["cars-PEUGOT"], version: 1, dir: "parts", flaw: Flaw::Encoder };
 
 struct Bodies(Vec<Vec<u8>>);
 
@@ -82,6 +83,9 @@ impl crate::cooked::Cook for PartsCook {
 }
 
 impl Kind for Parts {
+    fn estimate(&self, _unit: &str, file: &estimate::EstFile) -> estimate::Growth {
+        estimate::measured(file, &[], 3_000)
+    }
     fn cook_jobs(&self, unit: &str) -> Vec<Box<dyn crate::cooked::CookJob>> {
         vec![Box::new(crate::cooked::Job { cook: PartsCook, unit: unit.to_string() })]
     }
@@ -95,7 +99,7 @@ impl Kind for Parts {
         self.version
     }
     fn scope(&self) -> multi::Scope {
-        multi::Scope::new(&["cars-PEUGOT"])
+        multi::Scope::new(self.units)
     }
     fn decode(&self, input: &UnitInput) -> Result<Decoded, String> {
         self.decode_plugged(input, &multi::NoPlug)
@@ -505,6 +509,9 @@ fn bodies_of(bytes: &[u8], id: u32, out: &mut Vec<Vec<u8>>) {
 }
 
 impl Kind for Pick {
+    fn estimate(&self, _unit: &str, file: &estimate::EstFile) -> estimate::Growth {
+        estimate::measured(file, &[], 3_000)
+    }
     fn name(&self) -> &'static str {
         self.name
     }
@@ -659,4 +666,207 @@ fn a_unit_of_one_whole_kind_is_not_wrapped() {
 #[test]
 fn the_registered_kinds_do_not_overlap() {
     multi::check_registry(&builtin()).unwrap();
+}
+
+// ---- the space check (import.md §10) --------------------------------------------------------------------------
+
+/// Makes `write_bundle` of this unit fail as a full disk does.
+pub(crate) static FULL_AT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+static WIDE: Parts =
+    Parts { units: &["cars-PEUGOT", "cars-GOLF", "cars-CELICA"], version: 1, dir: "parts", flaw: Flaw::None };
+
+/// A fake install with three car units a kind takes, imported at stage 0.
+fn three(name: &str) -> (Scratch, PathBuf) {
+    let s = Scratch::new(name);
+    let game = s.path().join("game");
+    let base = s.path().join("base");
+    make_tree(&game);
+    for car in ["PEUGOT", "GOLF", "CELICA"] {
+        std::fs::create_dir_all(game.join(format!("CARS/{car}"))).unwrap();
+        std::fs::write(game.join(format!("CARS/{car}/GEOMETRY.BIN")), geometry()).unwrap();
+    }
+    let Outcome::Done { dir, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    (s, dir)
+}
+
+fn one_thread(free: fn(&Path) -> Option<u64>) -> GradOptions<'static> {
+    GradOptions { kinds: vec![&WIDE], threads: 1, free_space: free, ..GradOptions::default() }
+}
+
+fn leftovers(set: &Path) -> Vec<String> {
+    let mut v: Vec<String> = ob_core::dir_order::read_dir(&set.join("bundles"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".new"))
+        .collect();
+    for n in ["import.toml.new", JOURNAL, LOCK] {
+        if set.join(n).exists() {
+            v.push(n.to_string());
+        }
+    }
+    v
+}
+
+fn decoded(set: &Path) -> Vec<String> {
+    read_record(set).unwrap().units.iter().filter(|(_, u)| u.decoded).map(|(n, _)| n.clone()).collect()
+}
+
+#[test]
+fn the_estimate_names_the_growth_and_the_peak() {
+    let (_s, set) = three("grad-est");
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
+    assert_eq!(e.units.len(), 3);
+    assert!(e.growth > 0 && e.peak > e.growth, "{e:?}");
+    assert_eq!(e.by_kind["parts"].0, 3);
+    assert_eq!(e.basis, Some(estimate::Basis::Measured));
+    // Two units in flight hold two old bundles beside the growth.
+    let e2 = estimate::plan_estimate(&set, &[&WIDE], 2, &[], &[]).unwrap();
+    assert!(e2.peak > e.peak);
+}
+
+#[test]
+fn the_plans_estimate_honours_kind_and_unit_as_graduate_does() {
+    let (_s, set) = three("grad-est-filter");
+    let all = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
+    let one = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &["cars-GOLF".to_string()]).unwrap();
+    assert_eq!((all.units.len(), one.units.len()), (3, 1));
+    assert_eq!(one.units[0].unit, "cars-GOLF");
+    let kind = estimate::plan_estimate(&set, &[&WIDE], 1, &["parts".to_string()], &[]).unwrap();
+    assert_eq!(kind.units.len(), 3);
+    let none = estimate::plan_estimate(&set, &[&WIDE], 1, &["nothing".to_string()], &[]).unwrap();
+    assert!(none.units.is_empty() && none.growth == 0);
+    // What `graduate` would run is the same set of units.
+    let ran = graduate(&set, &GradOptions { only_units: vec!["cars-GOLF".into()], ..one_thread(|_| Some(u64::MAX)) }, &|_| {}).unwrap();
+    assert_eq!(ran.graduated, ["cars-GOLF"]);
+}
+
+#[test]
+fn the_estimate_is_never_below_the_bundle_a_graduation_writes() {
+    let (_s, set) = three("grad-est-real");
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
+    graduate(&set, &one_thread(|_| Some(u64::MAX)), &|_| {}).unwrap();
+    let rec = read_record(&set).unwrap();
+    for u in &e.units {
+        let actual = rec.bundles[&u.unit].0;
+        assert!(u.new >= actual, "{}: estimated {}, written {actual}", u.unit, u.new);
+    }
+    let cmp = estimate::compare(&set, &set, &[&WIDE]).unwrap();
+    assert_eq!(cmp.len(), 3);
+    assert!(cmp.iter().all(|c| c.estimate >= c.actual));
+}
+
+#[test]
+fn too_little_room_is_refused_before_anything_is_written() {
+    let (_s, set) = three("grad-nospace");
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
+    static LOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LOW.store(e.peak - 1, std::sync::atomic::Ordering::SeqCst);
+    let before = std::fs::read(set.join("import.toml")).unwrap();
+    let r = graduate(&set, &one_thread(|_| Some(LOW.load(std::sync::atomic::Ordering::SeqCst))), &|_| {}).unwrap_err();
+    assert_eq!(r.rule, Rule::Imp2);
+    // The import's words: what is needed, what is free, where.
+    assert!(r.message.contains("needs") && r.message.contains("free on"), "{}", r.message);
+    assert_eq!(std::fs::read(set.join("import.toml")).unwrap(), before);
+    assert!(decoded(&set).is_empty() && leftovers(&set).is_empty());
+    // Exactly enough runs.
+    LOW.store(e.peak, std::sync::atomic::Ordering::SeqCst);
+    graduate(&set, &one_thread(|_| Some(LOW.load(std::sync::atomic::Ordering::SeqCst))), &|_| {}).unwrap();
+    assert_eq!(decoded(&set).len(), 3);
+}
+
+#[test]
+fn a_disk_that_fills_meanwhile_stops_cleanly_with_the_finished_units_usable() {
+    let (_s, set) = three("grad-running-out");
+    // Calls in order with one thread: the first check, then for the first unit its start check, the room for the
+    // record and the check of the rest; the disk reads as nearly full from the fourth call on.
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    CALLS.store(0, std::sync::atomic::Ordering::SeqCst);
+    let r = graduate(
+        &set,
+        &one_thread(|_| {
+            let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(if n < 3 { u64::MAX } else { 100_000 })
+        }),
+        &|_| {},
+    )
+    .unwrap_err();
+    assert_eq!(r.rule, Rule::Imp2);
+    assert!(r.message.contains("1 of 3 units are done"), "{}", r.message);
+    assert_eq!(decoded(&set).len(), 1);
+    assert!(leftovers(&set).is_empty(), "{:?}", leftovers(&set));
+    // What is finished is usable; the rest graduates in a later run.
+    assert!(crate::import::verify_with(&set, 1, &[&WIDE], &|_| {}).unwrap().is_empty());
+    graduate(&set, &one_thread(|_| Some(u64::MAX)), &|_| {}).unwrap();
+    assert_eq!(decoded(&set).len(), 3);
+}
+
+#[test]
+fn a_write_error_in_the_middle_leaves_no_half_file() {
+    let (_s, set) = three("grad-write-error");
+    *FULL_AT.lock().unwrap() = Some("cars-GOLF".into());
+    let r = graduate(&set, &one_thread(|_| Some(u64::MAX)), &|_| {});
+    *FULL_AT.lock().unwrap() = None;
+    let r = r.unwrap_err();
+    assert_eq!(r.rule, Rule::Imp2, "{r}");
+    assert!(r.message.contains("units are done"), "{}", r.message);
+    // CELICA (first in order) finished; GOLF and PEUGOT are as they were; no `.new`, no journal, no lock.
+    assert_eq!(decoded(&set), ["cars-CELICA"]);
+    assert!(leftovers(&set).is_empty(), "{:?}", leftovers(&set));
+    assert!(crate::import::verify_with(&set, 1, &[&WIDE], &|_| {}).unwrap().is_empty());
+}
+
+#[test]
+fn every_kind_states_its_growth() {
+    // A required method keeps a kind from compiling without one; this holds the answers to account: for a
+    // synthetic file of every registered kind's scope the estimate is a size, never nothing.
+    fn sample(p: &str) -> String {
+        p.replace('*', "X")
+    }
+    for k in builtin() {
+        let sc = k.scope();
+        let unit = sample(sc.units.first().expect("a kind names its units"));
+        let file = sample(sc.files.first().unwrap());
+        let f = estimate::EstFile { path: &file, size: 1 << 20 };
+        let g = k.estimate(&unit, &f);
+        assert!(g.bytes >= estimate::PER_FILE, "{} says {} bytes for a 1 MiB file", k.name(), g.bytes);
+        assert!(g.bytes < 200 << 20, "{} says {} bytes for a 1 MiB file", k.name(), g.bytes);
+        // Whatever the kind answers, its unit's estimate sums files and the bundle's own overhead.
+        let members = multi::members(&builtin(), &unit);
+        let (total, ..) = estimate::estimate_unit(&members, &unit, &[f]);
+        assert!(total > estimate::PER_BUNDLE, "{}", k.name());
+    }
+}
+
+#[test]
+fn the_biggest_growth_is_the_vinyl_pack_and_the_estimate_knows_it() {
+    let vinyl = estimate::EstFile { path: "CARS/240SX/VINYLS.BIN", size: 13_971_328 };
+    let members = multi::members(&builtin(), "cars-240SX");
+    let (total, ..) = estimate::estimate_unit(&members, "cars-240SX", &[vinyl]);
+    // A reference unit's vinyl pack made 22 MB of KTX 2.0 images beside its 14 MB shadow (import.md §10).
+    assert!(total > 30_000_000 && total < 60_000_000, "{total}");
+}
+
+/// Compares the estimate with an existing fully graduated set: `OB_EST_SET=<set dir>`
+/// (`cargo test -p ob-asset-format estimate_matches_the_open_set -- --ignored --nocapture`). Reads sizes only.
+#[test]
+#[ignore]
+fn estimate_matches_the_open_set() {
+    let Ok(set) = std::env::var("OB_EST_SET") else { panic!("OB_EST_SET names a graduated set folder") };
+    let set = PathBuf::from(set);
+    let rows = estimate::compare(&set, &set, &builtin()).unwrap();
+    let (mut est, mut act) = (0u64, 0u64);
+    let mut low = Vec::new();
+    for c in &rows {
+        println!("{:<14} {:>12} {:>12}  {}", c.unit, c.estimate, c.actual, c.kinds);
+        if c.estimate + (1 << 20) < c.actual {
+            low.push(format!("{}: estimated {} for {}", c.unit, c.estimate, c.actual));
+        }
+        est += c.estimate;
+        act += c.actual;
+    }
+    println!("total estimate {est}, actual {act}, ratio {:.3}", est as f64 / act as f64);
+    assert!(low.is_empty(), "units the estimate is below: {low:#?}");
+    assert!(est as f64 <= act as f64 * 1.35, "the estimate is more than 35% above the set");
 }

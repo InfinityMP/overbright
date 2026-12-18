@@ -50,7 +50,7 @@ pub const EXE: &str = "SPEED2.EXE";
 /// kind joins the registry or an existing kind's decoder changes ([`crate::graduate::Kind::since_epoch`]; a test
 /// fails when a registered kind is newer than this). A base set records the epoch of the importer that last wrote
 /// it; a set newer than the running build is refused (`VER.4`), an older one is offered the graduations it lacks.
-pub const EPOCH: u32 = 4;
+pub const EPOCH: u32 = 10;
 
 /// The version of every stage-0 import unit: a whole-file copy.
 pub const UNIT_VERSION: u32 = 1;
@@ -729,7 +729,7 @@ fn for_units<T: Send>(
     }
 }
 
-fn mib(b: u64) -> String {
+pub(crate) fn mib(b: u64) -> String {
     if b >= 1 << 30 { format!("{:.1} GB", b as f64 / 1e9) } else { format!("{:.0} MB", (b as f64 / 1e6).ceil()) }
 }
 

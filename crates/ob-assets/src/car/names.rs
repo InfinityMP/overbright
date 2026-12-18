@@ -30,9 +30,7 @@ pub fn shown_name(strings: Option<&Strings>, type_name: &str) -> String {
 pub fn shown_names(root: &Path, language: &str) -> Option<HashMap<u32, String>> {
     let globalb = ob_core::game_fs::read(root, "GLOBAL/GLOBALB.BUN").ok()?;
     let types = super::parse_car_types(&globalb).ok()?;
-    let read = |l: &str| {
-        ob_core::game_fs::read(root, &format!("LANGUAGES/{l}.bin")).ok().and_then(|b| Strings::parse(&b).ok())
-    };
+    let read = |l: &str| Strings::load(root, &format!("LANGUAGES/{l}.bin")).ok();
     let strings = read(language).or_else(|| read("English"));
     Some(types.into_iter().map(|t| (bin_hash(&t.name), shown_name(strings.as_ref(), &t.name))).collect())
 }

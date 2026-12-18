@@ -166,19 +166,27 @@ impl Outcome {
 /// How often the mod's value files are looked at while a test runs.
 const VALUES_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// One file of the mod that holds car, part, preset or engine table values: its name, size and modification time.
+/// One file of the mod that holds car, part, preset or engine table values, or is one of its menu files: its name, size
+/// and modification time.
 type ValueFile = (String, u64, Option<std::time::SystemTime>);
 
-/// The mod's `records/*.toml` and `tables/*.toml` as they are on disk. `editor_dir` is the mod's `.editor` folder.
+/// The mod's `records/*.toml`, `tables/*.toml` and menu files (packages, fonts, the HUD layout) as they are on disk.
+/// `editor_dir` is the mod's `.editor` folder.
 /// The game reads the files itself when told; this only says whether it must be told.
 fn values_signature(editor_dir: &Path) -> Vec<ValueFile> {
     let Some(root) = editor_dir.parent() else { return Vec::new() };
     let mut out = Vec::new();
-    for sub in ["records", "tables"] {
-        let Ok(rd) = std::fs::read_dir(root.join(sub)) else { continue };
+    let mut subs: Vec<String> = ["records", "tables", "frontend/ui", "frontend/ui/packages", "frontend/ui/fonts"].map(String::from).to_vec();
+    let languages = std::fs::read_dir(root.join("text")).into_iter().flatten().flatten();
+    subs.extend(languages.map(|e| format!("text/{}/fonts", e.file_name().to_string_lossy())));
+    let regions = std::fs::read_dir(root.join("world")).into_iter().flatten().flatten();
+    subs.extend(regions.map(|e| format!("world/{}", e.file_name().to_string_lossy())));
+    for sub in subs {
+        let Ok(rd) = std::fs::read_dir(root.join(&sub)) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if let (true, Ok(m)) = (name.ends_with(".toml"), e.metadata()) {
+            let read = name.ends_with(".toml") || (sub.ends_with("/fonts") && name.ends_with(".bin"));
+            if let (true, Ok(m)) = (read, e.metadata()) {
                 out.push((format!("{sub}/{name}"), m.len(), m.modified().ok()));
             }
         }
@@ -207,7 +215,7 @@ pub struct TestPlay {
     seq: u64,
     /// The mod as the game was last given it.
     sent: MapMod,
-    /// The mod's car, part, preset and engine table files as the game was last given them ([`values_signature`]).
+    /// The mod's car, part, preset, engine table and menu files as the game was last given them ([`values_signature`]).
     values_sent: Vec<ValueFile>,
     /// The same as last looked at, and when (the files are looked at a few times a second, not every frame).
     values_seen: std::cell::RefCell<Option<(std::time::Instant, Vec<ValueFile>)>>,
@@ -539,7 +547,7 @@ impl TestPlay {
         s.session.map != self.sent || s.run_focus != self.focus_sent || self.values_changed()
     }
 
-    /// The mod's car, part, preset or engine table files differ from what the game was given. They are looked at
+    /// The mod's car, part, preset, engine table or menu files differ from what the game was given. They are looked at
     /// at most every `VALUES_EVERY`.
     fn values_changed(&self) -> bool {
         let mut seen = self.values_seen.borrow_mut();
@@ -1199,6 +1207,35 @@ mod tests {
         for bad in ["0", "9999", "abc", "nan"] {
             assert!(parse_focus("", bad).is_err(), "{bad}");
         }
+    }
+
+    /// #97: a linked test run is told of a saved menu file the way it is told of a saved record.
+    #[test]
+    fn a_saved_menu_package_font_or_layout_is_something_the_game_must_be_told() {
+        let root = std::env::temp_dir().join(format!("ob-testplay-ui-{}", std::process::id()));
+        let editor = root.join(".editor");
+        std::fs::create_dir_all(&editor).unwrap();
+        let mut last = values_signature(&editor);
+        assert!(last.is_empty());
+        for f in [
+            "frontend/ui/packages/UI_Main.toml",
+            "frontend/ui/fonts/a.toml",
+            "text/german/fonts/a.bin",
+            "frontend/ui/hud-layout.toml",
+            "records/cars.toml",
+            "world/L4RA/horizon.toml",
+        ] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "a").unwrap();
+            let now = values_signature(&editor);
+            assert_eq!(now.len(), last.len() + 1, "{f}");
+            assert!(now.iter().any(|v| v.0 == f), "{f}");
+            last = now;
+        }
+        std::fs::write(root.join("frontend/ui/packages/notes.txt"), "a").unwrap();
+        assert_eq!(values_signature(&editor), last);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

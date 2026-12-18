@@ -27,13 +27,23 @@ pub struct ClientOptions {
     pub build: String,
     /// Tests: the seeded lossy link this client sends through.
     pub link: Option<LinkProfile>,
-    /// How long the handshake may take.
+    /// How long each wait of the connection may take (the QUIC handshake, each message of the code's proof). A slow link
+    /// that keeps progressing gets this long (default [`crate::CONNECT_TIMEOUT`], the server's whole-join cap); a host
+    /// that does not answer at all is given up on sooner, when QUIC's idle timeout ([`crate::IDLE_TIMEOUT`]) ends.
     pub connect_timeout: Duration,
     /// Connect through a relay (`ob-server --relay`) instead of straight to the host: the code's address is not used.
     pub relay: Option<crate::RelayVia>,
     /// Find the host of a room code through a meeting server: direct, then punched, then relayed
     /// ([`crate::connect_room`]); the code's address is not used.
     pub meet: Option<Meet>,
+    /// How the others could reach this player as a successor (#718), sent once joined. `None`: a join through a
+    /// meeting server reports [`Reach::rendezvous`] (the meeting server and its relay are how the others would find
+    /// it), any other join reports nothing until the game calls [`Client::report_reach`].
+    pub reach: Option<Reach>,
+    /// Only accept a host whose certificate has this fingerprint (#719: the successor everybody holds the fingerprint
+    /// of). Checked before anything is sent; a short or room code's secret proves the host too, but a secret is
+    /// known to every player in the room, so a player could pose as the successor with it: the pin is what stops that.
+    pub pin: Option<[u8; crate::FINGERPRINT_LEN]>,
 }
 
 /// A room code joined through a meeting server.
@@ -47,7 +57,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: Duration::from_secs(5), relay: None, meet: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None }
     }
 }
 
@@ -86,6 +96,53 @@ pub(crate) struct Shared {
     host: Mutex<Option<(std::net::SocketAddr, [u8; crate::FINGERPRINT_LEN])>>,
     /// How the connection reached the host, once it is up.
     path: Mutex<Option<crate::PathKind>>,
+    /// The handover this client has been told of (#718).
+    handover: Mutex<HandoverView>,
+    /// When the server was last heard from (anything: a message, a pose, a clock answer), microseconds since `origin`.
+    rx_us: AtomicU64,
+    /// The slot this client holds on the server, from [`ServerMsg::Joined`].
+    joined: Mutex<Option<Resume>>,
+    /// The room's secret as this client holds it (a short or room code), for proving itself again to a successor.
+    secret: Option<crate::Secret>,
+    /// The meeting server this client found the host through.
+    meet: Option<Meet>,
+}
+
+/// What the server told this client about the host's handover.
+#[derive(Default)]
+struct HandoverView {
+    /// The successor and its key's fingerprint, as announced; the fingerprint is held before the host leaves.
+    successor: Option<SuccessorInfo>,
+    /// The server key this client made when it was asked to be the successor; kept for the life of the client.
+    identity: Option<crate::ServerIdentity>,
+    /// The meeting server's room part and handover token, given to the successor alone.
+    token: Option<(u32, [u8; 16])>,
+    /// Who is in the room, for the successor ([`ServerMsg::Roster`]).
+    roster: Option<HandoverRoster>,
+    /// The race the room runs, for the successor ([`ServerMsg::RaceCarry`]).
+    race: Option<RaceCarry>,
+    /// Every player holds the fingerprint.
+    ready: bool,
+}
+
+/// Everything a client was told about the host's handover (#718, used by #719).
+#[derive(Clone, Default)]
+pub struct HandoverState {
+    /// The successor and the fingerprint of the key it made in advance.
+    pub successor: Option<SuccessorInfo>,
+    /// Set when this client is the successor: the server key it made.
+    pub identity: Option<crate::ServerIdentity>,
+    /// Set when this client is the successor and the host registered with a meeting server.
+    pub token: Option<(u32, [u8; 16])>,
+    /// Set when this client is the successor: the room as the host last told it.
+    pub roster: Option<HandoverRoster>,
+    /// Set when this client is the successor and a race runs: the race as the host last told it (#720).
+    pub race: Option<RaceCarry>,
+    /// The host's clock as this client estimates it at the moment of the call (microseconds), for moving the race's
+    /// times onto the successor's own clock.
+    pub host_clock_us: u64,
+    /// Every player held the successor's fingerprint when the host was last heard from.
+    pub ready: bool,
 }
 
 /// A connection to a server.
@@ -112,6 +169,15 @@ impl Client {
             last_server_us: AtomicU64::new(0),
             host: Mutex::new(None),
             path: Mutex::new(None),
+            handover: Mutex::new(HandoverView::default()),
+            rx_us: AtomicU64::new(0),
+            joined: Mutex::new(None),
+            secret: match (code.auth, opts.meet) {
+                (_, Some(m)) => Some(m.code.secret),
+                (crate::Auth::Secret(s), None) => Some(s),
+                (crate::Auth::Fingerprint(_), None) => None,
+            },
+            meet: opts.meet,
         });
         let (cmd, cmd_rx) = tmpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::channel();
@@ -224,6 +290,71 @@ impl Client {
         lock(&self.shared.host).map(|(a, f)| JoinCode::new(a, f))
     }
 
+    /// How long the server has been silent: no message, pose or clock answer. A live server answers a clock ping every
+    /// half second, so a few seconds means the host is gone or unreachable (#719).
+    pub fn silent_for(&self) -> Duration {
+        let now = self.local_us();
+        Duration::from_micros(now.saturating_sub(self.shared.rx_us.load(Ordering::Relaxed)))
+    }
+
+    /// The slot this client holds on the server (`None` until joined): what it presents to take the slot back.
+    pub fn resume(&self) -> Option<Resume> {
+        *lock(&self.shared.joined)
+    }
+
+    /// The room's secret as this client holds it (`None`: it joined with a long code).
+    pub fn room_secret(&self) -> Option<crate::Secret> {
+        self.shared.secret
+    }
+
+    /// The meeting server this client found the host through, if any.
+    pub fn meet(&self) -> Option<Meet> {
+        self.shared.meet
+    }
+
+    /// What this client was told about the handover, in one piece.
+    pub fn handover_state(&self) -> HandoverState {
+        let h = lock(&self.shared.handover);
+        HandoverState {
+            successor: h.successor.clone(),
+            identity: h.identity.clone(),
+            token: h.token,
+            roster: h.roster.clone(),
+            race: h.race.clone(),
+            host_clock_us: self.server_time_us(),
+            ready: h.ready,
+        }
+    }
+
+    /// Says how the others could reach this player if it had to host (#718); the server picks the successor from
+    /// the players that can be reached. Sent again whenever it changes (a port got mapped).
+    pub fn report_reach(&self, reach: Reach) {
+        self.send(ClientMsg::Reach(reach));
+    }
+
+    /// The successor the host named, and the fingerprint of the server key it made in advance (`None`: none now).
+    /// Every player holds this before the host leaves ([`Self::handover_ready`]).
+    pub fn successor(&self) -> Option<SuccessorInfo> {
+        lock(&self.shared.handover).successor.clone()
+    }
+
+    /// Whether the server said every player holds the successor's fingerprint.
+    pub fn handover_ready(&self) -> bool {
+        lock(&self.shared.handover).ready
+    }
+
+    /// The server key this client made when the server named it successor (`None` if it is not the successor). Its
+    /// fingerprint is the one announced to everybody.
+    pub fn successor_identity(&self) -> Option<crate::ServerIdentity> {
+        lock(&self.shared.handover).identity.clone()
+    }
+
+    /// The room part and handover token of the host's meeting-server registration, given to the successor alone: with
+    /// it [`crate::rendezvous::Mode::Takeover`] takes the room part over.
+    pub fn handover_token(&self) -> Option<(u32, [u8; 16])> {
+        lock(&self.shared.handover).token
+    }
+
     /// How the connection reached the host (`None` until it is up).
     pub fn path(&self) -> Option<crate::PathKind> {
         *lock(&self.shared.path)
@@ -260,17 +391,38 @@ async fn run(
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
     ev: mpsc::Sender<ClientEvent>,
 ) -> Result<(), String> {
-    let (endpoint, conn, host_addr, path) = match opts.meet {
-        Some(m) => crate::connect_room(m.code, m.rendezvous, m.relay, opts.link, opts.connect_timeout)
-            .await
-            .map_err(|e| e.to_string())?,
-        None => {
-            let (e, c) = crate::connect_raw_via(&code, opts.relay, opts.link, opts.connect_timeout)
+    // Connecting can take a while on a poor link: closing the client (the player cancels) ends it at once.
+    let connecting = async {
+        match opts.meet {
+            Some(m) => crate::connect_room(m.code, m.rendezvous, m.relay, opts.link, opts.connect_timeout)
                 .await
-                .map_err(|e| e.to_string())?;
-            let path = if opts.relay.is_some() { crate::PathKind::Relayed } else { crate::PathKind::Direct };
-            (e, c, code.addr, path)
+                .map_err(|e| e.to_string()),
+            None => {
+                let (e, c) = crate::connect_raw_via(&code, opts.relay, opts.link, opts.connect_timeout)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let path = if opts.relay.is_some() { crate::PathKind::Relayed } else { crate::PathKind::Direct };
+                Ok((e, c, code.addr, path))
+            }
         }
+    };
+    let cancelled = async {
+        loop {
+            match cmd_rx.recv().await {
+                Some(Cmd::Close | Cmd::Abandon) | None => break,
+                Some(_) => {}
+            }
+        }
+    };
+    let (endpoint, conn, host_addr, path) = tokio::select! {
+        r = connecting => r.map_err(|why| {
+            if why.contains("timed out") {
+                "could not reach the host: no answer. Check the code, that the host is online and that its UDP port is reachable".to_string()
+            } else {
+                why
+            }
+        })?,
+        () = cancelled => return Ok(()),
     };
     let connected_at = Instant::now();
     *lock(&sh.path) = Some(path);
@@ -280,6 +432,13 @@ async fn run(
             *lock(&sh.host) = Some((host_addr, fp));
         }
     }
+    if let Some(pin) = opts.pin {
+        if crate::pake::peer_fingerprint(&conn) != Some(pin) {
+            conn.close(3u32.into(), b"not the successor");
+            return Err("that host is not the successor the room announced".into());
+        }
+    }
+    sh.rx_us.store(sh.origin.elapsed().as_micros() as u64, Ordering::Relaxed);
     let _ = ev.send(ClientEvent::Connected);
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
     write_frame(&mut send, &ClientMsg::Hello { version: PROTOCOL_VERSION, build: opts.build.clone() }).await?;
@@ -323,6 +482,7 @@ async fn run(
             },
             r = recv.read(&mut buf) => match r {
                 Ok(Some(n)) => {
+                    sh.rx_us.store(sh.origin.elapsed().as_micros() as u64, Ordering::Relaxed);
                     frames.push(&buf[..n]);
                     loop {
                         match frames.next_frame() {
@@ -339,6 +499,57 @@ async fn run(
                                                 break 'main;
                                             }
                                         }
+                                        ServerMsg::Joined { player, token } => {
+                                            *lock(&sh.joined) = Some(Resume { player: *player, token: *token });
+                                            let reach = opts.reach.clone().or_else(|| opts.meet.map(|_| Reach::rendezvous()));
+                                            if let Some(r) = reach {
+                                                if let Err(e) = write_frame(&mut send, &ClientMsg::Reach(r)).await {
+                                                    result = Err(e);
+                                                    break 'main;
+                                                }
+                                            }
+                                        }
+                                        ServerMsg::BeSuccessor => {
+                                            // Make the server key now, so its fingerprint is known to all in advance.
+                                            let fp = {
+                                                let mut h = lock(&sh.handover);
+                                                if h.identity.is_none() {
+                                                    h.identity = crate::ServerIdentity::generate().ok();
+                                                }
+                                                h.identity.as_ref().map(|i| i.fingerprint())
+                                            };
+                                            if let Some(fingerprint) = fp {
+                                                if let Err(e) = write_frame(&mut send, &ClientMsg::SuccessorKey { fingerprint }).await {
+                                                    result = Err(e);
+                                                    break 'main;
+                                                }
+                                            }
+                                        }
+                                        ServerMsg::Successor(info) => {
+                                            {
+                                                let mut h = lock(&sh.handover);
+                                                // A key this client made that is no longer the announced one (the server
+                                                // withdrew or replaced it) is not the successor's any more, nor its token.
+                                                let mine = h.identity.as_ref().map(|i| i.fingerprint());
+                                                if mine.is_some() && mine != info.as_ref().map(|i| i.fingerprint) {
+                                                    h.identity = None;
+                                                    h.token = None;
+                                                }
+                                                h.successor = info.clone();
+                                                h.ready = false;
+                                            }
+                                            if let Some(i) = info {
+                                                let a = ClientMsg::SuccessorAck { fingerprint: i.fingerprint };
+                                                if let Err(e) = write_frame(&mut send, &a).await {
+                                                    result = Err(e);
+                                                    break 'main;
+                                                }
+                                            }
+                                        }
+                                        ServerMsg::HandoverToken { room, token } => lock(&sh.handover).token = Some((*room, *token)),
+                                        ServerMsg::HandoverReady { .. } => lock(&sh.handover).ready = true,
+                                        ServerMsg::Roster(r) => lock(&sh.handover).roster = Some(r.clone()),
+                                        ServerMsg::RaceCarry(c) => lock(&sh.handover).race = c.clone(),
                                         ServerMsg::Refused(_) | ServerMsg::Kicked(_) => {}
                                         _ => {}
                                     }
@@ -362,6 +573,7 @@ async fn run(
             },
             d = conn.read_datagram() => match d {
                 Ok(bytes) => {
+                    sh.rx_us.store(sh.origin.elapsed().as_micros() as u64, Ordering::Relaxed);
                     lock(&sh.stats).bytes_received += bytes.len() as u64;
                     match decode_datagram::<DatagramDown>(&bytes) {
                         Ok(DatagramDown::Pose { player, pose }) => {
@@ -389,11 +601,12 @@ async fn run(
                     let _ = conn.send_datagram(b.into());
                 }
                 // Four pings a second for the first two seconds and until eight answers are in (a lossy link loses
-                // some, and the first ones queue behind the handshake), at most ten seconds; then one every two.
+                // some, and the first ones queue behind the handshake), at most ten seconds; then two a second.
                 let fast_for = slow_pings_from.elapsed();
                 let answers = lock(&sh.clock).samples();
                 if (fast_for > Duration::from_secs(2) && answers >= 8) || fast_for > Duration::from_secs(10) {
-                    ping = tokio::time::interval(Duration::from_secs(2));
+                    // Twice a second: a silent server is told from a quiet one within two seconds (#719).
+                    ping = tokio::time::interval(Duration::from_millis(500));
                     ping.reset();
                     slow_pings_from = Instant::now() + Duration::from_secs(100_000);
                 }

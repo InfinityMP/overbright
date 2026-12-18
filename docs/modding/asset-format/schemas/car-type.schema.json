@@ -287,13 +287,13 @@
           "maxItems": 2,
           "description": "record +0x390: Rear-grip bonus bases while sliding (0x5990D0). verified"
         },
-        "yaw_limit_airborne_knm": {
+        "yaw_limit_on_knm": {
           "$ref": "common.schema.json#/$defs/f32",
-          "description": "record +0x398: (0x5A49B0) verified"
+          "description": "record +0x398: yaw-torque limit with Stability Control on (0x5A49B0 at 0x5A4C65). verified"
         },
-        "yaw_limit_ground_knm": {
+        "yaw_limit_off_knm": {
           "$ref": "common.schema.json#/$defs/f32",
-          "description": "record +0x39C: 0 = only while counter-steering. verified"
+          "description": "record +0x39C: the same with Stability Control off; 0 = only while counter-steering. verified"
         },
         "top_speed_mph": {
           "$ref": "common.schema.json#/$defs/f32",

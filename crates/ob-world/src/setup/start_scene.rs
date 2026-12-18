@@ -81,15 +81,9 @@ pub fn start_scene(
     let origin = origin(ground, heading);
     // The scene's characters (0x4377F0's 0x37040 records, set up by
     // 0x437BE0): the starter and the crowd.
-    let bundle = format!("NIS/Scene_{}_BundleB.bun", scene.kind.name());
-    let crowd = ob_core::game_fs::read(root, &bundle)
+    let crowd = ob_assets::character::SceneCharacters::load(root, &scene.kind.name())
+        .map_err(|e| eprintln!("scene characters: {e:#}"))
         .ok()
-        .and_then(|b| {
-            let at = ob_core::game_fs::path(root, &bundle);
-            ob_assets::character::SceneCharacters::parse_at(Some(&at), &b)
-                .map_err(|e| eprintln!("scene characters: {e:#}"))
-                .ok()
-        })
         .filter(|c| !c.instances.is_empty())
         .map(|set| SceneCrowd::new(std::sync::Arc::new(set), origin, scene.length, &d.world));
     let run = ShopRun {

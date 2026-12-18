@@ -130,7 +130,7 @@ The importer writes one bundle per load unit, so one load opens one file:
 | `scenes.obz` | `scenes/**` |
 | `text-<language>.obz` | `text/<language>/**` |
 | `audio-<sub-unit>.obz` | `audio/<sub-unit>/**` ([audio.md](audio.md)) |
-| `movies.obz` | `movies/**` |
+| `movies.obz` | `movies/**` (the movie table `movies/table.toml` is an item of `global.obz`, with the chunk it comes from) |
 | (each bundle above) | `residual/<ORIGINAL/PATH>.*` of the original files that unit loads: file maps and small kept bytes deflated; stage-0 kept files **stored and 256-aligned**, every one of them ([residual.md](residual.md) §2, §3.1.1). Originals that several units read go in `global.obz`. |
 
 - `import.toml` lists every bundle with its size and `xxh3-128` digest ([import.md](import.md) §6).
@@ -172,20 +172,23 @@ each file kind is defined on the page named at the right. Shortened with `…`.
         global/textures/GlobalB.toml             one set's records
         global/textures/GlobalB/66994F4A.ktx2    one texture (DEFAULTALPHA), original blocks
         global/meshes/InGameCommon.bun.0.gltf    shared solids                                  meshes.md
+        ui/global_ingamerace/packages/HUD_SingleRace.toml   a HUD package                       ui.md
+        ui/global_globala/fonts/conduitmditc_tt21i.toml     a font
         global/anim/InGameCommon.bun.cameras.toml  typed cameras                                animation.md
         residual/GLOBAL/GlobalB.lzc.map.toml     the fate of every byte of that file            residual.md
         residual/GLOBAL/GlobalB.lzc.kept.bin     bytes no decoder reads
       frontend.obz
-        frontend/ui/packages/UI_Main.toml        one menu package                               ui.md
-        frontend/ui/fonts/<name>.toml            a shared font
+        ui/frontend_frontb_lzc/index.toml        what the menu file FrontB.lzc holds            ui.md
+        ui/frontend_frontb_lzc/packages/UI_Main.toml   one menu package
         frontend/textures/FrontB.toml, FrontB/…  menu textures                                   textures.md
         frontend/platforms/CarLot01/meshes/CarLot01.BIN.0.gltf   a garage platform (sub-unit)   meshes.md, ui.md
         frontend/magazines/magazines.toml        photo-shoot cameras, cover setups              career.md
       world-L4RA.obz
         world/L4RA/region.toml                   stream sections, detail limit                  world.md
-        world/L4RA/visibility.toml               drivable outlines, visible-section lists
+        world/L4RA/visibility.toml               drivable outlines, visible-section and loading lists
         world/L4RA/sections/1427.toml, 1427.bin  stream section 1427: scenery sections 1427 and 1407, in order
-        world/L4RA/smackables.toml, anims.toml, fog.toml
+        world/L4RA/smackables.toml, props.toml, anims.toml, fog.toml
+        world/L4RA/horizon.toml, effects.toml, emitters.toml    horizon fog, particle effects, placed emitters
         world/L4RA/textures/A21.toml, A21/636C197D.ktx2   the region's texture sets         textures.md
         world/L4RA/meshes/1427.0.gltf, 1427.0.bin         solid list 0 of stream section 1427   meshes.md
         world/L4RA/anim/L4RA.BUN.banks.toml, L4RA.BUN.0.eagl                                   animation.md
@@ -205,7 +208,7 @@ each file kind is defined on the page named at the right. Shortened with `…`.
       audio-engine.obz
         audio/engine/banks/ENGINE/CAR_00_ENG_MB_EE.toml, .bin   an engine sound bank (passthrough)   audio.md
         audio/engine/recordings/GIN_Eclipse_5Zigen.toml, .bin
-      audio-speech.obz, audio-music.obz, audio-ingame.obz, audio-frontend.obz, audio-common.obz
+      audio-ingame.obz, audio-frontend.obz, audio-common.obz   (speech and music, `audio/speech/`, `audio/music/`, are items of global.obz: SDATA/sdat.viv is a file of that unit)
       movies.obz
         movies/table.toml                        the movie table                                 movies.md
         movies/Scene01_en/movie.toml, video.ivf, audio.bin

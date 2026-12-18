@@ -267,7 +267,8 @@ per (placement key); and an "approximate" warning in the pack check.
 ### 5.1 The loader (#97)
 
 `World::parse` (`crates/ob-assets/src/world/parse.rs`) asks the mounted base set for the collision of a region before it
-reads the original's chunks: `collision::open_packs(STREAM<R>.BUN)` and `collision::open_shared(<R>.BUN)`. Each answers
+reads the original's chunks: `collision::stream_packs` and `collision::track_collision` give the engine's packs, barrier
+groups and volumes, through `collision::open_packs(STREAM<R>.BUN)` and `collision::open_shared(<R>.BUN)`. Each answers
 from the unit's items (`Layer::items_of(file, "collision")`: the stream file's `<n>.toml` / `<n>.bin`, the track file's
 `shared.toml`, as slices of the mapped bundle) and gives the chunk bodies the engine's parsers read, so
 `parse_collision_pack`, `parse_collision_grid`, `parse_barrier_groups` and `parse_collision_volumes` run unchanged and

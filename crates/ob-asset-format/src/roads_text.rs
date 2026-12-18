@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 /// Floats in the original's data are kept exactly, whatever they hold.
-const ANY: Allow = Allow { infinite: true, nan: true };
+pub(crate) const ANY: Allow = Allow { infinite: true, nan: true };
 
 /// The reader of one TOML table: every key taken is marked; [`Tab::finish`] refuses the rest (CONV.4).
 pub(crate) struct Tab<'a> {
@@ -27,6 +27,11 @@ impl<'a> Tab<'a> {
 
     fn err(&self, rule: Rule, key: &str, msg: impl std::fmt::Display) -> Refusal {
         Refusal::new(rule, format!("{}: {msg}", self.what)).in_field(key)
+    }
+
+    /// The value of `key` as it stands.
+    pub fn value(&mut self, key: &'a str) -> Option<&'a toml::Value> {
+        self.get(key)
     }
 
     fn get(&mut self, key: &'a str) -> Option<&'a toml::Value> {
@@ -58,6 +63,14 @@ impl<'a> Tab<'a> {
             None => Ok(None),
             Some(toml::Value::String(s)) => Ok(Some(s)),
             Some(v) => Err(self.err(Rule::Conv6, key, format!("a string was expected, found {}", v.type_str()))),
+        }
+    }
+
+    pub fn bool(&mut self, key: &'a str, default: bool) -> Result<bool, Refusal> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(toml::Value::Boolean(b)) => Ok(*b),
+            Some(v) => Err(self.err(Rule::Conv6, key, format!("true or false was expected, found {}", v.type_str()))),
         }
     }
 
@@ -138,6 +151,11 @@ impl<'a> Tab<'a> {
 
     /// Refuses the keys nothing took (outside `extras` and `ext`).
     pub fn finish(self) -> Result<(), Refusal> {
+        self.done()
+    }
+
+    /// [`Tab::finish`] for a reader that is still needed.
+    pub fn done(&self) -> Result<(), Refusal> {
         for k in self.t.keys() {
             if !self.used.contains(&k.as_str()) && k != "extras" && k != "ext" {
                 return Err(Refusal::new(Rule::Conv4, format!("{}: unknown key", self.what)).in_field(k));
@@ -312,9 +330,10 @@ pub(crate) fn top_level(file: &[u8]) -> Vec<(u32, &[u8])> {
     v
 }
 
-/// The id of a chunk path's last component (`0x80034147/0x0003414A`).
+/// The id of a chunk path's last component (`0x80034147/0x0003414A`, `0x00034027#3` for a repeated id).
 pub(crate) fn last_id(path: &str) -> Option<u32> {
-    u32::from_str_radix(path.rsplit('/').next()?.strip_prefix("0x")?, 16).ok()
+    let last = path.rsplit('/').next()?.strip_prefix("0x")?;
+    u32::from_str_radix(last.split('#').next()?, 16).ok()
 }
 
 #[cfg(test)]

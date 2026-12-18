@@ -6,6 +6,10 @@
 //! the render side written through [`RenderMut`], then the updates that
 //! take the draw's results ([`DrawOutcome`]).
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::encounters::Encounters;
+use ob_world::race::{Race, SceneCrowd, ShopRun};
+use ob_world::traffic::Traffic;
 
 /// What a frame's draw reads of the game: shared borrows only.
 pub(crate) struct FrameView<'a> {
@@ -41,7 +45,7 @@ pub(crate) struct RenderMut<'a> {
     pub(crate) state: &'a mut RenderState,
     pub(crate) window: &'a mut Option<WindowState>,
     pub(crate) rear_view_bound: &'a mut Option<wgpu::TextureView>,
-    pub(crate) ui_uploads: &'a mut Vec<ob_formats::formats::texture::Texture>,
+    pub(crate) ui_uploads: &'a mut Vec<ob_formats::formats::texture_data::Texture>,
     pub(crate) writes: DrawWrites<'a>,
 }
 

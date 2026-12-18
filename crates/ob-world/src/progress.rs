@@ -1,6 +1,6 @@
 use glam::{Vec2, Vec3};
 use ob_core::race_mode::RaceMode;
-use ob_formats::formats::roads::Locator;
+use ob_formats::formats::road_data::Locator;
 use ob_map::frontend::career::routes::Route;
 use ob_sim::drive::CarState;
 

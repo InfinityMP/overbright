@@ -4,6 +4,9 @@
 //! which made `sim/**` name the HUD's view structs; docs/developing/sim-session.md).
 
 use crate::*;
+use ob_world::progress::Progress;
+use ob_world::encounters::Encounters;
+use ob_world::race::Race;
 
 /// The drift element's values (0x4C85D0).
 pub(crate) fn drift_hud(race: &Race) -> Option<hud::DriftHud> {

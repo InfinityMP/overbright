@@ -33,4 +33,4 @@ flags = 0x43
 min_racers = 2
 max_racers = 2
 start_kind = 0
-slot_cars = [1, 2, 0, 0]
+slot_cars = [1, 2, 0, 0, 0, 0]

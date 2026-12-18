@@ -26,7 +26,7 @@ impl CarRenderer {
         // whose material has relief, by class (surface_maps::car_class).
         let mut surface_regions: HashMap<
             usize,
-            (ob_formats::formats::texture::Texture, Vec<ob_assets::surface_maps::CarRegion>),
+            (ob_formats::formats::texture_data::Texture, Vec<ob_assets::surface_maps::CarRegion>),
         > = HashMap::new();
 
         let mut vertices = Vec::new();

@@ -16,6 +16,7 @@ mod common;
 use ob_formats::formats::bundle;
 use ob_formats::formats::bundle::{Chunk, id};
 use ob_formats::formats::reader::Limits;
+use ob_formats::codecs::vp6;
 use ob_formats::formats::*;
 use std::hint::black_box;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -81,7 +82,7 @@ const EVERY: usize = 32 << 10;
 
 fn read(rel: &str) -> Vec<u8> {
     let root = common::game_root();
-    let p = viv::find_ci(&root, rel).unwrap_or_else(|| panic!("{rel} not in the game"));
+    let p = ob_core::game_fs::find(&root, rel).unwrap_or_else(|| panic!("{rel} not in the game"));
     let b = std::fs::read(&p).unwrap_or_else(|e| panic!("{rel}: {e}"));
     if b.starts_with(jdlz::MAGIC) { jdlz::decompress(&b).unwrap() } else { b }
 }
@@ -261,7 +262,7 @@ data_test!(huff_block, {
 
 data_test!(viv_header, {
     let root = common::game_root();
-    let p = viv::find_ci(&root, "SDATA/sdat.viv").unwrap();
+    let p = ob_core::game_fs::find(&root, "SDATA/sdat.viv").unwrap();
     let v = viv::Viv::open(&p).expect("sdat.viv");
     let end = v.entries.iter().map(|e| e.offset as usize).min().unwrap_or(0x40).min(64 << 10);
     let s = std::fs::read(&p).unwrap()[..end].to_vec();
@@ -385,23 +386,23 @@ data_test!(visibility, {
     let data = read("TRACKS/L4RA.BUN");
     let s = first_of(&data, &[visibility::SECTION_INFO, visibility::DRIVABLE_BOUNDARIES, visibility::VISIBLE_SECTIONS]);
     truncations("visibility::Visibility::parse", &s, |b| {
-        black_box(visibility::Visibility::parse(b).map(|v| v.lists.len()).ok());
+        black_box(visibility_data::Visibility::parse(b).map(|v| v.lists.len()).ok());
     });
 });
 
 data_test!(lights, {
     let data = read("TRACKS/STREAML4RA.BUN");
-    let (s, at) = smallest(&data, &[lights::LIGHT_PACK], 256);
-    truncations("lights::LightPack::parse", &s, |b| {
+    let (s, at) = smallest(&data, &[light_data::LIGHT_PACK], 256);
+    truncations("light_data::LightPack::parse", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
-            let p = lights::LightPack::parse(c);
+            let p = light_data::LightPack::parse(c);
             black_box(p.leaf_lights(glam::Vec3::ZERO).map(|l| l.count()));
         }
     });
-    let (s, at) = smallest(&data, &[lights::FLARE_PACK], 128);
-    truncations("lights::FlarePack::parse", &s, |b| {
+    let (s, at) = smallest(&data, &[light_data::FLARE_PACK], 128);
+    truncations("light_data::FlarePack::parse", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
-            black_box(lights::FlarePack::parse(c).map(|p| p.flares.len()));
+            black_box(light_data::FlarePack::parse(c).map(|p| p.flares.len()));
         }
     });
 });
@@ -436,21 +437,21 @@ data_test!(parts, {
 
 data_test!(world_anim, {
     let data = read("TRACKS/L4RA.BUN");
-    let (bank, _) = smallest(&data, &[world_anim::BANK], 256);
-    let mut s = first_of(&data, &[world_anim::ENTITY, world_anim::INSTANCE]);
+    let (bank, _) = smallest(&data, &[world_anim_data::BANK], 256);
+    let mut s = first_of(&data, &[world_anim_data::ENTITY, world_anim_data::INSTANCE]);
     // The bank keeps its 16-byte alignment after the two records.
     while s.len() % 16 != 0 {
         s.extend_from_slice(&[0; 8]);
     }
     s.extend(bank);
     truncations("world_anim::WorldAnimations::parse", &s, |b| {
-        black_box(world_anim::WorldAnimations::parse(b).animations.len());
+        black_box(world_anim_data::WorldAnimations::parse(b).animations.len());
     });
 });
 
 data_test!(eagl_bank, {
     let data = read("TRACKS/L4RA.BUN");
-    let (s, at) = smallest(&data, &[world_anim::BANK], 256);
+    let (s, at) = smallest(&data, &[world_anim_data::BANK], 256);
     truncations("eagl::parse_bank", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
             black_box(eagl::parse_bank(c.aligned(16)).map(|v| v.len()).ok());
@@ -491,7 +492,7 @@ data_test!(parameter_maps, {
 data_test!(smackables, {
     let track = read("TRACKS/L4RA.BUN");
     let stream = read("TRACKS/STREAML4RA.BUN");
-    for (what, ids) in [("groups", smackable::SCENERY_GROUPS), ("links", smackable::SCENERY_LINKS), ("infos", smackable::OBJECT_INFOS), ("instances", smackable::OBJECT_INSTANCES)] {
+    for (what, ids) in [("groups", smackable_data::SCENERY_GROUPS), ("links", smackable_data::SCENERY_LINKS), ("infos", smackable_data::OBJECT_INFOS), ("instances", smackable_data::OBJECT_INSTANCES)] {
         let data = if what == "instances" { &stream } else { &track };
         let (s, at) = smallest(data, &[ids], 16);
         truncations(&format!("smackable::parse_{what}"), &s, |b| {
@@ -509,8 +510,8 @@ data_test!(smackables, {
 
 data_test!(part_animations, {
     let s = read("CARS/COROLLA/PARTS_ANIMATIONS.bin");
-    truncations("zam::PartAnimations::parse", &s, |b| {
-        black_box(zam::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
+    truncations("part_anim_data::PartAnimations::parse", &s, |b| {
+        black_box(part_anim_data::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
     });
 });
 
@@ -542,7 +543,7 @@ fn native_save() {
 }
 
 data_test!(vp6_frames, {
-    let m = ob_assets::movie::Movie::parse(read("MOVIES/blank.vp6")).expect("blank.vp6");
+    let m = ob_formats::formats::movie::Movie::parse(read("MOVIES/blank.vp6")).expect("blank.vp6");
     let frames: Vec<Vec<u8>> = m.frames.iter().map(|(_, c)| m.payload(c).to_vec()).collect();
     assert!(!frames.is_empty());
     // The key frame cut at every length, each on a fresh decoder, then

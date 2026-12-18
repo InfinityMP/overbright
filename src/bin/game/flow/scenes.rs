@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::{EXPLORE_REGION, Race, SceneCar, SceneCrowd, ShopRun};
 
 impl Game {
     /// 0x4995A0, the drive-in's end (or the entry with no scene): with
@@ -122,15 +123,14 @@ impl Game {
     /// drive-in opens the shop (0x4995A0) and a drive-out gives the car
     /// back.
     pub(crate) fn shop_scene_frame(&mut self, dt: f32) {
-        // The scene's step is the simulation's (`Session::scene_frame`);
+        // The scene's step is the simulation's (`World::scene_frame`);
         // its end comes back for the flow (`shop_scene_end`).
-        let camera = self.settings.players[0].camera;
-        if let Some(sim::session::SceneTick::Ended(run)) = self.sim_session().world.scene_frame(dt, camera) {
+        if let Some(ob_world::session::SceneTick::Ended(run)) = self.world_scene_frame(dt) {
             self.shop_scene_end(*run, dt);
         }
     }
 
-    /// A shop scene's end (`sim::session::SceneTick::Ended`, acted
+    /// A shop scene's end (`ob_world::session::SceneTick::Ended`, acted
     /// on where `shop_scene_frame` acted on it before): the flow it opens,
     /// then the run handed to the audio's tail on a stepping frame.
     pub(crate) fn shop_scene_end(&mut self, run: ShopRun, dt: f32) {
@@ -297,7 +297,7 @@ impl Game {
         // 0x435BE0 asks NisAudio_Request (0x435CE8) for the scene with the
         // entry's variant; the player car's engine sound index picks the
         // +4 tracks (`d.car` as 0x4690B0(0)'s context +0x8C).
-        let car_type = self.game_data.table_index(&d.car.car_type.name);
+        let car_type = self.game_data.sound_type(&d.car.car_type.name);
         let tuple = ob_audio::audio::speech::nis::race_start(
             start.scene,
             start.variant,
@@ -412,7 +412,7 @@ impl Game {
         // NIS_Select_End by the scene and the adjusted variant's track bit
         // (0x484A98..0x484ADD).
         if let (Some((scene, _, variant, _, _)), Some(d)) = (picked.as_ref(), self.sim.drive.as_ref()) {
-            let car_type = self.game_data.table_index(&d.car.car_type.name);
+            let car_type = self.game_data.sound_type(&d.car.car_type.name);
             let track =
                 ob_audio::audio::speech::nis::track(*variant, self.race_flow.game_mode, ob_audio::audio::engine::sound_index(car_type));
             let name = scene.kind.name();

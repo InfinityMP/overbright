@@ -1,6 +1,6 @@
 use super::*;
 use ob_render::render::draw_notes::recording;
-use ob_formats::formats::texture::{Blend, Scroll};
+use ob_formats::formats::texture_data::{Blend, Scroll};
 
 fn tex(name: &str, w: u32, h: u32, format: PixelFormat, data: Vec<u8>, mips: u32) -> Texture {
     Texture {

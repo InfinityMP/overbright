@@ -42,6 +42,7 @@ mod world_map;
 mod ingame_map;
 mod dialog;
 mod memcard;
+mod trial_board;
 mod qr_track;
 mod engage;
 #[cfg(test)]
@@ -53,11 +54,12 @@ mod controls;
 pub mod jukebox;
 mod splash;
 
-pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, saved_races_menu, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
+pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, TIME_TRIALS_OPTION, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
 pub(crate) use menus::{ui_main};
 pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_zoom_count, world_map_region, world_map_region_track};
 pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
+pub use trial_board::{BoardKey, BoardText, TrialBoard};
 pub use memcard::{MC_MAIN_GROUPS, McList, McMain, McMessage, McOp, McOutcome, McStep, mc_background_quads, mc_list};
 #[cfg(test)]
 pub(crate) use memcard::caret_on;
@@ -415,7 +417,7 @@ pub struct ShowcasePreview {
     /// The camera set (+0x78, an index into `Showcase::setups`) and the
     /// picks (+0x80..+0x90; 0x4B57B0(0, 0) at the constructor).
     pub setup: Option<usize>,
-    pub picks: ob_formats::formats::magazines::ShowcasePicks,
+    pub picks: ob_formats::formats::magazine_data::ShowcasePicks,
     /// Hood, doors, trunk (+0xE9, +0xEA, +0xEB): whether Show Off has them
     /// open.
     pub open: [bool; 3],

@@ -586,6 +586,71 @@ fn a_report_of_the_wrong_kind_for_the_mode_is_refused() {
     }
 }
 
+/// The score a drift race may report after `secs` since the go, at the default cap.
+fn drift_cap_after(secs: u64) -> u32 {
+    // The same sum the server makes: time since go, the 2.5 s start offset and 2 % clock allowance, at the cap.
+    let cfg = ServerConfig::default();
+    let ms = secs * 1000 + u64::from(cfg.finish_tolerance_ms) + secs * 1000 * u64::from(cfg.finish_drift_permille) / 1000;
+    (u64::from(cfg.max_score_per_s) * ms / 1000) as u32
+}
+
+#[test]
+fn a_forged_drift_score_above_the_cap_is_refused_and_flagged() {
+    for tracks in [None, Some(tracks())] {
+        let mut t = T::new(ServerConfig { tracks, ..cfg() });
+        start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drift));
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 60 * S);
+        t.take(1);
+        // A score a car could not have made in a minute, and the largest number a report may carry.
+        for forged in [drift_cap_after(70), ob_net_proto::limits::MAX_SCORE] {
+            t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(forged)));
+            assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)), "{forged}");
+        }
+        // Bob, honest, reports what the cap allows after a minute (the clock may be a tick past it, so the forged one is ten seconds over); Ann then reports a believable score.
+        t.ctl(2, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(60))));
+        assert!(!t.take(2).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+        t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(12_345)));
+        let r = results(&mut t, 1);
+        assert!(flagged(&r, 1) && !flagged(&r, 2), "the forger is flagged, the honest racer is not");
+        // The refused scores are not in the list: Ann's line is her believable one; the higher honest score wins.
+        assert_eq!(r.iter().map(|e| (e.player, e.value)).collect::<Vec<_>>(), vec![
+            (2, Some(RaceValue::Score(drift_cap_after(60)))),
+            (1, Some(RaceValue::Score(12_345)))
+        ]);
+    }
+}
+
+#[test]
+fn a_drift_score_cannot_run_ahead_of_the_time_since_go() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann"], setup_for(RaceMode::Drift));
+    let go = go_at(&mut t, 1);
+    // Five seconds after the go: the five-minute score is not believed.
+    t.advance(go - t.now + 5 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(300))));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Score(drift_cap_after(5))));
+    assert!(!t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+}
+
+#[test]
+fn a_drift_race_with_laps_runs_and_orders_by_score() {
+    let setup = RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) };
+    let mut t = T::new(ServerConfig { tracks: Some(tracks()), ..cfg() });
+    start_race_with(&mut t, &["ann", "bob", "cat"], setup);
+    let go = go_at(&mut t, 1);
+    drive(&mut t, &[1, 2, 3], go, 60 * S, 16_667, 100.0, Link::Clean, &[]);
+    t.take(1);
+    for (c, v) in reports(RaceMode::Drift).into_iter().enumerate() {
+        t.ctl(c as u64 + 1, ClientMsg::FinishReport(v));
+    }
+    let r = results(&mut t, 1);
+    assert_eq!(r.iter().map(|e| e.player).collect::<Vec<_>>(), vec![2, 3, 1]);
+    assert!(r.iter().all(|e| !e.flagged && matches!(e.value, Some(RaceValue::Score(_)))));
+}
+
 #[test]
 fn track_data_adds_the_laps_times_minimum_lap_floor() {
     let setup = RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: 0 };
@@ -643,7 +708,8 @@ fn a_race_the_server_cannot_run_is_turned_down() {
     assert!(pick(&mut t, RaceSetup { track: 9999, ..setup_for(RaceMode::Sprint) }));
     assert!(pick(&mut t, RaceSetup { track: 4022, options: reverse, ..setup_for(RaceMode::Sprint) }));
     assert!(pick(&mut t, RaceSetup { laps: 2, ..setup_for(RaceMode::Drag) }));
-    assert!(pick(&mut t, RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) }));
+    // Drift laps like Quick Race's Drift row (#726); Drag has none.
+    assert!(!pick(&mut t, RaceSetup { laps: 3, ..setup_for(RaceMode::Drift) }));
     assert!(!pick(&mut t, RaceSetup { track: 4021, options: reverse, ..setup_for(RaceMode::Url) }));
     // Without data the track is not checked (any number goes), the laps rule still holds.
     let mut t = T::new(cfg());
@@ -822,4 +888,218 @@ fn a_few_resets_are_fine_and_a_flood_of_them_is_flagged() {
     }
     t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(3_000)));
     assert!(flagged(&results(&mut t, 1), 1));
+}
+
+// --- The track data read from the operator's own copy of the game (#729) ------------------------------------------
+// These need the game's files: they use `NFSU2_ROOT` and report a skip without it (no game file is in the repository).
+
+/// The track table read from the operator's copy at `NFSU2_ROOT`; None (and a note) without one.
+fn operator_tracks() -> Option<(std::path::PathBuf, TrackTable)> {
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: needs NFSU2_ROOT (the operator's own copy of the game)");
+        return None;
+    };
+    let data = ob_server::operator::read_copy(&root).expect("the copy reads");
+    Some((root, ob_server::operator::track_table(&data)))
+}
+
+#[test]
+fn a_standalone_server_prepared_from_a_copy_refuses_a_short_lap_and_flags_a_finish_without_progress() {
+    let Some((_, table)) = operator_tracks() else { return };
+    let (&number, rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track with a route");
+    let lap_ms = u64::from(rules.length_m) * 1000 / u64::from(TrackTable::FASTEST_LAP_MPS);
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 2, options: 0 };
+    let cfg = ServerConfig { tracks: Some(table.clone()), ..cfg() };
+    // Under two laps' minimum: refused (the server's own clock allows it, the route cannot be driven so fast).
+    let mut t = T::new(cfg.clone());
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    t.advance(go - t.now + 600 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time((2 * lap_ms - 1) as u32)));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    // A believable time with no ground covered in the positions: the finish counts but is flagged (route progress);
+    // the refused one is flagged too. The straggler time runs out and the results stand.
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time((2 * lap_ms + 5000) as u32)));
+    assert!(!t.take(2).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.advance(9 * S);
+    let r = results(&mut t, 1);
+    assert!(flagged(&r, 2), "no route progress seen: flagged");
+    assert_eq!(r.iter().find(|e| e.player == 2).unwrap().status, FinishStatus::Finished);
+    // A track the game does not have is turned down at the pick.
+    let mut t = T::new(cfg);
+    t.join(1, "ann", "r");
+    t.log.clear();
+    t.ctl(1, ClientMsg::PickRace(RaceSetup { track: 1, ..setup }));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadRace)));
+}
+
+/// 32-byte windows of `file`, taken every `step` bytes.
+fn windows(file: &[u8], step: usize) -> Vec<Vec<u8>> {
+    (0..file.len().saturating_sub(32)).step_by(step).map(|i| file[i..i + 32].to_vec()).collect()
+}
+
+#[test]
+fn no_message_carries_game_data() {
+    let Some((root, table)) = operator_tracks() else { return };
+    // Samples of the game's own files (the tables, a track's world): a window of any of them in a message would be game
+    // data on the wire.
+    let mut samples = Vec::new();
+    for rel in ["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "TRACKS/L4RA.BUN"] {
+        let bytes = std::fs::read(ob_core::game_fs::path(&root, rel)).expect("a game file");
+        samples.extend(windows(&bytes, 4096));
+    }
+    assert!(samples.len() > 1000);
+    let (&number, &rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track");
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 1, options: 0 };
+    let mut t = T::new(ServerConfig { tracks: Some(table), ..cfg() });
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    let mut wire: Vec<u8> = Vec::new();
+    let mut note = |log: &[Out]| {
+        for o in log {
+            match o {
+                Out::Control(_, m) => wire.extend(ob_net_proto::codec::encode_control(m).unwrap()),
+                Out::Datagram(_, d) => wire.extend(ob_net_proto::codec::encode_datagram(d).unwrap()),
+                Out::Close(_) => {}
+            }
+        }
+    };
+    let lap_ms = u64::from(rules.length_m) * 1000 / u64::from(TrackTable::FASTEST_LAP_MPS);
+    t.advance(go - t.now + 300 * S);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time((lap_ms + 20_000) as u32)));
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time((lap_ms + 21_000) as u32)));
+    t.advance(20 * S);
+    note(&t.log);
+    assert!(wire.len() > 100, "{} bytes of messages", wire.len());
+    for s in &samples {
+        assert!(!wire.windows(32).any(|w| w == s.as_slice()), "a message carries 32 bytes of a game file");
+    }
+}
+
+/// A drag room: lanes are the game's grid slots, so the server needs nothing but the mode. A racer whose game reports
+/// "did not finish" (a blown engine, or a false start before the green) is listed so, without a time, after the
+/// finishers; the race ends without waiting for it.
+#[test]
+fn a_did_not_finish_report_is_listed_after_the_finishers_in_a_drag() {
+    for tracks in [None, Some(tracks())] {
+        let mut t = T::new(ServerConfig { tracks, ..cfg() });
+        start_race_with(&mut t, &["ann", "bob", "cat"], setup_for(RaceMode::Drag));
+        let go = go_at(&mut t, 1);
+        t.advance(go - t.now + 15 * S);
+        t.take(1);
+        t.ctl(2, ClientMsg::DidNotFinish);
+        t.ctl(2, ClientMsg::DidNotFinish); // twice: counted once
+        t.ctl(3, ClientMsg::FinishReport(RaceValue::Time(12_500)));
+        t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(13_000)));
+        let r = results(&mut t, 1);
+        let st: Vec<(u32, u8, FinishStatus, Option<RaceValue>)> =
+            r.iter().map(|e| (e.player, e.place, e.status, e.value)).collect();
+        assert_eq!(
+            st,
+            vec![
+                (3, 1, FinishStatus::Finished, Some(RaceValue::Time(12_500))),
+                (1, 2, FinishStatus::Finished, Some(RaceValue::Time(13_000))),
+                (2, 3, FinishStatus::DidNotFinish, None),
+            ]
+        );
+        assert_eq!(t.last_room(2).race, RacePhase::Idle);
+    }
+}
+
+/// A false start is a report before the green, while the room counts down; the others race on and the list shows it.
+#[test]
+fn a_false_start_before_the_green_is_a_did_not_finish_and_the_others_race_on() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drag));
+    let go = go_at(&mut t, 1);
+    assert!(t.now < go);
+    t.ctl(2, ClientMsg::DidNotFinish);
+    assert!(!t.take(2).iter().any(|m| matches!(m, ServerMsg::Error(_))), "accepted in the countdown");
+    t.advance(go - t.now + 15 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time(14_000)));
+    let r = results(&mut t, 1);
+    let st: Vec<(u32, FinishStatus)> = r.iter().map(|e| (e.player, e.status)).collect();
+    assert_eq!(st, vec![(1, FinishStatus::Finished), (2, FinishStatus::DidNotFinish)]);
+}
+
+/// Everybody out before the green with a false start still ends in a results list; with nobody reporting one (all
+/// left) the room's race is cancelled as before.
+#[test]
+fn everybody_out_before_the_green_with_a_false_start_ends_in_results() {
+    let mut t = T::new(cfg());
+    start_race_with(&mut t, &["ann", "bob"], setup_for(RaceMode::Drag));
+    let _ = go_at(&mut t, 1);
+    t.ctl(1, ClientMsg::DidNotFinish);
+    t.ctl(2, ClientMsg::DidNotFinish);
+    let r = results(&mut t, 1);
+    assert!(r.iter().all(|e| e.status == FinishStatus::DidNotFinish && e.value.is_none()));
+    assert_eq!(r.len(), 2);
+}
+
+#[test]
+fn a_did_not_finish_without_a_race_is_turned_down() {
+    let mut t = T::new(cfg());
+    t.join(1, "ann", "r");
+    t.log.clear();
+    t.ctl(1, ClientMsg::DidNotFinish);
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::NoRace)));
+}
+
+/// A room takes eight players (the race grid's slots) whatever the server is set to: the ninth is refused with
+/// `RoomFull`, and a second room still has room.
+#[test]
+fn a_room_holds_eight_whatever_the_setting() {
+    let mut t = T::new(ServerConfig { room_capacity: 40, max_players: 64, ..cfg() });
+    for i in 0..8u64 {
+        t.join(i + 1, &format!("p{i}"), "a");
+        assert!(!t.take(i + 1).contains(&ServerMsg::Refused(RefuseReason::RoomFull)), "player {i}");
+    }
+    t.join(9, "p8", "a");
+    assert!(t.take(9).contains(&ServerMsg::Refused(RefuseReason::RoomFull)));
+    t.join(10, "q0", "b");
+    assert!(!t.take(10).contains(&ServerMsg::Refused(RefuseReason::RoomFull)));
+}
+
+/// The join budget is by progress: a hello starts a fresh step, a slow link's round trips widen it, a stall ends it
+/// after one step, and the whole join is capped.
+#[test]
+fn the_join_budget_follows_progress_and_is_capped() {
+    let cfg = ServerConfig { hello_timeout_us: 1_000_000, join_cap_us: 6_000_000, ..cfg() };
+    let kicked = |h: &mut Hub, cid| h.drain().iter().any(|o| matches!(o, Out::Control(c, ServerMsg::Kicked(_)) if *c == cid));
+    let hello = ClientMsg::Hello { version: PROTOCOL_VERSION, build: "t".into() };
+    // A stall: nothing after the connection is dropped after one step.
+    let mut h = Hub::new(cfg.clone());
+    h.connect(1, 0);
+    h.tick(900_000);
+    assert!(!kicked(&mut h, 1));
+    h.tick(1_100_000);
+    assert!(kicked(&mut h, 1), "a joiner that said nothing is dropped after the step");
+    // A slow link (500 ms round trips: 4 s more per step) is not dropped inside its wider step.
+    let mut h = Hub::new(cfg.clone());
+    h.connect_with_rtt(2, 0, 500_000);
+    h.tick(4_900_000);
+    assert!(!kicked(&mut h, 2));
+    h.tick(5_100_000);
+    assert!(kicked(&mut h, 2));
+    // Progress (the hello) starts a fresh step, then a stall after it ends it.
+    let mut h = Hub::new(cfg.clone());
+    h.connect(3, 0);
+    h.tick(800_000);
+    h.control(3, hello.clone(), 800_000);
+    h.drain();
+    h.tick(1_700_000);
+    assert!(!kicked(&mut h, 3), "the hello bought a fresh step");
+    h.tick(1_900_000);
+    assert!(kicked(&mut h, 3), "stalled after the hello");
+    // But progress cannot be spun out past the cap.
+    let mut h = Hub::new(ServerConfig { join_cap_us: 1_500_000, ..cfg });
+    h.connect(4, 0);
+    h.control(4, hello, 900_000);
+    h.drain();
+    h.tick(1_400_000);
+    assert!(!kicked(&mut h, 4));
+    h.tick(1_600_000);
+    assert!(kicked(&mut h, 4), "the cap holds");
 }

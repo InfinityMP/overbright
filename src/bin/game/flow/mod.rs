@@ -10,6 +10,7 @@ pub(crate) mod scenes;
 pub(crate) mod menu_tick;
 
 use crate::*;
+use ob_world::ai::racer::Field;
 
 /// The races' flow around the race itself: restart, tournaments,
 /// results and the set-up's globals (were `Game` fields).

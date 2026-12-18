@@ -4,7 +4,7 @@
 //! wired into the controller until its think cadence and cache lifecycle are
 //! established. See the maintainer's private notes for capture limits.
 use ob_core::detmath;
-use ob_formats::formats::ai_routes::{ControlPoint, RouteFile};
+use ob_formats::formats::route_data::{ControlPoint, RouteFile};
 use glam::{Vec2, Vec3};
 use std::collections::VecDeque;
 

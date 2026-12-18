@@ -41,7 +41,7 @@ pub fn mount(roots: &[(String, PathBuf)]) {
 }
 
 fn packs() -> Vec<(String, PathBuf)> {
-    PACKS.read().unwrap_or_else(|e| e.into_inner()).clone()
+    super::with_test_mod(PACKS.read().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
 /// One pack's table for `key`: None when the pack has no such file or it does not read (logged once).

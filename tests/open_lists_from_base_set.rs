@@ -67,7 +67,7 @@ fn the_lists_read_the_same_from_the_base_set() {
     assert_eq!(format!("{:?}", again.world.solids), platform, "the platform");
     let at = ob_core::game_fs::path(root, scene_path);
     assert!(ob_asset_format::meshes::open_numbered(&at).is_some(), "the set holds the scene's lists");
-    let set = ob_assets::character::SceneCharacters::parse_at(Some(&at), &bytes).unwrap();
+    let set = ob_assets::character::SceneCharacters::load(root, "EndingNis04").unwrap();
     assert_eq!(format!("{:?}", set.models), scene, "the scene's characters");
     assert!(!set.models.is_empty());
     ob_core::game_fs::unmount();

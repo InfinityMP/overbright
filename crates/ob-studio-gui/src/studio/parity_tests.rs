@@ -31,14 +31,14 @@ const WINDOW_STATE: &str =
 fn workspace(w: Workspace) -> Cli {
     match w {
         Workspace::Home => Has(&["pack create", "pack repair", "game find"]),
-        Workspace::World => Has(&["props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "collision mesh", "checks run"]),
+        Workspace::World => Has(&["places show", "places move", "places reset", "districts show", "districts name", "districts move", "districts insert", "districts delete", "districts reset", "props move", "props add", "props reset", "props stream", "props swap", "props tint", "props look reset", "collision show", "collision wall", "collision mesh", "checks run"]),
         Workspace::Races => Has(&["race create", "race set", "race point add", "race tracks", "checks run"]),
-        Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
+        Workspace::Browser => Has(&["browser search", "browser used", "browser export", "browser import", "browser sounds", "browser strings", "browser menus", "browser fonts", "browser animations", "browser magazines", "browser movies", "browser speech", "browser wav", "browser mesh", "browser area", "browser watch", "media list", "media check", "media add", "media remove", "media restore", "media export", "engine list", "engine sweep", "engine add", "engine assign", "props solids", "looks find"]),
         Workspace::Looks => Has(&["looks open", "looks watch", "looks import", "looks list", "looks find"]),
         Workspace::Bench => Has(&["bench launch", "bench compare", "bench runs", "bench find", "dyno show", "dyno set", "dyno beyond"]),
-        Workspace::Cars => Has(&["cars show", "cars add", "cars remove", "cars part add", "cars part remove"]),
+        Workspace::Cars => Has(&["cars show", "cars add", "cars unlock", "cars engine", "cars times", "cars remove", "cars part add", "cars part remove"]),
         Workspace::Career => Has(&["career show", "career check"]),
-        Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud set", "hud start", "hud export"]),
+        Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud packages", "hud set", "hud start", "hud export"]),
         Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs diff", "runs diffstates", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),
         Workspace::Mod => Has(&["pack details", "pack repair", "pack export", "modpack export", "modpack convert", "modpack report", "hud export", "history show", "vcs init", "vcs status", "import check", "import run"]),
         Workspace::Automation => Has(&["tools list", "tools run", "templates list", "templates show", "templates apply", "forms list", "forms show", "forms check", "forms apply", "rules list", "checks run", "history show", "script run"]),
@@ -128,7 +128,7 @@ fn action(a: &Action) -> Cli {
         Action::Tool(t) => match t {
             Tool::Select => WindowOnly("the pointer's job in the window; a command names what it acts on"),
             Tool::Move | Tool::Rotate => Has(&["props move", "race point move"]),
-            Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid => Has(&["race point add"]),
+            Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid | Tool::AiLine => Has(&["race point add"]),
         },
         Action::Snap(_) => WindowOnly("how the window's drags and clicks snap; a command gives the exact position it means"),
         Action::Roads => WindowOnly("a drawing over the window's top view; `checks run` reports the roads' own findings"),
@@ -147,8 +147,16 @@ fn action(a: &Action) -> Cli {
         | Action::CollisionFullHeight => WindowOnly(VIEWING),
         // Whether other races' barriers are drawn in World: a view setting, like the camera views.
         Action::RaceBarriers => WindowOnly(VIEWING),
-        // The places layer is a view of records Data already holds (events, cash pickups); the shops and tips have no editable fields.
+        // The layer is a view; moving a place in it is `places.move`.
         Action::Places => WindowOnly(VIEWING),
+        // The layer is a view; its edits are `districts.name|move|insert|delete|reset`.
+        Action::Districts => WindowOnly(VIEWING),
+        // What a click on the layer leads to: every edit of a road, and the roads as they are.
+        Action::EditRoads => Has(&[
+            "roads show", "roads lanes", "roads point add", "roads point move", "roads point delete", "roads split", "roads join",
+            "roads separate", "roads delete", "roads reset",
+        ]),
+        Action::AddRoad => Has(&["roads put"]),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)
         }
@@ -205,6 +213,8 @@ fn every_window_command_has_a_command_line_counterpart_or_a_reason() {
         Action::Roads,
         Action::Snap(SnapMode::Surface),
         Action::ShowNearestRoad,
+        Action::EditRoads,
+        Action::AddRoad,
         Action::Tab(""),
         Action::Controls,
         Action::HowToTest,
@@ -228,7 +238,12 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("pack.put", "replaces the whole map from a file for a script; the window opens and saves mods"),
     ("lamps.put", "places or changes a lamp from the command line; the window's lamp tool and sliders come with the preview panel (issue 250)"),
     ("lamps.remove", "takes a placed lamp away from the command line; the window's lamp tool comes with the preview panel (issue 250)"),
+    ("world.files", "writes one fog source, emitter, effect or visible list as the text file a pack author edits by hand; a test run from the window takes the saved file"),
     ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
+    ("strings.files", "writes the credits and save texts as files a mod is written from by hand; the window edits the strings table"),
+    ("anim.list", "names what the game animates for a mod's animation files, which are written by hand or by a script"),
+    ("anim.export", "writes one animation as the file a mod is written from by hand or by a script"),
+    ("anim.check", "says what the game takes of animation files written by hand or by a script"),
 ];
 
 /// Every command of the registry is reached from the window (it is in a workspace's list above) or is listed
@@ -247,6 +262,7 @@ fn every_registry_command_is_in_the_window_or_is_script_only() {
     }
     for a in [Action::Draw(Draw::Wall { first: None }), Action::Draw(Draw::Ground { points: Vec::new() })]
         .into_iter()
+        .chain([Action::EditRoads, Action::AddRoad])
         .chain(Tool::ALL.map(Action::Tool))
     {
         more.push(action(&a));

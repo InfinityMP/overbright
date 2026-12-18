@@ -3,12 +3,19 @@
 //! start does (`OVERBRIGHT_ONLINE_*`, `online_net.rs`), goes to free roam, and plays:
 //!
 //! - the host waits for `OB_ONLINE_PLAYERS` players (default 2) to be in the room, then picks the race: the mode
-//!   `OB_ONLINE_MODE` (`sprint` default, `circuit`, `url`, `streetx`), the track `OB_ONLINE_TRACK` (default the first
+//!   `OB_ONLINE_MODE` (`sprint` default, `circuit`, `url`, `streetx`, `drift`, `drag`), the track `OB_ONLINE_TRACK` (default the first
 //!   of that mode's Quick Race list) and, for the lapped modes, `OB_ONLINE_LAPS` laps (default 2);
 //! - every player loads it, is held for the server's go time, and the car is driven to the finish by the AI racer
 //!   controller that drives the player's car past the line (`Autopilot`);
+//! - `OB_ONLINE_FALSE_START=1` makes this player's game jump the light: the race is not driven, the game reports "did
+//!   not finish" once the race is released (the original has no false-start rule, so only the test driver forces one);
 //! - each player drives `OB_ONLINE_CAR` (default 350Z), so a case can give the games different speeds;
 //! - the run ends when the results list arrives, and writes a report (`OB_ONLINE_REPORT`, key=value lines).
+//!
+//! - `OB_ONLINE_ROAM=1` (#719): no race. Everybody stays in free roam; the check kills the host's game, and this game
+//!   reports when it was back in the room (`OB_ONLINE_ROAM_LINGER` seconds, default 6, after that: the room's names, who
+//!   hosts, the room code, the cars drawn). Lines "online: handover ready" and "online: race running" tell the checks
+//!   when to kill the host (#719, #720).
 //!
 //! Frames are paced like the window's frame loop at `OB_ONLINE_FPS` (default 60): each waits for its slot and steps
 //! by the time that really passed. `OB_ONLINE_TIMEOUT` (seconds, default 600) bounds the run.
@@ -16,6 +23,7 @@
 use crate::online_net::Link;
 use crate::online_race::Stage;
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -41,6 +49,8 @@ struct Seen {
     /// The laps the game's own lap code had counted at the line, and the grid slot the car stood on.
     laps_done: usize,
     grid_slot: Option<usize>,
+    /// This game reported "did not finish" (a forced false start, or a blown engine): the race clock then (s).
+    dnf_at: Option<f32>,
 }
 
 pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
@@ -56,9 +66,12 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         "circuit" => screens::QrMode::Circuit,
         "url" => screens::QrMode::Url,
         "streetx" => screens::QrMode::StreetX,
-        _ => anyhow::bail!("online: unknown race mode {mode_wanted:?} (OB_ONLINE_MODE: sprint, circuit, url, streetx)"),
+        "drift" => screens::QrMode::Drift,
+        "drag" => screens::QrMode::Drag,
+        _ => anyhow::bail!("online: unknown race mode {mode_wanted:?} (OB_ONLINE_MODE: sprint, circuit, url, streetx, drift, drag)"),
     };
     let laps_wanted: u8 = var("OB_ONLINE_LAPS", 2u8).clamp(1, 10);
+    let false_start = var("OB_ONLINE_FALSE_START", 0u8) != 0;
     let report = std::env::var_os("OB_ONLINE_REPORT").map(std::path::PathBuf::from);
     game.quick.car = Some(std::env::var("OB_ONLINE_CAR").unwrap_or_else(|_| "350Z".into()));
     game.race_flow.quick_free_run = true;
@@ -81,7 +94,15 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let began = Instant::now();
     let mut last = Instant::now();
     let mut seen = Seen::default();
-    let mut picked = false;
+    let roam = var("OB_ONLINE_ROAM", 0u8) != 0;
+    let roam_linger = Duration::from_secs(var("OB_ONLINE_ROAM_LINGER", 6u64));
+    let mut picked = roam;
+    let mut ready_logged = false;
+    let mut running_logged = false;
+    let mut link_lost = false;
+    let mut roam_back: Option<Instant> = None;
+    let mut roam_back_unix_ms = 0u128;
+    let mut roam_out = String::new();
     let mut all_in: Option<Instant> = None;
     let mut online_logged = false;
     let mut stuck = 0.0f32;
@@ -146,6 +167,33 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         }
         // The host picks once everybody is in and drawn.
         let (host, count) = (net.is_host(), net.player_count());
+        if !ready_logged && count >= players && net.handover_ready() {
+            ready_logged = true;
+            println!("online: handover ready");
+        }
+        if ready_logged && net.link != Link::Online {
+            link_lost = true;
+        }
+        if roam && link_lost && roam_back.is_none() && net.link == Link::Online && count + 1 >= players {
+            roam_back = Some(Instant::now());
+            roam_back_unix_ms =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+            println!("online: back in the room, {count} players");
+        }
+        if roam && roam_back.is_some_and(|t| t.elapsed() >= roam_linger) {
+            let net = game.online_play.net.as_ref().unwrap();
+            let mut names: Vec<String> = net.others().into_iter().map(|(_, n)| n).collect();
+            names.push(std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default().trim().to_string());
+            names.sort();
+            let _ = writeln!(roam_out, "roam_names={}", names.join(","));
+            let _ = writeln!(roam_out, "roam_back_unix_ms={roam_back_unix_ms}");
+            let _ = writeln!(roam_out, "roam_is_host={}", u8::from(net.is_host()));
+            let _ = writeln!(roam_out, "roam_room_code={}", net.room_code().unwrap_or_else(|| "-".into()));
+            let _ = writeln!(roam_out, "roam_me={}", net.me.map_or_else(|| "-".to_string(), |m| m.to_string()));
+            let _ = writeln!(roam_out, "roam_players={}", net.player_count());
+            let _ = writeln!(roam_out, "roam_poses={}", net.poses_received());
+            break Vec::new();
+        }
         if count >= players {
             all_in.get_or_insert_with(Instant::now);
         }
@@ -168,8 +216,20 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             game.online_play.net.as_ref().unwrap().pick_race(setup);
             picked = true;
         }
+        if !running_logged && game.online_play.stage == Stage::Running {
+            running_logged = true;
+            println!("online: race running");
+        }
         // Racing: the AI racer controller drives the player's car from the green on; a car stuck for 8 s is put
         // back on the road (the pause's Reset Car).
+        if false_start
+            && seen.dnf_at.is_none()
+            && game.online_play.stage == Stage::Running
+            && let Mode::Race(r) = &game.mode
+        {
+            seen.dnf_at = Some(r.timing.clock);
+            let _ = game.online_report_did_not_finish();
+        }
         if let (Mode::Race(r), Some(d)) = (&mut game.mode, game.sim.drive.as_mut())
             && game.online_play.stage == Stage::Running
             && r.timing.clock >= 0.0
@@ -181,14 +241,17 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             }
             stuck = if d.state.speed().abs() < 2.0 { stuck + dt } else { 0.0 };
             if stuck > 8.0 {
-                crate::sim::race::frame::reset_to_road(d, r);
+                ob_world::race::frame::reset_to_road(d, r);
                 stuck = 0.0;
             }
             anyhow::ensure!(r.timing.clock < 900.0, "online: no finish in 15 minutes");
         }
         // Done once the line is crossed and the results are in (the results may come in the very tick the own
         // report went out, before a tick shows the reported state).
-        if seen.crossed.is_some()
+        if game.online_play.stage == Stage::DidNotFinish {
+            seen.dnf_at.get_or_insert(f32::NAN);
+        }
+        if (seen.crossed.is_some() || seen.dnf_at.is_some())
             && let Some((lines, _)) = game.online_play.results.as_ref()
         {
             break lines.clone();
@@ -226,6 +289,9 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
         .filter_map(|l| l.time_ms.zip(mine).map(|(a, b)| a.abs_diff(b)))
         .min();
     let _ = writeln!(out, "neighbour_gap_ms={}", gap.map_or_else(|| "-".to_string(), |g| g.to_string()));
+    let _ = writeln!(out, "did_not_finish={}", u8::from(seen.dnf_at.is_some()));
+    let _ = writeln!(out, "link_lost={}", u8::from(link_lost));
+    out.push_str(&roam_out);
     let _ = writeln!(out, "role={}", if net.code.is_some() { "host" } else { "join" });
     let _ = writeln!(out, "fps={fps}");
     let _ = writeln!(out, "path={}", net.path().map_or("-", |p| p.as_str()));
@@ -239,8 +305,18 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
     let _ = writeln!(out, "longest_hold_frame_ms={:.1}", seen.longest_hold_frame_ms);
     // The time this game reported: as its state said, else its own line of the results.
     let me = std::env::var("OVERBRIGHT_ONLINE_NAME").unwrap_or_default();
-    let time_ms =
-        seen.finish.map(|f| f.0).or_else(|| results.iter().find(|l| l.name == me.trim()).and_then(|l| l.time_ms));
+    let time_ms = seen
+        .finish
+        .map(|f| f.0)
+        .or(game.online_play.reported_time_ms)
+        .or_else(|| results.iter().find(|l| l.name == me.trim()).and_then(|l| l.time_ms));
+    // A drift race: the score this game reported (the offline scoring's total) and the one the results list gives it.
+    let _ = writeln!(out, "score={}", game.online_play.reported_score.map_or_else(|| "-".to_string(), |p| p.to_string()));
+    let _ = writeln!(
+        out,
+        "result_score={}",
+        results.iter().find(|l| l.name == me_name.trim()).and_then(|l| l.score()).map_or_else(|| "-".to_string(), |p| p.to_string())
+    );
     let _ = writeln!(out, "finish_ms={}", time_ms.map_or_else(|| "-".to_string(), |t| t.to_string()));
     if let Some((t, server_ms)) = seen.finish {
         let _ = writeln!(out, "report_after_ms={:.0}", server_ms - f64::from(t));
@@ -256,7 +332,7 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             l.place,
             l.name,
             l.status,
-            l.time_ms.map_or_else(|| "-".to_string(), |t| t.to_string())
+            l.time_ms.or(l.score()).map_or_else(|| "-".to_string(), |t| t.to_string())
         );
     }
     let _ = writeln!(out, "seconds={:.1}", began.elapsed().as_secs_f32());

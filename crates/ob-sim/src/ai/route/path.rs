@@ -507,7 +507,7 @@ impl RacerRoute {
 /// list's end limits each point's bounds by the next one's ± (Δs × 99999,
 /// 0x784360; three times that on a slope beyond ∓0.12, 0x7854E0 /
 /// 0x785368): with any distance between the points it never binds.
-pub fn lane_room(f: &ob_formats::formats::ai_routes::RouteFile, record: usize, cp: usize, backward: bool, l: usize) -> (f32, f32) {
+pub fn lane_room(f: &ob_formats::formats::route_data::RouteFile, record: usize, cp: usize, backward: bool, l: usize) -> (f32, f32) {
     let point = &f.records[record].points[cp];
     let c = lane_offset(point, lane(l, backward));
     let [left, right] = if backward { [point.half_width[1], point.half_width[0]] } else { point.half_width };

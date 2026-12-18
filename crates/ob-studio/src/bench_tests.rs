@@ -51,7 +51,7 @@ fn a_launch_is_the_games_own_figures_and_a_stronger_engine_is_quicker() {
     let a = car(&o, &File::new(rec::CAR), "AAA", Version::Original).unwrap();
     let b = car(&o, &modded(1.4), "AAA", Version::Mod).unwrap();
     let l = launch(&a);
-    assert_eq!(l.times, handling::launch_times(&a.kind.handling, a.index), "the loop the garage runs");
+    assert_eq!(l.times, handling::launch_times(&a.kind.handling, a.kind.handling.type_index), "the loop the garage runs");
     assert!(l.samples.len() > 100);
     assert!(l.samples.windows(2).all(|w| w[1].t > w[0].t && w[1].mph >= 0.0));
     let (fa, fb) = (figures(&a), figures(&b));
@@ -130,4 +130,19 @@ fn two_cars_differ_by_their_rows_and_other_values() {
     assert_eq!(other_changes(&a, &m), vec![("tyres", 1)]);
     let h = hull(&a);
     assert_eq!(h.size, [4.3, 1.8, 1.3]);
+}
+
+/// An added car's launch has the copied record with its own factors, and the game's car keeps its own.
+#[test]
+fn an_added_car_launches_with_its_own_factors() {
+    let text = "[[added]]\nname = \"OBCAR\"\ncopy_of = \"BBB\"\nzero_60_factor = 0.5\n";
+    let o = crate::records::with_added_cars(rec::CAR, &cars(), Some(text));
+    let added = cars::read(Some(text)).unwrap();
+    let mine = File::new(rec::CAR);
+    let of = |n: &str, v| figures(&car_of(&o, &mine, &added, n, v).unwrap());
+    let (b, own, orig) = (of("BBB", Version::Mod), of("OBCAR", Version::Mod), of("OBCAR", Version::Original));
+    let f = handling::launch_factors(1);
+    assert!((own.zero_60 / b.zero_60 - f64::from(0.5 / f[0])).abs() < 1e-4, "{} {}", own.zero_60, b.zero_60);
+    assert_eq!((own.zero_100, own.quarter), (b.zero_100, b.quarter));
+    assert_eq!((orig.zero_60, orig.zero_100), (b.zero_60, b.zero_100), "the copy before the mod's values");
 }

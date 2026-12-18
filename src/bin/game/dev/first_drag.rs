@@ -13,6 +13,7 @@
 //! for more than [`MAX_AIR`] ticks fails the flow; what happens to a car
 //! after it is totaled (status 9) is reported, not failed.
 use crate::*;
+use ob_world::race::Race;
 
 /// The most a racing rival may roll or pitch (degrees). A car on its
 /// wheels on Bayview's roads stays within a few degrees (body roll and

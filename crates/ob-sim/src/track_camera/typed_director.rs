@@ -1,7 +1,7 @@
 use glam::{Mat4, Vec3};
 
 use super::*;
-use ob_formats::formats::camera_tracks::{CameraEntry, CameraGroup, CameraKind};
+use ob_formats::formats::camera_data::{CameraEntry, CameraGroup, CameraKind};
 use ob_core::game_rng::GameRng;
 use ob_core::draw::camera::Camera;
 

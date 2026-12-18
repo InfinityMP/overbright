@@ -87,7 +87,7 @@ fn a_click_asks_for_the_data_row_and_a_place_without_one_says_why() {
     l.ask = None;
     l.pick(0);
     assert!(l.ask.is_none());
-    assert!(l.note.as_deref().is_some_and(|n| n.starts_with("CRIB_1") && n.contains("no Data rows")));
+    assert!(l.note.as_deref().is_some_and(|n| n.starts_with("CRIB_1") && n.contains("no Data row")));
     l.pick(3);
     assert_eq!(l.ask, Some(Ask::Data(DataRow { kind: "cash-pickup", row: "7".into() })));
     assert!(l.note.is_none());

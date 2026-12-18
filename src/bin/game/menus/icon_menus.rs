@@ -62,15 +62,22 @@ impl Game {
                 let mut options = screens::QR_MODE_MENU.to_vec();
                 // Clone extra: with no mod supplying a preset the strip is the original's seven.
                 if self.online_play.picking {
-                    // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X).
+                    // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
-                } else if !self.saved_races().is_empty() {
-                    options.push(screens::SAVED_RACES_OPTION);
+                } else {
+                    if !self.saved_races().is_empty() {
+                        options.push(screens::SAVED_RACES_OPTION);
+                    }
+                    // Clone extra (#734): only with verified play on and a server listed.
+                    if self.trials_offered() {
+                        options.push(screens::TIME_TRIALS_OPTION);
+                    }
                 }
                 (None, options)
             }
             MenuKind::SavedRaces => return self.saved_races_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
+            MenuKind::Trials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
             // 0x4C3000 also sets Header_text "PAUSE OPTIONS", Back_button
             // and Select_button.

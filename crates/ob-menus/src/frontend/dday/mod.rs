@@ -7,7 +7,7 @@
 //! Times are the game's 4000 Hz clock (0x865188) in milliseconds here.
 
 #[cfg(test)]
-use ob_formats::formats::ai_routes::RouteFile;
+use ob_formats::formats::route_data::RouteFile;
 #[cfg(test)]
 use glam::{Vec2, Vec3};
 

@@ -79,15 +79,15 @@ fn targets() -> Vec<Target> {
         Target { name: "texture::parse_texture_pack", ids: &[id::TEXTURE_PACK], run: |b| if let Some(c) = as_chunk(b) { let _ = texture::parse_texture_pack(c).map(|t| t.iter().map(|t| t.decode_rgba().len()).sum::<usize>()); } },
         Target { name: "solid::parse_solid_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = solid::parse_solid_list(c); let _ = solid::solid_markers(c, 0); } },
         Target { name: "scenery::parse_scenery_section", ids: &[id::SCENERY_SECTION], run: |b| if let Some(c) = as_chunk(b) { let _ = scenery::parse_scenery_section(c); } },
-        Target { name: "lights::LightPack/FlarePack", ids: &[lights::LIGHT_PACK, lights::FLARE_PACK], run: |b| if let Some(c) = as_chunk(b) { if c.id == lights::FLARE_PACK { let _ = lights::FlarePack::parse(c); } else { let _ = lights::LightPack::parse(c); } } },
+        Target { name: "lights::LightPack/FlarePack", ids: &[light_data::LIGHT_PACK, light_data::FLARE_PACK], run: |b| if let Some(c) = as_chunk(b) { if c.id == light_data::FLARE_PACK { let _ = light_data::FlarePack::parse(c); } else { let _ = light_data::LightPack::parse(c); } } },
         Target { name: "texture_anim::parse_texture_animations", ids: &[texture_anim::TEXTURE_ANIMATIONS], run: |b| if let Some(c) = as_chunk(b) { let _ = texture_anim::parse_texture_animations(c); } },
         Target { name: "camera_tracks::parse_camera_tracks", ids: &[camera_tracks::ROUTE_CAMERAS, camera_tracks::TYPED_CAMERAS], run: |b| if let Some(c) = as_chunk(b) { let _ = camera_tracks::parse_camera_tracks(c); } },
-        Target { name: "character::SkinnedModel::parse_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = ob_assets::character::SkinnedModel::parse_list(c); } },
+        Target { name: "meshes::skinned::SkinnedSolid::of_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = ob_asset_format::meshes::skinned::SkinnedSolid::of_list(c); } },
         Target { name: "track (sections, visibility, parameter maps, world animations)", ids: &[], run: |b| {
             let _ = track::parse_streaming_sections(b);
-            let _ = visibility::Visibility::parse(b);
+            let _ = visibility_data::Visibility::parse(b);
             let _ = parameter_map::parse_parameter_maps(b);
-            let _ = world_anim::WorldAnimations::parse(b);
+            let _ = world_anim_data::WorldAnimations::parse(b);
         } },
         Target { name: "routes, roads, magazines", ids: &[], run: |b| {
             let _ = ai_routes::RouteFile::parse(b);
@@ -102,7 +102,7 @@ fn targets() -> Vec<Target> {
             let _ = ob_sim::drift::parse_tricks(b);
             let _ = ob_sim::opponents::Bounds::parse(b);
             let _ = parts::PartDb::load(b);
-            let _ = ob_assets::particles::parse_descriptions(b);
+            let _ = effects::parse_descriptions(b);
         } },
         Target { name: "career tables (costs, tuning)", ids: &[], run: |b| {
             let _ = parts::CostTable::parse(b);
@@ -132,22 +132,22 @@ fn targets() -> Vec<Target> {
             let _ = s.options_text();
         } },
         Target { name: "frontend (font, FEng package, responses, language)", ids: &[], run: |b| {
-            let _ = ob_menus::frontend::font::Font::parse(b);
-            let _ = ob_assets::frontend::feng::parse::parse(b);
-            let _ = ob_menus::frontend::feng::parse_responses(b);
-            let _ = ob_menus::frontend::profiles::parse_loc(b);
+            let _ = ob_formats::formats::fe_font::parse(b);
+            let _ = ob_formats::formats::feng::parse(b);
+            let _ = ob_formats::formats::feng::parse_responses(b);
+            let _ = ob_asset_format::text_files::save_texts(b);
         } },
         Target { name: "audio (ABK, GIN, SCHL)", ids: &[], run: |b| {
             let _ = ob_audio::audio::abk::Bank::parse(b.to_vec());
             let _ = ob_audio::audio::gin::Gin::parse(b);
             let _ = ob_audio::audio::schl::decode(b);
         } },
-        Target { name: "movie (VP6 container)", ids: &[], run: |b| { let _ = ob_assets::movie::Movie::parse(b.to_vec()); } },
+        Target { name: "movie (VP6 container)", ids: &[], run: |b| { let _ = ob_formats::formats::movie::Movie::parse(b.to_vec()); } },
         Target { name: "animation (EAGL bank, skeleton, scene characters, part animations)", ids: &[], run: |b| {
             let _ = eagl::parse_bank(b);
-            let _ = ob_assets::character::Skeleton::parse(b);
+            let _ = ob_formats::formats::eagl::parse_skeleton(b);
             let _ = ob_assets::character::SceneCharacters::parse(b);
-            let _ = zam::PartAnimations::parse(b, "COROLLA");
+            let _ = part_anim_data::PartAnimations::parse(b, "COROLLA");
         } },
         Target { name: "VIV header, DDS (texture packs)", ids: &[], run: |b| {
             let _ = viv::Viv::parse_header(PathBuf::from("x.viv"), b);
@@ -299,7 +299,7 @@ fn real_seeds() -> Vec<(String, Vec<u8>)> {
         "SOUND/ENGINE/GIN_Mazda_RX7_DCL.gin",
         "MOVIES/IndustEast.vp6",
     ] {
-        let p = ob_formats::formats::viv::find_ci(&root, f).unwrap_or_else(|| panic!("seed file {f} is missing from the game"));
+        let p = ob_core::game_fs::find(&root, f).unwrap_or_else(|| panic!("seed file {f} is missing from the game"));
         let file = std::fs::File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         {
             use std::io::Read;
@@ -312,7 +312,7 @@ fn real_seeds() -> Vec<(String, Vec<u8>)> {
     // The first chunks of the streamed world (its sections' scenery,
     // lights, texture packs and solids).
     {
-        let p = ob_formats::formats::viv::find_ci(&root, "TRACKS/STREAML4RA.BUN").expect("TRACKS/STREAML4RA.BUN is missing from the game");
+        let p = ob_core::game_fs::find(&root, "TRACKS/STREAML4RA.BUN").expect("TRACKS/STREAML4RA.BUN is missing from the game");
         let f = std::fs::File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         use std::io::Read;
         let mut b = vec![0u8; 24 << 20];

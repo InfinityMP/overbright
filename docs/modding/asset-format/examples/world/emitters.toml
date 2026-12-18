@@ -1,0 +1,12 @@
+# world/L4RA/emitters.toml (made-up values).
+schema = "ob.emitters/1.0"
+
+[[pack]]
+section = 1427
+
+[[pack.emitter]]
+index = 0
+name = "XES_DemoSteam_01"
+effect = "XES_DemoSteam"
+switch = "FREE_ROAM"
+transform = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -212.0, -1035.0, 146.0, 1.0]

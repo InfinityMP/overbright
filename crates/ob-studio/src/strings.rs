@@ -142,10 +142,7 @@ pub struct Original {
 pub fn originals(root: &Path, language: &str) -> Result<Vec<Original>, String> {
     use ob_assets::frontend::feng::strings::Strings;
     let source = ob_assets::qol::setup::text_source(root, language);
-    let read = |file: &str| {
-        let bytes = ob_core::game_fs::read(root, file).map_err(|e| format!("{file}: {e}"))?;
-        Strings::parse(&bytes).map_err(|e| format!("{file}: {e:#}"))
-    };
+    let read = |file: &str| Strings::load(root, file).map_err(|e| format!("{e:#}"));
     let table = read(&ob_assets::game_assets::text_file_of(&source))?;
     let labels = read("LANGUAGES/Labels.bin").ok();
     let mut v: Vec<Original> = table

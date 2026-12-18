@@ -30,7 +30,7 @@ fn mod_dir(name: &str) -> PathBuf {
         props: vec![],
         races: vec![],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     let mut h = History::open(&dir, &edir, &[store::FILE], "test", Arc::new(history::disk::Real)).unwrap();
     h.commit("test", "Make the mod", BTreeMap::from([(store::FILE.to_string(), Some(m.write()))])).unwrap();

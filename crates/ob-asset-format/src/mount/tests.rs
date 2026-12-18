@@ -18,6 +18,12 @@ fn imported(name: &str) -> (Scratch, PathBuf, PathBuf, PathBuf) {
 /// The layer is one per process: tests that mount it take turns.
 pub(crate) static MOUNTED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A game file's bytes, read while no other test of this file has its set mounted.
+fn original(root: &Path, p: &str) -> Vec<u8> {
+    let _turn = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::fs::read(ob_core::game_fs::path(root, p)).unwrap()
+}
+
 fn content(p: &str) -> bool {
     let top = p.split('/').next().unwrap().to_ascii_uppercase();
     crate::import::CONTENT_FOLDERS.iter().any(|c| c.eq_ignore_ascii_case(&top))
@@ -246,13 +252,13 @@ fn graduated_route_files_open_to_the_originals_bytes() {
     let (game, base) = (s.path().join("game"), s.path().join("base"));
     make_tree(&game);
     let mut wanted = vec!["TRACKS/L4RA.BUN".to_string(), "TRACKS/STREAML4RA.BUN".to_string()];
-    for e in std::fs::read_dir(ob_core::game_fs::path(&root, "TRACKS/ROUTESL4RA")).unwrap() {
+    for e in std::fs::read_dir(root.join("TRACKS/ROUTESL4RA")).unwrap() {
         wanted.push(format!("TRACKS/ROUTESL4RA/{}", e.unwrap().file_name().to_string_lossy()));
     }
     for p in &wanted {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -278,7 +284,7 @@ fn graduated_route_files_open_to_the_originals_bytes() {
     let (mut t_open, mut t_whole) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
     let (mut items, mut kept) = (0, 0);
     for (path, key) in &keys {
-        let want = std::fs::read(ob_core::game_fs::path(&root, path)).unwrap();
+        let want = original(&root, path);
         let t = std::time::Instant::now();
         let got = open.open_route(key);
         t_open += t.elapsed();
@@ -348,6 +354,25 @@ fn only_route_files_are_read_from_open_items() {
     }
 }
 
+/// Each reader asks for its items by folder: two kinds under one name would hide one kind's items from its reader.
+#[test]
+fn every_served_folder_has_one_kind_of_items() {
+    let mut f = vec![
+        "textures",
+        crate::ui::FOLDER,
+        crate::anim::FOLDER,
+        crate::cameras::FOLDER,
+        crate::anim::SCENE_FOLDER,
+        crate::string_tables::FOLDER,
+        crate::text_files::FOLDER,
+    ];
+    f.extend(CHUNK_ITEMS.iter().map(|c| c.folder));
+    let all = f.len();
+    f.sort_unstable();
+    f.dedup();
+    assert_eq!(f.len(), all, "{f:?}");
+}
+
 #[test]
 fn collision_items_count_only_when_the_kind_took_every_chunk() {
     use crate::residual::{FileMap, Fate, Node};
@@ -386,7 +411,7 @@ fn graduated_collision_items_are_the_originals_chunks() {
     for p in ["TRACKS/L4RA.BUN", "TRACKS/STREAML4RA.BUN"] {
         let to = game.join(p);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
     }
     let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
     let go = GradOptions {
@@ -468,4 +493,395 @@ fn scenery_items_count_only_when_the_kind_took_every_scenery_chunk() {
     bad.push(Node::new("0x80034100#2", 0, 8, Fate::Kept));
     assert!(!world_open::scenery_whole(&map(bad)));
     assert!(!world_open::scenery_whole(&map(vec![Node::new("0x80134000", 0, 8, Fate::Kept)])));
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_camera_tracks_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use ob_formats::formats::camera_data::{GENERIC_CAMERAS, ROUTE_CAMERAS, TYPED_CAMERAS};
+    use ob_formats::formats::{bundle, camera_tracks::parse_camera_tracks};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-cameras-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let files = [
+        ("TRACKS/L4RA.BUN", ROUTE_CAMERAS),
+        ("GLOBAL/InGameCommon.bun", TYPED_CAMERAS),
+        ("GLOBAL/InGameFreeRoam.bun", GENERIC_CAMERAS),
+    ];
+    for (p, _) in files {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["camera-tracks".to_string()],
+        only_units: vec!["world-L4RA".to_string(), "global".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    for (p, id) in files {
+        let data = std::fs::read(root.join(p)).unwrap();
+        let want: Vec<_> = bundle::chunks(&data, 0)
+            .filter(|c| c.id == id)
+            .flat_map(|c| parse_camera_tracks(c).unwrap())
+            .collect();
+        assert!(!want.is_empty(), "{p}");
+        let open = crate::cameras::open_groups(&ob_core::game_fs::path(&root, p), id)
+            .unwrap_or_else(|| panic!("{p}: the set holds no camera item"));
+        assert_eq!(format!("{open:?}"), format!("{want:?}"), "{p}: the open read");
+        let any = crate::cameras::groups(&root, p, id);
+        assert_eq!(format!("{any:?}"), format!("{want:?}"), "{p}: the game's read");
+        // A copy that replaced the file in the game folder wins: no item then.
+        assert!(crate::cameras::open_groups(&ob_core::game_fs::path(&root, "GLOBAL/InGameRace.bun"), id).is_none());
+    }
+    ob_core::game_fs::unmount();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_lighting_is_read_from_items_and_equals_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use ob_formats::formats::bundle;
+    use ob_formats::formats::light_data::{FLARE_PACK, LIGHT_PACK};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-lighting-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let (track, stream) = ("TRACKS/L4RC.BUN", "TRACKS/STREAML4RC.BUN");
+    for p in [track, stream] {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["world-lighting".to_string()],
+        only_units: vec!["world-L4RC".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    let (track_path, stream_path) = (ob_core::game_fs::path(&root, track), ob_core::game_fs::path(&root, stream));
+    // The fog: the open maps equal the original's.
+    let data = std::fs::read(root.join(track)).unwrap();
+    let want = ob_formats::formats::parameter_map::parse_parameter_maps(&data).unwrap();
+    let got = crate::lighting::parameter_maps(&track_path, &data).unwrap();
+    assert!(!ob_core::game_fs::items_of(&track_path, crate::lighting::FOLDER).is_empty(), "the set holds the fog item");
+    assert_eq!(want.len(), got.len());
+    for (k, w) in &want {
+        assert_eq!(format!("{w:?}"), format!("{:?}", got[k]), "map {k:08x}");
+    }
+    // The packs.
+    let stream_bytes = std::fs::read(root.join(stream)).unwrap();
+    assert_eq!(ob_core::game_fs::items_of(&stream_path, crate::lighting::FOLDER).len(), 2);
+    let open = crate::lighting::OpenPacks::of(&stream_path, &stream_bytes);
+    let (mut lights, mut flares) = (0, 0);
+    for c in bundle::chunks(&stream_bytes, 0) {
+        if c.id == LIGHT_PACK {
+            let (a, b) = (open.light(c), ob_formats::formats::light_data::LightPack::parse(c));
+            assert_eq!(format!("{a:?}"), format!("{b:?}"));
+            lights += a.lights.len();
+        } else if c.id == FLARE_PACK {
+            let (a, b) = (open.flare(c), ob_formats::formats::light_data::FlarePack::parse(c));
+            assert_eq!(format!("{a:?}"), format!("{b:?}"));
+            flares += a.map_or(0, |p| p.flares.len());
+        }
+    }
+    assert!(lights > 0 && flares > 0);
+    // A file the game folder replaced is read from the folder: no item.
+    assert!(ob_core::game_fs::items_of(&ob_core::game_fs::path(&root, "TRACKS/L4RA.BUN"), crate::lighting::FOLDER).is_empty());
+    ob_core::game_fs::unmount();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_props_and_world_animations_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::{smackables, world_anims};
+    use ob_formats::formats::{bundle, smackable_data::OBJECT_INSTANCES};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-smackables-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let (track, stream) = ("TRACKS/L4RB.BUN", "TRACKS/STREAML4RB.BUN");
+    for p in [track, stream] {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(root.join(p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["smackables".to_string(), "world-anims".to_string()],
+        only_units: vec!["world-L4RB".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let (track_path, stream_path) = (root.join(track), root.join(stream));
+    let (track_b, stream_b) = (std::fs::read(&track_path).unwrap(), std::fs::read(&stream_path).unwrap());
+    // Everything the game reads of the two kinds, as text.
+    let read = || {
+        let open = smackables::OpenProps::of(&stream_path, &stream_b);
+        let props: Vec<_> = bundle::chunks(&stream_b, 0).filter(|c| c.id == OBJECT_INSTANCES).map(|c| open.instances(c)).collect();
+        let anims = world_anims::world_animations(&track_path, &track_b);
+        assert_eq!((props.iter().map(Vec::len).sum::<usize>(), anims.instances.len(), anims.entities.len()), (63, 7, 35));
+        assert!(!anims.animations.is_empty());
+        let text = format!("{:?}\n{props:?}", smackables::track_props(&track_path, &track_b));
+        (text, format!("{:?}\n{:?}", anims.entities, anims.instances))
+    };
+    let items = |p: &Path, folder: &str| ob_core::game_fs::items_of(p, folder).len();
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert_eq!(items(&track_path, smackables::FOLDER), 0, "nothing is mounted: the original's bytes are read");
+    let original = read();
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    assert_eq!((items(&track_path, smackables::FOLDER), items(&stream_path, smackables::FOLDER)), (1, 1));
+    assert_eq!((items(&track_path, world_anims::FOLDER), items(&stream_path, world_anims::FOLDER)), (1, 0));
+    let open = read();
+    ob_core::game_fs::unmount();
+    assert!(original == open, "the items read as the original's chunks");
+}
+
+/// The menu files of the game, from a mounted set's open items and from the originals: the same packages, fonts and
+/// textures file by file, with no original menu file read; a file replaced in the game folder is read from there.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_menus_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::ui;
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-ui-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    std::fs::remove_dir_all(game.join("Frontend")).unwrap();
+    // GlobalB.lzc and GLOBALB.BUN are not among them: their chunks come with the cars kind (`ui::tests` has both).
+    let files: Vec<String> = [
+        "FRONTEND/FrontB.lzc",
+        "GLOBAL/GLOBALA.BUN",
+        "GLOBAL/InGameCommon.lzc",
+        "GLOBAL/InGameRace.bun",
+        "GLOBAL/InGameFreeRoam.bun",
+        "GLOBAL/InGameDrag.bun",
+        "GLOBAL/InGameDrift.bun",
+        "GLOBAL/InGamePerformanceTuning.bun",
+        "GLOBAL/HUD_CustomTextures_ALL.bin",
+        "LANGUAGES/LanguageTextures.bin",
+        "LANGUAGES/English.bin",
+    ]
+    .map(String::from)
+    .to_vec();
+    for p in files.iter().map(String::as_str).chain(["GLOBAL/InGameCommon.bun"]) {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, original(&root, p)).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: ["ui", "textures", "textures-frontb"].map(String::from).to_vec(),
+        only_units: ["frontend", "global", "text-english"].map(String::from).to_vec(),
+        threads: 4,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let read = || ui::load_files(&root, &files);
+    let front = ob_core::game_fs::path(&root, "FRONTEND/FrontB.lzc");
+    let splash = |h: u32| h == ob_formats::formats::hash::bin_hash("LS_SPLASH");
+    let all = |what| ui::texts(&root, &files, what, None).unwrap();
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let original = read();
+    let (texts, fonts) = (all(ui::What::Packages), all(ui::What::Fonts));
+    let picture = ui::textures_where(&front, &splash).unwrap();
+    assert_eq!(picture.len(), 1);
+    let layer = std::sync::Arc::new(BaseSet::open(&set, None).unwrap());
+    ob_core::game_fs::mount(&root, layer);
+    for f in &files {
+        let p = ob_core::game_fs::path(&root, f);
+        assert!(!ob_core::game_fs::items_of(&p, ui::FOLDER).is_empty(), "{f} has no open items");
+    }
+    let open = read();
+    let mut taken = std::collections::HashSet::new();
+    let mut bytes = 0;
+    for ((f, o), n) in files.iter().zip(&original).zip(&open) {
+        let (o, n) = (o.as_ref().unwrap(), n.as_ref().unwrap());
+        // A package an earlier file gave is not read again from the items.
+        let first: Vec<_> = o.packages.iter().filter(|p| taken.insert(p.name.clone())).collect();
+        assert!(first == n.packages.iter().collect::<Vec<_>>(), "{f}: packages");
+        assert!(o.fonts == n.fonts, "{f}: fonts");
+        assert_eq!(o.textures.iter().map(Vec::len).collect::<Vec<_>>(), n.textures.iter().map(Vec::len).collect::<Vec<_>>(), "{f}");
+        for (a, b) in o.textures.iter().flatten().zip(n.textures.iter().flatten()) {
+            let rest = |t: &ob_formats::formats::texture::Texture| {
+                format!("{:?}", ob_formats::formats::texture::Texture { data: Vec::new().into(), ..t.clone() })
+            };
+            assert_eq!(rest(a), rest(b), "{f} {}", a.name);
+            assert!(a.data[..] == b.data[..], "{f} {}", a.name);
+            bytes += a.data.len();
+        }
+    }
+    assert!(bytes > 4 << 20);
+    assert_eq!(all(ui::What::Packages), texts);
+    assert_eq!(all(ui::What::Fonts), fonts);
+    let again = ui::textures_where(&front, &splash).unwrap();
+    assert!(again.len() == 1 && again[0].data[..] == picture[0].data[..]);
+    ob_core::game_fs::unmount();
+    // Replaced in the game folder after the import: that file alone is read as it is.
+    let mut changed = BaseSet::open(&set, None).unwrap();
+    changed.mark_added_for_test("GLOBAL/INGAMERACE.BUN");
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(changed));
+    assert!(ob_core::game_fs::items_of(&root.join("GLOBAL/InGameRace.bun"), ui::FOLDER).is_empty());
+    assert!(!ob_core::game_fs::items_of(&root.join("GLOBAL/InGameDrag.bun"), ui::FOLDER).is_empty());
+    ob_core::game_fs::unmount();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_visibility_and_effects_are_read_from_items_and_equal_the_originals_in_every_region() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::{visibility, world_effects};
+    use ob_formats::formats::bundle;
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-world-rest-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let regions = ["L4RA", "L4RB", "L4RC", "L4RD", "L4RF", "L4RG", "L4RH", "L4RR"];
+    let files = |r: &str| [format!("TRACKS/{r}.BUN"), format!("TRACKS/STREAM{r}.BUN")];
+    for p in regions.iter().flat_map(|r| files(r)) {
+        let to = game.join(&p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(root.join(&p), &to).or_else(|_| std::fs::copy(root.join(&p), &to).map(|_| ())).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["world-visibility".to_string(), "world-effects".to_string()],
+        only_units: regions.iter().map(|r| format!("world-{r}")).collect(),
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    // Everything the game reads of the two kinds in region `r`, as text.
+    let read = |r: &str| {
+        let [track, stream] = files(r).map(|p| root.join(p));
+        let (t, s) = (std::fs::read(&track).unwrap(), std::fs::read(&stream).unwrap());
+        let open = world_effects::OpenEmitters::of(&stream, &s);
+        let placed: Vec<_> = bundle::chunks(&s, 0).filter(|c| world_effects::is_emitter_pack(c.id)).map(|c| open.placed(c)).collect();
+        let v = visibility::track_visibility(&track, &t).unwrap();
+        assert!(!v.lists.is_empty() && v.detail_limit > 0);
+        format!("{v:?}\n{:?}\n{:?}\n{placed:?}", world_effects::horizon_sources(&track, &t), world_effects::descriptions(&track, &t))
+    };
+    let items = |r: &str, folder: &str| files(r).map(|p| ob_core::game_fs::items_of(&root.join(p), folder).len());
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let original: Vec<String> = regions.iter().map(|r| read(r)).collect();
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    for (r, original) in regions.iter().zip(original) {
+        let emitters = usize::from(matches!(*r, "L4RA" | "L4RD"));
+        assert_eq!((items(r, visibility::FOLDER), items(r, world_effects::FOLDER)), ([1, 0], [2, emitters]), "{r}");
+        assert!(original == read(r), "{r}: the items read as the original's chunks");
+    }
+    ob_core::game_fs::unmount();
+}
+
+/// Every file of `dir` below `root` (recursive), as `/`-separated paths relative to `root`.
+fn files_below(root: &Path, dir: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.join(dir)];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Ok(r) = p.strip_prefix(root) {
+                out.push(r.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_audio_and_movies_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use std::io::{Read, Seek, SeekFrom};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    // A scratch folder the run owns; with OB_AUDIO_OUT set, the base set is made there (and kept) instead.
+    let s = Scratch::new("mount-audio-real");
+    let out = std::env::var_os("OB_AUDIO_OUT").map(PathBuf::from).unwrap_or_else(|| s.path().to_path_buf());
+    let (game, base) = (out.join("game"), out.join("base"));
+    make_tree(&game);
+    let mut paths: Vec<String> = ["SOUND", "SDATA", "MOVIES"].iter().flat_map(|d| files_below(&root, d)).collect();
+    paths.push("GLOBAL/GLOBALB.BUN".to_string());
+    assert!(paths.len() > 40, "{} files", paths.len());
+    for p in &paths {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(root.join(p), &to).or_else(|_| std::fs::copy(root.join(p), &to).map(|_| ())).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: ["audio", "audio-streams", "movies", "movie-table"].map(String::from).to_vec(),
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    let (mut open_files, mut compared) = (0usize, 0u64);
+    for p in &paths {
+        if p == "SDATA/sdat.viv" {
+            // The archive is read in pieces, in place: compare in blocks against the file itself.
+            let mut a = ob_core::game_fs::open_reader(&root.join(p)).unwrap();
+            let mut b = std::fs::File::open(root.join(p)).unwrap();
+            assert!(matches!(a, ob_core::game_fs::FileReader::Pieces(_)), "sdat.viv is read in pieces");
+            let len = b.seek(SeekFrom::End(0)).unwrap();
+            assert_eq!(a.seek(SeekFrom::End(0)).unwrap(), len);
+            let (mut x, mut y) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
+            // Block by block from a start that is not aligned to any entry, then a seek back across the middle.
+            for start in [0u64, 7, len / 2 + 3] {
+                a.seek(SeekFrom::Start(start)).unwrap();
+                b.seek(SeekFrom::Start(start)).unwrap();
+                loop {
+                    let n = b.read(&mut y).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    a.read_exact(&mut x[..n]).unwrap();
+                    assert!(x[..n] == y[..n], "sdat.viv differs in the block ending at {}", b.stream_position().unwrap());
+                    compared += n as u64;
+                    if start != 0 && compared > len * 2 {
+                        break;
+                    }
+                }
+            }
+            open_files += 1;
+            continue;
+        }
+        let want = std::fs::read(root.join(p)).unwrap();
+        let got = ob_core::game_fs::read_file(&root.join(p)).unwrap();
+        assert!(got == want, "{p}: {} bytes where the original has {}", got.len(), want.len());
+        compared += want.len() as u64;
+        open_files += 1;
+    }
+    assert_eq!(open_files, paths.len());
+    assert!(compared > 100 << 20, "{compared} bytes compared");
+    ob_core::game_fs::unmount();
 }

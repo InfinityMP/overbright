@@ -27,7 +27,8 @@
 
 use super::cache::StitchBanks;
 use crate::audio::carfx::Sink;
-use crate::audio::collision::{GAIN, Stitch, rand};
+use crate::audio::collision::{GAIN, rand};
+use ob_asset_format::stitches::Stitch;
 use crate::audio::fe::Sample;
 use std::path::Path;
 

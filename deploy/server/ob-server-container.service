@@ -1,0 +1,26 @@
+# Overbright verified-play server in a rootless podman container, as a user service (#735; docs/running-a-server.md
+# "Set up in a container"). Build the image first (deploy/server/Containerfile), then as the user that runs it:
+#   install -D -m 0644 ob-server-container.service ~/.config/systemd/user/ob-server.service
+#   systemctl --user daemon-reload && systemctl --user enable --now ob-server
+#   loginctl enable-linger $USER        # so it runs while nobody is logged in
+# DATA is the state folder (store and identity), GAME your own copy of the game (read-only). Edit the two paths.
+[Unit]
+Description=Overbright verified-play server (container)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=-/usr/bin/podman rm -f ob-server
+# --network=pasta keeps each player's own address (the server's per-address limits need it); rootlessport and slirp4netns can
+# show every player as one address.
+ExecStart=/usr/bin/podman run --rm --name ob-server --network=pasta --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --cap-drop=all --security-opt no-new-privileges --userns=keep-id:uid=10001,gid=10001 --user 10001:10001 \
+    -p 27040:27040/udp -v %h/ob-server-data:/data -v %h/nfsu2:/game:ro \
+    -e OVERBRIGHT_SERVER_GAME_DIR=/game localhost/ob-server:latest
+ExecStop=/usr/bin/podman stop -t 15 ob-server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

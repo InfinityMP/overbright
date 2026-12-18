@@ -1,20 +1,19 @@
 # The Overbright asset format
 
 Status: **draft 1 — design; the core library exists (`crates/ob-asset-format`) and Studio and the run files
-use it; the game reads the cars, car models, world sections and scenery, roads and AI routes, collision, textures and the career from open files of a graduated base set, and the rest of its data from the original's files.**
+use it; the game reads the cars, car models, world sections and scenery, roads and AI routes, collision, textures, the menus with their fonts and the career from open files of a graduated base set, and the rest of its data from the original's files.**
 
-> **This is mostly a design.** The game still reads the original game folder directly, and its caches and mod
-> files are the ones described in the other docs ([asset-cache.md](../../developing/asset-cache.md),
-> [texture-packs.md](../texture-packs.md), [map-editor.md](../map-editor.md)). What uses the format today: the map
-> editor's run files ([runs.md](runs.md), `ob.run`), and Studio (preview) and its command-line tool
-> `overbright-studio-cli`, which use the core library for a mod's changes and checks
-> ([studio.md](../studio.md), [studio-cli.md](../studio-cli.md)). The other programs named here
-> (`overbright-import`, the web build) are planned, and so are the source paths, checks and tests the pages name
-> as the place a rule will live, where they do not exist yet. Rules, ids and
+> **What is built and what is planned.** `overbright-import` makes a base set from your own copy of the game and turns
+> its data into open files; the game reads them, and your original files where no open file exists
+> ([open-files.md](../open-files.md), [import.md](import.md) §4.3.1). Studio and its command-line tool
+> `overbright-studio-cli` use the same library for a mod's changes and checks ([studio.md](../studio.md),
+> [studio-cli.md](../studio-cli.md)), and the map editor for its run files ([runs.md](runs.md), `ob.run`). The web build
+> is planned ([#99](https://github.com/j0braun/overbright/issues/99)), and so are the source paths, checks and tests the pages name as the place a rule will live, where they do
+> not exist yet. Rules, ids and
 > numbers may still change before the first implementation; numbers marked [guess] or [est] are estimates.
 > The format's core library exists (`crates/ob-asset-format`: exact floats, names and digests, bundles, the
 > manifest, `order.txt`, the layer stack and the merge engine, the rule registry). Of the game's data the kinds that
-> [open-files.md](../open-files.md) lists (cars, meshes, world, roads, collision, textures, career) are read from open
+> [open-files.md](../open-files.md) lists (cars, meshes, world, roads, collision, textures, menus, career) are read from open
 > files, and only from a base set that holds them; the rest is read from the original's files.
 
 Overbright's own documented, versioned format for everything the engine loads. A one-time **import** turns the
@@ -53,7 +52,7 @@ Kinds (one page per family; each follows conventions §12):
 | [roads-ai.md](roads-ai.md) | road network, AI routes, traffic, track markers, custom races |
 | [cars.md](cars.md) | car types, handling, parts, performance packages, vinyls, region car lists |
 | [career.md](career.md) | career data, events, stages, unlocks, tracks and track maps, magazines |
-| [ui.md](ui.md) | menu packages (FEng), fonts, HUD |
+| [ui.md](ui.md) | menu packages (FEng), fonts, HUD (the game reads its menus, HUD and fonts from the open files) |
 | [text.md](text.md) | strings, languages, credits, subtitles, legal texts |
 | [audio.md](audio.md) | sound banks, engine sounds, streams, speech, music, mix maps, effects |
 | [movies.md](movies.md) | full-motion video |
@@ -104,11 +103,12 @@ references (by name or hash) resolve in the referencing unit by the engine's ori
 | `section` | `ob.section/1.0` | `section:L4RA/1427` (stream section, the load unit) | [world.md](world.md) |
 | `scenery` | inside `ob.section` | `scenery:L4RA/1407` (scenery section) | [world.md](world.md) |
 | `placement` | inside `ob.section` (base), `ob.placements/1.0` (packs) | `placement:L4RA/1407/12` (region, scenery section, index); added `placement:L4RA/docks-remix:a12` | [world.md](world.md) |
-| – | `ob.visibility/1.0`, `ob.smackables/1.0`, `ob.world-anims/1.0`, `ob.fog/1.0` | `light:L4RA/1427/3`, `prop-kind:L4RA/<NAME>`, `scenery-group:…`, `scenery-link:…`, `fog-map:L4RA/0xHASH` | [world.md](world.md) |
+| – | `ob.visibility/1.0`, `ob.lights/1.0`, `ob.flares/1.0`, `ob.smackables/1.0`, `ob.props/1.0`, `ob.world-anims/1.0`, `ob.fog/1.0` | `light:L4RA/1427/3`, `prop-kind:L4RA/<NAME>`, `scenery-group:…`, `scenery-link:…`, `fog-map:L4RA/0xHASH` | [world.md](world.md) |
 | `collision` | `ob.collision/1.0`, `ob.collision-shared/1.0`; `ob.collision-delta/1.0` reserved | `collision:L4RA/1427`; `barrier:L4RA/<NAME>`, `volume:L4RA/<NAME>` | [collision.md](collision.md) |
 | `road`, `route`, `marker` | `ob.road-net/1.0`, `ob.route-paths/1.0`, `ob.ai-routes/1.0`, `ob.track-markers/1.0` | `road:<R>/<trk>`, `route:<R>/<4001F\|FreeRoam\|…>`, `marker:<R>/<All\|FreeRoam>/<i>`, `route-trigger:<R>/<i>` | [roads-ai.md](roads-ai.md) |
 | `ai-tuning` | `ob.ai-tuning/1.0` | `ai-tuning:global` | [roads-ai.md](roads-ai.md) |
-| `race` | `ob.race/1.0` (packs) | `race:<pack>:<id>` | [roads-ai.md](roads-ai.md) |
+| `race` | `ob.race/1.0`, `ob.race/1.1` (packs; 1.1 adds `ai_line`) | `race:<pack>:<id>` | [roads-ai.md](roads-ai.md) |
+| `road-edit` | `ob.route-edits/1.0` (packs) | `road <n>` or `road <pack>:<id>`, with ` point <i>` or ` lanes` | [roads-ai.md](roads-ai.md) |
 | `run` | `ob.run/1.0` (line records, not TOML; never in a pack) | `run:<file stem>` | [runs.md](runs.md) |
 | `car`, `preset` | `ob.car-type/1.0`, `ob.car-index/1.0`, `ob.car-presets/1.0` | `car:<NAME>` (record name, e.g. `car:PEUGOT`); type index = position in the index | [cars.md](cars.md) |
 | `part`, `part-cost` | `ob.part-db/1.0`, `ob.part-costs/1.0` | `part:0x<GROUP>/0x<HASH>`; `part-cost:<n>` | [cars.md](cars.md) |
@@ -117,7 +117,7 @@ references (by name or hash) resolve in the referencing unit by the engine's ori
 | `event`, `stage`, `sponsor`, … | `ob.career/1.0` | `event:<NAME>`, `stage:<n>`, `<kind>:<NAME>` | [career.md](career.md) |
 | `track`, `track-map` | `ob.tracks/1.0`, `ob.track-maps/1.0` | `track:<n>`, `track-map:<n>` | [career.md](career.md) |
 | – | `ob.magazines/1.0` | `<kind>:<name or 0xHASH>` | [career.md](career.md) |
-| `fe-package`, `fe-object` | `ob.fe-package/1.0` | `fe-package:<NAME>`; `fe-object:<NAME>/0xID` | [ui.md](ui.md) |
+| `fe-package`, `fe-object` | `ob.fe-package/1.1`, `ob.ui-file/1.0` | `fe-package:<NAME>`; `fe-object:<NAME>/0xID` | [ui.md](ui.md) |
 | `hud-layout` | `ob.hud-layout/1.0` (packs) | `hud-layout:<PACKAGE>/0xID` | [ui.md](ui.md) |
 | `font` | `ob.font/1.0` | `font:<name>` (no case; the language's fonts first) | [ui.md](ui.md) |
 | `language`, `string` | `ob.language/1.0`, `ob.strings/1.0` | `language:<language>`; `string:0xHASH` (in the active language) | [text.md](text.md) |
@@ -144,7 +144,7 @@ are bare hashes, conventions §6.6):
 | Data | Where | Meanwhile |
 |---|---|---|
 | Light materials (0x135200) | `GLOBAL/GLOBALB.BUN` | solids and materials hold their hashes as bare `hash32` (meshes.md) |
-| Particle effect descriptions (0x35021) | `GLOBALB.BUN`, `FRONTEND/PLATFORMS/Showroom.BIN`; a region's own records | a region's records are carried opaque in `world/<REGION>/effects.bin` (world.md); placed emitters (0x35020) in regions are decoded by world.md, those in `Showroom.BIN` are kept |
+| Particle effects (0x35021) and emitter records (0x35020) outside the regions | `GLOBALB.BUN`, `FRONTEND/PLATFORMS/Showroom.BIN` | residual; a region's own are `world/<REGION>/effects.toml` and `emitters.toml` (world.md) |
 | Car collision volumes (0x80034020) | `CARS/*/GEOMETRY.BIN` | kept |
 | Collision-audio stitch records (0x8003B500) | front-end and in-game bundles | kept |
 | Front-end light setups (0x3B700) | `FRONTEND/FrontB.lzc` | kept |

@@ -1,4 +1,4 @@
-//! Overbright's online wire protocol, version 2 (0.11: the race messages, and the room code's join exchange before them,
+//! Overbright's online wire protocol, version 3 (0.12; 0.11's race messages, and the room code's join exchange before them,
 //! see ob-net's `pake`).
 //!
 //! Two channels carry it (the transport, `ob-net`, is not this crate's business):
@@ -21,6 +21,7 @@
 pub mod codec;
 mod msg;
 mod validate;
+pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
@@ -30,8 +31,9 @@ pub use validate::Validate;
 /// exchange carries it too), with the words to update.
 ///
 /// 1: 0.10.0. 2: 0.11 (the race messages, and the room code: the join exchange covers the certificate and starts with
-/// this version).
-pub const PROTOCOL_VERSION: u16 = 2;
+/// this version). 3: 0.12 (a racer's "did not finish" report and result; the host's handover to a successor, #718:
+/// `Reach`, `SuccessorKey`, `SuccessorAck`, `BeSuccessor`, `Successor`, `HandoverToken`, `HandoverReady`).
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It names the transport,
 /// not the message layout, and stays `overbright/1` across protocol versions: an older build then reaches the hello,
@@ -53,8 +55,13 @@ pub mod limits {
     pub const ROOM_CHARS: usize = 24;
     /// Free text (reasons, the client's build string), characters.
     pub const TEXT_CHARS: usize = 120;
+    /// Addresses one player reports where it would listen as a successor.
+    pub const MAX_REACH_ADDRS: usize = 4;
     /// Players in one room (the server's own limit may be lower).
     pub const MAX_PLAYERS: usize = 16;
+    /// Players in one room a server lets in, whatever its settings say: a race grid has eight slots
+    /// (`ForwardStartingPosition` x8, slots 0..7), and a ninth car would share a slot with another.
+    pub const MAX_ROOM_PLAYERS: usize = 8;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

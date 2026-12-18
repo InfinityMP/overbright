@@ -24,7 +24,7 @@ pub fn emissive_name(name: &str) -> bool {
 /// mean × alpha × the vertex colour × 2, world.efx's), as a point light
 /// whose reach and strength grow with the area.
 pub fn emitters(world: &ob_assets::world::World) -> Vec<Lamp> {
-    use ob_formats::formats::texture::Blend;
+    use ob_formats::formats::texture_data::Blend;
     use std::collections::HashMap;
     let _span = ob_core::prof::acc::span("modern lighting: emitters");
     #[derive(Default)]

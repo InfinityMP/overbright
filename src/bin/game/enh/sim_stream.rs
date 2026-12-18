@@ -13,9 +13,10 @@
 //! `--sim-seconds` (default 900 for a race, 120 in free roam), or when
 //! standard input reads `quit`. Nothing is saved.
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 
 use ob_map::tools::map::sim::format::{Header, SimMode, VERSION};
-pub(crate) use ob_world::stream::{Channels, StreamIn, Streamer, WorldView};
+use ob_world::stream::{Channels, StreamIn, Streamer, WorldView};
 
 /// One update of the original's 60 fps cadence, ns.
 const TICK_NS: u64 = 1_000_000_000 / 60;
@@ -84,8 +85,7 @@ pub(crate) fn portable_here(kb_steer: u8) -> ob_map::tools::map::sim::portable::
 
 impl Game {
     /// What the stream reads of the game at the end of a tick (borrowed; nothing in it changes). With the hash
-    /// channel on, the root hash over every part of the world as well (`dev_hooks::root_hash`: None in the
-    /// shipping build).
+    /// channel on, the root hash over every part of the world as well ([`Game::root_hash`], in every build).
     pub(crate) fn stream_in(&self, channels: Channels) -> StreamIn<'_> {
         let drive = self.sim.drive.as_ref();
         let world = match &self.mode {
@@ -100,8 +100,33 @@ impl Game {
                 race: self.sim.paused_race.as_ref().or(self.sim.replay.as_ref()),
             },
         };
-        let root = if channels.hash { crate::dev_hooks::root_hash(self) } else { None };
+        let root = channels.hash.then(|| self.root_hash());
         StreamIn { world, sound: self.audio.is_some(), root }
+    }
+
+    /// What the state hash reads of the game (`ob_world::state_hash`): the same view a bare `ob_world::World` gives
+    /// of the same state. The race is the one the world holds (running, paused, or over at its results); free
+    /// roam's traffic and encounters count only when no race is held.
+    pub(crate) fn state_view(&self) -> ob_world::state_hash::StateView<'_> {
+        let race = match &self.mode {
+            Mode::Race(race) => Some(race),
+            Mode::Menu(_) => self.sim.paused_race.as_ref().or(self.sim.replay.as_ref()),
+            Mode::Explore => None,
+        };
+        let roam = race.is_none();
+        ob_world::state_hash::StateView {
+            rng: self.rng.0,
+            drive: self.sim.drive.as_ref(),
+            race,
+            scene_frame: self.sim.scene.as_ref().map(|s| s.frame),
+            roam_traffic: if roam { self.sim.traffic.as_ref() } else { None },
+            roam_encounters: if roam { self.sim.encounters.as_ref() } else { None },
+        }
+    }
+
+    /// The root hash of the game's world now (`ob_world::state_hash::root_of`): the run file's `H` root column.
+    pub(crate) fn root_hash(&self) -> u64 {
+        ob_world::state_hash::root_of(&self.state_view())
     }
 
     /// The player's slot driven by the AI racer controller from the grid
@@ -164,6 +189,18 @@ impl Game {
     /// `--record <file>`: the window's test run writes its run file as it is driven, a frame per update
     /// (`record_tick`; the same file as a simulation's, the player's slot driven by its player).
     pub(crate) fn start_recording(&mut self, t: &crate::shell::cli::MapTest, path: &std::path::Path, seed: u64) -> Result<()> {
+        self.start_recording_with(t, path, seed, None)
+    }
+
+    /// [`Self::start_recording`] for a verified time trial: `trial` is the route's track number and the `attempt=` word of its header
+    /// (`trials::start`).
+    pub(crate) fn start_recording_with(
+        &mut self,
+        t: &crate::shell::cli::MapTest,
+        path: &std::path::Path,
+        seed: u64,
+        trial: Option<(u16, String)>,
+    ) -> Result<()> {
         // A verified session's runs always carry their inputs.
         let channels = self.session_rules.channels(t.channels);
         let file = std::fs::File::create(path).with_context(|| format!("--record {}", path.display()))?;
@@ -171,7 +208,12 @@ impl Game {
             .with_telemetry(t.telemetry)?;
         s.windowed = true;
         let mode = if t.race.is_some() { SimMode::Race } else { SimMode::World };
-        s.header(self.run_header(t, mode, seed, channels))?;
+        let mut header = self.run_header(t, mode, seed, channels);
+        if let Some((track, attempt)) = trial {
+            header.track = track;
+            header.attempt = attempt;
+        }
+        s.header(header)?;
         self.recorder = Some(Recorder { out: s, mode });
         Ok(())
     }
@@ -241,86 +283,59 @@ impl Game {
         self.start_map_test(t)?;
         out.header(self.run_header(t, run.mode, run.seed, out.channels))?;
         let limit = run.seconds.unwrap_or(if run.mode == SimMode::Race { 900.0 } else { 120.0 });
-        // A race runs on the world alone (`ob_world::world_loop`), the player's slot on the AI racer controller.
-        if run.mode == SimMode::Race && matches!(self.mode, Mode::Race(_)) && self.sim.drive.is_some() {
-            self.sim_autopilot();
-            return self.simulate_world(out, limit, quit);
-        }
-        let mut world = 0.0f32;
-        loop {
-            if quit() {
-                return Ok("quit");
-            }
-            if world >= limit {
-                return Ok("limit");
-            }
-            if run.mode == SimMode::Race {
-                self.sim_autopilot();
-            }
-            self.advance_ns(TICK_NS)?;
-            let dt = self.pacing.frame_world;
-            world += dt.max(1.0 / 120.0);
-            if let Some(why) = out.step(&self.stream_in(out.channels), run.mode, dt)? {
-                return Ok(why);
-            }
-        }
+        anyhow::ensure!(self.sim.drive.is_some(), "the run has no car on the road");
+        // The run is the world's alone (`ob_world::world_loop`): in a race the player's slot on the AI racer
+        // controller; in free roam its traffic and street racers, with no career (the map test lets the save go).
+        self.sim_autopilot();
+        let input = self.world_loop_input();
+        self.on_world(|game, world, clock| {
+            let side = &mut crate::enh::side::GameSide { game, sound: false };
+            ob_world::world_loop::run_beside(world, clock, &input, out, TICK_NS, limit, quit, side)
+        })
     }
 }
 
 impl Game {
-    /// A set-up race run to its end on the world alone ([`ob_world::world_loop::run`]): the race, its drive, the
-    /// start scene and the shared generator handed to an `ob_world::World` with the race options and input
-    /// phase, and given back after (as the race stood: over, it is the results' race, as `finish_race` keeps it).
-    fn simulate_world<W: std::io::Write>(
+    /// A headless run `f` on the race or free roam the game has set up, handed over as an `ob_world::World` with the
+    /// game's collision stamps, beside the game and its tick clock; the world's state is given back after (a race
+    /// that is over as the results' race, as `finish_race` keeps it).
+    pub(crate) fn on_world<R>(
         &mut self,
-        out: &mut Streamer<W>,
-        limit: f32,
-        quit: &dyn Fn() -> bool,
-    ) -> Result<&'static str> {
-        let hydraulics = self.hydraulics_level();
-        let Mode::Race(race) = std::mem::replace(&mut self.mode, Mode::Explore) else { unreachable!("a race") };
-        let drive = self.sim.drive.take().expect("a drive");
+        f: impl FnOnce(&mut Game, &mut ob_world::World, &mut ob_core::frame_clock::TickClock) -> R,
+    ) -> R {
+        let mut clock = std::mem::take(&mut self.pacing.cadence);
+        let mut world = self.run_world();
+        let r = f(self, &mut world, &mut clock);
+        self.pacing.cadence = clock;
+        self.sim.collision_stamps = world.stamps;
+        if self.give_world(world).is_some()
+            && let Mode::Race(race) = std::mem::replace(&mut self.mode, Mode::Explore)
+        {
+            self.sim.replay = Some(race);
+        }
+        r
+    }
+
+    /// The race or free roam the game has set up, handed to an `ob_world::World` with the game's collision stamps
+    /// (`Game::take_world`). [`Game::on_world`] gives it back after its run; the re-simulation (`enh::verify`) keeps
+    /// it.
+    pub(crate) fn run_world(&mut self) -> ob_world::World {
         let ticks = crate::sim::TickSettings::take(&self.settings.custom);
-        let settings = ob_world::RaceSettings {
-            lap_info: self.settings.players[0].lap_info,
-            camera: self.settings.players[0].camera,
-            fov_offset: Some(ticks.fov_offset),
-            free_purge: ticks.free_purge,
-        };
-        let input = ob_world::world_loop::LoopInput {
+        self.pacing.tick_settings = ticks;
+        let mut world = self.take_world(ticks);
+        world.stamps = self.sim.collision_stamps;
+        world
+    }
+
+    /// A world's input phase with no one at the controls, as the game's update would take it now.
+    fn world_loop_input(&self) -> ob_world::world_loop::LoopInput {
+        ob_world::world_loop::LoopInput {
             held: self.held_actions(),
             pad: self.platform.pads.analog().cloned(),
             wheel: self.platform.pads.wheel_drives().then_some(self.settings.players[0].wheel_range),
             kb_steer: self.settings.enh.pad.kb_steer_times(),
-            hydraulics,
-        };
-        let env = ob_world::RaceEnv { ai: self.sim.ai.take(), route_triggers: std::mem::take(&mut self.sim.route_triggers) };
-        let rng = std::mem::take(&mut self.rng);
-        let mut world = ob_world::World::from_parts(
-            drive,
-            race,
-            env,
-            self.sim.scene.take(),
-            self.sim.crowd.take(),
-            rng,
-            self.sim.collision_stamps,
-            settings,
-        );
-        let end = ob_world::world_loop::run(&mut world, &mut self.pacing.cadence, &input, out, TICK_NS, limit, quit);
-        let (drive, race, env, scene, crowd, rng, stamps, outcome) = world.into_parts();
-        self.sim.collision_stamps = stamps;
-        self.sim.drive = Some(drive);
-        (self.sim.scene, self.sim.crowd, self.rng) = (scene, crowd, rng);
-        if let Some(env) = env {
-            (self.sim.ai, self.sim.route_triggers) = (env.ai, env.route_triggers);
+            hydraulics: self.hydraulics_level(),
         }
-        if let Some(race) = race {
-            match outcome {
-                Some(_) => self.sim.replay = Some(race),
-                None => self.mode = Mode::Race(race),
-            }
-        }
-        end
     }
 }
 
@@ -603,9 +618,9 @@ mod tests {
         let off = simulate_channels(7, 30.0, Channels::default());
         let on = simulate_channels(7, 30.0, Channels { drive: true, hash: true, inputs: false, ai: false });
         assert!(off.starts_with("OBSIM 1 schema=ob.run/1.0 ") && !off.lines().next().unwrap().contains("hash="), "{}", off.lines().next().unwrap());
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 ") && on.lines().next().unwrap().contains(" hash=1 math=1 build="));
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.5 ") && on.lines().next().unwrap().contains(" hash=1 math=1 build="));
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.5", true));
         // Every line but the header, the drive fields and the extra hashes is the same.
         let keep = |s: &str| -> Vec<String> {
             s.lines().skip(1).filter(|l| !l.starts_with("H ")).map(without_drive).collect()
@@ -641,9 +656,9 @@ mod tests {
         let base = Channels { drive: true, hash: true, inputs: false, ai: false };
         let off = simulate_channels(7, 30.0, base);
         let on = simulate_channels(7, 30.0, Channels { ai: true, ..base });
-        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.4 "), "{}", on.lines().next().unwrap());
+        assert!(on.lines().next().unwrap().starts_with("OBSIM 1 schema=ob.run/1.5 "), "{}", on.lines().next().unwrap());
         let sum = ob_asset_format::kinds::run::check_run(&on).unwrap();
-        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.4", true));
+        assert_eq!((sum.schema.as_str(), sum.ended), ("ob.run/1.5", true));
         let keep = |s: &str| -> Vec<String> { s.lines().skip(1).filter(|l| !l.starts_with("A ")).map(str::to_string).collect() };
         assert!(keep(&off) == keep(&on), "poses, events, hashes and results are the same with the AI channel on");
         let ai: Vec<ob_map::tools::map::sim::format::AiSample> = on
@@ -697,7 +712,7 @@ mod tests {
         let sum = ob_asset_format::kinds::run::check_run(&base).unwrap();
         assert!(sum.records.iter().find(|r| r.0 == "F").unwrap().1 > 300, "{:?}", sum.records);
         assert_eq!(sum.ended, true);
-        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.4") && base.contains(" hash=1"));
+        assert!(base.lines().next().unwrap().contains("schema=ob.run/1.5") && base.contains(" hash=1"));
         let (_, off_bits) = recorded(60.0, 12.0, false);
         assert_eq!(base_bits, off_bits, "the player's car is the same with the recording on and off");
         let frames = |t: &str| -> Vec<String> { t.lines().filter(|l| l.starts_with("F ") || l.starts_with("H ")).map(String::from).collect() };
@@ -890,12 +905,43 @@ mod tests {
 
     /// [`driven_record_with`] asked for `c`'s channels.
     fn driven_record_channels(seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels) -> String {
-        driven_record_in("rec-run", seconds, rules, sound, c)
+        driven_record_at(seconds, rules, sound, c, 60)
+    }
+
+    /// [`driven_record_channels`] with its frames drawn at `fps` (the controls follow the frame's time).
+    fn driven_record_at(seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels, fps: u32) -> String {
+        let sound = if sound { Sound::Mixer(48_000) } else { Sound::Off };
+        driven_record_sound(seconds, rules, sound, c, fps)
+    }
+
+    /// The sound a recording is made with ([`driven_record_sound`]). Every mixer here has no device: nothing is heard.
+    #[derive(Clone, Copy, Debug)]
+    enum Sound {
+        /// None open (sound off, or no output device): a verified session's silent mixer stands in.
+        Off,
+        /// No mixer at all, not even the silent one (a machine that runs no sound part: a server's worker).
+        NoMixer,
+        /// A mixer at this rate (the device's: 48 or 44.1 kHz).
+        Mixer(u32),
+        /// A 48 kHz mixer whose EA Trax song (it starts with the race, about 10 s in) ends 13 s into the run (a
+        /// stand-in for a device that reached the song's end on another tick): the music manager picks the next one.
+        SongEndsEarly,
+    }
+
+    /// [`driven_record_at`] with `sound`.
+    fn driven_record_sound(seconds: f32, rules: ob_world::SessionRules, sound: Sound, c: Channels, fps: u32) -> String {
+        driven_record_in_sound("rec-run", seconds, rules, sound, c, fps)
     }
 
     /// [`driven_record_channels`] in the mod `folder`, with the data hash of that mod alone pinned (see
     /// [`replay_result_in`]).
     fn driven_record_in(folder: &str, seconds: f32, rules: ob_world::SessionRules, sound: bool, c: Channels) -> String {
+        let sound = if sound { Sound::Mixer(48_000) } else { Sound::Off };
+        driven_record_in_sound(folder, seconds, rules, sound, c, 60)
+    }
+
+    /// [`driven_record_sound`] in the mod `folder`.
+    fn driven_record_in_sound(folder: &str, seconds: f32, rules: ob_world::SessionRules, sound: Sound, c: Channels, fps: u32) -> String {
         sprint_mod_with(&Game::new().unwrap(), folder, Vec::new(), Vec::new());
         ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash(folder)));
         let mut game = Game::new().unwrap();
@@ -921,12 +967,25 @@ mod tests {
         game.start_recording(&t, &path, 5).unwrap();
         // The window opens its sound after the recording starts: the tick's sounds draw on the game's random
         // numbers (a mixer with no device here, nothing heard).
-        if sound {
-            game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
+        match sound {
+            Sound::Mixer(rate) => game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(rate))),
+            Sound::SongEndsEarly => game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000))),
+            Sound::Off | Sound::NoMixer => {}
         }
-        game.ensure_session_audio();
-        for f in 0..(seconds * 60.0) as usize {
-            let s = f as f32 / 60.0;
+        if !matches!(sound, Sound::NoMixer) {
+            game.ensure_session_audio();
+        }
+        let mut song_ended = false;
+        for f in 0..(seconds * fps as f32) as usize {
+            if matches!(sound, Sound::SongEndsEarly)
+                && f == 13 * fps as usize
+                && let Some(a) = game.audio.as_ref()
+                && let Some(id) = a.streams.song_track()
+            {
+                a.mixer.stop_track(id);
+                song_ended = true;
+            }
+            let s = f as f32 / fps as f32;
             game.dev.replay_controls = Some(Controls {
                 throttle: if s > 4.0 { 0.9 + 0.1 * (s * 0.7).sin() } else { 0.0 },
                 brake: if (s % 5.0) > 4.6 { 0.5 } else { 0.0 },
@@ -934,21 +993,168 @@ mod tests {
                 nitrous: (s % 7.0) > 6.0,
                 ..Default::default()
             });
-            if f % 240 == 120 {
+            if f % (4 * fps as usize) == 2 * fps as usize {
                 let mut acts = [false; 18];
                 acts[ob_menus::frontend::options::action::CAMERA] = true;
                 game.dispatch(None, None, acts, &mut || {}).unwrap();
             }
-            if f == 400 {
+            if f == 400 * fps as usize / 60 {
                 game.recorder.as_mut().unwrap().out.marks += 1;
             }
-            game.advance(1.0 / 60.0).unwrap();
+            game.advance(1.0 / fps as f32).unwrap();
         }
         game.dev.replay_controls = None;
         game.end_recording("quit");
+        assert!(song_ended || !matches!(sound, Sound::SongEndsEarly), "a song was playing 13 s in, to end");
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         text
+    }
+
+    /// `run` with the header's portable-run keys a release writes (`build=`, `inputs=1`; docs/modding/asset-format/
+    /// runs.md, "Portable runs"): the recorder of this branch does not write them yet (#706 adds them).
+    fn portable(run: &str) -> String {
+        let (head, rest) = run.split_once('\n').unwrap();
+        let mut head = head.to_string();
+        if !head.contains(" build=") {
+            head.push_str(&format!(" build={}", ob_verify::build()));
+        }
+        if !head.contains(" inputs=") {
+            head.push_str(" inputs=1");
+        }
+        format!("{head}\n{rest}")
+    }
+
+    fn verify_run(run: &str) -> ob_verify::Report {
+        // The verifier plays the run in the mod "rec-run" alone (as `--map-file` does): its gameplay data is that
+        // mod's, pinned as the recorder's was (the in-process tests share one maps folder).
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("rec-run")));
+        let mut src = crate::enh::verify::GameSource { folder: "rec-run".into() };
+        let t = std::time::Instant::now();
+        let r = ob_verify::verify(run.as_bytes(), &src.here(), &mut src, &ob_verify::Limits::default());
+        eprintln!("verify: {} ({} ticks, {:.2} s) {:?} root {:?}", r.verdict.words(), r.ticks, t.elapsed().as_secs_f64(), r.outcome, r.root);
+        r
+    }
+
+    /// The re-simulation library on a race the game recorded (docs/developing/verify.md): the run re-simulates on
+    /// the world alone to the same file; one changed input is caught at its tick.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_recorded_race_re_simulates_on_the_world_alone() {
+        use ob_verify::{Refusal, Verdict};
+        let all = Channels { drive: true, hash: true, inputs: true, ai: false };
+        let off = ob_world::SessionRules::OFF;
+        let run = portable(&driven_record_at(20.0, off, false, all, 60));
+        eprintln!("recorded: {}", run.lines().next().unwrap());
+        let r = verify_run(&run);
+        assert_eq!(r.verdict, Verdict::Identical, "{}", r.verdict.words());
+        assert!(run.lines().any(|l| l.starts_with("E ") && l.contains(" start ")), "the run raced past the green light");
+        // Driven at other display rates: each run re-simulates identically.
+        for fps in [30, 144] {
+            let r = verify_run(&portable(&driven_record_at(12.0, off, false, all, fps)));
+            assert_eq!(r.verdict, Verdict::Identical, "{fps} fps: {}", r.verdict.words());
+        }
+        // One input changed after the green light: caught at its tick.
+        let tick = run.lines().find(|l| l.starts_with("E ") && l.contains(" start ")).unwrap().split(' ').nth(1).unwrap().parse::<u64>().unwrap() + 120;
+        let changed: String = run
+            .lines()
+            .map(|l| {
+                if l.starts_with(&format!("I {tick} ")) {
+                    let mut w: Vec<String> = l.split(' ').map(str::to_string).collect();
+                    // Full brake instead.
+                    w[4] = if w[4] == "1" { "0".into() } else { "1".into() };
+                    w.join(" ")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let r = verify_run(&changed);
+        assert!(matches!(&r.verdict, Verdict::Differs { tick: t, .. } if *t == tick), "{}", r.verdict.words());
+        // A forged race clock on a later frame: caught there.
+        let forged_tick = tick + 200;
+        let forged: String = run
+            .lines()
+            .map(|l| {
+                if l.starts_with(&format!("F {forged_tick} ")) {
+                    let mut w: Vec<String> = l.split(' ').map(str::to_string).collect();
+                    let t: f32 = w[2].parse().unwrap();
+                    w[2] = format!("{:.3}", t - 0.5);
+                    w.join(" ")
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let r = verify_run(&forged);
+        assert!(
+            matches!(&r.verdict, Verdict::Differs { tick: t, what } if *t == forged_tick && what.contains("race clock")),
+            "{}",
+            r.verdict.words()
+        );
+        // A run recorded with sound re-simulates as any other (`runs_recorded_with_sound_re_simulate_on_the_world_alone`).
+        let sound = portable(&driven_record_at(4.0, off, true, all, 60));
+        let r = verify_run(&sound);
+        assert_eq!(r.verdict, Verdict::Identical, "{}", r.verdict.words());
+        // The recorder and the verifier word the same data alike: the run names the mod's gameplay data.
+        assert!(run.lines().next().unwrap().contains(&format!(" data={:016x} ", own_data_hash("rec-run"))), "{}", run.lines().next().unwrap());
+        // A run recorded without the gameplay mod the verifier has (the game's own data: no data=), or with another
+        // one, is refused before a tick.
+        let data_word = run.lines().next().unwrap().split(' ').find(|w| w.starts_with("data=")).unwrap().to_string();
+        for (what, other) in [("own data", run.replacen(&format!(" {data_word}"), "", 1)), ("another mod", run.replacen(&data_word, "data=00000000000000ab", 1))] {
+            let r = verify_run(&other);
+            assert_eq!(r.verdict, Verdict::Refused(Refusal::Data), "{what}: {}", r.verdict.words());
+            assert_eq!(r.ticks, 0, "{what}");
+        }
+        // A verifier with another gameplay mod in force refuses the run as well.
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("rec-run") ^ 1));
+        let mut src = crate::enh::verify::GameSource { folder: "rec-run".into() };
+        let here = src.here();
+        let r = ob_verify::verify(run.as_bytes(), &here, &mut src, &ob_verify::Limits::default());
+        assert_eq!(r.verdict, Verdict::Refused(Refusal::Data), "{}", r.verdict.words());
+        // A run the source cannot start is refused in words.
+        let roam = run.replacen(" mode=race", " mode=world", 1);
+        let r = verify_run(&roam);
+        assert!(matches!(&r.verdict, Verdict::Refused(Refusal::CannotHere(_))), "{}", r.verdict.words());
+    }
+
+    /// `run` without the H records' root column (the recording game's developer state hash, which the world alone
+    /// does not hold and a verifier does not compare).
+    fn body_without_root(run: &str) -> Vec<String> {
+        run.lines().skip(1).map(|l| if l.starts_with("H ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() }).collect()
+    }
+
+    /// Runs recorded with sound (docs/developing/verify.md "Runs with sound"): a race recorded with sound (a mixer with
+    /// no device, the tick's sounds drawing on the shared generator) and without it has every car, event and result
+    /// line the same, rules off and verified, at 30, 60, 120 and 200 fps; and the run with sound re-simulates
+    /// `identical` on the world alone. With the rules off only the root column differs (the sound's draws move the
+    /// shared generator).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn runs_recorded_with_sound_re_simulate_on_the_world_alone() {
+        use ob_verify::Verdict;
+        let all = Channels { drive: true, hash: true, inputs: true, ai: false };
+        for (name, rules) in [("off", ob_world::SessionRules::OFF), ("verified", ob_world::SessionRules::VERIFIED)] {
+            for fps in [30u32, 60, 120, 200] {
+                let quiet = driven_record_at(25.0, rules, false, all, fps);
+                let loud = driven_record_at(25.0, rules, true, all, fps);
+                assert!(loud.lines().next().unwrap().contains(" sound=1"), "{name} {fps}: the run says it had sound");
+                assert!(loud.lines().any(|l| l.starts_with("E ") && l.contains(" start ")), "{name} {fps}: past the green");
+                let (q, l) = (body_without_root(&quiet), body_without_root(&loud));
+                let first = q.iter().zip(&l).position(|(a, b)| a != b);
+                assert_eq!(first.map(|i| (&q[i], &l[i])), None, "{name} {fps} fps: the first line sound changed");
+                assert_eq!(q.len(), l.len(), "{name} {fps} fps");
+                if !rules.is_on() {
+                    assert_ne!(root_hashes(&quiet), root_hashes(&loud), "{name} {fps} fps: offline, sound's draws move the root");
+                }
+                let r = verify_run(&portable(&loud));
+                assert_eq!(r.verdict, Verdict::Identical, "{name} {fps} fps: {}", r.verdict.words());
+            }
+        }
     }
 
     /// The hash lines of a run file (tick and root hash).
@@ -969,12 +1175,49 @@ mod tests {
         assert_eq!(root_hashes(&with_sound), root_hashes(&sound_off));
         assert!(with_sound == sound_off, "the whole run file is the same");
         assert!(sound_off.lines().next().unwrap().contains(" sound=1 math=1 build="), "the run says it had sound");
-        // Offline: no mixer, no draws; the run is not the one with sound.
+        // Offline: no mixer, no draws. The verified run's sound draws on its own generator, so its shared generator
+        // and its root are those of the offline run without sound; offline with sound draws on the shared one.
         let offline = driven_record_with(8.0, ob_world::SessionRules::OFF, false);
         assert!(!offline.lines().next().unwrap().contains("sound=1"));
-        assert_ne!(root_hashes(&with_sound), root_hashes(&offline), "offline sound off is as before: fewer draws");
+        assert_eq!(root_hashes(&with_sound), root_hashes(&offline), "the verified run's root is the one without sound");
+        let offline_sound = driven_record_with(8.0, ob_world::SessionRules::OFF, true);
+        assert_ne!(root_hashes(&offline_sound), root_hashes(&offline), "offline sound on is as before: more draws");
         // Offline stays byte-identical to the unruled recording.
         assert_eq!(driven_record_with(8.0, ob_world::SessionRules::OFF, true), driven_record(8.0));
+    }
+
+    /// A verified session's sound generator (`Game::sound_rng`, docs/developing/verify.md "Runs with sound"): a
+    /// verified run is the same file, root hash included, with sound on, sound off (no device: the silent mixer), no
+    /// mixer at all, a 44.1 kHz mixer and a song that ends early (20 s runs), at 60 and 200 fps. With the rules off the same pairs
+    /// still differ in the root, as natively the sound's draws are the shared generator's.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_verified_run_is_the_same_file_whatever_the_sound_does() {
+        let all = Channels { drive: true, hash: true, inputs: true, ai: false };
+        let body = |t: &str| -> Vec<String> { t.lines().skip(1).map(str::to_string).collect() };
+        for fps in [60, 200] {
+            let on = ob_world::SessionRules::VERIFIED;
+            let base = driven_record_sound(20.0, on, Sound::Mixer(48_000), all, fps);
+            assert!(base.lines().filter(|l| l.starts_with("H ") && l.split(' ').count() == 4).count() > 300, "the root column");
+            for sound in [Sound::Off, Sound::Mixer(44_100), Sound::SongEndsEarly] {
+                let other = driven_record_sound(20.0, on, sound, all, fps);
+                let (a, b) = (body(&base), body(&other));
+                let first = a.iter().zip(&b).position(|(x, y)| x != y);
+                assert_eq!(first.map(|i| (&a[i], &b[i])), None, "{fps} fps, {sound:?}: the first line that differs");
+                assert!(base == other, "{fps} fps, {sound:?}: the whole file, its header included");
+            }
+            // No mixer at all: the header says so (no sound part ran), every line after it is the same.
+            let none = driven_record_sound(20.0, on, Sound::NoMixer, all, fps);
+            assert!(!none.lines().next().unwrap().contains("sound=1"));
+            assert!(body(&none) == body(&base), "{fps} fps: no mixer");
+            // Rules off: the sound's draws are the shared generator's (native), so the root moves with them.
+            let off = ob_world::SessionRules::OFF;
+            let native = driven_record_sound(20.0, off, Sound::Mixer(48_000), all, fps);
+            for sound in [Sound::Off, Sound::SongEndsEarly] {
+                let other = driven_record_sound(20.0, off, sound, all, fps);
+                assert_ne!(root_hashes(&native), root_hashes(&other), "{fps} fps, {sound:?}: offline the root differs");
+            }
+        }
     }
 
     /// A run recorded under the rules carries its inputs even when only the hash was asked for; offline it does not.
@@ -1007,6 +1250,11 @@ mod tests {
     /// [`replay_result`] of a run recorded in mod `folder`. One file pair per call: tests replay at the same rates
     /// in parallel.
     fn replay_result_in(folder: &str, run: &str, fps: f32) -> Result<String, String> {
+        replay_result_at(folder, None, run, fps)
+    }
+
+    /// [`replay_result_in`] of the test race, or of the free-roam spot `at`.
+    fn replay_result_at(folder: &str, at: Option<(Vec3, f32)>, run: &str, fps: f32) -> Result<String, String> {
         static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir();
@@ -1019,7 +1267,8 @@ mod tests {
         game.profile = garage_profile(&mut game);
         let t = crate::shell::cli::MapTest {
             folder: folder.into(),
-            race: Some("short".into()),
+            race: at.is_none().then(|| "short".into()),
+            at,
             replay: Some(src.clone()),
             replay_fps: Some(fps),
             replay_stream: Some(out.display().to_string()),
@@ -1040,7 +1289,7 @@ mod tests {
         let run = driven_record(14.0);
         let info = ob_map::tools::map::sim::complete::check_complete(&run).unwrap();
         assert!(info.inputs && info.hash_every_tick, "the inputs channel in every tick");
-        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.4") && run.lines().next().unwrap().contains(" sound=1 math=1 build="));
+        assert!(run.lines().next().unwrap().contains("schema=ob.run/1.5") && run.lines().next().unwrap().contains(" sound=1 math=1 build="));
         ob_asset_format::kinds::run::check_run(&run).unwrap();
         assert_eq!(run.lines().filter(|l| l.contains(" mark 0 ")).count(), 1, "the problem mark");
         assert!(run.lines().any(|l| l.starts_with("I ") && l.ends_with(" 8")), "a camera press noted");
@@ -1059,6 +1308,143 @@ mod tests {
             assert_eq!(first.map(|k| (&a[k], &b[k])), None, "{fps} fps: the first line that differs");
             assert_eq!(a.len(), b.len(), "{fps} fps: every tick replayed");
         }
+    }
+
+    /// A run's frames, inputs, hashes (the root column with them), events and results: everything but its header.
+    fn body(run: &str) -> Vec<String> {
+        run.lines().filter(|l| !l.starts_with("OBSIM") && !l.contains(" mark 0 ")).map(str::to_string).collect()
+    }
+
+    /// Every line of `b` is `a`'s, or the first that is not.
+    fn assert_same_run(a: &str, b: &str, what: &str) {
+        let (a, b) = (body(a), body(b));
+        let first = a.iter().zip(&b).position(|(x, y)| x != y);
+        assert_eq!(first.map(|k| (&a[k], &b[k])), None, "{what}: the first line that differs");
+        assert_eq!(a.len(), b.len(), "{what}: every tick replayed");
+    }
+
+    /// A race recorded with no sound replays on the world alone, every line the recording's, at every rate; and so
+    /// does a verified session's (its own catch-up rules, the sound on its own generator).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_drive_without_sound_and_a_verified_one_replay_line_for_line_at_any_rate() {
+        for (what, rules, sound) in [
+            ("no sound", ob_world::SessionRules::OFF, false),
+            ("verified", ob_world::SessionRules::VERIFIED, true),
+        ] {
+            let run = driven_record_with(14.0, rules, sound);
+            let header = |t: &str| t.lines().next().unwrap().to_string();
+            for fps in [30.0, 60.0, 120.0, 200.0] {
+                let again = replayed(&run, fps);
+                assert_same_run(&run, &again, &format!("{what}, {fps} fps"));
+                let word = |t: &str, k: &str| header(t).split(' ').find(|w| w.starts_with(k)).map(str::to_string);
+                for k in ["seed=", "sound=", "rules=", "data=", "settings="] {
+                    assert_eq!(word(&run, k), word(&again, k), "{what}: the header's {k}");
+                }
+            }
+        }
+    }
+
+    /// A spot on Bayview's road.
+    const ROAM_AT: (Vec3, f32) = (Vec3::new(-664.0, 759.0, 32.5), 200.0);
+
+    /// A free-roam drive recorded as the window does, with its camera, shift and reset presses.
+    fn roam_record(seconds: u32, sound: bool) -> String {
+        sprint_mod(&Game::new().unwrap(), "rec-roam");
+        ob_assets::mod_packs::gameplay::pin_for_tests(Some(own_data_hash("rec-roam")));
+        let mut game = Game::new().unwrap();
+        game.profile = None;
+        let t = crate::shell::cli::MapTest {
+            folder: "rec-roam".into(),
+            at: Some(ROAM_AT),
+            car: Some("240SX".into()),
+            channels: Channels { drive: true, hash: true, inputs: true, ai: false },
+            ..Default::default()
+        };
+        game.rng = ob_core::game_rng::GameRng::boot(9);
+        game.boot_draws();
+        game.start_map_test(&t).unwrap();
+        let path = std::env::temp_dir().join(format!("ob-roam-rec-{}-{sound}.obrun", std::process::id()));
+        game.start_recording(&t, &path, 9).unwrap();
+        if sound {
+            game.audio = Some(game.new_audio(ob_audio::audio::mixer::Mixer::offline(48_000)));
+        }
+        use ob_menus::frontend::options::action;
+        for f in 0..seconds * 60 {
+            let s = f as f32 / 60.0;
+            // Slow enough at times for the reset's 60 mph gate.
+            game.dev.replay_controls = Some(Controls {
+                throttle: if s % 6.0 < 3.0 { 1.0 } else { 0.0 },
+                brake: if s % 6.0 > 4.0 { 1.0 } else { 0.0 },
+                steer: 0.5 * (s * 0.8).sin(),
+                ..Default::default()
+            });
+            let row = match f {
+                60 | 400 => Some(action::CAMERA),
+                200 => Some(action::SHIFT_UP),
+                260 => Some(action::SHIFT_DOWN),
+                350 | 700 => Some(action::RESET),
+                _ => None,
+            };
+            if let Some(row) = row {
+                let mut acts = [false; 18];
+                acts[row] = true;
+                game.dispatch(None, None, acts, &mut || {}).unwrap();
+            }
+            game.advance(1.0 / 60.0).unwrap();
+        }
+        game.end_recording("quit");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        text
+    }
+
+    /// Free roam recorded with its traffic, the camera, shift and reset presses replays on the world alone, with
+    /// sound and without: every line the recording's at every rate.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_recorded_free_roam_drive_replays_line_for_line_at_any_rate() {
+        use ob_map::tools::map::sim::format::{ACT_CAMERA, ACT_RESET, ACT_SHIFT_DOWN, ACT_SHIFT_UP};
+        for sound in [false, true] {
+            let run = roam_record(16, sound);
+            let acts = run
+                .lines()
+                .filter_map(|l| Line::parse(l).unwrap())
+                .fold(0, |a, l| if let Line::Input(i) = l { a | i.acts } else { a });
+            assert_eq!(acts, ACT_CAMERA | ACT_RESET | ACT_SHIFT_DOWN | ACT_SHIFT_UP, "every press took effect");
+            for fps in [30.0, 60.0, 120.0, 200.0] {
+                let again = replay_result_at("rec-roam", Some(ROAM_AT), &run, fps).unwrap();
+                assert_same_run(&run, &again, &format!("sound {sound}, {fps} fps"));
+            }
+        }
+    }
+
+    /// Free roam's reset keeps the system's maths on the world crate (`ResetRoads::angles`): on every reset zone and
+    /// every road direction of the game's free roam the bits recorded runs were made with. The deterministic maths
+    /// gives others there, so taking it would need a new version of the run files.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn free_roams_reset_directions_are_the_same_bits_as_before() {
+        let game = Game::new().unwrap();
+        let roads = crate::input::reset_roads(&game.game_data, 0);
+        let f = &roads.routes.as_ref().expect("the free-roam roads").file;
+        let mut dirs: Vec<Vec2> = roads.zones.iter().map(|z| z.direction).collect();
+        for (r, rec) in f.records.iter().enumerate() {
+            for cp in 0..rec.points.len() {
+                dirs.extend([false, true].map(|back| f.direction(r, cp, back)));
+            }
+        }
+        assert!(dirs.len() > 1000 && !roads.zones.is_empty());
+        let (a, det) = (roads.angles, ob_world::explore::ResetAngles::default());
+        let mut other = 0;
+        for d in dirs {
+            let h = d.y.atan2(d.x);
+            assert_eq!((a.heading)(d).to_bits(), h.to_bits(), "{d}");
+            let (u, v) = ((a.direction)(h), Vec2::new(h.cos(), h.sin()));
+            assert_eq!([u.x.to_bits(), u.y.to_bits()], [v.x.to_bits(), v.y.to_bits()], "{h}");
+            other += usize::from((det.heading)(d).to_bits() != h.to_bits());
+        }
+        assert!(other > 0, "the deterministic maths gives the same bits here: the reset can take it");
     }
 
     /// Portable runs, end to end with the real game (docs/modding/asset-format/runs.md, 3.9): a run records what the
@@ -1263,7 +1649,7 @@ mod tests {
         game.profile = None;
         let c = Channels { drive: true, hash: true, inputs: true, ai: false };
         let t = crate::shell::cli::MapTest { folder: "rec-run".into(), race: Some("short".into()), car: Some("240SX".into()), channels: c, ..Default::default() };
-        let header = game.start_feed(&src, Some(500)).unwrap();
+        let header = game.start_feed(&src, 500).unwrap();
         game.rng = ob_core::game_rng::GameRng::boot(header.seed);
         game.boot_draws();
         game.start_map_test(&t).unwrap();
@@ -1383,19 +1769,140 @@ mod tests {
         let (game, game_why) = simulate_on_game(3, 900.0);
         eprintln!("world loop {on_world:?}, game update {:?}, {} lines", started.elapsed(), world.lines().count());
         assert_eq!(why, game_why);
-        // The H record's root column (ob.run/1.4) is the developer state hash over the whole game, which the
-        // game's update writes and the world loop cannot (the game is handed to the world for the run): the
-        // run is compared without it, the per-car state hash every tick included.
+        // The H record's root column (ob.run/1.5) is the one state hash (`ob_world::state_hash`): the world loop
+        // computes it from its `World`, the game's update from the game, and every tick's agrees.
         assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's run has its root column");
-        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 3), "the world loop writes none");
-        let no_root = |t: &str| -> String {
-            t.lines().map(|l| if l.starts_with("H ") { l.split(' ').take(3).collect::<Vec<_>>().join(" ") } else { l.to_string() }).collect::<Vec<_>>().join("\n")
-        };
-        let (world, game) = (no_root(&world), no_root(&game));
+        assert!(world.lines().all(|l| !l.starts_with("H ") || l.split(' ').count() == 4), "and so has the world loop's");
         if world != game {
             let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);
             panic!("the runs differ from line {at:?}: {:?} / {:?}", at.map(|i| world.lines().nth(i)), at.map(|i| game.lines().nth(i)));
         }
+    }
+
+    /// `--simulate-world` at a spot on Bayview's road for `seconds`, with the state hash every tick and the drive
+    /// channels: through the game's whole update each frame (`on_game`, as it ran before the world loop) or as
+    /// [`Game::simulate`] runs it now (the world loop).
+    fn roam_run(seed: u64, seconds: f32, on_game: bool) -> (String, &'static str) {
+        sprint_mod_with(&Game::new().unwrap(), "sim-roam-world", Vec::new(), Vec::new());
+        let mut game = Game::new().unwrap();
+        game.profile = None;
+        let at = Vec3::new(-664.0, 759.0, 32.5);
+        let t =
+            crate::shell::cli::MapTest { folder: "sim-roam-world".into(), at: Some((at, 200.0)), ..Default::default() };
+        let c = Channels { hash: true, drive: true, ..Default::default() };
+        let mut out = Streamer::with_channels(Vec::new(), c);
+        let why = if on_game {
+            game.rng = ob_core::game_rng::GameRng::boot(seed);
+            game.boot_draws();
+            game.start_map_test(&t).unwrap();
+            out.header(game.run_header(&t, SimMode::World, seed, c)).unwrap();
+            let mut world = 0.0f32;
+            loop {
+                if world >= seconds {
+                    break "limit";
+                }
+                game.advance_ns(TICK_NS).unwrap();
+                let dt = game.pacing.frame_world;
+                world += dt.max(1.0 / 120.0);
+                if let Some(why) = out.step(&game.stream_in(c), SimMode::World, dt).unwrap() {
+                    break why;
+                }
+            }
+        } else {
+            let run = SimRun { mode: SimMode::World, stream: None, seed, seconds: Some(seconds) };
+            game.simulate(&t, &run, &mut out, &|| false).unwrap()
+        };
+        out.end(why).unwrap();
+        (String::from_utf8(out.out).unwrap(), why)
+    }
+
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte() {
+        // Free roam's traffic around the parked car: the run file with a state hash every tick, as the game's whole
+        // update wrote it.
+        let (world, why) = roam_run(5, 60.0, false);
+        assert_eq!(why, "limit");
+        let traffic: std::collections::HashSet<u32> = world
+            .lines()
+            .filter_map(|l| Line::parse(l).unwrap())
+            .filter_map(|l| if let Line::Frame(f) = l { Some(f) } else { None })
+            .flat_map(|f| f.cars.into_iter().filter(|c| c.kind == CarKind::Traffic).map(|c| c.id))
+            .collect();
+        assert!(traffic.len() > 3, "the traffic drives in the run: {} cars", traffic.len());
+        let (game, game_why) = roam_run(5, 60.0, true);
+        assert_eq!(why, game_why);
+        // Both write the root hash (`ob_world::state_hash`: the world loop from its `World`, the game's update from
+        // the game), and every tick's agrees, free roam's traffic and encounters included.
+        assert!(world.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the world loop's root column");
+        assert!(game.lines().any(|l| l.starts_with("H ") && l.split(' ').count() == 4), "the game's root column");
+        assert!(world.lines().count() > 3000, "{} lines", world.lines().count());
+        if world != game {
+            let at = world.lines().zip(game.lines()).position(|(a, b)| a != b);
+            panic!(
+                "the runs differ from line {at:?}: {:?} / {:?}",
+                at.map(|i| world.lines().nth(i)),
+                at.map(|i| game.lines().nth(i))
+            );
+        }
+    }
+
+    /// Career-style free roam with its encounter racers for `seconds`, no career, the opt-in Outrun Variety as
+    /// `variety` says, a parked racer due a new car: on the game's update each frame (`on_game`) or the world loop with
+    /// the game beside it. The run and the racers' cars at its end.
+    fn variety_run(seconds: f32, variety: bool, on_game: bool) -> (String, Vec<String>) {
+        let mut game = Game::new().unwrap();
+        // After the game is made: that puts the saved options in force.
+        ob_settings::qol::set_outrun_variety(variety);
+        let mut profile = Profile::new("VARIETY");
+        profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+        game.profile = Some(profile);
+        game.rng = ob_core::game_rng::GameRng::boot(11);
+        game.boot_draws();
+        game.explore(Some(ROAM_AT)).unwrap();
+        game.profile = None;
+        let e = game.sim.encounters.as_mut().expect("the encounter racers");
+        e.ready();
+        e.variety[1] = true;
+        let mut out = Streamer::with_channels(Vec::new(), Channels { hash: true, drive: true, ..Default::default() });
+        if on_game {
+            let mut world = 0.0f32;
+            while world < seconds {
+                game.advance_ns(TICK_NS).unwrap();
+                let dt = game.pacing.frame_world;
+                world += dt.max(1.0 / 120.0);
+                assert_eq!(out.step(&game.stream_in(out.channels), SimMode::World, dt).unwrap(), None);
+            }
+        } else {
+            let input = game.world_loop_input();
+            let end = game.on_world(|game, world, clock| {
+                let side = &mut crate::enh::side::GameSide { game, sound: false };
+                ob_world::world_loop::run_beside(world, clock, &input, &mut out, TICK_NS, seconds, &|| false, side)
+            });
+            assert_eq!(end.unwrap(), "limit");
+        }
+        out.end("limit").unwrap();
+        let cars = game.sim.encounters.as_ref().unwrap().cars.iter().map(|c| c.car.car_type.name.clone()).collect();
+        (String::from_utf8(out.out).unwrap(), cars)
+    }
+
+    /// The headless free roam runs Outrun Variety's loads beside the world (`enh::side`): the racer's new car comes on
+    /// the tick it comes on under the game's whole update, and every tick's state is the same.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn outrun_variety_on_the_world_loop_is_the_game_updates_run() {
+        // It sets the Outrun Variety global (docs/developing/test-determinism.md).
+        crate::tests::test_isolation::exclusive();
+        // The new car is taken a fixed number of ticks after it was asked for, not when its thread is done.
+        ob_assets::surface_maps::set_blocking(true);
+        let (_, native) = variety_run(4.0, false, false);
+        let (world, cars) = variety_run(4.0, true, false);
+        let (game, game_cars) = variety_run(4.0, true, true);
+        ob_settings::qol::set_outrun_variety(false);
+        ob_assets::surface_maps::set_blocking(false);
+        assert_ne!(cars[1], native[1], "the parked racer has another car");
+        assert_eq!(cars, game_cars);
+        assert_same_run(&game, &world, "Outrun Variety");
     }
 
     #[test]

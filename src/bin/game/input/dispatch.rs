@@ -1,5 +1,8 @@
 use crate::*;
-use ob_map::tools::map::sim::format::{ACT_CAMERA, ACT_RESET, ACT_SHIFT_DOWN, ACT_SHIFT_UP};
+use ob_world::explore::{ResetAngles, ResetRoads};
+use ob_world::race::{EXPLORE_REGION, scene_cars};
+use ob_world::world_loop::Presses;
+use ob_map::tools::map::sim::format::ACT_CAMERA;
 
 impl Game {
     /// A key pressed (`exit` ends the game: Back on the main menu).
@@ -310,44 +313,43 @@ impl Game {
             if let Some(m) = self.sms_open() {
                 self.mode = m;
             }
-        } else if camera {
-            self.cycle_camera();
-            self.note_act(ACT_CAMERA);
-        } else if (up || down) && self.sim.scene.is_none() {
-            // The human input's shift handlers (0x407FC0 / 0x4080B0) are
-            // registered by its constructor (0x41E19F…0x41E1F2) on the
-            // player car's own event map, so free roam shifts as a race
-            // does (observed under Wine: Left Shift / Left Ctrl move the
-            // gear in a new career's first free roam with Transmission
-            // Manual). A shop's drive-in / drive-out scene drives the car
-            // itself.
-            if let Some(d) = self.sim.drive.as_mut() {
-                d.state.shift(&d.car, up);
-            }
-            self.note_act(if up { ACT_SHIFT_UP } else { ACT_SHIFT_DOWN });
-        } else if reset && let Some(d) = self.sim.drive.as_mut() {
-            // 0x602BE0 case 0xA1 takes no race type: free roam resets as a
-            // race does (0x6009B0), behind the same gate.
-            let racing = self.sim.encounters.as_ref().and_then(|e| e.outrun.as_ref()).is_some();
-            let kind = self.sim.roam_camera.as_ref().map_or(0, |c| c.events.kind);
-            if reset_key_allowed(d, None, racing, kind) {
+        } else {
+            self.press(Presses { camera, reset, up, down });
+        }
+    }
+
+    /// The camera, the gear shift and the reset in free roam or a race, as the world does them
+    /// (`ob_world::world_loop::Presses`); what took effect is noted for the run file, and a changed camera is kept in
+    /// the options.
+    fn press(&mut self, p: Presses) {
+        let Some(d) = self.sim.drive.as_mut() else { return };
+        let camera = &mut self.settings.players[0].camera;
+        let act = match &mut self.mode {
+            Mode::Race(r) => p.in_race(d, r, camera),
+            Mode::Explore => {
+                let racing = self.sim.encounters.as_ref().and_then(|e| e.outrun.as_ref()).is_some();
+                let kind = self.sim.roam_camera.as_ref().map_or(0, |c| c.events.kind);
                 let stage = self.profile.as_ref().map_or(0, |p| u32::from(p.stage));
-                let routes = encounter_routes(&self.game_data.caches, &self.game_data.root, stage, None, None).ok();
-                let zones = free_roam_reset_zones(&self.game_data.caches, &self.game_data.root);
-                reset_in_free_roam(d, routes.as_deref(), zones);
-                self.note_act(ACT_RESET);
+                let data = &self.game_data;
+                p.in_roam(d, camera, (self.sim.scene.is_some(), racing, kind), || {
+                    std::borrow::Cow::Owned(reset_roads(data, stage))
+                })
             }
+            Mode::Menu(_) => 0,
+        };
+        if act == ACT_CAMERA {
+            let _ = self.settings.save();
+        }
+        if act != 0 {
+            self.note_act(act);
         }
     }
 
     /// A recorded run's presses of one tick (`enh::replay`): the camera, the reset and the gear shift done as the
     /// keys did them, in free roam or in a race.
-    pub(crate) fn replay_acts(&mut self, camera: bool, reset: bool, up: bool, down: bool) {
-        let acts = Acts { pause: false, camera, reset, up, down, engage: false, world_map: false, read_sms: false, career_stats: false };
-        match &self.mode {
-            Mode::Explore => self.explore_key(acts),
-            Mode::Race(r) if r.replay.playback.is_none() => self.race_key(acts),
-            _ => {}
+    pub(crate) fn replay_acts(&mut self, acts: u8) {
+        if !matches!(&self.mode, Mode::Race(r) if r.replay.playback.is_some()) {
+            self.press(Presses::of_acts(acts));
         }
     }
 
@@ -360,40 +362,8 @@ impl Game {
             let Mode::Race(race) = std::mem::replace(&mut self.mode, Mode::Explore) else { unreachable!() };
             self.sim.paused_race = Some(race);
             self.mode = self.icon_menu(MenuKind::RacePause);
-        } else if camera {
-            self.cycle_camera();
-            self.note_act(ACT_CAMERA);
-        } else if up || down {
-            // Shift up / down with a manual gearbox.
-            if let Some(d) = self.sim.drive.as_mut() {
-                d.state.shift(&d.car, up);
-            }
-            self.note_act(if up { ACT_SHIFT_UP } else { ACT_SHIFT_DOWN });
-            if let Mode::Race(r) = &mut self.mode
-                && let Some(rec) = r.replay.recording.as_mut()
-            {
-                rec.shift = Some(up);
-            }
-        } else if reset
-            && let (Mode::Race(r), Some(d)) = (&mut self.mode, self.sim.drive.as_mut())
-            && reset_key_allowed(d, Some(r), false, r.camera.events.kind)
-        {
-            reset_to_road(d, r);
-            if let Some(rec) = r.replay.recording.as_mut() {
-                rec.reset = true;
-            }
-            self.note_act(ACT_RESET);
-        }
-    }
-
-    /// The camera button: the next Camera setting (0x502540: round to
-    /// Far, or Super Far in a drift race), kept in the options.
-    fn cycle_camera(&mut self) {
-        if let Some(d) = self.sim.drive.as_mut() {
-            let drift = d.car.car_type.handling.race.drift();
-            self.settings.cycle_camera(0, true, drift);
-            let _ = self.settings.save();
-            d.chase = ChaseCamera::new(&d.car, VIEW_ORDER[self.settings.players[0].camera.min(4) as usize]);
+        } else {
+            self.press(Presses { camera, reset, up, down });
         }
     }
 }
@@ -413,91 +383,16 @@ struct Acts {
     career_stats: bool,
 }
 
-/// The reset key's gate (0x602BE0 case 0xA1 → 0x5F3F10,
-/// `racer_reset::reset_key`; **verified** 0x60346E…0x6034BA): no engage
-/// (0x5012C0 on 0x85EF50 +0x1C: the showcase's Control Car / Show Off,
-/// which the clone runs as a menu, so never here); not while the human
-/// driver holds the car on the line (car +0x24 = 1 and [car +0x30] +0x2B4:
-/// the race start's hold, 0x410430 / 0x41E37E, `CarState::held`); no
-/// blocking event camera (0x8020E8 = 0,0,0,1,1,1,1,1 by kind, player
-/// +0x58); at most 60 mph (|v|, car +0x430); not in the first 3 s of
-/// racing (race status 4, `Race::clock` from the green) but in an outrun
-/// (race type 7: `outrun`); not within the 2 s hold of the last stamped
-/// placement ([`Drive::stamp_placement`]).
-fn reset_key_allowed(d: &Drive, race: Option<&Race>, outrun: bool, event_kind: u8) -> bool {
-    let check = ob_sim::racer_reset::ResetCheck {
-        // Player +0x58, free roam's director included.
-        event_camera: Some(u32::from(event_kind)).filter(|k| (3..=7).contains(k)),
-        speed: d.state.velocity.length(),
-        racing_clock: race.map(|r| r.timing.clock).filter(|&c| c >= 0.0),
-        outrun,
-        since_placed: d.placed_stamp.map(|t| {
-            (d.world_clock.tick.wrapping_sub(t) as i32 as f32 * 0.00025, ob_sim::racer_reset::PLACE_HOLD)
-        }),
-    };
-    ob_sim::racer_reset::reset_key(true, false, d.state.held, &check)
-}
-
-/// PathsFreeRoam.bin's kind-4 reset zones (0x5D9C00(point, 4, 0) in free
-/// roam, read once a run).
-fn free_roam_reset_zones<'a>(caches: &'a Caches, root: &std::path::Path) -> &'a [ob_sim::ai::route::ResetZone] {
-    caches.reset_zones.get_or_init(|| {
-        let path = ob_core::game_fs::path(root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
+/// Where free roam's reset key puts the car (`ob_world::explore::reset_in_free_roam`): the free-roam roads of the career
+/// `stage` and PathsFreeRoam.bin's kind-4 reset zones (0x5D9C00(point, 4, 0) in free roam, read once a run).
+pub(crate) fn reset_roads(data: &crate::state::GameData, stage: u32) -> ResetRoads {
+    let zones = data.caches.reset_zones.get_or_init(|| {
+        let path = ob_core::game_fs::path(&data.root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
         ob_core::game_fs::read_route(&path).map(|d| ob_sim::ai::route::ResetZone::parse(&d)).unwrap_or_default()
-    })
-}
-
-/// Racer_ResetCar (0x6009B0, **verified** decompile) in free roam (no race
-/// coordinates, 0x88F2BE clear): the car in a kind-4 zone (at car +0x60)
-/// goes to the zone's point facing its direction at 8 m/s (0x8021CC);
-/// else onto the human's road node when within 150 m (0x43CE10), facing
-/// the node's way, at the kept speed max(speed, 0) × max(way · forward, 0),
-/// at most 8 m/s; else to the oldest saved place (racer +0xBC + 1 & 3) at
-/// rest. Each placement is stamped (flag 1: 0x600DAC / 0x600DF1). The
-/// road node is the clone's stand-in for the human controller's +0x0C
-/// (the nearest human-flagged control point, as `reset_to_road`;
-/// **inferred**); a car on the road drops from 5 m as there.
-pub(crate) fn reset_in_free_roam(
-    d: &mut Drive,
-    routes: Option<&ob_sim::ai::route::AiRoutes>,
-    zones: &[ob_sim::ai::route::ResetZone],
-) {
-    let st = &d.state;
-    let at = st.position;
-    let forward = st.forward().truncate().normalize_or_zero();
-    let mut placed: Option<(Vec3, f32, f32)> = None;
-    if let Some(z) = zones.iter().find(|z| z.trigger.contains(at.truncate())) {
-        placed = Some((z.trigger.position, z.direction.y.atan2(z.direction.x), RESET_SPEED));
-    } else if let Some(routes) = routes {
-        let h = st.heading();
-        let f = &routes.file;
-        if let Some((record, cp, backward)) = ob_sim::ai::route::RacerRoute::find_flagged(
-            routes,
-            at,
-            Vec2::new(h.cos(), h.sin()),
-            None,
-            true,
-            0x0800_0000,
-        ) {
-            let p = f.records[record].points[cp].position;
-            if p.distance(at - Vec3::Z) < 150.0 {
-                let dir = f.direction(record, cp, backward);
-                let kept = (st.speed().max(0.0) * dir.normalize_or_zero().dot(forward).max(0.0)).min(RESET_SPEED);
-                placed = Some((p, dir.y.atan2(dir.x), kept));
-            }
-        }
-    }
-    let (p, heading, speed) = placed.unwrap_or_else(|| {
-        // The ring fills on the first free-roam update (all four places),
-        // so it is never empty here but before that update.
-        if d.roam.place_index == 0 {
-            (at - Vec3::Z * 5.0, st.heading(), 0.0)
-        } else {
-            let (p, h) = d.roam.places[(d.roam.place_index.wrapping_add(1) & 3) as usize];
-            (p, h, 0.0)
-        }
     });
-    d.place_reset(p + Vec3::Z * 5.0, heading);
-    d.state.set_placement_speed(speed);
-    d.stamp_placement();
+    ResetRoads {
+        routes: encounter_routes(&data.caches, &data.root, stage, None, None).ok(),
+        zones: zones.clone(),
+        angles: ResetAngles { heading: |d| d.y.atan2(d.x), direction: |h| Vec2::new(h.cos(), h.sin()) },
+    }
 }

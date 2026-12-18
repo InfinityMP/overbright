@@ -145,6 +145,11 @@ and the sum of the material ranges equals the index count.
   (0x5E9C62) lists only letters A–T with numbers 1 up to the detail limit
   as drivable, in file order; the rest (region outlines such as x73, x96,
   x99) go to a second list.
+* 0x00034154, 0x00034155 (in the same container; static, 0x5E5120): what is loaded besides the visible list. 0x34154
+  holds 0x20-byte records (list link, the track's number at +0x8, the count at +0xC, u16 sections from +0x10): the one of
+  the current track joins 2500, 2400 and 2600. 0x34155 holds 0x4C-byte records (link, a name at +0x8, the count u16 at
+  +0x18, u16 sections from +0x1A): the one whose list holds the player's section is used for the two-player slots
+  (0x5DFF60's part in it is open). Overbright holds the whole region and reads neither.
 * 0x00034151: first u32 is the detail limit, 20 in L4RA (0x800DFC).
   Sections limit..2·limit of a letter are the same places at other detail
   and share the collision pack of section − limit (0x5D3C20).

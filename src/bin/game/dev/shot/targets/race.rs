@@ -1,6 +1,10 @@
 //! `--shot` targets: Races: drag, drift, street X, endings, replays, crash camera.
 //! One scene setup per target; the table is `TARGETS`.
 use super::*;
+use ob_world::event_camera::crash_route;
+use ob_world::replay::camera::track_cameras;
+use ob_world::replay::playback::Playback;
+use ob_world::replay::record::Recording;
 
 /// This group's targets, in the old match's order.
 pub(super) const TARGETS: &[Target] = &[
@@ -27,6 +31,9 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("race_pause_controls", qrstart),
     Target::name("lapko", lapko),
     Target::name("crashcam", crashcam),
+    // The generated test set's race (scripts/checks/test_set.sh; needs NFSU2_ROOT to be a set `ob-testcity` made).
+    Target::name("testset", crate::dev::testset::shot),
+    Target::name("testset_lap", crate::dev::testset::shot_lap),
 ];
 
 /// A drift / drag / street X event's race after a few seconds of

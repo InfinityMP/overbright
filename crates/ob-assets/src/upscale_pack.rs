@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use crate::upscale::{self as up, Category, Verdict};
 
 pub const ALL_TRACKS: &[&str] = &["L4RA", "L4RB", "L4RC", "L4RD", "L4RF", "L4RG", "L4RH", "L4RR"];
@@ -419,7 +419,7 @@ pub fn collect_loading(assets: &crate::frontend::assets::Assets) -> Vec<Texture>
     let mut out = Vec::new();
     for name in LOADING_PACKAGES.iter().chain(TITLE_PACKAGES) {
         let Some(p) = assets.package(name) else { continue };
-        for r in p.resources.iter().filter(|r| matches!(r.kind, crate::frontend::feng::model::ResourceKind::Texture)) {
+        for r in p.resources.iter().filter(|r| matches!(r.kind, ob_formats::formats::feng_data::ResourceKind::Texture)) {
             if let Some(h) = assets.texture_for(&r.name)
                 && seen.insert(h)
             {
@@ -730,7 +730,7 @@ mod tests {
     }
 
     fn ui_tex(name: &str, hash: u32, w: u32, h: u32, rgba: Vec<u8>) -> Texture {
-        use ob_formats::formats::texture::{Blend, PixelFormat};
+        use ob_formats::formats::texture_data::{Blend, PixelFormat};
         Texture { name: name.into(), hash, width: w, height: h, format: PixelFormat::Rgba8, mip_count: 1, data: rgba.into(), palette: vec![], alpha_test: false, blend: Blend::Alpha, rendering_order: 0, late_buckets: false, scroll: Default::default() }
     }
 
@@ -788,7 +788,7 @@ mod tests {
         let assets = crate::frontend::assets::Assets::load(&root).unwrap();
         let v: HashSet<u32> = collect_loading(&assets).iter().map(|t| t.hash).collect();
         let p = assets.package("UG_LS_Splash").expect("UG_LS_Splash");
-        let named: Vec<u32> = p.resources.iter().filter(|r| matches!(r.kind, crate::frontend::feng::model::ResourceKind::Texture)).filter_map(|r| assets.texture_for(&r.name)).collect();
+        let named: Vec<u32> = p.resources.iter().filter(|r| matches!(r.kind, ob_formats::formats::feng_data::ResourceKind::Texture)).filter_map(|r| assets.texture_for(&r.name)).collect();
         assert!(named.contains(&0xC51C_E6F1), "the splash draws PC_LOAD");
         assert!(named.iter().all(|h| v.contains(h)), "{named:08X?}");
     }

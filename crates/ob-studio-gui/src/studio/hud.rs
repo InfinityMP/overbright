@@ -83,12 +83,12 @@ pub struct Drawn {
 pub struct ArtCount {
     at: Option<std::time::Instant>,
     dir: PathBuf,
-    counts: (usize, usize),
+    counts: (usize, usize, usize),
 }
 
 impl ArtCount {
-    /// (UI textures, fonts) in `dir`.
-    pub fn get(&mut self, dir: &Path) -> (usize, usize) {
+    /// (UI textures, fonts, menu packages) in `dir`.
+    pub fn get(&mut self, dir: &Path) -> (usize, usize, usize) {
         if self.dir != dir || self.at.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(1)) {
             self.counts = ob_assets::mod_packs::ui_art::counts(dir, ob_assets::game_assets::text_language());
             self.dir = dir.to_path_buf();
@@ -368,10 +368,11 @@ impl Page {
         }
         self.refresh(src.text);
         let sub = words::hud_sub(self.layout.objects.values().flat_map(|m| m.values()).filter(|a| !a.is_identity()).count());
-        let (nt, nf) = src.dir.map_or((0, 0), |d| self.art_count.get(d));
-        let sub = if nt + nf > 0 { format!("{sub} · {}", words::ui_art_sub(nt, nf)) } else { sub };
+        let art = src.dir.map_or((0, 0, 0), |d| self.art_count.get(d));
+        let any = art != (0, 0, 0);
+        let sub = if any { format!("{sub} · {}", words::ui_art_sub(art)) } else { sub };
         clip.text(pos2(inner.left() + tw + 16.0, inner.top() + 14.0), Align2::LEFT_CENTER, sub, font("body", 14.0), rgb(t.dim));
-        self.art_items(src.dir, nt + nf > 0);
+        self.art_items(src.dir, any);
 
         // Three columns: the rows, the pictures, the element's fields.
         let body = Rect::from_min_max(pos2(inner.left(), inner.top() + 40.0), inner.max);

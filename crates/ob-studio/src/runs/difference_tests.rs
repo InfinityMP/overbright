@@ -145,6 +145,31 @@ fn the_older_cars_only_hash_is_compared_when_a_run_has_no_root() {
 }
 
 #[test]
+fn a_0_11_root_is_not_compared_with_the_world_root_and_the_report_says_so() {
+    use ob_map::tools::map::sim::format::{RootKind, SCHEMA_ROOT, SCHEMA_ROOT_011};
+    let with = |schema: &'static str, salt: u64| {
+        move |l: &mut Line| match l {
+            Line::Header(h) => h.schema = schema.into(),
+            Line::Hash { tick, root, .. } => *root = Some(*tick * 7 + salt),
+            _ => {}
+        }
+    };
+    let (old, new) = (run(with(SCHEMA_ROOT_011, 1)), run(with(SCHEMA_ROOT, 0)));
+    assert_eq!((old.root_kind(), new.root_kind()), (RootKind::Game011, RootKind::World));
+    let d = runs(&old, &new);
+    assert!(d.same() && !d.whole_world, "the roots of two definitions differ by nature: {d:?}");
+    assert_eq!(d.roots_unlike, Some((RootKind::Game011, RootKind::World)));
+    assert!(
+        lines("a", "b", &d).iter().any(|l| l.contains("the 0.11 root hash (ob.run/1.4)")),
+        "{:?}",
+        lines("a", "b", &d)
+    );
+    // Two runs of one definition compare their roots as before.
+    let d = runs(&run(with(SCHEMA_ROOT, 0)), &run(with(SCHEMA_ROOT, 1)));
+    assert!(d.whole_world && d.hash_tick.is_some() && d.roots_unlike.is_none(), "{d:?}");
+}
+
+#[test]
 fn state_fields_are_named_with_their_part_of_the_world() {
     let all = vec![
         ob_world::FieldDifference { path: "world.race.me.state.position[1]".into(), a: "2.0".into(), b: "2.25".into() },

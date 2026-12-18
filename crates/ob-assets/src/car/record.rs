@@ -228,10 +228,8 @@ pub fn has_overlays(kind: &str) -> bool {
 /// performance parts fitted (the setup 0x5AC500 still runs: the turbo
 /// curve joins the torque and the inertia follows the mass).
 pub fn parse_car_types(globalb: &[u8]) -> Result<Vec<CarType>> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    let body = chunk.payload();
-    Ok(body
-        .chunks_exact(CAR_TYPE_SIZE)
+    Ok(ob_asset_format::cars::type_records(globalb)
+        .context("no car type table")?
         .enumerate()
         .map(|(i, r)| {
             let mut r = r.to_vec();
@@ -255,14 +253,14 @@ pub fn car_type_records(globalb: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
 /// The car-type records exactly as the game's file stores them, no mod's overlay applied (what Studio compares a
 /// mod's values with).
 pub fn car_type_records_original(globalb: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
-    let chunk = bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
-    Ok(chunk.payload().chunks_exact(CAR_TYPE_SIZE).map(|r| (read_cstr(r, 0, 0x20), r.to_vec())).collect())
+    let records = ob_asset_format::cars::type_records(globalb).context("no car type table")?;
+    Ok(records.map(|r| (read_cstr(r, 0, 0x20), r.to_vec())).collect())
 }
 
 /// The record of the car type `name` (a base type, or an added car whose unit is mounted) and its type index, the
 /// packs' overlays applied ([`super::added::find_record`]).
 fn record_of(globalb: &[u8], name: &str) -> Result<(usize, Vec<u8>)> {
-    bundle::chunks(globalb, 0).find(|c| c.id == CAR_TYPES).context("no car type table")?;
+    anyhow::ensure!(ob_asset_format::cars::type_records(globalb).is_some(), "no car type table");
     super::added::find_record(globalb, name).with_context(|| format!("no car type {name}"))
 }
 
@@ -441,31 +439,25 @@ impl Preset {
 /// The preset rides: GLOBALB's, then the added cars' ([`super::added`]; none without a pack that adds one).
 pub fn parse_presets(globalb: &[u8]) -> Vec<Preset> {
     let added = super::added::registry();
-    bundle::chunks(globalb, 0)
-        .find(|c| c.id == 0x30220)
-        .map(|c| {
-            // The records start at the chunk's body, unaligned.
-            let over = has_overlays(ob_asset_format::records::PRESET);
-            c.body
-                .chunks_exact(0x338)
-                .chain(added.preset_records().iter().map(Vec::as_slice))
-                .map(|r| {
-                    let mut r = r.to_vec();
-                    if over {
-                        apply_overlays_of(ob_asset_format::records::PRESET, &mut r);
-                    }
-                    r
-                })
-                .map(|r| Preset {
-                    name: read_cstr(&r, 0x28, 0x20),
-                    car: read_cstr(&r, 0x08, 0x20),
-                    perf_level: read_u32(&r, 0x48) as i32,
-                    parts: (0..0xAA).map(|i| read_u32(&r, 0x4C + i * 4)).collect(),
-                    perf_parts: r[0x2F4..0x2F4 + 0x44].to_vec(),
-                })
-                .collect()
+    let Some(records) = ob_asset_format::cars::preset_records(globalb) else { return Vec::new() };
+    let over = has_overlays(ob_asset_format::records::PRESET);
+    records
+        .chain(added.preset_records().iter().map(Vec::as_slice))
+        .map(|r| {
+            let mut r = r.to_vec();
+            if over {
+                apply_overlays_of(ob_asset_format::records::PRESET, &mut r);
+            }
+            r
         })
-        .unwrap_or_default()
+        .map(|r| Preset {
+            name: read_cstr(&r, 0x28, 0x20),
+            car: read_cstr(&r, 0x08, 0x20),
+            perf_level: read_u32(&r, 0x48) as i32,
+            parts: (0..0xAA).map(|i| read_u32(&r, 0x4C + i * 4)).collect(),
+            perf_parts: r[0x2F4..0x2F4 + 0x44].to_vec(),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -554,7 +546,7 @@ mod tests {
         assert_eq!(r, before);
     }
 
-    use ob_formats::formats::parts::{Part, PartDb, SLOT_TYPES};
+    use ob_formats::formats::part_data::{Part, PartDb, SLOT_TYPES};
 
     /// The indexed searches return what a scan of every part does, for
     /// every car type (and the shared groups' names) in every slot.

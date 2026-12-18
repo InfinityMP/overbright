@@ -215,7 +215,7 @@ pub fn catch_up_multiplier(t: &AiTuning, c: &CatchUp) -> f32 {
         let speed = ((c.own_speed - c.human_speed) * -0.005 / (0.01 * c.gap * c.gap + 1.0)).clamp(-0.05, 0.05);
         bonus += speed;
     }
-    let scale = if !c.street_x || t.data[0x421] != 0 { c.scale } else { 1.0 };
+    let scale = if !c.street_x || t.data.u8(0x421) != 0 { c.scale } else { 1.0 };
     let mut m = 1.0 + scale * bonus;
     // 0x417531..0x417676: the line-speed term, with the option on, once the
     // human is picked (+0x748, only in the block above, so after the hold),
@@ -225,7 +225,7 @@ pub fn catch_up_multiplier(t: &AiTuning, c: &CatchUp) -> f32 {
     // the skill by 0x5764E0) gives f, and the multiplier becomes
     // m × max(1 + (v − 1)·f, row +0x53C, street X +0x544) (0x401050 = max).
     let picked = c.race_time >= t.catch_up_hold(skill);
-    if let Some(l) = c.line.filter(|_| picked && (!c.street_x || t.data[0x422] != 0)) {
+    if let Some(l) = c.line.filter(|_| picked && (!c.street_x || t.data.u8(0x422) != 0)) {
         let at = if l.ratio < 1.0 { 0x4CC } else { 0x49C } + 8 * l.place.min(5);
         let (a, b) = (t.f(at), t.f(at + 4));
         let f = a + (b - a) * (skill as f32 / 9.0).clamp(0.0, 1.0);
@@ -234,7 +234,7 @@ pub fn catch_up_multiplier(t: &AiTuning, c: &CatchUp) -> f32 {
     }
     // 0x41767C..0x41771A: faded by the curve +0x504 over the race (laps
     // done / laps), outside street X or with the tuning byte +0x423 set.
-    if !c.street_x || t.data[0x423] != 0 {
+    if !c.street_x || t.data.u8(0x423) != 0 {
         m = (m - 1.0) * t.curve(0x504, 4, c.progress) + 1.0;
     }
     m

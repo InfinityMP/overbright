@@ -10,14 +10,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::collision::{BarrierSwitches, Collision, Source};
-use ob_formats::formats::collision::BarrierGroup;
-use ob_formats::formats::lights::{FlarePack, LightPack, WorldLight};
-use ob_formats::formats::parameter_map::ParameterMap;
-use ob_formats::formats::solid::Solid;
-use ob_formats::formats::texture::Texture;
-use ob_formats::formats::texture_anim::TextureAnimation;
-use ob_formats::formats::track::StreamingSection;
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::collision_data::BarrierGroup;
+use ob_formats::formats::light_data::{FlarePack, LightPack, WorldLight};
+use ob_formats::formats::fog_data::ParameterMap;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
+use ob_formats::formats::texture_anim_data::TextureAnimation;
+use ob_formats::formats::track_data::StreamingSection;
+use ob_formats::formats::visibility_data::Visibility;
 
 mod ambient;
 mod anims;
@@ -88,7 +88,7 @@ pub struct World {
     /// Position-dependent settings (fog, …) by name hash.
     pub parameter_maps: HashMap<u32, ParameterMap>,
     /// The horizon fog's sources (chunk 0x34250, type 6).
-    pub horizon_fog: Vec<crate::horizon_fog::Source>,
+    pub horizon_fog: Vec<ob_formats::formats::effect_data::HorizonSource>,
     /// Scenery instances whose solid could not be found.
     pub missing_solids: usize,
     /// Floors and walls for driving, built on first use (see
@@ -115,13 +115,13 @@ pub struct World {
     /// walks after the packs: the flag girl's two flare lights while a race
     /// start scene's props object lives (0x433090; see `flag_girl_lights`).
     /// Set each frame, not cached.
-    pub scene_lights: Vec<ob_formats::formats::lights::WorldLight>,
+    pub scene_lights: Vec<ob_formats::formats::light_data::WorldLight>,
     /// Each section's flare pack (0x80135100): the street lamps' glows.
     pub flare_packs: Vec<FlarePack>,
     /// Knock-over props, each standing in for one placement.
     pub smackables: Vec<Prop>,
     /// The track bundle's scenery groups (`0x34108`).
-    pub scenery_groups: Vec<ob_formats::formats::smackable::SceneryGroup>,
+    pub scenery_groups: Vec<ob_formats::formats::smackable_data::SceneryGroup>,
     /// The track bundle's barrier groups (`0x3412F`), by face group byte.
     pub barrier_groups: Vec<BarrierGroup>,
     /// Their switches, shared with the ground lookup and the collision
@@ -130,7 +130,7 @@ pub struct World {
     /// The scenery-instance table (`0x34107`) as the game keeps it: an
     /// entry's flags change when a scenery group listing it is switched,
     /// and go to its instance (0x5DB0F0).
-    links: Vec<ob_formats::formats::smackable::SceneryLink>,
+    links: Vec<ob_formats::formats::smackable_data::SceneryLink>,
     /// The placement each entry stands for.
     pub link_placements: Vec<Option<usize>>,
     /// The original placements' keys (docs/modding/asset-format/world.md
@@ -155,16 +155,18 @@ pub struct World {
     /// The emitter descriptions (`0x35021`): GLOBALB's, then the track's.
     pub emitters: crate::particles::Library,
     /// The sections' placed emitters (chunk 0x35020, see
-    /// [`crate::particles::Placed`]).
-    pub placed_emitters: Vec<crate::particles::Placed>,
+    /// `Placed`).
+    pub placed_emitters: Vec<ob_formats::formats::effect_data::Placed>,
     /// The switches held (the list of 8 at 0x88A28C): the hashes of the
     /// names 0x571170 switched on, in the first free slots (0x5D7480);
     /// emptied when a race or free roam ends (0x5711E0) and by the
     /// collision manager's constructor (0x5E6489). A placed emitter with a
     /// switch runs only while it is here (0x5D7450).
     pub switches: [u32; 8],
+    /// What the packs' world files changed, as it was loaded (`mod_packs::world_files`); None: no file changed it.
+    pub files_original: Option<Arc<crate::mod_packs::world_files::Original>>,
     /// The track bundle's world animations (`formats::world_anim`).
-    pub world_anims: ob_formats::formats::world_anim::WorldAnimations,
+    pub world_anims: ob_formats::formats::world_anim_data::WorldAnimations,
     /// The shop doors among them, each slat a placement.
     pub doors: Vec<WorldDoor>,
     /// The other world animations (searchlights, planes, cranes, graffiti
@@ -242,7 +244,7 @@ mod tests {
             let far = world.lookahead_sections(section, centre, ob_settings::qol::FAR_RING);
             Some(far.iter().copied().filter(|s| !drawn.contains(s)).collect())
         };
-        let outlines: Vec<&ob_formats::formats::visibility::DrivableBoundary> =
+        let outlines: Vec<&ob_formats::formats::visibility_data::DrivableBoundary> =
             world.visibility.drivable().map(|(_, b)| b).step_by(7).take(40).collect();
         let mut checked = 0;
         for (k, b) in outlines.iter().enumerate() {

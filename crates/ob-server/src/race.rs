@@ -13,6 +13,8 @@ enum Outcome {
     Finished { value: RaceValue },
     TimedOut,
     Left,
+    /// The racer's own game reported that its race ended without a finish.
+    DidNotFinish,
 }
 
 #[derive(Clone, Debug)]
@@ -24,6 +26,9 @@ struct Racer {
     /// The server doubts this racer's positions or finish (#724); shown in the results.
     flagged: bool,
     watch: Watch,
+    /// The outcome came from the previous host (#720) and its owner has not confirmed it since: the owner's own report
+    /// replaces it (flagged where it differs), and a finish nobody confirmed is flagged in the results.
+    carried: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +43,9 @@ pub(crate) struct ActiveRace {
     setup: RaceSetup,
     stage: Stage,
     racers: Vec<Racer>,
+    /// Set on the successor's server (#720): until then racers that are not back are waited for, and the finishes it was
+    /// told of are waited to be confirmed by their owners.
+    carry_until: Option<u64>,
 }
 
 impl ActiveRace {
@@ -55,6 +63,75 @@ impl ActiveRace {
 
     fn racer(&mut self, player: u32) -> Option<&mut Racer> {
         self.racers.iter_mut().find(|r| r.player == player)
+    }
+}
+
+impl ActiveRace {
+    /// The race as its successor needs it (#720); `flags` says how many flags a player holds, `host` is the room's
+    /// host, `now` this server's clock.
+    pub(crate) fn to_carry(&self, host: u32, flags: impl Fn(u32) -> u32, now: u64) -> RaceCarry {
+        let stage = match self.stage {
+            Stage::Loading { deadline } => CarryStage::Loading { deadline_us: deadline },
+            Stage::Countdown { go_at } => CarryStage::Countdown { go_at_us: go_at },
+            Stage::Running { go_at, first_finish } => CarryStage::Running { go_at_us: go_at, first_finish_us: first_finish },
+        };
+        let racers = self
+            .racers
+            .iter()
+            .map(|r| CarryRacer {
+                player: r.player,
+                ready: r.ready,
+                outcome: r.outcome.map(|(o, at)| match o {
+                    Outcome::Finished { value } => CarryOutcome::Finished { value, at_us: at },
+                    Outcome::TimedOut => CarryOutcome::TimedOut { at_us: at },
+                    Outcome::Left => CarryOutcome::Left { at_us: at },
+                    Outcome::DidNotFinish => CarryOutcome::DidNotFinish { at_us: at },
+                }),
+                flagged: r.flagged,
+                flags: flags(r.player),
+                watch: r.watch.carry(),
+            })
+            .collect();
+        RaceCarry { setup: self.setup, stage, host, server_us: now, racers }
+    }
+
+    /// The race on the successor's server (#720). Times are on the previous host's clock, which this server's clock
+    /// goes on from. The host's own car is not driven any more: it did not finish, unless it was down as finished,
+    /// and then the finish is only the previous host's word. Waits are given a fresh start (the outage must not use
+    /// up what the others are owed): the loading deadline and the stragglers' time-out run from `now` at the earliest.
+    pub(crate) fn from_carry(c: &RaceCarry, now: u64, grace_us: u64) -> Self {
+        let stage = match c.stage {
+            CarryStage::Loading { deadline_us } => Stage::Loading { deadline: deadline_us.max(now + grace_us) },
+            CarryStage::Countdown { go_at_us } => Stage::Countdown { go_at: go_at_us },
+            CarryStage::Running { go_at_us, first_finish_us } => {
+                Stage::Running { go_at: go_at_us, first_finish: first_finish_us.map(|t| t.max(now)) }
+            }
+        };
+        let racers = c
+            .racers
+            .iter()
+            .map(|r| {
+                let outcome = r.outcome.map(|o| match o {
+                    CarryOutcome::Finished { value, at_us } => (Outcome::Finished { value }, at_us),
+                    CarryOutcome::TimedOut { at_us } => (Outcome::TimedOut, at_us),
+                    CarryOutcome::Left { at_us } => (Outcome::Left, at_us),
+                    CarryOutcome::DidNotFinish { at_us } => (Outcome::DidNotFinish, at_us),
+                });
+                let outcome = match outcome {
+                    None if r.player == c.host => Some((Outcome::Left, now)),
+                    o => o,
+                };
+                Racer {
+                    player: r.player,
+                    ready: r.ready,
+                    carried: outcome.is_some(),
+                    outcome,
+                    flagged: r.flagged,
+                    watch: r.watch.as_ref().map(Watch::carried).unwrap_or_default(),
+                }
+            })
+            .collect();
+        ActiveRace { setup: c.setup, stage, racers, carry_until: Some(now + grace_us) }
     }
 }
 
@@ -85,11 +162,11 @@ impl Hub {
             return self.send(cid, ServerMsg::Error(ErrorCode::BadRace));
         }
         let Some(r) = self.rooms.get(room) else { return };
-        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default() }).collect();
+        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default(), carried: false }).collect();
         let ids: Vec<u32> = racers.iter().map(|r| r.player).collect();
         let deadline = now + self.cfg.load_timeout_us;
         if let Some(r) = self.rooms.get_mut(room) {
-            r.race = Some(ActiveRace { setup, stage: Stage::Loading { deadline }, racers });
+            r.race = Some(ActiveRace { setup, stage: Stage::Loading { deadline }, racers, carry_until: None });
         }
         self.send_to_room(room, ServerMsg::Race(RaceEvent::Load { setup, racers: ids }));
         self.send_room(room);
@@ -99,14 +176,23 @@ impl Hub {
         let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else {
             return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
         };
-        if let (Stage::Loading { .. }, Some(r)) = (race.stage, race.racer(pid)) {
-            r.ready = true;
+        match (race.stage, race.racer(pid)) {
+            (Stage::Loading { .. }, Some(r)) => r.ready = true,
+            // A racer the previous host had down as gone says it is still in the race (#720): its game answers the
+            // room's race again after reconnecting.
+            (_, Some(r)) if r.carried && matches!(r.outcome, Some((Outcome::Left, _))) => {
+                r.outcome = None;
+                r.carried = false;
+                r.ready = true;
+            }
+            _ => {}
         }
         self.advance_room(room, now);
     }
 
     pub(crate) fn finish_report(&mut self, cid: ConnId, pid: u32, room: &str, value: RaceValue, now: u64) {
         let (min_ms, tol, drift) = (self.cfg.min_race_ms, self.cfg.finish_tolerance_ms, self.cfg.finish_drift_permille);
+        let score_rate = self.cfg.max_score_per_s;
         let Some(race) = self.rooms.get(room).and_then(|r| r.race.as_ref()) else {
             return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
         };
@@ -124,7 +210,7 @@ impl Hub {
         // fast client clock) keeps an honest client with a drifting clock from a strike.
         let believable = match (setup.mode.scoring(), value) {
             (Scoring::Time, RaceValue::Time(t)) => finish_believable(t, elapsed_ms, floor_ms, tol, drift),
-            (Scoring::Score, RaceValue::Score(_)) => true,
+            (Scoring::Score, RaceValue::Score(s)) => score_believable(s, elapsed_ms, score_rate, tol, drift),
             _ => false,
         };
         if !believable {
@@ -142,17 +228,53 @@ impl Hub {
         };
         let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else { return };
         let Some(r) = race.racer(pid) else { return };
-        if r.outcome.is_some() {
-            return; // reported already
+        // An outcome the previous host reported is the successor's word, not the racer's: the racer's own report after
+        // it came back settles it. The same value confirms it; another replaces it and flags the result (#720).
+        let mut disputed = false;
+        match r.outcome {
+            Some(_) if !r.carried => return, // reported already
+            Some((Outcome::Finished { value: old }, _)) if r.carried && old == value => {
+                r.carried = false;
+                self.advance_room(room, now);
+                return self.send_room_if_exists(room);
+            }
+            Some(_) => {
+                log::info!("carried outcome of player {pid} in {room} replaced by its own report");
+                disputed = true;
+                r.carried = false;
+            }
+            None => {}
         }
         let short = need_m.is_some_and(|need| r.watch.path_m() < need);
         r.outcome = Some((Outcome::Finished { value }, now));
+        if disputed {
+            r.flagged = true;
+        }
         if let Stage::Running { first_finish, .. } = &mut race.stage {
             first_finish.get_or_insert(now);
         }
         if short {
             self.flag_player(pid, room, now);
         }
+        self.advance_room(room, now);
+        self.send_room_if_exists(room);
+    }
+
+    /// A racer says its race ended without a finish (a blown engine, a false start): the result line reads "did not
+    /// finish", in the order the reports came after the finishers. From the countdown on (a false start is a report before the green), once per racer.
+    pub(crate) fn did_not_finish(&mut self, cid: ConnId, pid: u32, room: &str, now: u64) {
+        let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
+        };
+        // From the countdown on: a false start is a report before the green.
+        if !matches!(race.stage, Stage::Countdown { .. } | Stage::Running { .. }) {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NoRace));
+        }
+        let Some(r) = race.racer(pid) else { return };
+        if r.outcome.is_some() {
+            return; // reported already
+        }
+        r.outcome = Some((Outcome::DidNotFinish, now));
         self.advance_room(room, now);
         self.send_room_if_exists(room);
     }
@@ -217,6 +339,7 @@ impl Hub {
         let names: Vec<String> = r.barred.iter().map(|(n, _)| n.clone()).collect();
         let Some(host) = self.players.get(&r.host).map(|p| p.conn) else { return };
         self.send(host, ServerMsg::Barred { names });
+        self.send_roster(room);
     }
 
     /// The host lets a removed player join again.
@@ -268,8 +391,17 @@ impl Hub {
     fn advance_room(&mut self, room: &str, now: u64) {
         let (countdown, straggler, race_max) =
             (self.cfg.countdown_us, self.cfg.straggler_timeout_us, self.cfg.race_max_us);
+        let present: Vec<u32> = self.rooms.get(room).map(|r| r.players.clone()).unwrap_or_default();
         let Some(race) = self.rooms.get_mut(room).and_then(|r| r.race.as_mut()) else { return };
         let mut changed = false;
+        // The successor's wait for racers that have not come back is over (#720): they are out of the race.
+        if race.carry_until.is_some_and(|u| now >= u) {
+            race.carry_until = None;
+            for r in race.racers.iter_mut().filter(|r| r.outcome.is_none() && !present.contains(&r.player)) {
+                r.outcome = Some((Outcome::Left, now));
+                changed = true;
+            }
+        }
         let mut start_countdown = None;
         let mut finished = false;
         let mut aborted = false;
@@ -295,14 +427,26 @@ impl Hub {
             }
             Stage::Countdown { go_at } => {
                 if race.racers.iter().all(|r| r.outcome.is_some()) {
-                    aborted = true;
+                    // Everybody out before the green: results when somebody reported a false start, else nothing
+                    // to show (all left).
+                    if race.racers.iter().any(|r| matches!(r.outcome, Some((Outcome::DidNotFinish, _)))) {
+                        finished = true;
+                    } else {
+                        aborted = true;
+                    }
                 } else if now >= go_at {
                     race.stage = Stage::Running { go_at, first_finish: None };
                     changed = true;
                 }
             }
             Stage::Running { go_at, first_finish } => {
-                let open = race.racers.iter().any(|r| r.outcome.is_none());
+                // On the successor's server the results wait (a while) for the racers that are back to confirm the
+                // finishes they are down with (#720).
+                let waiting = race.carry_until.is_some_and(|u| now < u)
+                    && race.racers.iter().any(|r| {
+                        r.carried && matches!(r.outcome, Some((Outcome::Finished { .. }, _))) && present.contains(&r.player)
+                    });
+                let open = waiting || race.racers.iter().any(|r| r.outcome.is_none());
                 if !open {
                     finished = true;
                 } else if first_finish.is_some_and(|t| now >= t + straggler) || now >= go_at + race_max {
@@ -350,6 +494,17 @@ pub(crate) fn finish_believable(time_ms: u32, elapsed_ms: u64, min_ms: u32, tol_
     time_ms >= min_ms && u64::from(time_ms) <= allowed
 }
 
+/// Whether a reported drift score can be true when `elapsed_ms` have passed on the server since the go time: the score
+/// grows at most `rate_per_s` points a second from the go, over the time since go plus the same start offset
+/// (`tol_ms`) and the part per thousand for a fast client clock that a time gets. The server's own clock is the only
+/// one read.
+pub(crate) fn score_believable(score: u32, elapsed_ms: u64, rate_per_s: u32, tol_ms: u32, drift_permille: u32) -> bool {
+    let ms = elapsed_ms
+        .saturating_add(u64::from(tol_ms))
+        .saturating_add(elapsed_ms.saturating_mul(u64::from(drift_permille)) / 1000);
+    u64::from(score) <= u64::from(rate_per_s).saturating_mul(ms) / 1000
+}
+
 /// The final order: finishers by time (lowest first) or by score (highest first), the earlier report first on a tie,
 /// then the others in the order they dropped.
 fn results(race: &ActiveRace) -> Vec<ResultEntry> {
@@ -367,12 +522,15 @@ fn results(race: &ActiveRace) -> Vec<ResultEntry> {
             }
             Some((Outcome::TimedOut, at)) => rest.push((at, r.player, FinishStatus::TimedOut)),
             Some((Outcome::Left, at)) => rest.push((at, r.player, FinishStatus::Left)),
+            Some((Outcome::DidNotFinish, at)) => rest.push((at, r.player, FinishStatus::DidNotFinish)),
             None => {}
         }
     }
     fin.sort_by_key(|&(key, at, player, _)| (key, at, player));
     rest.sort_by_key(|&(at, player, _)| (at, player));
-    let flagged: Vec<u32> = race.racers.iter().filter(|r| r.flagged).map(|r| r.player).collect();
+    // A finish the successor was told of and its owner never confirmed is doubted (#720).
+    let unconfirmed = |r: &Racer| r.carried && matches!(r.outcome, Some((Outcome::Finished { .. }, _)));
+    let flagged: Vec<u32> = race.racers.iter().filter(|r| r.flagged || unconfirmed(r)).map(|r| r.player).collect();
     let mut out = Vec::new();
     for (i, (_, _, player, value)) in fin.into_iter().enumerate() {
         out.push(ResultEntry {
@@ -398,7 +556,18 @@ fn results(race: &ActiveRace) -> Vec<ResultEntry> {
 
 #[cfg(test)]
 mod tests {
-    use super::finish_believable as ok;
+    use super::{finish_believable as ok, score_believable};
+
+    #[test]
+    fn a_score_may_grow_at_the_rate_and_not_faster() {
+        // 100 points a second; 60 s since go, 2.5 s fixed, 2 % = 1.2 s: 63.7 s of growth.
+        assert!(score_believable(6370, 60_000, 100, 2500, 20));
+        assert!(!score_believable(6371, 60_000, 100, 2500, 20));
+        // At the go only the start offset counts; a zero score is always believable; no overflow.
+        assert!(score_believable(250, 0, 100, 2500, 20) && !score_believable(251, 0, 100, 2500, 20));
+        assert!(score_believable(0, 0, 0, 0, 0));
+        assert!(!score_believable(u32::MAX, 0, 100, 2500, 20) && score_believable(u32::MAX, u64::MAX, 100, 2500, 20));
+    }
 
     #[test]
     fn the_allowance_is_fixed_plus_a_share_of_the_elapsed_time() {

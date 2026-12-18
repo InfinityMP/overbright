@@ -19,6 +19,7 @@ pub mod bench_runs;
 pub mod bisect;
 pub mod builds;
 pub mod career_board;
+pub mod districts;
 pub mod places;
 pub mod career_check;
 pub mod cars;
@@ -30,6 +31,7 @@ pub mod data;
 pub mod extensions;
 pub mod dyno;
 pub mod engine_sounds;
+pub mod media_files;
 pub mod history;
 pub mod import;
 pub mod keys;
@@ -42,6 +44,7 @@ pub mod placement_checks;
 pub mod player;
 pub mod records;
 pub mod registry;
+pub mod roads;
 pub mod runs;
 pub mod saves;
 pub mod session;
@@ -57,9 +60,10 @@ pub mod writer_bugs;
 /// The documents of a mod's history: the map (`map.obmap`), the texture list (`looks.toml`, [`looks`]), the HUD
 /// layout (`frontend/ui/hud-layout.toml`, [`hud`]), the cars the mod adds (`cars/added.toml`, [`cars`]), its add-on parts (`cars/parts.toml`, [`cars::parts`]) and the record overlays of the cars, the performance packages and
 /// the preset rides, and the career's events, stages, sponsors, milestones, cash pickups, challenges, tricks and tracks (`records/<kind>.toml`, [`records`]).
-/// The moved places (`records/place.toml`, [`places`]) are a document of it as well.
+/// The moved places (`records/place.toml`, [`places`]) and the edited districts (`records/district.toml`,
+/// [`districts`]) are documents of it as well.
 pub const MOD_DOCS: &[&str] =
-    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2], records::FILES[3], records::FILES[4], records::FILES[5], records::FILES[6], records::FILES[7], records::FILES[8], records::FILES[9], records::FILES[10], records::FILES[11], records::FILES[12], records::FILES[13], records::FILES[14], records::FILES[15], records::FILES[16], places::FILE, cars::FILE, cars::parts::FILE];
+    &[ob_map::tools::map::store::FILE, looks::FILE, browser::model_loop::FILE, hud::FILE, records::FILES[0], records::FILES[1], records::FILES[2], records::FILES[3], records::FILES[4], records::FILES[5], records::FILES[6], records::FILES[7], records::FILES[8], records::FILES[9], records::FILES[10], records::FILES[11], records::FILES[12], records::FILES[13], records::FILES[14], records::FILES[15], records::FILES[16], records::FILES[17], records::FILES[18], cars::FILE, cars::parts::FILE];
 
 /// The documents of the mod in `dir`: [`MOD_DOCS`], plus the strings and language files of every language the game
 /// has or the mod folder holds (`text/<language>/strings.toml`, [`strings`]).

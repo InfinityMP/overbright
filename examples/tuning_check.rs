@@ -1,20 +1,19 @@
 //! The dyno's slider ranges (0x5B2990) and the tuned fields at both ends of
 //! every slider (0x5B4790), every part fitted: a check that the writers
 //! stay finite and inside the ranges.
-use ob_formats::formats::bundle::{chunks, read_cstr, read_f32};
+use ob_formats::formats::reader::{read_cstr, read_f32};
 use ob_assets::tuning::{Settings, apply, field, slider_range};
 
 fn main() -> anyhow::Result<()> {
     let root = ob_core::game_root();
     let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN"))?;
-    let chunk = chunks(&globalb, 0).find(|c| c.id == 0x34600).unwrap();
-    let career = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc"))?)?;
-    let group = chunks(&career, 0).find(|c| c.id == 0x8003_4A10).unwrap();
-    let packages = ob_assets::performance::parse(group.child(0x34A15).unwrap().body);
-    let table = ob_assets::tuning::parse(group.child(0x34A1A).unwrap().body);
+    let file = ob_asset_format::game_tables::CareerFile::packed(&root)?;
+    let career = file.tables(&|_, body, _| body.into())?;
+    let packages = ob_assets::performance::parse(career.package_records().unwrap());
+    let table = ob_assets::tuning::parse(career.tuning_records().unwrap());
     let only = std::env::args().nth(1);
     let fitted = |p: u8| p != 9 && p != 8 && p != 12 && p != 13 && p != 29 && p != 30 && p != 31 && p != 32 && p != 40 && p != 41;
-    for stock in chunk.payload().chunks_exact(0x890).take(31) {
+    for stock in ob_asset_format::cars::type_records(&globalb).unwrap().take(31) {
         let name = read_cstr(stock, 0, 0x20);
         if only.as_deref().is_some_and(|o| o != name) {
             continue;

@@ -6,14 +6,14 @@ use super::*;
 /// textures in D3D face order +X, −X, +Y, −Y, +Z, −Z (0x5B9920 copies the
 /// textures XPOS … ZNEG into faces 0–5); `None` unless all six are square
 /// and the same size.
-pub fn static_envmap(gpu: &Gpu, faces: &[ob_formats::formats::texture::Texture]) -> Option<wgpu::TextureView> {
+pub fn static_envmap(gpu: &Gpu, faces: &[ob_formats::formats::texture_data::Texture]) -> Option<wgpu::TextureView> {
     let (size, data) = envmap_texels(faces)?;
     Some(cube_from_texels(gpu, size, &data))
 }
 
 /// The six faces of [`static_envmap`] decoded to RGBA, face after face
 /// (`None` unless all six are square and the same size).
-pub fn envmap_texels(faces: &[ob_formats::formats::texture::Texture]) -> Option<(u32, Vec<u8>)> {
+pub fn envmap_texels(faces: &[ob_formats::formats::texture_data::Texture]) -> Option<(u32, Vec<u8>)> {
     let size = faces.first()?.width;
     if faces.len() != 6 || faces.iter().any(|f| f.width != size || f.height != size) {
         return None;

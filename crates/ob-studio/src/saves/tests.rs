@@ -587,3 +587,50 @@ fn the_swapped_record_is_the_builders_record() {
         assert_eq!(fresh.f32(Place::Ranked(k as u8).head(fresh) + ns::HEAD_F32), built.rating, "rating {k}");
     }
 }
+
+fn risk_of(base: &NativeSave, changes: &[(Field, Value)]) -> Vec<&'static str> {
+    let mut d = Draft::default();
+    for &(field, value) in changes {
+        d.set(base, Change { field, value }).unwrap();
+    }
+    super::risk::warnings(base, &d).unwrap().iter().map(|w| w.key).collect()
+}
+
+#[test]
+fn risk_names_what_an_edit_could_break() {
+    let base = made_up("RISKY");
+    // Money alone is safe.
+    assert!(risk_of(&base, &[(Field::Cash, Value::U(50_000))]).is_empty());
+    // Jumping ahead over stages that are not completed.
+    assert!(risk_of(&base, &[(Field::Stage, Value::U(5))]).contains(&"stage.skips"));
+    // Jumping ahead while completing the stages passed is sound.
+    let ok = risk_of(&base, &[(Field::Stage, Value::U(3)), (Field::Completed(2), Value::B(true)), ]);
+    assert!(!ok.contains(&"stage.skips"), "{ok:?}");
+    // Going back.
+    assert!(risk_of(&base, &[(Field::Stage, Value::U(0))]).contains(&"stage.back"));
+}
+
+#[test]
+fn risk_flags_a_reopened_stage_and_locking_every_slot() {
+    let mut base = made_up("RISKY2");
+    assert!(risk_of(&base, &[(Field::Completed(0), Value::B(false))]).contains(&"stage.reopened"));
+    let slot = base.slot(0);
+    base.set_u8(slot + ns::SLOT_LOCKED, 0);
+    for n in 1..5 {
+        let h = base.slot(n);
+        base.set_u8(h + ns::SLOT_LOCKED, 1);
+    }
+    assert!(risk_of(&base, &[(Field::Locked(0), Value::B(true))]).contains(&"slots.none"));
+}
+
+#[test]
+fn the_skipped_stages_read_naturally() {
+    let base = made_up("WORDS");
+    let text = |to: u32| {
+        let mut d = Draft::default();
+        d.set(&base, Change { field: Field::Stage, value: Value::U(to) }).unwrap();
+        super::risk::warnings(&base, &d).unwrap().into_iter().find(|w| w.key == "stage.skips").unwrap().text
+    };
+    assert!(text(3).contains("but stage 2 is not completed: its stage end and what it unlocks"), "{}", text(3));
+    assert!(text(5).contains("but stages 2, 3 and 4 are not completed: their stage end and what they unlock"), "{}", text(5));
+}

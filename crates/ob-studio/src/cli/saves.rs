@@ -144,9 +144,13 @@ pub(super) fn run(name: &str, line: &args::Line) -> Done {
                 text.push("Nothing to change: the copy already has that value".into());
                 return Done { code: OK, text, doc: json!({ "applied": false, "changes": 0 }) };
             }
+            let risks = crate::saves::risk::warnings(&base, &draft).unwrap_or_default();
+            for w in &risks {
+                text.push(format!("Warning: {}", w.text));
+            }
             if !flag(line, "yes") {
                 text.push("Nothing was written. Give --yes to write it into the copy.".into());
-                return Done { code: OK, text, doc: json!({ "applied": false, "changes": lines.len(), "experimental": experimental }) };
+                return Done { code: OK, text, doc: json!({ "applied": false, "changes": lines.len(), "experimental": experimental, "warnings": risks.iter().map(|w| w.text.clone()).collect::<Vec<_>>() }) };
             }
             match copy::apply(&c, &draft) {
                 Ok(a) => {

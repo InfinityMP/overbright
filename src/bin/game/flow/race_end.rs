@@ -27,9 +27,3 @@ pub(crate) struct Reward {
     pub(crate) name: String,
     pub(crate) opened: f32,
 }
-
-/// The race's end as `update_world`'s race phase hands it to
-/// `Game::finish_race`: the player's finish time.
-pub(crate) struct RaceEnd {
-    pub(crate) time: f32,
-}

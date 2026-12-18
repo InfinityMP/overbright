@@ -71,3 +71,55 @@ fn garage_dialog_no_does_not_rerun_the_line() {
     assert_eq!(game.profile.as_ref().unwrap().hints.fe_last[0x11], 0, "no second line on the dialog's No");
     assert!(!game.changed_since_snapshot(), "still unchanged: no save question");
 }
+
+/// Quick Race's car select with a career profile loaded (#862): Rachel's
+/// car-lot line (0x5243E0(4)) belongs to UI_CareerCarLot's INIT
+/// (0x4EDACB) alone. The Quick Race and Customize car selects are
+/// UI_QRCarSelect (factory 0x4FC190, handler 0x4FC1F0) and the crib's is
+/// UI_CareerCarSelect (0x4FC110, handler 0x4DFC50): neither runs it, and
+/// 0x5243E0 says nothing outside game mode 1 anyway (0x5243E9). Free Run,
+/// the event modes, Customize and online say no line and take no
+/// snapshot; the career's car lot still says its first line.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn quick_race_car_select_says_no_career_line() {
+    let mut game = first_garage_visit();
+    game.profile.as_mut().unwrap().hints.garage = false;
+    let ev = game.quick_event(screens::QrMode::Circuit);
+    let mut customize = game.quick_car_select(None);
+    if let Mode::Menu(Menu::CarLot(l)) = &mut customize {
+        l.state = LotState::Customize;
+    }
+    let selects = [
+        (2, game.quick_car_select(None), "Quick Race Free Run"),
+        (2, game.quick_car_select(Some(ev)), "Quick Race Circuit"),
+        (0x20, customize, "main-menu Customize"),
+        (8, game.quick_car_select(Some(ev)), "online"),
+    ];
+    for (mode, select, what) in selects {
+        game.race_flow.game_mode = mode;
+        game.mode = select;
+        for _ in 0..5 {
+            game.update(1.0 / 60.0).unwrap();
+        }
+        let p = game.profile.as_ref().unwrap();
+        assert!(!p.hints.garage, "{what}: no car-lot line (hints +9 stays clear)");
+        assert_eq!(p.hints.fe_last, [0; 28], "{what}: no front-end line stamped");
+        assert!(game.save_flow.snapshot.borrow().is_none(), "{what}: no save-point snapshot");
+        game.mode = game.icon_menu(MenuKind::Main);
+        game.update(1.0 / 60.0).unwrap();
+    }
+    // The crib's car select (UI_CareerCarSelect) in the career: no line.
+    game.race_flow.game_mode = 1;
+    game.mode = game.own_cars(None);
+    for _ in 0..5 {
+        game.update(1.0 / 60.0).unwrap();
+    }
+    assert!(!game.profile.as_ref().unwrap().hints.garage, "crib car select: no car-lot line");
+    // The career's car lot (UI_CareerCarLot) still says it.
+    game.mode = game.career_lot();
+    for _ in 0..5 {
+        game.update(1.0 / 60.0).unwrap();
+    }
+    assert!(game.profile.as_ref().unwrap().hints.garage, "the career car lot says its first line");
+}

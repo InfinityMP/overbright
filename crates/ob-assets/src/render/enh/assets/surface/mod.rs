@@ -25,7 +25,7 @@
 //!   generator's version ([`cache_key`]); [`Builder`] makes them on a
 //!   background thread on first use.
 
-use ob_formats::formats::texture::{Blend, Texture};
+use ob_formats::formats::texture_data::{Blend, Texture};
 
 /// The size of every generated normal map (one texture array).
 pub const MAP_SIZE: u32 = 256;

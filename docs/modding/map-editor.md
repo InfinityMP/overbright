@@ -60,8 +60,8 @@ There are no modes: one tree, one toolbar, and the tools follow what is selected
 
 - **Toolbar**: the same buttons in the same order in every state. At the left **Select** (Q), **Move** (W),
   **Rotate** (E) and **Snap** (right-click it for the steps; with a race tool armed it snaps race points to the
-  road); then the race tools in their own slot: **Checkpoint** (C), **Start** (S), **Finish** (X) and
-  **Grid** (G); then **Undo**, **Redo** and **Save**; at the right **Simulate**, **Drive here** and
+  road); then the race tools in their own slot: **Checkpoint** (C), **Start** (S), **Finish** (X),
+  **Grid** (G) and **AI line** (A); then **Undo**, **Redo** and **Save**; at the right **Simulate**, **Drive here** and
   **Test race**. A button that cannot act is greyed out and says why when hovered (the race tools until
   a race exists). On narrower windows the labels get shorter (no key hints, "Drive" for Drive here); nothing
   moves or disappears.
@@ -106,8 +106,8 @@ A menu item that cannot act now is greyed out and says why when hovered (Duplica
 | Menu | Items |
 |---|---|
 | File | **File ▸ New map mod…** (Ctrl+N; Studio's File menu says **New mod…**: its dialog asks a name, its folder and the region), **File ▸ Open map mod…** (Ctrl+O; Studio picks the mod with its Mod menu, Home and the Browser instead), the five most recent mods (Studio's Home lists them), **File ▸ Save** (Ctrl+S), **File ▸ Mod details…** (name, author, description), **File ▸ Import…** (a mod folder, a `map.obmap` or a `.zip`), **File ▸ Export…** (a `.zip` or a folder: the map and the mod's textures, `looks.toml` and `textures/`, never `work/` or `.editor/`; textures from the original game's pixels are warned about first; it proposes `<folder>.zip` in the `exports` folder of Overbright's data folder, made on the first export, and the status line says where the file went), **File ▸ Export as mod pack…** (a `.obpk` file for the launcher's Mods page: the placements, races and textures as the asset format's own files; it proposes `<folder>-1.0.0.obpk` in the `exports` folder), **File ▸ Quit** (Ctrl+Q; saves first, and asks only when that fails) |
-| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Build collision from mesh** (see Collision from a mesh), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision) |
-| View | **View ▸ Roads** (the road network over the top view), **View ▸ Show nearest road**, **View ▸ Frame selection** (F), **View ▸ Reset camera** (the region's overview), **View ▸ Top view** (T), **View ▸ Isometric view**, **View ▸ Go to…**, **View ▸ Views ▸ Save view…** and the Views menu's **Delete view** submenu (see Hiding props, views and Go to), **View ▸ Collision ▸ Off**, **View ▸ Collision ▸ Invisible barriers** and **View ▸ Collision ▸ All collision**, **View ▸ Collision ▸ By kind** and **View ▸ Collision ▸ By surface** (see Collision), the Kinds submenu of View ▸ Collision (**View ▸ Collision ▸ Kinds ▸ Invisible walls**, **View ▸ Collision ▸ Kinds ▸ Barriers**, **View ▸ Collision ▸ Kinds ▸ Walls behind scenery**, **View ▸ Collision ▸ Kinds ▸ Road floors**, **View ▸ Collision ▸ Kinds ▸ Floors that are not ground**, **View ▸ Collision ▸ Kinds ▸ Added props'**, **View ▸ Collision ▸ Kinds ▸ Moved props'**, **View ▸ Collision ▸ Kinds ▸ Drawn by this mod**, **View ▸ Collision ▸ Kinds ▸ Show every kind**), the Opacity submenu (**View ▸ Collision ▸ Opacity ▸ 25 %**, **View ▸ Collision ▸ Opacity ▸ 50 %**, **View ▸ Collision ▸ Opacity ▸ 75 %**, **View ▸ Collision ▸ Opacity ▸ 100 %**), **View ▸ Collision ▸ Wireframe** and **View ▸ Collision ▸ Full-height walls** (see Collision), **View ▸ Collision ▸ Show race barriers** (only in Studio's World: the other races' barriers, off by default), **View ▸ Hide selected** (H), **View ▸ Isolate selected** (Shift+H), **View ▸ Show all** (Alt+H), **View ▸ This mod's changes only** (see Hiding props), **View ▸ Hint line** |
+| Edit | **Edit ▸ Undo** and **Edit ▸ Redo**, named by the step they undo or redo (256 steps), **Edit ▸ Duplicate**, **Edit ▸ Delete**, **Edit ▸ Select all of this solid**, **Edit ▸ Drop to ground**, **Edit ▸ Revert look**, **Edit ▸ Rotate 90°**, **Edit ▸ Face camera**, **Edit ▸ Select street** (see Select street), **Edit ▸ Build collision from mesh** (see Collision from a mesh), **Edit ▸ Snap ▸ To surface**, **Edit ▸ Snap ▸ Keep height**, **Edit ▸ Snap ▸ Free** (see Snap modes), **Edit ▸ Collision ▸ Draw wall**, **Edit ▸ Collision ▸ Draw ground** and **Edit ▸ Collision ▸ Remove wall** (see Removed and drawn collision), **Edit ▸ Add road** (see Roads and lanes) |
+| View | **View ▸ Roads** (the road network over the top view), **View ▸ Edit roads** (see Roads and lanes), **View ▸ Show nearest road**, **View ▸ Frame selection** (F), **View ▸ Reset camera** (the region's overview), **View ▸ Top view** (T), **View ▸ Isometric view**, **View ▸ Go to…**, **View ▸ Views ▸ Save view…** and the Views menu's **Delete view** submenu (see Hiding props, views and Go to), **View ▸ Collision ▸ Off**, **View ▸ Collision ▸ Invisible barriers** and **View ▸ Collision ▸ All collision**, **View ▸ Collision ▸ By kind** and **View ▸ Collision ▸ By surface** (see Collision), the Kinds submenu of View ▸ Collision (**View ▸ Collision ▸ Kinds ▸ Invisible walls**, **View ▸ Collision ▸ Kinds ▸ Barriers**, **View ▸ Collision ▸ Kinds ▸ Walls behind scenery**, **View ▸ Collision ▸ Kinds ▸ Road floors**, **View ▸ Collision ▸ Kinds ▸ Floors that are not ground**, **View ▸ Collision ▸ Kinds ▸ Added props'**, **View ▸ Collision ▸ Kinds ▸ Moved props'**, **View ▸ Collision ▸ Kinds ▸ Drawn by this mod**, **View ▸ Collision ▸ Kinds ▸ Show every kind**), the Opacity submenu (**View ▸ Collision ▸ Opacity ▸ 25 %**, **View ▸ Collision ▸ Opacity ▸ 50 %**, **View ▸ Collision ▸ Opacity ▸ 75 %**, **View ▸ Collision ▸ Opacity ▸ 100 %**), **View ▸ Collision ▸ Wireframe** and **View ▸ Collision ▸ Full-height walls** (see Collision), **View ▸ Collision ▸ Show race barriers** (only in Studio's World: the other races' barriers, off by default), **View ▸ Hide selected** (H), **View ▸ Isolate selected** (Shift+H), **View ▸ Show all** (Alt+H), **View ▸ This mod's changes only** (see Hiding props), **View ▸ Hint line** |
 | Race | **Race ▸ New race**, **Race ▸ Test race**, **Race ▸ Test again** (F5), **Race ▸ Drive here** (Shift+F5), **Race ▸ Restart race** (Ctrl+F5), **Race ▸ Drive to record**, **Race ▸ Test without selected props**, **Race ▸ What the game loaded**, **Race ▸ Open game log**, **Race ▸ Save game support file**, **Race ▸ Test car and clock…** |
 | Help | **Help ▸ Controls**: every key, made from the editor's key table |
 
@@ -133,6 +133,7 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `S` | Start tool: a click on the road puts the start line |
 | `X` | Finish tool: a click on the road puts the finish line |
 | `G` | Grid tool: a click on the road adds a grid slot |
+| `A` | AI line tool: a click adds a point to the racing line the opponents drive |
 | `Esc` | Back to Select (a race tool armed); else clear the selection |
 | `RMB + W A S D` | Fly |
 | `RMB + Q / E  (F / R)` | Fly down / up |
@@ -171,9 +172,52 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 
 While the right mouse button is held the tool keys fly the camera instead (W A S D, Q / E).
 
+## Districts
+
+World's **View ▸ Districts** draws the thirteen district records of Bayview's free roam as outlines with the game's names: twelve
+carry a name of the game's table (Jackson Heights, Pigeon Park, Beacon Hill East and West, Hotels, Finance, Fort Union, South
+Market, Stadium, Airport, Coal Harbour East and West) and one carries none (shown as UNNAMED; the table's thirteenth name, El
+Norte, has no record). The game shows a district's name on the screen when you drive in, and from career stage 2 it may start
+Rachel's line for that neighbourhood. Nothing else reads a district, so no edit of one can lock the career
+([asset-format/career.md §12.6](asset-format/career.md#126-edited-districts-the-district-overlay)).
+
+A click on a district's name selects it, and the tree's **Districts** branch lists them with a Show button that flies the
+view there. The layer shows only on free roam's region (L4RA).
+
+### Editing a district
+
+The selected district shows a round handle on every corner and a small one on the middle of every edge. Drag a corner to move it;
+drag a middle to add a corner there. Esc puts it back, and letting go is one step of the mod's history that writes
+`records/district.toml`, so Ctrl+Z takes it back. An outline has 3 to 16 corners, as many as the game's record holds.
+
+The **District** panel in the Properties column has the same by numbers: the **Name** (one of the game's thirteen, or none), each
+corner's position with **+** (a corner halfway to the next one) and **-** (remove it), **Back to the game's own** and **Open its
+row in Data** (the Data page's **World** tab). The command line has `districts show`, `name`, `move`, `insert`, `delete` and
+`reset` ([studio-cli.md](studio-cli.md)).
+
+The panel says what is worth knowing about your edit while you drag, and the Problems list (and `checks run`) has it too, with the
+place on the map. These are warnings; none of them stops a test or an export:
+
+* the outline crosses itself (the game leaves the part between out) or encloses no ground;
+* two districts share ground they did not share before (the game takes the one listed first) or one lies wholly under others;
+* ground that was in the district is in none now (the name shown last stays);
+* an entry that names no district of this install, or whose original value differs here.
+
+A test drive that is running takes a changed district at once. The Changes page has a row per edited district with its name and its
+outline as one value, and says when another mod's outline wins; a mod pack exports the file with the rest.
+
+**How the layer is checked.** `ob_studio::districts` reads the real route data (thirteen records with an outline each, and the
+layer's test agrees with the game's own zone lookup) and checks the edits and every finding on drawn squares; `studio::world_tests`
+draws World with the layer on at the six review sizes for the mouse, keys and pad (both names inside the view, the panel with a
+seeded edit), takes a click on a name and drags a corner and an edge's middle (one step each, Esc, undo). In the game,
+`tests::districts` drives into a renamed and a reshaped district at 30, 60, 120 and 200 frames a second and compares a
+career save with the mod, without it and after it is removed (only the name of the neighbourhood last entered differs while the mod is
+on, and the game clears it when it loads). Shots: `--workspace world --districts [--district N]
+--view top`.
+
 ## Places
 
-World's **View ▸ Places** (P) draws the game's places over the view, read only: the shops, the garage, the car lots,
+World's **View ▸ Places** (P) draws the game's places over the view: the shops, the garage, the car lots,
 the event starts, the hidden cash pickups and the engage tips of Bayview's free roam, each as a lettered marker (S, G,
 C, E, $, T) where the game puts its icon (the centre of the route trigger's ground box, as the minimap and the World
 Map do; [asset-format/career.md §12](asset-format/career.md#12-place-markers-shops-garage-car-lots-race-starts)). A
@@ -197,10 +241,13 @@ Events that share one start move together.
 
 The **Place** panel in the Properties column shows the selected place: how far it was moved, its fields (position x and y,
 and for the experimental ones below, one step each), **Back to where the game puts it** and, for a place with a Data row,
-**Open its row in Data**. **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
+**Open its row in Data** (an event start's event). **Open its position in Data** goes to the place's own row (the Data page's
+**World** tab). **Height, heading of the car's scene and the GPS point** are labelled **Experimental**: the game
 moves a place's trigger, ground box, marker, emitters and GPS point together (traced), but what it does with an unusual
 height, heading or GPS point was not traced, so those fields change the mod only and say so. Nothing is moved outside
-`records/place.toml`; with no entry in it the game's places are the original's, bit for bit.
+`records/place.toml`; with no entry in it the game's places are the original's, bit for bit. Places can be moved, not added or taken away: a save knows
+shops and events by name, so the list stays the game's. The command line has `places show`, `places move` and `places reset`. A
+running test drive takes a moved place the next time it starts.
 
 For an event start the panel answers **Why is this locked** for each event that starts there: whether it opens in some
 play-through, and for every lock the rule it breaks by name and the limit's number
@@ -309,7 +356,7 @@ copy. The same edit is `props swap`, `props tint` and `props look reset` in the 
   pans as before.
 - With **Select**, a click on a race point selects it, a drag moves it, Del removes it, `[` / `]` step through the
   checkpoints. With Checkpoint armed, Shift+click on the route inserts a checkpoint into that leg. Grid adds a
-  slot (8 at most; with a slot selected, a click moves it).
+  slot (8 at most; with a slot selected, a click moves it). AI line adds a point to the AI line (see "AI line").
 - **Properties** of a race: name, mode (circuit, sprint, street X, drift), laps, **Base track** (which race track
   lends the road network, barriers, AI lanes, traffic and opponents; the list names each track's race modes and
   neighbourhood), **Direction** (forward or backward),
@@ -675,6 +722,33 @@ last checkpoint. Checkpoints taken from a track's own route build that track's r
 Custom races are raced through Test race. They do not appear in the career or the Quick Race lists, and their
 results do not count toward the career.
 
+## AI line
+
+A custom race's opponents drive the base track's own racing line. That line follows the base race's course, so where
+your checkpoints leave it the opponents still head the base course's way. The **AI line** tool draws the racing line
+the opponents drive instead: click points along the course in driving order (a click adds after the selected AI line
+point, else at the end; a drag moves a point, Del removes it, each one undo step; the same edits are `race point
+add|move|delete --part ai_line` in the command line). The line is drawn amber over the view, a smooth curve through
+its numbered points; a circuit closes it back to its first point. A line needs 2 points and has at most 256. With
+no AI line the race drives the base track's own line, as before.
+
+In the game the race set-up takes the base track's own racing line away from the opponents (its points stop being start
+points) and adds one record made from your line, sampled every 10 m with the road 16 m wide, and for a circuit adds a race link from its end back to its start
+(the junction type the shipped race files use at a lap's end); a sprint's line runs 60 m past its last point. The
+racing-line speeds are then made for it at the race's load, from its curvature and the class of the field, as for
+any race. Every other record, the traffic roads included, stays as the base track's. Roads and traffic lanes are edited
+with [Roads and lanes](#roads-and-lanes). A race whose course leaves the base race's roads by more than 25 m and has no
+AI line gets a line along the middle of its own course, so its opponents follow it there too.
+The racers' start search uses the line's points as the start points, so the grid should be on or near the line.
+
+In a mod pack the line is the race file's `ai_line` (`ob.race/1.1`, [roads-ai.md](asset-format/roads-ai.md) 3.7): export and import carry it,
+and Studio's Changes page shows it as an "AI line" row of the race. A race without a line is written as `ob.race/1.0`,
+byte for byte as before, so an older Overbright still reads it. A pack with a line: Overbright 0.11 and older read
+the race and **ignore the line without a message**, so the opponents drive the base track's line there (the race
+itself, the checkpoints and the grid are as made); 0.12 and newer drive your line. A race file of a schema newer than
+the game knows (`ob.race/1.2`) is refused with a message that names a newer Overbright. A map mod's `[race]` section
+with an `ai` line is different: 0.11 and older refuse that file as a whole.
+
 ## Collision
 
 The Collision submenu of the View menu draws the game's collision over the 3D view, the top overview and the
@@ -890,6 +964,74 @@ one's place stands to its new neighbours as the region's own models stand to the
 tint and ×1.80 without, ×1.59 against ×2.13 where the two places' light differs by more than ×1.65. The baked
 colours also hold the art's own shading, which no neighbour predicts, so the match is close, not exact.
 
+## Roads and lanes
+
+The cars of the city drive on a road network that is not drawn: a line down the middle of each road with its width and
+its lanes, and the places where one road leads into another. Opponents, traffic and the GPS arrow follow it. A map mod
+can change it. The mod stores only the changes, as one list over the original's roads; with no such mod the game reads
+the original's files byte for byte.
+
+Roads are where cars *want* to drive. They move no asphalt and no wall: a road through a building sends cars into the
+building. Draw ground, take out walls and place props with the other tools.
+
+### In the window
+
+**View ▸ Edit roads** (or **Roads** in the World tree, or **Edit roads** in the Properties column) draws every road over
+the 3D view and the overview. Roads the mod changed have their own colour.
+
+- **Select**: click a road. Its points, its edges and its lanes show, with small arrows for the way each lane is driven.
+- **Move**: drag a point. It stands on the ground where you let go; that is one undo step.
+- **Add road** (also **Edit ▸ Add road**): click the points along the way, then Enter, or click the last point again. An
+  end put on another road is joined to it. Esc takes the last point back.
+- **Add point**: click the place on the selected road. **Delete point** (Del) takes the selected point out.
+- **Split here** cuts an original road in two at the selected point. The parts stay joined, and each has its own lanes.
+- **Join** and a click on another road joins the two where they meet. The panel lists the joins of the mod, each with
+  a button that takes it away.
+- **Delete road** removes an added road. An original road is taken out of the network: no traffic, and no way leads
+  over it; the street still stands. **Reset road** and **Reset point** bring the original back.
+- **Lanes**: the number of lanes each way, the traffic's speed, and whether opponents that choose their own way may turn
+  in. **Width** is the half width left and right, for the whole road or the selected point.
+
+What is wrong with a road shows in the panel while you edit and in **Validation**: a dead end, an end too far from the
+road it joins, a road nothing leads to, points off the ground, a lane beside the road, a road that turns back on itself.
+A click on the finding shows the place.
+
+**Changes** lists each road and each field with Reset, like every other change. A test game that is running starts over
+when roads change, because its cars are already on their way.
+
+### What follows the roads
+
+- **Traffic** drives the lanes of added roads and turns in at their joins.
+- **Opponents that choose their own way** (outruns, the city's racers) turn into an added road when its **Opponents may
+  turn in** is on.
+- **The GPS** finds its way over added roads and no longer over removed ones.
+- **Custom races** may run over added roads: put checkpoints on them. The opponents of a race whose course leaves
+  the base race's roads follow the course itself, unless you drew an [AI line](#ai-line).
+- **Original races** keep their course. Moved points and lanes count there too; added and removed roads do not.
+
+Two mods that change different things add up. Where both change the same point, lanes or road, the one higher in the
+list is used, and the game's log and the launcher say which.
+
+### On the command line
+
+```
+overbright-studio-cli roads show --near -1200,450               # the roads there, with their numbers
+overbright-studio-cli roads show --road 469                     # its points and lanes
+overbright-studio-cli roads put --id by-pass --points "[[-1210,450,13.5],[-1150,480,13.5]]" --start 469 --end 12
+overbright-studio-cli roads lanes --road 469 --forward "[3.5]" --backward "[]"
+overbright-studio-cli roads point move --road 469 --point 3 --position -1178,424,13.25
+```
+
+The others are `roads point add`, `roads point delete`, `roads split`, `roads join`, `roads separate`, `roads delete`
+and `roads reset` ([studio-cli.md](studio-cli.md)). Points count from 0 on the command line and in files, from 1 in the
+window.
+
+A mod pack carries the edits as `world/<REGION>/routes/edits.toml` (`ob.route-edits`,
+[roads-ai.md](asset-format/roads-ai.md) 3.8). Overbright 0.11 and older refuse a map mod with roads.
+
+Code: the engine `crates/ob-formats/src/formats/route_edit`, the mod's side `crates/ob-map/src/tools/map/roads.rs`, the
+live problems `crates/ob-studio/src/roads.rs`, the window `crates/ob-studio-gui/src/editor/road_edit.rs`.
+
 ## Placed lamps
 
 A map mod can place a **lamp**: a new point light at a place you choose, with a colour, a reach and a strength. It is
@@ -1035,8 +1177,8 @@ Open: the original's own pack build is not traced (the cell rule is read from th
   in free roam with 100 props near the car, every one with its own tint (a third also with a swapped texture): 254
   model copies, 367 more draws in a frame of 63 648, and the same frame time as with no look (0.62 to 0.65 ms
   against 0.63 to 0.65 ms, the headless explore bench).
-- Shops, event markers, traffic lanes and AI lanes cannot be edited yet. Drag races are not offered (their lanes
-  are fixed to the drag tracks).
+- Shops and event markers cannot be edited yet. Roads and traffic lanes can (see "Roads and lanes"), but not the traffic
+  lights' crossings. Drag races are not offered (their lanes are fixed to the drag tracks).
 - Copy and paste in text fields use the system's clipboard through the system's own tools (see Studio's
   "Settings and accessibility"); if none is installed they work only inside the editor. The editor's window is Studio's, which is read by screen
   readers.
@@ -1082,7 +1224,14 @@ Header: `name`, `author`, `description` (optional, at most 200 characters each).
 | `[collision.wall]` | `id` (a-z 0-9 - _, unique among the drawn walls and ground), `region`, `from`, `to` (x y z: the wall's ends on the ground, 0.5 to 500 m apart), `height` (0.5 to 50 m), `surface` (0 to 255) |
 | `[collision.ground]` | `id`, `region`, `point` (x y z, 3 to 32 times, an outline that does not cross itself, at most 500 m across), `surface` |
 | `[collision.mesh]` | `id`, `region`, `object` (the id of an added prop), `surface`, `levels` and `flip` (yes or no: how it was built), `face` (64 hex digits, 1 to 8,192 times: the 32-byte face records the build wrote, the object's record) |
-| `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading) |
+| `[road.add]` | `id`, `region`, `point` (x y z left right: the road's middle and its half widths, 2 to 1,000 times), optional `start`, `end` (the roads its ends join: a number or an id), `forward`, `backward` (lane middles, metres right of the road's middle, at most 4 each), `speed` (m/s), `racers` (yes or no) |
+| `[road.point]` | `region`, `road` (an original road's number), `point` (from 0), `at` (x y: where the original has it); at least one of `position` (x y z), `width` (left right) and `remove = yes` |
+| `[road.insert]` | `id`, `region`, `road`, `after`, `at`, `position`, `width`: a new point after point `after` |
+| `[road.split]` | `id` (the later part's), `region`, `road`, `point`, `at` |
+| `[road.lanes]` | `region`, `road`, `at`, `forward`, `backward`, `speed`, `racers` |
+| `[road.remove]` | `region`, `road`, `at` |
+| `[road.join]` | `id`, `region`, `a`, `b`, `at` |
+| `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading), `ai` (x y, repeated, in driving order, at most 256: the AI line; written only when the race has one, so a file without it reads and writes as before; an older Overbright refuses a file with it) |
 
 Every heading is in degrees around +z from +x and is the way the cars face: a grid slot's car, the cars behind
 a start line, the cars crossing a finish line. The game turns a line's heading into its own line markers'

@@ -27,6 +27,9 @@ pub(crate) enum Kind {
     Finished,
     /// Free roam.
     Roam,
+    /// Career free roam with traffic and the encounter racers, an outrun running (the rate gate's `outrun` flow, the
+    /// game's `outrun` shot): the traffic, the encounters and outrun, the style manager and the event cameras.
+    Outrun,
     /// The traffic's sprint run on until a car has knocked a prop over: the props' bodies, their pairs and ground.
     /// Its own world because which tick that happens on follows the race (the 1500-tick traffic world keeps the
     /// rivals' contacts of that moment; a fixed tick would cover the props only by chance).
@@ -36,7 +39,8 @@ pub(crate) enum Kind {
 /// The traffic's race: a city track (the L4RG test tracks' routes carry no traffic lanes).
 const CITY: u16 = 4003;
 
-const KINDS: [Kind; 6] = [Kind::Traffic, Kind::Drift, Kind::Drag, Kind::Finished, Kind::Roam, Kind::KnockedProps];
+const KINDS: [Kind; 7] =
+    [Kind::Traffic, Kind::Drift, Kind::Drag, Kind::Finished, Kind::Roam, Kind::Outrun, Kind::KnockedProps];
 
 /// The race's traffic at level 3 as the game's race set-up gives it (`flow::race_setup`): loaded, the fill planned,
 /// the models drawn and the cars placed.
@@ -113,7 +117,57 @@ pub(crate) fn build(d: &Data, kind: Kind) -> World {
         }
         Kind::Drag => race(EventKind::Drag, 4709, RaceMode::Drag, 0),
         Kind::Roam => crate::tests::world(7),
+        Kind::Outrun => outrun(d),
     }
+}
+
+/// Career free roam ([`crate::roam_tests::roam_world`], the stage's outruns offered) with an outrun just started, as
+/// the game's `outrun` shot sets one up: the player on the longest road of the free-roam routes, at its middle and
+/// along it, until an encounter racer is out; that racer lined up 20 m ahead, both at 20 m/s, and challenged.
+fn outrun(d: &Data) -> World {
+    let view =
+        crate::encounters::CareerView { stage: 1, intro_closed: false, owns_car: true, outrun_wins: 0, outrun_cap: -1 };
+    let mut w = crate::roam_tests::roam_world(d, true, view, Default::default());
+    fn enc(w: &World) -> &crate::Encounters {
+        w.roam.as_ref().and_then(|r| r.encounters.as_ref()).expect("the encounters")
+    }
+    let (at, heading) = {
+        let f = &enc(&w).routes.file;
+        let (ri, r) = f.records.iter().enumerate().max_by_key(|(_, r)| r.points.len()).expect("a road");
+        let c = r.points.len() / 2;
+        let dir = f.direction(ri, c, false);
+        (r.points[c].position, ob_core::detmath::atan2(dir.y, dir.x))
+    };
+    w.drive.place(at, heading);
+    let tick = TickInputs { controls: Controls::default(), dt: 1.0 / 60.0 };
+    for _ in 0..60 * 60 {
+        w.step(&tick);
+        if enc(&w).state == 3 && enc(&w).cars.iter().any(|c| c.active) {
+            break;
+        }
+    }
+    let i = enc(&w).cars.iter().position(|c| c.active).expect("an encounter racer out");
+    let (at, heading) = (w.drive.state.position, w.drive.state.heading());
+    let (s, c) = ob_core::detmath::sin_cos(heading);
+    let fwd = glam::Vec3::new(c, s, 0.0);
+    for frame in 0..12 {
+        if frame == 0 {
+            let line_up = |state: &mut ob_sim::drive::CarState, at: glam::Vec3| {
+                *state = ob_sim::drive::CarState::new(at, heading);
+                state.velocity = fwd * 20.0;
+                state.publish_forward_speed();
+            };
+            line_up(&mut w.drive.state, at);
+            let e = w.roam.as_mut().unwrap().encounters.as_mut().unwrap();
+            line_up(&mut e.cars[i].state, at + fwd * 20.0);
+        }
+        if frame == 1 {
+            w.roam.as_mut().unwrap().encounters.as_mut().unwrap().engage();
+        }
+        w.step(&TickInputs { controls: Controls { throttle: 1.0, ..Default::default() }, dt: 1.0 / 30.0 });
+    }
+    assert!(enc(&w).outrun.is_some(), "the outrun started: state {}, target {:?}", enc(&w).state, enc(&w).target);
+    w
 }
 
 /// The tick's input: full throttle, a little steering.
@@ -168,6 +222,7 @@ fn filled_seen(d: &Data, kind: Kind, seen: &mut BTreeSet<String>) -> World {
         Kind::Drift => 900,
         Kind::Drag => 600,
         Kind::Roam => 400,
+        Kind::Outrun => 600,
         Kind::Finished => 0,
     };
     for _ in 0..n {
@@ -274,6 +329,16 @@ fn check_parts(kind: Kind, v: &serde_json::Value) {
         assert!(!some("/race"), "free roam has no race");
         return;
     }
+    if let Kind::Outrun = kind {
+        assert!(!some("/race"), "free roam has no race");
+        let placed = w["roam"]["traffic"][0]["cars"].as_array().unwrap().iter().filter(|c| !c[1].is_null()).count();
+        assert!(placed > 0, "free roam's traffic on the road");
+        assert!(some("/roam/traffic/1/field"), "the traffic's car field");
+        assert_eq!(len("/roam/encounters/cars"), ob_sim::outrun::CARS, "the encounter racers");
+        assert!(some("/roam/encounters/outrun") || some("/roam/encounters/result"), "an outrun running or its end");
+        assert!(some("/setup/roam/encounters"), "the encounter racers' cars name the setup");
+        return;
+    }
     assert!(some("/race") && some("/race_extra"), "{kind:?}: the race");
     assert!(some("/race/cars/rng") && some("/race_extra/timing"), "{kind:?}: the random streams and the clocks");
     match kind {
@@ -301,7 +366,7 @@ fn check_parts(kind: Kind, v: &serde_json::Value) {
         }
         Kind::Drag => assert!(some("/race/dragger"), "the DragCarController"),
         Kind::Finished => assert!(some("/outcome") && some("/race/me/finished"), "the race's end"),
-        Kind::Roam => unreachable!(),
+        Kind::Roam | Kind::Outrun => unreachable!(),
     }
 }
 

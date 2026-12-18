@@ -5,6 +5,7 @@ use glam::{Mat3, Vec2, Vec3};
 
 use super::*;
 use ob_assets::world::Placement;
+use ob_formats::formats::route_edit::{Lanes, PointKey, RoadKey, RoadPoint};
 use ob_map::tools::map::format::{CollisionEdit, PropRef, RaceKind};
 use ob_map::tools::map::ops::{Change, CollisionKey};
 
@@ -73,6 +74,16 @@ fn tag(op: &Op) -> &'static str {
         Op::RevertLook { .. } => "revert_look",
         Op::PutLamp { .. } => "put_lamp",
         Op::RemoveLamp { .. } => "remove_lamp",
+        Op::PutRoad { .. } => "put_road",
+        Op::EditRoadPoint { .. } => "edit_road_point",
+        Op::InsertRoadPoint { .. } => "insert_road_point",
+        Op::DeleteRoadPoint { .. } => "delete_road_point",
+        Op::SetRoadLanes { .. } => "set_road_lanes",
+        Op::SplitRoad { .. } => "split_road",
+        Op::JoinRoads { .. } => "join_roads",
+        Op::SeparateRoads { .. } => "separate_roads",
+        Op::DeleteRoad { .. } => "delete_road",
+        Op::ResetRoad { .. } => "reset_road",
         Op::RemoveCollision { .. } => "remove_collision",
         Op::DrawWall { .. } => "draw_wall",
         Op::DrawGround { .. } => "draw_ground",
@@ -95,7 +106,7 @@ fn tag(op: &Op) -> &'static str {
         Op::Group { .. } => "group",
     }
 }
-const VARIANTS: usize = 32;
+const VARIANTS: usize = 42;
 
 fn odd_rotation() -> Mat3 {
     Mat3::from_euler(glam::EulerRot::ZYX, 0.3, -0.1, 1.0e-7)
@@ -144,7 +155,7 @@ fn every_op() -> Vec<Op> {
         ],
         races: vec![race.clone()],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     let pt = |part, index| RacePoint { part, index };
     vec![
@@ -168,6 +179,25 @@ fn every_op() -> Vec<Op> {
         Op::RevertLook { key: first.clone() },
         Op::PutLamp { id: "corner".into(), position: Some([1.5, -2.25, 6.0]), colour: Some([255, 190, 110]), radius: Some(30.0), inner: Some(10.0), intensity: Some(1.5) },
         Op::PutLamp { id: "corner".into(), position: None, colour: None, radius: None, inner: None, intensity: None },
+        Op::PutRoad {
+            id: Some("by-pass".into()),
+            points: Some(vec![RoadPoint { position: [0.1, -2.5, 1.0e-7], width: [7.0, 6.5] }; 2]),
+            lanes: Some(Lanes::two_way()),
+            start: Some(RoadKey::Original(469)),
+            end: Some(RoadKey::Added("east".into())),
+        },
+        Op::PutRoad { id: None, points: None, lanes: None, start: None, end: None },
+        Op::EditRoadPoint { road: RoadKey::Original(469), point: PointKey::Index(3), position: Some([1.0, 2.0, 3.0]), width: None },
+        Op::EditRoadPoint { road: RoadKey::Original(469), point: PointKey::Added("point-1".into()), position: None, width: Some([4.0, 5.0]) },
+        Op::InsertRoadPoint { road: RoadKey::Original(469), after: PointKey::Index(3), position: None },
+        Op::DeleteRoadPoint { road: RoadKey::Added("east".into()), point: PointKey::Index(0) },
+        Op::SetRoadLanes { road: RoadKey::Original(469), lanes: Lanes::default() },
+        Op::SplitRoad { road: RoadKey::Original(469), point: PointKey::Index(8), id: None },
+        Op::JoinRoads { a: RoadKey::Original(469), b: RoadKey::Added("east".into()), at: [1.5, -2.0] },
+        Op::SeparateRoads { join: Some("join-1".into()), road: None, end: None },
+        Op::SeparateRoads { join: None, road: Some(RoadKey::Added("east".into())), end: Some(ob_map::tools::map::ops::RoadEnd::End) },
+        Op::DeleteRoad { road: RoadKey::Original(469) },
+        Op::ResetRoad { road: RoadKey::Original(469), point: Some(PointKey::Index(3)) },
         Op::RemoveLamp { id: "corner".into() },
         Op::RemoveCollision { target: CollisionKey::Original(vec![Vec3::new(0.125, -3.5, 2.0e-3); 3]) },
         Op::RemoveCollision { target: CollisionKey::Drawn("wall-1".into()) },
@@ -201,6 +231,15 @@ fn every_op() -> Vec<Op> {
         Op::MovePoint { race: "loop".into(), point: pt(RacePart::Grid, 0), position: Vec3::Z, heading: Some(1.0) },
         Op::MovePoint { race: "loop".into(), point: pt(RacePart::Start, 0), position: Vec3::Z, heading: None },
         Op::DeletePoint { race: "loop".into(), point: pt(RacePart::Checkpoint, 1) },
+        Op::AddPoint {
+            race: "loop".into(),
+            part: RacePart::AiLine,
+            index: Some(0),
+            position: Vec3::new(5.5, 6.5, 0.0),
+            heading: 0.0,
+        },
+        Op::MovePoint { race: "loop".into(), point: pt(RacePart::AiLine, 2), position: Vec3::Z, heading: None },
+        Op::DeletePoint { race: "loop".into(), point: pt(RacePart::AiLine, 1) },
         Op::MoveCheckpoint { race: "loop".into(), index: 0, later: true },
         Op::PutRace { race: "loop".into(), to: race },
         Op::Details { name: "N".into(), author: String::new(), description: "two\nlines".into() },
@@ -269,6 +308,7 @@ fn json_shapes_are_plain() {
         notes: Vec::new(),
         race: None,
         point: None,
+        road: None,
     };
     let json = serde_json::to_string(&change).unwrap();
     assert_eq!(json, r#"{"label":"Add X","changed":true,"added":[{"added":"a1"}]}"#);
@@ -897,4 +937,45 @@ fn a_placed_lamp_is_one_undo_step_lights_the_added_prop_and_a_mod_without_one_is
     assert_ne!(at(&s), unlit, "the lamp comes back with redo");
     while s.undo().is_some() {}
     assert_eq!(s.map.write(), plain);
+}
+
+#[test]
+fn the_ai_line_is_edited_one_undo_step_per_edit_and_saved_in_the_mod_file() {
+    let mut s = session();
+    s.run(Op::NewRace { track: 4001, kind: RaceKind::Circuit, id: None }).unwrap();
+    let r = || "race-1".to_string();
+    let at = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+    let add = |index, x, y| Op::AddPoint { race: r(), part: RacePart::AiLine, index, position: at(x, y), heading: 0.0 };
+    let mut labels = Vec::new();
+    for op in [add(None, 0.0, 0.0), add(None, 100.0, 0.0), add(None, 100.0, 100.0), add(Some(1), 50.0, -10.0)] {
+        let c = s.run(op).unwrap();
+        assert!(c.changed);
+        labels.push(c.label);
+    }
+    assert_eq!(labels, ["Add AI line point 1", "Add AI line point 2", "Add AI line point 3", "Insert AI line point 2"]);
+    assert_eq!(s.map.races[0].ai_line.len(), 4);
+    let point = RacePoint { part: RacePart::AiLine, index: 2 };
+    let c = s.run(Op::MovePoint { race: r(), point, position: at(110.0, 5.0), heading: Some(90.0) }).unwrap();
+    assert_eq!(c.label, "Move AI line point 3");
+    assert_eq!(s.map.races[0].ai_line[2], Vec2::new(110.0, 5.0));
+    assert_eq!(s.run(Op::DeletePoint { race: r(), point: RacePoint { part: RacePart::AiLine, index: 0 } }).unwrap().label, "Delete AI line point 1");
+    assert_eq!(s.map.races[0].ai_line.len(), 3);
+    // A point that is not there, or too far out, changes nothing.
+    assert_eq!(s.run(Op::DeletePoint { race: r(), point: RacePoint { part: RacePart::AiLine, index: 9 } }), Err(Refused::NoPoint));
+    assert_eq!(s.run(add(None, 1e9, 0.0)), Err(Refused::BadValue));
+    // The file holds the line and reads back the same; every edit is one undo step, and undo brings it back.
+    let text = s.map.write();
+    assert_eq!(ob_map::tools::map::format::MapMod::parse(&text).unwrap(), s.map);
+    assert_eq!(text.matches("\nai = ").count(), 3);
+    for expected in [3, 4, 4, 3, 2, 1] {
+        assert_eq!(s.map.races[0].ai_line.len(), expected);
+        s.undo().unwrap();
+    }
+    assert!(s.map.races[0].ai_line.is_empty());
+    assert!(!s.map.write().contains("ai ="), "no line: the file is as it was");
+    // Redo puts the whole line back.
+    for _ in 0..6 {
+        s.redo().unwrap();
+    }
+    assert_eq!(s.map.races[0].ai_line.len(), 3);
 }

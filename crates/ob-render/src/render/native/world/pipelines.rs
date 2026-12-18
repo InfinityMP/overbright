@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use ob_formats::formats::solid::Vertex;
-use ob_formats::formats::texture::Blend;
+use ob_formats::formats::solid_data::Vertex;
+use ob_formats::formats::texture_data::Blend;
 use crate::render::{
     ANIM_MASK_FORMAT, DEPTH_FORMAT, Effect, PipelineKey, TextureImmediates, WET_MASK_FORMAT, WET_MASK_TINT_FORMAT,
     array_layout, bound_arrays, debug_env, frame_layout, make_reflection_layout, make_texture_layout, modern_light, modern_light_bold,
@@ -1140,8 +1140,8 @@ fn make_pipeline_with(
     // fade (location 7) and the `_fade` entry points: at 1 sample the dither
     // discards per pixel; with MSAA it is a per-sample mask (`_ms`; with
     // alpha-to-coverage, `fs_*_coverage_fade`: both sample masks ANDed).
-    // The sample-mask forms are invalid Vulkan SPIR-V as naga writes them
-    // (a scalar `SampleMask`), so the 1-sample forms do not write it.
+    // The 1-sample forms write no sample mask: a discard does the same, and
+    // AMD's own driver is given no mask form (`backend::sample_mask_writes_ok`).
     let fade_attributes = wgpu::vertex_attr_array![7 => Float32];
     let vertex_entry = if key.effect == Effect::Reflect { "vs_reflect" } else { "vs_main" };
     let vertex_entry = if fade > 0 { format!("{vertex_entry}_fade") } else { vertex_entry.to_string() };
@@ -1587,7 +1587,7 @@ mod scene_mode_tests {
 #[cfg(test)]
 mod blend_factor_tests {
     use super::native_blend_factors;
-    use ob_formats::formats::texture::Blend;
+    use ob_formats::formats::texture_data::Blend;
     use wgpu::BlendFactor as F;
 
     /// 0x5BCC40's factors per blend byte 0–6 (jump table 0x5BCF90; bytes

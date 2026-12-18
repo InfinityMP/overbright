@@ -68,7 +68,7 @@ fn a_parked_car_coasts_inactive_on_its_old_walk() {
         for i in [a, b] {
             let c = &mut t.cars[i];
             let (lane, plan) = (c.lane.take(), c.plan.take());
-            crate::sim::traffic::think::pause_traffic(c, lane, plan);
+            ob_world::traffic::think::pause_traffic(c, lane, plan);
         }
         // The world under the first loads at the next stream step.
         t.cars[a].state.streamed = false;

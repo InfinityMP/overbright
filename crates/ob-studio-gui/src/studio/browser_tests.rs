@@ -542,3 +542,102 @@ fn a_model_without_geometry_reads_as_a_helper_and_wears_the_no_picture_mark() {
     let big = shapes(176.0);
     assert!(big.iter().any(|s| matches!(s, egui::Shape::Text(t) if t.galley.text() == super::words::NO_PICTURE)));
 }
+
+/// A mod folder with two sound files for the Mod media chip: one that plays, one that does not.
+fn media_mod(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("ob-media-chip-{tag}-{}", std::process::id()));
+    let good = dir.join("audio/sounds/FE/FE_MB");
+    std::fs::create_dir_all(&good).unwrap();
+    let n = 2205u32;
+    let mut v = b"RIFF".to_vec();
+    v.extend((36 + n * 2).to_le_bytes());
+    v.extend(b"WAVEfmt ");
+    v.extend(16u32.to_le_bytes());
+    v.extend([1, 0, 1, 0]);
+    v.extend(22050u32.to_le_bytes());
+    v.extend(44100u32.to_le_bytes());
+    v.extend([2, 0, 16, 0]);
+    v.extend(b"data");
+    v.extend((n * 2).to_le_bytes());
+    v.extend((0..n).flat_map(|i| (((i as f32 * 0.1).sin() * 8000.0) as i16).to_le_bytes()));
+    std::fs::write(good.join("3.wav"), v).unwrap();
+    std::fs::write(good.join("4.ogg"), b"OggS not a sound").unwrap();
+    dir
+}
+
+#[test]
+fn the_mod_media_chip_lists_checks_removes_and_puts_back_the_mods_files() {
+    let w = region();
+    fn src(w: &World) -> Source<'_> {
+        Source { region: "L4RA", world: w, mod_props: 0, thumbs: None, game: None }
+    }
+    // No mod open: the chip says so and lists nothing.
+    let mut p = page(&w);
+    p.query.kind = Kind::Media;
+    p.ensure(&src(&w));
+    assert!(p.hits().is_empty());
+    // With the mod: both files are listed, the unreadable one with its problem, searched by place or file.
+    let dir = media_mod("chip");
+    p.mod_dir = Some(dir.clone());
+    p.reload_media();
+    p.ensure(&src(&w));
+    assert_eq!(p.hits().len(), 2);
+    p.query.text = "would not".into();
+    p.ensure(&src(&w));
+    assert_eq!(p.hits().len(), 1, "the one the game would not use");
+    p.query.text = "22050".into();
+    p.ensure(&src(&w));
+    assert_eq!(p.hits().len(), 1);
+    p.focus = FIRST_RESULT;
+    assert_eq!(p.activate(), None, "a file is read, not taken anywhere");
+    assert_eq!(p.export_act(), Some(Act::ExportMedia), "Ctrl+E writes them all");
+    assert_eq!(p.media_remove_act(), Some(Act::RemoveMedia { rel: "audio/sounds/FE/FE_MB/3.wav".into() }));
+    // Other chips have no such act.
+    p.query.kind = Kind::Sounds;
+    assert_eq!(p.media_remove_act(), None);
+    // Taken out through the same code as `media remove`, the chip reads again.
+    ob_studio::media_files::remove(&dir, "audio/sounds/FE/FE_MB/3.wav").unwrap();
+    p.reload_media();
+    p.query.kind = Kind::Media;
+    p.query.text.clear();
+    p.ensure(&src(&w));
+    assert_eq!(p.hits().len(), 1);
+    ob_studio::media_files::restore(&dir).unwrap();
+    p.reload_media();
+    p.ensure(&src(&w));
+    assert_eq!(p.hits().len(), 2);
+}
+
+#[test]
+fn the_mod_media_chip_draws_inside_its_slab_at_each_size_with_its_buttons() {
+    let drawn = slab_matrix(
+        "browser Media",
+        || {
+            let mut p = page(&region());
+            p.query.kind = Kind::Media;
+            p.mod_dir = Some(media_mod("slab"));
+            p
+        },
+        |p, _| {
+            let d = &p.last;
+            let mut bad = vec![];
+            if d.chips.len() != Kind::ALL.len() {
+                bad.push("the kind chips".to_string());
+            }
+            // Add a file, Put back and Export all sit in the title line, clear of the search field and each other.
+            if d.buttons.len() < 3 {
+                bad.push("the title line's buttons".into());
+            }
+            for (i, a) in d.buttons.iter().enumerate() {
+                if d.search.is_some_and(|s| s.intersects(*a)) || d.chips.iter().any(|c| c.intersects(*a)) {
+                    bad.push("a button meets the search field or a chip".into());
+                }
+                if d.buttons[..i].iter().any(|b| b.intersects(*a)) {
+                    bad.push("two buttons meet".into());
+                }
+            }
+            bad
+        },
+    );
+    assert!(drawn >= 12, "{drawn}");
+}

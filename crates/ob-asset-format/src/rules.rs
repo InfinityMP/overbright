@@ -55,7 +55,7 @@ pub const RESERVED: &[&str] = &["WLD.16", "WLD.17"];
 rules! {
     Ani1 "ANI.1" "animation.md" r#"An `.eagl` file that is not an ELF32 little-endian relocatable object, lacks the `__AnimationBank` (banks) or `__Skeleton:::` (skeletons) symbol, or whose digest differs from `digest`."#;
     Ani2 "ANI.2" "animation.md" r#"A bank index that differs from its object: channel count, names or order; a skeleton name or bone count."#;
-    Ani3 "ANI.3" "animation.md" r#"A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 64, whose `slots` length differs from `width`, or whose `frames` is 0."#;
+    Ani3 "ANI.3" "animation.md" r#"A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 1,024, whose `slots` length differs from `width`, or whose `frames` is 0."#;
     Ani4 "ANI.4" "animation.md" r#"A bank over the decode limit (4,194,304 values, `crates/ob-formats/src/formats/reader.rs:94`), or a channel name outside §2.3."#;
     Ani5 "ANI.5" "animation.md" r#"Camera tracks over the limits: more groups than the kind allows (3,000 / 256 / 100), more than 255 entries in a track, a name over 13 characters; a group a pack adds with a `key` the merged file already has."#;
     Ani6 "ANI.6" "animation.md" r#"A scene whose `name` differs from its unit's `<NAME>`, is over 15 characters or outside `[A-Za-z0-9_]`, or whose `hash` is not `bin_hash(name)`; a description over 200 characters or outside printable ASCII."#;
@@ -135,6 +135,7 @@ rules! {
     Rec5 "REC.5" "records.md" r#"A `guard` unlike the value in this install's record: the entry is left out, the rest of the file applies (warning)."#;
     Rec6 "REC.6" "records.md" r#"A `record` this install does not have: the entry is left out (warning)."#;
     Rec7 "REC.7" "records.md" r#"An overlay file over 1 MiB."#;
+    Rec8 "REC.8" "records.md" r#"A district's corners next to another pack that changes the number of corners: the strongest pack's outline applies whole, the others' corners are left out; an outline with a new number of corners and a stale `guard` is left out whole (warning)."#;
     Tbl1 "TBL.1" "engine-tables.md" r#"Unknown table name, or `table` unlike the file name."#;
     Tbl2 "TBL.2" "engine-tables.md" r#"The table is not overridable: its class (`fixed`, `formula`, `decoder`, `derived`) is named."#;
     Tbl3 "TBL.3" "engine-tables.md" r#"Shape mismatch: a path that does not exist, an array of the wrong length, a value of the wrong type, an unknown struct field."#;
@@ -266,9 +267,9 @@ rules! {
     Ui10 "UI.10" "ui.md" r#"A `name` or `label` whose hash differs from the stored hash (`fe_hash` for objects and scripts; `bin_hash` of the label or of its upper-case form for labels)."#;
     Ui11 "UI.11" "ui.md" r#"A font with glyph codes not strictly ascending, more than 255 pairs on a glyph, `flags` without bit 0x40000, name or texture blocks over 256 bytes with their NULs, or a `tail` over 4,096 bytes."#;
     Ui12 "UI.12" "ui.md" r#"A font `texture` that resolves to no texture in the layer stack."#;
-    Ui13 "UI.13" "ui.md" r#"One font name twice in one unit, or a language `fonts` entry that neither the language unit nor `frontend/ui/fonts/` holds."#;
-    Ui14 "UI.14" "ui.md" r#"(import) A package or font chunk the model cannot represent exactly: kept whole in the residual and reported."#;
-    Ui15 "UI.15" "ui.md" r#"(import) Two package chunks of one name whose unpacked bytes differ: the first in the original load order is decoded, the other kept and reported."#;
+    Ui13 "UI.13" "ui.md" r#"(import) Two packages or two fonts of one name, letter case aside, in one menu file: the file is kept whole."#;
+    Ui14 "UI.14" "ui.md" r#"(import) A package or font chunk the model cannot represent exactly: its file is kept whole."#;
+    Ui15 "UI.15" "ui.md" r#"Not raised: every menu file keeps its own copy of a package, and the first in the load order is the one the game uses (§3.3)."#;
     Ui16 "UI.16" "ui.md" r#"A `state` colour or rotation, or a track's `base` or `delta`, in another form than the original's words (§3.1, "Exception to conventions §5.3 and §5.4"): a `color` string, a matrix, Euler angles."#;
     Ver1 "VER.1" "versioning.md" r#"A file's schema minor is higher than this reader knows (the message names the release that added it, when known)."#;
     Ver2 "VER.2" "versioning.md" r#"A file's schema major is unknown (neither readable nor migratable)."#;
@@ -285,7 +286,7 @@ rules! {
     Wld7 "WLD.7" "world.md" r#"A rotation or position that is not finite."#;
     Wld8 "WLD.8" "world.md" r#"A visible list longer than 72, or an outline with fewer than 3 points."#;
     Wld9 "WLD.9" "world.md" r#"A scenery link (or a prop instance's `link`) naming no original placement."#;
-    Wld10 "WLD.10" "world.md" r#"A mod pack holding a file of this page other than `placements.toml`, or a base set holding `placements.toml`."#;
+    Wld10 "WLD.10" "world.md" r#"A mod pack holding a file of this page other than `placements.toml` and the files of §4.5, or a base set holding `placements.toml`."#;
     Wld11 "WLD.11" "world.md" r#"A guard that does not match the base set's placement (solid differs or position more than 0.05 m off). Refuses the whole pack (§4.3)."#;
     Wld12 "WLD.12" "world.md" r#"In `placements.toml`: a rotation whose rows are not unit within 0.01 or whose \|det\| < 0.9; a coordinate beyond ±100,000 m."#;
     Wld13 "WLD.13" "world.md" r#"In `placements.toml`: two entries with the same key; an entry with neither `key` nor `id`; `merge` of an original without `guard`; `add` without `id`, `scenery`, `solid` or `position`, or with `key`; an invalid `id`."#;

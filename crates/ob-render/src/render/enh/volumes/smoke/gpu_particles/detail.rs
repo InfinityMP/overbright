@@ -26,7 +26,7 @@ impl Detail {
         gpu: &Gpu,
         tier: u8,
         library: &Library,
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
         targets: &[(wgpu::TextureFormat, u32, u32)],
     ) {
         let Some(params) = tier_params(tier) else { return };
@@ -49,8 +49,8 @@ impl Detail {
         encoder: &mut wgpu::CommandEncoder,
         tier: u8,
         library: &Library,
-        palettes: &[ob_assets::particles::Cubic],
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        palettes: &[ob_formats::formats::effect_data::Cubic],
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
         view: &View,
     ) -> bool {
         self.prepared = false;

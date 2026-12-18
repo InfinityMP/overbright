@@ -9,7 +9,7 @@ use super::*;
 
 /// The field on the grid: each rival's name, car key and grid slot, the
 /// player's slot, the round and the track's first grid position.
-type FieldSeen = (Vec<(String, crate::loads::preload::RivalKey, usize)>, usize, usize, Vec3);
+type FieldSeen = (Vec<(String, ob_world::race::RivalKey, usize)>, usize, usize, Vec3);
 
 fn field(game: &Game, what: &str) -> FieldSeen {
     let Mode::Race(r) = &game.mode else { panic!("{what}: not racing ({})", flow_mode(&game.mode)) };

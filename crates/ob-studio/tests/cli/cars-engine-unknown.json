@@ -1,0 +1,10 @@
+{
+  "command": "cars.engine",
+  "error": {
+    "kind": "usage",
+    "message": "the game has no car NOPE with an engine sound; one of: ALPHA, BRAVO"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

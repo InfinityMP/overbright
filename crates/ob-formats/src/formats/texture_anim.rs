@@ -18,27 +18,11 @@ use anyhow::{Context, Result};
 use super::bundle::Chunk;
 use super::reader::Reader;
 
+pub use super::texture_anim_data::*;
+
 pub const TEXTURE_ANIMATIONS: u32 = 0xB030_0100;
 const RECORDS: u32 = 0x3030_0102;
 const FRAMES: u32 = 0x3030_0103;
-
-#[derive(Clone, Debug)]
-pub struct TextureAnimation {
-    pub name: String,
-    pub hash: u32,
-    pub fps: u32,
-    pub frames: Vec<u32>,
-}
-
-impl TextureAnimation {
-    /// The texture shown at `seconds` since the start.
-    pub fn frame_at(&self, seconds: f32) -> u32 {
-        let n = self.frames.len().max(1);
-        let i = (seconds * self.fps as f32) as usize % n;
-        // No frames (a damaged record): texture 0, which nothing matches.
-        self.frames.get(i).copied().unwrap_or(0)
-    }
-}
 
 pub fn parse_texture_animations(chunk: Chunk<'_>) -> Result<Vec<TextureAnimation>> {
     const RECORD_SIZE: usize = 0x34;
@@ -60,5 +44,3 @@ pub fn parse_texture_animations(chunk: Chunk<'_>) -> Result<Vec<TextureAnimation
     }
     Ok(out)
 }
-
-ob_core::persist!(TextureAnimation { name, hash, fps, frames });

@@ -1,4 +1,5 @@
 use super::*;
+use glam::Quat;
 fn model(weights: [f32;3]) -> SkinnedModel {
     SkinnedModel { hash:0,name:String::new(),textures:vec![0],
         vertices: [Vec3::new(-1.0,-2.0,-1.0),Vec3::new(1.0,2.0,1.0)].into_iter().map(|position|

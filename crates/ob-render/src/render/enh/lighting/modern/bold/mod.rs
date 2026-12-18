@@ -32,7 +32,7 @@ use std::sync::{Mutex, RwLock};
 
 use glam::{Mat4, Vec3};
 
-use ob_formats::formats::lights::WorldLight;
+use ob_formats::formats::light_data::WorldLight;
 use crate::render::lamps::{GpuLamp, Lamp, Occluder};
 
 mod params;

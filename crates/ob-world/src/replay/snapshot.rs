@@ -86,7 +86,7 @@ pub struct TrafficSnapshot {
         BeltState,
         // The paused car's walk, +0x550, +0x77D and the race coordinate
         // (+0x8FC): its road locator (car +0x8D8).
-        (Option<ob_sim::ai::traffic::TrafficLane>, bool, bool, Option<ob_formats::formats::roads::Locator>),
+        (Option<ob_sim::ai::traffic::TrafficLane>, bool, bool, Option<ob_formats::formats::road_data::Locator>),
     )>,
     pub rng: ob_core::game_rng::GameRng,
     pub clock: f32,
@@ -295,6 +295,8 @@ pub struct WorldSnapshot {
     /// The world's collision stamp counters (`World::stamps`: the pair list's order, the contact records'
     /// identities), pairs then records: a restore puts them back.
     pub stamps: (u64, u64),
+    /// Free roam's traffic, encounters and outrun, style manager and event cameras (`World::roam`; None without).
+    pub roam: Option<RoamSnapshot>,
 }
 
 /// What names a world's setup: its region and the player's car, and in a race the event (or the test run), its laps
@@ -304,6 +306,17 @@ pub struct SetupKey {
     pub region: String,
     pub car: String,
     pub race: Option<RaceKey>,
+    /// Free roam's traffic and encounter racers (`World::roam`; None without).
+    pub roam: Option<RoamKey>,
+}
+
+/// Free roam's part of [`SetupKey`]: the cars its traffic and its encounter racers were set up with (their models).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RoamKey {
+    /// The traffic's cars, None without traffic.
+    pub traffic: Option<Vec<String>>,
+    /// The encounter racers' cars, None without the career's encounters.
+    pub encounters: Option<Vec<String>>,
 }
 
 /// A race's part of [`SetupKey`].
@@ -320,8 +333,12 @@ pub struct RaceKey {
 }
 
 impl SetupKey {
-    pub fn of(d: &Drive, race: Option<&Race>) -> SetupKey {
+    pub fn of(d: &Drive, race: Option<&Race>, roam: Option<&crate::Roam>) -> SetupKey {
         SetupKey {
+            roam: roam.map(|r| RoamKey {
+                traffic: r.traffic.as_ref().map(|t| t.cars.iter().map(|c| c.car.name.clone()).collect()),
+                encounters: r.encounters.as_ref().map(|e| e.cars.iter().map(|c| c.car.name.clone()).collect()),
+            }),
             region: d.region.clone(),
             car: d.car.name.clone(),
             race: race.map(|r| RaceKey {
@@ -398,12 +415,20 @@ impl WorldSnapshot {
         stamps: ob_sim::drive::CollisionStamps,
         settings: crate::RaceSettings,
         outcome: Option<&crate::race::RaceOutcome>,
+        roam: Option<&crate::Roam>,
     ) -> Option<WorldSnapshot> {
         if scene_running || race.is_some_and(|r| r.replay.playback.is_some()) {
             return None;
         }
+        // Free roam's state while the encounter racers' cars are still loading has no snapshot (a load on a thread is
+        // no state; the next ticks join it).
+        let roam_state = match roam {
+            Some(r) => Some(RoamSnapshot::take(r)?),
+            None => None,
+        };
         Some(WorldSnapshot {
-            setup: SetupKey::of(d, race),
+            setup: SetupKey::of(d, race, roam),
+            roam: roam_state,
             stamps: (stamps.pairs, stamps.records),
             settings,
             outcome: outcome.cloned(),
@@ -464,7 +489,8 @@ impl WorldSnapshot {
             match (&a.race, &b.race) {
                 (Some(_), None) => "a race (the world is in free roam)".to_string(),
                 (None, Some(_)) => "free roam (the world runs a race)".to_string(),
-                (x, y) => format!("race {x:?} (the world's: {y:?})"),
+                (x, y) if x != y => format!("race {x:?} (the world's: {y:?})"),
+                _ => format!("free roam {:?} (the world's: {:?})", a.roam, b.roam),
             }
         };
         Err(format!("the state belongs to another setup: {what}"))
@@ -481,7 +507,11 @@ impl WorldSnapshot {
         stamps: &mut ob_sim::drive::CollisionStamps,
         settings: &mut crate::RaceSettings,
         outcome: &mut Option<crate::race::RaceOutcome>,
+        roam: Option<&mut crate::Roam>,
     ) {
+        if let (Some(r), Some(snap)) = (roam, self.roam.as_ref()) {
+            snap.restore(r);
+        }
         *settings = self.settings;
         *outcome = self.outcome.clone();
         *stamps = ob_sim::drive::CollisionStamps { pairs: self.stamps.0, records: self.stamps.1 };
@@ -541,5 +571,210 @@ impl WorldSnapshot {
                 .collect();
         }
         *rng = self.rng.clone();
+    }
+}
+
+/// Free roam's state (`World::roam`): its traffic (the race frame's [`TrafficSnapshot`] and [`TrafficExtra`]), the
+/// career's encounters and outrun ([`EncounterSnapshot`]), the free-roam racer's style manager and the event cameras.
+/// What the ticks read from outside (`RoamEnv`: the AI data, the route triggers, the options, the career's side) is
+/// the setup's, as are the cars' models, routes and acceleration curves.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct RoamSnapshot {
+    pub traffic: Option<(TrafficSnapshot, TrafficExtra)>,
+    pub encounters: Option<EncounterSnapshot>,
+    pub style: Option<(ob_sim::drift::StyleManager, f32, f32, ob_sim::style::Misc)>,
+    pub camera: Option<RaceCamera>,
+}
+
+impl RoamSnapshot {
+    /// Free roam's state; None while the encounter racers' cars (or an Outrun Variety car) are still loading.
+    pub fn take(r: &crate::Roam) -> Option<RoamSnapshot> {
+        let encounters = match r.encounters.as_ref() {
+            Some(e) => Some(EncounterSnapshot::take(e)?),
+            None => None,
+        };
+        Some(RoamSnapshot {
+            traffic: r.traffic.as_ref().map(|t| {
+                (
+                    TrafficSnapshot::take(t),
+                    TrafficExtra { field: t.field.clone(), tries: t.tries, filled: t.filled, paused: t.paused },
+                )
+            }),
+            encounters,
+            style: r.style.clone(),
+            camera: r.camera.clone(),
+        })
+    }
+
+    pub fn restore(&self, r: &mut crate::Roam) {
+        if let (Some(t), Some((snap, x))) = (r.traffic.as_mut(), self.traffic.as_ref()) {
+            snap.restore(t);
+            t.field = x.field.clone();
+            t.tries = x.tries;
+            t.filled = x.filled;
+            t.paused = x.paused;
+        }
+        if let (Some(e), Some(snap)) = (r.encounters.as_mut(), self.encounters.as_ref()) {
+            snap.restore(e);
+        }
+        r.style = self.style.clone();
+        r.camera = self.camera.clone();
+    }
+}
+
+/// The career's encounters and outrun (`Encounters`): the manager's and the career's states and clocks, every
+/// racer's car and AI, their collision field, the challenge, the outrun running and the one just ended, the result
+/// message and the opt-in options' state (Outrun Variety's road flags, Road Gap's trail). Not in it: the routes and
+/// their point grid (the set-up's), the racers' models and curves, and a car load still running (no snapshot then).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct EncounterSnapshot {
+    pub state: u8,
+    pub career: u8,
+    pub timer: f32,
+    pub cars: Vec<EncounterCarSnapshot>,
+    pub field: ob_sim::drive::CarField,
+    pub target: Option<usize>,
+    pub icon: bool,
+    pub start: bool,
+    pub outrun: Option<crate::encounters::Outrun>,
+    pub ended: Option<crate::encounters::Outrun>,
+    pub clock: f32,
+    pub race_clock_from: f32,
+    #[serde(with = "ob_core::state_serde::entries")]
+    pub road_prev: std::collections::HashMap<usize, Vec3>,
+    pub road_dt: Option<f32>,
+    pub forward: bool,
+    pub rng: ob_core::game_rng::GameRng,
+    pub result: Option<(bool, Option<i32>, f32, f32)>,
+    pub throttle: usize,
+    pub variety: Vec<bool>,
+    pub road_gap: bool,
+    pub road_trail: ob_sim::outrun::RoadTrail,
+}
+
+/// One encounter racer's state (`EncounterCar` less its model, renderer id and acceleration curve).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct EncounterCarSnapshot {
+    pub belt: BeltState,
+    pub belt_hold: i32,
+    pub belt_block_ticks: i32,
+    pub belt_rating: f32,
+    pub driver_plan: (Vec<Vec3>, f32),
+    pub recovery_pending: bool,
+    pub state: CarState,
+    pub active: bool,
+    pub placed: Option<f32>,
+    pub held: bool,
+    pub done: Option<f32>,
+    pub route: Option<ob_sim::ai::route::RacerRoute>,
+    pub speed: ob_sim::ai::route::SpeedTarget,
+    pub driver: ob_sim::ai::driver::AiDriver,
+    pub controls: ob_sim::drive::AiControls,
+    pub rng: ob_core::game_rng::GameRng,
+    pub unstuck: ob_sim::ai::driver::Unstuck,
+    pub controller: ob_sim::ai::encounter_controller::Controller,
+    pub cap: f32,
+    pub side: ob_sim::ai::actions::PursuitSide,
+}
+
+impl EncounterSnapshot {
+    /// The encounters' state; None while a car load runs (the racers' at the set-up, an Outrun Variety car's).
+    pub fn take(e: &crate::Encounters) -> Option<EncounterSnapshot> {
+        if e.pending.is_some() || e.variety_load.is_some() {
+            return None;
+        }
+        Some(EncounterSnapshot {
+            state: e.state,
+            career: e.career,
+            timer: e.timer,
+            cars: e
+                .cars
+                .iter()
+                .map(|c| EncounterCarSnapshot {
+                    belt: c.belt.clone(),
+                    belt_hold: c.belt_hold,
+                    belt_block_ticks: c.belt_block_ticks,
+                    belt_rating: c.belt_rating,
+                    driver_plan: c.driver_plan.clone(),
+                    recovery_pending: c.recovery_pending,
+                    state: c.state.clone(),
+                    active: c.active,
+                    placed: c.placed,
+                    held: c.held,
+                    done: c.done,
+                    route: c.route.clone(),
+                    speed: c.speed.clone(),
+                    driver: c.driver.clone(),
+                    controls: c.controls,
+                    rng: c.rng.clone(),
+                    unstuck: c.unstuck.clone(),
+                    controller: c.controller.clone(),
+                    cap: c.cap,
+                    side: c.side,
+                })
+                .collect(),
+            field: e.field.clone(),
+            target: e.target,
+            icon: e.icon,
+            start: e.start,
+            outrun: e.outrun.clone(),
+            ended: e.ended.clone(),
+            clock: e.clock,
+            race_clock_from: e.race_clock_from,
+            road_prev: e.road_prev.clone(),
+            road_dt: e.road_dt,
+            forward: e.forward,
+            rng: e.rng.clone(),
+            result: e.result,
+            throttle: e.throttle,
+            variety: e.variety.clone(),
+            road_gap: e.road_gap,
+            road_trail: e.road_trail.clone(),
+        })
+    }
+
+    pub fn restore(&self, e: &mut crate::Encounters) {
+        e.state = self.state;
+        e.career = self.career;
+        e.timer = self.timer;
+        for (c, s) in e.cars.iter_mut().zip(&self.cars) {
+            c.belt = s.belt.clone();
+            c.belt_hold = s.belt_hold;
+            c.belt_block_ticks = s.belt_block_ticks;
+            c.belt_rating = s.belt_rating;
+            c.driver_plan = s.driver_plan.clone();
+            c.recovery_pending = s.recovery_pending;
+            c.state = s.state.clone();
+            c.active = s.active;
+            c.placed = s.placed;
+            c.held = s.held;
+            c.done = s.done;
+            c.route = s.route.clone();
+            c.speed = s.speed.clone();
+            c.driver = s.driver.clone();
+            c.controls = s.controls;
+            c.rng = s.rng.clone();
+            c.unstuck = s.unstuck.clone();
+            c.controller = s.controller.clone();
+            c.cap = s.cap;
+            c.side = s.side;
+        }
+        e.field = self.field.clone();
+        e.target = self.target;
+        e.icon = self.icon;
+        e.start = self.start;
+        e.outrun = self.outrun.clone();
+        e.ended = self.ended.clone();
+        e.clock = self.clock;
+        e.race_clock_from = self.race_clock_from;
+        e.road_prev = self.road_prev.clone();
+        e.road_dt = self.road_dt;
+        e.forward = self.forward;
+        e.rng = self.rng.clone();
+        e.result = self.result;
+        e.throttle = self.throttle;
+        e.variety = self.variety.clone();
+        e.road_gap = self.road_gap;
+        e.road_trail = self.road_trail.clone();
     }
 }

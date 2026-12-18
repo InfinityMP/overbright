@@ -119,7 +119,7 @@ mod tests {
                 d.push(0);
             }
         }
-        assert_eq!(parse_loc(&d), vec!["Yes".to_string(), "No".to_string()]);
+        assert_eq!(ob_asset_format::text_files::save_texts(&d), vec!["Yes".to_string(), "No".to_string()]);
     }
 }
 

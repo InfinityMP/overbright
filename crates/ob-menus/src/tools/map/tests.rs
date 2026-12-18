@@ -87,6 +87,7 @@ fn sample() -> MapMod {
             PropLook { region: "L4RB".into(), key: PropKey::Added("kiosk-7".into()), swaps: Vec::new(), tint: Some([0.0, 2.0, 0.1]) },
         ],
         lamps: vec![PlacedLamp { colour: [0, 40, 255], radius: 12.5, inner: 0.0, intensity: 2.5, ..PlacedLamp::new("blue", "L4RA", Vec3::new(1.5, 2.0, 3.0)) }],
+        roads: Vec::new(),
     }
 }
 

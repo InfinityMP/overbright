@@ -154,6 +154,11 @@ fn glob(pat: &str, text: &str, fold: bool) -> bool {
     go(&norm(pat, fold), &norm(text, fold))
 }
 
+/// [`glob`] for a file path, case ignored.
+pub fn glob_match(pat: &str, text: &str) -> bool {
+    glob(pat, text, true)
+}
+
 /// Whether some string matches both patterns.
 fn glob_meet(a: &[u8], b: &[u8]) -> bool {
     match (a.first(), b.first()) {
@@ -421,6 +426,20 @@ impl Composite {
         subset(input, |f| s.matches_file(f.path))
     }
 
+    /// The kind that wrote `node` of `original`.
+    fn owner(&self, original: &str, node: &Node) -> Option<&'static dyn Kind> {
+        let by_chunk = chunk_id(&node.path).and_then(|id| {
+            self.asked.iter().copied().find(|k| {
+                let s = k.scope();
+                s.chunks != Chunks::Whole && s.matches_file(original) && s.chunks.has(id)
+            })
+        });
+        by_chunk
+            .or_else(|| self.whole_owner(original))
+            // A unit recorded under other scopes than today's: the first kind is the best guess left.
+            .or_else(|| self.members.first().copied())
+    }
+
     fn whole_owner(&self, path: &str) -> Option<&'static dyn Kind> {
         self.members.iter().copied().find(|k| k.scope().chunks == Chunks::Whole && k.scope().matches_file(path))
     }
@@ -500,6 +519,11 @@ impl Kind for Composite {
 
     fn scope(&self) -> Scope {
         Scope::new(&[])
+    }
+
+    fn estimate(&self, unit: &str, file: &super::estimate::EstFile) -> super::estimate::Growth {
+        let (total, basis, _) = super::estimate::estimate_unit(&self.members, unit, std::slice::from_ref(file));
+        super::estimate::Growth { bytes: total - super::estimate::PER_BUNDLE, basis }
     }
 
     fn parts(&self) -> Vec<(&'static str, u32)> {
@@ -601,18 +625,12 @@ impl Kind for Composite {
         node: &Node,
         out: &mut Vec<u8>,
     ) -> Result<(), String> {
-        let by_chunk = chunk_id(&node.path).and_then(|id| {
-            self.asked.iter().copied().find(|k| {
-                let s = k.scope();
-                s.chunks != Chunks::Whole && s.matches_file(original) && s.chunks.has(id)
-            })
-        });
-        let k = by_chunk
-            .or_else(|| self.whole_owner(original))
-            // A unit recorded under other scopes than today's: the first kind is the best guess left.
-            .or_else(|| self.members.first().copied())
-            .ok_or("a unit without kinds")?;
+        let k = self.owner(original, node).ok_or("a unit without kinds")?;
         k.encode(unit, items, original, node, out)
+    }
+
+    fn stored_item(&self, original: &str, node: &Node) -> Option<String> {
+        self.owner(original, node)?.stored_item(original, node)
     }
 
     fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String> {

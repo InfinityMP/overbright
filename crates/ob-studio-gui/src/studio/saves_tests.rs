@@ -613,6 +613,10 @@ fn the_picker_changes_the_car_in_a_slot_with_keys_and_pad() {
     assert!(!s.saves.saves.lines().iter().any(|l| matches!(l, Id::PickSlot(Place::Career(0)))));
     let before = fx.tree();
     focus_on(&mut s, Id::Draft);
+    // A car swap clears what the old car owned: the first Apply warns, the second writes.
+    assert!(texts(&s).iter().any(|l| l.contains("are cleared")), "{:?}", texts(&s));
+    press(&mut s, egui::Key::Enter);
+    assert!(!s.saves.saves.open.as_ref().unwrap().draft.is_empty());
     press(&mut s, egui::Key::Enter);
     let c = s.saves.saves.open.as_ref().unwrap();
     assert_eq!(Field::Car(0).read(&c.save), Value::U(new));
@@ -773,4 +777,56 @@ fn a_build_of_an_added_car_goes_in_the_draft_through_the_real_registry() {
     let open = s.saves.saves.open.as_ref().unwrap();
     assert_eq!(open.draft.added.len(), 1, "the added car is in the draft");
     assert_eq!((open.draft.added[0].car.as_str(), open.draft.added[0].native.as_str()), ("OBTEST", "PEUGOT"));
+}
+
+/// An edit that could break the career shows its warning under the draft; the first Apply writes nothing and says
+/// so, the second writes, and Undo brings the copy back.
+#[test]
+fn a_risky_edit_warns_before_it_is_written_and_can_be_undone() {
+    let fx = Fixture::new("risk");
+    let mut s = fx.studio();
+    s.saves.saves.open_named("RACER").unwrap();
+    s.saves.saves.set_section_named("career").unwrap();
+    s.saves.load(None);
+    focus_on(&mut s, Id::Edit(Field::Stage));
+    press(&mut s, egui::Key::Enter);
+    s.saves.editing = Some("5".into());
+    press(&mut s, egui::Key::Enter);
+    let t = texts(&s);
+    assert!(t.iter().any(|x| x == "This could break the career"), "{t:?}");
+    assert!(t.iter().any(|x| x.contains("jumps ahead")), "{t:?}");
+    let file = fx.work.join("RACER/RACER");
+    let stage = |s: &NativeSave| s.u32(ns::STAGE);
+    assert_eq!(stage(&at(&file)), 2);
+    focus_on(&mut s, Id::Draft);
+    press(&mut s, egui::Key::Enter);
+    assert_eq!(stage(&at(&file)), 2, "the first Apply only warns");
+    assert!(!s.saves.saves.open.as_ref().unwrap().draft.is_empty());
+    press(&mut s, egui::Key::Enter);
+    assert_eq!(stage(&at(&file)), 5);
+    let undo = s.saves.lines().iter().position(|l| *l == super::lists::Line::Save(Id::Undo)).expect("an undo row");
+    s.saves.focus = undo;
+    press(&mut s, egui::Key::Enter);
+    assert_eq!(stage(&at(&file)), 2);
+    // A safe edit needs one Apply.
+    s.saves.load(None);
+    focus_on(&mut s, Id::Edit(Field::Cash));
+    press(&mut s, egui::Key::Enter);
+    s.saves.editing = Some("$ 5,000".into());
+    press(&mut s, egui::Key::Enter);
+    assert!(!texts(&s).iter().any(|x| x == "This could break the career"));
+    focus_on(&mut s, Id::Draft);
+    press(&mut s, egui::Key::Enter);
+    assert_eq!(at(&file).u32(ns::CASH), 5_000);
+}
+
+/// Writes the made-up profiles into the folder named by `OB_SHOT_FIXTURE` (`<dir>/profiles/<NAME>/<NAME>`), so
+/// `overbright-studio --shot --saves-profiles <dir>/profiles` has something to open. Run by hand, never in a gate.
+#[test]
+#[ignore = "writes a fixture for the Studio shots"]
+fn write_the_shot_fixture() {
+    let dir = std::env::var_os("OB_SHOT_FIXTURE").expect("OB_SHOT_FIXTURE names a folder");
+    let f = std::path::Path::new(&dir).join("profiles/RACER/RACER");
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(f, made_up("RACER", 12_000).to_bytes()).unwrap();
 }

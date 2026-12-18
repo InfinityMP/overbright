@@ -29,17 +29,8 @@
 
 use glam::{Mat4, Vec2, Vec3};
 
-use ob_formats::formats::bundle;
-use ob_formats::formats::bundle::{read_f32, read_u32};
+use ob_formats::formats::effect_data::HorizonSource as Source;
 use ob_formats::formats::hash::bin_hash;
-
-/// The light-and-fog record chunk (0x5E01A0).
-pub const CHUNK: u32 = 0x0003_4250;
-/// 0x5E01A0 links only version 2.
-const VERSION: u32 = 2;
-const RECORD: usize = 0x64;
-/// The horizon fog's list (0x88F1C8 + 6 · 8).
-const TYPE: u32 = 6;
 
 /// 0x5DB910's map smoothing distance (0x41A00000).
 const BLEND_DISTANCE: f32 = 20.0;
@@ -49,51 +40,6 @@ const VISIBILITY_MAP: &str = "Horizon Fog Visibility";
 pub const SIDE: usize = 10;
 /// 0x5BB760's 0xA2 triangles.
 pub const INDEX_COUNT: usize = 9 * 9 * 6;
-
-/// One horizon fog source (a type-6 record of chunk 0x34250).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Source {
-    /// +0x0C…+0x14, 0–255.
-    pub colour: [f32; 3],
-    /// +0x20…+0x28.
-    pub position: Vec3,
-    /// +0x2C: from here on the weight is 1.
-    pub full: f32,
-    /// +0x34: nearer than this the weight is 0.
-    pub start: f32,
-}
-
-/// The track file's horizon fog sources, in file order.
-pub fn parse_sources(track_bun: &[u8]) -> Vec<Source> {
-    let mut out = Vec::new();
-    bundle::walk(bundle::chunks(track_bun, 0), &mut |c| {
-        if c.id != CHUNK || c.is_container() {
-            return;
-        }
-        // (body + 0xF) & ~0xF, as 0x5E01AF does with the header + 0x17.
-        let b = c.aligned(16);
-        if b.len() < 0x10 || read_u32(b, 8) != VERSION {
-            return;
-        }
-        let count = read_u32(b, 0xC) as usize;
-        for k in 0..count {
-            let r = 0x10 + k * RECORD;
-            if r + RECORD > b.len() {
-                break;
-            }
-            if read_u32(b, r + 8) != TYPE {
-                continue;
-            }
-            out.push(Source {
-                colour: [read_f32(b, r + 0xC), read_f32(b, r + 0x10), read_f32(b, r + 0x14)],
-                position: Vec3::new(read_f32(b, r + 0x20), read_f32(b, r + 0x24), read_f32(b, r + 0x28)),
-                full: read_f32(b, r + 0x2C),
-                start: read_f32(b, r + 0x34),
-            });
-        }
-    });
-    out
-}
 
 /// One grid vertex (FVF 0x142: position, D3DCOLOR; the UV is unused, see
 /// the docs).
@@ -320,8 +266,8 @@ mod tests {
         let vis: [&[f32]; 4] = [&[0.2], &[1.0], &[0.65], &[0.05]];
         let mut world = testkit::world(&[(VISIBILITY_MAP, vis)]);
         world.horizon_fog = vec![
-            Source { colour: [200.0, 100.0, 50.0], position: Vec3::new(0.0, 900.0, 10.0), full: 600.0, start: 300.0 },
-            Source { colour: [20.0, 140.0, 250.0], position: Vec3::new(500.0, 700.0, 0.0), full: 400.0, start: 100.0 },
+            Source { index: 0, colour: [200.0, 100.0, 50.0], position: Vec3::new(0.0, 900.0, 10.0), full: 600.0, start: 300.0 },
+            Source { index: 0, colour: [20.0, 140.0, 250.0], position: Vec3::new(500.0, 700.0, 0.0), full: 400.0, start: 100.0 },
         ];
         let (mut new, mut old) = (HorizonFog::default(), HorizonFog::default());
         let mut prev = None;
@@ -373,7 +319,7 @@ mod tests {
         // Straight ahead (weight 1), but the identity "projection" puts it
         // at y = (1 − 1000)·−450, far off the screen.
         let s =
-            Source { colour: [200.0, 100.0, 50.0], position: Vec3::new(0.0, 1000.0, 0.0), full: 600.0, start: 300.0 };
+            Source { index: 0, colour: [200.0, 100.0, 50.0], position: Vec3::new(0.0, 1000.0, 0.0), full: 600.0, start: 300.0 };
         let g = grid(&[s], 1.0, &view).unwrap();
         assert_eq!(g.len(), 100);
         // Every vertex stays black.
@@ -389,12 +335,10 @@ mod tests {
     #[test]
     fn weight_ramps_between_start_and_full() {
         let view = View { position: Vec3::ZERO, forward: Vec3::Y, view_projection: Mat4::IDENTITY, size: (640, 480) };
-        let at = |d: f32| Source { colour: [0.0; 3], position: Vec3::new(0.0, d, 0.0), full: 600.0, start: 300.0 };
+        let at = |d: f32| Source { index: 0, colour: [0.0; 3], position: Vec3::new(0.0, d, 0.0), full: 600.0, start: 300.0 };
         assert_eq!(weight(&at(200.0), &view), 0.0);
         assert_eq!(weight(&at(450.0), &view), 0.5);
         assert_eq!(weight(&at(700.0), &view), 1.0);
         assert!(weight(&Source { position: Vec3::new(0.0, -700.0, 0.0), ..at(0.0) }, &view) < 0.0);
     }
 }
-
-ob_core::persist!(Source { colour, position, full, start });

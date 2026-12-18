@@ -1,4 +1,10 @@
 use crate::*;
+use ob_world::ai::mover::belt_car_position;
+use ob_world::ai::racer::{ThinkCtx, road_car};
+use ob_world::ai::rival::HOLD_TICKS;
+use ob_world::encounters::encounter_class;
+use ob_world::encounters::ai::{EncounterCar, EncounterThinkIn, encounter_mover_kind, encounter_mover_timers, encounter_racer_think, encounter_world_notice, reset_encounter};
+use ob_world::explore::{step_explore, step_explore_traced};
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;
@@ -461,7 +467,7 @@ fn encounter_controller_full_fallback_and_reset_lifecycle() {
     let spot = Vec3::new(-220.79, -1577.06, 13.61);
     let heading = Vec2::new(0.9994, -0.0357);
     let player = Vec3::new(-197.13, -1579.65, 13.61);
-    let (pr, pc) = ob_formats::formats::ai_routes::PointGrid::new(&routes.file).nearest(&routes.file, player).unwrap();
+    let (pr, pc) = ob_formats::formats::route_data::PointGrid::new(&routes.file).nearest(&routes.file, player).unwrap();
     let target = routes.file.records[pr].points[pc].position;
     r.state = CarState::new(spot, heading.y.atan2(heading.x));
     r.state.velocity = heading.extend(0.0) * 33.4;
@@ -546,6 +552,14 @@ fn free_roam_loads_in_a_row_draw_new_encounter_cars() {
     assert!(seen.windows(2).all(|w| w[0] != w[1]), "line-ups {seen:?}");
 }
 
+/// Outrun Variety's frame (the row read) on the game's own free-roam state, as the world's tick lends it
+/// (`RoamCareer::encounter_racers`).
+fn variety_frame(game: &mut Game) {
+    let (mut e, d, ai) = (game.sim.encounters.take().unwrap(), game.sim.drive.take().unwrap(), game.sim.ai.take().unwrap());
+    game.outrun_variety_frame(&mut e, &d, &ai);
+    (game.sim.encounters, game.sim.drive, game.sim.ai) = (Some(e), Some(d), Some(ai));
+}
+
 /// Outrun Variety (clone deviation) on: a racer that has been out and
 /// is parked again gets a new car for its slot, of a type not out in
 /// the other slots, by the set-up's rule; its slot stamps kept. Off:
@@ -560,9 +574,9 @@ fn outrun_variety_redraws_a_parked_racer() {
     super::test_isolation::exclusive();
     ob_settings::qol::set_outrun_variety(false);
     game.sim.encounters.as_mut().unwrap().cars[1].active = true;
-    game.outrun_variety_frame();
+    variety_frame(&mut game);
     game.sim.encounters.as_mut().unwrap().cars[1].active = false;
-    game.outrun_variety_frame();
+    variety_frame(&mut game);
     assert!(game.sim.encounters.as_ref().unwrap().variety_load.is_none(), "off: native, no redraw");
     assert_eq!(line_up(&mut game), before);
     let e = game.sim.encounters.as_mut().unwrap();

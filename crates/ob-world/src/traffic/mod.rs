@@ -60,7 +60,7 @@ pub struct TrafficCar {
     /// coordinate, car +0x8FC): set at placement, then moved on each frame
     /// once the car is [`TRAFFIC_LOCATOR_STEP`] from where it was last
     /// asked.
-    pub coord: Option<ob_formats::formats::roads::Locator>,
+    pub coord: Option<ob_formats::formats::road_data::Locator>,
 }
 
 impl TrafficCar {
@@ -74,7 +74,7 @@ impl TrafficCar {
 
     /// The car's race coordinate (car +0x8FC) in a race: its locator's
     /// place (+0x24); its place located on the road until it has one.
-    pub fn race_coord(&self, road: &ob_formats::formats::roads::RoadRoute) -> f32 {
+    pub fn race_coord(&self, road: &ob_formats::formats::road_data::RoadRoute) -> f32 {
         self.coord.map_or_else(|| road.locate_once(self.state.position.truncate()), |c| c.along)
     }
 
@@ -90,9 +90,9 @@ impl TrafficCar {
     /// car that drove off the race road no longer keeps the node it left
     /// it by. (Past 5000 m 0x604750 asks for the car's reset, car +0x96C,
     /// not ported: no traffic lane is that far from its race road.)
-    pub fn refresh_coord(&mut self, road: &ob_formats::formats::roads::RoadRoute, updates: u64) {
+    pub fn refresh_coord(&mut self, road: &ob_formats::formats::road_data::RoadRoute, updates: u64) {
         let p = self.state.position.truncate();
-        let loc = self.coord.get_or_insert_with(|| ob_formats::formats::roads::Locator {
+        let loc = self.coord.get_or_insert_with(|| ob_formats::formats::road_data::Locator {
             threshold: TRAFFIC_LOCATOR_STEP,
             ..Default::default()
         });
@@ -109,11 +109,11 @@ impl TrafficCar {
     /// (0x5DA3E0); then relocated at the car's place (0x5DA340).
     pub fn place_coord(
         &mut self,
-        road: &ob_formats::formats::roads::RoadRoute,
+        road: &ob_formats::formats::road_data::RoadRoute,
         point: Option<(Vec2, f32)>,
         at: Vec2,
     ) {
-        let mut loc = ob_formats::formats::roads::Locator { threshold: TRAFFIC_LOCATOR_STEP, ..Default::default() };
+        let mut loc = ob_formats::formats::road_data::Locator { threshold: TRAFFIC_LOCATOR_STEP, ..Default::default() };
         match point {
             Some((p, c)) => road.locate_at(&mut loc, p, c),
             None => road.locate(&mut loc, at),
@@ -146,7 +146,7 @@ pub struct Traffic {
     /// post-load 0x5E9E90 after 0x578070 closes `BARRIERS_CAREER<stage>`);
     /// None for a race's routes.
     pub stage: Option<u32>,
-    pub routes: ob_formats::formats::ai_routes::RouteFile,
+    pub routes: ob_formats::formats::route_data::RouteFile,
     pub cars: Vec<TrafficCar>,
     /// The pool not yet given its models ([`Traffic::populate`]).
     pub pool: Option<PoolSetup>,
@@ -216,7 +216,7 @@ impl Traffic {
     ) -> Result<Traffic> {
         use ob_sim::ai::traffic::{Crossings, TrafficZone, dense_pool, pool_size};
         let path = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{region}/{}", files.0));
-        let routes = ob_formats::formats::ai_routes::RouteFile::parse(
+        let routes = ob_asset_format::route_files::ai_routes(
             &ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?,
         );
         let paths = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{region}/{}", files.1));

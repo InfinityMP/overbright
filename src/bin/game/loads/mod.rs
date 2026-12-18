@@ -8,7 +8,7 @@ pub(crate) mod read_ahead;
 pub(crate) mod warm;
 
 use crate::*;
-use crate::loads::preload::RivalKey;
+use ob_world::race::RivalKey;
 
 /// A lost race's ending companion (the AI winner riding along,
 /// `SceneCar::from_rival`: a copy of its car with an id of its own, made at

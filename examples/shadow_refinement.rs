@@ -11,7 +11,7 @@ fn main() -> anyhow::Result<()> {
     ob_core::platform::dirs::developer_program();
     let root = ob_core::game_root();
     let world = World::load(&root, "L4RA")?;
-    let routes = ob_formats::formats::ai_routes::RouteFile::parse(&std::fs::read(root.join("TRACKS/ROUTESL4RA/RoutesFreeRoam.bin"))?);
+    let routes = ob_asset_format::route_files::ai_routes(&std::fs::read(root.join("TRACKS/ROUTESL4RA/RoutesFreeRoam.bin"))?);
     let box_ = (Vec3::new(-2.0,-1.0,0.0),Vec3::new(2.0,1.0,1.3));
     let wheels = [Vec3::new(1.3,0.8,0.3),Vec3::new(1.3,-0.8,0.3),Vec3::new(-1.3,-0.8,0.3),Vec3::new(-1.3,0.8,0.3)];
     let mut samples = Vec::new();

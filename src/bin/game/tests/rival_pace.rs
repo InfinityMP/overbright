@@ -2,6 +2,7 @@
 //! grid (diagnostic recorder; compared against the original's memory
 //! reads of the same event).
 use super::*;
+use ob_world::ai::autopilot::Autopilot;
 use super::testkit;
 
 /// Diagnostic: per rival every 0.5 s of race clock, from the green light:

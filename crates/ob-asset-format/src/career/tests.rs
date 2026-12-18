@@ -296,3 +296,22 @@ fn the_players_career_tables_round_trip() {
     assert!(ev.contains("name = \"S2_CIRCUIT_3\""), "readable names");
     eprintln!("{}", got.iter().map(|(p, b)| format!("{p} {}", b.len())).collect::<Vec<_>>().join("\n"));
 }
+
+/// The experimental list names real editable fields (so a renamed field cannot leave a stale entry), gives a reason
+/// for each, and leaves the traced ones unlabelled.
+#[test]
+fn experimental_values_are_editable_fields_with_a_reason() {
+    for (kind, shape, why) in UNTRACED {
+        assert!(!why.is_empty(), "{kind}.{shape}");
+        let keys: Vec<String> = records::catalog(kind).iter().map(|f| f.key.clone()).collect();
+        let hits = keys.iter().filter(|k| untraced(kind, k).is_some()).count();
+        assert!(hits > 0, "{kind}.{shape} matches no editable field of {keys:?}");
+    }
+    assert!(untraced("event", "race.3.laps").is_some() && untraced("event", "race.0.laps").is_some());
+    assert!(untraced("track", "drag_fill_m.1").is_some() && untraced("stage", "skill.0").is_some());
+    for (kind, key) in [("event", "purse"), ("stage", "skill_wins"), ("sponsor", "bonus"), ("track", "start_gap_m.0"), ("trick", "points"), ("event", "laps")] {
+        assert!(untraced(kind, key).is_none(), "{kind}.{key} is traced");
+    }
+    // A pattern only matches its own kind.
+    assert!(untraced("track", "throttle").is_none() && untraced("stage", "traffic").is_none());
+}

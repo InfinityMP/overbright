@@ -4,7 +4,7 @@ crates/ob-asset-format/src/bundle.rs	4	the base set's own bundles (open, open_sh
 crates/ob-asset-format/src/docs.rs	1	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/engine_sounds.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/engine_tables.rs	1	the player's packs, mods and importers (user-chosen paths)
-crates/ob-asset-format/src/graduate.rs	5	the import and the base set itself (the game folder is the import's source)
+crates/ob-asset-format/src/graduate.rs	6	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/import.rs	8	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/modpack.rs	4	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/modpack/items.rs	2	the player's packs, mods and importers (user-chosen paths)
@@ -59,15 +59,18 @@ crates/ob-assets/src/car/added.rs	2	the player's packs (user-chosen paths): a pa
 crates/ob-assets/src/car/addon_parts.rs	4	the player's packs (user-chosen paths): a pack's add-on parts file
 crates/ob-assets/src/car/addon_vinyls.rs	1	the player's packs (user-chosen paths): a pack's vinyls file and its pictures
 crates/ob-assets/src/car/registry_view.rs	1	the player's packs (user-chosen paths): a pack's added-car records file, read for Studio's registry view
+crates/ob-assets/src/mod_packs/anims.rs	2	the player's mod packs' animation files (user-chosen paths)
 crates/ob-assets/src/mod_packs/content.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/convert.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/credits.rs	1	the player's mod credits file (a user-chosen folder)
 crates/ob-assets/src/mod_packs/inside.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/pack_export.rs	13	the player's packs, mods and importers (user-chosen paths)
-crates/ob-assets/src/mod_packs/pack_carry.rs	1	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art and fonts
+crates/ob-assets/src/mod_packs/pack_carry.rs	5	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art, fonts, menu packages, replacement sounds and movies, credits and save texts
 crates/ob-assets/src/mod_packs/sidecar.rs	3	the program's own data: the save sidecar beside the profiles (Overbright's own small file, never a game file: its packs, its added cars' slots and its add-on parts)
 crates/ob-assets/src/mod_packs/strings.rs	3	the player's mod packs' strings and language files (user-chosen paths)
-crates/ob-assets/src/mod_packs/ui_art.rs	2	the player's mod packs' UI art files (user-chosen paths)
+crates/ob-assets/src/mod_packs/text_files.rs	2	the player's mod packs' credits and save texts (user-chosen paths)
+crates/ob-assets/src/mod_packs/ui_art.rs	3	the player's mod packs' UI art files (user-chosen paths)
+crates/ob-assets/src/mod_packs/world_files.rs	2	the player's mod packs' world files (user-chosen paths)
 crates/ob-menus/src/overlay/system/sources.rs	13	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-pad/src/pad/ff_out.rs	2	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-pad/src/pad/host.rs	1	a developer tool or an override folder from the environment
@@ -96,11 +99,19 @@ src/bin/game/enh/replay.rs	3	the run file named on the command line (--replay): 
 crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (user-chosen paths)
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
-src/bin/game/flow/live_apply.rs	1	own data: the Studio mod folder's records and tables files, read only in a run started with --studio-link
+src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tables and strings files, read only in a run started with --studio-link
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
+crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
+crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)
 crates/ob-net/src/portmap.rs	1	system files (/proc/net/route, the default route's gateway for the NAT-PMP request)
 crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state file (ob.state) the player or a tester names
+src/bin/game/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
 crates/ob-assets/src/mod_packs/gameplay.rs	1	the player's packs and mods (user-chosen paths): the gameplay files a run file's data hash covers (tests write their own scratch files)
+crates/ob-asset-format/src/graduate/estimate.rs	1	the size of a bundle of the base set (the estimate checked against a set)
+crates/ob-assets/src/media/audio.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file

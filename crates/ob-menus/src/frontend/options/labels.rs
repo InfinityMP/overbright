@@ -200,6 +200,11 @@ pub const SAVED_RACE: u32 = 0xC1_04E1_02;
 pub const LET_BACK_IN: u32 = 0xC1_04E1_03;
 /// The title the removed-players strip gives an entry before the player's name is set.
 pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
+/// The Quick Race mode strip's entry for a verified-play server's time trials (listed only with Online and verified
+/// play on and a server listed).
+pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
+/// The title the trial strips give an entry before its own text is set.
+pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -349,6 +354,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         SAVED_RACE => "Saved Race",
         LET_BACK_IN => "Let Player Back In",
         REMOVED_PLAYER => "Removed Player",
+        TIME_TRIALS => "Time Trials",
+        TRIAL_ENTRY => "Time Trial",
         _ => return None,
     })
 }

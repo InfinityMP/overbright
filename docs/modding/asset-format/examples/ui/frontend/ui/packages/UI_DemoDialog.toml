@@ -1,5 +1,5 @@
 # A small made-up menu package: a group with a backing image and a title.
-# ob.fe-package (ui.md 3.1). Values are invented; hashes are bin_hash of the names shown.
+# ob.fe-package (ui.md 3.1). Values are invented; object and script hashes are bin_hash of the names shown.
 schema = "ob.fe-package/1.0"
 name = "UI_DemoDialog.fng"
 path = "fe\\ui_demodialog.fng"

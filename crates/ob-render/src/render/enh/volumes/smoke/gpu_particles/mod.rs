@@ -20,7 +20,8 @@
 //! queued per 1/60 s world update and replayed by [`Detail::prepare`] at the
 //! next draw), so the emit rules and timing stay native.
 
-use ob_assets::particles::{Description, Library, Particle};
+use ob_assets::particles::{Library, Particle};
+use ob_formats::formats::effect_data::Description;
 use crate::render::Gpu;
 use crate::render::camera::Camera;
 use glam::{Mat4, Vec3};
@@ -40,7 +41,8 @@ use gpu_smoke::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_assets::particles::{Cubic, Emitter, System};
+    use ob_assets::particles::{Emitter, System};
+    use ob_formats::formats::effect_data::Cubic;
 
     fn smoke_library() -> Library {
         let mut d = Description { name: "XETT_RoadSk_SmkA".into(), ..Default::default() };

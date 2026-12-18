@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::SceneCrowd;
 
 /// The flare pools for this frame: 0x48AC00 (the last frame's end:
 /// emptied; the blink, stepped by the frame time on the tick
@@ -95,7 +97,7 @@ pub(crate) fn flag_girl_lights(d: &mut Drive, c: Option<(&SceneCrowd, f32)>) {
     }
     d.world.scene_lights = flares
         .into_iter()
-        .map(|(tip, _)| ob_formats::formats::lights::WorldLight {
+        .map(|(tip, _)| ob_formats::formats::light_data::WorldLight {
             kind: 2,
             sub: 2,
             on: true,

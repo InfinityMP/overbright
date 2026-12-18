@@ -27,7 +27,7 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use ob_formats::formats::lights::WorldLight;
+use ob_formats::formats::light_data::WorldLight;
 
 use crate::render::{FrameParams, FrameUniform, Gpu, PassCull, TextureRef, WorldCore, WorldRenderer, WorldView};
 mod records;

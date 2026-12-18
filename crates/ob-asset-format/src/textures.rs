@@ -15,14 +15,16 @@
 //!   a damaged pack) is kept whole, byte for byte.
 //!
 //! `<file>` is the original file's path in lower case with every character outside `[a-z0-9-]` as `_` and no
-//! extension; `<n>` counts the packs of the file in the file's order. A whole-file JDLZ file (`FrontB.lzc`) is kept as
-//! it is: it cannot be served again from its decoded content.
+//! extension; `<n>` counts the packs of the file in the file's order. A whole-file JDLZ file is kept as it is: it cannot
+//! be served again from its decoded content. `FrontB.lzc`'s packs are items all the same, beside the kept file (the
+//! kind `textures-frontb`, [`crate::ui::TEXTURES_FRONTB`]).
 //!
 //! The kind holds the model of the engine's parser (`ob_formats::formats::texture::Texture`) for Eq1; the loader that
 //! the game uses is the next slice's. Two kinds share the code: `textures` (every unit with packs) and
 //! `textures-globalb`, a plug-in of the cars kind for the packs inside `GLOBAL/GLOBALB.BUN`.
 
 pub mod image;
+pub mod ktx2;
 pub mod set;
 
 use crate::digest::Digest;
@@ -136,7 +138,7 @@ fn make_set(p: &Parsed, dir: &str) -> Set {
     let mut textures = Vec::with_capacity(imgs.len());
     for ((t, rec), img) in p.textures.iter().zip(&imgs) {
         let mut rec = rec.clone();
-        rec.image = format!("{n}/{:08X}.{}", t.hash, image::extension(img.format, img.mips));
+        rec.image = format!("{n}/{:08X}.{}", t.hash, image::extension_in(!p.plain, img));
         textures.push(rec);
     }
     Set { info: p.info.clone(), textures }
@@ -175,7 +177,7 @@ fn build(pack: Chunk<'_>, at: usize, whole: &[u8], dir: &str, p: Parsed) -> Opti
     for (rec, img) in set.textures.iter().zip(&imgs) {
         items.push(Item {
             path: format!("{}/{}", dir.rsplit_once('/')?.0, rec.image),
-            bytes: image::write(img).ok()?,
+            bytes: image::write_in(!p.plain, img).ok()?,
             stored: true,
         });
     }
@@ -267,6 +269,56 @@ pub fn open_packs(path: &std::path::Path, keep: Option<&(dyn Fn(u32) -> bool + S
 /// [`open_packs`] with the packs one after the other: the textures of the file.
 pub fn open_textures(path: &std::path::Path, keep: Option<&(dyn Fn(u32) -> bool + Sync)>) -> Option<Vec<Texture>> {
     open_packs(path, keep).map(|p| p.into_iter().flatten().collect())
+}
+
+fn pack_chunks(file: &[u8]) -> Vec<Chunk<'_>> {
+    let mut packs = Vec::new();
+    bundle::walk(bundle::chunks(file, 0), &mut |c| {
+        if c.id == bundle::id::TEXTURE_PACK {
+            packs.push(c);
+        }
+    });
+    packs
+}
+
+/// The textures of every texture pack in the bytes of a game file, one result per pack in the file's order.
+pub fn packs_of(file: &[u8]) -> Vec<Result<Vec<Texture>, String>> {
+    pack_chunks(file).into_iter().map(|p| engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))).collect()
+}
+
+/// [`packs_of`] with the packs at the file's top level only (the scene bundles are read so).
+pub fn top_packs_of(file: &[u8]) -> Vec<Result<Vec<Texture>, String>> {
+    let packs = bundle::chunks(file, 0).filter(|c| c.id == bundle::id::TEXTURE_PACK);
+    packs.map(|p| engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))).collect()
+}
+
+/// [`packs_of`] one pack after the other; the first pack that does not read is the error.
+pub fn textures_of(file: &[u8]) -> Result<Vec<Texture>, String> {
+    let mut out = Vec::new();
+    for p in pack_chunks(file) {
+        out.extend(engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))?);
+    }
+    Ok(out)
+}
+
+/// The textures of the game file at `path` whose hash is one of `hashes`: from the open items, else from the
+/// original, of which only the packs' headers and the images asked for are touched (the file stays mapped). A pack that
+/// does not read gives none; a file that is not there gives none.
+pub fn pick_textures(path: &std::path::Path, hashes: &[u32]) -> Vec<Texture> {
+    let want = |h: u32| hashes.contains(&h);
+    let mut found = match open_textures(path, Some(&want)) {
+        Some(t) => t,
+        None if hashes.is_empty() => Vec::new(),
+        None => match ob_core::cache::SourceBytes::open(path) {
+            Ok(data) => {
+                let packs = pack_chunks(&data).into_iter();
+                packs.filter_map(|p| engine::parse_texture_pack_where(p, &want).ok()).flatten().collect()
+            }
+            Err(_) => Vec::new(),
+        },
+    };
+    found.retain(|t| want(t.hash));
+    found
 }
 
 fn open_items(
@@ -376,8 +428,13 @@ fn texture_of_item(r: &Rec, name: &str, item: ob_core::cache::Bytes) -> Result<T
         let v = image::view_dds(&item).map_err(|m| format!("{name}: {m}"))?;
         let data = item.slice(v.data.clone()).ok_or_else(|| format!("TEX.11 {name}: the levels lie outside the item"))?;
         ((v.format, v.width, v.height, v.mips), data, item[v.palette.clone()].to_vec())
+    } else if name.ends_with(".ktx2") {
+        // Zstandard levels are inflated here, each to the size its image says (bounded, ktx2.rs).
+        let v = ktx2::view(&item).map_err(|m| format!("{name}: {m}"))?;
+        let data = v.data(&item).map_err(|m| format!("{name}: {m}"))?;
+        ((v.format, v.width, v.height, v.mips), data.into(), v.palette)
     } else {
-        return Err(format!("TEX.12 {name}: an image that is neither PNG nor DDS"));
+        return Err(format!("TEX.12 {name}: an image that is neither PNG, DDS nor KTX 2.0"));
     };
     if shape.1 != u32::from(r.width) || shape.2 != u32::from(r.height) {
         return Err(format!(
@@ -397,8 +454,40 @@ fn is_globalb_item(p: &str) -> bool {
     p.starts_with("textures/global_globalb/")
 }
 
+/// The items of the packs inside `FRONTEND/FrontB.lzc`: the kind `textures-frontb`'s ([`crate::ui::TEXTURES_FRONTB`]).
+pub(crate) fn is_frontb_item(p: &str) -> bool {
+    p.starts_with("textures/frontend_frontb/")
+}
+
+/// The items of every pack of `content`, what the packed file `path` unpacks to; None when a pack is not representable
+/// (a file is written with all its packs or none).
+pub(crate) fn items_of_content(path: &str, content: &[u8]) -> Option<Vec<Item>> {
+    let mut out = Vec::new();
+    for (n, pack) in packs(content).into_iter().enumerate() {
+        let at = pack.offset - 8;
+        let whole = content.get(at..pack.offset + pack.body.len())?;
+        let dir = set_path(path, n);
+        out.extend(build(pack, at, whole, dir.trim_end_matches(".toml"), classify(pack)?)?.items);
+    }
+    Some(out)
+}
+
+/// The engine's textures of the packs of files given as (path, content).
+pub(crate) fn content_model(files: &[(&str, std::borrow::Cow<[u8]>)]) -> Packs {
+    let mut m: Vec<(String, Vec<Texture>)> = Vec::new();
+    for (path, content) in files {
+        let packs: Option<Vec<Parsed>> = packs(content).into_iter().map(classify).collect();
+        for (n, p) in packs.into_iter().flatten().enumerate() {
+            let key = set_path(path, n).trim_end_matches(".toml").to_string();
+            m.push((key, p.textures.into_iter().map(|(t, _)| t).collect()));
+        }
+    }
+    m.sort_by(|a, b| a.0.cmp(&b.0));
+    Packs(m)
+}
+
 /// The model of the open files: the textures of every set item `keep` names.
-fn open_model(items: &dyn ItemSet, keep: impl Fn(&str) -> bool) -> Result<Box<dyn Model>, String> {
+pub(crate) fn open_model(items: &dyn ItemSet, keep: impl Fn(&str) -> bool) -> Result<Box<dyn Model>, String> {
     let mut m: Vec<(String, Vec<Texture>)> = Vec::new();
     for path in items.paths().into_iter().filter(|p| is_set_item(p) && keep(p)) {
         let textures = read_set_textures(items, &path)?;
@@ -472,9 +561,31 @@ impl Session for TexSession {
     }
 }
 
+/// Growth by measurement (graduate::estimate, import.md §10), on a fully graduated reference set. A car's vinyl pack
+/// decodes to the game's fixed set of 1,787 to 1,791 images of 512 x 512 palette pixels; as KTX 2.0 with Zstandard
+/// levels they are 21.6 to 22.4 MB, whatever the pack's size (12 to 17 MB, a larger one only keeps more of the
+/// original as its shadow), plus the set's 0.27 MB of records; the shadow stays beside them.
+const VINYL_RATES: &[crate::graduate::estimate::Rate] = &[crate::graduate::estimate::Rate {
+    pattern: "CARS/*/VINYLS.BIN",
+    min_size: 8 << 20,
+    fixed: 23_000_000,
+    permille: 1_010,
+}];
+const TABLE: &[(&str, u32)] = &[
+    ("CARS/TEXTURES.BIN", 4_900),
+    ("CARS/WHEELS/TEXTURES.BIN", 2_800),
+    ("CARS/*/TEXTURES.BIN", 3_000),
+    ("FRONTEND/MAGAZINES_STREAMING_*", 2_100),
+    ("FRONTEND/*", 1_650),
+    ("GLOBAL/GLOBALB.LZC", 2_500),
+];
+
 impl Kind for Textures {
     fn name(&self) -> &'static str {
         "textures"
+    }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured_rates(file, VINYL_RATES, TABLE, crate::graduate::estimate::PLAIN)
     }
 
     fn since_epoch(&self) -> u32 {
@@ -484,7 +595,9 @@ impl Kind for Textures {
 
     fn version(&self) -> u32 {
         // 2: set files are stored (read in place); a file is graduated with all its packs or none.
-        2
+        // 3: the images of block-compressed packs (vinyls, car textures, magazines) are KTX 2.0 files with
+        // Zstandard levels (ktx2.rs); a set of version 2 reads as it is and is re-derived by `plan`.
+        3
     }
 
     fn scope(&self) -> Scope {
@@ -507,7 +620,8 @@ impl Kind for Textures {
                 "CARS/*/TEXTURES.BIN",
                 "CARS/*/VINYLS.BIN",
             ])
-            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc"])
+            // `FrontB.lzc` is packed as a whole: `textures-frontb` writes the packs of its content.
+            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "FRONTEND/FrontB.lzc", "SDATA/sdat.viv"])
             .chunks(Chunks::Ids(&[set::TEXTURE_PACK]))
     }
 
@@ -545,7 +659,7 @@ impl Kind for Textures {
     }
 
     fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
-        open_model(items, |p| !is_globalb_item(p))
+        open_model(items, |p| !is_globalb_item(p) && !is_frontb_item(p))
     }
 }
 
@@ -559,6 +673,9 @@ impl Kind for TexturesGlobalB {
     fn name(&self) -> &'static str {
         "textures-globalb"
     }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
+    }
 
     fn since_epoch(&self) -> u32 {
         4
@@ -566,7 +683,9 @@ impl Kind for TexturesGlobalB {
 
     fn version(&self) -> u32 {
         // 2: set files are stored (read in place); a file is graduated with all its packs or none.
-        2
+        // 3: the images of block-compressed packs (vinyls, car textures, magazines) are KTX 2.0 files with
+        // Zstandard levels (ktx2.rs); a set of version 2 reads as it is and is re-derived by `plan`.
+        3
     }
 
     fn scope(&self) -> Scope {

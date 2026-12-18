@@ -503,7 +503,7 @@ treated as absent would change the order and the counts a native save follows (�
 **Extension point (career events).** Once the career's evaluation of events is traced (§10, open point 1), a minor
 version may allow `add` of `event` items keyed
 `event:<pack>:<id>` (their hash `bin_hash("<pack>:<id>")` checked against the stack, CONV.15), with a reserved
-`marker` route trigger added by the same pack ([roads-ai.md](roads-ai.md) §4, `ob.route-edits`), a reserved field
+`marker` route trigger added by the same pack ([roads-ai.md](roads-ai.md) §4, a later minor of `ob.route-edits`), a reserved field
 `races[].race` naming a custom race (`race:<pack>:<id>`) instead of a base track, and progress kept only in the save
 sidecar (§1.2). Such packs run in a career profile of their own. Added events go after the originals
 (layering §3.3), so the open-event picker's order over the original table stays as it is. Until then `add` is
@@ -721,6 +721,58 @@ the shop's world-animation instance (the doors), scenery around the old place (a
 is the author's to clear), and the road under the GPS point. Entries follow the usual rules: a stale `guard`
 (`REC.5`) or an unknown place (`REC.6`) leaves that entry out with a log line, and with no `place` overlay nothing
 here runs: every trigger, marker and emitter is the original's, bit for bit.
+
+A place cannot be added or taken away: a save keeps shops and events by their hash, an overlay changes fields of a
+record and never the list, and a shop without its trigger would stay in the save with no way in. A race start can be moved
+onto another place instead.
+
+### 12.6 Edited districts: the `district` overlay
+
+A district is a route trigger of kind 0x11 in free roam's region (docs/formats/career-1.md, "Triggers"). The record overlay
+kind `district` ([records.md](records.md)) changes it; `records/district.toml` names it by the game's own name for it:
+
+```toml
+schema = "ob.record-overlay/1.0"
+kind = "district"
+
+[[set]]
+record = "AIRPORT"
+field = "name"
+value = "EL_NORTE"
+guard = "AIRPORT"
+
+[[set]]
+record = "STADIUM"
+field = "p.2.x"
+value = 812.5
+guard = 790.0
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | which of the game's thirteen names (0x800C38) the district has, or `none`: `JACKSON_HEIGHTS`, `PIGEON_PARK`, `BEACON_HILL_EAST`, `BEACON_HILL_WEST`, `HOTELS`, `FINANCE`, `FORT_UNION`, `EL_NORTE`, `SOUTH_MARKET`, `STADIUM`, `AIRPORT`, `COAL_HARBOUR_EAST`, `COAL_HARBOUR_WEST` |
+| `points` | the number of corners, 3 to 16 (the record holds 16) |
+| `p.<k>.x`, `p.<k>.y` | corner `k` (from 0) on the ground, in metres, ±100,000 |
+
+The ground box (+0x20..+0x2C) is worked out from the corners. The height, the direction and the GPS point of the record are no
+fields: nothing reads them for this kind (**traced**).
+
+**What reads a district** (**traced**: every caller of 0x5D9C00 and 0x5D9C80 in the original). 0x5D9C00 is asked for kind 0x11 in two places
+only, and no kind mask given to 0x5D9C80 has bit 0x11:
+
+* 0x5EB050, the player's update in career free roam: the first record holding the car is the player's zone (looked up while there
+  is none, or every 8th frame). A change of zone shows the district's name on the screen (the HUD's `Region_Message`, 0x4A9E70)
+  and, from career stage 2, may start Rachel's neighbourhood line (0x525660, docs/formats/audio.md).
+* 0x525660 itself: the zone an open event's marker lies in, for that same line.
+
+No event, shop, stage, barrier, traffic zone or map reads a district (areas open by the stage's barrier groups,
+docs/formats/cars-1.md), so an edited district cannot lock the career. A save keeps one thing of a district: the name hash of the
+neighbourhood last entered (the hints' +0x1C), always one of the game's thirteen, which the original sets to 0 when it loads a
+career (0x529240). So a career saved with the pack loads without it and saves as if the pack had never been there.
+
+**Merging** follows `REC.8`: two packs that move corners of one outline merge corner by corner while neither changes their number;
+else the strongest pack's outline applies whole. With no `district` overlay nothing here runs and every record is the
+original's, bit for bit.
 
 ### 12.4 Open
 

@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::progress::race_laps;
+use ob_world::race::COUNTDOWN;
 
 pub(crate) mod boot;
 pub(crate) mod env;

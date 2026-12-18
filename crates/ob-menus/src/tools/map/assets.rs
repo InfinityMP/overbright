@@ -4,11 +4,13 @@
 //! them in memory (tests, tools that bring their own). The editor's panels read only through
 //! [`MapAssets`], never the game's files directly.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use ob_formats::formats::roads::RoadNet;
+use ob_formats::formats::road_data::RoadNet;
+use ob_map::tools::map::roads::RoadNetwork;
 use crate::frontend::career::CareerData;
 use crate::frontend::career::tracks::Track;
 
@@ -99,6 +101,14 @@ pub trait MapAssets {
     fn track_route(&self, _track: u16) -> Vec<glam::Vec2> {
         Vec::new()
     }
+    /// The region's open-world route file as the original has it (empty: unreadable): what the road edits are
+    /// shown and checked on.
+    fn roads_file(&self, _region: &str) -> Vec<u8> {
+        Vec::new()
+    }
+    /// From now on [`MapAssets::road_net`] and [`MapAssets::free_roam_lines`] have the road edits `roads` in them
+    /// (the open mod's, unsaved ones too; None: none). What was read before is read again by the caller.
+    fn set_roads(&self, _roads: Option<RoadNetwork>) {}
 }
 
 /// [`MapAssets`] from the game folder; the career data is read once, on
@@ -106,11 +116,13 @@ pub trait MapAssets {
 pub struct GameAssets {
     root: PathBuf,
     career: OnceCell<Option<CareerData>>,
+    /// [`MapAssets::set_roads`]'s.
+    roads: RefCell<Option<Arc<RoadNetwork>>>,
 }
 
 impl GameAssets {
     pub fn new(root: PathBuf) -> GameAssets {
-        GameAssets { root, career: OnceCell::new() }
+        GameAssets { root, career: OnceCell::new(), roads: RefCell::new(None) }
     }
 
     fn career(&self) -> Option<&CareerData> {
@@ -123,6 +135,10 @@ impl GameAssets {
 
     fn track(&self, number: u16) -> Option<&Track> {
         self.career()?.tracks.get(&number)
+    }
+
+    fn free_roam_path(&self, region: &str) -> PathBuf {
+        ob_core::game_fs::path(&self.root, &format!("TRACKS/ROUTES{region}/RoutesFreeRoam.bin"))
     }
 }
 
@@ -172,13 +188,23 @@ impl MapAssets for GameAssets {
 
     fn road_net(&self, track: u16) -> Option<RoadNet> {
         let t = self.track(track)?;
-        ob_map::tools::map::race::road_net(&self.root, t).map_err(|e| log::warn!("map editor: {e:#}")).ok()
+        let edited = self.roads.borrow().clone();
+        let net = match &edited {
+            Some(roads) => ob_map::tools::map::race::road_net_with(&self.root, t, Some(roads)),
+            None => ob_map::tools::map::race::road_net(&self.root, t),
+        };
+        net.map_err(|e| log::warn!("map editor: {e:#}")).ok()
     }
 
     fn free_roam_lines(&self, region: &str) -> Vec<Vec<glam::Vec3>> {
-        let path = ob_core::game_fs::path(&self.root, &format!("TRACKS/ROUTES{region}/RoutesFreeRoam.bin"));
-        let Ok(data) = ob_core::game_fs::read_route(&path) else { return Vec::new() };
-        let routes = ob_formats::formats::ai_routes::RouteFile::parse(&data);
+        let path = self.free_roam_path(region);
+        let Ok(mut data) = ob_core::game_fs::read_route(&path) else { return Vec::new() };
+        if let Some(roads) = self.roads.borrow().as_ref()
+            && let Some(edited) = roads.file(&path, &data, &ob_core::game_fs::read_original_route)
+        {
+            data = edited;
+        }
+        let routes = ob_asset_format::route_files::ai_routes(&data);
         routes.records.iter().map(|r| r.points.iter().map(|p| p.position).collect()).collect()
     }
 
@@ -187,6 +213,14 @@ impl MapAssets for GameAssets {
         crate::frontend::career::routes::load_route(&self.root, t, false)
             .map(|r| r.road.points)
             .unwrap_or_default()
+    }
+
+    fn roads_file(&self, region: &str) -> Vec<u8> {
+        ob_core::game_fs::read_original_route(&self.free_roam_path(region)).unwrap_or_default()
+    }
+
+    fn set_roads(&self, roads: Option<RoadNetwork>) {
+        *self.roads.borrow_mut() = roads.map(Arc::new);
     }
 }
 
@@ -201,6 +235,8 @@ pub struct GivenAssets {
     pub routes: HashMap<u16, Vec<glam::Vec2>>,
     /// [`MapAssets::places`] of every region.
     pub places: Vec<Place>,
+    /// [`MapAssets::roads_file`] of every region.
+    pub roads: Vec<u8>,
 }
 
 impl MapAssets for GivenAssets {
@@ -222,6 +258,10 @@ impl MapAssets for GivenAssets {
 
     fn track_route(&self, track: u16) -> Vec<glam::Vec2> {
         self.routes.get(&track).cloned().unwrap_or_default()
+    }
+
+    fn roads_file(&self, _region: &str) -> Vec<u8> {
+        self.roads.clone()
     }
 }
 

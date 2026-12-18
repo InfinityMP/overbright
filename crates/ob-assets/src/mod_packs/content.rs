@@ -3,9 +3,10 @@
 //!
 //! - placements: `world/<REGION>/placements.toml` (`ob.placements/1.0`), one file per region;
 //! - races: `races/<id>.toml` (`ob.race/1.0`), one per race;
+//! - road edits: `world/<REGION>/routes/edits.toml` (`ob.route-edits/1.0`, roads-ai.md §3.8), one file per region;
 //! - textures: image-only entries, `world/_any/textures/images/0x<HASH>.png` (what the world draws) and
 //!   `cars/_any/textures/images/0x<HASH>.png` (cars);
-//! - static collision edits have no kind file yet: they stay in a `map.obmap` that holds nothing else.
+//! - static collision edits, looks and placed lamps have no kind file yet: they stay in a `map.obmap` that holds nothing else.
 //!
 //! A pack made before this (its map in `map.obmap`, textures in `textures/world|car/`) still reads: [`read`] takes the
 //! map file first and adds what the kind files give. A placement the pack names by `<scenery>/<index>` needs the base
@@ -19,10 +20,14 @@ use std::path::{Path, PathBuf};
 use glam::{Mat3, Vec2, Vec3};
 use ob_map::tools::map::format::{CustomRace, MapMod, PropEdit, PropRef, RaceKind, Spot};
 
-use ob_map::tools::map::store;
+use ob_asset_format::kinds::route_edits;
+use ob_map::tools::map::{roads, store};
 
 pub const PLACEMENTS_SCHEMA: &str = "ob.placements/1.0";
 pub const RACE_SCHEMA: &str = "ob.race/1.0";
+/// The schema of a race with an AI line (`ai_line` came with 1.1); a race without one keeps 1.0, so its file is the
+/// same bytes as before and an older Overbright reads it.
+pub const RACE_SCHEMA_AI_LINE: &str = "ob.race/1.1";
 /// Where the world's texture images are in a pack (every region).
 pub const WORLD_IMAGES: &str = "world/_any/textures/images";
 /// Where the cars' texture images are in a pack (every car).
@@ -90,14 +95,19 @@ pub fn write(map: &MapMod) -> Vec<(String, Vec<u8>)> {
     for r in &map.races {
         out.push((format!("races/{}.toml", r.id), race_text(r).into_bytes()));
     }
-    // The static collision edits and the props' looks have no kind file yet: they stay in a `map.obmap` that holds nothing else.
-    if !map.collision.is_empty() || !map.looks.is_empty() {
+    for region in roads::regions(&map.roads) {
+        out.push((route_edits::path(&region), route_edits::write(&roads::of_region(&map.roads, &region)).into_bytes()));
+    }
+    // The static collision edits, the props' looks and the placed lamps have no kind file yet: they stay in a `map.obmap`
+    // that holds nothing else.
+    if !map.collision.is_empty() || !map.looks.is_empty() || !map.lamps.is_empty() {
         let only = MapMod {
             name: map.name.clone(),
             author: map.author.clone(),
             description: map.description.clone(),
             collision: map.collision.clone(),
             looks: map.looks.clone(),
+            lamps: map.lamps.clone(),
             ..Default::default()
         };
         out.push((store::FILE.to_string(), only.write().into_bytes()));
@@ -125,7 +135,7 @@ fn spot(s: &Spot) -> String {
 fn race_text(r: &CustomRace) -> String {
     let mut t = format!(
         "schema = {}\nid = {}\nname = {}\ntrack = {}\nbackward = {}\nmode = {}\nlaps = {}\n",
-        q(RACE_SCHEMA),
+        q(if r.ai_line.is_empty() { RACE_SCHEMA } else { RACE_SCHEMA_AI_LINE }),
         q(&r.id),
         q(&r.name),
         r.track,
@@ -135,6 +145,10 @@ fn race_text(r: &CustomRace) -> String {
     );
     let pts: Vec<String> = r.checkpoints.iter().map(|p| format!("[{}, {}]", num(p.x), num(p.y))).collect();
     t += &format!("checkpoints = [{}]\n", pts.join(", "));
+    if !r.ai_line.is_empty() {
+        let ai: Vec<String> = r.ai_line.iter().map(|p| format!("[{}, {}]", num(p.x), num(p.y))).collect();
+        t += &format!("ai_line = [{}]\n", ai.join(", "));
+    }
     if let Some(s) = &r.start {
         t += &format!("start = {}\n", spot(s));
     }
@@ -242,6 +256,14 @@ pub fn read_placements(text: &str, region: &str) -> Result<Vec<PropEdit>, String
 pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
     let what = format!("races/{id}.toml");
     let t = table(text, &what, RACE_SCHEMA)?;
+    let minor = t.get("schema").and_then(toml::Value::as_str).and_then(|s| s.rsplit('.').next()).and_then(|m| m.parse::<u32>().ok());
+    match minor {
+        Some(0 | 1) => {}
+        _ => return Err(format!("{what}: made by a newer Overbright (its schema is {:?}); update Overbright to read it", t["schema"])),
+    }
+    if minor == Some(0) && t.contains_key("ai_line") {
+        return Err(format!("{what}: `ai_line` needs schema ob.race/1.1"));
+    }
     let bad = |k: &str| format!("{what}: `{k}` is missing or not right");
     let get = |k: &str| t.get(k);
     let have = get("id").and_then(toml::Value::as_str).unwrap_or_default();
@@ -261,6 +283,13 @@ pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
         let a = floats(p, 2).ok_or_else(|| bad("checkpoints"))?;
         r.checkpoints.push(Vec2::new(a[0], a[1]));
     }
+    for p in get("ai_line").and_then(toml::Value::as_array).into_iter().flatten() {
+        let a = floats(p, 2).ok_or_else(|| bad("ai_line"))?;
+        r.ai_line.push(Vec2::new(a[0], a[1]));
+    }
+    if r.ai_line.len() > ob_map::tools::map::format::MAX_AI_LINE {
+        return Err(format!("{what}: an AI line has at most {} points", ob_map::tools::map::format::MAX_AI_LINE));
+    }
     r.grid.clear();
     for s in get("grid").and_then(toml::Value::as_array).into_iter().flatten() {
         r.grid.push(spot_of(s).ok_or_else(|| bad("grid"))?);
@@ -276,6 +305,14 @@ pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
     Ok(r)
 }
 
+/// The road edits of the region `region` from the text of its `routes/edits.toml`.
+pub fn read_roads(text: &str, region: &str) -> Result<Vec<roads::RoadChange>, String> {
+    let what = route_edits::path(region);
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{what}: {}", e.message()))?;
+    let edits = route_edits::read(&t).map_err(|e| format!("{what}: {e}"))?;
+    Ok(edits.into_iter().map(|edit| roads::RoadChange { region: region.to_string(), edit }).collect())
+}
+
 fn read_text(p: &Path) -> Result<String, String> {
     let len = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?.len();
     if len > ob_map::tools::map::format::MAX_FILE_BYTES {
@@ -285,7 +322,7 @@ fn read_text(p: &Path) -> Result<String, String> {
 }
 
 /// The map mod a pack's files in `root` make: the old `map.obmap` first (an older pack, or the collision edits), then
-/// the region files' placements and the races. None: nothing of the three is there.
+/// the region files' placements and road edits and the races. None: nothing of the three is there.
 pub fn read(root: &Path) -> Result<Option<MapMod>, String> {
     let mut m = None;
     let file = root.join(store::FILE);
@@ -299,12 +336,19 @@ pub fn read(root: &Path) -> Result<Option<MapMod>, String> {
     };
     for d in sorted(&root.join("world")) {
         let Some(region) = d.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
-        let p = d.join("placements.toml");
-        if region == "_any" || !p.is_file() {
+        if region == "_any" {
             continue;
         }
-        let edits = read_placements(&read_text(&p)?, &region)?;
-        m.get_or_insert_with(MapMod::default).props.extend(edits);
+        let p = d.join("placements.toml");
+        if p.is_file() {
+            let edits = read_placements(&read_text(&p)?, &region)?;
+            m.get_or_insert_with(MapMod::default).props.extend(edits);
+        }
+        let p = d.join("routes").join("edits.toml");
+        if p.is_file() {
+            let edits = read_roads(&read_text(&p)?, &region)?;
+            m.get_or_insert_with(MapMod::default).roads.extend(edits);
+        }
     }
     for p in sorted(&root.join("races")) {
         let Some(id) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".toml")) else { continue };

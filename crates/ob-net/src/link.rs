@@ -28,32 +28,46 @@ pub struct LinkProfile {
     /// Chance a packet is held back by `reorder_extra_ms` more.
     pub reorder: f32,
     pub reorder_extra_ms: f32,
+    /// An outage: every packet sent from `outage_at_ms` after the socket was made, for `outage_ms`, is dropped (0: none).
+    pub outage_at_ms: f32,
+    pub outage_ms: f32,
 }
 
 impl LinkProfile {
     /// A perfect link.
     pub const fn perfect(seed: u64) -> Self {
-        Self { seed, latency_ms: 0.0, jitter_ms: 0.0, loss: 0.0, reorder: 0.0, reorder_extra_ms: 0.0 }
+        Self { seed, latency_ms: 0.0, jitter_ms: 0.0, loss: 0.0, reorder: 0.0, reorder_extra_ms: 0.0, outage_at_ms: 0.0, outage_ms: 0.0 }
     }
     /// A LAN.
     pub const fn lan(seed: u64) -> Self {
-        Self { seed, latency_ms: 1.0, jitter_ms: 0.5, loss: 0.0, reorder: 0.0, reorder_extra_ms: 0.0 }
+        Self { seed, latency_ms: 1.0, jitter_ms: 0.5, loss: 0.0, reorder: 0.0, reorder_extra_ms: 0.0, outage_at_ms: 0.0, outage_ms: 0.0 }
     }
     /// A good home connection to a near server.
     pub const fn broadband(seed: u64) -> Self {
-        Self { seed, latency_ms: 25.0, jitter_ms: 5.0, loss: 0.005, reorder: 0.01, reorder_extra_ms: 15.0 }
+        Self { seed, latency_ms: 25.0, jitter_ms: 5.0, loss: 0.005, reorder: 0.01, reorder_extra_ms: 15.0, outage_at_ms: 0.0, outage_ms: 0.0 }
     }
     /// A far server over wifi: 120 ms, jittery, 3 % loss, some reordering.
     pub const fn poor(seed: u64) -> Self {
-        Self { seed, latency_ms: 60.0, jitter_ms: 30.0, loss: 0.03, reorder: 0.05, reorder_extra_ms: 40.0 }
+        Self { seed, latency_ms: 60.0, jitter_ms: 30.0, loss: 0.03, reorder: 0.05, reorder_extra_ms: 40.0, outage_at_ms: 0.0, outage_ms: 0.0 }
     }
     /// Bad: 250 ms round trips, 8 % loss.
     pub const fn awful(seed: u64) -> Self {
-        Self { seed, latency_ms: 125.0, jitter_ms: 50.0, loss: 0.08, reorder: 0.10, reorder_extra_ms: 80.0 }
+        Self { seed, latency_ms: 125.0, jitter_ms: 50.0, loss: 0.08, reorder: 0.10, reorder_extra_ms: 80.0, outage_at_ms: 0.0, outage_ms: 0.0 }
+    }
+
+    /// The same link with an outage of `ms` starting `at_ms` after its socket was made.
+    pub const fn with_outage(mut self, at_ms: f32, ms: f32) -> Self {
+        self.outage_at_ms = at_ms;
+        self.outage_ms = ms;
+        self
     }
 
     pub(crate) fn is_perfect(&self) -> bool {
-        self.latency_ms <= 0.0 && self.jitter_ms <= 0.0 && self.loss <= 0.0 && self.reorder <= 0.0
+        self.latency_ms <= 0.0
+            && self.jitter_ms <= 0.0
+            && self.loss <= 0.0
+            && self.reorder <= 0.0
+            && self.outage_ms <= 0.0
     }
 }
 
@@ -74,6 +88,7 @@ struct LossySocket {
     inner: Arc<dyn AsyncUdpSocket>,
     profile: LinkProfile,
     rng: Mutex<Rng>,
+    made: std::time::Instant,
 }
 
 impl fmt::Debug for LossySocket {
@@ -98,7 +113,9 @@ impl AsyncUdpSocket for LossySocket {
             }
             (dropped, d.max(0.0))
         };
-        if dropped {
+        let since = self.made.elapsed().as_secs_f32() * 1000.0;
+        let p = &self.profile;
+        if dropped || (p.outage_ms > 0.0 && since >= p.outage_at_ms && since < p.outage_at_ms + p.outage_ms) {
             return Ok(());
         }
         if delay_ms < 0.05 {
@@ -160,7 +177,7 @@ pub(crate) fn wrap_socket(
     };
     Ok(match link {
         Some(profile) if !profile.is_perfect() => {
-            Arc::new(LossySocket { inner, rng: Mutex::new(Rng(profile.seed)), profile })
+            Arc::new(LossySocket { inner, rng: Mutex::new(Rng(profile.seed)), profile, made: std::time::Instant::now() })
         }
         _ => inner,
     })
@@ -175,7 +192,7 @@ pub(crate) fn wrap_socket_plain(
     let inner = crate::plain_socket::PlainSocket::wrap(socket)?;
     Ok(match link {
         Some(profile) if !profile.is_perfect() => {
-            Arc::new(LossySocket { inner, rng: Mutex::new(Rng(profile.seed)), profile })
+            Arc::new(LossySocket { inner, rng: Mutex::new(Rng(profile.seed)), profile, made: std::time::Instant::now() })
         }
         _ => inner,
     })

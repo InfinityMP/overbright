@@ -204,7 +204,7 @@ pub fn screen(layer: &Layer, proj: &Proj, rect: Rect) -> Vec<Option<Pos2>> {
 
 /// The ground point under screen point `at` in the plane `z` metres up: the overview's x, y, or where the camera's
 /// ray meets the plane (None: the ray does not reach it).
-fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2, z: f32) -> Option<Vec2> {
+pub(super) fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2, z: f32) -> Option<Vec2> {
     match super::viewport::top_view(ctx) {
         Some((top, shown)) => Some(top.to_world(shown, at)),
         None => {
@@ -271,7 +271,12 @@ impl super::app::Overlay for PlacesOverlay {
         sync(s);
         let Some(proj) = Proj::of(s, ctx, rect) else { return false };
         let (pointer, pressed, released, down) = ctx.input(|i| {
-            (i.pointer.interact_pos(), i.pointer.primary_pressed(), i.pointer.primary_released(), i.pointer.primary_down())
+            (
+                i.pointer.interact_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.primary_down(),
+            )
         });
         let mut taken = false;
         // A drag under way: the icon follows the pointer; Esc puts it back, the release is the step.
@@ -292,7 +297,7 @@ impl super::app::Overlay for PlacesOverlay {
             ctx.request_repaint();
         }
         let at = screen(&s.places, &proj, rect);
-        let hover = ctx.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p));
+        let hover = ctx.input(|i| i.pointer.hover_pos()).filter(|p| rect.intersect(painter.clip_rect()).contains(*p));
         // Over another layer (a menu, a dialog) the layer does not take the pointer.
         let free = hover.is_some_and(|p| ctx.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background));
         let under = hover.filter(|_| free).and_then(|h| {
@@ -468,14 +473,15 @@ impl super::state::Panel for PlacesPanel {
         sync(s);
         let Some(i) = s.places.selected else { return };
         let Some(p) = s.places.places().get(i).cloned() else { return };
-        let (ink, dim, lime) = (
-            super::props::colour(THEME_A.ink),
-            super::props::colour(THEME_A.dim),
-            super::props::colour(THEME_A.lime),
-        );
+        let (ink, dim, lime) =
+            (super::props::colour(THEME_A.ink), super::props::colour(THEME_A.dim), super::props::colour(THEME_A.lime));
         ui.separator();
         ui.heading(RichText::new(format!("Place: {}", p.name)).italics().color(lime));
-        ui.label(RichText::new(format!("{} · icon at {:.1}, {:.1}", p.kind.label().trim_end_matches('s'), p.at.x, p.at.y)).small().color(dim));
+        ui.label(
+            RichText::new(format!("{} · icon at {:.1}, {:.1}", p.kind.label().trim_end_matches('s'), p.at.x, p.at.y))
+                .small()
+                .color(dim),
+        );
         // The lock answer comes first: it is what explains an event that does not open.
         if !p.locks.is_empty() {
             locks_ui(ui, &p);
@@ -503,9 +509,14 @@ impl super::state::Panel for PlacesPanel {
                     let live = ui.data(|d| d.get_temp::<f64>(live_id(f.key)));
                     let mut v = live.unwrap_or(now);
                     ui.label(RichText::new(f.label).color(ink));
-                    let resp = ui.add(egui::DragValue::new(&mut v).speed(0.25).fixed_decimals(2).suffix(format!(" {}", f.unit)));
+                    let resp = ui
+                        .add(egui::DragValue::new(&mut v).speed(0.25).fixed_decimals(2).suffix(format!(" {}", f.unit)));
                     if f.experimental {
-                        ui.label(RichText::new(crate::studio::words::t(crate::studio::words::SAVES_EXPERIMENTAL)).small().color(super::overlay::colour::WARN));
+                        ui.label(
+                            RichText::new(crate::studio::words::t(crate::studio::words::SAVES_EXPERIMENTAL))
+                                .small()
+                                .color(super::overlay::colour::WARN),
+                        );
                     } else {
                         ui.label("");
                     }
@@ -513,7 +524,10 @@ impl super::state::Panel for PlacesPanel {
                     if resp.changed() {
                         ui.data_mut(|d| d.insert_temp(live_id(f.key), v));
                     }
-                    if (resp.changed() && !resp.dragged()) || resp.drag_stopped() || (live.is_some() && resp.lost_focus()) {
+                    if (resp.changed() && !resp.dragged())
+                        || resp.drag_stopped()
+                        || (live.is_some() && resp.lost_focus())
+                    {
                         ui.data_mut(|d| d.remove_temp::<f64>(live_id(f.key)));
                         match p.plan_field(&s.places.overlay.0, f.key, v) {
                             Ok(file) => write_it = Some((p.step_label(&format!("{} {v:.2}", f.key)), file)),
@@ -537,10 +551,20 @@ impl super::state::Panel for PlacesPanel {
                 }
             }
             if matches!(p.kind, Kind::EventStart) && p.events.len() > 1 {
-                ui.label(RichText::new(format!("{} events start here; they all move with it.", p.events.len())).small().color(dim));
+                ui.label(
+                    RichText::new(format!("{} events start here; they all move with it.", p.events.len()))
+                        .small()
+                        .color(dim),
+                );
             }
         } else {
             ui.label(RichText::new(places::no_move(p.kind)).small().color(dim));
+        }
+        // Where it stands is a Data row of its own (a race start also has its event's).
+        if let Some(d) = p.place_row() {
+            if ui.button("Open its position in Data").clicked() {
+                s.places.ask = Some(Ask::Data(d));
+            }
         }
         if let Some(d) = p.data.clone() {
             if ui.button("Open its row in Data").clicked() {

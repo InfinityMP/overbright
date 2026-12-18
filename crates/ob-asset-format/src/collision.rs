@@ -20,6 +20,7 @@ use crate::roads_text::{self as rt, BytesModel, Tab};
 use crate::text;
 use crate::{Refusal, Rule};
 use ob_formats::formats::bundle;
+use ob_formats::formats::collision as engine;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const PACK: u32 = 0x8003_4130;
@@ -838,6 +839,9 @@ impl Kind for CollisionKind {
     fn name(&self) -> &'static str {
         "collision"
     }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
+    }
 
     fn since_epoch(&self) -> u32 {
         4
@@ -1011,6 +1015,77 @@ pub fn open_shared(path: &std::path::Path) -> Option<Result<OpenShared, Refusal>
         groups: (!s.groups.is_empty()).then(|| encode_groups(&s.groups)),
         volumes: (!s.volumes.is_empty()).then(|| encode_volumes(&s.volumes, 0)[8..].to_vec()),
     }))
+}
+
+/// What the engine reads of a track file's collision: the barrier groups and the knock-over props' volumes.
+#[derive(Default)]
+pub struct TrackCollision {
+    pub groups: Vec<engine::BarrierGroup>,
+    pub volumes: Vec<engine::CollisionVolume>,
+}
+
+/// The collision of the track file at `path` (`bytes`: the file as the game read it): the groups and the volumes from
+/// the base set's items when it holds them, each else from the original's chunks. A refused item is the error.
+pub fn track_collision(path: &std::path::Path, bytes: &[u8]) -> Result<TrackCollision, Refusal> {
+    let open = open_shared(path).transpose()?;
+    let body = |id: u32, body| bundle::Chunk { id, body, offset: 8 };
+    let groups = match open.as_ref().and_then(|s| s.groups.as_deref()) {
+        Some(b) => engine::parse_barrier_groups(body(GROUPS, b)),
+        None => bundle::chunks(bytes, 0).find(|c| c.id == GROUPS).map(engine::parse_barrier_groups).unwrap_or_default(),
+    };
+    let volumes = match open.as_ref().and_then(|s| s.volumes.as_deref()) {
+        Some(b) => engine::parse_collision_volumes(body(VOLUMES, b)),
+        None => {
+            let mut out = Vec::new();
+            bundle::walk(bundle::chunks(bytes, 0), &mut |c| {
+                if c.id == VOLUMES {
+                    out.extend(engine::parse_collision_volumes(c));
+                }
+            });
+            out
+        }
+    };
+    Ok(TrackCollision { groups, volumes })
+}
+
+/// A collision pack as the engine takes it: its section, its faces and its grid.
+pub struct EnginePack {
+    pub section: Option<u16>,
+    pub faces: Vec<engine::CollisionFace>,
+    pub grid: Option<engine::CollisionGrid>,
+}
+
+/// The collision packs of the stream file at `path` (`bytes`: the file as the game read it) in the file's order, and
+/// whether they came from the base set's items ([`open_packs`]). A refused item is the error.
+pub fn stream_packs(path: &std::path::Path, bytes: &[u8]) -> Result<(Vec<EnginePack>, bool), Refusal> {
+    use rayon::prelude::*;
+    let open = open_packs(path).transpose()?;
+    let chunks: Vec<bundle::Chunk> = match &open {
+        Some(bodies) => bodies.iter().map(|b| bundle::Chunk { id: PACK, body: b, offset: 8 }).collect(),
+        None => bundle::chunks(bytes, 0).filter(|c| c.id == PACK).collect(),
+    };
+    let packs = chunks.into_par_iter().map(|c| {
+        let (section, faces) = engine::parse_collision_pack(c);
+        EnginePack { section, faces, grid: engine::parse_collision_grid(c) }
+    });
+    Ok((packs.collect(), open.is_some()))
+}
+
+/// The collision volume `name` with vertices at the top level of a car's geometry file (`<CAR>_CV`). The volumes stay
+/// in the residual of a graduated car, so they are the original's chunks with a set mounted too.
+pub fn car_volume(geometry: &[u8], name: &str) -> Option<engine::CollisionVolume> {
+    let volumes = bundle::chunks(geometry, 0).filter(|c| c.id == VOLUMES).flat_map(engine::parse_collision_volumes);
+    volumes.into_iter().find(|v| v.name == name && !v.vertices.is_empty())
+}
+
+/// A face as the 32-byte record a pack stores (the `faces` array of `<n>.bin` too).
+pub fn face_record(f: &engine::CollisionFace) -> [u8; 32] {
+    engine::face_record(f)
+}
+
+/// The pack a written pack chunk reads back as; `None` when it does not read.
+pub fn read_back(chunk: &[u8]) -> Option<engine::CollisionPack> {
+    bundle::chunks(chunk, 0).next().and_then(|c| engine::CollisionPack::parse(c).ok())
 }
 
 #[cfg(test)]

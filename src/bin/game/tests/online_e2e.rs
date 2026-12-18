@@ -4,14 +4,16 @@
 use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::Stage;
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 use ob_net::JoinCode;
-use ob_net_proto::{Activity, FinishStatus, RaceMode, RaceSetup, RaceValue};
+use ob_net_proto::{Activity, FinishStatus, RaceMode, RacePhase, RaceSetup, RaceValue};
 use ob_presence::RemotePlayers;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-/// The tests share the process-wide attempt counter: one at a time.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The loopback tests run one at a time (they share ports and timing). The Online-off tests do not need it: they read
+/// the per-thread counters, which only their own game bumps.
+pub(super) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn names() -> Vec<String> {
     vec!["350Z".into(), "COROLLA".into(), "240SX".into()]
@@ -25,7 +27,7 @@ fn start_server() -> (ob_server::ServerHandle, JoinCode) {
     (h, code)
 }
 
-fn car_at(x: f32) -> LocalCar {
+pub(super) fn car_at(x: f32) -> LocalCar {
     LocalCar {
         position: [x, 0.0, 0.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
@@ -40,21 +42,21 @@ fn car_at(x: f32) -> LocalCar {
     }
 }
 
-struct Bot {
-    net: Net,
-    players: RemotePlayers,
-    events: Vec<NetEvent>,
+pub(super) struct Bot {
+    pub(super) net: Net,
+    pub(super) players: RemotePlayers,
+    pub(super) events: Vec<NetEvent>,
     t0: Instant,
 }
 
 impl Bot {
-    fn join(name: &str, code: &JoinCode, car: u16) -> Bot {
+    pub(super) fn join(name: &str, code: &JoinCode, car: u16) -> Bot {
         let (net, rx) = Net::connect(name, *code, car, 0x112233, names(), None, None).unwrap();
         let mut players = RemotePlayers::default();
         players.attach(rx);
         Bot { net, players, events: Vec::new(), t0: Instant::now() }
     }
-    fn pump(&mut self, car: Option<&LocalCar>) {
+    pub(super) fn pump(&mut self, car: Option<&LocalCar>) {
         let ev = self.net.poll();
         self.events.extend(ev);
         self.net.tick(car);
@@ -206,6 +208,67 @@ fn race_two(a: &mut Bot, b: &mut Bot, setup: RaceSetup, ann: RaceValue, bob: Rac
         }
     }));
     res
+}
+
+/// A room takes eight players (the race grid's eight slots) and no more: eight bots join, see each other, run a
+/// sprint to the results, and a ninth is refused with a message that names the room and the number.
+#[test]
+fn a_room_holds_eight_players_and_refuses_the_ninth() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Nine bots share the loopback address: the server's per-address limits (8 connections, a burst of 8 handshakes)
+    // are lifted so the room's limit is the one tested.
+    let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config.countdown_us = 600_000;
+    s.max_per_ip = 32;
+    s.limits.handshake_burst = 32;
+    let server = s.start().expect("server starts");
+    let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let mut bots: Vec<Bot> = Vec::new();
+    for i in 0..8 {
+        bots.push(Bot::join(&format!("P{i}"), &code, (i % 3) as u16));
+        let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+        assert!(run(&mut all, 10, |x| x.last().unwrap().net.link == Link::Online), "player {i} joined");
+    }
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    assert!(run(&mut all, 10, |x| x.iter().all(|b| b.net.player_count() == 8 && b.players.drawn().count() == 7)), "all eight see seven others");
+    let mut ninth = Bot::join("P8", &code, 0);
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    all.push(&mut ninth);
+    assert!(run(&mut all, 10, |x| matches!(x.last().unwrap().net.link, Link::Closed(_))), "the ninth is refused");
+    drop(all);
+    assert!(matches!(&ninth.net.link, Link::Closed(m) if m == "the room is full (8 players at most)"), "{:?}", ninth.net.link);
+    // The eight race: everyone loads, the green comes, all finish, eight lines in the results, eight distinct places.
+    bots[0].net.pick_sprint(4021);
+    let mut all: Vec<&mut Bot> = bots.iter_mut().collect();
+    assert!(run(&mut all, 10, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Load { .. })))));
+    for b in all.iter_mut() {
+        b.net.race_ready();
+    }
+    let mut go = None;
+    assert!(run(&mut all, 10, |x| {
+        go = x[0].events.iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+        go.is_some() && x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Go { .. })))
+    }));
+    let go = go.unwrap();
+    assert!(run(&mut all, 10, |x| x[0].net.server_time_us() >= go + 1_500_000));
+    for (i, b) in all.iter_mut().enumerate() {
+        b.net.finish(1_000 + 100 * i as u32);
+    }
+    let mut lines = 0;
+    assert!(run(&mut all, 10, |x| {
+        if x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Results { .. }))) {
+            if let Some(NetEvent::Results { lines: l, .. }) = x[0].events.iter().find(|e| matches!(e, NetEvent::Results { .. })) {
+                lines = l.len();
+            }
+            return true;
+        }
+        false
+    }));
+    assert_eq!(lines, 8);
+    drop(all);
+    drop(ninth);
+    drop(bots);
+    server.stop();
 }
 
 #[test]
@@ -451,7 +514,7 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
 /// The held start of an online race is the same at every display rate: the race is released on the tick the go
 /// time falls on (its length in ticks is the wait, whatever the frames did), the green comes at the go time, and the
 /// race clock reads the same afterwards.
-fn the_start_is_the_same_at_every_rate(mode: screens::QrMode) {
+pub(super) fn the_start_is_the_same_at_every_rate(mode: screens::QrMode) {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut runs: Vec<StartAt> = [30, 60, 120, 200].into_iter().map(|fps| race_start_at(mode, fps, 0)).collect();
     // A slow frame as the go time arrives: the ticks the next frame catches up on stand for the time before it.
@@ -512,8 +575,83 @@ fn the_online_street_x_race_starts_the_same_at_30_60_120_and_200_fps() {
     the_start_is_the_same_at_every_rate(screens::QrMode::StreetX);
 }
 
+/// A drag's staging and start lights are the common countdown (the original has no staging or Christmas tree of its
+/// own: docs/formats/career-2.md): the held start is released on the tick the go time falls on, at every display rate,
+/// and the race clock's green (the lights' end) is on the go time.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_online_drag_staging_and_start_lights_fall_on_the_same_step_at_30_60_120_and_200_fps() {
+    the_start_is_the_same_at_every_rate(screens::QrMode::Drag);
+}
+
+/// Both games finish a drag run: `blown` the host's engine blows after the green (the original's racer status 8: the
+/// race is over for it with no finish time), else the host's game jumps the light (the test driver's forced false
+/// start, before the green). The bot finishes. Both results lists, the host's own and the bot's, show the host as
+/// "did not finish" with no time, after the bot's finish.
+fn a_drag_racer_who_did_not_finish(blown: bool) {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut game, mut bot, dir) = host_with_bot(if blown { "drag-blown" } else { "drag-false-start" });
+    let track = game.quick_track_select(screens::QrMode::Drag, 0.0).unwrap().tracks[0].number;
+    let setup = RaceSetup { mode: RaceMode::Drag, track: u32::from(track), laps: 1, options: 0 };
+    game.online_play.net.as_ref().unwrap().pick_race(setup);
+    assert!(play_until(&mut game, &mut bot, 60.0, |g, b| matches!(g.mode, Mode::Race(_))
+        && b.events.iter().any(|e| matches!(e, NetEvent::Load { setup: s, .. } if *s == setup))));
+    bot.net.race_ready();
+    assert!(play_until(&mut game, &mut bot, 20.0, |g, _| matches!(g.online_play.stage, Stage::Armed { .. })));
+    let Stage::Armed { go_at_us, .. } = game.online_play.stage else { unreachable!() };
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
+    let clock = |g: &Game| if let Mode::Race(r) = &g.mode { r.timing.clock } else { f32::NAN };
+    if blown {
+        assert!(play_until(&mut game, &mut bot, 30.0, |g, _| clock(g) >= 0.5), "the green has passed");
+        let t = clock(&game);
+        let Mode::Race(r) = &mut game.mode else { unreachable!() };
+        r.racers.me.dropped = Some(8);
+        r.racers.me.finished = Some(t);
+        assert!(game.online_race_finished(t).is_some(), "the blown engine ends the race for the game");
+    } else {
+        assert!(clock(&game) < 0.0, "before the green");
+        assert!(matches!(game.online_report_did_not_finish(), crate::update::Flow::Stop));
+    }
+    assert!(matches!(game.mode, Mode::Explore), "back in free roam");
+    assert_eq!(game.online_play.stage, Stage::DidNotFinish);
+    // The bot finishes once a believable time has passed (the host's server knows the track's shortest time).
+    let min_ms = game.online_track_table().min_race_ms(&setup).expect("the track is known");
+    let bot_ms = min_ms.max(2_000) + 500;
+    assert!(play_until(&mut game, &mut bot, 90.0, |g, _| g.online_play.net.as_ref().unwrap().server_time_us()
+        >= go_at_us + u64::from(bot_ms) * 1000 + 1_500_000));
+    let nb = bot.events.len();
+    bot.net.finish(bot_ms);
+    assert!(play_until(&mut game, &mut bot, 30.0, |g, b| g.online_play.results.is_some()
+        && b.events[nb..].iter().any(|e| matches!(e, NetEvent::Results { .. }))));
+    let shown = |lines: &[ResultLine]| -> Vec<(String, u8, FinishStatus, Option<u32>)> {
+        lines.iter().map(|l| (l.name.clone(), l.place, l.status, l.time_ms)).collect()
+    };
+    let want = vec![
+        ("Guest".to_string(), 1, FinishStatus::Finished, Some(bot_ms)),
+        ("Host".to_string(), 2, FinishStatus::DidNotFinish, None),
+    ];
+    assert_eq!(shown(&game.online_play.results.clone().unwrap().0), want, "the game's own list");
+    let theirs = bot.events[nb..].iter().find_map(|e| if let NetEvent::Results { lines, .. } = e { Some(lines.clone()) } else { None });
+    assert_eq!(shown(&theirs.unwrap()), want, "the other game's list");
+    assert_eq!(game.online_play.stage, Stage::None, "the results end the wait");
+    drop(bot);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_blown_engine_in_an_online_drag_is_a_did_not_finish_in_both_results_lists() {
+    a_drag_racer_who_did_not_finish(true);
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_false_start_in_an_online_drag_is_a_did_not_finish_in_both_results_lists() {
+    a_drag_racer_who_did_not_finish(false);
+}
+
 /// A real game hosting in its own room with a bot guest in it, both drawn (the games' tests below start from here).
-fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
+pub(super) fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("ob-online-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
@@ -551,7 +689,7 @@ fn host_with_bot(tag: &str) -> (Game, Bot, std::path::PathBuf) {
 }
 
 /// Steps the game and the bot at 60 Hz for up to `secs` or until `done`.
-fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&mut Game, &mut Bot) -> bool) -> bool {
+pub(super) fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&mut Game, &mut Bot) -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs_f32(secs);
     while Instant::now() < end {
         game.step_for(1.0 / 60.0).unwrap();
@@ -564,7 +702,7 @@ fn play_until(game: &mut Game, bot: &mut Bot, secs: f32, mut done: impl FnMut(&m
     false
 }
 
-/// The host's pause menu, "Online Race": the mode strip with the four modes that race online, the track list, the
+/// The host's pause menu, "Online Race": the mode strip with the five modes that race online, the track list, the
 /// options of the race (laps and direction, nothing of the single-player field), and the room is told the pick. Back
 /// walks the same way out, to the pause menu.
 #[test]
@@ -584,6 +722,8 @@ fn the_pause_menu_picks_a_circuit_with_its_laps() {
         vec![
             Action::QrMode(screens::QrMode::Circuit),
             Action::QrMode(screens::QrMode::Sprint),
+            Action::QrMode(screens::QrMode::Drag),
+            Action::QrMode(screens::QrMode::Drift),
             Action::QrMode(screens::QrMode::StreetX),
             Action::QrMode(screens::QrMode::Url),
         ],
@@ -686,30 +826,47 @@ fn the_live_order_follows_the_others_poses() {
     game.online_play.net.as_ref().unwrap().pick_race(setup);
     assert!(play_until(&mut game, &mut bot, 60.0, |g, b| matches!(g.mode, Mode::Race(_))
         && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
-    bot.net.race_ready();
-    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
     let (road, z, start_at, len) = {
         let Mode::Race(r) = &game.mode else { unreachable!() };
         (r.route.road.clone(), r.route.grid[0].0.z, r.route.start_at, r.route.road.length)
     };
     let bot_id = game.online_play.net.as_ref().unwrap().others()[0].0;
-    // The bot drives two laps at 300 m/s from the start line, the host stands still.
-    let t0 = Instant::now();
-    let total = 2.0 * len;
+    // The bot waits a little before the start line until the green (laps count from there), then drives two laps and
+    // stops behind the finish; the host stands still. Its speed is one the server believes: it takes a racer out of
+    // the room that is too fast (150 m/s) or jumps too often. A step is short as well, so a stall of the machine does
+    // not make it jump.
+    const GRID_M: f32 = 20.0;
+    const SPEED: f32 = 120.0;
+    const STEP_M: f32 = 5.0;
+    let way = GRID_M + 2.0 * len + 50.0;
+    let driven = std::cell::Cell::new(0.0f32);
+    let pump = |b: &mut Bot, speed: f32| {
+        let p = road.point_at((start_at + len - GRID_M + driven.get()) % len);
+        let mut car = car_at(0.0);
+        car.position = [p.x, p.y, z];
+        (car.speed, car.velocity) = (speed, [speed, 0.0, 0.0]);
+        b.pump(Some(&car));
+        let out = b.events.iter().find(|e| matches!(e, NetEvent::Notice(n) if n.contains("Removed")));
+        assert!(out.is_none(), "the server took the bot out after {} m: {out:?}", driven.get());
+    };
+    bot.net.race_ready();
+    let green = |g: &Game| {
+        g.online_play.stage == Stage::Running
+            && g.online_play.go_at_us.is_some_and(|t| g.online_play.net.as_ref().unwrap().server_time_us() >= t)
+    };
+    assert!(play_until_with(&mut game, &mut bot, 60.0, |_, b| pump(b, 0.0), |g| green(g)), "the race went green");
+    let mut last = Instant::now();
     let done = play_until_with(
         &mut game,
         &mut bot,
-        120.0,
+        // 50 s of driving; a fully loaded machine was seen to take a quarter of a second for a step.
+        900.0,
         |_, b| {
-            let along = (300.0 * t0.elapsed().as_secs_f32()).min(total + 50.0);
-            let p = road.point_at((start_at + along) % len);
-            let mut car = car_at(0.0);
-            car.position = [p.x, p.y, z];
-            car.speed = 300.0;
-            b.pump(Some(&car));
+            let dt = std::mem::replace(&mut last, Instant::now()).elapsed().as_secs_f32();
+            driven.set((driven.get() + (SPEED * dt).min(STEP_M)).min(way));
+            pump(b, if driven.get() < way { SPEED } else { 0.0 });
         },
-        // Ready once the bot has been driven past its two laps and seen across the line.
-        |_| 300.0 * t0.elapsed().as_secs_f32() >= total + 30.0,
+        |g| driven.get() >= way && g.online_play.order.runs.get(&bot_id).is_some_and(|r| r.finished.is_some()),
     );
     assert!(done, "the bot's two laps were seen");
     let o = &game.online_play.order;
@@ -863,28 +1020,30 @@ fn the_host_lets_a_removed_player_back_in_from_the_pause_menu() {
 /// With Online off nothing opens a socket: no `Net`, no network attempt, in the game and in building its menus.
 #[test]
 fn online_off_makes_no_network_attempt() {
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let before = ob_net::network_attempts();
+    let before = ob_net::network_attempts_here();
+    let keys = ob_net::player_key::key_store_uses_here();
     assert!(OnlineConfig::from_vars(|_| None).is_none());
     let p = crate::online_race::OnlinePlay::default();
     assert!(p.net.is_none());
     let v = screens::explore_pause_menu_online(false, false, false, true);
     assert!(v.iter().all(|o| o.action != Action::OnlineRace), "the native list is unchanged");
-    assert_eq!(ob_net::network_attempts(), before);
+    assert_eq!(ob_net::network_attempts_here(), before);
+    assert_eq!(ob_net::player_key::key_store_uses_here(), keys, "no verified-play key is read or made");
 }
 
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_game_without_online_ticks_without_a_network_attempt() {
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let before = ob_net::network_attempts();
+    let before = ob_net::network_attempts_here();
+    let keys = ob_net::player_key::key_store_uses_here();
     let mut game = Game::new().unwrap();
     game.online_net_start();
     for _ in 0..30 {
         game.step_for(1.0 / 60.0).unwrap();
     }
     assert!(game.online_play.net.is_none());
-    assert_eq!(ob_net::network_attempts(), before, "no socket was opened");
+    assert_eq!(ob_net::network_attempts_here(), before, "no socket was opened");
+    assert_eq!(ob_net::player_key::key_store_uses_here(), keys, "no verified-play key was read or made");
 }
 
 /// A player busy in a career race, a shop or a shop scene is never pulled into the host's online race: its game does
@@ -1086,3 +1245,150 @@ fn the_host_is_told_when_its_code_is_renewed() {
     net.close();
 }
 
+
+/// The host's game dies in free roam: the other two games carry on on the successor's server, in the same room, with the
+/// same names (#719). The host is a game with its server inside; its server stops answering without a word.
+#[test]
+fn the_session_goes_on_when_the_host_game_dies_in_free_roam() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut s = ob_server::Server::new(SocketAddr::new(lo, 0));
+    s.discovery = None;
+    s.max_per_ip = 16;
+    s.config.prepare_handover = true;
+    let h = s.start().unwrap();
+    let code = h.join_code(lo);
+    let text = code.to_text();
+    let (hn, hrx) = Net::connect("Host", code, 0, 0, names(), Some((h, lo)), Some(text)).unwrap();
+    let mut players = RemotePlayers::default();
+    players.attach(hrx);
+    let mut host = Bot { net: hn, players, events: Vec::new(), t0: Instant::now() };
+    assert!(run(&mut [&mut host], 10, |b| b[0].net.link == Link::Online));
+    let mut a = Bot::join("Ann", &code, 1);
+    assert!(run(&mut [&mut host, &mut a], 10, |b| b[1].net.link == Link::Online));
+    // Joined: now it says where it would host (the local network's address is not known to a test).
+    a.net.test_standby(ob_net::reserve_port().unwrap());
+    let mut b = Bot::join("Bob", &code, 2);
+    assert!(run(&mut [&mut host, &mut a, &mut b], 10, |x| {
+        x[2].net.link == Link::Online && x.iter().all(|k| k.net.client().handover_ready())
+    }), "everybody holds the successor's key before the host goes");
+    // Ann is the successor: the only one that can be reached.
+    let ann_id = a.net.me.unwrap();
+    let bob_id = b.net.me.unwrap();
+    host.net.test_take_server().unwrap().crash();
+    drop(host);
+    let t0 = Instant::now();
+    assert!(
+        run(&mut [&mut a, &mut b], 10, |x| {
+            x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2)
+                && x[0].net.is_host()
+                && x[0].events.iter().any(|e| matches!(e, NetEvent::Notice(t) if t.contains("You are hosting now")))
+                && x[1].events.iter().any(|e| matches!(e, NetEvent::Notice(t) if t.contains("Ann is hosting now")))
+        }),
+        "back in the room: ann {:?} bob {:?}",
+        a.events,
+        b.events
+    );
+    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
+    assert_eq!((a.net.me, b.net.me), (Some(ann_id), Some(bob_id)), "the same numbers");
+    let names_of = |n: &Net| {
+        let mut v: Vec<String> = n.room.as_ref().unwrap().players.iter().map(|p| p.profile.name.clone()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names_of(&a.net), vec!["Ann".to_string(), "Bob".to_string()]);
+    assert_eq!(names_of(&b.net), names_of(&a.net));
+    // They see each other again (poses go through the new server).
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x[0].players.drawn().count() == 1 && x[1].players.drawn().count() == 1));
+    assert!(a.net.server().is_some() && b.net.server().is_none());
+    b.net.close();
+    a.net.close();
+}
+
+/// The host's game dies in the middle of a sprint (#720): the other two games carry on on the successor's server, the
+/// race keeps its go time, the one that had finished is confirmed again by its own game, the other finishes there, and
+/// both get the same results with the host's car as not finished.
+#[test]
+fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut s = ob_server::Server::new(SocketAddr::new(lo, 0));
+    s.discovery = None;
+    s.max_per_ip = 16;
+    s.config.prepare_handover = true;
+    s.config.countdown_us = 600_000;
+    let h = s.start().unwrap();
+    let code = h.join_code(lo);
+    let text = code.to_text();
+    let (hn, hrx) = Net::connect("Host", code, 0, 0, names(), Some((h, lo)), Some(text)).unwrap();
+    let mut players = RemotePlayers::default();
+    players.attach(hrx);
+    let mut host = Bot { net: hn, players, events: Vec::new(), t0: Instant::now() };
+    assert!(run(&mut [&mut host], 10, |b| b[0].net.link == Link::Online));
+    let mut a = Bot::join("Ann", &code, 1);
+    assert!(run(&mut [&mut host, &mut a], 10, |b| b[1].net.link == Link::Online));
+    a.net.test_standby(ob_net::reserve_port().unwrap());
+    let mut b = Bot::join("Bob", &code, 2);
+    assert!(run(&mut [&mut host, &mut a, &mut b], 10, |x| {
+        x[2].net.link == Link::Online && x.iter().all(|k| k.net.client().handover_ready())
+    }));
+    host.net.pick_sprint(4021);
+    assert!(run(&mut [&mut host, &mut a, &mut b], 10, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Load { .. })))));
+    for k in [&host, &a, &b] {
+        k.net.race_ready();
+    }
+    let mut go = None;
+    assert!(run(&mut [&mut host, &mut a, &mut b], 10, |x| {
+        go = x[1].events.iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+        go.is_some() && x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Go { .. })))
+    }));
+    let go = go.unwrap();
+    // Bob finishes early, at the old host; a moment later the host's game dies.
+    assert!(run(&mut [&mut host, &mut a, &mut b], 10, |x| x[2].net.server_time_us() >= go + 1_200_000));
+    let bob_ms = ((b.net.server_time_us() - go) / 1000) as u32;
+    b.net.finish(bob_ms);
+    let _ = run(&mut [&mut host, &mut a, &mut b], 1, |_| false);
+    assert!(a.net.client().handover_state().race.is_some(), "the successor was told the race");
+    host.net.test_take_server().unwrap().crash();
+    drop(host);
+    let t0 = Instant::now();
+    assert!(
+        run(&mut [&mut a, &mut b], 12, |x| {
+            x.iter().all(|k| k.net.link == Link::Online && k.net.player_count() == 2) && x[0].net.is_host()
+        }),
+        "back in the room: ann {:?} bob {:?}",
+        a.events,
+        b.events
+    );
+    assert!(t0.elapsed() < Duration::from_secs(10), "back after {:?}", t0.elapsed());
+    // Ann drives on and finishes on the new host's clock, which goes on from the old one's.
+    assert!(run(&mut [&mut a, &mut b], 20, |x| x[0].net.server_time_us() >= go + 7_000_000));
+    let ann_ms = ((a.net.server_time_us() - go) / 1000) as u32;
+    a.net.finish(ann_ms);
+    assert!(
+        run(&mut [&mut a, &mut b], 15, |x| x.iter().all(|k| k.events.iter().any(|e| matches!(e, NetEvent::Results { .. })))),
+        "results for both: ann {:?} bob {:?}",
+        a.events,
+        b.events
+    );
+    let lines = |k: &Bot| match k.events.iter().rev().find(|e| matches!(e, NetEvent::Results { .. })) {
+        Some(NetEvent::Results { lines, .. }) => lines.clone(),
+        _ => unreachable!(),
+    };
+    let (la, lb) = (lines(&a), lines(&b));
+    let sum = |l: &[ResultLine]| l.iter().map(|x| (x.name.clone(), x.place, x.status, x.time_ms, x.flagged)).collect::<Vec<_>>();
+    assert_eq!(sum(&la), sum(&lb), "one list");
+    // The host's car is the third line, under its name although it left the room.
+    assert_eq!(
+        sum(&la),
+        vec![
+            ("Bob".to_string(), 1, FinishStatus::Finished, Some(bob_ms), false),
+            ("Ann".to_string(), 2, FinishStatus::Finished, Some(ann_ms), false),
+            ("Host".to_string(), 3, FinishStatus::Left, None, false),
+        ]
+    );
+    // Both are free to race again: the room is idle and the host's pick works.
+    assert!(run(&mut [&mut a, &mut b], 5, |x| x[1].net.room.as_ref().is_some_and(|r| r.race == RacePhase::Idle)));
+    b.net.close();
+    a.net.close();
+}

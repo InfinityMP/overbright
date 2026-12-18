@@ -32,7 +32,7 @@ pub(crate) struct Flow {
     pub(crate) throttle: bool,
 }
 
-pub(crate) const FLOWS: [Flow; 6] = [
+pub(crate) const FLOWS: [Flow; 7] = [
     // The first race: a sprint with three rivals, the player's car on the AI racer controller.
     Flow { name: "firstrace", kind: Kind::Finished, write_after: Some(12), throttle: false },
     // The drag race: the player's DragCarController.
@@ -43,17 +43,18 @@ pub(crate) const FLOWS: [Flow; 6] = [
     Flow { name: "racing", kind: Kind::Traffic, write_after: Some(12), throttle: false },
     // The explore bench: free roam.
     Flow { name: "explore", kind: Kind::Roam, write_after: Some(8), throttle: true },
+    // The outrun: career free roam with its traffic and encounter racers, an outrun running against one of them.
+    Flow { name: "outrun", kind: Kind::Outrun, write_after: Some(4), throttle: true },
     // Not a rate gate flow: the drift race (its style and drift managers, the drift board).
     Flow { name: "drift", kind: Kind::Drift, write_after: Some(12), throttle: false },
 ];
 
 /// The rate gate's flows with no world state of their own, and why.
-pub(crate) const NO_WORLD: [(&str, &str); 5] = [
+pub(crate) const NO_WORLD: [(&str, &str); 4] = [
     ("menus", "the front end, no world"),
     ("garage", "the front end, no world"),
     ("scenes", "a scene running has no snapshot"),
     ("replay", "a replay being watched has no snapshot; the recording is in racing's state"),
-    ("outrun", "free roam's encounters are the game's, not the world's"),
 ];
 
 /// Display schedules (the rate gate's RATES and a jittered one).
@@ -125,11 +126,12 @@ pub(crate) fn input(flow: &Flow) -> LoopInput {
     LoopInput { held: if flow.throttle { 1 << ob_sim::pad::act::THROTTLE } else { 0 }, ..Default::default() }
 }
 
-/// A tick's line: its number after the write, the world's state hash, a hash of every field of its snapshot.
+/// A tick's line: its number after the write, the world's state hash, the root hash (`crate::state_hash`, the run
+/// file's) and a hash of every field of its snapshot.
 fn tick_line(n: usize, w: &World) -> String {
     let snap = w.snapshot().expect("a world with no scene has a snapshot");
     let bytes = postcard::to_stdvec(&snap).expect("the snapshot encodes");
-    format!("{n}\t{:016x}\t{:016x}\n", world_hash(w), xxhash_rust::xxh3::xxh3_64(&bytes))
+    format!("{n}\t{:016x}\t{:016x}\t{:016x}\n", world_hash(w), w.root_hash(), xxhash_rust::xxh3::xxh3_64(&bytes))
 }
 
 /// `frames` drawn frames from `w` on `clock`, each tick's line into `out`.
@@ -187,6 +189,7 @@ fn child(role: &str) {
                 .write(&file(&dir, &name, &sched, "state"))
                 .unwrap();
             std::fs::write(file(&dir, &name, &sched, "frames"), n.to_string()).unwrap();
+            std::fs::write(file(&dir, &name, &sched, "root"), format!("{:016x}", w.root_hash())).unwrap();
             (w, clock)
         }
         "restore" => {
@@ -204,6 +207,10 @@ fn child(role: &str) {
                     (serde_json::to_value(&read.world).unwrap(), serde_json::to_value(w.snapshot().unwrap()).unwrap());
                 panic!("{name} {sched}: the restored world does not hold the state as written:\n{}", differ(&a, &b));
             }
+            // The root hash read from the restored world is the written world's: the state hash reads nothing the
+            // snapshot does not put back.
+            let root = std::fs::read_to_string(file(&dir, &name, &sched, "root")).unwrap();
+            assert_eq!(format!("{:016x}", w.root_hash()), root, "{name} {sched}: the restored world's root hash");
             (w, read.clock.expect("the run loop's clock"))
         }
         _ => panic!("OB_SNAPSHOT_GATE_RUN is straight or restore"),
@@ -227,6 +234,8 @@ fn compare(dir: &Path, flow: &str, sched: &str) -> (usize, Option<String>) {
     if let Some(i) = la.iter().zip(&lb).position(|(x, y)| x != y) {
         let col = if la[i].split('\t').nth(1) != lb[i].split('\t').nth(1) {
             "the world's state hash"
+        } else if la[i].split('\t').nth(2) != lb[i].split('\t').nth(2) {
+            "the root hash"
         } else {
             "a snapshot field"
         };

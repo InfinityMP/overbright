@@ -16,9 +16,9 @@ license.workspace = true
 # here builds only the game, the editor, their tools and the public examples; `cargo check --release
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
-exclude = ["fuzz"]
-default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
+exclude = ["fuzz", "third_party/naga", "third_party/opus-decoder", "third_party/rav1d"]
+default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
 # library's crates, the game and the leaf crates build against one copy of each.
@@ -45,6 +45,8 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 profiling = "1"
 sha2 = "0.10"
 miniz_oxide = "0.8"
+# Zstandard (RFC 8878), pure Rust, MIT: the KTX 2.0 images of the textures kind (supercompression 2).
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 lzma-rs = { version = "0.3", default-features = false }
 block_compression = { version = "0.11.0", default-features = false, features = ["bc7", "bc15"] }
 toml = { version = "1.1.4", default-features = false, features = ["parse", "serde"] }
@@ -59,7 +61,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 
 # One version for every package of the workspace (the release's).
 [workspace.package]
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -72,11 +74,15 @@ ob-map = { path = "crates/ob-map" }
 # The settings layer (crates/ob-settings: the settings store `qol`, the extras' and pad options).
 ob-settings = { path = "crates/ob-settings" }
 # The asset layer (crates/ob-assets: the world, the cars and the records a car installs, the game data, the pack loader and the texture mods, the map tools' world side).
-ob-assets = { path = "crates/ob-assets" }
+ob-assets = { path = "crates/ob-assets", features = ["av1"] }
 # The simulation layer (crates/ob-sim: the driving physics, the AI, contacts, weather, opponents, the scenes' per-tick rules).
 ob-sim = { path = "crates/ob-sim" }
 # The world crate (crates/ob-world: the player's car and its world stepped with no window, graphics, audio or pad).
 ob-world = { path = "crates/ob-world" }
+# The re-simulation library (crates/ob-verify: a run checked from its inputs on the world crate).
+ob-verify = { path = "crates/ob-verify" }
+# The server's game data, read from the operator's own copy (crates/ob-operator).
+ob-operator = { path = "crates/ob-operator" }
 # The controller layer (crates/ob-pad: gamepad and wheel input, force feedback and rumble output).
 ob-pad = { path = "crates/ob-pad" }
 # The audio layer (crates/ob-audio: the sound banks, the engine and car voices, the music and speech, the mix map and the mixer).
@@ -94,7 +100,9 @@ ob-presence = { path = "crates/ob-presence" }
 # Online play (experimental): the protocol, the transport and the in-process server for Host game.
 ob-net-proto = { path = "crates/ob-net-proto" }
 ob-net = { path = "crates/ob-net" }
-ob-server = { path = "crates/ob-server" }
+# The verified-play client's own thread (src/bin/game/trials/net.rs); the runtime ob-net already builds on.
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+ob-server = { path = "crates/ob-server", default-features = false }
 # The asset format: the base set the game reads through by default once a verified import exists
 # (src/asset_layer.rs), the importer the launcher's Game data screen runs (src/launcher/game_data.rs), and the run
 # file check (`ob.run`) on the simulation's stream (src/bin/game/enh/sim_stream.rs).
@@ -202,3 +210,14 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# naga 30.0.1 with one change: `@builtin(sample_mask)` is written as the array Vulkan asks for (gfx-rs/wgpu#7311;
+# third_party/naga/OVERBRIGHT.md). Drop it once a wgpu release writes it so.
+[patch.crates-io]
+naga = { path = "third_party/naga" }
+# rav1d 1.1.0 with its panics caught and one error path fixed, so a damaged AV1 movie from a pack cannot abort the game (see
+# third_party/rav1d/OVERBRIGHT.md).
+rav1d = { path = "third_party/rav1d" }
+# opus-decoder 0.1.1 without its author's debug logging, which opened files while decoding (see
+# third_party/opus-decoder/OVERBRIGHT.md).
+opus-decoder = { path = "third_party/opus-decoder" }

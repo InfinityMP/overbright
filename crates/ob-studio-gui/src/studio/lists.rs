@@ -105,6 +105,8 @@ pub struct Page {
 pub struct Drawn {
     pub rows: Vec<Rect>,
     pub focus: Option<Rect>,
+    /// The chips of the rows in view.
+    pub chips: Vec<Rect>,
     /// The rows' area, the height of everything on the page and how far it is scrolled (the scroll bar shows when
     /// the page is taller than the area).
     pub body: Rect,
@@ -114,8 +116,26 @@ pub struct Drawn {
 
 impl Default for Drawn {
     fn default() -> Drawn {
-        Drawn { rows: vec![], focus: None, body: Rect::NOTHING, content: 0.0, scroll: 0.0 }
+        Drawn { rows: vec![], focus: None, chips: vec![], body: Rect::NOTHING, content: 0.0, scroll: 0.0 }
     }
+}
+
+/// Where a row's chips go, from the row's left edge and top: side by side, on to a further line of 34 points when the
+/// next one would pass `width`.
+fn chip_places(p: &egui::Painter, names: &[&str], width: f32) -> Vec<Rect> {
+    let (mut x, mut y) = (0.0, 2.0);
+    names
+        .iter()
+        .map(|name| {
+            let w = (p.layout_no_wrap(name.to_string(), font("body", 14.0), egui::Color32::WHITE).size().x + 28.0).max(104.0);
+            if x > 0.0 && x + w > width {
+                (x, y) = (0.0, y + 34.0);
+            }
+            let at = Rect::from_min_size(pos2(x, y), vec2(w, 30.0));
+            x += w + 8.0;
+            at
+        })
+        .collect()
 }
 
 impl Page {
@@ -475,6 +495,8 @@ impl Page {
         let row_h = if inner.height() < 560.0 { 32.0 } else { 36.0 };
         let label_w = (w * 0.26).clamp(120.0, 220.0);
         let wrap_w = w - 40.0;
+        // The chips start 32 points in and stay clear of the scroll bar.
+        let chips_w = w - 44.0;
         let mut items: Vec<Item> = Vec::new();
         match self.which {
             Which::Conflicts => {
@@ -560,7 +582,7 @@ impl Page {
                     let ww = if mark.is_some() { wrap_w - 22.0 } else { wrap_w };
                     p.layout(text.clone(), font("body", 13.0), rgb(t.dim), ww).size().y.max(20.0) + 4.0
                 }
-                Item::Chips(_) => 34.0,
+                Item::Chips(l) => chip_places(&p, &self.chips(*l), chips_w).last().map_or(34.0, |b| b.bottom() + 2.0),
             };
             placed.push((y, h));
             y += h;
@@ -612,11 +634,11 @@ impl Page {
                 }
                 Item::Chips(l) => {
                     let here = focus_line == Some(*l);
-                    let mut x = r.left() + 32.0;
-                    for (k, name) in self.chips(*l).into_iter().enumerate() {
-                        let width = (p.layout_no_wrap(name.to_string(), font("body", 14.0), rgb(t.ink)).size().x + 28.0).max(104.0);
-                        let b = Rect::from_min_size(pos2(x, r.top() + 2.0), vec2(width, 30.0));
-                        x += width + 8.0;
+                    let names = self.chips(*l);
+                    let places = chip_places(&p, &names, chips_w);
+                    for (k, (name, at)) in names.into_iter().zip(places).enumerate() {
+                        let b = at.translate(vec2(r.left() + 32.0, r.top()));
+                        drawn.chips.push(b);
                         let hit = draw::named(ui.interact(b, egui::Id::new(("lists-chip", self.which as u8, format!("{l:?}"), k)), egui::Sense::click()), name);
                         let main = self.chip_main(*l, k);
                         clipper.rect_filled(b, 6.0, if main { rgb(t.play) } else { theme::over(t.button_fill, t.slab.over(t.page)) });

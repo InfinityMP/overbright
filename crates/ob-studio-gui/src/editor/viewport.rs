@@ -80,11 +80,27 @@ pub const AUTO_DOWN: f32 = 110.0;
 /// this many output pixels (the game's own size cull is 17 pixels of a
 /// 512-wide view, tuned for the street).
 pub const WHOLE_MIN_PX: f32 = 2.0;
-/// The look bar's width (points); it is left out when the image is
-/// narrower.
+/// The look bar's width (points) in one row.
 pub const LOOK_BAR_WIDTH: f32 = 520.0;
+/// The look bar's width (points) in two rows, for a view with less room; it is left out when even that does not fit.
+pub const LOOK_BAR_NARROW: f32 = 290.0;
+const LOOK_BAR_ROW: f32 = 30.0;
 /// The look buttons' layer: above the overlays' (route, checkpoints, gizmo) and below dialogs and menus.
 pub const LOOK_BAR_ORDER: egui::Order = egui::Order::Middle;
+
+/// Where the look bar was last laid out (an `Option<Rect>` in egui's memory).
+pub fn look_bar_id() -> egui::Id {
+    egui::Id::unique("editor.viewport.look_bar.rect")
+}
+
+/// The look bar's rectangle at the top right of `open` and its rows: one where it fits, else two, else none.
+fn look_bar_place(open: Rect) -> Option<(Rect, usize)> {
+    [(LOOK_BAR_WIDTH, 1), (LOOK_BAR_NARROW, 2)].into_iter().find_map(|(width, rows)| {
+        let size = EVec2::new(width, LOOK_BAR_ROW * rows as f32);
+        let bar = Rect::from_min_size(open.right_top() + EVec2::new(-size.x - 10.0, 10.0), size);
+        open.contains_rect(bar).then_some((bar, rows))
+    })
+}
 
 /// How the 3D viewport draws the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -567,13 +583,10 @@ impl Viewport {
             }
             Goal::At(at) => {
                 self.leave_top(s, None);
-                let ground = s
-                    .session
-                    .world
-                    .collision()
-                    .ground_at(at.extend(500.0))
-                    .map_or(s.camera.position.z.min(0.0), |(z, _)| z);
-                s.camera = cam::fly_to(&s.camera, at.extend(ground));
+                let collision = s.session.world.collision();
+                let target = nearest_ground(&|p| collision.ground_at(p).map(|(z, _)| z), at)
+                    .unwrap_or_else(|| at.extend(s.camera.position.z.min(0.0)));
+                s.camera = cam::fly_to(&s.camera, target);
             }
             Goal::Camera(p, yaw, pitch) => {
                 self.leave_top(s, None);
@@ -927,14 +940,12 @@ impl Viewport {
         let _ = s;
     }
 
-    /// The look buttons at the image's top right: Auto, Street, Whole map,
-    /// Top (T), Haze for the whole map, then Work light / Game look.
+    /// The look buttons at the top right of the view's open part: Auto, Street, Whole map,
+    /// Top (T), Haze for the whole map, then Work light / Game look (in a second row where one is too wide).
     fn look_bar(&mut self, s: &mut EditorState, ui: &mut egui::Ui, rect: Rect) {
-        let size = EVec2::new(LOOK_BAR_WIDTH, 30.0);
-        let bar = Rect::from_min_size(rect.right_top() + EVec2::new(-size.x - 10.0, 10.0), size);
-        if !rect.contains_rect(bar) {
-            return;
-        }
+        let place = look_bar_place(app::uncovered(ui.ctx(), rect));
+        ui.ctx().data_mut(|d| d.insert_temp(look_bar_id(), place.map(|p| p.0)));
+        let Some((bar, rows)) = place else { return };
         let top = self.persp.is_some();
         let look = self.look;
         let mut pressed = None;
@@ -947,20 +958,21 @@ impl Viewport {
             .fixed_pos(bar.min)
             .constrain(false)
             .show(&ctx, |ui| {
-                ui.painter().rect_filled(
-                    Rect::from_min_size(bar.min, size).expand(2.0),
-                    6.0,
-                    colour::PAGE.gamma_multiply(0.85),
-                );
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(EVec2::new(6.0, 2.0))));
-                child.horizontal_centered(|ui| {
-                    let seg = |ui: &mut egui::Ui, on: bool, text: &str, tip: &str| {
-                        let rt = egui::RichText::new(text).font(super::theme::font(super::theme::LABEL, 14.0));
-                        let rt = if on { rt.color(super::theme::lime()) } else { rt };
-                        ui.add(egui::Button::selectable(on, rt)).on_hover_text(tip).clicked()
-                    };
+                ui.painter().rect_filled(bar.expand(2.0), 6.0, colour::PAGE.gamma_multiply(0.85));
+                let seg = |ui: &mut egui::Ui, on: bool, text: &str, tip: &str| {
+                    let rt = egui::RichText::new(text).font(super::theme::font(super::theme::LABEL, 14.0));
+                    let rt = if on { rt.color(super::theme::lime()) } else { rt };
+                    ui.add(egui::Button::selectable(on, rt)).on_hover_text(tip).clicked()
+                };
+                let row = |ui: &mut egui::Ui, n: usize| {
+                    let min = bar.min + EVec2::new(0.0, LOOK_BAR_ROW * n as f32);
+                    let row = Rect::from_min_size(min, EVec2::new(bar.width(), LOOK_BAR_ROW));
+                    ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(EVec2::new(6.0, 2.0))))
+                };
+                let modes = |ui: &mut egui::Ui| {
+                    let mut press = None;
                     if seg(ui, self.auto && !top, "Auto", "Street near the ground, whole map from above") {
-                        pressed = Some("auto");
+                        press = Some("auto");
                     }
                     if seg(
                         ui,
@@ -968,41 +980,57 @@ impl Viewport {
                         "Street",
                         "The game's own draw: what the street shows, fog",
                     ) {
-                        pressed = Some("street");
+                        press = Some("street");
                     }
                     if seg(ui, !top && look == Look::Whole, "Whole map", "Every section of the region, no fog") {
-                        pressed = Some("whole");
+                        press = Some("whole");
                     }
                     if seg(ui, top, "Top", "Top-down overview (T): drag with the right button, wheel zooms, Home fits")
                     {
-                        pressed = Some("top");
+                        press = Some("top");
                     }
-                    ui.separator();
+                    press
+                };
+                let lights = |ui: &mut egui::Ui| {
+                    let mut press = None;
                     if seg(ui, self.haze, "Haze", "A light haze over the whole map and the overview") {
-                        pressed = Some("haze");
+                        press = Some("haze");
                     }
                     ui.separator();
                     // The work light lights the game's own draw only: in the other shading modes it does nothing, so
                     // the chip is greyed out there and says why.
                     let shaded = self.shade != 0;
-                    let work = ui.add_enabled_ui(!shaded, |ui| seg(
-                        ui,
-                        self.light && !shaded,
-                        "Work light",
-                        "Brightens the dark parts for editing; the game is not changed",
-                    ));
+                    let work = ui.add_enabled_ui(!shaded, |ui| {
+                        seg(
+                            ui,
+                            self.light && !shaded,
+                            "Work light",
+                            "Brightens the dark parts for editing; the game is not changed",
+                        )
+                    });
                     if shaded {
                         work.response.on_hover_text_at_pointer(
                             "Work light lights the game look only; choose the game look in the shading (F8) to use it",
                         );
                     }
                     if work.inner {
-                        pressed = Some("work");
+                        press = Some("work");
                     }
                     if seg(ui, !self.light, "Game look", "The picture exactly as the game draws it") {
-                        pressed = Some("game");
+                        press = Some("game");
+                    }
+                    press
+                };
+                row(ui, 0).horizontal_centered(|ui| {
+                    pressed = modes(ui);
+                    if rows == 1 {
+                        ui.separator();
+                        pressed = pressed.or(lights(ui));
                     }
                 });
+                if rows > 1 {
+                    row(ui, 1).horizontal_centered(|ui| pressed = pressed.or(lights(ui)));
+                }
             });
         match pressed {
             Some("auto") => {
@@ -1543,9 +1571,60 @@ pub fn ground_hit_with(ground: &dyn Fn(Vec3) -> Option<f32>, eye: Vec3, dir: Vec
     None
 }
 
+/// The ground at `at`, or the nearest there is within [`NEAR_GROUND`] metres (looked for in rings): the middle of a
+/// district can lie inside a block, where the city has no ground at all.
+pub fn nearest_ground(ground: &dyn Fn(Vec3) -> Option<f32>, at: Vec2) -> Option<Vec3> {
+    let here = |p: Vec2| ground(p.extend(500.0)).map(|z| p.extend(z));
+    here(at).or_else(|| {
+        (1..=(NEAR_GROUND / GROUND_STEP) as u32).find_map(|ring| {
+            let r = ring as f32 * GROUND_STEP;
+            (0..ring * 6).find_map(|i| here(at + Vec2::from_angle(i as f32 / (ring * 6) as f32 * std::f32::consts::TAU) * r))
+        })
+    })
+}
+
+/// How far [`nearest_ground`] looks, and the distance between its rings and their points (m).
+const NEAR_GROUND: f32 = 600.0;
+const GROUND_STEP: f32 = 6.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Show" of each of the game's districts looks at ground inside that district, also where its middle has none (Pigeon
+    /// Park's is a park, 234 m from the nearest street).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn every_district_shows_ground() {
+        let root = crate::testkit::game_root();
+        let world = ob_assets::world::World::load(&root, "L4RA").unwrap();
+        let ground = |p: Vec3| world.collision().ground_at(p).map(|(z, _)| z);
+        let camera = ob_core::draw::camera::Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let (mut moved, mut outside) = (0, Vec::new());
+        for d in ob_studio::districts::load(&root) {
+            let t = nearest_ground(&ground, d.centre).unwrap_or_else(|| panic!("{}: no ground", d.name));
+            let away = t.truncate().distance(d.centre);
+            moved += usize::from(away > 0.0);
+            let c = cam::fly_to(&camera, t);
+            let inside = d.contains(t.truncate());
+            if !inside {
+                outside.push(d.name.clone());
+            }
+            println!("{}: centre {} ground {t} ({away:.0} m away, inside {inside}), camera {} yaw {} pitch {}", d.name, d.centre, c.position, c.yaw, c.pitch);
+        }
+        assert!(outside.is_empty(), "looks at another district: {outside:?}");
+        assert!(moved > 0, "some district's middle has no ground");
+    }
+
+    #[test]
+    fn a_place_without_ground_gives_the_nearest_street() {
+        // A street along x = 40..52 at height 35, nothing elsewhere.
+        let street = |p: Vec3| (40.0..=52.0).contains(&p.x).then_some(35.0);
+        assert_eq!(nearest_ground(&street, Vec2::new(45.0, 9.0)), Some(Vec3::new(45.0, 9.0, 35.0)), "ground here: here");
+        let t = nearest_ground(&street, Vec2::new(0.0, 9.0)).unwrap();
+        assert!((40.0..=52.0).contains(&t.x) && t.z == 35.0 && (t.y - 9.0).abs() < 25.0, "{t:?}");
+        assert_eq!(nearest_ground(&|_| None, Vec2::ZERO), None);
+    }
     use glam::Mat4;
 
     #[test]
@@ -1979,6 +2058,19 @@ mod tests {
         assert!(!frame(&mut vp, &mut s, &mut egui));
     }
 
+    /// The bar keeps to the open part of the view: one row where it fits, two in a narrow view, none in a tiny one.
+    #[test]
+    fn the_look_bar_takes_two_rows_in_a_narrow_view() {
+        for (w, h, rows) in
+            [(1200.0, 600.0, 1), (540.0, 400.0, 1), (515.0, 440.0, 2), (310.0, 200.0, 2), (200.0, 400.0, 0)]
+        {
+            let open = Rect::from_min_size(Pos2::new(77.0, 72.0), EVec2::new(w, h));
+            let place = look_bar_place(open);
+            assert_eq!(place.map_or(0, |p| p.1), rows, "{w}x{h}");
+            assert!(place.is_none_or(|(bar, _)| open.contains_rect(bar)), "{w}x{h}");
+        }
+    }
+
     /// The look chips are drawn above the overlays (route, checkpoints, gizmo): egui draws a layer that is no area
     /// after the areas of its order, so the overlays live in a lower order than the chips.
     #[test]
@@ -1990,14 +2082,18 @@ mod tests {
         // Two frames: an area is sized in its first.
         let mut out = None;
         for _ in 0..2 {
-            out = Some(crate::editor::run_headless(&ctx, egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
-                let layer = egui::LayerId::new(super::app::OVERLAY_ORDER, egui::Id::unique("test.overlay"));
-                let stroke = egui::Stroke::new(3.0, Color32::RED);
-                ui.ctx().layer_painter(layer).line_segment([Pos2::ZERO, Pos2::new(800.0, 400.0)], stroke);
-                egui::Area::new(egui::Id::new("test.chips"))
-                    .order(LOOK_BAR_ORDER)
-                    .show(ui.ctx(), |ui| ui.label("Auto"));
-            }));
+            out = Some(crate::editor::run_headless(
+                &ctx,
+                egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+                |ui| {
+                    let layer = egui::LayerId::new(super::app::OVERLAY_ORDER, egui::Id::unique("test.overlay"));
+                    let stroke = egui::Stroke::new(3.0, Color32::RED);
+                    ui.ctx().layer_painter(layer).line_segment([Pos2::ZERO, Pos2::new(800.0, 400.0)], stroke);
+                    egui::Area::new(egui::Id::new("test.chips"))
+                        .order(LOOK_BAR_ORDER)
+                        .show(ui.ctx(), |ui| ui.label("Auto"));
+                },
+            ));
         }
         let out = out.unwrap();
         let at = |f: &dyn Fn(&egui::Shape) -> bool| out.shapes.iter().position(|s| f(&s.shape)).unwrap();

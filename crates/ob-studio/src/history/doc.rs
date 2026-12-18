@@ -51,6 +51,18 @@ pub fn items(doc: &str, text: &str) -> Option<Vec<(String, String)>> {
     for r in &m.races {
         push(&mut out, format!("race:{}", r.id), json(r));
     }
+    for c in &m.collision {
+        push(&mut out, format!("collision:{}", c.id().map_or_else(|| json(c), str::to_string)), json(c));
+    }
+    for l in &m.looks {
+        push(&mut out, format!("look:{}", json(&l.key)), json(l));
+    }
+    for l in &m.lamps {
+        push(&mut out, format!("lamp:{}", l.id), json(l));
+    }
+    for r in &m.roads {
+        push(&mut out, format!("road:{}/{}", r.region, r.edit.key()), json(r));
+    }
     Some(out)
 }
 
@@ -112,10 +124,20 @@ pub fn join(doc: &str, items: &[(String, String)]) -> Option<String> {
             m.props.push(serde_json::from_str::<PropEdit>(v).ok()?);
         } else if k.starts_with("race:") {
             m.races.push(serde_json::from_str::<CustomRace>(v).ok()?);
+        } else if k.starts_with("collision:") {
+            m.collision.push(serde_json::from_str(v).ok()?);
+        } else if k.starts_with("look:") {
+            m.looks.push(serde_json::from_str(v).ok()?);
+        } else if k.starts_with("lamp:") {
+            m.lamps.push(serde_json::from_str(v).ok()?);
+        } else if k.starts_with("road:") {
+            m.roads.push(serde_json::from_str(v).ok()?);
         } else {
             return None;
         }
     }
+    // Edits of both sides that do not fit together (a road joined to one the other side took out) are no document.
+    ob_map::tools::map::roads::check(&m.roads).ok()?;
     Some(m.write())
 }
 

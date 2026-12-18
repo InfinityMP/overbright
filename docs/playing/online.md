@@ -11,7 +11,7 @@ writes no online files and the game plays exactly as without this feature. It is
 
 - The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
-- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race or a Street X race. The host
+- A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
   picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
   rivals, no traffic); the others show as cars on the track, and the cars line up on the track's own grid slots,
@@ -27,8 +27,9 @@ writes no online files and the game plays exactly as without this feature. It is
 ## Before you start
 
 - Every player needs Overbright of the same release and their own copy of the game.
-- Pick one player as the **host**. The host's computer runs the game's server inside the game, so it must stay
-  in the game while others play.
+- Pick one player as the **host**. The host's computer runs the game's server inside the game. If the host leaves,
+  the session can go on with another player ([When the host leaves](#when-the-host-leaves)), but only when the
+  others could reach that player.
 - The players must be able to reach the host's computer. Pick the first of these that fits:
   - **Same local network** (home, LAN party): nothing to set up on the router. If the host's computer has a
     firewall, allow incoming UDP on port 27020 for Overbright (on Windows, answer **Allow** when Windows asks
@@ -79,8 +80,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
    shows it ("Code renewed (5 failed tries). New code: ..."); the players already in stay. Send the new code to
    whoever still wants to join.
 10. Start free roam. When the others are in, open the pause menu in free roam and pick **Online Race**. Pick the
-   mode (Sprint, Circuit, Street X or URL), then the track; for a lapped mode or a track that runs both ways a
-   last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
+   mode (Sprint, Circuit, Street X, URL, Drag or Drift), then the track; for a lapped mode (Drift too, on its laps
+   tracks) or a track that runs both ways a last screen sets the laps and the direction. Back goes one step back, to the pause menu at the end.
 11. A player the server removed for flagged results (see [Fair play](#fair-play)) can be let back in: the host's
    pause menu has **Let Player Back In** while somebody is removed.
 
@@ -200,6 +201,156 @@ host, not the joiner: whoever can reach a host that takes long codes may join, a
 not offer long codes and takes no new player with one. The dedicated server still takes them unless started with
 `--no-long-codes`; a server that should be protected by the room code's secret must use that option.
 
+## When the host leaves
+
+The host's game runs the room, so the room has to survive the host's game. While everybody is connected, the room
+prepares for it, and when the host quits, or its game does not answer for about two seconds (a crash, a pulled
+cable), another player's game takes over. Nobody has to do anything.
+
+**Who becomes the host.** The first player, in the order the players joined, that the others could reach. A player who
+joined through a meeting server counts as reachable. On a local network a player is reached at its address there. A
+player who joined over the internet without a meeting server cannot be reached by the others, so such a player is
+passed over, and the host's own game is never the successor. The successor's game makes a new server key in advance and
+every player's game keeps the key's fingerprint, so the others reconnect only to a game that holds exactly that key:
+a player who only knows the room code cannot take the room over. The room code stays the same.
+
+**What you see.** Your status line says "The host left. Carrying on without them..." and then, after a few seconds,
+"The host left. *name* is hosting now." (the successor sees "The host left. You are hosting now. Code: ..." with the
+room's code, which is the one to give to anybody who still wants to join). The same room, the same names and the same
+other players' cars come back; the takeover is tried for up to 12 seconds. The new host's pause menu has **Online Race**
+and **Let Player Back In** as the old host's had.
+
+**In free roam** the session simply goes on.
+
+**In the middle of a race** the others keep driving; the race does not restart. Each game keeps driving its own car,
+so nobody's run is lost, and all finishers get one results list from the new host in the same order as before. What
+changes:
+
+- The old host's car is not driven any more. It shows as **left** in the results list, unless it had already finished.
+- A finish that the old host had accepted before it left is shown, but marked **(flagged)**, because nobody who is
+  still there can vouch for it. If its owner is still in the race, its own report settles the entry (it is
+  confirmed, or replaced by the owner's value and flagged when the two disagree).
+- A racer that does not come back to the new host within 30 seconds is out of the race (**left**); the race waits
+  for it until then.
+- The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
+- Players removed for flagged results by the old host are not barred any more at the new one.
+
+**Limits.**
+
+- The room must be ready: the host's game gives the others a moment (under a second) to confirm the successor when it
+  quits. A player who joined only a moment before the host left may not have the successor's key yet; if the
+  room has no successor, the session ends for everybody as before and the status line says **Failed: ...** with the
+  reason.
+- If the successor cannot be found or does not answer, the others see **Failed: nobody took the game over in time**
+  after 12 seconds (or **the host left and no other player could take the game over**).
+- Over the internet this needs a **meeting server**: a player without one is on the local network's address only, which
+  players elsewhere cannot reach, so the session cannot move to that player. The game does not open a port for it.
+- The new host prepares a successor of its own in the same way. Leaving a second time before that preparation has
+  finished ends the session; this was not tested with a second handover.
+- Racers who do not come back to the new host within 30 seconds are out of a race.
+- A player who is only slow to answer, not gone, can cause a split: the successor may start a room that nobody else
+  joins while the others stay on the old host.
+
+## Drag online
+
+A Drag race online runs as the offline drag does: each player is on a lane of the track's own grid and the start is
+the usual start scene and countdown (the original has no staging or false-start rule of its own, so none is added).
+Each game drives its own car on its own lane, with no rival and no traffic; the others show as cars on their lanes.
+
+- **Results.** Times, lowest first, in the one results list every game shows. A player whose engine blows or whose
+  car is totaled is out of the race: that game tells the room, the player's screen says **Did not finish - waiting
+  for the others**, and the list shows **did not finish**, with no time, after the finishers. A player who left the
+  room or never loaded the race is listed as **left**, also after the finishers.
+- **Checked as every race is**: a time shorter than the track can be driven, or longer than the clock has run, is
+  refused and flagged ([Fair play](#fair-play)).
+- The live order at the top left shows your place (without a lap, a drag has none), as in the other timed races.
+
+## Verified play: servers and your key
+
+Settings › Advanced › Online (experimental) › **Verified play** is for a server that keeps your time-trial runs and
+checks them. It is off by default. With it off (or Online play off) the launcher makes no key, reads no key file and
+opens no connection, and the game is told no server.
+
+- **Add a server** by its address (`IP:PORT`, for example `203.0.113.5:27040`). The game holds no server address of its
+  own: only the ones you list are used (up to six). Adding opens no connection.
+- **Test** connects, makes your key for that server if this is the first use, signs in and says plainly how it went
+  (signed in and new there, signed in and known, no answer, the server refused and why).
+- **The server's fingerprint** (the first 16 bytes of its certificate's SHA-256, in groups of four) is pinned the first
+  time you test it. Compare it with the fingerprint the operator's `ob-server` prints. If a later test finds another
+  certificate, the page warns and signs nothing in; **Trust the new one** pins it (your key for it is then new, since
+  keys belong to a server's certificate), **Keep the old one** leaves the pin as it was.
+- **Your key**: one Ed25519 key per server, made on this computer and kept in the `online-keys` folder inside
+  Overbright's own folder (readable by you only). The page shows its short fingerprint, for example `3f2a-9c01-77de-4b10`,
+  which you can read out to an operator so they know who you are. The key itself never leaves your computer.
+- **Export key** writes a copy to your home folder after you confirm; anyone who gets that file can sign in as you on that
+  server, so keep it private. **Delete key** removes it after you confirm and cannot be undone: the server would know
+  you as a new player. **Remove server** forgets the address and its pin and leaves any key in place.
+
+## What a verified-play server gets and keeps
+
+The first time you open **Time Trials** the game shows two dialogs before it connects to anything: what it sends (your
+display name, the key it made on your PC for that server, the runs you submit and, while you drive a trial, its
+controls as you drive; no e-mail, no account, no game files) and what a server keeps (your key, name and runs; the operator can also see your address while you connect).
+**Continue** shows the second dialog and **I agree** goes on to the list; **Not now** on either goes back and asks again next time. Your answer is kept in a small file
+(`online-notice-2`; a notice whose meaning changed asks again) in Overbright's own folder; delete it to see the notice again. With Online or verified play off,
+none of this appears and nothing is read or sent.
+
+The operator is responsible for the data on their server. To get a copy of it or have it deleted, send the operator the
+fingerprint of your key (the Online page shows it); deleting your key on your PC does not delete what the server holds.
+Operators: [what a server holds](../server-privacy.md).
+
+## Time trials on a verified-play server
+
+With Online and **Verified play** on and a server listed, Quick Race's mode strip gets one more entry after Free Run:
+**Time Trials**. With either off the strip is the original's seven, nothing opens a connection and no key is read.
+
+1. **Time Trials** asks the first server of your list for its trials and shows them as a strip, the daily run first.
+   Each entry is a route, its direction and a car class ("Bayview Speedway Track 1, class 3"); any car of that class may
+   drive it. The pad, keyboard and mouse move through it as through every Quick Race strip; Back goes one screen back.
+2. A trial offers **Race this trial** and **Board and ghosts**.
+3. **Race this trial** lists the cars of its class. Picking one asks the server for an attempt (a one-use token), then
+   loads the trial: one lap on the track's route, your car stock, no opponents, no traffic, no start scene, the game's
+   own weather and time of day, and the same driving options for everybody: Normal difficulty, Automatic gearbox and
+   Stability Control off. Your own options are not changed, and a loaded career is left alone and handed back afterwards.
+4. The race is recorded as a run file (every tick's controls, positions and state hash, with the attempt's token in its
+   header). While you drive, the game also sends your controls to the server as they happen (in the background: a slow
+   or broken connection never holds up the race). At the finish the run is sent to the server, which drives the same
+   inputs again on its own copy of the game. A plain-words dialog says the result: **"Your time 0:48.866 is on the
+   board, witnessed and verified"**, **"... verified"** with the reason it is not witnessed (for example the game was
+   paused, or the connection dropped for longer than about 3 seconds), or why the server did not
+   accept it (for example a run that differs from the re-drive, or one that is not finished). Restart in the pause menu
+   asks for a new attempt on the same trial and car.
+5. **Board and ghosts** lists the trial's board: place, name, time and the mark (**verified**: re-driven after you
+   recorded it; **witnessed**: also, its controls reached the server while you drove, in step with the server's
+   clock, which rules out a run driven with the game slowed down; see [what the marks do not prove](#what-verified-and-witnessed-do-not-prove)), your own row
+   marked "(you)" and selected. Picking a row downloads that run's ghost (your best, the row above you, a friend's); you
+   then pick a car and race with the ghost alongside as a see-through car. It only shows where that run was at each
+   moment of the race clock, so it is the same at any frame rate and takes no part in the race (no contact).
+
+Trials are driven under a verified session's rules: the world runs on the game's own fixed ticks whatever your frame rate
+is (30, 60, 120 or 200 fps record the same kind of run and verify alike), and a frame so slow that time would be
+dropped marks the run as not verifiable. **Keyboard Steering** and the hydraulics option change what the controls do, so
+a trial will not start with either on (the game says so). The server's view of a run is its own re-drive, so the time on
+the board is the server's, never the one the game showed.
+
+### What verified and witnessed do not prove
+
+- **Verified** means: the server drove your recorded controls again on its own copy of the game and got the same run
+  and the same time. It proves the time is what those controls produce in that car on that route, under the game's own
+  physics, at any frame rate. It does not prove who or what made the controls. A run edited by hand, or a time typed
+  in, does not re-drive to the same result and is refused; a run made by a program (a bot, a tool-assisted run) does.
+- **Witnessed** means: on top of that, the controls reached the server while they were driven, in step with the
+  server's clock, and are the ones submitted. It rules out the cheap way to make a hard time, driving the game in slow
+  motion (or pausing it) and submitting the result afterwards: such a run is still **verified** but never
+  **witnessed**.
+- **The limit.** A run driven in advance, in slow motion, and then played back live, input by input, at normal speed
+  while the game talks to the server looks like an honest run to the server and can be marked **witnessed**. The mark
+  shows the controls came in real time, not that a person made them just then. So treat a time on a board as "this
+  driving produces this time", not as proof of a human at a pad. An operator can ban a key that does this
+  ([Running a verified-play server](../running-a-server.md#players-data-export-delete-ban)).
+- A short break in the connection (up to about three seconds, in all) does not cost the mark; a long one, a paused game
+  or a game that fell far behind does, and the dialog says why.
+
 ## Fair play
 
 Online races are checked by the room's server, never by banning anybody. It looks at the positions and finish times
@@ -212,7 +363,14 @@ next one from free roam.
 
 ## Good to know
 
-- One room per host, up to eight players.
+- A join gets the time a poor connection needs: a slow or lossy link that keeps making progress is given up to 30
+  seconds to get in, and a host that does not answer at all is given up on after a few seconds with "could not reach the
+  host: no answer".
+- One room per host, up to eight players (the host counts as one): a race grid has eight slots. A ninth player is told
+  "the room is full (8 players at most)". One address also gets at most 8 connections and 8 new handshakes at once,
+  which only matters when many players share one public address.
+- A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
+  the session simply ends.
 - All players need a release with the same online protocol; a game with another one is refused with a message
   that names the server's version.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
@@ -221,15 +379,32 @@ next one from free roam.
   Your group's meeting server needs the relay switched on for that.
 - If you can run neither a meeting server nor open a port, forward UDP port 27020 by hand as above.
 
+## Drift online
+
+A Drift race is scored as in the single-player game: each game works out its own drift points with the game's own
+scoring (the same rules, so a drift is worth the same online as offline), the race ends for you when you finish your
+laps (a Drift track that has laps lets the host set them), and the results list orders everybody by score, highest
+first. The scoring runs on the game's fixed 1/60 s step, so the score does not depend on your frame rate.
+
+- **While you race**, the top left says **Drift** and your lap. There is no live order: the others' scores are
+  shown only in the results, and your own score shows as **Your score N - waiting for the others** when you finish.
+- **The results list** is headed **Race results - score not checked** and shows each player's **points**.
+- **What is checked.** The score cannot be checked from outside your game: the server does not see your inputs,
+  only your car's position. It holds every reported score to a ceiling: no score above what the original's scoring
+  can earn in the time since the green is accepted, and a score above it is refused and flagged like an impossible
+  time. A score under the ceiling is taken as reported, which is what **score not checked** says. Play Drift with
+  people you would trust with a time too.
+
 ## What is not there yet (#616)
 
-- If the host leaves, the session ends for everybody. Preparing a successor and keeping the session alive when the
-  host leaves, in free roam and during a race: #718, #719, #720.
-- Drag and Drift races online: #725, #726. Outrun races online are not planned yet: #616.
+- Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- Lobby races started from the game's LAN tab: #6. A list of servers, Quick match and an Online tab: #738.
+- The list of games on your network, and lobby races started from the game's LAN tab: #717, #6 (0.13). A list of
+  servers, Quick match and an Online tab: #738.
 - Many players at once, beyond eight: #793, #794.
-- Verified time trials and a daily run: #689.
+- Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
+  ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
+  not verified.
 - Text chat in the game: #756, #757.
 - No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
   opening: #616.
@@ -256,12 +431,23 @@ next one from free roam.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
+- **Failed: nobody took the game over in time** or **the host left and no other player could take the game over**:
+  the host left and the room could not move to another game (see [Limits](#when-the-host-leaves) above). Join a
+  new game with the new host's code.
+- **The status line says "The host left. Carrying on without them..." and stays there**: the takeover is tried
+  for 12 seconds; then the line says who hosts now or that it failed.
+- **A result is marked "(flagged)"**: the server doubts it. After a handover that is the old host's finish, which
+  nobody present can vouch for; otherwise see [Fair play](#fair-play).
+- **"could not reach the host: no answer"**: nothing answered within a few seconds. Check the code, that the host's game
+  is running and that its UDP port is reachable.
 - **Name taken**: pick another name; each name in a room is used once.
 - A log of the session is in the game's log file ([where Overbright keeps its files](platform-dirs.md)).
   Attach it to a bug report ([troubleshooting](../troubleshooting.md)).
 
 ## For developers
 
+- The host handover is `crates/ob-server/src/{handover,failover,race_carry}.rs` and the game's `Net::begin_failover`
+  (`online_net.rs`); see [Running ob-server](../developing/ob-server.md#host-handover-prepared-718).
 - Crates: `crates/ob-net-proto` (the messages and their checks), `crates/ob-net` (the transport: QUIC with a
   self-signed certificate, room and join codes (`code.rs`) with the secret exchange and the try counting of
   `pake.rs`, LAN discovery by room part, clock sync), `crates/ob-server` (rooms, the pose relay and the
@@ -286,7 +472,7 @@ next one from free roam.
 - The held start is released by simulation ticks, counted from the moment the tick that learned the go time
   stands for (the clock less the time the tick clock has not given the world yet, so a slow frame does not start
   the race early). The green falls on the same tick at every display rate
-  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps` and its circuit, URL and Street X twins, which
+  (`the_online_sprint_starts_the_same_at_30_60_120_and_200_fps` and its circuit, URL, Street X and drag twins, which
   also stall the game as the go time arrives). The server refuses a finish time longer than its own clock has run since the go time, plus a drift
   allowance.
 - `scripts/checks/online_two_hosts.sh` races games on a test network of containers and simulated routers over real UDP (docs/developing/online-test-network.md).

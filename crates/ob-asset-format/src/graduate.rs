@@ -23,7 +23,8 @@
 use crate::bundle::{self, Bundle, Method, Writer};
 use crate::digest::{Alg, Digest};
 use crate::import::{self, Progress, Record, kept_path, map_path};
-use crate::residual::{self, Container, FileMap, Node, ProofCounts, Source};
+use crate::residual::{self, Container, Fate, FileMap, Node, Proof, ProofCounts, Source};
+pub mod estimate;
 pub mod multi;
 
 use crate::{Refusal, Rule};
@@ -174,6 +175,13 @@ impl ItemSet for BundleItems<'_> {
 pub trait Kind: Sync {
     /// The kind's name as `import.toml` records it (`cars`).
     fn name(&self) -> &'static str;
+    /// REQUIRED, with no default: how many bytes of the unit's new bundle the source file `file` (one the kind's
+    /// scope takes) makes, items, map and kept bytes together, before anything is written
+    /// ([`estimate`], import.md §10). A kind that can work the size out cheaply answers
+    /// [`estimate::Basis::Computed`]; the others call [`estimate::measured`] with factors measured on a graduated set.
+    /// A kind that shares a file by chunks answers for the file as a whole; the largest answer of the unit's kinds
+    /// stands.
+    fn estimate(&self, unit: &str, file: &estimate::EstFile) -> estimate::Growth;
     /// The epoch ([`import::EPOCH`]) that introduced this kind or its current decoder.
     fn since_epoch(&self) -> u32;
     /// The unit version this decoder writes. Raised when the decoder or the item layout changes; sets with a lower
@@ -222,6 +230,12 @@ pub trait Kind: Sync {
         node: &Node,
         out: &mut Vec<u8>,
     ) -> Result<(), String>;
+    /// The item whose stored bytes are, byte for byte, what the encoder writes for `node` (a stored stream or image):
+    /// a reader of the mounted set then serves that slice instead of rebuilding the file ([`piece_specs`]). None
+    /// when the encoder makes the bytes.
+    fn stored_item(&self, _original: &str, _node: &Node) -> Option<String> {
+        None
+    }
     /// The unit's model by the original's parser on `input`.
     fn load_original(&self, input: &UnitInput) -> Result<Box<dyn Model>, String>;
     /// The unit's model by the loader of the open files.
@@ -256,11 +270,31 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::roads::ROADS,
         &crate::route_paths::ROUTE_PATHS,
         &crate::track_markers::TRACK_MARKERS,
+        &crate::cameras::CAMERA_TRACKS,
+        &crate::lighting::LIGHTING,
+        &crate::smackables::SMACKABLES,
+        &crate::world_anims::WORLD_ANIMS,
+        &crate::visibility::VISIBILITY,
+        &crate::world_effects::WORLD_EFFECTS,
         &crate::collision::COLLISION,
         &crate::ai_tuning::AI_TUNING,
         &crate::magazines::MAGAZINES,
         &crate::textures::TEXTURES,
         &crate::textures::TEXTURES_GLOBALB,
+        &crate::ui::TEXTURES_FRONTB,
+        &crate::ui::UI,
+        &crate::ui::UI_GLOBALB,
+        &crate::audio::AUDIO,
+        &crate::streams::AUDIO_STREAMS,
+        &crate::movies::MOVIES,
+        &crate::movies::MOVIE_TABLE,
+        &crate::string_tables::STRING_TABLES,
+        &crate::text_files::TEXT_FILES,
+        &crate::anim::banks::ANIM_BANKS,
+        &crate::anim::banks::ANIM_PARTS,
+        &crate::anim::banks::ANIM_GLOBALB,
+        &crate::anim::scene::SCENES,
+        &crate::anim::table::SCENE_TABLE,
     ]
 }
 
@@ -447,6 +481,46 @@ pub fn rebuild_original(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: 
     let out = rebuild_with_map(kind, unit, &items, &store, original, &map, 0, &[])?;
     let _c = ob_core::prof::span("rebuild original: check");
     residual::check_content(&map, &out).map_err(|r| r.in_pack(unit))?;
+    Ok(out)
+}
+
+/// One part of a file made of stored items ([`piece_specs`]).
+pub enum PieceSpec {
+    Bytes(Vec<u8>),
+    /// The stored bytes of this item.
+    Item(String),
+    Fill(u64, u8),
+}
+
+/// The file `original` as parts, with no rebuild: kept and shadow bytes, fills, and items whose stored bytes are what
+/// the encoder writes ([`Kind::stored_item`]). Err for a file with any other node (it is rebuilt instead).
+pub fn piece_specs(kind: &dyn Kind, bundle: &Bundle, original: &str) -> Result<Vec<PieceSpec>, Refusal> {
+    let store = BundleStore(bundle);
+    let map = store.map(original)?;
+    if !map.container.content_is_original() {
+        return Err(lay3(format!("{original} is stored decoded")));
+    }
+    let kept = store.kept(original)?;
+    map.check_kept(&kept)?;
+    let mut out = Vec::new();
+    for n in &map.nodes {
+        let bad = |m: &str| lay3(format!("{original}: node {} {m}", n.path));
+        match n.fate {
+            Fate::Fill if !n.chunk => out.push(PieceSpec::Fill(n.size, n.fill)),
+            Fate::Kept => {
+                let k = n.kept.as_ref().ok_or_else(|| bad("has no kept range"))?;
+                out.push(PieceSpec::Bytes(k.slice(&kept).ok_or_else(|| bad("lies outside the kept file"))?.to_vec()));
+            }
+            Fate::Decoded if n.proof == Some(Proof::Values) => {
+                let k = n.kept.as_ref().ok_or_else(|| bad("has no kept range"))?;
+                out.push(PieceSpec::Bytes(k.slice(&kept).ok_or_else(|| bad("lies outside the kept file"))?.to_vec()));
+            }
+            Fate::Decoded if n.patch.is_none() => {
+                out.push(PieceSpec::Item(kind.stored_item(original, n).ok_or_else(|| bad("is made by the encoder"))?));
+            }
+            _ => return Err(bad("is not a stored part")),
+        }
+    }
     Ok(out)
 }
 
@@ -675,17 +749,36 @@ fn check_rebuild(
 }
 
 fn write_bundle(w: Writer<'_>, target: &Path, unit: &str) -> Result<(u64, Digest), Refusal> {
-    let out = std::fs::File::create(target).map_err(|e| import::io_err("cannot write", target, e))?;
+    #[cfg(test)]
+    if tests::FULL_AT.lock().unwrap().as_deref() == Some(unit) {
+        // A disk that fills up in the middle of the file.
+        let _ = std::fs::write(target, [0u8; 4096]);
+        let _ = std::fs::remove_file(target);
+        return Err(estimate::write_err(target, std::io::Error::from_raw_os_error(28)).in_pack(unit));
+    }
+    let out = std::fs::File::create(target).map_err(|e| estimate::write_err(target, e))?;
     let mut hw = import::Hashing {
         inner: std::io::BufWriter::with_capacity(1 << 20, out),
         h: xxhash_rust::xxh3::Xxh3::new(),
         n: 0,
     };
-    w.write_to(&mut hw).map_err(|r| r.in_pack(unit))?;
+    // A failed write (a full disk included) leaves no half file.
+    if let Err(r) = w.write_to(&mut hw) {
+        drop(hw);
+        let _ = std::fs::remove_file(target);
+        return Err(r.in_pack(unit));
+    }
     let size = hw.n;
     let digest = Digest::Xxh3_128(hw.h.digest128().to_be_bytes());
-    let out = hw.inner.into_inner().map_err(|e| import::io_err("cannot write", target, e.into_error()))?;
-    out.sync_all().map_err(|e| import::io_err("cannot write", target, e))?;
+    let synced = hw
+        .inner
+        .into_inner()
+        .map_err(|e| estimate::write_err(target, e.into_error()))
+        .and_then(|out| out.sync_all().map_err(|e| estimate::write_err(target, e)));
+    if let Err(r) = synced {
+        let _ = std::fs::remove_file(target);
+        return Err(r);
+    }
     Ok((size, digest))
 }
 
@@ -854,7 +947,7 @@ fn with_unit(mut text: String, p: &Prepared, version: &str) -> Result<String, Re
 fn commit(set: &Path, p: &Prepared, version: &str) -> Result<(), Refusal> {
     let text = with_unit(read_text(set)?, p, version)?;
     let new_toml = set.join("import.toml.new");
-    std::fs::write(&new_toml, text).map_err(|e| import::io_err("cannot write", &new_toml, e))?;
+    std::fs::write(&new_toml, text).map_err(|e| estimate::write_err(&new_toml, e))?;
     std::fs::File::open(&new_toml)
         .and_then(|f| f.sync_all())
         .map_err(|e| import::io_err("cannot write", &new_toml, e))?;
@@ -1018,18 +1111,20 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
         let kind = multi::compose(multi::members(&opt.kinds, &unit)).expect("planned from the list");
         todo.push((unit, kind, regrad));
     }
-    // Space: a new bundle beside the old one, per unit in flight.
-    let mut sizes: Vec<u64> = todo.iter().map(|(u, ..)| rec.bundles.get(u).map_or(0, |b| b.0)).collect();
-    sizes.sort_unstable_by(|a, b| b.cmp(a));
-    let need: u64 = sizes.iter().take(opt.threads.max(1)).sum::<u64>() * 11 / 10 + (1 << 20);
+    // Space (import.md §10): the estimate of the units to do, before anything is written.
+    let est_in: Vec<(String, Vec<&'static dyn Kind>)> =
+        todo.iter().map(|(u, ..)| (u.clone(), multi::members(&opt.kinds, u))).collect();
+    let threads = opt.threads.max(1);
+    let est = estimate::estimate_units(&rec, &est_in, threads)?;
+    progress(&format!("space_needed={}", est.peak));
+    progress(&format!("estimate_growth={} estimate_new={} basis={:?}", est.growth, est.new, est.basis));
     if let Some(free) = (opt.free_space)(set)
-        && free < need
+        && free < est.peak
     {
-        return Err(Refusal::new(
-            Rule::Imp2,
-            format!("graduating needs {need} bytes, {free} free beside the base set"),
-        ));
+        return Err(estimate::no_space("graduating", est.peak, free, set));
     }
+    // (new, old) per unit in `todo` order, for the checks while it runs.
+    let sizes: Vec<(u64, u64)> = est.units.iter().map(|u| (u.new, u.old)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let state: Mutex<(Vec<String>, Vec<(String, Refusal)>)> = Mutex::new((Vec::new(), Vec::new()));
     let commit_lock = Mutex::new(());
@@ -1046,6 +1141,12 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((unit, kind, regrad)) = todo.get(i) else { break };
                     let result = (|| -> Result<Option<Prepared>, Refusal> {
+                        // Again before each unit: the disk may have filled meanwhile, or the estimate was low.
+                        if let Some(free) = (opt.free_space)(set)
+                            && free < sizes[i].0 + (1 << 20)
+                        {
+                            return Err(estimate::no_space(&format!("graduating {unit}"), sizes[i].0 + (1 << 20), free, set));
+                        }
                         let b = open_unit(set, unit)?;
                         let input = read_input(&rec, unit, &b, regrad.then_some(*kind), true)?;
                         // Sizes of the originals: the record's.
@@ -1057,10 +1158,40 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
                     match result {
                         Ok(Some(p)) => {
                             let _g = commit_lock.lock().unwrap();
+                            // The record is rewritten whole beside the old one: room for it, or this unit stays as it
+                            // was (its new bundle is removed) and the run stops.
+                            let record = std::fs::metadata(set.join("import.toml")).map_or(0, |m| m.len());
+                            let room = (opt.free_space)(set).is_none_or(|f| f >= 2 * record + (1 << 20));
+                            if !room {
+                                let _ = std::fs::remove_file(&p.new_bundle);
+                                let free = (opt.free_space)(set).unwrap_or(0);
+                                *fatal.lock().unwrap() =
+                                    Some(estimate::no_space("committing the record", 2 * record + (1 << 20), free, set));
+                                continue;
+                            }
                             match commit(set, &p, &opt.version) {
                                 Ok(()) => {
                                     progress(&format!("unit={unit} graduated"));
                                     state.lock().unwrap().0.push(unit.clone());
+                                    // The rest must still fit: what is not yet started, with the old copies of the
+                                    // units that will be in flight.
+                                    let started = next.load(std::sync::atomic::Ordering::Relaxed).min(todo.len());
+                                    let mut rest: Vec<(u64, u64)> = sizes[started..].to_vec();
+                                    let growth: u64 = rest.iter().map(|&(n, o)| n.saturating_sub(o)).sum();
+                                    rest.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+                                    let need = growth + rest.iter().take(threads).map(|r| r.1).sum::<u64>() + (1 << 20);
+                                    if !rest.is_empty()
+                                        && let Some(free) = (opt.free_space)(set)
+                                        && free < need
+                                    {
+                                        let mut r = estimate::no_space("the rest of the graduation", need, free, set);
+                                        r.message.push_str(&format!(
+                                            "; {} of {} units are done and stay usable, the others are as they were",
+                                            state.lock().unwrap().0.len(),
+                                            todo.len()
+                                        ));
+                                        *fatal.lock().unwrap() = Some(r);
+                                    }
                                 }
                                 Err(r) => {
                                     *fatal.lock().unwrap() = Some(r);
@@ -1068,6 +1199,20 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
                             }
                         }
                         Ok(None) => {}
+                        // A full disk stops the run (the unit is as it was, no half file); a failed proof only the unit.
+                        Err(r) if r.rule == Rule::Imp2 => {
+                            progress(&format!("unit={unit} stopped: {r}"));
+                            let mut r = r;
+                            r.message.push_str(&format!(
+                                "; {} of {} units are done and stay usable, the others are as they were",
+                                state.lock().unwrap().0.len(),
+                                todo.len()
+                            ));
+                            let mut f = fatal.lock().unwrap();
+                            if f.is_none() {
+                                *f = Some(r);
+                            }
+                        }
                         Err(r) => {
                             progress(&format!("unit={unit} failed: {r}"));
                             state.lock().unwrap().1.push((unit.clone(), r));
@@ -1078,6 +1223,8 @@ pub fn graduate(set: &Path, opt: &GradOptions, progress: Progress) -> Result<Rep
         }
     });
     if let Some(r) = fatal.into_inner().unwrap() {
+        // Whatever a stopped worker left beside the bundles goes; a journalled commit is finished.
+        let _ = recover(set);
         return Err(r);
     }
     let (g, f) = state.into_inner().unwrap();

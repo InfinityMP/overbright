@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::AiData;
 
 impl Game {
     /// `perf` with the career car's performance uniques added as
@@ -44,7 +46,21 @@ impl Game {
         self.human_perf_in(ai, ob_core::race_mode::RaceMode::FreeRoam)
     }
 
+    /// [`Game::human_perf`] with the player's drive `drive` (free roam's, while the world holds it).
+    pub(crate) fn human_perf_of(&self, ai: &AiData, drive: Option<&Drive>) -> Option<ob_sim::ai::route::HumanPerf> {
+        self.human_perf_with(ai, ob_core::race_mode::RaceMode::FreeRoam, drive)
+    }
+
     pub(crate) fn human_perf_in(&self, ai: &AiData, race: ob_core::race_mode::RaceMode) -> Option<ob_sim::ai::route::HumanPerf> {
+        self.human_perf_with(ai, race, self.sim.drive.as_ref())
+    }
+
+    fn human_perf_with(
+        &self,
+        ai: &AiData,
+        race: ob_core::race_mode::RaceMode,
+        drive: Option<&Drive>,
+    ) -> Option<ob_sim::ai::route::HumanPerf> {
         let (car, perf) = match self.profile.as_ref() {
             _ if self.quick.car.is_some() => (self.quick.car.clone()?, std::collections::BTreeSet::new()),
             Some(p) if !p.car.is_empty() => {
@@ -56,7 +72,7 @@ impl Game {
                 let x = self.game_data.presets.iter().find(|x| x.name == career::DDAY_PLAYER_CAR)?;
                 (x.car.clone(), x.perf(&self.game_data.career.packages))
             }
-            None => (self.sim.drive.as_ref()?.car.car_type.name.clone(), std::collections::BTreeSet::new()),
+            None => (drive?.car.car_type.name.clone(), std::collections::BTreeSet::new()),
         };
         let all = self.with_uniques(&perf);
         let (_, record) = self.game_data.car_records.iter().find(|(n, _)| n.eq_ignore_ascii_case(&car))?;

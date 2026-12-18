@@ -513,6 +513,13 @@ pub fn tpk_bytes(textures: &[Texture]) -> Vec<u8> {
             _ => 0x20,
         };
         e[0x4E] = t.mip_count as u8;
+        e[0x56] = match t.blend {
+            super::texture::Blend::None => 0,
+            super::texture::Blend::Alpha => 1,
+            super::texture::Blend::Additive => 2,
+            super::texture::Blend::DestAlpha => 5,
+            super::texture::Blend::DestAlphaAdditive => 6,
+        };
         entries.extend(e);
         while pixels.len() % 128 != 0 {
             pixels.push(0);

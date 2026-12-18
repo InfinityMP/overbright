@@ -314,7 +314,7 @@ pub fn export(dir: &Path, folder: &str, to: &Path) -> Result<()> {
 /// A ZIP archive of one deflated file.
 fn zip_one(name: &str, data: &[u8]) -> Vec<u8> {
     let body = miniz_oxide::deflate::compress_to_vec(data, 6);
-    let crc = ob_formats::formats::tpf::zip_crc(data);
+    let crc = ob_formats::formats::zip::zip_crc(data);
     let fields = |v: &mut Vec<u8>| {
         v.extend_from_slice(&8u16.to_le_bytes()); // deflate
         v.extend_from_slice(&[0; 4]); // time, date

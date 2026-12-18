@@ -28,9 +28,17 @@ pub enum Id {
     Source,
     /// The new car's name (a text field).
     Name,
+    /// The career event whose win offers the new car in the car lot (a text field; empty: from the start).
+    Unlock,
+    /// The original car whose engine sound the new car has (chips: Previous, Next; the first stop is the copied car's).
+    Engine,
+    /// The new car's 0–60 and 0–100 mph factors (text fields; empty: the copied car's).
+    Zero60,
+    Zero100,
     /// Make the copy.
     Make,
-    /// One of this mod's added cars (chips: Preview on the Bench, Values in Data, Save as a build, Remove).
+    /// One of this mod's added cars (chips: Preview on the Bench, Values in Data, Save as a build, Use the unlock, Use
+    /// the engine and times, Remove).
     Car(usize),
     /// One of the mod's car builds (chip: Remove).
     Build(usize),
@@ -102,6 +110,11 @@ pub struct State {
     /// The car to copy (index into [`State::sources`]) and the typed name.
     source: usize,
     name: String,
+    /// The typed unlock event of the form (empty: from the start) and the career's event names (empty: not known).
+    unlock: String,
+    events: Vec<String>,
+    /// The form's engine sound and 0–60 factors (none: the copied car's).
+    tables: ob_assets::car::registry::Tables,
     /// The registry over the game's data, for the list this state holds (None: the stand-in answers).
     pack: Option<std::sync::Arc<PackRegistry>>,
     /// What the window should do (taken each frame).
@@ -112,7 +125,7 @@ pub struct State {
 
 impl State {
     pub fn new() -> State {
-        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, vinyls: vec![], vinyls_broken: None, parts_text: None, part_car: 0, part_slot: None, part_name: String::new(), part_copy: String::new(), part_level: None, others: vec![], source: 0, name: String::new(), pack: None, ask: None, builds: vec![] }
+        State { bases: vec![], added: Added::default(), broken: None, has_mod: false, parts: vec![], parts_broken: None, vinyls: vec![], vinyls_broken: None, parts_text: None, part_car: 0, part_slot: None, part_name: String::new(), part_copy: String::new(), part_level: None, others: vec![], source: 0, name: String::new(), unlock: String::new(), events: vec![], tables: ob_assets::car::registry::Tables::default(), pack: None, ask: None, builds: vec![] }
     }
 
     /// What the window knows: the game's car names, the mod's file as its history holds it, and whether a mod is open.
@@ -124,6 +137,11 @@ impl State {
             Err(e) => (self.added, self.broken) = (Added::default(), Some(e)),
         }
         self.source = self.source.min(self.sources().len().saturating_sub(1));
+    }
+
+    /// The career's event names, for judging an unlock (empty: the game's data is not at hand).
+    pub fn set_events(&mut self, events: Vec<String>) {
+        self.events = events;
     }
 
     /// The mod's `cars/parts.toml` as it is now (None: the mod has none).
@@ -214,7 +232,7 @@ impl State {
     pub fn lines(&self) -> Vec<Id> {
         let mut v = vec![];
         if self.has_mod && !self.bases.is_empty() {
-            v.extend([Id::Source, Id::Name, Id::Make]);
+            v.extend([Id::Source, Id::Name, Id::Unlock, Id::Engine, Id::Zero60, Id::Zero100, Id::Make]);
         }
         v.extend((0..self.added.cars.len()).map(Id::Car));
         if self.has_mod {
@@ -229,10 +247,10 @@ impl State {
         let t = words::t;
         match id {
             Id::Source => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
-            Id::Name | Id::Make | Id::PartSlot | Id::PartName | Id::PartCopy | Id::PartAdd => vec![],
-            Id::PartCar | Id::PartLevel => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
+            Id::Name | Id::Unlock | Id::Zero60 | Id::Zero100 | Id::Make | Id::PartSlot | Id::PartName | Id::PartCopy | Id::PartAdd => vec![],
+            Id::Engine | Id::PartCar | Id::PartLevel => vec![t(words::SAVES_PREVIOUS), t(words::SAVES_NEXT)],
             Id::Part(_) => vec![t(words::REMOVE)],
-            Id::Car(_) => vec![t(words::CARS_ON_BENCH), t(words::CARS_IN_DATA), t(words::BUILD_SAVE), t(words::REMOVE)],
+            Id::Car(_) => vec![t(words::CARS_ON_BENCH), t(words::CARS_IN_DATA), t(words::BUILD_SAVE), t(words::CARS_SET_UNLOCK), t(words::CARS_SET_TABLES), t(words::REMOVE)],
             Id::Build(_) => vec![t(words::REMOVE)],
         }
     }
@@ -250,6 +268,18 @@ impl State {
                 Act::Note(None)
             }
             Id::Name => Act::Text(self.name.clone()),
+            Id::Unlock => Act::Text(self.unlock.clone()),
+            Id::Engine => {
+                // None (the copied car's), then every car an engine sound can be taken from.
+                let cars = self.registry().engine_cars();
+                let n = cars.len() + 1;
+                let at = self.tables.engine.as_ref().and_then(|e| cars.iter().position(|c| c == e)).map_or(0, |i| i + 1);
+                let at = if chip == 0 { (at + n - 1) % n } else { (at + 1) % n };
+                self.tables.engine = at.checked_sub(1).and_then(|i| cars.get(i).cloned());
+                Act::Note(None)
+            }
+            Id::Zero60 => Act::Text(self.tables.zero_60_factor.map(|v| v.to_string()).unwrap_or_default()),
+            Id::Zero100 => Act::Text(self.tables.zero_100_factor.map(|v| v.to_string()).unwrap_or_default()),
             Id::Make => self.make(),
             Id::PartCar => {
                 let n = self.part_targets().len().max(1);
@@ -280,12 +310,14 @@ impl State {
             Id::Car(i) => {
                 let Some(c) = self.added.cars.get(i).cloned() else { return Act::Note(None) };
                 match chip {
-                    0 => match self.registry().preview_source(&c.name).as_ref() {
-                        Some(src) => self.ask = Some(Ask::Bench(src.clone())),
+                    0 => match self.registry().preview_source(&c.name) {
+                        Some(_) => self.ask = Some(Ask::Bench(c.name.clone())),
                         None => return Act::Note(Some((Mark::Error, words::cars_no_preview(&c.name)))),
                     },
                     1 => self.ask = Some(Ask::Data),
                     2 => self.ask = Some(Ask::StockBuild(c.name.clone())),
+                    3 => return self.set_unlock(&c.name),
+                    4 => return self.set_tables(&c.name),
                     _ => return self.remove(&c.name),
                 }
                 Act::Note(None)
@@ -314,6 +346,29 @@ impl State {
             }
             _ => {}
         }
+        if matches!(id, Id::Zero60 | Id::Zero100) {
+            return match cars::factor_of(text) {
+                Ok(v) => {
+                    *(if id == Id::Zero60 { &mut self.tables.zero_60_factor } else { &mut self.tables.zero_100_factor }) = v;
+                    None
+                }
+                Err(why) => Some((Mark::Warn, why)),
+            };
+        }
+        if id == Id::Unlock {
+            let t = text.trim();
+            if t.is_empty() {
+                self.unlock.clear();
+            } else {
+                return match cars::unlock_event(t, &self.events) {
+                    Ok(e) => {
+                        self.unlock = e;
+                        None
+                    }
+                    Err(why) => Some((Mark::Warn, why)),
+                };
+            }
+        }
         if id == Id::Name {
             self.name = cars::tidy(text);
             if let Some(p) = cars::name_problem(&self.name).filter(|_| !self.name.is_empty()) {
@@ -328,7 +383,12 @@ impl State {
         if self.name.is_empty() {
             return Act::Note(Some((Mark::Warn, words::t(words::CARS_TYPE_A_NAME).into())));
         }
-        let made = cars::add_copy(&*self.registry(), &self.added, &self.name, &src);
+        let made = cars::add_copy(&*self.registry(), &self.added, &self.name, &src).and_then(|now| {
+            let event = (!self.unlock.is_empty()).then_some(self.unlock.as_str());
+            cars::set_unlock(&now, &self.name, event, &self.events)
+                .and_then(|now| cars::set_tables(&now, &self.name, &self.tables, &self.registry().engine_cars()))
+                .map_err(|e| vec![e])
+        });
         match made {
             Ok(now) => {
                 let made = words::cars_made(&self.name, &src);
@@ -356,6 +416,38 @@ impl State {
                 Act::Note(Some((Mark::Ok, words::cars_part_added(&spec.name, &spec.car))))
             }
             Err(why) => Act::Note(Some((Mark::Error, why.join(" · ")))),
+        }
+    }
+
+    /// The form's unlock (empty: from the start) given to the added car `name`, as one step.
+    fn set_unlock(&mut self, name: &str) -> Act {
+        let event = (!self.unlock.is_empty()).then(|| self.unlock.clone());
+        match cars::set_unlock(&self.added, name, event.as_deref(), &self.events) {
+            Ok(now) => {
+                if now == self.added {
+                    return Act::Note(Some((Mark::Info, words::cars_unlock_set(name, event.as_deref()))));
+                }
+                self.ask = Some(Ask::Commit { label: words::cars_step_unlock(name), text: now.write() });
+                self.added = now;
+                Act::Note(Some((Mark::Ok, words::cars_unlock_set(name, event.as_deref()))))
+            }
+            Err(why) => Act::Note(Some((Mark::Error, why))),
+        }
+    }
+
+    /// The form's engine sound and 0–60 factors (none: the copied car's) given to the added car `name`, as one step.
+    fn set_tables(&mut self, name: &str) -> Act {
+        match cars::set_tables(&self.added, name, &self.tables, &self.registry().engine_cars()) {
+            Ok(now) => {
+                let said = words::cars_tables_set(name, &self.tables);
+                if now == self.added {
+                    return Act::Note(Some((Mark::Info, said)));
+                }
+                self.ask = Some(Ask::Commit { label: words::cars_step_tables(name), text: now.write() });
+                self.added = now;
+                Act::Note(Some((Mark::Ok, said)))
+            }
+            Err(why) => Act::Note(Some((Mark::Error, why))),
         }
     }
 
@@ -405,6 +497,16 @@ impl State {
             v.push(Item::Chips(Line::Car(Id::Source)));
             let shown = if self.name.is_empty() { t(words::CARS_NAME_HINT).to_string() } else { self.name.clone() };
             v.push(Self::row(Id::Name, Mark::Info, t(words::NAME).into(), shown));
+            let shown = if self.unlock.is_empty() { t(words::CARS_UNLOCK_HINT).to_string() } else { words::cars_unlock_value(&self.unlock) };
+            v.push(Self::row(Id::Unlock, Mark::Info, t(words::CARS_UNLOCK).into(), shown));
+            let copied = || t(words::CARS_TABLES_COPIED).to_string();
+            let engine = self.tables.engine.clone().unwrap_or_else(copied);
+            v.push(Self::row(Id::Engine, Mark::Info, t(words::CARS_ENGINE).into(), engine));
+            v.push(Item::Chips(Line::Car(Id::Engine)));
+            for (id, name, f) in [(Id::Zero60, words::CARS_ZERO_60, self.tables.zero_60_factor), (Id::Zero100, words::CARS_ZERO_100, self.tables.zero_100_factor)] {
+                let shown = f.map_or_else(|| t(words::CARS_FACTOR_HINT).to_string(), |v| format!("×{v}"));
+                v.push(Self::row(id, Mark::Info, t(name).into(), shown));
+            }
             v.push(Self::row(Id::Make, Mark::Ok, t(words::CARS_MAKE_COPY).into(), String::new()));
         }
         v.push(Item::Head(t(words::CARS_THIS_MODS).into()));
@@ -419,7 +521,7 @@ impl State {
                 Some(Level::Warning) => Mark::Warn,
                 _ => Mark::Ok,
             };
-            v.push(Self::row(Id::Car(i), mark, c.name.clone(), words::cars_copy_of(&c.copy_of)));
+            v.push(Self::row(Id::Car(i), mark, c.name.clone(), words::cars_line(c)));
             v.push(Item::Chips(Line::Car(Id::Car(i))));
         }
         if self.has_mod {
@@ -544,6 +646,9 @@ pub(super) struct RcReg(pub(super) std::sync::Arc<PackRegistry>, pub(super) Vec<
 impl CarRegistry for RcReg {
     fn base_cars(&self) -> Vec<String> {
         self.0.base_cars()
+    }
+    fn engine_cars(&self) -> Vec<String> {
+        self.0.engine_cars()
     }
     fn added_cars(&self) -> Vec<cars::AddedCar> {
         self.0.added_cars()

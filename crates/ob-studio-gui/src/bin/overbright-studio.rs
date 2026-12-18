@@ -9,7 +9,7 @@
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -89,6 +89,10 @@ struct Cli {
     engine_use: Option<String>,
     engine_car: Option<String>,
     engine_add: Option<String>,
+    /// The Mod media chip's Add a file dialog open (a `--shot`), with this file typed; `--media-kind sound|speech|movie` and `--media-place` (bank, entry, record or name, separated by commas) fill the rest.
+    media_add: Option<String>,
+    media_kind: Option<String>,
+    media_place: Option<String>,
     /// The first tutorial ("Your first mod") at this step (1 … 5, 6: the last card) on the open mod (a `--shot`).
     tutorial: Option<usize>,
     /// The race tutorial at this step (1 … 6, 7: the last card) on the open mod (a `--shot`).
@@ -205,6 +209,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--hover" => c.editor_view.extend(["--hover".to_string(), val("--hover")?]),
             "--dialog" => c.editor_view.extend(["--dialog".to_string(), val("--dialog")?]),
             "--camera" => c.editor_view.extend(["--camera".to_string(), val("--camera")?]),
+            "--districts" => c.editor_view.push("--districts".to_string()),
+            "--district" => c.editor_view.extend(["--district".to_string(), val("--district")?]),
+            "--roads" => c.editor_view.push("--roads".to_string()),
+            "--road" => c.editor_view.extend(["--road".to_string(), val("--road")?]),
             "--editor-tab" => c.editor_tab = Some(val("--editor-tab")?),
             "--job" => c.job = Some(val("--job")?),
             "--right-tab" => {
@@ -265,6 +273,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--engine-use" => c.engine_use = Some(val("--engine-use")?),
             "--engine-car" => c.engine_car = Some(val("--engine-car")?),
             "--engine-add" => c.engine_add = Some(val("--engine-add")?),
+            "--media-add" => c.media_add = Some(val("--media-add")?),
+            "--media-kind" => c.media_kind = Some(val("--media-kind")?),
+            "--media-place" => c.media_place = Some(val("--media-place")?),
             "--race-tutorial" => {
                 let n: usize = val("--race-tutorial")?.parse()?;
                 if !(1..=7).contains(&n) {
@@ -700,6 +711,7 @@ fn run_shot(cli: &Cli) -> Result<()> {
             Some("movies") => s.browser.query.kind = Kind::Movies,
             Some("speech") => s.browser.query.kind = Kind::Speech,
             Some("engines") => s.browser.query.kind = Kind::Engines,
+            Some("media") => s.browser.query.kind = Kind::Media,
             _ => {}
         }
         shot::frames(&mut s, size, scale, 2);
@@ -718,6 +730,8 @@ fn run_shot(cli: &Cli) -> Result<()> {
         // Frames so the board is drawn, then N columns right.
         shot::frames(&mut s, size, scale, 2);
         s.career.horizontal(i as i32);
+        // `--row N` (Career): N cards down, so a card with links can be the one shown.
+        s.career.vertical(cli.row.unwrap_or(0) as i32);
         if cli.open_row {
             let _ = s.career.activate();
         }
@@ -725,6 +739,12 @@ fn run_shot(cli: &Cli) -> Result<()> {
         && s.nav.workspace == Workspace::Changes
     {
         s.changes.focus = i.min(s.changes.lines().len().saturating_sub(1));
+    } else if let Some(i) = cli.select
+        && s.nav.workspace == Workspace::Cars
+    {
+        // Frames so the game's cars and the mod's are listed, then the focused row.
+        shot::frames(&mut s, size, scale, 2);
+        s.cars.focus = i.min(s.cars.lines().len().saturating_sub(1));
     } else if let Some(i) = cli.select {
         // One frame so World opens the mod, then the selection.
         shot::frames(&mut s, size, scale, 1);
@@ -791,6 +811,13 @@ fn run_shot(cli: &Cli) -> Result<()> {
         s.engine_form_add();
         if let Some(d) = s.engine_form.as_mut() {
             d.first = file.clone();
+        }
+    }
+    if let Some(file) = &cli.media_add {
+        s.media_form_open();
+        if let Some(d) = s.media_form.as_mut() {
+            d.file = file.clone();
+            d.set_place(cli.media_kind.as_deref().unwrap_or("sound"), cli.media_place.as_deref().unwrap_or_default());
         }
     }
     let gpu = pollster::block_on(Gpu::new(None, Gpu::new_instance()))?;

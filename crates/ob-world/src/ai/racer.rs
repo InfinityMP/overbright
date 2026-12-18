@@ -152,7 +152,7 @@ pub fn racer_action(actions: Option<&ob_sim::ai::actions::Actions>, unstuck: &ob
 pub fn traffic_road_path(
     c: &mut ob_sim::ai::actions::RoadCar,
     t: &crate::traffic::TrafficCar,
-    routes: &ob_formats::formats::ai_routes::RouteFile,
+    routes: &ob_formats::formats::route_data::RouteFile,
 ) {
     let on_road = t
         .lane

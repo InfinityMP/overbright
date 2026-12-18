@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::race::RivalKey;
+use ob_world::race::EXPLORE_REGION;
 
 impl Game {
     /// The player's car as `drive_in` loads it with tuning `tuning`.

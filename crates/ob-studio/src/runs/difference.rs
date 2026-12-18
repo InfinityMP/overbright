@@ -52,6 +52,9 @@ pub struct RunDifference {
     pub whole_world: bool,
     /// How many state hashes the two have at the same tick.
     pub hashes_compared: usize,
+    /// Both runs carry a root hash, but of two definitions (a 0.11 `ob.run/1.4` run and a newer one): the roots are
+    /// not compared, the cars-only hash is.
+    pub roots_unlike: Option<(super::format::RootKind, super::format::RootKind)>,
 }
 
 impl RunDifference {
@@ -241,8 +244,10 @@ fn ai_list(r: &Recording) -> Vec<AiSample> {
 /// The first tick where the state hashes of the two runs differ, the number of ticks where both have one, and
 /// whether the root hash over the whole world was the one compared.
 fn hashes(a: &Recording, b: &Recording) -> (Option<u64>, usize, bool) {
+    // Roots of two definitions never match: only the cars-only hash compares then.
+    let alike = a.root_kind() == b.root_kind();
     let map = |r: &Recording| -> BTreeMap<u64, (u64, Option<u64>)> {
-        let roots: BTreeMap<u64, u64> = r.roots.iter().copied().collect();
+        let roots: BTreeMap<u64, u64> = if alike { r.roots.iter().copied().collect() } else { BTreeMap::new() };
         r.hashes.iter().map(|&(t, h)| (t, (h, roots.get(&t).copied()))).collect()
     };
     let (ma, mb) = (map(a), map(b));
@@ -345,6 +350,8 @@ pub fn runs(a: &Recording, b: &Recording) -> RunDifference {
     let more = changes.len().saturating_sub(MAX_LISTED);
     changes.truncate(MAX_LISTED);
     let (hash_tick, hashes_compared, whole_world) = hashes(a, b);
+    let roots_unlike = (!a.roots.is_empty() && !b.roots.is_empty() && a.root_kind() != b.root_kind())
+        .then(|| (a.root_kind(), b.root_kind()));
     let every = |r: &Recording| r.header.as_ref().map_or(StateHash::EVERY, |h| h.hash_interval());
     let time = tick.or(hash_tick).and_then(|t| {
         let at = |r: &Recording| r.frames.iter().find(|f| f.tick >= t).map(|f| f.time);
@@ -360,6 +367,7 @@ pub fn runs(a: &Recording, b: &Recording) -> RunDifference {
         hash_every: every(a).max(every(b)),
         whole_world,
         hashes_compared,
+        roots_unlike,
     }
 }
 
@@ -370,11 +378,19 @@ pub fn lines(a: &str, b: &str, d: &RunDifference) -> Vec<String> {
         None => format!("tick {t}"),
     };
     let mut out = vec![format!("{a} and {b}")];
+    let roots_note = d.roots_unlike.map(|(x, y)| {
+        format!(
+            "  the root hashes are not compared: the first run carries {}, the second {}; the cars-only hash is",
+            x.words(),
+            y.words()
+        )
+    });
     if d.same() {
         out.push(format!(
             "  no difference: every record matches, and so do the {} state hashes both runs carry",
             d.hashes_compared
         ));
+        out.extend(roots_note);
         return out;
     }
     match (d.tick, d.hash_tick) {
@@ -399,6 +415,7 @@ pub fn lines(a: &str, b: &str, d: &RunDifference) -> Vec<String> {
             format!("  the {hash} first differs at tick {h}")
         });
     }
+    out.extend(roots_note);
     if d.hash_tick.is_some() {
         out.push("  to see which field, compare the two runs' state files (`runs diffstates`)".into());
     }

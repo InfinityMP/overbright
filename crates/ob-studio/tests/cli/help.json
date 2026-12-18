@@ -277,6 +277,326 @@
       "words": "lamps remove"
     },
     {
+      "command": "roads.put",
+      "flags": [
+        {
+          "flag": "--id",
+          "label": "Road id (road-<n> when left out)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--points",
+          "label": "Points",
+          "needed": false,
+          "type": "json"
+        },
+        {
+          "flag": "--width",
+          "label": "Half width on each side in metres, of points given without (7 when left out)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--start",
+          "label": "The road its start joins",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--end",
+          "label": "The road its end joins",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--forward",
+          "label": "Lanes the way the points run: each one's middle, metres right of the road's middle",
+          "needed": false,
+          "type": "list of f32"
+        },
+        {
+          "flag": "--backward",
+          "label": "Lanes the other way, metres right of the road's middle (negative: left)",
+          "needed": false,
+          "type": "list of f32"
+        },
+        {
+          "flag": "--speed",
+          "label": "Traffic speed, metres a second",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--racers",
+          "label": "Opponents on their own way may turn in",
+          "needed": false,
+          "type": "bool"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Add a road through points (JSON [[x, y, z], ...], with the half widths behind them when they differ) or change the added one with this id; its ends join the roads named; what is left out keeps its value",
+      "words": "roads put"
+    },
+    {
+      "command": "roads.lanes",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--forward",
+          "label": "Lanes the way the points run: each one's middle, metres right of the road's middle",
+          "needed": true,
+          "type": "list of f32"
+        },
+        {
+          "flag": "--backward",
+          "label": "Lanes the other way, metres right of the road's middle (negative: left)",
+          "needed": true,
+          "type": "list of f32"
+        },
+        {
+          "flag": "--speed",
+          "label": "Traffic speed, metres a second",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--racers",
+          "label": "Opponents on their own way may turn in",
+          "needed": false,
+          "type": "bool"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Give a road other lanes: both lists, an empty one as [] (no lane that way)",
+      "words": "roads lanes"
+    },
+    {
+      "command": "roads.point.add",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--after",
+          "label": "After this point",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--position",
+          "label": "Position (the middle of the piece when left out)",
+          "needed": false,
+          "type": "vec3"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Put a point into a road after one of its points",
+      "words": "roads point add"
+    },
+    {
+      "command": "roads.point.move",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--point",
+          "label": "Point (its number in the road from 0, or an inserted point's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--position",
+          "label": "Position",
+          "needed": false,
+          "type": "vec3"
+        },
+        {
+          "flag": "--width",
+          "label": "Half widths left and right in metres",
+          "needed": false,
+          "type": "vec2"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Move a road's point and/or give it other half widths",
+      "words": "roads point move"
+    },
+    {
+      "command": "roads.point.delete",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--point",
+          "label": "Point (its number in the road from 0, or an inserted point's id)",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a point out of a road",
+      "words": "roads point delete"
+    },
+    {
+      "command": "roads.split",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--point",
+          "label": "Point (its number in the road from 0, or an inserted point's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--id",
+          "label": "The later part's id (road-<n> when left out)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Cut a road in two at one of its points; the parts stay joined",
+      "words": "roads split"
+    },
+    {
+      "command": "roads.join",
+      "flags": [
+        {
+          "flag": "--a",
+          "label": "Road",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--b",
+          "label": "Other road",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--at",
+          "label": "Near this place (x, y)",
+          "needed": true,
+          "type": "vec2"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Join two roads where they meet or cross near a place",
+      "words": "roads join"
+    },
+    {
+      "command": "roads.separate",
+      "flags": [
+        {
+          "flag": "--join",
+          "label": "Join id",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--road",
+          "label": "Added road",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "enum": [
+            "start",
+            "end"
+          ],
+          "flag": "--end",
+          "label": "Which end of it",
+          "needed": false,
+          "type": "enum"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a join away: by its id, or an added road's end",
+      "words": "roads separate"
+    },
+    {
+      "command": "roads.delete",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a road out: an added one leaves the mod, an original one carries no traffic and no way leads over it",
+      "words": "roads delete"
+    },
+    {
+      "command": "roads.reset",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Road (its number, or an added road's id)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--point",
+          "label": "Only this point",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Put an original road, or one of its points, back as the original has it",
+      "words": "roads reset"
+    },
+    {
+      "command": "roads.show",
+      "flags": [
+        {
+          "flag": "--road",
+          "label": "Only this road, with its points",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--near",
+          "label": "The roads near this place (x, y), nearest first",
+          "needed": false,
+          "type": "vec2"
+        },
+        {
+          "flag": "--reach",
+          "label": "How near, in metres (60 when left out)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "read",
+      "summary": "The roads with the mod's edits: those the mod changes and what is wrong with them, those near a place, or one with its points and lanes",
+      "words": "roads show"
+    },
+    {
       "command": "collision.remove",
       "flags": [
         {
@@ -502,7 +822,8 @@
             "checkpoint",
             "grid",
             "start",
-            "finish"
+            "finish",
+            "ai_line"
           ],
           "flag": "--part",
           "label": "Part",
@@ -529,7 +850,7 @@
         }
       ],
       "kind": "edit",
-      "summary": "Add a checkpoint or grid slot, or place the start or finish line",
+      "summary": "Add a checkpoint, grid slot or AI line point, or place the start or finish line",
       "words": "race point add"
     },
     {
@@ -546,7 +867,8 @@
             "checkpoint",
             "grid",
             "start",
-            "finish"
+            "finish",
+            "ai_line"
           ],
           "flag": "--part",
           "label": "Part",
@@ -596,7 +918,8 @@
             "checkpoint",
             "grid",
             "start",
-            "finish"
+            "finish",
+            "ai_line"
           ],
           "flag": "--part",
           "label": "Part",
@@ -843,11 +1166,101 @@
           "label": "The car to copy",
           "needed": true,
           "type": "text"
+        },
+        {
+          "flag": "--unlock",
+          "label": "The career event whose win offers the car in the car lot (default: offered from the start)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--engine",
+          "label": "The original car whose engine sound the car has (default: the copied car's)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--zero-60",
+          "label": "The car's 0-60 mph factor: the dyno's time is the standing start's times this (default: the copied car's)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--zero-100",
+          "label": "The car's 0-100 mph factor (default: the copied car's)",
+          "needed": false,
+          "type": "f32"
         }
       ],
       "kind": "edit",
       "summary": "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
       "words": "cars add"
+    },
+    {
+      "command": "cars.unlock",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--event",
+          "label": "The career event (a name from `career show`); leave out for from the start",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
+      "words": "cars unlock"
+    },
+    {
+      "command": "cars.engine",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--engine",
+          "label": "The original car (a racer, such as RX7); leave out for the copied car's",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set the original car whose engine sound an added car has (engine, shifts, turbo and skids), or with no --engine the copied car's again (as one undo step)",
+      "words": "cars engine"
+    },
+    {
+      "command": "cars.times",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--zero-60",
+          "label": "The 0-60 mph factor (the original cars have 0.81 to 1.344)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--zero-100",
+          "label": "The 0-100 mph factor (the original cars have 1 to 1.38)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set an added car's own 0-60 and 0-100 mph factors, which the dyno's times are worked out with; one left out is the copied car's again (as one undo step)",
+      "words": "cars times"
     },
     {
       "command": "cars.remove",
@@ -962,6 +1375,302 @@
       "words": "career check"
     },
     {
+      "command": "world.files",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "horizon, emitters, effects or visibility (default: how many each has)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--item",
+          "label": "Only this entry, as the list names it (a source's number, 226/0, an effect's name, a section)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: list the entries, or print the one of --item); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The region's horizon fog, placed emitters, effects and visible lists, or one entry as the file a mod changes it with (world/<REGION>/<file>)",
+      "words": "world files"
+    },
+    {
+      "command": "places.show",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "Only places whose name has these letters",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",
+      "words": "places show"
+    },
+    {
+      "command": "places.move",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--z",
+          "label": "Height, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--heading",
+          "label": "Heading of the car's scene, 0 to 360 degrees (experimental; not for race starts)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-x",
+          "label": "GPS point east of the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-y",
+          "label": "GPS point north of the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--gps-z",
+          "label": "GPS point above the place, in metres (experimental)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Move a shop, the garage, a car lot or a race start of free roam (as one undo step); its trigger, marker, glow, map icon and GPS point go with it",
+      "words": "places move"
+    },
+    {
+      "command": "places.reset",
+      "flags": [
+        {
+          "flag": "--place",
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Put a moved place back where the game has it (as one undo step)",
+      "words": "places reset"
+    },
+    {
+      "command": "districts.show",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "Only this district, with every corner",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The districts of free roam, each with the name it shows, its size and its corners, with the mod's edits on them",
+      "words": "districts show"
+    },
+    {
+      "command": "districts.name",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--name",
+          "label": "The name (EL_NORTE), or none: it then shows and says nothing",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Give a district another of the game's thirteen names (as one undo step)",
+      "words": "districts name"
+    },
+    {
+      "command": "districts.move",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres",
+          "needed": true,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": true,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Move one corner of a district's outline (as one undo step)",
+      "words": "districts move"
+    },
+    {
+      "command": "districts.insert",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--x",
+          "label": "Position east, in metres (default: halfway to the next corner)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--y",
+          "label": "Position north, in metres",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Add a corner to a district's outline after another one (as one undo step; at most 16 corners)",
+      "words": "districts insert"
+    },
+    {
+      "command": "districts.delete",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--corner",
+          "label": "The corner, counted from 1 as `districts show` lists them",
+          "needed": true,
+          "type": "u32"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Take a corner out of a district's outline (as one undo step; at least 3 stay)",
+      "words": "districts delete"
+    },
+    {
+      "command": "districts.reset",
+      "flags": [
+        {
+          "flag": "--district",
+          "label": "The district, as `districts show` names it (AIRPORT)",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--game",
+          "label": "The game folder (default: the one Overbright uses)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Make a district the game's own again, its name and its outline (as one undo step)",
+      "words": "districts reset"
+    },
+    {
       "command": "hud.export",
       "flags": [
         {
@@ -983,11 +1692,43 @@
           "label": "Write the font files into this folder (default: list the names)",
           "needed": false,
           "type": "text"
+        },
+        {
+          "flag": "--format",
+          "label": "bin (default): the game's own format; toml: open files, of which a mod keeps the glyphs it changes",
+          "needed": false,
+          "type": "text"
         }
       ],
       "kind": "read",
-      "summary": "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin); never over a file",
+      "summary": "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin or .toml); never over a file",
       "words": "hud fonts"
+    },
+    {
+      "command": "hud.packages",
+      "flags": [
+        {
+          "flag": "--package",
+          "label": "This package (default: list the names)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--object",
+          "label": "Only the object of this id: the file to start from for one element",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: print it); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The game's menu and HUD packages, or one of them as the open file a mod changes it with (frontend/ui/packages/<NAME>.toml)",
+      "words": "hud packages"
     },
     {
       "command": "hud.show",
@@ -1000,7 +1741,7 @@
       "command": "hud.art",
       "flags": [],
       "kind": "read",
-      "summary": "The UI textures and fonts the mod replaces (frontend/textures/images, frontend/ui/fonts), each with what it does",
+      "summary": "The UI textures, fonts and menu packages the mod changes (frontend/textures/images, frontend/ui/fonts, frontend/ui/packages), each with what it does",
       "words": "hud art"
     },
     {
@@ -2790,6 +3531,79 @@
       "words": "strings addlanguage"
     },
     {
+      "command": "strings.files",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "This file, as the list names it (default: list the names)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: print it); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The game's credits and save texts as the files a mod changes them with (text/<language>/credits/<FILE>.toml, text/<language>/memcard.toml): their names, or one of them",
+      "words": "strings files"
+    },
+    {
+      "command": "anim.list",
+      "flags": [
+        {
+          "flag": "--unit",
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global (default: list them)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "What the game animates: the regions, cars and in-engine scenes, or one's files and channels",
+      "words": "anim list"
+    },
+    {
+      "command": "anim.export",
+      "flags": [
+        {
+          "flag": "--unit",
+          "label": "world/<REGION>, cars/<CAR>, scenes/<NAME> or global",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--channel",
+          "label": "This channel, as `anim list` names it",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--file",
+          "label": "This file instead: scene.toml, events.toml, pivots.toml or scene-table.toml",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: print it); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "One of the game's animation channels, or a scene's own file, as the file a mod changes it with (docs/modding/animation.md)",
+      "words": "anim export"
+    },
+    {
+      "command": "anim.check",
+      "flags": [],
+      "kind": "read",
+      "summary": "The mod's animation, scene, credits and save-text files as the game takes them: what is used and what is not, with the reason",
+      "words": "anim check"
+    },
+    {
       "command": "strings.export",
       "flags": [
         {
@@ -2990,6 +3804,125 @@
       "kind": "read",
       "summary": "List and search the speech banks' lines (the records of each entry, with their keys), as the Browser's Speech chip does",
       "words": "browser speech"
+    },
+    {
+      "command": "media.list",
+      "flags": [
+        {
+          "flag": "--text",
+          "label": "Words of the place or file (all must be in it)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "List the sounds, speech lines and movies in open formats the mod brings (audio/sounds, audio/speech, movies), what each is, and whether the game would use it",
+      "words": "media list"
+    },
+    {
+      "command": "media.check",
+      "flags": [
+        {
+          "flag": "--text",
+          "label": "Words of the place or file (all must be in it)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Check the mod's sound and movie files: each must play (format, size and length limits) and name a place the game has; the exit code says whether every file passes",
+      "words": "media check"
+    },
+    {
+      "command": "media.add",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file to add",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--kind",
+          "label": "sound (a sound of a sound bank), speech (a line of a speech bank) or movie",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--bank",
+          "label": "sound: the bank below SOUND as the Sounds chip shows it (IG_GLOBAL/FX_Rain_MB); speech: UG2_Speech or nisaudio",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--slot",
+          "label": "sound: the sound's number in the bank",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--entry",
+          "label": "speech: the entry's id (decimal or 0x…)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--record",
+          "label": "speech: the line's number in the entry",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--name",
+          "label": "movie: the game's name for it (Scene01, ealogo)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--audio",
+          "label": "movie in IVF: the soundtrack file (WAV, FLAC, Ogg, Opus, MP3)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Add a sound (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3), a speech line or a movie (AV1 in IVF, WebM or Matroska, or the original's VP6) in place of one of the game's, after reading it and checking the place in the game",
+      "words": "media add"
+    },
+    {
+      "command": "media.remove",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file as media list names it (audio/sounds/FE/FE_MB/3.wav)",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Take one of the mod's sound or movie files out of the mod (an IVF movie's soundtrack file goes with it); it waits under .editor/media-removed and media restore puts it back",
+      "words": "media remove"
+    },
+    {
+      "command": "media.restore",
+      "flags": [],
+      "kind": "run",
+      "summary": "Put back the files the last media remove took out (refused while the mod has a file at one of their places)",
+      "words": "media restore"
+    },
+    {
+      "command": "media.export",
+      "flags": [
+        {
+          "flag": "--to",
+          "label": "The folder to write",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Copy the mod's own sound and movie files into a folder, keeping their names under audio/ and movies/",
+      "words": "media export"
     },
     {
       "command": "engine.list",

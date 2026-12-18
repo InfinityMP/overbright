@@ -8,9 +8,18 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
+/// The test's own wait for a join: far longer than the server's default budget (a step 5 s plus 8 round trips, 30 s in
+/// all), so a refused or cut-off join fails on its cause, not by running out of the test's patience.
+const JOIN_WAIT_SECS: u64 = 40;
+
+// The bots join with `ClientOptions::default()`, the options the game's direct join uses (its client wait is
+// `ob_net::CONNECT_TIMEOUT`, the server's join cap), so the awful-link test proves the real client path.
+
 fn cfg() -> ServerConfig {
     ServerConfig {
         countdown_us: 700_000,
+        // The join budget stays the product default: the awful link (about 500 ms round trip, a quarter of the packets
+        // lost over a round trip) must get through on it.
         load_timeout_us: 10_000_000,
         straggler_timeout_us: 4_000_000,
         resume_grace_us: 20_000_000,
@@ -58,7 +67,7 @@ struct Bot {
 
 impl Bot {
     fn join(code: &JoinCode, name: &str, room: &str, link: Option<LinkProfile>, resume: Option<Resume>) -> Bot {
-        let opts = ClientOptions { build: "test".into(), link, connect_timeout: Duration::from_secs(10), relay: None, meet: None };
+        let opts = ClientOptions { build: "test".into(), link, ..ClientOptions::default() };
         let req = JoinRequest { room: room.into(), profile: profile(name), resume };
         Bot {
             c: Client::connect(code, req, opts).expect("client starts"),
@@ -164,11 +173,11 @@ fn pose_exchange(bots: &mut [&mut Bot], n: u32) {
 fn three_bots(code: &JoinCode, seed: u64, link: fn(u64) -> LinkProfile) -> (Bot, Bot, Bot) {
     // One after the other, so ann is the host.
     let mut a = Bot::join(code, "ann", "lobby", Some(link(seed + 1)), None);
-    assert!(wait(&mut [&mut a], 15, |x| x[0].player.is_some()), "ann joined");
+    assert!(wait(&mut [&mut a], JOIN_WAIT_SECS, |x| x[0].player.is_some()), "ann joined");
     let mut b = Bot::join(code, "bob", "lobby", Some(link(seed + 2)), None);
-    assert!(wait(&mut [&mut a, &mut b], 15, |x| x[1].player.is_some()), "bob joined");
+    assert!(wait(&mut [&mut a, &mut b], JOIN_WAIT_SECS, |x| x[1].player.is_some()), "bob joined");
     let mut c = Bot::join(code, "cat", "lobby", Some(link(seed + 3)), None);
-    assert!(wait(&mut [&mut a, &mut b, &mut c], 15, |x| x.iter().all(|b| room_has(b, 3))), "all three joined");
+    assert!(wait(&mut [&mut a, &mut b, &mut c], JOIN_WAIT_SECS, |x| x.iter().all(|b| room_has(b, 3))), "all three joined");
     (a, b, c)
 }
 
@@ -431,7 +440,7 @@ fn a_dropped_client_comes_back_with_its_token_and_a_closed_one_can_rejoin() {
     // B's connection dies without a word. Its slot is still held by the dead connection.
     b.c.abandon();
     let mut b2 = Bot::join(&code, "bob", "lobby", Some(LinkProfile::broadband(81)), Some(resume));
-    assert!(wait(&mut [&mut a, &mut c, &mut b2], 15, |x| x[2].player.is_some()), "rejoined");
+    assert!(wait(&mut [&mut a, &mut c, &mut b2], JOIN_WAIT_SECS, |x| x[2].player.is_some()), "rejoined");
     assert_eq!(b2.player, Some(id_b), "same player id");
     assert!(b2.refused.is_none(), "no name clash with the dead connection: {:?}", b2.refused);
     assert!(wait(&mut [&mut a, &mut c, &mut b2], 5, |x| room_has(x[0], 3) && room_has(x[1], 3) && room_has(x[2], 3)));
@@ -443,7 +452,7 @@ fn a_dropped_client_comes_back_with_its_token_and_a_closed_one_can_rejoin() {
     b2.c.close();
     assert!(wait(&mut [&mut a, &mut c], 10, |x| room_has(x[0], 2) && room_has(x[1], 2)));
     let mut b3 = Bot::join(&code, "bob", "lobby", Some(LinkProfile::broadband(82)), None);
-    assert!(wait(&mut [&mut a, &mut c, &mut b3], 15, |x| room_has(x[0], 3) && x[2].player.is_some()));
+    assert!(wait(&mut [&mut a, &mut c, &mut b3], JOIN_WAIT_SECS, |x| room_has(x[0], 3) && x[2].player.is_some()));
     assert_ne!(b3.player, Some(id_b), "a fresh join is a new player");
     // A stranger with the wrong token cannot take bob's old slot.
     let mut evil = Bot::join(&code, "mallory", "lobby", None, Some(Resume { player: id_b, token: [1; 16] }));
@@ -642,14 +651,14 @@ fn a_reconnect_pins_the_proven_certificate_and_a_pin_alone_takes_no_new_slot() {
     let mut a = Bot::join(&code, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
     let mut b = Bot::join(&code, "bob", "lobby", None, None);
-    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2)));
+    assert!(wait(&mut [&mut a, &mut b], 10, |x| room_has(x[0], 2) && x[1].player.is_some()));
     assert_eq!(b.c.host_fingerprint(), Some(h.fingerprint()), "the proven certificate is kept");
     let pinned = b.c.resume_code().expect("a resume code");
     assert_eq!(pinned, h.long_join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)));
     let (id_b, resume) = (b.player.unwrap(), b.resume());
     b.c.abandon();
     let mut b2 = Bot::join(&pinned, "bob", "lobby", None, Some(resume));
-    assert!(wait(&mut [&mut a, &mut b2], 15, |x| x[1].player.is_some()), "{:?}", b2.refused);
+    assert!(wait(&mut [&mut a, &mut b2], JOIN_WAIT_SECS, |x| x[1].player.is_some()), "{:?}", b2.refused);
     assert_eq!(b2.player, Some(id_b), "the same slot");
     let mut eve = Bot::join(&pinned, "eve", "lobby", None, None);
     assert!(wait(&mut [&mut a, &mut eve], 10, |x| x[1].refused.is_some() || x[1].closed.is_some()));
@@ -818,4 +827,55 @@ fn the_server_binary_is_the_same_code_and_stops_cleanly() {
     assert_eq!(h.rooms(), 1);
     h.stop();
     assert!(wait(&mut [&mut a], 10, |x| x[0].closed.is_some()), "the client learns the server stopped");
+}
+
+/// A joiner that finishes the QUIC handshake and then says nothing is dropped after about the step budget, not the
+/// whole join cap; the room is unaffected.
+#[test]
+fn a_joiner_that_stalls_after_the_handshake_is_dropped_promptly() {
+    let cfg = ServerConfig { hello_timeout_us: 1_000_000, ..cfg() };
+    let (h, code) = start(None, cfg);
+    let mut a = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut a], 10, |x| x[0].player.is_some()));
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let took = rt.block_on(async {
+        let (_ep, conn) = ob_net::pake::connect_unproven(code.addr, Duration::from_secs(5)).await.unwrap();
+        let t = tokio::time::Instant::now();
+        // The server closes the connection when the proof does not come within its step budget (1 s plus 8 round trips
+        // of a loopback link).
+        tokio::time::timeout(Duration::from_secs(10), conn.closed()).await.expect("the stalled joiner was dropped");
+        t.elapsed()
+    });
+    assert!(took >= Duration::from_millis(900) && took < Duration::from_millis(3500), "dropped after {took:?}");
+    pose_exchange(&mut [&mut a], 3);
+    h.stop();
+}
+
+/// The client's wait matches the server's join cap, and a host that does not answer at all is given up on well before it,
+/// with a message that says so; closing the client while it connects returns at once.
+#[test]
+fn the_client_waits_like_the_server_and_can_be_cancelled() {
+    assert_eq!(ClientOptions::default().connect_timeout, ob_net::CONNECT_TIMEOUT);
+    assert_eq!(ob_net::CONNECT_TIMEOUT.as_micros() as u64, ServerConfig::default().join_cap_us);
+    // A UDP port nobody answers on.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let code = JoinCode { addr: silent.local_addr().unwrap(), auth: ob_net::Auth::Secret(ob_net::Secret::from_bits(5)) };
+    let req = || JoinRequest { room: "lobby".into(), profile: profile("zed"), resume: None };
+    let opts = || ClientOptions { build: "test".into(), ..ClientOptions::default() };
+    let t = Instant::now();
+    let c = Client::connect(&code, req(), opts()).unwrap();
+    let why = loop {
+        if let Some(w) = c.poll_events().into_iter().find_map(|e| if let ClientEvent::Closed(w) = e { Some(w) } else { None }) {
+            break w;
+        }
+        assert!(t.elapsed() < Duration::from_secs(15), "a host that never answers is given up on before the cap");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(why.contains("could not reach the host"), "{why}");
+    drop(c);
+    let t = Instant::now();
+    let c = Client::connect(&code, req(), opts()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    drop(c);
+    assert!(t.elapsed() < Duration::from_secs(2), "cancelling took {:?}", t.elapsed());
 }

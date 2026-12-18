@@ -16,13 +16,15 @@ use anyhow::{Context, Result};
 use glam::{Vec2, Vec3};
 
 use super::junction_cache::JunctionCache;
-use ob_formats::formats::ai_routes::{RouteFile, lane, lane_offset};
-use ob_formats::formats::bundle::{chunks, read_f32, read_u16, read_u32, walk};
+use ob_formats::formats::route_data::{RouteFile, lane, lane_offset};
+use ob_asset_format::game_tables::{self, EngineRecord, UpgradePreset};
+use ob_asset_format::route_files;
 use ob_assets::frontend::career::tracks::Track;
 use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
 use crate::opponents::Bounds;
 use ob_core::game_rng::GameRng;
 
+pub mod custom_line;
 mod human;
 mod lane_speeds;
 mod path;
@@ -160,41 +162,25 @@ impl ResetZone {
     }
 
     fn parse_kind(d: &[u8], want: u32) -> Vec<ResetZone> {
-        let key = 0x3414Au32.to_le_bytes();
-        let Some(at) = d.windows(4).position(|w| w == key) else { return Vec::new() };
-        if at + 8 > d.len() {
-            return Vec::new();
-        }
-        let end = (at + 8 + read_u32(d, at + 4) as usize).min(d.len());
-        let mut out = Vec::new();
-        let mut p = at + 8;
-        while p + 0x44 <= end {
-            let (kind, n, size) = (read_u32(d, p), read_u16(d, p + 0x40) as usize, read_u16(d, p + 0x42) as usize);
-            if size < 0x44 || p + size > end {
-                break;
-            }
-            if kind == want {
+        route_files::triggers(d, want..=want)
+            .into_iter()
+            .map(|t| {
+                // A polygon of more points than a trigger holds, or one past the record, is none.
+                let points = t.polygon.filter(|p| p.len() <= TRIGGER_POINTS).unwrap_or_default();
                 let mut polygon = [Vec2::ZERO; TRIGGER_POINTS];
-                let fits = n <= TRIGGER_POINTS && 0x44 + n * 8 <= size;
-                if fits {
-                    for (k, v) in polygon.iter_mut().enumerate().take(n) {
-                        *v = Vec2::new(read_f32(d, p + 0x44 + k * 8), read_f32(d, p + 0x48 + k * 8));
-                    }
-                }
+                polygon[..points.len()].copy_from_slice(&points);
                 let trigger = Trigger {
-                    name: read_u32(d, p + 0x30),
-                    position: Vec3::new(read_f32(d, p + 4), read_f32(d, p + 8), read_f32(d, p + 0x14)),
+                    name: t.values[0],
+                    position: t.position,
                     gps: Vec3::ZERO,
-                    min: Vec2::new(read_f32(d, p + 0x20), read_f32(d, p + 0x24)),
-                    max: Vec2::new(read_f32(d, p + 0x28), read_f32(d, p + 0x2C)),
+                    min: t.min,
+                    max: t.max,
                     polygon,
-                    points: if fits { n as u8 } else { 0 },
+                    points: points.len() as u8,
                 };
-                out.push(ResetZone { trigger, direction: Vec2::new(read_f32(d, p + 0x0C), read_f32(d, p + 0x10)) });
-            }
-            p += size;
-        }
-        out
+                ResetZone { trigger, direction: t.direction }
+            })
+            .collect()
     }
 }
 
@@ -214,7 +200,7 @@ impl AiRoutes {
         ))
         .unwrap_or_default();
         Ok(AiRoutes {
-            file: RouteFile::parse(&data),
+            file: route_files::ai_routes(&data),
             track: u32::from(track.number),
             backward,
             race_coords: false,
@@ -237,21 +223,8 @@ pub struct ClassCurves {
 
 impl ClassCurves {
     pub fn parse(globalb: &[u8]) -> Option<ClassCurves> {
-        let mut out = None;
-        walk(chunks(globalb, 0), &mut |c| {
-            if c.id == 0x34A33 && c.body.len() >= 4 * 0x10C {
-                let mut curves = ClassCurves { top: [0.0; 4], accel: [[0.0; 64]; 4] };
-                for k in 0..4 {
-                    let r = &c.body[k * 0x10C..];
-                    curves.top[k] = read_f32(r, 0);
-                    for i in 0..64 {
-                        curves.accel[k][i] = read_f32(r, 0x0C + 4 * i);
-                    }
-                }
-                out = Some(curves);
-            }
-        });
-        out
+        let rows = game_tables::class_curves(globalb)?;
+        Some(ClassCurves { top: rows.map(|r| r.top), accel: rows.map(|r| r.accel) })
     }
 
     /// 0x5764E0: the class's acceleration at `v`, linear between the 64
@@ -274,22 +247,16 @@ impl ClassCurves {
 /// The AI tuning (GLOBALB chunk 0x34B00, 0xAE0 bytes, kept at 0x81CB60).
 #[derive(Clone, Debug)]
 pub struct AiTuning {
-    data: Vec<u8>,
+    data: EngineRecord<'static>,
 }
 
 impl AiTuning {
     pub fn parse(globalb: &[u8]) -> Option<AiTuning> {
-        let mut out = None;
-        walk(chunks(globalb, 0), &mut |c| {
-            if c.id == 0x34B00 && c.body.len() >= 0xAE0 {
-                out = Some(AiTuning { data: c.body[..0xAE0].to_vec() });
-            }
-        });
-        out
+        game_tables::ai_tuning(globalb).map(|data| AiTuning { data })
     }
 
     fn f(&self, at: usize) -> f32 {
-        read_f32(&self.data, at)
+        self.data.f32(at)
     }
 
     /// A skill row's float (rows of 0x68 bytes; `at` is skill 0's offset).
@@ -332,7 +299,7 @@ impl AiTuning {
     /// racer fires nitrous in: the byte +0x588 + 1 in a drag race (0x89E7D8
     /// or 0x890108; rows 5, 5, 5, 5, 5, 4, 3, 3, 3, 3), else 0x7E8D90 = 2.
     pub fn nitrous_gear(&self, skill: usize, drag: bool) -> usize {
-        if drag { self.data[0x588 + skill.min(9) * 0x68] as usize + 1 } else { 2 }
+        if drag { self.data.u8(0x588 + skill.min(9) * 0x68) as usize + 1 } else { 2 }
     }
 
     /// 0x416F70's skill-row values outside drag: the least time between
@@ -346,7 +313,7 @@ impl AiTuning {
         self.row(skill, 0x574)
     }
     pub fn nitrous_keeps_reserve(&self, skill: usize) -> bool {
-        self.data[0x589 + skill.min(9) * 0x68] != 0
+        self.data.u8(0x589 + skill.min(9) * 0x68) != 0
     }
 
     /// The odds the controller's vt+0x9C (0x408280) takes a pass or an
@@ -366,14 +333,13 @@ impl AiTuning {
     /// 0x42D355): the i32 at +0x934 + 8·row, row = racer +0x902 (three
     /// rows: 200, 200, 400).
     pub fn block_priority(&self, row: usize) -> i32 {
-        let at = 0x934 + row.min(2) * 8;
-        i32::from_le_bytes(self.data[at..at + 4].try_into().unwrap())
+        self.data.i32(0x934 + row.min(2) * 8)
     }
 
     /// Whether Block measures the follower's gap bumper to bumper (the
     /// byte at +0x938 + 8·row; 1 in every row).
     pub fn block_bumper(&self, row: usize) -> bool {
-        self.data[0x938 + row.min(2) * 8] != 0
+        self.data.u8(0x938 + row.min(2) * 8) != 0
     }
 
     pub fn jitter(&self, skill: usize) -> f32 {
@@ -444,41 +410,18 @@ pub(crate) fn pairs(p: &[(f32, f32)], x: f32) -> f32 {
     first.1
 }
 
-/// One upgrade preset (GLOBALB 0x34A31, 16 bytes): a rating and the
-/// performance parts it fits.
-#[derive(Clone, Debug)]
-pub struct Preset {
-    pub rating: f32,
-    pub parts: BTreeSet<u8>,
-}
-
 /// The presets of every car type, in car-type order (0x34A31 chunks in the
 /// 0x80034A30 container; 0x86B0C8 counts, 0x86B0CC pointers).
 #[derive(Clone, Debug, Default)]
-pub struct Presets(pub Vec<Vec<Preset>>);
+pub struct Presets(pub Vec<Vec<UpgradePreset>>);
 
 impl Presets {
     pub fn parse(globalb: &[u8]) -> Presets {
-        let mut out = Vec::new();
-        walk(chunks(globalb, 0), &mut |c| {
-            if c.id == 0x34A31 {
-                let n = ob_formats::formats::bundle::read_u32(c.body, 0) as usize;
-                out.push(
-                    (0..n)
-                        .filter_map(|i| c.body.get(4 + i * 16..4 + i * 16 + 16))
-                        .map(|r| Preset {
-                            rating: read_f32(r, 0),
-                            parts: (0..0x44u8).filter(|&b| r[5 + b as usize / 8] >> (7 - b % 8) & 1 != 0).collect(),
-                        })
-                        .collect(),
-                );
-            }
-        });
-        Presets(out)
+        Presets(game_tables::upgrade_presets(globalb))
     }
 
     /// The preset nearest a rating (0x5B6AE0's search).
-    pub fn nearest(&self, car: usize, rating: f32) -> Option<&Preset> {
+    pub fn nearest(&self, car: usize, rating: f32) -> Option<&UpgradePreset> {
         let list = self.0.get(car)?;
         if list.len() <= 1 {
             return list.first();
@@ -496,7 +439,8 @@ impl Presets {
 /// tuning measures weighted by 0x7A1A9C, clamped to 0.03..1.
 pub fn handling_score(record: &[u8], bounds: &Bounds) -> f32 {
     const W: [f32; 9] = [0.14, 0.10, 0.15, 0.15, 0.10, 0.15, 0.15, 0.08, 0.08];
-    let t = |o: usize| read_f32(record, 0x110 + o);
+    let record = EngineRecord::of(record);
+    let t = |o: usize| record.f32(0x110 + o);
     let m = t(0x110);
     let n = |v: f32, i: usize| {
         let (lo, hi) = bounds.score[i];
@@ -666,7 +610,7 @@ mod tests {
         let root = crate::testkit::game_root();
         let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
         let raw = ob_formats::formats::jdlz::decompress(&std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap()).unwrap();
-        let career = chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
+        let career = ob_formats::formats::bundle::chunks(&raw, 0).find(|c| c.id == 0x8003_4A10).unwrap();
         let packages = ob_assets::performance::parse(career.child(0x34A15).unwrap().body);
         let presets = Presets::parse(&globalb);
         let bounds = Bounds::parse(&globalb).unwrap();
@@ -805,7 +749,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::ai_routes::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 8 }; 2];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 8 }; 2];
         route.clock = 0.0;
         route.branch_hold = 12.0;
         assert!(!route.accept(&file, 0), "a racer in its hold: no type 8");
@@ -823,7 +767,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::ai_routes::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 4 }; 2];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 4 }; 2];
         file.junctions[1].flags = 7;
         route.decisions = JunctionCache::default();
         route.junction_odds = [0.0, 1.0, 1.0];
@@ -844,7 +788,7 @@ mod tests {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
         file.junctions =
-            vec![ob_formats::formats::ai_routes::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 0 }; 18];
+            vec![ob_formats::formats::route_data::Junction { target_point: [0, 0], target_record: [-1, -1], flags: 0 }; 18];
         route.outrun_leader_positions = Some((Vec2::ZERO, Vec2::new(149.0, 0.0)));
         for j in 0..17 {
             route.accept(&file, j);
@@ -881,7 +825,7 @@ mod tests {
     fn outrun_leader_route_uses_goal_filter_and_cache_eligibility() {
         let (_, mut route) = outrun_speed_fixture();
         let mut file = RouteFile::default();
-        file.junctions.push(ob_formats::formats::ai_routes::Junction {
+        file.junctions.push(ob_formats::formats::route_data::Junction {
             target_point: [0, 0],
             target_record: [-1, -1],
             flags: 0,
@@ -911,7 +855,7 @@ mod tests {
         let mut file = RouteFile::parse(&crate::testkit::private("tests/fixtures/outrun-native/routes.bin"));
         // Deliberately distinct destination and source; native 5D3F90 reads
         // the second pair (+06/+0A), not Junction::target's first pair.
-        file.junctions[0] = ob_formats::formats::ai_routes::Junction {
+        file.junctions[0] = ob_formats::formats::route_data::Junction {
             target_point: [0, 0],
             target_record: [file.records[1].id as i16, file.records[0].id as i16],
             flags: 0,
@@ -1015,7 +959,7 @@ mod tests {
     /// A straight 400 m record along +x (41 control points 10 m apart,
     /// 8 m to either side of the line).
     fn straight_road() -> AiRoutes {
-        use ob_formats::formats::ai_routes::{ControlPoint, RouteRecord};
+        use ob_formats::formats::route_data::{ControlPoint, RouteRecord};
         let points = (0..41)
             .map(|i| ControlPoint {
                 position: Vec3::new(10.0 * i as f32, 0.0, 0.0),
@@ -1225,13 +1169,13 @@ mod tests {
     }
 
     fn outrun_speed_fixture() -> (AiTuning, RacerRoute) {
-        let mut tuning = AiTuning { data: vec![0; 0xAE0] };
+        let mut tuning = AiTuning { data: EngineRecord::zeroed(game_tables::AI_TUNING_SIZE) };
         for skill in 0..10 {
             for (offset, value) in [(0x538, 0.4 + skill as f32 * 0.1), (0x584, 20.0)] {
-                tuning.data[offset + skill * 0x68..offset + skill * 0x68 + 4].copy_from_slice(&value.to_le_bytes());
+                tuning.data.set_f32(offset + skill * 0x68, value);
             }
         }
-        tuning.data[0xAD4..0xAD8].copy_from_slice(&1.0f32.to_le_bytes());
+        tuning.data.set_f32(0xAD4, 1.0);
         let route = RacerRoute {
             points: [20.0, 40.0]
                 .into_iter()
@@ -1326,7 +1270,7 @@ mod tests {
     #[test]
     fn street_x_speed_skips_the_jitter_and_takes_its_own_factor() {
         let (mut tuning, route) = outrun_speed_fixture();
-        tuning.data[0x540 + 2 * 0x68..0x540 + 2 * 0x68 + 4].copy_from_slice(&0.75f32.to_le_bytes());
+        tuning.data.set_f32(0x540 + 2 * 0x68, 0.75);
         let mut world = GameRng(923_776_375);
         let mut expected = world.clone();
         let mut speed = SpeedTarget::new(2);

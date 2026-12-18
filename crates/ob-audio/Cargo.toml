@@ -10,11 +10,12 @@ build = "build.rs"
 links = "ob_audio"
 
 # The sound banks and their event graphs, the engine and the car's voices, the music and the speech, the mix map
-# and the mixer (cpal). On the layers below it only (ob-core, ob-formats, ob-settings, ob-assets and
+# and the mixer (cpal). On the layers below it only (ob-core, ob-formats, ob-asset-format, ob-settings, ob-assets and
 # ob-sim); no window crate, checked by scripts/checks/crate_layers.sh.
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
+ob-asset-format = { path = "../ob-asset-format" }
 ob-settings = { path = "../ob-settings" }
 ob-assets = { path = "../ob-assets" }
 ob-sim = { path = "../ob-sim" }

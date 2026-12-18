@@ -255,7 +255,7 @@ impl Studio {
                 if let Some(app) = self.editor_app() {
                     app.begin_frame(&ctx);
                 }
-                self.editor_view_in(ui, screen.with_min_y(head.bottom()));
+                self.editor_view_in(ui, screen.with_min_y(head.bottom()), None);
                 if let Some(app) = self.editor_app() {
                     app.end_frame(&ctx);
                 }

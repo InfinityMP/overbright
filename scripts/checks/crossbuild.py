@@ -25,10 +25,10 @@ sys.path.insert(0, HERE)
 import detmath  # noqa: E402  (the simulation's scope and its test files)
 
 # The world flows of the rate gate (crates/ob-world/src/restore_tests.rs FLOWS) and the drift race; its schedules.
-FLOWS = ["firstrace", "firstdrag", "postrace", "racing", "explore", "drift"]
+FLOWS = ["firstrace", "firstdrag", "postrace", "racing", "explore", "outrun", "drift"]
 SCHEDS = ["30", "60", "120", "200", "jitter:7"]
 # The rate gate's flows with no world of their own (restore_tests.rs NO_WORLD): run by the game, not the world crate.
-NO_WORLD = ["menus", "garage", "scenes", "replay", "outrun"]
+NO_WORLD = ["menus", "garage", "scenes", "replay"]
 TEST = "crossbuild_tests::crossbuild_run"
 
 # C library math functions whose last bit differs between libraries (and the compiler's integer-power helpers):
@@ -106,7 +106,12 @@ def compare_tables(a, b):
             xa, ya = x.split("\t"), y.split("\t")
             if xa[0] == "end" or ya[0] == "end":
                 return f"{'the end' if xa[0] == ya[0] else 'the length'} differs (line {i + 1})"
-            col = "the world's state hash" if xa[1:2] != ya[1:2] else "the root hash (a snapshot field)"
+            if xa[1:2] != ya[1:2]:
+                col = "the world's state hash"
+            elif xa[2:3] != ya[2:3]:
+                col = "the root hash"
+            else:
+                col = "the snapshot's checksum (a snapshot field)"
             return f"tick {xa[0]} differs ({col})"
     if len(la) != len(lb):
         return f"{len(lb)} lines against the reference's {len(la)}"

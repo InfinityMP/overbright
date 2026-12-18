@@ -14,6 +14,7 @@
 
 use ob_formats::formats::bundle;
 use ob_formats::formats::bundle::{Chunk, id};
+use ob_formats::codecs::vp6;
 use ob_formats::formats::*;
 use std::hint::black_box;
 
@@ -67,14 +68,14 @@ pub fn texture_pack(b: &[u8]) {
 
 pub fn viv_big(b: &[u8]) {
     black_box(viv::Viv::parse_header(std::path::PathBuf::new(), b).map(|v| v.entries.len()));
-    // `Viv::open` on a file with this content (header size from file fields).
+    // `SoundArchive::open_file` on a file with this content (header size from file fields).
     let p = std::env::temp_dir().join(format!(
         "nfsu2-fuzz-viv-{}-{:?}.viv",
         std::process::id(),
         std::thread::current().id()
     ));
     if std::fs::write(&p, b).is_ok() {
-        if let Some(v) = viv::Viv::open(&p) {
+        if let Some(v) = ob_asset_format::sound_archive::SoundArchive::open_file(&p) {
             for e in v.entries.iter().take(4) {
                 black_box(v.read_range(e, 0, 64).map(|r| r.len()));
                 black_box(v.read(&e.name).map(|r| r.len()));
@@ -134,14 +135,14 @@ pub fn collision(b: &[u8]) {
 }
 
 pub fn visibility(b: &[u8]) {
-    black_box(visibility::Visibility::parse(b).map(|v| v.lists.len()).ok());
+    black_box(visibility_data::Visibility::parse(b).map(|v| v.lists.len()).ok());
 }
 
 pub fn lights(b: &[u8]) {
     if let Some(c) = chunk(b) {
-        let p = lights::LightPack::parse(c);
+        let p = light_data::LightPack::parse(c);
         black_box(p.leaf_lights(glam::Vec3::ZERO).map(|l| l.count()));
-        black_box(lights::FlarePack::parse(c).map(|p| p.flares.len()));
+        black_box(light_data::FlarePack::parse(c).map(|p| p.flares.len()));
     }
 }
 
@@ -190,14 +191,14 @@ pub fn parts(b: &[u8]) {
 }
 
 pub fn world_anim(b: &[u8]) {
-    black_box(world_anim::WorldAnimations::parse(b).animations.len());
+    black_box(world_anim_data::WorldAnimations::parse(b).animations.len());
 }
 
 pub fn texture_anim(b: &[u8]) {
     if let Some(c) = chunk(b)
         && let Ok(a) = texture_anim::parse_texture_animations(c)
     {
-        black_box(a.iter().map(|a| a.frame_at(1.0)).sum::<u32>());
+        black_box(a.iter().fold(0, |h, a| h ^ a.frame_at(1.0)));
     }
 }
 
@@ -228,7 +229,7 @@ pub fn eagl(b: &[u8]) {
 }
 
 pub fn zam(b: &[u8]) {
-    black_box(zam::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
+    black_box(part_anim_data::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
 }
 
 pub fn magazines(b: &[u8]) {
@@ -261,10 +262,40 @@ pub fn vp6(b: &[u8]) {
     }
 }
 
+/// A base set's open audio and movie files: a sound bank's index, a mix map, a reverb preset (text and binary), a
+/// speech bank, a music map and an EA stream, each read as every form (`ob-asset-format`, the audio and movie kinds).
+pub fn open_audio(b: &[u8]) {
+    use ob_asset_format::{audio, streams};
+    black_box(audio::parse_bank_toml(b).is_ok());
+    black_box(audio::parse_mix_toml(b).is_ok());
+    black_box(audio::Fx::from_toml(b).is_ok());
+    if let Some(fx) = audio::Fx::parse(b) {
+        black_box(fx.encode().len());
+    }
+    black_box(audio::BankIndex::of_image(b));
+    black_box(ob_formats::formats::mixmap_data::Raw::parse(b));
+    black_box(ob_formats::formats::mpf::Tables::parse(b));
+    black_box(audio::parse_recording_toml("FUZZ", b, b).is_ok());
+    black_box(streams::parse_speech_toml(b).is_ok());
+    black_box(streams::parse_music_toml(b).is_ok());
+    black_box(streams::check_stream(b).is_ok());
+}
+
+/// A base set's movie: the text as `movie.toml` over the bytes as the IVF, then the bytes as the table.
+pub fn open_movie(b: &[u8]) {
+    use ob_asset_format::movies;
+    let cut = b.len().min(b.first().map_or(0, |&n| usize::from(n) * 4));
+    let (text, rest) = b.split_at(cut);
+    if let Ok(m) = movies::OpenMovie::parse(text, rest, None) {
+        black_box(m.rebuild().len());
+    }
+    black_box(movies::parse_table(b).is_ok());
+}
+
 /// The movie container (chunks), the audio header, and the EA-XA decode of
 /// the first block with the header's sample count.
 pub fn movie(b: &[u8]) {
-    if let Ok(m) = ob_assets::movie::Movie::parse(b.to_vec()) {
+    if let Ok(m) = ob_formats::formats::movie::Movie::parse(b.to_vec()) {
         black_box(m.header.width);
         for (_, c) in m.frames.iter().take(2) {
             black_box(m.payload(c).len());
@@ -275,12 +306,12 @@ pub fn movie(b: &[u8]) {
             }
         }
     }
-    black_box(ob_assets::movie::parse_audio_header(b));
+    black_box(ob_formats::formats::movie::parse_audio_header(b));
 }
 
 pub fn feng_package(b: &[u8]) {
-    black_box(ob_assets::frontend::feng::parse::parse(b).is_ok());
-    black_box(ob_menus::frontend::feng::parse_responses(b).len());
+    black_box(ob_formats::formats::feng::parse(b).is_ok());
+    black_box(ob_formats::formats::feng::parse_responses(b).len());
 }
 
 pub fn feng_strings(b: &[u8]) {
@@ -290,12 +321,21 @@ pub fn feng_strings(b: &[u8]) {
 }
 
 pub fn feng_font(b: &[u8]) {
-    black_box(ob_assets::frontend::feng::font::Font::parse(b).is_ok());
+    black_box(ob_formats::formats::fe_font::parse(b).is_ok());
 }
 
 pub fn options_text(b: &[u8]) {
     let s = ob_menus::frontend::options::Settings::from_text(&String::from_utf8_lossy(b));
     black_box(s.options_text().len());
+}
+
+/// A run file as the re-simulation library reads it (`ob_verify::RunFile::read`, docs/developing/verify.md): a
+/// file from anyone, so bounded and never a panic. The portable-run checks run on what reads.
+pub fn run_verify(b: &[u8]) {
+    let limits = ob_verify::Limits { max_bytes: 4 << 20, ..Default::default() };
+    if let Ok(run) = ob_verify::RunFile::read(b, &limits) {
+        black_box((run.ghost_only(), run.fits(&ob_verify::Here::this_build(0, "")).is_ok(), run.inputs.len()));
+    }
 }
 
 /// The player's text files: the SMS inbox lines, the memory-card language
@@ -307,7 +347,7 @@ pub fn profile_text(b: &[u8]) {
         inbox.load_line(l.strip_prefix("sms ").unwrap_or(l));
     }
     black_box(inbox.unread());
-    black_box(ob_menus::frontend::profiles::parse_loc(b).len());
+    black_box(ob_asset_format::text_files::save_texts(b).len());
 }
 
 pub fn globalb(b: &[u8]) {
@@ -316,7 +356,7 @@ pub fn globalb(b: &[u8]) {
     black_box(ob_assets::car::parse_light_materials(b).len());
     black_box(ob_sim::drift::parse_tricks(b).len());
     black_box(ob_sim::opponents::Bounds::parse(b).is_some());
-    black_box(ob_assets::particles::parse_descriptions(b).len());
+    black_box(effects::parse_descriptions(b).len());
     black_box(ob_assets::tuning::parse(b).len());
 }
 
@@ -396,11 +436,11 @@ pub fn speech_bank(d: &[u8]) {
     use ob_audio::audio::speech;
     use ob_audio::audio::speech::{Bank, BankId, Library};
     let k = d.len() as u8;
-    let (events, event_switches) = speech::parse_evt_switches(d);
+    let (events, event_switches) = speech_data::parse_evt_switches(d);
     let bank = Bank {
-        entries: speech::parse_idx(d),
+        entries: speech_data::parse_idx(d),
         events,
-        switches: speech::parse_csi(d),
+        switches: speech_data::parse_csi(d),
         event_switches,
         ..Bank::default()
     };
@@ -413,6 +453,28 @@ pub fn speech_bank(d: &[u8]) {
         black_box(bank.select(ev.id, &values).len());
     }
     black_box(bank.fit(&speech::lines::outrun(8, 1)));
+}
+
+/// A pack's sound file (any of the formats of `ob_assets::media::audio`): decoded whole under the limits.
+pub fn media_audio(b: &[u8]) {
+    let l = ob_assets::media::Limits::SOUND;
+    black_box(ob_assets::media::audio::decode_bytes(b.to_vec(), &l).map(|p| p.samples.len()));
+}
+
+/// A pack's movie file (IVF, WebM, Matroska): the container read to its end, and the AV1 pictures of its first packets decoded.
+pub fn media_movie(b: &[u8]) {
+    let l = ob_assets::media::Limits::MOVIE;
+    let opts = ob_assets::media::player::Options { threads: 1, frame_delay: 1, limits: l, stall: ob_assets::media::player::STALL_LIMIT };
+    if let Ok(mut m) = ob_assets::media::player::Av1Movie::open_bytes(b.to_vec(), None, &opts) {
+        m.set_lockstep(true);
+        let mut rgba = Vec::new();
+        let mut t = 0.0;
+        while !m.finished(t) && t < 1.0 {
+            m.advance(t, &mut rgba);
+            black_box(m.audio(t, 0.5).map(|a| a.2.len()));
+            t += 0.04;
+        }
+    }
 }
 
 macro_rules! t {
@@ -454,7 +516,7 @@ pub const TARGETS: &[Target] = &[
             &[visibility::SECTION_INFO, visibility::DRIVABLE_BOUNDARIES, visibility::VISIBLE_SECTIONS]
         )
     ),
-    t!(lights, Seed::Chunks(BUN_STREAM, &[lights::LIGHT_PACK, lights::FLARE_PACK])),
+    t!(lights, Seed::Chunks(BUN_STREAM, &[light_data::LIGHT_PACK, light_data::FLARE_PACK])),
     t!(roads, Seed::Concat("TRACKS/ROUTESL4RA/Paths4001.bin", &[0x34148, 0x34149, 0x3414D])),
     t!(ai_routes, Seed::Concat("TRACKS/ROUTESL4RA/Routes4176F.bin", &[0x34121, 0x34122, 0x34123])),
     t!(
@@ -462,16 +524,16 @@ pub const TARGETS: &[Target] = &[
         Seed::Concat("GLOBAL/GLOBALB.BUN", &[0x8003_4602, 0x34607]),
         Seed::Concat("GLOBAL/GLOBALB.BUN", &[0x34A1C])
     ),
-    t!(world_anim, Seed::Concat(BUN_TRACK, &[world_anim::ENTITY, world_anim::INSTANCE, world_anim::BANK])),
+    t!(world_anim, Seed::Concat(BUN_TRACK, &[world_anim_data::ENTITY, world_anim_data::INSTANCE, world_anim_data::BANK])),
     t!(texture_anim, Seed::Chunks(BUN_STREAM, &[texture_anim::TEXTURE_ANIMATIONS])),
     t!(camera_tracks, Seed::Chunks(BUN_TRACK, &[camera_tracks::TYPED_CAMERAS, camera_tracks::ROUTE_CAMERAS])),
     t!(parameter_map, Seed::Concat(BUN_TRACK, &[parameter_map::PARAMETER_MAPS])),
     t!(
         smackable,
-        Seed::Chunks(BUN_TRACK, &[smackable::SCENERY_GROUPS, smackable::SCENERY_LINKS, smackable::OBJECT_INFOS]),
-        Seed::Chunks(BUN_STREAM, &[smackable::OBJECT_INSTANCES])
+        Seed::Chunks(BUN_TRACK, &[smackable_data::SCENERY_GROUPS, smackable_data::SCENERY_LINKS, smackable_data::OBJECT_INFOS]),
+        Seed::Chunks(BUN_STREAM, &[smackable_data::OBJECT_INSTANCES])
     ),
-    t!(eagl, Seed::Chunks(BUN_TRACK, &[world_anim::BANK])),
+    t!(eagl, Seed::Chunks(BUN_TRACK, &[world_anim_data::BANK])),
     t!(zam, Seed::File("CARS/COROLLA/PARTS_ANIMATIONS.bin")),
     t!(magazines, Seed::File("FRONTEND/MAGAZINES_FRONTEND.BIN"), Seed::File("FRONTEND/MAGAZINES_SHOWCASE.BIN")),
     t!(native_save, Seed::Text("save")),
@@ -485,10 +547,15 @@ pub const TARGETS: &[Target] = &[
     t!(feng_strings, Seed::File("LANGUAGES/English.bin")),
     t!(feng_font, Seed::Bodies("FRONTEND/FrontB.lzc", &[0x30201]), Seed::Bodies("GLOBAL/GlobalB.lzc", &[0x30201])),
     t!(options_text, Seed::Text("options")),
+    t!(run_verify, Seed::Text("obrun")),
     t!(profile_text, Seed::Text("profile")),
     t!(globalb, Seed::File("GLOBAL/GLOBALB.BUN"), Seed::Top("GLOBAL/GLOBALB.BUN")),
     t!(dds, Seed::Text("dds")),
     t!(obpack, Seed::Text("obpack")),
+    t!(open_audio, Seed::Text("open_audio")),
+    t!(open_movie, Seed::Text("open_movie")),
+    t!(media_audio, Seed::Text("media_audio")),
+    t!(media_movie, Seed::Text("media_movie")),
     t!(abk, Seed::File("SOUND/NOS/Nitrous_00_MB.abk"), Seed::File("SOUND/FE/FE_MB.abk")),
     t!(schl, Seed::Viv("SDATA/sdat.viv", b"SCHl")),
     t!(ealayer3, Seed::Viv("SDATA/sdat.viv", b"SCHl")),

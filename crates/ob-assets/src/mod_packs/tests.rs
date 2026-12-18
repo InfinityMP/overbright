@@ -5,6 +5,7 @@ use glam::{Mat3, Vec3};
 use ob_asset_format::modpack::{self, BaseId};
 
 use super::*;
+use super::content::read_race;
 use crate::tools::map::{PropLook, TextureSwap};
 use ob_map::tools::map::format::{MapMod, PropEdit, PropRef};
 
@@ -220,7 +221,21 @@ fn full_mod() -> MapMod {
             },
         ],
         lamps: vec![ob_map::tools::map::format::PlacedLamp::new("lamp-1", "L4RA", Vec3::new(5.0, 6.0, 7.0))],
+        roads: road_edits(),
     }
+}
+
+fn road_edits() -> Vec<ob_map::tools::map::roads::RoadChange> {
+    use ob_formats::formats::route_edit::{Lanes, RoadEdit, RoadKey, RoadPoint};
+    let point = |x: f32| RoadPoint { position: [x, 2.25, 3.5], width: [7.0, 6.5] };
+    [
+        RoadEdit::Road { id: "by-pass".into(), points: vec![point(0.1), point(40.0)], lanes: Lanes::two_way(), start: Some(RoadKey::Original(469)), end: None },
+        RoadEdit::Point { road: 469, point: 3, at: [10.125, -4.5], position: Some([11.0, -4.5, 2.0]), width: None, remove: false },
+        RoadEdit::Remove { road: RoadKey::Original(12), at: [1.0, 2.0] },
+    ]
+    .into_iter()
+    .map(|edit| ob_map::tools::map::roads::RoadChange { region: "L4RA".into(), edit })
+    .collect()
 }
 
 fn unpack(file: &Path, into: &Path) {
@@ -251,6 +266,7 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
         "pack.toml",
         "provenance.toml",
         "map.obmap",
+        "world/L4RA/routes/edits.toml",
     ] {
         assert!(root.join(f).is_file(), "{f}");
     }
@@ -268,10 +284,20 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
     assert_eq!(back.races, m.races);
     assert_eq!(back.collision, m.collision);
     assert_eq!(back.looks, m.looks, "texture swaps and tints read back bit for bit");
-    // Without collision edits and looks there is no map file at all.
+    // Placed lamps were left out of packs: they ride in the map file too.
+    assert_eq!(back.lamps, m.lamps);
+    assert_eq!(back.roads, m.roads, "road edits read back bit for bit");
+    let roads = std::fs::read_to_string(root.join("world/L4RA/routes/edits.toml")).unwrap();
+    assert!(roads.starts_with("schema = \"ob.route-edits/1.0\""), "{roads}");
+    assert!(content::read_roads(&roads.replace("edits/1.0", "edits/1.1"), "L4RA").unwrap_err().contains("newer Overbright"));
+    assert!(content::read_roads(&roads.replace("edits/1.0", "edits/2.0"), "L4RA").is_err());
+    let i = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(i.contains("\"routes\"") && i.contains("affects_play = true"), "{i}");
+    // Without collision edits, looks and lamps there is no map file at all.
     let mut plain = full_mod();
     plain.collision.clear();
     plain.looks.clear();
+    plain.lamps.clear();
     make(&maps, "plain", &plain, false);
     let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
     let r2 = scratch("kinds-root2");
@@ -1273,7 +1299,7 @@ fn parts_pack(id: &str, parts: &str) -> PathBuf {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn an_added_part_sits_last_beside_an_added_car() {
     use crate::car::{addon_parts, added};
-    use ob_formats::formats::parts::PartDb;
+    use ob_formats::formats::part_data::PartDb;
     let _serial = serial();
     let home = scratch("carparts-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
@@ -1320,7 +1346,7 @@ fn an_added_part_sits_last_beside_an_added_car() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn added_parts_sit_last_in_every_walk() {
     use crate::car::{addon_parts, added, parse_car_types};
-    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    use ob_formats::formats::part_data::{PartDb, SLOT_TYPES};
     let _serial = serial();
     let home = scratch("parts-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
@@ -1393,7 +1419,7 @@ fn added_parts_sit_last_in_every_walk() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn added_cars_go_through_the_one_registry() {
     use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types, parse_presets};
-    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    use ob_formats::formats::part_data::{PartDb, SLOT_TYPES};
     let _serial = serial();
     let home = scratch("registry-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
@@ -1487,6 +1513,115 @@ fn added_cars_go_through_the_one_registry() {
     std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
     mount(&[]);
     for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// An added car's own engine sound and 0–60 factors, with the game's files: a car that names them has them, one that
+/// does not has its base car's, and every original car's stay what they are with the pack on and off.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_car_has_its_own_engine_and_factors() {
+    use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types};
+    use crate::handling::{launch_factors, launch_times};
+    let _serial = serial();
+    let home = scratch("tables-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("tables-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    mount(&[]);
+    let globalb = crate::car::shared_file(&ob_core::game_fs::path(&ob_core::game_root(), "GLOBAL/GLOBALB.BUN")).unwrap();
+    let base = parse_car_types(&globalb).unwrap();
+    let all = || -> Vec<_> {
+        (0..NATIVE_CAR_TYPES)
+            .map(|i| (added::sound_index_of(i), launch_factors(i), launch_times(&base[i].handling, i)))
+            .collect()
+    };
+    let native = all();
+    car_pack(
+        "obtest-own",
+        Some("OBOWN"),
+        "[[added]]\nname = \"OBPLAIN\"\ncopy_of = \"PEUGOT\"\n\n[[added]]\nname = \"OBOWN\"\ncopy_of = \"PEUGOT\"\n\
+         engine = \"rx7\"\nzero_60_factor = 0.5\n",
+    );
+    modpack::set_enabled(&mods_dir(), "obtest-own", true).unwrap();
+    mount(&[]);
+    let index = |n: &str| base.iter().position(|t| t.name == n).unwrap();
+    let (peugot, rx7) = (index("PEUGOT"), index("RX7"));
+    let slot = |n: &str| added::registry().get(n).unwrap().slot;
+    let (plain, own) = (slot("OBPLAIN"), slot("OBOWN"));
+    assert_eq!(all(), native, "the original cars' with the pack on");
+    assert_eq!((added::sound_index_of(plain), launch_factors(plain)), (peugot, launch_factors(peugot)));
+    assert_eq!((added::sound_index_of(own), added::table_index(own)), (rx7, peugot));
+    assert_eq!(launch_factors(own), [0.5, launch_factors(peugot)[1]]);
+    // The car as the game's lists and the dyno have it: its type index leads to its own figures.
+    let h = &added::added_car_types().into_iter().find(|t| t.name == "OBOWN").unwrap().handling;
+    let (its, bases) = (launch_times(h, h.type_index), launch_times(&base[peugot].handling, peugot));
+    assert!((its.zero_60 / bases.zero_60 - 0.5 / launch_factors(peugot)[0]).abs() < 1e-5, "{its:?} {bases:?}");
+    assert_eq!((its.zero_100, its.quarter), (bases.zero_100, bases.quarter));
+    modpack::set_enabled(&mods_dir(), "obtest-own", false).unwrap();
+    mount(&[]);
+    assert_eq!(all(), native, "the original cars' with the pack off");
+    std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).ok();
+    mount(&[]);
+    for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+fn line_race() -> MapMod {
+    use ob_map::tools::map::format::{CustomRace, RaceKind};
+    let mut m = full_mod();
+    let mut r = CustomRace::new("lined", 4001, RaceKind::Circuit);
+    r.checkpoints = vec![glam::Vec2::new(0.0, 0.0), glam::Vec2::new(50.0, 0.25)];
+    r.ai_line = vec![glam::Vec2::new(1.5, 2.0), glam::Vec2::new(-30.25, 4.125), glam::Vec2::new(10.0, 90.5)];
+    m.races.push(r);
+    m
+}
+
+#[test]
+fn an_ai_line_goes_through_a_pack_and_back_and_a_race_without_one_is_written_as_before() {
+    let _serial = serial();
+    let home = scratch("ai-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("ai-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let maps = scratch("ai-maps");
+    let m = line_race();
+    make(&maps, "lined", &m, false);
+    let out = scratch("ai-out");
+    let o = ExportOpts { derived_ok: true, ..opts() };
+    export_map_mod(&maps, "lined", &out, None, &o).unwrap();
+    modpack::import(&mods_dir(), &out.join("lined-1.0.0.obpk"), &engine()).unwrap();
+    modpack::set_enabled(&mods_dir(), "lined", true).unwrap();
+    let back = mount(&[]).mods.into_iter().find(|x| x.0 == "lined").unwrap().1;
+    let root = root_of("lined").unwrap();
+    // The race with a line is an ob.race/1.1 file with its `ai_line`; the race without one is the 1.0 file as always.
+    let with = std::fs::read_to_string(root.join("races/lined.toml")).unwrap();
+    assert!(with.starts_with("schema = \"ob.race/1.1\"\n") && with.contains("ai_line = [[1.5, 2.0], [-30.25, 4.125], [10.0, 90.5]]\n"), "{with}");
+    let without = std::fs::read_to_string(root.join("races/sprint.toml")).unwrap();
+    assert!(without.starts_with("schema = \"ob.race/1.0\"\n") && !without.contains("ai_line"), "{without}");
+    // The pack read back is the same race, line included; the others are unchanged.
+    for r in &m.races {
+        let b = back.races.iter().find(|b| b.id == r.id).unwrap();
+        assert_eq!(b.ai_line, r.ai_line, "{}", r.id);
+        assert_eq!(b.checkpoints, r.checkpoints);
+    }
+    // The Changes page's layer carries the line, and only for the race that has one.
+    let (_, _, races) = layers(&back, "lined");
+    let has = |id: &str| races.entries.iter().find(|e| e.key.ends_with(id)).unwrap().fields.contains_key("ai_line");
+    assert!(has(":lined") && !has(":sprint"));
+    // The race files are read by the format's own reader too: a 1.0 file with a line, or a 1.2 file, is refused.
+    assert!(read_race(&with.replace("ob.race/1.1", "ob.race/1.0"), "lined").unwrap_err().contains("ai_line"));
+    assert!(read_race(&with.replace("ob.race/1.1", "ob.race/1.2"), "lined").unwrap_err().contains("newer Overbright"));
+    assert!(read_race(&with.replace("[10.0, 90.5]", "[10.0]"), "lined").is_err());
+    // The same export twice is the same bytes.
+    let a = std::fs::read(out.join("lined-1.0.0.obpk")).unwrap();
+    export_map_mod(&maps, "lined", &out, None, &o).unwrap();
+    assert_eq!(a, std::fs::read(out.join("lined-1.0.0.obpk")).unwrap());
+    for d in [home, cache, maps, out] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

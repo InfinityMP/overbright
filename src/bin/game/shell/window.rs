@@ -846,7 +846,7 @@ pub(crate) struct Platform {
     pub(crate) exit_requested: bool,
     /// Streamed textures for the front end's next draw (the showcase's
     /// masthead and extra).
-    pub(crate) ui_uploads: Vec<ob_formats::formats::texture::Texture>,
+    pub(crate) ui_uploads: Vec<ob_formats::formats::texture_data::Texture>,
     /// The EA Trax song whose caption is up and when it started
     /// (Chyron_ShowSong 0x4AC9F0; `audio::music::Chyron`).
     pub(crate) chyron: Option<ob_audio::audio::music::Chyron>,

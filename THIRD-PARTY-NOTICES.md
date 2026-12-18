@@ -69,21 +69,50 @@ https://github.com/rustls/rustls), `rcgen` (the server's self-signed certificate
 https://github.com/rustls/rcgen), `spake2` with `curve25519-dalek` and `hkdf` (the room code's password-authenticated
 key exchange; MIT OR Apache-2.0 / BSD-3-Clause, by the RustCrypto and dalek-cryptography contributors,
 https://github.com/RustCrypto/PAKEs), `postcard` (message encoding; MIT OR Apache-2.0, https://github.com/jamesmunns/postcard),
-and `tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), with the crates they bring in (`x509-parser`,
+`tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), and, in the `ob-server` program only,
+`rusqlite` and `libsqlite3-sys` (the verified-play server's store; MIT, https://github.com/rusqlite/rusqlite) with
+SQLite itself built in (public domain, https://sqlite.org/copyright.html), with the crates they bring in (`x509-parser`,
 `asn1-rs`, `der-parser`, `yasna`, `socket2`, `time` and others, all MIT, Apache-2.0, BSD or ISC). All are
 GPL-3-compatible. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release, which
 `scripts/release/crate_licenses.py` writes for the programs that link them.
 
-## Symphonia (MP3, Ogg Vorbis and FLAC decoding)
+## Symphonia (WAV, MP3, Ogg Vorbis and FLAC decoding)
 
-The player's own music (`crates/ob-audio/src/audio/trax/own.rs`) and FLAC engine recordings of mod packs
-(`crates/ob-assets/src/engine_sounds.rs`) are decoded with Symphonia 0.5.5 (https://github.com/pdeljanov/Symphonia),
-used as Rust crates, unmodified, with only the MP3, Ogg, Vorbis and FLAC features built in (`symphonia`,
+The player's own music (`crates/ob-audio/src/audio/trax/own.rs`), FLAC engine recordings of mod packs
+(`crates/ob-assets/src/engine_sounds.rs`) and the sounds, speech lines and movie soundtracks of mod packs
+(`crates/ob-assets/src/media/`) are decoded with Symphonia 0.5.5 (https://github.com/pdeljanov/Symphonia),
+used as Rust crates, unmodified, with only the WAV, PCM, MP3, Ogg, Vorbis and FLAC features built in (`symphonia`,
 `symphonia-core`, `symphonia-metadata`, `symphonia-utils-xiph`, `symphonia-bundle-mp3`, `symphonia-bundle-flac`,
-`symphonia-codec-vorbis`, `symphonia-format-ogg`): MPL-2.0, by Philip Deljanov and the Symphonia contributors. The
+`symphonia-codec-vorbis`, `symphonia-codec-pcm`, `symphonia-format-ogg`, `symphonia-format-riff`): MPL-2.0, by Philip
+Deljanov and the Symphonia contributors. The
 Mozilla Public License 2.0 is compatible with the GPL-3.0 (its section 3.3); the source of these crates is
-https://crates.io/crates/symphonia. They bring `encoding_rs` ((Apache-2.0 OR MIT) AND BSD-3-Clause) and
+https://crates.io/crates/symphonia. They bring `encoding_rs` ((Apache-2.0 OR MIT) AND BSD-3-Clause), `extended` (MIT) and
 `multiversion_no_op` (Apache-2.0 OR MIT). Their licence texts are in THIRD-PARTY-LICENSES.txt of a release.
+
+## rav1d, matroska-demuxer and opus-decoder (AV1 movies, Opus sound)
+
+The game and Studio play replacement movies of mod packs in AV1 and read sounds in Opus, with these Rust crates
+(`crates/ob-assets/src/media/`, feature `av1`): `rav1d` 1.1.0, the Rust port of the dav1d AV1 decoder
+(https://github.com/memorysafety/rav1d; BSD-2-Clause, Copyright (c) 2018-2019 VideoLAN and the dav1d authors,
+2023-2024 VideoLAN, the dav1d authors and the Internet Security Research Group), with `assert_matches`, `atomig`, `paste`, `raw-cpuid`, `strum`, `to_method` (CC0-1.0) and
+`zerocopy` (MIT, Apache-2.0 or BSD-2-Clause); `matroska-demuxer` 0.8.2 (Matroska and WebM files;
+Zlib OR MIT OR Apache-2.0, https://github.com/hasenbanck/matroska-demuxer); `opus-decoder` 0.1.1 (a pure-Rust Opus
+decoder; MIT OR Apache-2.0, https://github.com/TadeuszWolfGang/Rusopus). rav1d and opus-decoder are changed copies in
+`third_party/` (their `OVERBRIGHT.md` describes the change); the others are unmodified. All are GPL-3-compatible. Their licence texts
+are in THIRD-PARTY-LICENSES.txt of a release. The review (alternatives, build requirements) is
+docs/developing/media-licences.md.
+
+## ruzstd (compressed images of open files)
+
+The importer and the game pack and unpack the pictures of open files (KTX2 with Zstandard) with `ruzstd` 0.9.1, a
+pure-Rust Zstandard (https://github.com/KillingSpark/zstd-rs; MIT, Copyright (c) 2019 Moritz Borcherding), unmodified.
+Its licence text is in THIRD-PARTY-LICENSES.txt of a release.
+
+## landlock and seccompiler (the verify worker's sandbox on Linux)
+
+The program that re-drives uploaded runs on a server locks itself down with `landlock` (MIT OR Apache-2.0,
+https://github.com/landlock-lsm/rust-landlock) and `seccompiler` (Apache-2.0 OR BSD-3-Clause,
+https://github.com/rust-vmm/seccompiler), unmodified. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release.
 
 ## openxr, openxr-sys and the OpenXR loader (VR, opt-in)
 
@@ -158,6 +187,11 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
+
+## naga (changed copy)
+
+`third_party/naga` is naga 30.0.1 (https://github.com/gfx-rs/wgpu, MIT or Apache-2.0; its licence texts are in that
+folder) with one change to its SPIR-V writer, described in `third_party/naga/OVERBRIGHT.md`.
 
 ## SDL (PlayStation pad output reports)
 

@@ -76,6 +76,21 @@ pub struct Server {
     /// appears to the server under an address of its own, so [`Server::max_per_ip`] counts joiners, not the relay.
     /// `None`: no relay (the default).
     pub relay: Option<SocketAddr>,
+    /// A successor taking a room over (#719): the room part and the handover token the host's registration had at the
+    /// meeting server (`Client::handover_token`), used for the first registration instead of asking for a new room
+    /// part. The meeting server refuses it without the right token, and the code ([`Server::code`]) must carry that
+    /// room part.
+    pub takeover: Option<(RoomId, [u8; 16])>,
+    /// A successor taking a room over (#719): the players of the room the host left (`Client::handover_state`), who may
+    /// take their slots back with the resume token they hold, and the player (this server's own) that is the room's
+    /// host once it is back.
+    pub seed: Option<(HandoverRoster, u32)>,
+    /// The race the room was running when the previous host left (#720), put back with the room. Its times are on the
+    /// previous host's clock, which this server's clock goes on from ([`Self::clock_base_us`]).
+    pub race_seed: Option<RaceCarry>,
+    /// What this server's clock reads when it starts, microseconds (default 0). A successor sets the previous host's
+    /// clock here, so go times and reports keep their meaning (#720).
+    pub clock_base_us: u64,
 }
 
 /// How the registration with the meeting server stands.
@@ -106,6 +121,10 @@ impl Server {
             discovery: Some(ob_net::discovery::DISCOVERY_PORT),
             rendezvous: Vec::new(),
             relay: None,
+            takeover: None,
+            seed: None,
+            race_seed: None,
+            clock_base_us: 0,
         }
     }
 
@@ -129,6 +148,9 @@ impl Server {
         let (bind, cfg, link, per_ip, st) = (self.bind, self.config, self.link, self.max_per_ip, stats.clone());
         let (auth2, discovery) = (auth.clone(), self.discovery);
         let rv_list = self.rendezvous;
+        let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us));
+        let crash = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let crash2 = crash.clone();
         let rv_status = Arc::new(Mutex::new(if rv_list.is_empty() { RvStatus::Off } else { RvStatus::Connecting }));
         let rv_status2 = rv_status.clone();
         let relay_via = self.relay;
@@ -166,9 +188,9 @@ impl Server {
                         };
                         let _ = disc_tx.send(disc.as_ref().map(|d| d.0));
                         let rv_task = (!rv_list.is_empty())
-                            .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone())));
+                            .then(|| tokio::spawn(keep_registered(ep.clone(), rv_list, fingerprint, auth2.clone(), rv_status2.clone(), punch.clone(), takeover)));
                         let hello = relay_via.is_some().then(|| tokio::spawn(keep_relay_hello(relay_slot2.clone(), rv_status2.clone())));
-                        serve(ep, cfg, per_ip, st, auth2, stop_rx).await;
+                        serve(ep, cfg, per_ip, st, auth2, rv_status2.clone(), seed, crash2, stop_rx).await;
                         if let Some(t) = hello {
                             t.abort();
                         }
@@ -187,7 +209,7 @@ impl Server {
         })?;
         let addr = ready_rx.recv().map_err(|_| std::io::Error::other("server thread ended"))??;
         let discovery_port = disc_rx.recv().ok().flatten();
-        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot })
+        Ok(ServerHandle { addr, fingerprint, auth, discovery_port, stop: Some(stop_tx), thread: Some(thread), stats, rv_status, relay: relay_slot, crash })
     }
 }
 
@@ -256,8 +278,9 @@ async fn keep_registered(
     auth: Arc<Auth>,
     status: Arc<Mutex<RvStatus>>,
     punch: Option<ob_net::PunchHandle>,
+    mut takeover: Option<(RoomId, [u8; 16])>,
 ) {
-    use ob_net::rendezvous::{Mode, RegisterRequest, register};
+    use ob_net::rendezvous::{Mode, RegisterRequest, RvError, register};
     let set = |s: RvStatus| *status.lock().unwrap_or_else(|e| e.into_inner()) = s;
     let timeout = Duration::from_secs(5);
     let mut backoff = Duration::from_secs(1);
@@ -267,17 +290,28 @@ async fn keep_registered(
         let mut last_err = String::new();
         for rv in &list {
             let req = match held.first() {
-                None => RegisterRequest { mode: Mode::New, room: auth.guard.code().room, fingerprint, token: [0; 16] },
+                None => match takeover {
+                    Some((room, token)) => RegisterRequest { mode: Mode::Takeover, room, fingerprint, token },
+                    None => RegisterRequest { mode: Mode::New, room: auth.guard.code().room, fingerprint, token: [0; 16] },
+                },
                 Some(p) => RegisterRequest { mode: Mode::Add, room: p.granted.room, fingerprint, token: p.granted.token },
             };
             match register(&ep, *rv, req, timeout).await {
                 Ok(r) => {
+                    if held.is_empty() {
+                        takeover = None;
+                    }
                     if held.is_empty() && r.granted.room != auth.guard.code().room {
                         auth.guard.adopt_room(r.granted.room);
                     }
                     held.push(r);
                 }
                 Err(e) => {
+                    // A takeover the meeting server refused is not tried again (the room part is lost: a new one is asked
+                    // for); one that did not get through (the network) is.
+                    if held.is_empty() && matches!(e, RvError::Refused(_)) {
+                        takeover = None;
+                    }
                     log::info!("online: meeting server {rv}: {e}");
                     last_err = format!("{rv}: {e}");
                 }
@@ -345,9 +379,23 @@ pub struct ServerHandle {
     stats: Arc<LiveStats>,
     rv_status: Arc<Mutex<RvStatus>>,
     relay: Arc<Mutex<Option<ob_net::RelayHandle>>>,
+    crash: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ServerHandle {
+    /// Tests: the process dies. The server stops answering and says nothing (no kick, no close), as a killed game does;
+    /// its thread is left parked.
+    #[doc(hidden)]
+    pub fn crash(mut self) {
+        self.crash.store(true, Ordering::Relaxed);
+        if let Some(s) = self.stop.take() {
+            let _ = s.send(());
+        }
+        if let Some(t) = self.thread.take() {
+            std::mem::forget(t);
+        }
+    }
+
     /// Whether the relay has accepted this host (`None`: no relay set).
     pub fn relay_accepted(&self) -> Option<bool> {
         self.relay.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.host_ok())
@@ -438,7 +486,7 @@ impl Drop for ServerHandle {
 
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool),
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -457,20 +505,30 @@ async fn serve(
     per_ip: usize,
     stats: Arc<LiveStats>,
     auth: Arc<Auth>,
+    rv_status: Arc<Mutex<RvStatus>>,
+    seed: (Option<(HandoverRoster, u32)>, Option<RaceCarry>, u64),
+    crash: Arc<std::sync::atomic::AtomicBool>,
     mut stop: tokio::sync::oneshot::Receiver<()>,
 ) {
     let origin = Instant::now();
     let max_conns = cfg.max_players * 2;
-    let hello_timeout = Duration::from_micros(cfg.hello_timeout_us);
+    let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
     let mut hub = Hub::new(cfg);
+    let (seed, race_seed, base) = seed;
+    let now = |o: &Instant| base + o.elapsed().as_micros() as u64;
+    if let Some((r, host)) = &seed {
+        hub.seed(r, *host, now(&origin));
+    }
+    if let Some(c) = race_seed {
+        hub.seed_race(c);
+    }
     let mut outs: HashMap<ConnId, mpsc::Sender<ConnOut>> = HashMap::new();
     let next_id = AtomicU64::new(1);
     let open = Arc::new(AtomicUsize::new(0));
     let per_ip_open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let now = |o: &Instant| o.elapsed().as_micros() as u64;
 
     loop {
         tokio::select! {
@@ -499,7 +557,7 @@ async fn serve(
                 open.fetch_add(1, Ordering::Relaxed);
                 let (cid, tx, open2, ips, auth2) = (next_id.fetch_add(1, Ordering::Relaxed), ev_tx.clone(), open.clone(), per_ip_open.clone(), auth.clone());
                 tokio::spawn(async move {
-                    connection(incoming, cid, tx, hello_timeout, auth2).await;
+                    connection(incoming, cid, tx, budget, auth2).await;
                     open2.fetch_sub(1, Ordering::Relaxed);
                     let mut m = ips.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(n) = m.get_mut(&ip) {
@@ -512,9 +570,9 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us) => {
                         outs.insert(cid, tx);
-                        if resume_only { hub.connect_resume_only(cid, t) } else { hub.connect(cid, t) }
+                        if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
                     }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
@@ -524,9 +582,24 @@ async fn serve(
                 dispatch(&mut hub, &mut outs, &stats);
             }
             _ = tick.tick() => {
+                // The meeting server's handover token goes to the room's successor, so only it can take over (#718).
+                let token = match &*rv_status.lock().unwrap_or_else(|e| e.into_inner()) {
+                    RvStatus::Registered { room, token, .. } => Some((room.bits(), *token)),
+                    _ => None,
+                };
+                hub.set_handover_token(token);
+                let code = auth.guard.code();
+                hub.set_handover_code(Some((code.room.bits(), code.secret.bits())));
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats);
             }
+        }
+    }
+    if crash.load(Ordering::Relaxed) {
+        // Tests: a process that died. Nothing is said, nothing answers: the thread stops here for good.
+        std::mem::forget(ep);
+        loop {
+            std::thread::park();
         }
     }
     hub.shutdown(now(&origin));
@@ -567,10 +640,35 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
     stats.conns.store(hub.conn_count(), Ordering::Relaxed);
 }
 
+/// How long a joiner gets: each step of the join (handshake, code proof, control stream) has `step` plus 8 round trips
+/// of the link, measured on the connection; a step that completes starts the next one afresh, but all of them together
+/// are held to `cap`.
+#[derive(Clone, Copy)]
+struct JoinBudget {
+    step: Duration,
+    cap: Duration,
+}
+
+impl JoinBudget {
+    /// The QUIC handshake: the link is not measured yet, so three steps' worth (a handshake over a lossy link is the
+    /// slowest part of a join, and a stalled one costs one slot of the address's few).
+    fn handshake(&self) -> Duration {
+        (self.step * 3).min(self.cap)
+    }
+
+    /// The next step of a join that began at `start`, on `conn`.
+    fn step(&self, conn: &quinn::Connection, start: Instant) -> Duration {
+        let rtt = conn.rtt().min(self.cap / 8);
+        (self.step + rtt * 8).min(self.cap.saturating_sub(start.elapsed()))
+    }
+}
+
 /// One connection: handshake, the control stream, then reading until it ends.
-async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, hello_timeout: Duration, auth: Arc<Auth>) {
+async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, budget: JoinBudget, auth: Arc<Auth>) {
+    let start = Instant::now();
     let Ok(connecting) = incoming.accept() else { return };
-    let Ok(Ok(conn)) = tokio::time::timeout(hello_timeout, connecting).await else { return };
+    let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
+    let rtt = conn.rtt();
     // Which kind of code the joiner has: a short code's joiner proves the secret first; a long code's has pinned the
     // certificate already.
     let alpn = conn
@@ -580,7 +678,15 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     // Nothing of the room reaches the connection, and nothing it sends is read, before this decision: the control
     // stream is accepted and the hub told only after it.
     let resume_only = if alpn.as_deref() == Some(ob_net::PAKE_ALPN) {
-        if let Err(why) = ob_net::pake::authenticate_host(&conn, &auth.guard, &auth.cert_hash, hello_timeout).await {
+        // Each message of the proof has a step's time; the whole proof has two steps' and the cap's remainder.
+        let step = budget.step(&conn, start);
+        let proof = ob_net::pake::authenticate_host(&conn, &auth.guard, &auth.cert_hash, step);
+        let whole = (step * 2).min(budget.cap.saturating_sub(start.elapsed()));
+        let proof = match tokio::time::timeout(whole, proof).await {
+            Ok(r) => r,
+            Err(_) => Err(ob_net::AuthFailure::Protocol),
+        };
+        if let Err(why) = proof {
             log::info!("a joiner was not accepted: {why:?}");
             conn.close(3u32.into(), b"not accepted");
             return;
@@ -589,12 +695,12 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     } else {
         !auth.accept_long_codes
     };
-    let Ok(Ok((send, mut recv))) = tokio::time::timeout(hello_timeout, conn.accept_bi()).await else {
+    let Ok(Ok((send, mut recv))) = tokio::time::timeout(budget.step(&conn, start), conn.accept_bi()).await else {
         conn.close(1u32.into(), b"no control stream");
         return;
     };
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only)).await.is_err() {
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));

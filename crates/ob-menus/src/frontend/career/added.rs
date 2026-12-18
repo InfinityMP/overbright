@@ -291,6 +291,59 @@ mod tests {
         let _ = home;
     }
 
+    /// An added car whose declaration names a career event (`unlock`): the car lot and Quick Race hold it back until
+    /// the profile has won that event, an event the career lacks keeps it locked, and with no `unlock` (or no pack)
+    /// the lists are what they were. The original's cars never change.
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn an_added_car_with_an_unlock_waits_for_its_event() {
+        let _packs = ob_assets::mod_packs::test_lock();
+        let _home = crate::frontend::profiles::sandbox::enter(
+            &std::env::temp_dir().join(format!("ob-added-unlock-{}", std::process::id())),
+        );
+        let root = crate::testkit::game_root();
+        let data = CareerData::load(&root).unwrap();
+        let g = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN").unwrap();
+        let base = ob_assets::car::parse_car_types(&g).unwrap();
+        let event = data.events.iter().find(|e| !e.name.is_empty() && e.category == crate::frontend::career::Category::Normal).unwrap();
+        let declare = |extra: &str| {
+            pack(true);
+            let file = ob_assets::mod_packs::mods_dir().join("obtest-career").join(ob_assets::car::added::FILE);
+            std::fs::write(&file, format!("[[added]]\nname = \"OBTEST\"\ncopy_of = \"PEUGOT\"\n{extra}")).unwrap();
+            ob_assets::mod_packs::mount(&[]);
+            let mut types = base.clone();
+            types.extend(ob_assets::car::added::added_car_types());
+            types
+        };
+        let offered = |p: &Profile, types: &[ob_assets::car::CarType]| {
+            let has = |v: Vec<usize>| v.iter().any(|&i| types[i].name == "OBTEST");
+            (has(p.lot_cars(&data, types)), has(p.quick_race_cars(&data, types)))
+        };
+        let mut p = Profile::new("UNLOCK");
+
+        // No unlock: offered from the start, in both lists.
+        let types = declare("");
+        assert_eq!(offered(&p, &types), (true, true));
+        let native_lot = p.lot_cars(&data, &base);
+
+        // An unlock: held back until its event is won (the name is matched without regard to case).
+        let types = declare(&format!("unlock = {:?}\n", event.name.to_lowercase()));
+        assert_eq!(offered(&p, &types), (false, false));
+        assert_eq!(p.lot_cars(&data, &types), native_lot, "the original's lot is unchanged");
+        p.completed.insert(event.index);
+        assert_eq!(offered(&p, &types), (true, true));
+
+        // An event the career does not have: locked for good (and Studio's checks say so).
+        let types = declare("unlock = \"NO_SUCH_EVENT\"\n");
+        assert_eq!(offered(&p, &types), (false, false));
+
+        // The pack off: the lists are the original's.
+        pack(false);
+        let _ = std::fs::remove_file(ob_assets::mod_packs::mods_dir().join(modpack::ORDER_FILE));
+        ob_assets::mod_packs::mount(&[]);
+        assert_eq!(p.lot_cars(&data, &base), native_lot);
+    }
+
     /// The sidecar's car records read back as written.
     #[test]
     fn the_sidecar_car_records_read_back() {

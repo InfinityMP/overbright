@@ -1,4 +1,4 @@
-use ob_formats::formats::bundle::read_f32;
+use ob_formats::formats::reader::read_f32;
 
 use super::*;
 

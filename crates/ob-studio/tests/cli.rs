@@ -25,6 +25,9 @@ use ob_studio::history::{self, History, disk};
 use ob_studio::registry;
 use ob_testkit::Scratch;
 
+#[path = "../../ob-formats/src/formats/route_edit/town.rs"]
+mod town;
+
 /// A straight road along +x, 0..400 m, in two segments.
 fn straight() -> RoadNet {
     let xs = [0.0, 100.0, 200.0, 200.0, 300.0, 400.0];
@@ -85,6 +88,7 @@ fn env() -> Env {
                 free_roam: Vec::new(),
                 places: Vec::new(),
                 routes: HashMap::new(),
+                roads: Vec::new(),
             })
         }),
         poll: Duration::from_millis(5),
@@ -427,6 +431,8 @@ fn the_checks_run_and_exit_3_on_an_error() {
     let (s, dir) = fixture("cli-checks", false);
     assert_eq!(golden("checks-ok", &["checks", "run", "--mod", "<mod>"], &s, &dir, &env()), cli::OK);
     assert_eq!(golden("hud-export-no-game", &["hud", "export"], &s, &dir, &no_game()), cli::NO_GAME);
+    assert_eq!(golden("anim-list-no-game", &["anim", "list"], &s, &dir, &no_game()), cli::NO_GAME);
+    assert_eq!(golden("anim-check-none", &["anim", "check", "--mod", "<mod>"], &s, &dir, &env()), cli::OK);
     assert_eq!(golden("checks-no-game", &["checks", "run", "--mod", "<mod>"], &s, &dir, &no_game()), cli::NO_GAME);
     // An empty --game is not a game folder: the lookup goes on (NFSU2_ROOT, the launcher's folder) and says how.
     let (code, _, err) = run(&["checks", "run", "--mod", "<mod>", "--game", ""], &dir, &no_game());
@@ -1546,6 +1552,50 @@ fn the_dyno_reads_a_car_and_holds_edits_to_the_games_range_until_the_mod_opts_in
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// One career event as the game's file stores it (its name after the record's bytes).
+fn event_env() -> Env {
+    use ob_asset_format::records as rec;
+    let mut e = vec![0u8; rec::EVENT_SIZE];
+    e[0x30..0x34].copy_from_slice(&1500u32.to_le_bytes());
+    e[0x7D] = 3;
+    e.extend_from_slice(b"S2_CIRCUIT_3");
+    Env { records: Box::new(move |_, kind| Ok(if kind == rec::EVENT { vec![e.clone()] } else { Vec::new() })), ..env() }
+}
+
+#[test]
+fn career_values_the_original_was_not_traced_for_are_labelled_experimental_on_the_command_line() {
+    let (_s, dir) = fixture("cli-career-experimental", false);
+    let e = event_env();
+    let show = |words: &[&str]| run(words, &dir, &e);
+    // Which columns are labelled: the table lists them, and the JSON carries the flag on exactly those.
+    let (code, out, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event"]);
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(out.contains("experimental: race.0.laps, race.1.laps, race.2.laps, race.3.laps, traffic, throttle"), "{out}");
+    assert!(!out.contains("experimental: purse") && !out.contains(", purse"), "{out}");
+    let (_, json, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event", "--json"]);
+    let v: Value = serde_json::from_str(&json).unwrap();
+    let flagged: Vec<&str> =
+        v["columns"].as_array().unwrap().iter().filter(|c| c["experimental"] == true).filter_map(|c| c["field"].as_str()).collect();
+    assert_eq!(flagged, ["race.0.laps", "race.1.laps", "race.2.laps", "race.3.laps", "traffic", "throttle"]);
+    // Narrowed to a traced column, there is no note.
+    let (_, out, _) = show(&["data", "show", "--mod", "<mod>", "--kind", "event", "--columns", "purse"]);
+    assert!(!out.contains("experimental"), "{out}");
+    // A kind that is not the career's has no experimental column.
+    let (_, out, _) = show(&["data", "kinds", "--mod", "<mod>"]);
+    assert!(out.contains("throttle (experimental)") && !out.contains("purse (experimental)"), "{out}");
+    // An edit of a traced value says nothing; an edit of an experimental one says so and names why.
+    let set = |field: &str, value: &str| {
+        run(&["data", "set", "--mod", "<mod>", "--kind", "event", "--row", "event:S2_CIRCUIT_3", "--field", field, "--value", value, "--dry-run"], &dir, &e)
+    };
+    let (code, out, _) = set("purse", "2000");
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(!out.contains("experimental"), "{out}");
+    let (code, out, _) = set("throttle", "9");
+    assert_eq!(code, cli::OK, "{out}");
+    assert!(out.contains("experimental: throttle: the AI throttle level"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn bench_env() -> Env {
     use ob_asset_format::records as rec;
     let car = |name: &str, k: f64| {
@@ -1691,6 +1741,114 @@ fn add_on_parts_are_added_listed_and_removed_as_steps_with_the_loaders_refusals(
     assert!(!dir.join("cars/parts.toml").exists(), "the last part took the file with it");
     let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
     assert!(out.contains("Add part OB HOOD") && out.contains("Remove part OB HOOD"), "{out}");
+}
+
+#[test]
+fn an_added_cars_unlock_is_set_shown_and_cleared_as_steps() {
+    let (s, dir) = fixture("cli-unlock", false);
+    let e = car_env();
+    let cases: &[(&str, &[&str], i32)] = &[
+        ("cars-add-unlock", &["cars", "add", "--mod", "<mod>", "--name", "OB_CAR", "--from", "ALPHA", "--unlock", "S2_CIRCUIT_3"], cli::OK),
+        ("cars-unlock-show", &["cars", "show", "--mod", "<mod>"], cli::OK),
+        ("cars-unlock-dry-run", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1", "--dry-run"], cli::OK),
+        ("cars-unlock-set", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1"], cli::OK),
+        ("cars-unlock-same", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR", "--event", "S3_SPRINT_1"], cli::OK),
+        ("cars-unlock-unknown-car", &["cars", "unlock", "--mod", "<mod>", "--name", "NOPE", "--event", "S3_SPRINT_1"], cli::USAGE),
+        ("cars-unlock-clear", &["cars", "unlock", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+    ];
+    for (case, words, code) in cases {
+        assert_eq!(golden(case, words, &s, &dir, &e), *code, "{case}");
+    }
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("name = \"OB_CAR\"") && !file.contains("unlock"), "{file}");
+    let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
+    assert!(out.contains("Set the unlock of car OB_CAR"), "{out}");
+}
+
+#[test]
+fn an_added_cars_engine_and_times_are_set_shown_and_cleared_as_steps() {
+    let (s, dir) = fixture("cli-tables", false);
+    let e = car_env();
+    let cases: &[(&str, &[&str], i32)] = &[
+        ("cars-add-tables", &["cars", "add", "--mod", "<mod>", "--name", "OB_CAR", "--from", "ALPHA", "--engine", "alpha", "--zero-60", "0.95"], cli::OK),
+        ("cars-tables-show", &["cars", "show", "--mod", "<mod>"], cli::OK),
+        ("cars-engine-unknown", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR", "--engine", "NOPE"], cli::USAGE),
+        ("cars-engine-same", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR", "--engine", "ALPHA"], cli::OK),
+        ("cars-engine-clear", &["cars", "engine", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+        ("cars-times-set", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--zero-60", "0.9", "--zero-100", "1.1"], cli::OK),
+        ("cars-times-bad", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--zero-60", "0"], cli::USAGE),
+        ("cars-times-unknown-car", &["cars", "times", "--mod", "<mod>", "--name", "NOPE", "--zero-60", "1"], cli::USAGE),
+        ("cars-times-dry-run", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR", "--dry-run"], cli::OK),
+        ("cars-times-clear", &["cars", "times", "--mod", "<mod>", "--name", "OB_CAR"], cli::OK),
+    ];
+    for (case, words, code) in cases {
+        assert_eq!(golden(case, words, &s, &dir, &e), *code, "{case}");
+        let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+        if *case == "cars-times-dry-run" {
+            assert!(file.contains("zero_60_factor = 0.9\nzero_100_factor = 1.1\n") && !file.contains("engine"), "{file}");
+        }
+    }
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("name = \"OB_CAR\"") && !file.contains("factor"), "{file}");
+    let (_, out, _) = run(&["history", "show", "--mod", "<mod>", "--json"], &dir, &e);
+    assert!(out.contains("Set the engine of car OB_CAR") && out.contains("Set the 0-60 factors of car OB_CAR"), "{out}");
+}
+
+/// With the game's own files: an engine is one of the racers (a traffic car or an unknown name is refused, nothing
+/// written), and the bench works out the added car's times with its own factors.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_cars_engine_and_times_with_the_games_cars() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-tables-real", false);
+    let e = Env::system();
+    let go = |w: &[&str]| {
+        let mut w = w.to_vec();
+        w.extend(["--mod", "<mod>", "--game", &root, "--json"]);
+        run(&w, &dir, &e)
+    };
+    for bad in ["TAXI", "NOPE"] {
+        let (code, out, err) = go(&["cars", "add", "--name", "OB_CAR", "--from", "PEUGOT", "--engine", bad]);
+        assert!(code == cli::USAGE && format!("{out}{err}").contains(&format!("no car {bad} with an engine sound")), "{out}{err}");
+        assert!(!dir.join("cars/added.toml").exists(), "nothing written");
+    }
+    let (code, out, err) = go(&["cars", "add", "--name", "OB_CAR", "--from", "PEUGOT", "--engine", "rx7", "--zero-60", "0.5"]);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    let launch = |car: &str| -> (f64, f64) {
+        let (code, out, err) = go(&["bench", "launch", "--car", car]);
+        assert_eq!(code, cli::OK, "{out}{err}");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let v = v.get("result").unwrap_or(&v).clone();
+        (v["zero_60"].as_f64().unwrap(), v["zero_100"].as_f64().unwrap())
+    };
+    let (own, base) = (launch("OB_CAR"), launch("PEUGOT"));
+    let f = f64::from(ob_assets::handling::launch_factors(ob_studio::engine_sounds::car_types(std::path::Path::new(&root)).iter().position(|c| c == "PEUGOT").unwrap())[0]);
+    assert!((own.0 / base.0 - 0.5 / f).abs() < 1e-3 && own.1 == base.1, "{own:?} {base:?}");
+}
+
+/// With the game's own files: a typed unlock that is not an event of the career is refused (it would keep the car
+/// locked for good) with the way to find a real one, and a real one is stored as the career spells it.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_unlock_that_is_not_a_career_event_is_refused_with_the_games_events() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-unlock-real", false);
+    let e = car_env();
+    let add = |event: &'static str| ["cars", "add", "--mod", "<mod>", "--game", &root, "--name", "OB_CAR", "--from", "PEUGOT", "--unlock", event].map(String::from);
+    let go = |w: [String; 12]| {
+        let w: Vec<&str> = w.iter().map(String::as_str).collect();
+        run(&w, &dir, &e)
+    };
+    let (code, _, err) = go(add("NO_SUCH_EVENT"));
+    assert_eq!(code, cli::USAGE, "{err}");
+    assert!(err.contains("the career has no event NO_SUCH_EVENT") && err.contains("career show"), "{err}");
+    assert!(!dir.join("cars/added.toml").exists(), "nothing written");
+    let (code, _, err) = go(add("s2_circuit_3"));
+    assert_eq!(code, cli::OK, "{err}");
+    let file = std::fs::read_to_string(dir.join("cars/added.toml")).unwrap();
+    assert!(file.contains("unlock = \"S2_CIRCUIT_3\""), "{file}");
+    let (code, _, err) = run(&["cars", "unlock", "--mod", "<mod>", "--game", &root, "--name", "OB_CAR", "--event", "STAGE_0_NOPE"], &dir, &e);
+    assert_eq!(code, cli::USAGE, "{err}");
 }
 
 #[test]
@@ -1871,4 +2029,146 @@ fn saves_compare_takes_any_two_profiles_or_copies_and_locked_fields_say_why() {
     let (code, _, err) = run(&["saves", "set", "--name", "RACER", "--field", "visits.reached", "--value", "1", "--folder", &w], &dir, &e);
     assert_eq!(code, cli::USAGE);
     assert!(err.contains("read only (the game's own record)"), "{err}");
+}
+
+#[test]
+fn roads_are_edited_and_shown_from_the_command_line() {
+    let (s, dir) = fixture("cli-roads", false);
+    let e = Env { assets: Box::new(|_| Box::new(GivenAssets { roads: town::town(), nets: HashMap::from([(4001, straight())]), ..Default::default() })), ..env() };
+    let ok = |words: &[&str]| {
+        let (code, out, err) = run(words, &dir, &e);
+        assert_eq!(code, cli::OK, "{words:?}: {out}{err}");
+        out
+    };
+    let points = "[[100,0,0],[110,50,0],[150,90,0],[200,100,0]]";
+    ok(&["roads", "put", "--mod", "<mod>", "--id", "by-pass", "--points", points, "--width", "6", "--start", "1", "--end", "2", "--forward", "3", "--backward=-3"]);
+    ok(&["roads", "point", "move", "--mod", "<mod>", "--road", "1", "--point", "3", "--position", "60,8,0", "--width", "5,6"]);
+    ok(&["roads", "point", "add", "--mod", "<mod>", "--road", "1", "--after", "5"]);
+    ok(&["roads", "split", "--mod", "<mod>", "--road", "by-pass", "--point", "2", "--id", "east"]);
+    ok(&["roads", "lanes", "--mod", "<mod>", "--road", "2", "--forward", "2,5", "--backward", "[]"]);
+    ok(&["roads", "join", "--mod", "<mod>", "--a", "1", "--b", "2", "--at", "200,0"]);
+    assert_eq!(golden("roads-show", &["roads", "show", "--mod", "<mod>"], &s, &dir, &e), cli::OK);
+    assert_eq!(golden("roads-show-one", &["roads", "show", "--mod", "<mod>", "--road", "by-pass"], &s, &dir, &e), cli::OK);
+    assert_eq!(golden("roads-show-near", &["roads", "show", "--mod", "<mod>", "--near", "150,85", "--reach", "20"], &s, &dir, &e), cli::OK);
+    let before = text(&dir);
+    for (words, why) in [
+        (&["roads", "lanes", "--mod", "<mod>", "--road", "99", "--forward", "2", "--backward", "[]"][..], "no such road"),
+        (&["roads", "join", "--mod", "<mod>", "--a", "1", "--b", "2", "--at", "20,0"], "do not meet"),
+        (&["roads", "separate", "--mod", "<mod>", "--road", "by-pass"], "--end"),
+        (&["roads", "show", "--mod", "<mod>", "--road", "99"], "no road"),
+    ] {
+        let (code, out, err) = run(words, &dir, &e);
+        assert_ne!(code, cli::OK, "{words:?}: {out}");
+        assert!(err.contains(why), "{words:?}: {err}");
+    }
+    assert_eq!(text(&dir), before);
+    ok(&["roads", "delete", "--mod", "<mod>", "--road", "by-pass"]);
+    ok(&["roads", "reset", "--mod", "<mod>", "--road", "1"]);
+    let out = ok(&["roads", "show", "--mod", "<mod>"]);
+    assert!(out.contains("dead end"), "the split-off part starts nowhere now: {out}");
+}
+
+/// Two districts side by side and one place, as the game builds their records.
+fn world_env() -> Env {
+    use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
+    use ob_assets::frontend::career::{districts, places};
+    let square = |name: &str, x: f32| {
+        let mut polygon = [Vec2::ZERO; TRIGGER_POINTS];
+        for (i, p) in [(x, 0.0), (x + 100.0, 0.0), (x + 100.0, 100.0), (x, 100.0)].into_iter().enumerate() {
+            polygon[i] = Vec2::from(p);
+        }
+        let (position, gps) = (Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0));
+        let hash = ob_formats::formats::hash::bin_hash(name);
+        let t = Trigger { name: hash, position, gps, min: polygon[0], max: polygon[2], polygon, points: 4 };
+        (t, name.to_string())
+    };
+    let zones: Vec<Vec<u8>> =
+        [square("AIRPORT", 0.0), square("HOTELS", 100.0)].iter().map(|(t, n)| districts::original_record(t, n)).collect();
+    let place = places::original_record(&square("", 0.0).0, None, "CRIB_1");
+    Env {
+        records: Box::new(move |_, kind| {
+            Ok(match kind {
+                ob_studio::records::DISTRICT => zones.clone(),
+                ob_studio::records::PLACE => vec![place.clone()],
+                _ => Vec::new(),
+            })
+        }),
+        ..env()
+    }
+}
+
+#[test]
+fn districts_and_places_are_edited_on_the_command_line_as_in_the_world_view() {
+    let (_s, dir) = fixture("cli-world", false);
+    let e = world_env();
+    let go = |words: &[&str]| run(&[&words[..2], &["--mod", "<mod>"], &words[2..]].concat(), &dir, &e);
+    let file = |name: &str| std::fs::read_to_string(dir.join("records").join(name)).unwrap_or_default();
+    let (code, out, _) = go(&["districts", "show"]);
+    assert!(code == cli::OK && out.contains("AIRPORT") && out.contains("4 corners"), "{out}");
+    // A dry run writes nothing.
+    let grow = ["districts", "move", "--district", "airport", "--corner", "2", "--x", "160", "--y", "0"];
+    let (code, out, err) = go(&[&grow[..], &["--dry-run"]].concat());
+    assert!(code == cli::OK && file("district.toml").is_empty(), "{out}{err}");
+    // The move, with what is worth knowing about it.
+    let (code, out, err) = go(&grow);
+    assert_eq!(code, cli::OK, "{out}{err}");
+    assert!(out.contains("check: AIRPORT and HOTELS share about"), "{out}");
+    assert!(file("district.toml").contains("p.1.x") && !file("district.toml").contains("p.1.y"), "{}", file("district.toml"));
+    // The same finding in the mod's checks.
+    let (_, out, _) = go(&["checks", "run"]);
+    assert!(out.contains("AIRPORT and HOTELS share about") && out.contains("cannot lock the career"), "{out}");
+    // A corner in, a corner out, a name.
+    assert_eq!(go(&["districts", "insert", "--district", "HOTELS", "--corner", "1"]).0, cli::OK);
+    let (_, out, _) = go(&["districts", "show", "--district", "HOTELS"]);
+    assert!(out.contains("corner  5:") && out.contains("corner  2: 150.00, 0.00"), "{out}");
+    assert_eq!(go(&["districts", "delete", "--district", "HOTELS", "--corner", "2"]).0, cli::OK);
+    assert!(!file("district.toml").contains("HOTELS"), "back to the game's outline: no entry");
+    assert_eq!(go(&["districts", "name", "--district", "AIRPORT", "--name", "el norte"]).0, cli::OK);
+    let (_, out, _) = go(&["districts", "show"]);
+    assert!(out.contains("shows EL_NORTE"), "{out}");
+    // Refusals say why.
+    let (code, _, err) = go(&["districts", "name", "--district", "AIRPORT", "--name", "Gotham"]);
+    assert!(code == cli::FAILED && err.contains("is not one of"), "{err}");
+    let (code, _, err) = go(&["districts", "name", "--district", "AIRPROT", "--name", "none"]);
+    assert!(code == cli::USAGE && err.contains("Did you mean `AIRPORT`"), "{err}");
+    let (code, _, err) = go(&["districts", "delete", "--district", "AIRPORT", "--corner", "0"]);
+    assert!(code == cli::FAILED && err.contains("counted from 1"), "{err}");
+    // One step each, and the way back.
+    assert_eq!(go(&["districts", "reset", "--district", "AIRPORT"]).0, cli::OK);
+    assert!(!file("district.toml").contains("AIRPORT"));
+    let (_, out, _) = go(&["history", "show"]);
+    assert!(out.contains("District AIRPORT: corner 2") && out.contains("District AIRPORT: name EL NORTE"), "{out}");
+    // A place.
+    let (code, out, err) = go(&["places", "move", "--place", "CRIB_1", "--x", "25.5", "--z", "3"]);
+    assert!(code == cli::OK && out.contains("experimental: z"), "{out}{err}");
+    let (_, out, _) = go(&["places", "show"]);
+    assert!(out.contains("moved by 25.50, 0.00"), "{out}");
+    assert_eq!(go(&["places", "move", "--place", "CRIB_1"]).0, cli::USAGE, "nothing to change");
+    assert_eq!(go(&["places", "reset", "--place", "CRIB_1"]).0, cli::OK);
+    assert!(!file("place.toml").contains("CRIB_1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With the game's own files: `world files` counts and lists a region's entries, writes one as the file a pack changes
+/// it with (which reads back), and refuses an unknown entry, an unknown file and a file that exists.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn world_files_lists_a_region_and_writes_one_entry() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-world-files", false);
+    let go = |w: &[&str]| run(&[&["world", "files", "--game", &root], w].concat(), &dir, &Env::system());
+    let (code, out, err) = go(&["--region", "l4rd", "--json"]);
+    assert_eq!(code, cli::OK, "{err}");
+    assert!(out.contains("L4RD") && !out.contains("\"horizon\": 0") && !out.contains("\"horizon\":0"), "{out}");
+    let (code, out, _) = go(&["--file", "horizon"]);
+    assert_eq!((code, out.lines().count()), (cli::OK, 8), "{out}");
+    let to = dir.join("world/L4RA/horizon.toml");
+    let write = ["--file", "horizon.toml", "--item", "0", "--to", to.to_str().unwrap()];
+    assert_eq!(go(&write).0, cli::OK);
+    let text = std::fs::read_to_string(&to).unwrap();
+    assert!(text.starts_with("schema = \"ob.horizon/1.0\"") && text.matches("[[source]]").count() == 1, "{text}");
+    assert_ne!(go(&write).0, cli::OK, "never over a file");
+    assert_eq!(go(&["--file", "horizon", "--item", "99"]).0, cli::USAGE);
+    assert_eq!(go(&["--file", "nope"]).0, cli::USAGE);
+    assert_eq!(go(&["--region", "NOPE"]).0, cli::NO_GAME);
 }

@@ -68,7 +68,7 @@ pub fn kind_of(name: &str) -> Option<Kind> {
 /// Whether a mesh draws with worldreflect (mesh flag 0x40, 0x5C58B0):
 /// its water is left native.
 pub fn is_reflective(mesh_flags: u32) -> bool {
-    mesh_flags & ob_formats::formats::solid::MESH_FLAG_REFLECTIVE != 0
+    mesh_flags & ob_formats::formats::solid_data::MESH_FLAG_REFLECTIVE != 0
 }
 
 /// The flip-book's base name.

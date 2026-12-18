@@ -85,7 +85,7 @@ pub(in crate::render) fn shadow_pipelines(gpu: &Gpu, arrays: bool) -> [wgpu::Ren
     let instance_attributes = wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4];
     let buffers = [
         Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ob_formats::formats::solid::Vertex>() as u64,
+            array_stride: std::mem::size_of::<ob_formats::formats::solid_data::Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &vertex_attributes,
         }),
@@ -181,7 +181,7 @@ impl WorldCore {
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
             let (mut current, mut current_texture, mut bound) = (None, usize::MAX, usize::MAX);
             for d in order.iter().map(|&i| &self.draws[i as usize]) {
-                if d.sky || d.key.blend != ob_formats::formats::texture::Blend::None {
+                if d.sky || d.key.blend != ob_formats::formats::texture_data::Blend::None {
                     continue;
                 }
                 let texture = match d.texture {

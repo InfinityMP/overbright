@@ -178,7 +178,7 @@ and `derived` are never overridable.
 | `trains` | `[(u32, u32); 24]` | tunable | src/audio/world/enviro |
 | `utk_rc`, `utk_codebooks`, `utk_commands` | UTK decoder | decoder | src/audio/codec/utk.rs |
 | `mp3_huff`, `mp3_linbits`, `mp3_window_rows` | layer III decoder | decoder | src/audio/codec/mp3_tables.rs |
-| `vp6` | `Vp6Tables` | decoder | crates/ob-formats/src/formats/vp6.rs, src/movie.rs |
+| `vp6` | `Vp6Tables` | decoder | crates/ob-formats/src/codecs/vp6.rs, src/movie.rs |
 | `in_game_rig`, `default_rig` | `[RigLight; 3]` | tunable | crates/ob-render/src/render/native/car/lighting.rs |
 | `slot_shots`, `vinyl_shots`, `suv_engine_shot` | `[[(u32, Shot); 42]; 2]`, `[[Shot; 7]; 2]`, `Shot` | tunable | src/garage.rs |
 | `world_map_zooms` | `[(f32, f32, f32, u32); 6]` | tunable | crates/ob-menus/src/frontend/screens/ingame_map.rs |
@@ -336,7 +336,9 @@ impl Tables {
   `zero_100_factor`, `sound_index`, the opponent pools, the lot and Quick Race lists, the hatch and scoop lists)
   needs a row per added car. The reserved route: such tables gain a `by_car` form, rows keyed by `car:<NAME>`
   instead of by position, filled for the original types from the built-in values and for added types from their
-  packs (`[ext.OB_addon_car]` until then). Refused today.
+  packs (`[ext.OB_addon_car]` until then). Refused today. Three of them an added car can already have of its own, in its
+  declaration: the sound index (`engine`, an original car's), `zero_60_factor` and `zero_100_factor`
+  ([add-on cars](../add-on-cars.md#engine-sound-and-060-factors)).
 
 ## 10. Open points
 

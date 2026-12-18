@@ -1,6 +1,7 @@
 //! The selftest's race steps, from the World Map race to the particles
 //! in the order `selftest` runs them.
 use super::*;
+use ob_world::race::{COUNTDOWN, EXPLORE_REGION};
 
 /// [`world_map_race`]'s race for the checks after it.
 pub(super) struct WorldMapRace {

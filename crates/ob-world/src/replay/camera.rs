@@ -1,11 +1,11 @@
 use ob_core::detmath;
 use crate::*;
+use ob_formats::formats::camera_data::{CameraGroup, ROUTE_CAMERAS};
 
 /// The route cameras of a track's bundle (0x44A6C0's chunk 0x8003B200);
 /// none when the bundle has no such chunk.
 pub fn track_cameras(root: &std::path::Path, region: &str) -> Vec<CameraGroup> {
-    let Ok(data) = ob_core::game_fs::read(&root, &format!("TRACKS/{region}.BUN")) else { return Vec::new() };
-    chunks(&data, 0).find(|c| c.id == ROUTE_CAMERAS).and_then(|c| parse_camera_tracks(c).ok()).unwrap_or_default()
+    ob_assets::cameras::groups(root, &format!("TRACKS/{region}.BUN"), ROUTE_CAMERAS)
 }
 
 /// What the typed cameras' weight functions read of the replayed car

@@ -165,6 +165,7 @@ pub const KINDS: &[&str] = &[
     "barrier",
     "volume",
     "road",
+    "road-edit",
     "route",
     "marker",
     "route-trigger",

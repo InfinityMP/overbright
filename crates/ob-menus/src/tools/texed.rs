@@ -16,7 +16,7 @@
 //! ever written into the game's folder.
 
 use super::overlay::{self, Input, ListState, NavKey, Panel, TextField, colour};
-use ob_formats::formats::texture::{PixelFormat, Texture};
+use ob_formats::formats::texture_data::{PixelFormat, Texture};
 use ob_assets::obpack;
 use ob_assets::obpack::{Domain, Manifest};
 use glam::Vec2;

@@ -50,7 +50,7 @@ pub use playlist::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::viv::Viv;
+    use ob_asset_format::sound_archive::SoundArchive;
 
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
@@ -193,8 +193,8 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn score_events_and_streams_in_the_game() {
         let root = crate::testkit::game_root();
-        let viv = Viv::mount_game(&root).expect("mounting the game's archives");
-        let mpf = viv.read("pfdata/MusicSFx.mpf").and_then(|d| Mpf::parse(&d)).expect("pfdata/MusicSFx.mpf");
+        let viv = SoundArchive::mount_game(&root).expect("mounting the game's archives");
+        let mpf = viv.music_map().map(|t| Mpf::from_tables(&t)).expect("pfdata/MusicSFx.mpf");
         // Event 27 → node 108 → node 110 (stream id 1); the front end's
         // 41 → node 99 → node 101 (id 0x29).
         assert_eq!(mpf.event_sample(27), Some(0));
@@ -253,9 +253,9 @@ mod tests {
     fn paced_decode_gives_the_same_samples() {
         use crate::audio::mixer::{TrackBuf, TrackPcm};
         let root = crate::testkit::game_root();
-        let viv = std::sync::Arc::new(Viv::mount_game(&root).expect("mounting the game's archives"));
+        let viv = std::sync::Arc::new(SoundArchive::mount_game(&root).expect("mounting the game's archives"));
         let mpf = std::sync::Arc::new(
-            viv.read("pfdata/MusicSFx.mpf").and_then(|d| Mpf::parse(&d)).expect("pfdata/MusicSFx.mpf"),
+            viv.music_map().map(|t| Mpf::from_tables(&t)).expect("pfdata/MusicSFx.mpf"),
         );
         let fresh = || -> TrackBuf {
             std::sync::Arc::new(std::sync::Mutex::new(TrackPcm { channels: 2, rate: 32000, samples: Vec::new(), done: false }))

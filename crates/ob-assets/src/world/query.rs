@@ -4,8 +4,8 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use crate::collision::{Collision, Source};
-use ob_formats::formats::solid::Solid;
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
 
 use super::*;
 
@@ -62,6 +62,12 @@ impl World {
             section,
             std::borrow::Cow::Owned(self.lookahead_sections(section, position.truncate(), LOOKAHEAD_RING).to_vec()),
         ))
+    }
+
+    /// Puts other outlines and visible lists in use; what was looked up in the old ones goes.
+    pub fn set_visibility(&mut self, v: ob_formats::formats::visibility_data::Visibility) {
+        self.visibility = v;
+        self.lookahead = Default::default();
     }
 
     /// Whether some native visible list holds both sections.

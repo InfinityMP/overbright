@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec2, Vec3};
 
 use ob_assets::frontend::assets::Assets;
-use ob_assets::frontend::feng::font::Font;
+use ob_formats::formats::fe_font_data::Font;
 use ob_core::draw::quad::{CANVAS, Quad};
 use ob_render::render::display::Place;
 

@@ -55,6 +55,10 @@ pub fn mount(spec: &str, base: &Path, root: &Path) -> Result<String, ob_asset_fo
     let t = std::time::Instant::now();
     let stamps = ob_core::cache::dir();
     let mut s = ob_asset_format::mount::BaseSet::open(&set, stamps.as_deref())?;
+    #[cfg(feature = "dev-harness")]
+    if std::env::var_os("NFSU2_BASE_PARTIAL").is_some() {
+        s.set_partial();
+    }
     let id = s.id().to_string();
     log::info!(
         "asset layer: base set {id} verified in {:.0} ms ({} files, {} MB hashed)",

@@ -4,6 +4,7 @@
 //! them. Each list holds only files a load on that way opens and reads;
 //! nothing here changes what is loaded.
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 impl Game {
     /// The files of the minutes after the first frame that a frame on the
@@ -22,7 +23,7 @@ impl Game {
         {
             let mut step = Some(first);
             while let Some(s) = step {
-                files.extend(s.movie().and_then(|(_, _, name)| ob_assets::movie::path(root, name)));
+                files.extend(s.movie().and_then(|(_, _, name)| ob_assets::mod_packs::movies::path(root, name)));
                 step = s.next();
             }
         }

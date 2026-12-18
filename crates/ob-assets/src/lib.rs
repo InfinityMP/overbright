@@ -38,8 +38,15 @@ pub mod qol {
     }
 }
 pub mod asset_layer;
+/// The camera tracks of the original's bundles, from the open items of a mounted base set or the original's bytes.
+pub mod cameras {
+    /// The groups of chunk `id` in game file `file` below `root` ([`ob_asset_format::cameras::groups`]).
+    pub fn groups(root: &std::path::Path, file: &str, id: u32) -> Vec<ob_formats::formats::camera_data::CameraGroup> {
+        ob_asset_format::cameras::groups(root, file, id)
+    }
+}
 pub mod magazines;
-pub mod open_lists;
+pub mod media;
 pub mod world;
 pub mod car;
 pub mod part_anim;
@@ -104,15 +111,13 @@ pub mod frontend {
     pub mod assets;
     pub mod feng {
         pub mod anim;
-        pub mod font;
-        pub mod model;
-        pub mod parse;
         pub mod state;
         pub mod strings;
     }
     pub mod career {
         // The tracks and their routes are the map data's (crates/ob-map), at their old paths.
         pub use ob_map::frontend::career::*;
+        pub mod districts;
         pub mod events;
         pub mod places;
         pub mod triggers;

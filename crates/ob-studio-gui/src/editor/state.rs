@@ -142,6 +142,8 @@ pub struct EditorState {
     pub race_barriers: bool,
     /// The places layer (View ▸ Places): shops, garage, car lots, event starts, cash pickups and tips, read only.
     pub places: super::places::Layer,
+    /// The districts layer (View ▸ Districts): the free roam's neighbourhoods as outlines, edited as an overlay.
+    pub districts: super::districts::Layer,
     /// What the view leaves out (H, Shift+H, this mod's changes only): view state, never in the mod.
     pub filter: super::views::ViewFilter,
     /// Where the camera goes next (a preset, Go to, a saved view); the viewport takes it.
@@ -161,6 +163,8 @@ pub struct EditorState {
     pub pick_texture: PickTexture,
     /// Placed lamps: the tool, the selected lamp, a slider drag in progress.
     pub lamps: super::lamps::LampUi,
+    /// Road editing (View ▸ Edit roads): the layer, the selected road and point, the armed tool.
+    pub road_edit: super::road_edit::RoadUi,
     /// The status bar's last message.
     pub status: String,
     /// The snap mode every placing and moving tool follows.
@@ -203,11 +207,14 @@ impl EditorState {
         camera: Camera,
     ) -> EditorState {
         let race = (!map.races.is_empty()).then_some(0);
-        EditorState {
-            assets: Box::new(GameAssets::new(root.clone())),
+        let assets = GameAssets::new(root.clone());
+        let mut session = MapSession::new(region, folder, map, world);
+        session.set_roads(assets.roads_file(region));
+        let mut s = EditorState {
+            assets: Box::new(assets),
             root,
             maps,
-            session: MapSession::new(region, folder, map, world),
+            session,
             selection: Vec::new(),
             race,
             run_focus: Default::default(),
@@ -229,6 +236,7 @@ impl EditorState {
             collision_look: super::collision::Look::default(),
             race_barriers: false,
             places: Default::default(),
+            districts: Default::default(),
             filter: Default::default(),
             goal: None,
             views: Vec::new(),
@@ -238,9 +246,12 @@ impl EditorState {
             replay: Default::default(),
             pick_texture: PickTexture::default(),
             lamps: Default::default(),
+            road_edit: Default::default(),
             status: String::new(),
             nets: HashMap::new(),
-        }
+        };
+        super::road_edit::sync(&mut s);
+        s
     }
 }
 

@@ -1,6 +1,7 @@
 # Asset format: animation (animation banks, skeletons, part animations, camera tracks, in-engine scenes)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1.** Implemented: the banks, skeletons and part pivots, scenes, scene events, the scene table ("Implemented" at the end of §3) and the camera tracks (§3.5), each from a base set and changed by packs (§4; camera tracks: base set only). Not implemented: authored skeletons (`bones`), the glTF exports (§3.9), the cooked form (§7).
+How a mod uses it: [Animation](../animation.md). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 The original animates with EA's EAGL 4 tool library: **animation banks** and **skeletons** are small ELF objects
@@ -153,8 +154,9 @@ Schema: [`schemas/anim-banks.schema.json`](schemas/anim-banks.schema.json).
 | `channel.kinds` | array<u16> | – | no | – | `eagl`: the sub-channel types (informative). |
 | `channel.slots` | array<u16> | – | `keys` | – | Pose float indices the channel writes, one per value of a key (the EAGL consumers; scale 12–14 / quaternion 16–19 / translation 20–22 in the world banks, 12 floats a bone in the character banks, **inferred**, `eagl.rs:25-31`). |
 | `channel.frames` | u16 | frame (1/30 s) | `keys` | – | The channel's frame count (compound +0x0A; ZAM: header +0x0A, the part animation's length). `eagl`: informative. |
-| `channel.width` | u8 | – | `keys` | – | Values per key: 1–64 (ZAM: 4 for `_q`, 3 for `_t`). |
-| `channel.values` | array descriptor | – | `keys` | – | Layout `anim_f32` (§3.3): keys × `width` floats, keys ≥ 1. |
+| `channel.width` | u16 | – | no | the number of `slots` | Values per key: 1–1,024 (ZAM: 4 for `_q`, 3 for `_t`; the crowds' banks have up to 168). |
+| `channel.rows` | array of arrays of f32 | – | `keys`, instead of `values` | – | The keys written in the file itself: one row per key, one value per slot. |
+| `channel.values` | array descriptor | – | `keys`, instead of `rows` | – | Layout `anim_f32` (§3.3): keys × `width` floats, keys ≥ 1. |
 
 For an authored skeleton (`encoding = "bones"`), `object.bone` is an array in bone order:
 
@@ -321,6 +323,19 @@ Size 0x20. The entry (0x88 bytes) is the `entry` rows above, whose offsets cover
 Groups, tracks and entries follow each other without padding (alignment 1).
 Example: [`examples/animation/InGameFreeRoam.bun.cameras.toml`](examples/animation/InGameFreeRoam.bun.cameras.toml).
 
+**Implemented (kind `camera-tracks`, `crates/ob-asset-format/src/cameras.rs`).** The importer writes one file per camera
+chunk of `TRACKS/<R>.BUN` (unit `world-<R>`, item `world/<R>/anim/<file>.cameras.toml`) and of `GLOBAL/InGame*.bun`
+(unit `global`, item `global/anim/<file>.cameras.toml`): on the reference install 8 chunks, 204 groups, 426 tracks and
+1,074 entries (`L4RA`, `L4RD`, `L4RG`, `InGameRace`, `InGameDrag`, `InGameDrift`, `InGameFreeRoam`, `InGameCommon`),
+each rebuilt byte for byte (`bytes` proof, no kept bytes). The JDLZ twin `InGameCommon.lzc` is not read by the original
+and stays kept. A chunk with a stray child chunk, a count that does not fit, or a name without its NUL or with a
+non-printable character is not claimed and stays whole. Items are stored (not deflated) so the game maps them in
+place. The game reads cameras through `ob_assets::cameras::groups` (the route cameras of a replay, the typed cameras
+of the replay director, the shop scenes' generic cameras): from the open item when the mounted base set holds it and
+the file was not replaced in the game folder, else from the original's bytes. Both ways give the same engine
+groups (Eq1, checked at graduation). `entry.fov` stays as the original's two floats (unit
+**open**, as above).
+
 ### 3.6 Scene (`ob.scene/1.0`)
 
 The header chunk 0x37030 and the character records 0x37040 of a scene bundle (docs/formats/front-end.md "Shops",
@@ -452,20 +467,34 @@ args = [1, 3, 1.0]
 ### 3.8 Scene table (`ob.scene-table/1.0`)
 
 Which race start and ending scenes the game may pick (chunk 0x37070 in `GLOBAL/InGameCommon.bun`, `IntroTable`,
-`src/shop_scene.rs:296-420`): the fields the engine reads. The chunk's other bytes and its sibling 0x37060 (no
-reader) stay in the residual (§5). Schema: [`schemas/scene-table.schema.json`](schemas/scene-table.schema.json).
+`src/shop_scene.rs:296-420`). Every byte of the 3,772 is a field below or a free place, which is zero; a chunk with
+anything else in a free place stays whole. Its sibling 0x37060 (no reader) stays in the residual (§5). Schema: [`schemas/scene-table.schema.json`](schemas/scene-table.schema.json).
 
 | Field | Type | Req. | Meaning |
 |---|---|---|---|
 | `schema` | string | yes | `ob.scene-table/1.0` |
 | `race_start` | array<table> | yes | +0x1C, 12-byte records, count +0x00: `scene` (ref), `variant` u8 (+4, the camera track "Track %d"), `flags` u8 (+5: 0x40 and the grid slots a human may start from), `min_racers`, `max_racers` u8 (+6, +7), `start_kind` u8 (+8). |
 | `ending` | array<table> | yes | +0x25C, 8-byte records, count +0x04: `scene`, `variant` u8, `flags` u8, `rest` (bytes 2). |
-| `multiplayer_start` | array<table> | yes | +0x2BC, 0x14-byte records, count +0x0C: `scene`, `flags`, `min_racers`, `max_racers`, `start_kind` u8 (+5…+8), `slot_cars` (4 × u8, +0x0C). |
+| `multiplayer_start` | array<table> | yes | +0x2BC, 0x14-byte records, count +0x0C: `scene`, `flags`, `min_racers`, `max_racers`, `start_kind` u8 (+5…+8), `slot_cars` (6 × u8, +0x0C: the scene car each grid slot takes; the engine reads the first four, 5 and 6 are **inferred** from the entry whose racer count reaches 6), `variant` u8 (+4, default 0), `rest` (bytes 2 at +0x12, default zeros; **open**). |
+| `u_list_0x29c` | array<table> | no | +0x29C, 16-byte records, count +0x08: `scene`, `variant` u8 (+4), `flags` u8 (+5, 0x40 = usable), `track` u16 (+6, the one track it is for), `rest` (bytes 8 at +8, default zeros; **open**). **verified** from 0x436C3F, which is case 2 of the scene pick 0x436840; its three callers ask for 0, 1, 3 and 4 only, so no race is known to use it. |
+| `shop` | array<table> | no | +0x35C, 8-byte records, count +0x10: `scene`, `variant` u8, `flags` u8, `sides` u8 (+6: 1 a shop's entry, 2 its exit, **verified**), `rest` (byte at +7, default zero). |
 | `track_list` | array of 2 arrays of tables | yes | +0x37C (count +0x14) and +0x91C (count +0x18), 12-byte records: `track` u16 (+0), `scene_mask` u16 (+2), `entries_low` u32 (+4), `entries_high` u16 (+8), `endings` u16 (+10). |
 
 `scene` is `scene:<NAME>` when the hash is a known scene's, else `scene:0xHASH`.
 
+**Implemented** (`crates/ob-asset-format/src/anim/`; import epoch 10). Kinds `anim-banks` (the regions' `TRACKS/<R>.BUN` and
+the scenes' bundles), `anim-parts` (the cars' `PARTS_ANIMATIONS.bin`), `anim-globalb` (`GLOBALB.BUN`), `scenes` and
+`scene-table`. On the reference install: 103 region banks, 585 part banks of 29 cars with their 29 pivot files, 199
+objects and 452 header and character records of 42 scenes, 2 objects of `GLOBALB.BUN` and the one scene table, each
+rebuilt byte for byte; the event tracks keep their text as the shadow. A file whose objects do not all list stays
+whole, and so does a track that is not UTF-8 (the engine reads no line of it). The game reads them through
+`anim::Objects`, `anim::parts`, `anim::scene` and `anim::table`: from the open items when the mounted base set holds
+them and the file was not replaced in the game folder, else from the original's bytes, with the same result. A
+scene's textures and the count of its model lists still come from the bundle the base set rebuilds.
+
 ### 3.9 glTF exports (views)
+
+Not implemented.
 
 `overbright-studio-cli anim export --gltf` writes viewing copies for Blender and other tools: a scene's characters
 as skinned meshes with their skeletons (glTF skins, vertices duplicated per draw range, [meshes.md](meshes.md)
@@ -497,6 +526,11 @@ among that pack's own additions), only by that pack and packs that depend on it 
 `op = "add"` appends where the table allows it; an element with neither is refused (`MRG.4`).
 Channels are keyed by `name` within the unit. Base files hold complete elements and no `index`.
 
+**As implemented** (`crates/ob-assets/src/mod_packs/anims.rs`). Packs are read weakest first. `index` counts in the
+original's list for every pack, whatever an earlier pack added or switched off; addressing an element another pack added
+is not implemented. A channel that does not fit is left out alone; a file of any other kind whose result does not pass the
+strict read of its schema is left out whole. Each is logged once with the pack and the reason.
+
 ### 4.1 Channel overrides
 
 - A replaced channel takes the base channel's place (its bank, its index), so every consumer's first- or
@@ -526,10 +560,10 @@ Channels are keyed by `name` within the unit. Base files hold complete elements 
 | 0x8003B20x | `parse_camera_tracks` | `<src>.cameras.toml` | a `container` node; its 0x3B210 groups one run node (`count`), `decoded`, `bytes` (the encoder writes each group's head, tracks and entries) |
 | 0x80037020 | `Scene::parse`, `SceneCharacters::parse` | `scene.toml` | a `container` node; 0x37030 and each 0x37040 `decoded`, `bytes`; the id-0 padding chunks between them (26 in the 42 scenes, zero, 0–12 bytes) `fill` |
 | `Scene_*_EvtTrk.txt` | the token rule of §3.7 | `events.toml` | `text`: one `decoded` node, proof `values`, kept (shadow) |
-| 0x80037050 | `IntroTable::parse` | `InGameCommon.bun.scene-table.toml` | a `container` node; 0x37070 `decoded`, `values`, kept (shadow); 0x37060 `kept` (no decoder) |
+| 0x80037050 | the list of §3.8 | `InGameCommon.bun.scene-table.toml` | a `container` node; 0x37070 `decoded`, `bytes`; 0x37060 `kept` (no decoder) |
 
-`InGameCommon.lzc` (JDLZ) holds the same content as `InGameCommon.bun` (measured); its items are imported once and
-both residual maps refer to them ([residual.md](residual.md) §3.1.1). The scene name comes from the file name and
+`InGameCommon.lzc` (JDLZ) holds the same content as `InGameCommon.bun` (measured); the original does not read it and it
+stays kept. The scene name comes from the file name and
 must equal the header's (`ANI.6`). A header whose run-time word +0x14 is not zero (none in the reference install)
 cannot be rebuilt by the encoder alone: its node is `patched` ([residual.md](residual.md) §3.2).
 
@@ -543,9 +577,9 @@ cannot be rebuilt by the encoder alone: its node is `patched` ([residual.md](res
 | camera tracks | Eq2 | encoder: per group key, count, then per track the 0x20-byte header and 0x88-byte entries | 0 |
 | scene header, characters | Eq2 | encoder (§3.6 layouts): the header from its fields, +0x14 written 0, zero-filled to `align4(0x34 + len + 1)`; each record after `0x11` fill to its 16-aligned offset; checked against all 42 headers and 410 records | 0 |
 | event tracks | Eq1 | for each of the five consumers (doors, wheels, effects, audio patterns, flashes) `H(parse(text)) == H(parse(tokens))` | 34,097 bytes |
-| scene table | Eq1 | `H(IntroTable::parse(original))` = `H(from TOML)` | 3,772 bytes (0x37070); 0x37060 is `kept` (18,440 bytes, no decoder), not a shadow |
+| scene table | Eq2 | encoder (§3.8): the counts, then each list's records at its place | 0; 0x37060 is `kept` (18,440 bytes, no decoder) |
 
-Total shadow: 37,869 bytes (an event-track encoder is not worth having: the text's whitespace and comments are the
+Total shadow: 34,097 bytes (an event-track encoder is not worth having: the text's whitespace and comments are the
 file); kept without a decoder: 18,440 bytes (0x37060). Gates ([parity.md](parity.md) §3): the shots that show scenes
 (shop entry and exit, race starts with the crowd, endings, the career start), the world-animation doors, the part
 animations in the garage, the replay cameras; the audio captures of scenes (event-driven engine patterns); the
@@ -571,7 +605,7 @@ Decoded channels are model data (what Eq1 compares). Scenes are small (the large
 |---|---|
 | ANI.1 | An `.eagl` file that is not an ELF32 little-endian relocatable object, lacks the `__AnimationBank` (banks) or `__Skeleton:::` (skeletons) symbol, or whose digest differs from `digest`. |
 | ANI.2 | A bank index that differs from its object: channel count, names or order; a skeleton name or bone count. |
-| ANI.3 | A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 64, whose `slots` length differs from `width`, or whose `frames` is 0. |
+| ANI.3 | A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 1,024, whose `slots` length differs from `width`, or whose `frames` is 0. |
 | ANI.4 | A bank over the decode limit (4,194,304 values, `crates/ob-formats/src/formats/reader.rs:94`), or a channel name outside §2.3. |
 | ANI.5 | Camera tracks over the limits: more groups than the kind allows (3,000 / 256 / 100), more than 255 entries in a track, a name over 13 characters; a group a pack adds with a `key` the merged file already has. |
 | ANI.6 | A scene whose `name` differs from its unit's `<NAME>`, is over 15 characters or outside `[A-Za-z0-9_]`, or whose `hash` is not `bin_hash(name)`; a description over 200 characters or outside printable ASCII. |
@@ -598,7 +632,8 @@ Decoded channels are model data (what Eq1 compares). Scenes are small (the large
   frames as the original does and leaves the rate to the engine.
 - Camera `fov` units, `u_0x03`, the entry tail, the track link words: **open**.
 - Scene header `u_0x1c`, `u_0x20`, type 1 = ending: **open** / **inferred**.
-- Chunk 0x37060 (18,440 bytes, next to the scene table): **open**, kept.
+- Chunk 0x37060 (18,440 bytes, next to the scene table): **open**, kept. In the scene table the bytes at +0x12 of a
+  multiplayer start and +8 of a `u_list_0x29c` record: **open**; what case 2 of 0x436840 was for is not known.
 - Event kinds with no consumer in the engine today (`CAR_HYDRAULIC_*`, `SEQ_CAR_TORQUE`): carried.
 - Whether the GLOBAL skeletons and banks are used by the original: not traced.
 
@@ -606,13 +641,12 @@ Decoded channels are model data (what Eq1 compares). Scenes are small (the large
 
 | Kind | Original | Base set | Shadow | Kept (no decoder) |
 |---|---|---|---|---|
-| banks: NIS / parts / tracks / GLOBAL | 4,801,328 / 866,160 / 226,880 / 2,816 | ≈ 5.88 MB `.eagl` + ≈ 0.25 MB index TOML [guess] | 0 | 0 |
-| skeletons | 452,832 | ≈ 0.45 MB `.eagl` | 0 | 0 |
-| part pivots | 39,904 | ≈ 0.15 MB TOML [guess] | 0 | 0 |
-| camera tracks | 174,840 (incl. the twin) | ≈ 0.6 MB TOML [guess: ≈ 450 bytes an entry] | 0 | 0 |
-| scene headers | 70,340 | ≈ 0.25 MB TOML [guess] | 0 | 0 |
-| event tracks | 34,097 | ≈ 40 KB TOML | 34,097 | 0 |
-| scene table | 22,236 | ≈ 10 KB TOML | 3,772 (0x37070) | 18,440 (0x37060) |
-| **total** | **≈ 6.69 MB** | **≈ 7.6 MB** (TOML deflates ≈ 5–10×) | **37,869** | **18,440** |
+| banks and skeletons of the scenes | 42 scenes | 199 `.eagl`, 5,249,280 bytes; their lists 403,849 bytes | 0 | 0 |
+| scene headers and event tracks | 70,340 and 34,097 | 42 `scene.toml`, 152,030 bytes; 35 `events.toml`, 33,850 bytes | 34,097 | 0 |
+| car parts | 866,160 and 39,904 of hinges | 585 `.eagl`, 856,800 bytes; lists and hinges 261,592 bytes | 0 | 0 |
+| regions | 226,880 | 103 `.eagl`, 225,232 bytes; lists 45,959 bytes | 0 | 0 |
+| `GLOBALB.BUN`, scene table | 2,816 and 22,236 | 2 `.eagl`, 2,224 bytes; 507 and 15,552 bytes | 0 | 18,440 (0x37060) |
+
+The camera tracks are a kind of their own (§3). Sizes are before the bundle's compression.
 
 Import time: well under 1 s (copying 6.4 MB, decoding the banks once for the index and the Eq1 check) [guess].

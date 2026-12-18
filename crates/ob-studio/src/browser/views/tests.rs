@@ -72,13 +72,15 @@ fn movies_read_only_their_header_and_say_what_the_original_would_open() {
 
 #[test]
 fn speech_lines_are_the_records_of_each_entry() {
-    use ob_audio::audio::speech::{Bank, Entry};
+    use ob_audio::audio::speech::Bank;
+    use ob_formats::formats::speech_data::Entry;
     let entry = Entry {
         id: 0x1234,
         selector: 2,
         keys: 2,
         records: vec![(0, vec![1, 2]), (0x100, vec![3, 4])],
         end: 0x300,
+        unit: 0x100,
         base: 0x1000,
         history: 0,
         ring: (0, vec![]),
@@ -97,7 +99,7 @@ fn speech_lines_are_the_records_of_each_entry() {
 
 #[test]
 fn a_font_sample_sets_the_pen_by_advance_and_kerning() {
-    use ob_assets::frontend::feng::font::Glyph;
+    use ob_formats::formats::fe_font_data::Glyph;
     let glyph = |advance: f32, kerning: Vec<(u16, f32)>| Glyph { width: 5.0, height: 8.0, x: 0.0, y: 0.0, x_offset: 0.0, y_offset: 0.0, advance, kerning };
     let mut glyphs = ob_core::fxhash::FxHashMap::default();
     glyphs.insert('A' as u32, glyph(10.0, vec![]));

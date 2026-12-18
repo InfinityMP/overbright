@@ -4,6 +4,7 @@
 //! own on every way into career free roam, so it takes every car loaded
 //! ahead, and free roam is the same with the loads ahead and without them.
 use super::*;
+use ob_world::race::EXPLORE_REGION;
 
 const SIZE: (u32, u32) = (64, 48);
 const TICK: f32 = 1.0 / 60.0;

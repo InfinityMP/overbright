@@ -42,9 +42,12 @@
 //! # Layouts (offsets in the ELF `.data` section; pointers are .data-relative)
 //! See the per-type docs on [`decode_compound`], [`decode_delta`], [`decode_keyblock`].
 
-use std::fmt;
+use glam::{Mat4, Quat, Vec3};
 
+use super::channel_data::Channel;
+use super::hash::bin_hash;
 use super::reader::{Limits, Reader};
+use super::skeleton_data::{Bone, Skeleton};
 
 fn u8_(d: &[u8], o: usize) -> Result<u8, String> {
     Reader::new(d).u8_at(o).map_err(|e| e.to_string())
@@ -64,75 +67,6 @@ fn f32_(d: &[u8], o: usize) -> Result<f32, String> {
 /// field and rows past the stored keys repeat, so the data does not bound it).
 fn check_values(frames: usize, width: usize) -> Result<(), String> {
     Limits::check("animation values", frames.saturating_mul(width.max(1)), Limits::DEFAULT.max_anim_values).map(|_| ()).map_err(|e| e.to_string())
-}
-
-/// A fully decoded channel: `frames[f][k]` is the value written to pose float
-/// `slots[k]` at integer frame `f`.
-#[derive(Clone, Debug)]
-pub struct Channel {
-    /// Sub-channel type(s) that produced the data (0x0A, 0x0B, 0x15).
-    pub kinds: Vec<u16>,
-    /// Pose float indices written (see module docs).
-    pub slots: Vec<u16>,
-    /// Frame count from the compound header (+0x0A).
-    pub frame_count: usize,
-    pub frames: Vec<Vec<f32>>,
-}
-
-impl Channel {
-    /// Value at fractional frame `t`, matching the game's evaluators: clamp to
-    /// [0, n-1], then component-wise linear interpolation between the two
-    /// neighbouring frames (`0x6EFE40` for 0x0A/0x0B, `0x6E86C0` loop for
-    /// 0x15). Quaternions are lerped component-wise and NOT renormalised by the
-    // prov: inferred formats.eagl.sample_each
-    /// channel evaluator (normalisation, if any, happens later - **inferred**).
-    /// Constant slots of 0x15 are identical in every frame so lerp is a no-op.
-    /// [`Channel::sample`] without its vector: `f(k, value)` for each
-    /// value in turn (the same arithmetic).
-    pub fn sample_each(&self, t: f32, mut f: impl FnMut(usize, f32)) {
-        let n = self.frames.len();
-        if n == 0 {
-            return;
-        }
-        let f_ = t.floor();
-        let i = f_ as usize;
-        // `i >= n - 1`, not `i + 1 >= n`: a huge `t` saturates `i` to
-        // usize::MAX, and `i + 1` wrapped to 0.
-        if !(t > 0.0) || i >= n - 1 {
-            let row = if !(t > 0.0) { &self.frames[0] } else { &self.frames[n - 1] };
-            for (k, &x) in row.iter().enumerate() {
-                f(k, x);
-            }
-            return;
-        }
-        let a = t - f_;
-        for (k, (x, y)) in self.frames[i].iter().zip(&self.frames[i + 1]).enumerate() {
-            f(k, x + (y - x) * a);
-        }
-    }
-
-    pub fn sample(&self, t: f32) -> Vec<f32> {
-        let n = self.frames.len();
-        if n == 0 {
-            return Vec::new();
-        }
-        if !(t > 0.0) {
-            return self.frames[0].clone();
-        }
-        let f = t.floor();
-        let i = f as usize;
-        if i >= n - 1 {
-            return self.frames[n - 1].clone();
-        }
-        let a = t - f;
-        self.frames[i].iter().zip(&self.frames[i + 1]).map(|(x, y)| x + (y - x) * a).collect()
-    }
-}
-
-impl fmt::Display for Channel {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "kinds={:x?} slots={:?} frames={}", self.kinds, self.slots, self.frame_count)
-    }
 }
 
 /// Decode the channel whose header is at `anim_off` (the pointer stored in the
@@ -414,41 +348,38 @@ fn decode_keyblock_wide(data: &[u8], off: usize, nfr: Option<usize>, w: usize) -
     Ok((slots, out))
 }
 
-impl Channel {
-    /// The frame count.
-    pub fn frames(&self) -> usize {
-        self.frames.len()
+/// The names of a bank's channels, in order: also of a bank [`parse_bank`] refuses because a channel is of a type
+/// it does not decode.
+pub fn bank_names(elf: &[u8]) -> Result<Vec<String>, String> {
+    let (data, count, _, names) = bank_of(elf)?;
+    if count > data.len() / 4 {
+        return Err("bank bounds".into());
     }
-
-    /// Slots 20–22 (translation) or 12–14 (scale) as x, y, z at frame `t`,
-    /// by the slots the channel writes (a 0x15 channel lists them out of
-    /// order: 21, 22, 20 for the door slats).
-    pub fn vec3(&self, t: f32) -> glam::Vec3 {
-        let v = self.sample(t);
-        let base = self.slots.iter().copied().min().unwrap_or(0);
-        let mut out = [0.0; 3];
-        for (k, &s) in self.slots.iter().enumerate() {
-            if let (Some(o), Some(&x)) = (out.get_mut((s - base) as usize), v.get(k)) {
-                *o = x;
-            }
-        }
-        glam::Vec3::from(out)
-    }
-
-    /// Slots 16–19 as a quaternion x, y, z, w at frame `t`, normalised.
-    pub fn quat(&self, t: f32) -> glam::Quat {
-        let v = self.sample(t);
-        if v.len() < 4 {
-            return glam::Quat::IDENTITY;
-        }
-        glam::Quat::from_xyzw(v[0], v[1], v[2], v[3]).normalize()
-    }
+    (0..count).map(|i| Ok(cstr(data, u32_(data, names + 4 * i)? as usize))).collect()
 }
 
-/// Every channel of a bank (chunk 0xE34010's aligned body, an ELF object
-/// whose `__AnimationBank:::bank` symbol gives +0x04 the count, +0x10 the
-/// animation pointers and +0x14 their name pointers), by name.
-pub fn parse_bank(elf: &[u8]) -> Result<Vec<(String, Channel)>, String> {
+fn cstr(b: &[u8], o: usize) -> String {
+    b.get(o..)
+        .map(|s| String::from_utf8_lossy(s.split(|&c| c == 0).next().unwrap_or_default()).into_owned())
+        .unwrap_or_default()
+}
+
+/// An object's `.data`, the bank's channel count and its channel and name pointers' places.
+fn bank_of(elf: &[u8]) -> Result<(&[u8], usize, usize, usize), String> {
+    let mut bank = None;
+    let data = symbols(elf, &mut |name, at| {
+        if name.starts_with("__AnimationBank") {
+            bank = Some(at);
+        }
+    })?;
+    let bank = bank.ok_or("no bank symbol")?;
+    let count = u32_(data, bank + 4)? as usize;
+    let (anims, names) = (u32_(data, bank + 0x10)? as usize, u32_(data, bank + 0x14)? as usize);
+    Ok((data, count, anims, names))
+}
+
+/// An ELF object's `.data`; `each` gets its symbols (name, value) in order.
+fn symbols<'a>(elf: &'a [u8], each: &mut dyn FnMut(String, usize)) -> Result<&'a [u8], String> {
     let start = elf.windows(4).position(|w| w == b"\x7fELF").ok_or("not an ELF object")?;
     let elf = &elf[start..];
     let shoff = u32_(elf, 0x20)? as usize;
@@ -458,17 +389,61 @@ pub fn parse_bank(elf: &[u8]) -> Result<Vec<(String, Channel)>, String> {
     let data = elf.get(data_off..data_off + data_len).ok_or(".data bounds")?;
     let sym = (0..shnum).find(|&i| sec(i, 1).is_ok_and(|t| t == 2)).ok_or("no .symtab")?;
     let strs = sec(sec(sym, 6)?, 4)?;
-    let cstr = |b: &[u8], o: usize| -> String { b.get(o..).map(|s| String::from_utf8_lossy(s.split(|&c| c == 0).next().unwrap_or_default()).into_owned()).unwrap_or_default() };
-    let mut bank = None;
     for i in 0..sec(sym, 5)? / 16 {
         let so = sec(sym, 4)? + 16 * i;
-        if cstr(elf, strs + u32_(elf, so)? as usize).starts_with("__AnimationBank") {
-            bank = Some(u32_(elf, so + 4)? as usize);
-        }
+        each(cstr(elf, strs + u32_(elf, so)? as usize), u32_(elf, so + 4)? as usize);
     }
-    let bank = bank.ok_or("no bank symbol")?;
-    let count = u32_(data, bank + 4)? as usize;
-    let (anims, names) = (u32_(data, bank + 0x10)? as usize, u32_(data, bank + 0x14)? as usize);
+    Ok(data)
+}
+
+const SKELETON: &str = "__Skeleton:::";
+
+/// The name of a skeleton object (chunk 0xE34009): its symbol `__Skeleton:::<name>`.
+pub fn skeleton_name(elf: &[u8]) -> Result<String, String> {
+    skeleton_at(elf).map(|s| s.1)
+}
+
+fn skeleton_at(elf: &[u8]) -> Result<(&[u8], String, usize), String> {
+    let mut found = None;
+    let data = symbols(elf, &mut |name, at| {
+        if let Some(n) = name.strip_prefix(SKELETON).filter(|_| found.is_none()) {
+            found = Some((n.to_string(), at));
+        }
+    })?;
+    let (name, at) = found.ok_or("no skeleton symbol")?;
+    Ok((data, name, at))
+}
+
+/// The skeleton of chunk 0xE34009's aligned body: +0x00 its hash, +0x08 the bone count, +0x10 the bones of 0x70
+/// bytes (scale, parent, rotation, translation, the bone's index, the inverse bind matrix in row vectors).
+pub fn parse_skeleton(elf: &[u8]) -> Result<Skeleton, String> {
+    let (data, name, at) = skeleton_at(elf)?;
+    let count = u32_(data, at + 8)? as usize;
+    let end = count.checked_mul(0x70).and_then(|n| n.checked_add(at + 0x10));
+    if end.is_none_or(|end| data.len() < end) {
+        return Err("skeleton bounds".into());
+    }
+    let f = |o: usize| f32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
+    let bone = |i: usize| {
+        let b = at + 0x10 + i * 0x70;
+        let v3 = |o: usize| Vec3::new(f(b + o), f(b + o + 4), f(b + o + 8));
+        Bone {
+            scale: v3(0),
+            parent: f(b + 0xC).to_bits() as i32,
+            rotation: Quat::from_xyzw(f(b + 0x10), f(b + 0x14), f(b + 0x18), f(b + 0x1C)),
+            translation: v3(0x20),
+            // Row-vector rows are the column-major columns.
+            inverse_bind: Mat4::from_cols_array(&std::array::from_fn(|k| f(b + 0x30 + 4 * k))),
+        }
+    };
+    Ok(Skeleton { hash: u32_(data, at)?, name_hash: bin_hash(&name), bones: (0..count).map(bone).collect() })
+}
+
+/// Every channel of a bank (chunk 0xE34010's aligned body, an ELF object
+/// whose `__AnimationBank:::bank` symbol gives +0x04 the count, +0x10 the
+/// animation pointers and +0x14 their name pointers), by name.
+pub fn parse_bank(elf: &[u8]) -> Result<Vec<(String, Channel)>, String> {
+    let (data, count, anims, names) = bank_of(elf)?;
     // The whole bank's values together (the channels may share data, so
     // each one within the limit is not enough).
     let mut values = 0usize;
@@ -482,5 +457,3 @@ pub fn parse_bank(elf: &[u8]) -> Result<Vec<(String, Channel)>, String> {
         })
         .collect()
 }
-
-ob_core::persist!(Channel { kinds, slots, frame_count, frames });

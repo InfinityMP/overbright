@@ -4,8 +4,39 @@
 //! clone does not read are in `ob_sim::rng_sites`.
 
 use crate::*;
+use ob_world::traffic::traffic_seed;
+
+/// The seed of the sound's own generator under a verified session's rules ([`Game::sound_rng`]): a constant, so it
+/// is the same on every machine and takes no draw from the shared generator.
+const SESSION_SOUND_SEED: u32 = 0x534F_554E;
+
+/// The generator the sound draws on: `shared` (the game's, 0x7EA624, as natively) with the rules off; under a
+/// verified session's rules (`verified`) the audio's own `session`, made at its first draw.
+fn sound_rng_of<'a>(
+    session: &'a mut Option<ob_core::game_rng::GameRng>,
+    shared: &'a mut ob_core::game_rng::GameRng,
+    verified: bool,
+) -> &'a mut ob_core::game_rng::GameRng {
+    if verified { session.get_or_insert_with(|| ob_core::game_rng::GameRng::seeded(SESSION_SOUND_SEED)) } else { shared }
+}
 
 impl Game {
+    /// The generator the sound's random draws are made on: the tick's sounds' window ([`Game::audio_sounds`]) and
+    /// every draw that is made only with sound (the speech library's seeds, the in-game audio load's, CARSFX_Stereo's
+    /// rolls, SfxCtlEngine's). With the rules off (single player) it is the game's shared generator
+    /// (`Game::rng`), as the original's audio objects draw on 0x7EA624, at the same sites and in the same order.
+    /// Under a verified session's rules (`SessionRules::verified`) it is the audio's own ([`Audio::session_rng`]),
+    /// so how many draws the sound makes (the device's playback, the playlist, sound on or off) never moves the
+    /// shared generator: the world seed, the start scene's pick and the root hash are the same on every machine
+    /// (docs/developing/verify.md "Runs with sound").
+    pub(crate) fn sound_rng(&mut self) -> &mut ob_core::game_rng::GameRng {
+        let verified = self.session_rules.is_on();
+        match self.audio.as_mut() {
+            Some(a) => sound_rng_of(&mut a.session_rng, &mut self.rng, verified),
+            None => &mut self.rng,
+        }
+    }
+
     /// The start-up's draws after the boot seed (0x57ED20's chain): the two
     /// views' lens set-up (0x57ED7C → 0x5C2FA0, 120 draws; the clone keeps
     /// view 1's), the input binding's draw (0x57ED90 → 0x579560, 1), then
@@ -25,7 +56,9 @@ impl Game {
         ob_sim::rng_sites::input_bind(&mut self.rng);
         ob_sim::rng_sites::model_slots(&mut self.rng, None, &self.sim.traffic_paints);
         self.sim.menu_car_pending = true;
-        if self.audio.is_none() {
+        // With sound the menu car's draw comes after the sound's start-up draws (the first audio frame). Under a
+        // verified session's rules those are the sound's own generator's, so it is made here, as without sound.
+        if self.audio.is_none() || self.session_rules.is_on() {
             self.menu_car_draw();
         }
     }
@@ -110,9 +143,9 @@ impl Game {
 
     fn audio_objects_draws(&mut self, race: bool) {
         if race {
-            ob_sim::rng_sites::audio_setup::traffic_add(&mut self.rng);
+            ob_sim::rng_sites::audio_setup::traffic_add(self.sound_rng());
         }
-        ob_sim::rng_sites::audio_setup::accel_trans(&mut self.rng);
+        ob_sim::rng_sites::audio_setup::accel_trans(self.sound_rng());
     }
 
     /// CARSFX_Stereo's nine rolls (0x4765F5) after the traffic fill (and
@@ -120,7 +153,7 @@ impl Game {
     /// objects take them ([`ob_audio::audio::collision::set_stereo_rolls`]).
     pub(crate) fn stereo_rolls(&mut self) {
         if self.audio.is_some() {
-            let rolls = ob_sim::rng_sites::audio_setup::stereo_rolls(&mut self.rng);
+            let rolls = ob_sim::rng_sites::audio_setup::stereo_rolls(self.sound_rng());
             ob_audio::audio::collision::set_stereo_rolls(&rolls);
         }
     }
@@ -130,7 +163,7 @@ impl Game {
     /// given (**measured**: as many as the fill placed).
     pub(crate) fn traffic_models_draws(&mut self, placed: usize) {
         if self.audio.is_some() {
-            ob_sim::rng_sites::audio_setup::engine_controls(&mut self.rng);
+            ob_sim::rng_sites::audio_setup::engine_controls(self.sound_rng());
         }
         self.render_infos(placed);
     }
@@ -142,23 +175,27 @@ impl Game {
     /// [`Game::audio_load_early`]). Only with the sound on (no audio, no
     /// draw: **measured**, c1 sound off).
     pub(crate) fn speech_seed(&mut self) {
+        let verified = self.session_rules.is_on();
         if let Some(a) = self.audio.as_mut() {
+            let rng = sound_rng_of(&mut a.session_rng, &mut self.rng, verified);
             if !a.speech_seeded {
                 a.speech_seeded = true;
-                a.streams.init_speech_library(self.rng.below(0xFFFF_FFFF));
+                a.streams.init_speech_library(rng.below(0xFFFF_FFFF));
             }
-            a.streams.init_speech_library(self.rng.below(0xFFFF_FFFF));
+            a.streams.init_speech_library(rng.below(0xFFFF_FFFF));
         }
     }
 
     /// The audio start's speech init (0x4866F0) once, at the first audio
     /// frame.
     pub(crate) fn speech_start(&mut self) {
+        let verified = self.session_rules.is_on();
         if let Some(a) = self.audio.as_mut()
             && !a.speech_seeded
         {
             a.speech_seeded = true;
-            a.streams.init_speech_library(self.rng.below(0xFFFF_FFFF));
+            let rng = sound_rng_of(&mut a.session_rng, &mut self.rng, verified);
+            a.streams.init_speech_library(rng.below(0xFFFF_FFFF));
         }
     }
 
@@ -168,7 +205,7 @@ impl Game {
     /// the first tick step it from that tick at every display rate).
     pub(crate) fn placed_traffic_renderers<'a>(
         &mut self,
-        cars: impl Iterator<Item = (&'a crate::sim::car_id::DrawId, &'a Car)>,
+        cars: impl Iterator<Item = (&'a ob_world::draw_id::DrawId, &'a Car)>,
     ) {
         let Some(w) = self.platform.window.as_ref() else { return };
         let opts = ob_render::render::RenderOptions::in_force();

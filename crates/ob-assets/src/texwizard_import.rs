@@ -12,7 +12,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use ob_formats::formats::texture::{PixelFormat, Texture};
+use ob_formats::formats::texture_data::{PixelFormat, Texture};
 use ob_formats::formats::texwizard::Pack;
 use crate::tpf_import::{Image, ImportOptions, ImportSummary, Source};
 

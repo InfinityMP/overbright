@@ -54,7 +54,7 @@ pub fn set_override(domain: Domain, hash: u32, r: Option<Replacement>) {
 
 pub fn replacement(
     domain: Domain,
-    t: &ob_formats::formats::texture::Texture,
+    t: &ob_formats::formats::texture_data::Texture,
     max_dimension: u32,
 ) -> Option<Arc<Replacement>> {
     if ANY_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed)

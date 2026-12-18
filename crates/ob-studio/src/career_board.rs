@@ -11,8 +11,9 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use ob_assets::frontend::career::places::start_name;
 use ob_formats::formats::hash::bin_hash;
-use ob_menus::frontend::career::{CareerData, Category, Event};
+use ob_menus::frontend::career::{CareerData, Category, Event, Shop};
 
 use crate::career_check::{self, Analysis, LAST_RACE, Report};
 
@@ -153,6 +154,27 @@ fn category_name(e: &Event) -> &'static str {
     }
 }
 
+/// A goal place in words: a shop by its kind and name ("the car lot CC_CAR_LOT_1", the career's shop table, +0x38), a race
+/// start by its trigger's name (`EV_12`, the series the Places layer uses), else the hash alone.
+fn goal_place(shops: &[Shop], kind: u8, hash: u32) -> String {
+    if let Some(s) = shops.iter().find(|s| s.hash == hash) {
+        let what = match s.kind {
+            0 => "the garage",
+            1 => "the graphics shop",
+            2 => "the body shop",
+            3 => "the performance shop",
+            4 => "the car lot",
+            5 => "the car specialties shop",
+            _ => "the shop",
+        };
+        return format!("{what} {}", s.name);
+    }
+    if let Some(n) = start_name(hash) {
+        return format!("the race start {n}");
+    }
+    format!("{} ({hash:#010X})", if kind == 4 { "a shop" } else { "a place" })
+}
+
 impl CareerSource for GameCareer {
     fn board(&self) -> Board {
         let d = &self.data;
@@ -225,8 +247,8 @@ impl CareerSource for GameCareer {
                 links.push(Link { kind: LinkKind::Ends, text: format!("ends stage {}", e.stage), to: None });
             }
             for (kind, hash) in &e.goals {
-                let what = if *kind == 4 { "a shop" } else { "a place" };
-                links.push(Link { kind: LinkKind::Goal, text: format!("reach {what} ({hash:#010X})"), to: None });
+                let text = format!("reach {}", goal_place(&d.shops, *kind, *hash));
+                links.push(Link { kind: LinkKind::Goal, text, to: None });
             }
             // Why it is locked, or what opens it, from the same rules as the check.
             for r in analysis.why(e.index).reasons {
@@ -290,6 +312,30 @@ mod tests {
             links,
             ..Card::default()
         }
+    }
+
+    fn shop(name: &str, kind: u8) -> Shop {
+        Shop {
+            name: name.into(),
+            hash: bin_hash(name),
+            scene_file: String::new(),
+            movie: String::new(),
+            kind,
+            announced: false,
+            requirement: (0, 0),
+            stage: 0,
+            trigger: 0,
+        }
+    }
+
+    #[test]
+    fn a_goal_place_is_named_by_its_shop_or_its_race_start_and_only_then_by_its_hash() {
+        let shops = [shop("CC_CAR_LOT_1", 4), shop("CRIB_1", 0)];
+        assert_eq!(goal_place(&shops, 4, bin_hash("CC_CAR_LOT_1")), "the car lot CC_CAR_LOT_1");
+        assert_eq!(goal_place(&shops, 4, bin_hash("CRIB_1")), "the garage CRIB_1");
+        assert_eq!(goal_place(&shops, 13, bin_hash("EV_12")), "the race start EV_12");
+        assert_eq!(goal_place(&shops, 4, 0x1234_5678), "a shop (0x12345678)");
+        assert_eq!(goal_place(&shops, 9, 0x1234_5678), "a place (0x12345678)");
     }
 
     #[test]

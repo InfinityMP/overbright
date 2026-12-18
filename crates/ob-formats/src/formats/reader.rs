@@ -368,6 +368,45 @@ impl<'a> Reader<'a> {
     }
 }
 
+// --- plain little-endian reads --------------------------------------------
+//
+// These index the slice directly and panic past its end: for data whose length is known. Everything that reads a
+// file of unknown content goes through the checked [`Reader`].
+
+pub fn read_u16(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+pub fn read_i16(b: &[u8], at: usize) -> i16 {
+    read_u16(b, at) as i16
+}
+
+pub fn read_u32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+pub fn read_f32(b: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+pub fn read_vec3(b: &[u8], at: usize) -> [f32; 3] {
+    [read_f32(b, at), read_f32(b, at + 4), read_f32(b, at + 8)]
+}
+
+/// A NUL-terminated string in a fixed-size field.
+pub fn read_cstr(b: &[u8], at: usize, max: usize) -> String {
+    let field = &b[at..(at + max).min(b.len())];
+    let len = field.iter().position(|&c| c == 0).unwrap_or(field.len());
+    String::from_utf8_lossy(&field[..len]).into_owned()
+}
+
+pub fn ensure_len(b: &[u8], need: usize, what: &str) -> anyhow::Result<()> {
+    if b.len() < need {
+        anyhow::bail!("{what}: need {need} bytes, have {}", b.len());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -19,11 +19,11 @@
 use std::collections::BTreeSet;
 
 use glam::{Mat4, Vec3};
-use ob_asset_format::collision::Pack;
-use ob_formats::formats::collision::{CollisionFace, edit_cells, face_record};
+use ob_asset_format::collision::{Pack, face_record};
+use ob_formats::formats::collision_data::{CollisionFace, edit_cells};
 
 use super::prop_collision::{FLAG_LEVELS, LocalFace, packs_of, world_face};
-use ob_formats::formats::collision::FLAG_WALL;
+use ob_formats::formats::collision_data::FLAG_WALL;
 
 const FACE: usize = 32;
 /// The format's face and reference counts are u16.
@@ -139,7 +139,7 @@ pub fn faces_from_mesh(mesh: Mesh<'_>, to_world: Mat4, params: &Params) -> MeshF
 pub fn face_of_record(f: &[u8; FACE]) -> CollisionFace {
     let i16_at = |at: usize| i16::from_le_bytes([f[at], f[at + 1]]);
     let base = i16_at(4) as f32;
-    let corners = if f[3] & ob_formats::formats::collision::FLAG_QUAD != 0 { 4 } else { 3 };
+    let corners = if f[3] & ob_formats::formats::collision_data::FLAG_QUAD != 0 { 4 } else { 3 };
     CollisionFace {
         vertices: std::array::from_fn(|i| {
             Vec3::new(i16_at(8 + i * 2) as f32 / 8.0, i16_at(16 + i * 2) as f32 / 8.0, base + i16_at(24 + i * 2) as f32 / 256.0)

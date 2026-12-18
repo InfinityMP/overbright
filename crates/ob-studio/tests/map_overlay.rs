@@ -76,7 +76,7 @@ fn prop(placement: usize, rest: Mat4, key: u32) -> smackable::Prop {
     smackable::Prop {
         placement,
         scenery: key as u16,
-        info: ob_formats::formats::smackable::ObjectInfo {
+        info: ob_formats::formats::smackable_data::ObjectInfo {
             name: format!("ZCS_Prop{key}"),
             key,
             mass: 0.1 * key as f32,

@@ -1,9 +1,15 @@
 # Asset format: audio (sound banks, engine recordings, speech, music, mix maps, reverb presets)
 
-Status: **draft 1 — design.** Implemented: the engine recordings and the engine-sound assignment of mod packs
-(§3.3, `ob.engine-recording/1.0` with `format = "gin"` or `"flac"`, `ob.engine-assignment/1.0`; reader
-`crates/ob-asset-format/src/engine_sounds.rs`, the game's mount `crates/ob-assets/src/engine_sounds.rs`). The
-rest of the page is not implemented yet. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 2 — implemented for the original's files** (#97): the engine recordings and the engine-sound
+assignment of mod packs (§3.3, `ob.engine-recording/1.0` with `format = "gin"` or `"flac"`, `ob.engine-assignment/1.0`;
+reader `crates/ob-asset-format/src/engine_sounds.rs`, the game's mount `crates/ob-assets/src/engine_sounds.rs`), and the
+kinds `audio` (`crates/ob-asset-format/src/audio.rs`: banks §3.2, recordings, mix maps §3.6, reverb presets §3.7) and
+`audio-streams` (`.../streams.rs`: speech §3.4 and music §3.5). Deviations from this page, all kept deliberately: the
+archive `SDATA/sdat.viv` stays in unit `global` (units `audio-speech` and `audio-music` are not made; a unit name is
+part of every graduated base set), and its header and directory are kept bytes in the residual rather than rebuilt from
+an entry list; the music map's node link `next` is one byte (the traced reader), not the u16 §3.5 first said; the
+EVT_SYS tables stay kept whole. Not implemented: pack-side `sound-bank` and `music-stream` merges beyond
+[pack-sounds.md](../pack-sounds.md), and the FLAC and Opus forms of §9. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 The original's audio is three EA codecs (EA-XA, MicroTalk, EALayer3), a granular engine-recording format and a few
@@ -40,10 +46,10 @@ Not on this page:
 - `SOUND/EVT_SYS/*.csi` (8 files, 1,180 bytes): "MOIR" switch tables no engine code reads. The importer keeps
   them whole in the residual (`fate = "kept"`, reason "not read by the engine").
 - The collision-audio stitch records (chunk 0x8003B500 in front-end and in-game bundles): not yet owned by a kind
-  and kept in the residual ([README.md](README.md) §3, "Not yet owned by a kind").
+  and kept in the residual; `ob_asset_format::stitches` reads them for the game ([README.md](README.md) §3, "Not yet owned by a kind").
 - The BIG4 archive itself (header, directory, 64-byte alignment fill): a `viv` container in the residual map
   ([residual.md](residual.md) §3.1); its entries become the kinds above. The original's rule that a file in the
-  archive wins over a loose file of the same name (`crates/ob-formats/src/formats/viv.rs:24-30`) has no counterpart: a base set has
+  archive wins over a loose file of the same name (`ob_asset_format::sound_archive`, `SoundArchive::mount_game`) has no counterpart: a base set has
   one copy of each item, and packs override through layering.
 
 ## 2. Files and keys
@@ -250,6 +256,14 @@ image. A reader MUST check it against the image (`AUD.2`).
 
 #### 3.2.3 `sound` (override; mod packs)
 
+> **Shipped in 0.12 (#96): the file form.** Overbright 0.12 reads a pack's replacement sounds as plain audio files in the
+> places [pack-sounds.md](../pack-sounds.md) names (`audio/sounds/<folder>/<bank>/<slot>.<ext>`,
+> `audio/speech/<bank>/<entry>_<record>.<ext>`), with no TOML beside them. It reads WAV, FLAC, Ogg Vorbis, Ogg Opus and MP3
+> (not only the FLAC profile of §3.8), 1–2 channels, 8,000–192,000 Hz. A bank sound is mixed down to one channel and loops the whole
+> file when the original slot loops (`replace` with `loop` as the slot's own); a speech line keeps its channels. `disabled` and
+> `merge` are not read yet. The TOML form below stays the target of the tooling that comes with the layered format.
+
+
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
 | `slot` | u16 | – | yes | – | The slot overridden (the list's key). |
@@ -370,7 +384,7 @@ cycle_starts = [0, 1290, 2556, 3800, 5022]   # shortened
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
-| `type` | string | – | yes | – | The car type's name as the game's car records hold it (`350Z`, `RX7`), any case. |
+| `type` | string | – | yes | – | The car type's name as the game's car records hold it (`350Z`, `RX7`), or the name of a car a pack adds ([add-on cars](../add-on-cars.md)), any case. |
 | `levels` | array<u8> | – | no | `[0, 1, 2, 3]` | The engine levels it applies to: 0 stock, 1–3 the engine upgrade packages (parts 0x0F, 0x13, 0x18 fitted). |
 | `accel` | reference | – | yes | – | `engine-recording:<name>`: the recording the engine's accel layer plays (the game's or a pack's). |
 | `decel` | reference | – | no | the entry's | `engine-recording:<name>` for the decel layer; only engines whose record has one (`hybrid`) play it. |
@@ -652,7 +666,7 @@ New audio in packs and community base sets is FLAC as RFC 9639 defines it, withi
 | Size | ≤ 1 GiB per file; ≤ 2³¹ frames |
 | Recommended | the streamable subset (RFC 9639 §7), blocks ≤ 4,608 samples, no tag blocks or other non-FLAC data |
 
-Lossy formats (Ogg Vorbis, Opus) are reserved for a later minor version (§9).
+Lossy formats (Ogg Vorbis, Opus, MP3) are read by Overbright 0.12 from the file form of §3.2.3 and are still reserved for the layered format (§9).
 
 ## 4. Layering
 
@@ -803,8 +817,9 @@ Keys differing only in case are `CONV.13` (§2.3); a line or stream override wit
   it plays the folder's files in place of EA Trax songs and never changes the music map.
 - The engine reads the GIN files and mix-map / reverb files through direct opens today
   (`src/audio/engine.rs:36-43`, `src/bin/game/audio/engine.rs:135`, `src/audio/mixmap/parse.rs:182-196`,
-  `src/audio/reverb/graph.rs:200-207`), besides the archive's (`crates/ob-formats/src/formats/viv.rs:103,145`); all move behind the
-  asset layer.
+  `src/audio/reverb/graph.rs:200-207`), through `ob_core::game_fs`, so a mounted
+  set answers them. The archive, the banks' tables and the mix maps come from `ob_asset_format` (`sound_archive`,
+  `audio::bank_tables`, `audio::mix_map`); the recordings' headers are read by the player of the stored image (`Gin`).
 
 ## 11. Sizes and timing
 

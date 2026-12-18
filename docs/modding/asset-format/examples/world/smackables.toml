@@ -1,6 +1,9 @@
 # world/L4RA/smackables.toml (made-up values).
 schema = "ob.smackables/1.0"
-links = { file = "smackables.bin", offset = 0, count = 2, layout = "scenery_link" }
+link = [
+  { scenery = 1427, index = 3, instance_flags = 0x2010, kind = 1 },
+  { scenery = 1407, index = 12, instance_flags = 0x2000, kind = 2 },
+]
 
 [[kind]]
 name = "ZCS_PylonA"
@@ -9,7 +12,7 @@ inertia = [0.0004, 0.0, 0.0, 0.0, 0.0, 0.0004, 0.0, 0.0, 0.0, 0.0, 0.0003, 0.0, 
 centre_of_mass = [0.0, 0.0, 0.2]
 break_impulse = 0.0
 restitution = 0.005
-material = "0x8965C322"   # bin_hash("TRAFFIC_CONE")
+material = "TRAFFIC_CONE"
 friction = 0.4
 u_0xf0 = "hex:00112233445566778899aabbccddeeff"
 

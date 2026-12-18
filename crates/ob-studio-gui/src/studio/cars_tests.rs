@@ -113,7 +113,7 @@ fn removing_a_car_is_a_step_and_the_list_goes_when_empty() {
     make(&mut s, "A_CAR", "TAXI");
     s.cars_asks();
     s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
-    s.cars.cars.activate(Id::Car(0), 3);
+    s.cars.cars.activate(Id::Car(0), 5);
     s.cars_asks();
     assert_eq!(doc(&d), None);
     assert_eq!(labels(&d).last().map(String::as_str), Some("Remove car A_CAR"));
@@ -128,10 +128,10 @@ fn the_previews_go_to_the_bench_and_to_data() {
     s.cars_asks();
     s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
     s.cars.cars.activate(Id::Car(0), 0);
-    assert_eq!(s.cars.cars.ask, Some(Ask::Bench("TAXI".into())));
+    assert_eq!(s.cars.cars.ask, Some(Ask::Bench("A_CAR".into())));
     s.cars_asks();
     assert_eq!(s.nav.workspace, Workspace::Bench);
-    assert_eq!(s.bench.car.as_deref(), Some("TAXI"));
+    assert_eq!(s.bench.car.as_deref(), Some("A_CAR"));
     let _ = std::fs::remove_dir_all(d);
 }
 
@@ -155,6 +155,12 @@ fn the_page_draws_at_the_review_sizes() {
         s.frame(raw_input(size, 1.0, 0, vec![]));
         frames(&mut s, size, 1.0, 2);
         assert!(s.cars.last.body.width() > 100.0, "{size:?}: the page drew its rows");
+        // The added car's six chips too, all inside the page: on a narrow page they go on to a second line.
+        s.cars.focus = s.cars.lines().iter().position(|l| matches!(l, Line::Car(Id::Car(_)))).unwrap();
+        frames(&mut s, size, 1.0, 2);
+        let (body, chips) = (s.cars.last.body, &s.cars.last.chips);
+        assert!(chips.len() >= 6, "{size:?}: {chips:?}");
+        assert!(chips.iter().all(|c| c.left() >= body.left() && c.right() <= body.right()), "{size:?}: {chips:?} in {body:?}");
     }
     let _ = std::fs::remove_dir_all(d);
 }
@@ -345,5 +351,90 @@ fn the_part_form_draws_at_the_review_sizes() {
         frames(&mut s, size, 1.0, 2);
         assert!(s.cars.last.body.width() > 100.0, "{size:?}");
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_cars_unlock_is_typed_written_with_it_and_changed_as_a_step() {
+    let d = maps("unlock");
+    let mut s = page(&d);
+    s.cars.cars.set_events(vec!["S2_CIRCUIT_3".into(), "S3_SPRINT_1".into()]);
+    // A typed event is matched without regard to case; one the career lacks is refused and keeps the form as it was.
+    assert!(s.cars.cars.commit_text(Id::Unlock, "nope").is_some());
+    assert!(s.cars.cars.commit_text(Id::Unlock, "s2_circuit_3").is_none());
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    let text = doc(&d).unwrap();
+    assert!(text.contains("unlock = \"S2_CIRCUIT_3\""), "{text}");
+    // The list says when the car is offered.
+    s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
+    let shown: String = s
+        .cars
+        .cars
+        .items()
+        .iter()
+        .map(|i| match i {
+            super::lists::Item::Row { name, value, .. } => format!("{name} {value}\n"),
+            super::lists::Item::Text { text, .. } | super::lists::Item::Head(text) => format!("{text}\n"),
+            super::lists::Item::Chips(_) => String::new(),
+        })
+        .collect();
+    assert!(shown.contains("unlocked by S2_CIRCUIT_3"), "{shown}");
+    // The same event again changes nothing; an empty form puts the car back to the start, as one step.
+    s.cars.cars.activate(Id::Car(0), 3);
+    assert!(s.cars.cars.ask.is_none());
+    s.cars.cars.commit_text(Id::Unlock, "");
+    s.cars.cars.activate(Id::Car(0), 3);
+    assert!(matches!(&s.cars.cars.ask, Some(Ask::Commit { label, .. }) if label == "Set the unlock of car A_CAR"));
+    s.cars_asks();
+    assert!(!doc(&d).unwrap().contains("unlock"));
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Set the unlock of car A_CAR"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_cars_engine_and_factors_are_written_with_it_shown_and_changed_as_a_step() {
+    let d = maps("tables");
+    let mut s = page(&d);
+    // The engine row steps from the copied car's through the cars of the game and back.
+    let engine = |s: &Studio| {
+        let items = s.cars.cars.items();
+        items.iter().find_map(|i| match i {
+            super::lists::Item::Row { name, value, .. } if name == "Engine sound of" => Some(value.clone()),
+            _ => None,
+        })
+    };
+    assert_eq!(engine(&s).as_deref(), Some("The copied car's"));
+    for want in ["350Z", "TAXI", "PEUGOT", "The copied car's", "350Z"] {
+        s.cars.cars.activate(Id::Engine, 0);
+        assert_eq!(engine(&s).as_deref(), Some(want));
+    }
+    // A factor that is no number, or out of range, is refused and keeps the form as it was.
+    for bad in ["fast", "0", "40"] {
+        assert!(s.cars.cars.commit_text(Id::Zero60, bad).is_some(), "{bad}");
+    }
+    assert!(s.cars.cars.commit_text(Id::Zero60, "0,95").is_none());
+    assert!(s.cars.cars.commit_text(Id::Zero100, "1.1").is_none());
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    let text = doc(&d).unwrap();
+    assert!(text.contains("engine = \"350Z\"\nzero_60_factor = 0.95\nzero_100_factor = 1.1\n"), "{text}");
+    s.cars.cars.feed(bases(), Some(&text), true);
+    let line = super::words::cars_line(&s.cars.cars.added().cars[0]);
+    assert_eq!(line, "copy of TAXI · engine of 350Z · 0–60 ×0.95 · 0–100 ×1.1");
+    // The same again changes nothing; an empty form gives the copied car's back, as one step.
+    s.cars.cars.activate(Id::Car(0), 4);
+    assert!(s.cars.cars.ask.is_none());
+    s.cars.cars.activate(Id::Engine, 1);
+    while engine(&s).as_deref() != Some("The copied car's") {
+        s.cars.cars.activate(Id::Engine, 1);
+    }
+    s.cars.cars.commit_text(Id::Zero60, "");
+    s.cars.cars.commit_text(Id::Zero100, "");
+    s.cars.cars.activate(Id::Car(0), 4);
+    s.cars_asks();
+    let text = doc(&d).unwrap();
+    assert!(!text.contains("engine") && !text.contains("factor"), "{text}");
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Set the engine and times of car A_CAR"));
     let _ = std::fs::remove_dir_all(d);
 }

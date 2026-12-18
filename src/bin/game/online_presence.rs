@@ -283,7 +283,7 @@ impl Game {
             .map(|(car, st, rpm, throttle)| {
                 let e = &car.car_type.handling.engine;
                 let ctx_rpm = ((rpm - e.idle_rpm) / (e.max_rpm - e.idle_rpm).max(1.0) * 9000.0 + 1000.0).clamp(1000.0, 10000.0);
-                let car_type = self.game_data.car_types.iter().position(|t| t.name == car.car_type.name).unwrap_or(0);
+                let car_type = self.game_data.sound_type(&car.car_type.name);
                 let side = |s: f32| {
                     let p = st.position + st.orientation * Vec3::X * 1.5 + st.orientation * Vec3::Y * (0.8 * s);
                     [p.x, p.y]

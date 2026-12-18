@@ -1,0 +1,145 @@
+{
+  "command": "roads.show",
+  "exit": 0,
+  "format": 1,
+  "ok": true,
+  "region": "L4RA",
+  "road": {
+    "edited": true,
+    "lanes": {
+      "backward": [
+        -3.0
+      ],
+      "forward": [
+        3.0
+      ],
+      "racers": true,
+      "speed": 18.0
+    },
+    "length": 108.0,
+    "points": [
+      {
+        "point": "0",
+        "position": [
+          100.0,
+          0.0,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          100.7684555053711,
+          5.446050643920898,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          101.796875,
+          12.734375,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          103.125,
+          25.625,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          105.390625,
+          38.203125,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": "1",
+        "position": [
+          110.0,
+          50.0,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          117.890625,
+          60.703125,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          128.125,
+          70.625,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": null,
+        "position": [
+          139.296875,
+          80.234375,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      },
+      {
+        "point": "2",
+        "position": [
+          150.0,
+          90.0,
+          0.0
+        ],
+        "width": [
+          6.0,
+          6.0
+        ]
+      }
+    ],
+    "reached": true,
+    "road": "by-pass"
+  }
+}

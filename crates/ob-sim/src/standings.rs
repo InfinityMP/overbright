@@ -4,8 +4,8 @@
 
 use glam::{Vec2, Vec3};
 
-use ob_formats::formats::ai_routes::RouteFile;
-use ob_formats::formats::roads::{Locator, RoadRoute};
+use ob_formats::formats::route_data::RouteFile;
+use ob_formats::formats::road_data::{Locator, RoadRoute};
 
 /// The game's clock ticks 4000 times a second (0x865188).
 pub const TICKS: f32 = 4000.0;
@@ -141,7 +141,7 @@ impl RaceRoad<'_> {
 /// 0x88D21C), each record's best (0x5E2E50: a point whose road holds `at`
 /// first, then the nearest) shrinking the radius to its 3D distance.
 fn nearest(f: &RouteFile, at: Vec3, mut radius: f32) -> Option<(usize, usize)> {
-    let listed = |r: &ob_formats::formats::ai_routes::RouteRecord| r.flags >> 6 & 1 != 0;
+    let listed = |r: &ob_formats::formats::route_data::RouteRecord| r.flags >> 6 & 1 != 0;
     let order = f.records.iter().enumerate().filter(|(_, r)| r.is_race()).chain(f.records.iter().enumerate().filter(|(_, r)| listed(r) && !r.is_race()));
     let mut found = None;
     for (ri, r) in order {

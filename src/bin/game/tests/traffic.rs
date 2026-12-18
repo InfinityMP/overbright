@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::race::EXPLORE_REGION;
+use ob_world::traffic::{Traffic, TrafficCar};
 
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
@@ -490,9 +493,9 @@ fn lane_pursuit(game: &mut Game, walk: &mut Option<(usize, usize, bool)>, rng: &
         *walk = Some(w);
         let ahead = ob_sim::ai::traffic::road_walk(f, w.0, w.1, w.2, 12.0, &mut rng.clone()).unwrap_or(w);
         let r = &f.records[ahead.0];
-        let l = (2..6).find(|&l| r.lanes[ob_formats::formats::ai_routes::lane(l, ahead.2)]).unwrap_or(2);
+        let l = (2..6).find(|&l| r.lanes[ob_formats::formats::route_data::lane(l, ahead.2)]).unwrap_or(2);
         let off =
-            ob_formats::formats::ai_routes::lane_offset(&r.points[ahead.1], ob_formats::formats::ai_routes::lane(l, ahead.2));
+            ob_formats::formats::route_data::lane_offset(&r.points[ahead.1], ob_formats::formats::route_data::lane(l, ahead.2));
         target = Some(f.point(ahead.0, ahead.1, ahead.2, 0.0, off).truncate());
         // Lost (off the walk by far): take the nearest lane again.
         if target.is_some_and(|t| t.distance(pos) > 60.0) {
@@ -528,7 +531,7 @@ fn lane_pursuit(game: &mut Game, walk: &mut Option<(usize, usize, bool)>, rng: &
 /// over the lanes' control points, from the free-roam start).
 /// `near`: only points within that radius of that place (x, y, r).
 fn lane_spots(
-    f: &ob_formats::formats::ai_routes::RouteFile,
+    f: &ob_formats::formats::route_data::RouteFile,
     start: Vec3,
     n: usize,
     near: Option<(Vec2, f32)>,
@@ -555,8 +558,8 @@ fn lane_spots(
         };
         let (r, c) = *best;
         let rec = &f.records[r];
-        let l = (2..6).map(|l| ob_formats::formats::ai_routes::lane(l, false)).find(|&l| rec.lanes[l]).unwrap_or(2);
-        let at = f.point(r, c, false, 0.0, ob_formats::formats::ai_routes::lane_offset(&rec.points[c], l));
+        let l = (2..6).map(|l| ob_formats::formats::route_data::lane(l, false)).find(|&l| rec.lanes[l]).unwrap_or(2);
+        let at = f.point(r, c, false, 0.0, ob_formats::formats::route_data::lane_offset(&rec.points[c], l));
         let dir = f.direction(r, c, false);
         chosen.push(pos(best));
         out.push((at + Vec3::Z, dir.y.atan2(dir.x)));
@@ -752,8 +755,8 @@ fn traffic_probe() {
             .unwrap();
         let back = std::env::var_os("PROBE_BACK").is_some();
         let rec = &f.records[r];
-        let l = (2..6).map(|l| ob_formats::formats::ai_routes::lane(l, back)).find(|&l| rec.lanes[l]).unwrap_or(2);
-        let at = f.point(r, c, back, 0.0, ob_formats::formats::ai_routes::lane_offset(&rec.points[c], l));
+        let l = (2..6).map(|l| ob_formats::formats::route_data::lane(l, back)).find(|&l| rec.lanes[l]).unwrap_or(2);
+        let at = f.point(r, c, back, 0.0, ob_formats::formats::route_data::lane_offset(&rec.points[c], l));
         let dir = f.direction(r, c, back);
         game.explore(Some((at + Vec3::Z, dir.y.atan2(dir.x)))).unwrap();
     }
@@ -816,10 +819,10 @@ fn traffic_probe() {
                 walk = Some(w);
                 let ahead = ob_sim::ai::traffic::road_walk(f, w.0, w.1, w.2, 12.0, &mut auto_rng.clone()).unwrap_or(w);
                 let r = &f.records[ahead.0];
-                let l = (2..6).find(|&l| r.lanes[ob_formats::formats::ai_routes::lane(l, ahead.2)]).unwrap_or(2);
-                let off = ob_formats::formats::ai_routes::lane_offset(
+                let l = (2..6).find(|&l| r.lanes[ob_formats::formats::route_data::lane(l, ahead.2)]).unwrap_or(2);
+                let off = ob_formats::formats::route_data::lane_offset(
                     &r.points[ahead.1],
-                    ob_formats::formats::ai_routes::lane(l, ahead.2),
+                    ob_formats::formats::route_data::lane(l, ahead.2),
                 );
                 target = Some(f.point(ahead.0, ahead.1, ahead.2, 0.0, off).truncate());
             }
@@ -1170,7 +1173,7 @@ type Passed = Vec<Option<(usize, usize)>>;
 /// moving from A to the next control point B: B a junction target of A
 /// (taken), or A's neighbour on its record (straight on).
 fn turn_tally(
-    f: &ob_formats::formats::ai_routes::RouteFile,
+    f: &ob_formats::formats::route_data::RouteFile,
     walks: &[Passed],
 ) -> std::collections::BTreeMap<(u16, usize), (usize, usize, usize)> {
     let mut out = std::collections::BTreeMap::new();
@@ -1219,7 +1222,7 @@ struct DumpPlayer<'a> {
     at: Vec3,
     fwd: Vec2,
     speed: f32,
-    road: Option<&'a ob_formats::formats::roads::RoadRoute>,
+    road: Option<&'a ob_formats::formats::road_data::RoadRoute>,
     along: f32,
     /// The human controller's road node (record index, cp), the
     /// placer's start (0x42E9F0 on controller +0x0C).

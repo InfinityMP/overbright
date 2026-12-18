@@ -30,7 +30,7 @@ pub const PURSUIT_FLOOR: f32 = 26.821_636;
 /// One encounter slot's side state (manager +0x1B14 + 0x10·k; 1 from the
 /// placement 0x42A5E0 → 0x42A840): 1 behind or ahead (offset 0), 2 on the
 /// −5 side, 3 on the +5 side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PursuitSide {
     pub state: u8,
 }

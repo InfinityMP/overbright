@@ -22,6 +22,7 @@ use crate::float::{self, Allow};
 use crate::graduate::{Decoded, DecodedFile, Item, ItemSet, Kind, Model, UnitInput};
 use crate::records;
 use crate::residual::{ChunkScaffold, Claim, Container, Fate, KeptRef, Layout, Node, Proof};
+use ob_formats::formats::bundle;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
@@ -48,6 +49,37 @@ const TAB_MAGIC: &[u8; 8] = b"OBCTAB01";
 
 /// Fill bytes ahead of the car records in chunk 0x34600 (cars.md §3.2).
 const CAR_FILL: usize = 8;
+
+// ---- the records as the game takes them ---------------------------------------------------------------------------
+
+// With a base set mounted, GLOBALB.BUN's bytes are put together from the items above, so these records are the items'
+// values; the packs' overlays work on them as bytes.
+
+/// The car type records of GLOBALB's bytes ([`records::CAR_SIZE`] each, the order is the type index); `None` without a
+/// car type table.
+pub fn type_records(globalb: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
+    let c = bundle::chunks(globalb, 0).find(|c| c.id == 0x0003_4600)?;
+    Some(c.payload().chunks_exact(records::CAR_SIZE))
+}
+
+/// The preset ride records of GLOBALB's bytes ([`records::PRESET_SIZE`] each); `None` without a preset table. They
+/// start at the chunk's body, unaligned.
+pub fn preset_records(globalb: &[u8]) -> Option<impl Iterator<Item = &[u8]>> {
+    let c = bundle::chunks(globalb, 0).find(|c| c.id == 0x0003_0220)?;
+    Some(c.body.chunks_exact(records::PRESET_SIZE))
+}
+
+/// Which slot's models the part animations move (chunk 0x34608): one entry per slot and group, -1 for none.
+pub fn animated_slots(globalb: &[u8]) -> Vec<i8> {
+    let c = bundle::chunks(globalb, 0).find(|c| c.id == 0x0003_4608);
+    c.map(|c| c.body.iter().map(|&b| b as i8).collect()).unwrap_or_default()
+}
+
+/// The light materials' records of GLOBALB's bytes (chunks 0x135200, at least 0xA0 bytes each), in the file's order. No
+/// kind holds them as an open file yet: they are the original's chunks with a set mounted too.
+pub fn light_material_records(globalb: &[u8]) -> impl Iterator<Item = &[u8]> {
+    bundle::chunks(globalb, 0).filter(|c| c.id == 0x0013_5200 && c.body.len() >= 0xA0).map(|c| c.body)
+}
 
 // ---- record layouts ---------------------------------------------------------------------------------------------
 
@@ -161,7 +193,9 @@ fn catalog_cells(kind: &str) -> Vec<Cell> {
                 records::Ty::I8 => Ty::I8,
                 records::Ty::U32 | records::Ty::Bool32 => Ty::U32,
                 records::Ty::I32 => Ty::I32,
-                records::Ty::U16 | records::Ty::I16 => unreachable!("the car records have no 16-bit field"),
+                records::Ty::U16 | records::Ty::I16 | records::Ty::Word(_) => {
+                    unreachable!("the car records have no 16-bit and no word field")
+                }
             },
         })
         .collect()
@@ -515,6 +549,17 @@ pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     let mut v = vec![0u8; h.len() / 2];
     unhex_into(s.as_bytes(), &mut v)?;
     Some(v)
+}
+
+/// Bytes as the `hex:` text [`unhex`] reads.
+pub(crate) fn hex(b: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::with_capacity(4 + 2 * b.len());
+    s.push_str("hex:");
+    for x in b {
+        let _ = write!(s, "{x:02x}");
+    }
+    s
 }
 
 fn record_of(l: &RecLayout, kvs: &Kvs, schema: &str) -> Result<Vec<u8>, String> {
@@ -1036,6 +1081,9 @@ fn lzc_of<'a>(input: &'a UnitInput) -> Option<&'a [u8]> {
 impl Kind for Cars {
     fn name(&self) -> &'static str {
         "cars"
+    }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
     }
 
     fn since_epoch(&self) -> u32 {

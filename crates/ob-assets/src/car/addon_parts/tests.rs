@@ -16,7 +16,7 @@ fn db() -> PartDb {
     db.parts = vec![part(0xA1, kind, 0, 0), part(0xA2, kind, 1, 0), part(0xB1, kind, 0, 1), part(0xC1, kind, 1, 2)];
     db.slot_groups = vec![[0xFFFF_FFFF, 0x0377_653B]; SLOTS];
     db.strings = b"STOCK\0\0\0".to_vec();
-    db.models.push(ob_formats::formats::parts::Model {
+    db.models.push(ob_formats::formats::part_data::Model {
         named: false,
         middle: 0xFFFF,
         names: [[0xDEAD, 0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFF_FFFF], [0xFFFF_FFFF; 4]],

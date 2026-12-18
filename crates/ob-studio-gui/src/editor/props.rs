@@ -1214,6 +1214,10 @@ impl Panel for Props {
             // (With a place selected the Inspector shows that place's panel below: the lamps stay out of its way.)
             if s.places.selected.is_none() {
                 super::lamps::section(s, ui);
+                // A district chosen on the map has the room below: its panel follows this column.
+                if !(s.districts.on && s.districts.selected.is_some()) {
+                    super::road_edit::section(s, ui);
+                }
             }
             return;
         };

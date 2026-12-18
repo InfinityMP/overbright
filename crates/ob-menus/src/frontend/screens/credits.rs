@@ -41,11 +41,7 @@ pub const ROLL_LENGTH: f32 = 5200.0;
 impl Credits {
     pub fn load(root: &std::path::Path, opened: f32) -> Credits {
         let file = credits_file_for(ob_core::region::get(), ob_assets::game_assets::text_language());
-        let bytes = ob_core::game_fs::read(root, &file).unwrap_or_default();
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        let text = String::from_utf16_lossy(&units);
-        let lines =
-            text.trim_start_matches('\u{FEFF}').split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect();
+        let lines = ob_assets::mod_packs::text_files::credits(root, &file);
         Credits { lines, opened }
     }
 

@@ -109,6 +109,8 @@ pub struct Source<'a> {
     pub originals: Option<Arc<Vec<Vec<u8>>>>,
     /// The mod's car overlay file as its history holds it now (None: no mod open or none yet).
     pub text: Option<&'a str>,
+    /// The mod's `cars/added.toml` likewise: its added cars are cars of the Bench too.
+    pub added: Option<&'a str>,
     pub has_mod: bool,
     /// Where the runs, the mods and the game are (the Runs and Find views).
     pub env: Env,
@@ -135,7 +137,7 @@ pub enum Start {
 
 impl Default for Source<'_> {
     fn default() -> Self {
-        Source { originals: None, text: None, has_mod: false, env: Env::default() }
+        Source { originals: None, text: None, added: None, has_mod: false, env: Env::default() }
     }
 }
 /// What was drawn where (tests and the shot check).
@@ -189,6 +191,8 @@ pub struct Page {
     fed: Option<(usize, String)>,
     originals: Option<Arc<Vec<Vec<u8>>>>,
     mine: File,
+    /// The mod's added cars.
+    added: ob_studio::cars::Added,
     pair: Option<Pair>,
     built_for: Option<(String, Option<String>, usize, String, View)>,
     has_mod: bool,
@@ -237,6 +241,7 @@ impl Page {
             fed: None,
             originals: None,
             mine: File::new(rec::CAR),
+            added: Default::default(),
             pair: None,
             built_for: None,
             has_mod: false,
@@ -503,13 +508,17 @@ impl Page {
     /// The game's records and the mod's overlay again, when they changed; the cars rebuilt when anything they come from did.
     fn refresh(&mut self, src: &Source) {
         let ptr = src.originals.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize);
-        let text = src.text.unwrap_or_default().to_string();
+        let text = format!("{}\0{}", src.text.unwrap_or_default(), src.added.unwrap_or_default());
         self.has_mod = src.has_mod;
         if self.fed.as_ref() != Some(&(ptr, text.clone())) {
             self.fed = Some((ptr, text.clone()));
-            self.originals = src.originals.clone();
-            self.mine = ob_studio::records::read(rec::CAR, &text).unwrap_or_else(|_| File::new(rec::CAR));
-            self.dyno.feed(src.originals.clone(), self.mine.clone());
+            self.originals = match src.added {
+                Some(_) => src.originals.as_ref().map(|o| Arc::new(ob_studio::records::with_added_cars(rec::CAR, o, src.added))),
+                None => src.originals.clone(),
+            };
+            self.added = ob_studio::cars::read(src.added).unwrap_or_default();
+            self.mine = ob_studio::records::read(rec::CAR, src.text.unwrap_or_default()).unwrap_or_else(|_| File::new(rec::CAR));
+            self.dyno.feed(self.originals.clone(), self.mine.clone());
             self.built_for = None;
         }
         let names = self.names();
@@ -538,9 +547,9 @@ impl Page {
         self.pair = (|| {
             let o = self.originals.as_ref()?;
             let name = self.car.as_deref()?;
-            let original = bench::car(o, &self.mine, name, Version::Original)?;
-            let modded = bench::car(o, &self.mine, name, Version::Mod)?;
-            let other = self.other.as_deref().and_then(|n| bench::car(o, &self.mine, n, Version::Mod));
+            let original = bench::car_of(o, &self.mine, &self.added, name, Version::Original)?;
+            let modded = bench::car_of(o, &self.mine, &self.added, name, Version::Mod)?;
+            let other = self.other.as_deref().and_then(|n| bench::car_of(o, &self.mine, &self.added, n, Version::Mod));
             let launch = (self.view == View::Launch).then(|| (bench::launch(&original), bench::launch(&modded)));
             Some(Pair { original, modded, other, launch })
         })();
@@ -796,7 +805,9 @@ impl Page {
         let orbit = orbit(hulls, &now, self.angle, self.pitch, self.zoom, aspect);
         let ppp = ui.ctx().pixels_per_point();
         let size = ((r.width() * ppp).round().max(16.0) as u32, (r.height() * ppp).round().max(16.0) as u32);
-        self.wants.push(Want { slot, model: name.to_string(), camera: orbit.camera.clone(), world: orbit.world, size });
+        // An added car's files are the mod's, not the game's: the picture is of the car it is a copy of.
+        let model = ob_studio::cars::base_of(&self.added, name).unwrap_or_else(|| name.to_string());
+        self.wants.push(Want { slot, model, camera: orbit.camera.clone(), world: orbit.world, size });
         let mut clip = p.clone();
         clip.set_clip_rect(r);
         // The picture is the stage's last for this car at about this shape; until then, the body box alone.

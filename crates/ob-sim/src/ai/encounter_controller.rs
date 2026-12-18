@@ -79,7 +79,7 @@ impl WorldClock {
 
 /// Controller timers +7A8/+7AC/+7B0. 416F70 updates the flat-road timer
 /// only when the strategy callback reaches the route checks.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Nitrous {
     pub started: u32,
     pub ended: u32,
@@ -106,7 +106,7 @@ impl Nitrous {
 
 /// An encounter racer's goal while it is out of goal 9 (AIGoalOffsetPursuit):
 /// the outrun's goals 5 / 6 and, from the outrun's end, "Win road race".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EncounterGoal {
     /// Goal 1, "Win road race" (vtable 0x784768, 0x40CA20): the end of an
     /// outrun gives it to every AI racer out (0x5F84A0 → 0x42EFB0 →
@@ -132,7 +132,7 @@ impl EncounterGoal {
 }
 
 /// Owns the action and its retained driver output across full/fallback calls.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Controller {
     pub schedule: ThinkSchedule,
     pub goal: Option<EncounterGoal>,

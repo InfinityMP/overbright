@@ -1,0 +1,150 @@
+use super::*;
+use crate::media::CAUGHT_PANICS;
+use std::sync::atomic::Ordering;
+
+pub(crate) fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/media").join(name)).unwrap()
+}
+
+/// A 16-bit WAV of a 440 Hz sine at `amp` (of full scale).
+pub(crate) fn wav(rate: u32, channels: u16, seconds: f32, amp: f32) -> Vec<u8> {
+    let n = (rate as f32 * seconds) as usize;
+    let mut data = Vec::new();
+    for i in 0..n {
+        let s = (amp * 32767.0 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin()) as i16;
+        for _ in 0..channels {
+            data.extend(s.to_le_bytes());
+        }
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + data.len() as u32).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend(1u16.to_le_bytes());
+    out.extend(channels.to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * u32::from(channels) * 2).to_le_bytes());
+    out.extend((channels * 2).to_le_bytes());
+    out.extend(16u16.to_le_bytes());
+    out.extend(b"data");
+    out.extend((data.len() as u32).to_le_bytes());
+    out.extend(data);
+    out
+}
+
+/// The share of a signal's power at `freq`, 0..1 (Goertzel).
+pub(crate) fn tone_share(samples: &[f32], channels: usize, rate: u32, freq: f32) -> f32 {
+    let x: Vec<f32> = samples.chunks(channels).map(|f| f[0]).collect();
+    let c = 2.0 * (2.0 * std::f32::consts::PI * freq / rate as f32).cos();
+    let (mut a, mut b) = (0.0f32, 0.0f32);
+    for s in &x {
+        let n = s + c * a - b;
+        b = a;
+        a = n;
+    }
+    let power = (a * a + b * b - c * a * b) / (x.len() as f32).powi(2) * 4.0;
+    let total = x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32;
+    if total < 1e-9 { 0.0 } else { power / (2.0 * total) }
+}
+
+fn peak(p: &Pcm) -> f32 {
+    p.samples.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+#[test]
+fn a_wav_decodes_to_its_samples() {
+    let p = decode_bytes(wav(22050, 1, 0.5, 0.5), &Limits::SOUND).unwrap();
+    assert_eq!((p.rate, p.channels, p.frames()), (22050, 1, 11025));
+    assert!((peak(&p) - 0.5).abs() < 0.01, "{}", peak(&p));
+    assert!(tone_share(&p.samples, 1, p.rate, 440.0) > 0.9);
+    // Stereo keeps both channels; the bank scale averages them to one at 16-bit values.
+    let s = decode_bytes(wav(48000, 2, 0.25, 0.25), &Limits::SOUND).unwrap();
+    assert_eq!((s.rate, s.channels), (48000, 2));
+    let m = s.mono_16bit_scale();
+    assert_eq!(m.len(), 12000);
+    assert!((m.iter().fold(0.0f32, |a, v| a.max(v.abs())) - 0.25 * 32767.0).abs() < 100.0);
+}
+
+#[test]
+fn flac_vorbis_opus_and_mp3_decode_to_the_tone() {
+    for (name, rate, ch, secs) in [("tone.flac", 22050, 1, 0.64), ("tone.ogg", 44100, 2, 0.64), ("tone.opus", 48000, 1, 0.64), ("tone.mp3", 44100, 1, 0.64)] {
+        let p = decode_bytes(fixture(name), &Limits::SOUND).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((p.rate, p.channels), (rate, ch), "{name}");
+        assert!((p.seconds() - secs).abs() < 0.08, "{name}: {} s", p.seconds());
+        assert!(tone_share(&p.samples, ch, p.rate, 440.0) > 0.8, "{name}: {}", tone_share(&p.samples, ch, p.rate, 440.0));
+        assert!(peak(&p) > 0.3 && peak(&p) <= 1.0, "{name}: peak {}", peak(&p));
+    }
+}
+
+#[test]
+fn an_opus_file_ends_where_its_last_page_says() {
+    // 0.64 s at 48 kHz: the pre-skip is dropped and the last page's granule position trims the last packet.
+    let p = decode_bytes(fixture("tone.opus"), &Limits::SOUND).unwrap();
+    assert_eq!(p.frames(), 30720, "{} frames", p.frames());
+}
+
+#[test]
+fn sniffing_goes_by_the_content_not_the_name() {
+    assert_eq!(sniff(&fixture("tone.flac")[..64]), Some(Format::Flac));
+    assert_eq!(sniff(&fixture("tone.opus")[..128]), Some(Format::OggOpus));
+    assert_eq!(sniff(&fixture("tone.ogg")[..128]), Some(Format::OggVorbis));
+    assert_eq!(sniff(&fixture("tone.mp3")[..64]), Some(Format::Mp3));
+    assert_eq!(sniff(&wav(8000, 1, 0.1, 0.1)[..64]), Some(Format::Wav));
+    assert_eq!(sniff(b"not audio at all, not even close to it"), None);
+    assert!(is_audio_name("Rain_Loop.OGG") && is_audio_name("a.opus") && !is_audio_name("a.txt") && !is_audio_name("ogg"));
+}
+
+#[test]
+fn limits_refuse_what_is_too_long_too_fast_or_not_audio() {
+    let long = decode_bytes(wav(8000, 1, 3.0, 0.5), &Limits { max_seconds: 1.0, ..Limits::SOUND });
+    assert!(long.unwrap_err().contains("longer than"));
+    let big = decode_bytes(wav(8000, 1, 1.0, 0.5), &Limits { max_file_bytes: 1000, ..Limits::SOUND });
+    assert!(big.unwrap_err().contains("over the"));
+    assert!(decode_bytes(wav(4000, 1, 0.5, 0.5), &Limits::SOUND).unwrap_err().contains("4000 Hz"));
+    assert!(decode_bytes(b"hello hello hello hello hello hello".to_vec(), &Limits::SOUND).unwrap_err().contains("not a WAV"));
+    assert!(decode_bytes(Vec::new(), &Limits::SOUND).is_err());
+    // A WAV that says it holds more samples than the file has is read as far as it goes.
+    let mut w = wav(22050, 1, 0.5, 0.5);
+    w.truncate(w.len() / 2);
+    assert!(decode_bytes(w, &Limits::SOUND).is_ok());
+}
+
+/// A deterministic stream of bytes (xorshift) for the damaged-file tests.
+pub(crate) fn rng(seed: u64) -> impl FnMut() -> u64 {
+    let mut x = seed | 1;
+    move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    }
+}
+
+#[test]
+fn damaged_and_cut_files_are_errors_never_panics() {
+    let before = CAUGHT_PANICS.load(Ordering::Relaxed);
+    let mut next = rng(0x5EED);
+    for name in ["tone.flac", "tone.ogg", "tone.opus", "tone.mp3"] {
+        let good = fixture(name);
+        let mut cuts: Vec<usize> = (0..40).map(|i| good.len() * i / 40).collect();
+        cuts.extend([1, 3, 4, 11, 27, 64, 255]);
+        for cut in cuts {
+            let _ = decode_bytes(good[..cut.min(good.len())].to_vec(), &Limits::SOUND);
+        }
+        for _ in 0..120 {
+            let mut bad = good.clone();
+            for _ in 0..1 + next() % 8 {
+                let at = (next() as usize) % bad.len();
+                bad[at] = next() as u8;
+            }
+            let _ = decode_bytes(bad, &Limits::SOUND);
+        }
+    }
+    let w = wav(8000, 1, 0.2, 0.5);
+    for i in 0..200 {
+        let mut bad = w.clone();
+        bad[(next() as usize) % 44] = next() as u8;
+        let _ = decode_bytes(bad[..44 + i % 10].to_vec(), &Limits::SOUND);
+    }
+    assert_eq!(CAUGHT_PANICS.load(Ordering::Relaxed), before, "a decoder panicked on a damaged file");
+}

@@ -29,7 +29,8 @@
 //! ([`super::Picker`]), shared by the speech and NIS banks; its seed comes
 //! from the game's generator 0x7EA624 at each library init 0x486220.
 
-use super::{Bank, Event, Picker};
+use super::{Bank, Picker};
+use ob_formats::formats::speech_data::Event;
 use std::collections::HashMap;
 
 /// The draws a request makes, in their order (the real one is
@@ -239,6 +240,7 @@ impl Library {
 mod tests {
     use super::super::*;
     use super::*;
+    use ob_formats::formats::speech_data::{Alternative, Constraint, Entry, Step};
 
     /// Records the draws: `Rand(n)` returns `rand[i]`, `pick` returns 0.
     struct Log {
@@ -295,6 +297,7 @@ mod tests {
             keys: 2,
             records: keys.iter().enumerate().map(|(i, k)| (i as u32 * 0x100, k.to_vec())).collect(),
             end: keys.len() as u32 * 0x100,
+            unit: 0x100,
             base: 0,
             history,
             ring: (0, vec![0xFF; history as usize]),

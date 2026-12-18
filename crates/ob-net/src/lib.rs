@@ -16,7 +16,8 @@
 //!   (direct, then punched, then relayed);
 //! - [`relay`]: the relay's protocol and the socket layers on both sides (channels to synthetic addresses);
 //! - [`link`]: a seeded lossy link (latency, jitter, loss, reordering) in the socket layer, for tests;
-//! - [`clock`]: the clock offset estimate.
+//! - [`clock`]: the clock offset estimate;
+//! - [`player_key`] and [`verified`]: the player's per-server key and the verified-play sign-in and run submission.
 //!
 //! Nothing here opens a socket until [`Client::connect`] or [`listen`] is called.
 
@@ -27,16 +28,18 @@ pub mod identity;
 pub mod discovery;
 pub mod link;
 pub mod pake;
+pub mod player_key;
 pub mod punch;
 pub mod relay;
 pub mod rendezvous;
 pub mod portmap;
 pub mod status;
+pub mod verified;
 mod plain_socket;
 pub mod stats;
 mod tls;
 
-pub use client::{Client, ClientEvent, ClientOptions, JoinRequest, Meet};
+pub use client::{Client, ClientEvent, ClientOptions, HandoverState, JoinRequest, Meet};
 pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
 pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
@@ -45,7 +48,7 @@ pub use punch::{PathKind, PunchHandle};
 pub use relay::{RelayHandle, RelayVia};
 pub use stats::NetStats;
 pub use status::{ConnStatus, Phase, Route};
-pub use tls::{FINGERPRINT_LEN, fingerprint_of};
+pub use tls::{FINGERPRINT_LEN, fingerprint_of, grouped_hex};
 
 pub use quinn;
 
@@ -62,9 +65,24 @@ pub fn network_attempts() -> u64 {
     ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+thread_local! {
+    static ATTEMPTS_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Like [`network_attempts`], but only the attempts made on the calling thread. Every entry point counted here is
+/// called synchronously on the caller's thread, so a test that drives one game instance on its own thread reads
+/// exactly that instance's attempts, however many other tests run beside it in the same process.
+pub fn network_attempts_here() -> u64 {
+    ATTEMPTS_HERE.with(|c| c.get())
+}
+
 pub(crate) fn note_attempt() {
     ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ATTEMPTS_HERE.with(|c| c.set(c.get() + 1));
 }
+
+/// How long a client lets each wait of a connection take while it keeps making progress (the server's whole-join cap, `ob-server`'s `join_cap_us`).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A connection that heard nothing for this long is closed (keep-alives go at a third of it).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
@@ -130,7 +148,20 @@ pub fn listen_as(
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     let socket = std::net::UdpSocket::bind(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
-    endpoint_on(socket, identity, rendezvous)
+    endpoint_on(socket, identity, if rendezvous { tls::Service::Meeting } else { tls::Service::Game })
+}
+
+/// [`listen`] for a verified-play server (it answers [`ob_net_proto::verified::VERIFIED_ALPN`] and nothing else).
+pub fn listen_verified(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+) -> Result<quinn::Endpoint, NetError> {
+    note_attempt();
+    let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+    let socket = std::net::UdpSocket::bind(addr)?;
+    let socket = link::wrap_socket(socket, link, &*runtime)?;
+    endpoint_on(socket, identity, tls::Service::Verified)
 }
 
 /// A meeting server that is also a relay: relay messages on its port go to `service`, QUIC to the endpoint.
@@ -142,7 +173,7 @@ pub fn listen_relay_server(
 ) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
-    endpoint_on(relay::DemuxSocket::new(socket, service), identity, true)
+    endpoint_on(relay::DemuxSocket::new(socket, service), identity, tls::Service::Meeting)
 }
 
 /// [`listen`] for a game's server that relayed joiners may reach through the relay at `relay`: the same socket also
@@ -156,7 +187,7 @@ pub fn listen_relayed(
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
     let (socket, handle) = relay::RelaySocket::new(socket, relay, false)?;
-    Ok((endpoint_on(socket, identity, false)?, handle))
+    Ok((endpoint_on(socket, identity, tls::Service::Game)?, handle))
 }
 
 /// [`listen`] for a host that registers with a meeting server: the listening socket punches when the meeting server
@@ -179,15 +210,15 @@ pub fn listen_meeting(
         }
         None => (socket, None),
     };
-    Ok((endpoint_on(socket, identity, false)?, punch, relay))
+    Ok((endpoint_on(socket, identity, tls::Service::Game)?, punch, relay))
 }
 
 fn endpoint_on(
     socket: Arc<dyn quinn::AsyncUdpSocket>,
     identity: &ServerIdentity,
-    rendezvous: bool,
+    service: tls::Service,
 ) -> Result<quinn::Endpoint, NetError> {
-    let crypto = tls::server_crypto(identity, rendezvous)?;
+    let crypto = tls::server_crypto(identity, service)?;
     let mut cfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
     cfg.transport_config(Arc::new(transport_config()));
     cfg.migration(false);
@@ -356,6 +387,14 @@ pub async fn connect_room(
     Ok((endpoint, c, target, PathKind::Relayed))
 }
 
+/// A UDP port that is free now, on all addresses (#719: the port a joiner would host on if the host left; it is bound
+/// only for this call). Counted as a network attempt like every socket this crate opens. `None` when none could be bound.
+pub fn reserve_port() -> Option<u16> {
+    note_attempt();
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.local_addr().ok().map(|a| a.port())
+}
+
 /// This machine's address on the local network, as the operating system would route a packet to the internet from
 /// (a UDP socket "connected" to a documentation address: nothing is sent). For a join code on a LAN; players across the
 /// internet need the router's public address instead. `None` when the machine has no route.
@@ -364,4 +403,17 @@ pub fn local_address_guess() -> Option<std::net::IpAddr> {
     s.connect("192.0.2.1:9").ok()?;
     let ip = s.local_addr().ok()?.ip();
     (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+/// The digest of a resume token (#719): what the host's server hands the successor instead of the token, so the
+/// successor can recognise a player coming back with its token, but cannot use the digest to take the player's slot
+/// at the host that is leaving.
+pub fn resume_digest(token: &[u8; 16]) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"overbright resume digest v1");
+    h.update(token);
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&h.finalize()[..16]);
+    out
 }

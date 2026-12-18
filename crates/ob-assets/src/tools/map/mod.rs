@@ -7,12 +7,14 @@
 //! world as it loads ([`load_world`]) and their races can be raced from
 //! the editor. The game's own files are never written. With no mod
 //! enabled nothing is read beyond that list and the world is the
-//! original's.
+//! original's. Their road edits reach every route file the game reads
+//! ([`road_source::use_mods`]).
 //!
 //! The editor itself (free camera, picking, the edits) is opt-in: only a
 //! start with `--editor` makes it reachable ([`editor_enabled`]).
 
 pub mod edit;
+pub mod road_source;
 // The map data without a world (crates/ob-map), at its old paths.
 use ob_map::tools::map::{format, ops, store};
 
@@ -228,10 +230,15 @@ pub fn texture_roots(car: bool) -> Vec<std::path::PathBuf> {
 }
 
 /// A world as the game drives it: [`crate::world::World::load`], then the
-/// enabled map mods' edits for the region.
+/// packs' world files and the enabled map mods' edits for the region.
 pub fn load_world(root: &std::path::Path, region: &str) -> anyhow::Result<crate::world::World> {
     let mut world = crate::world::World::load(root, region)?;
+    crate::mod_packs::world_files::apply(&mut world, region);
     let mods = active();
+    // The packs' channels of the world animations; they are part of the world a race starts from again.
+    if crate::mod_packs::anims::apply_world(&mut world, region) {
+        world.retake_loaded();
+    }
     if live() && let [(folder, map)] = &mods[..] {
         // Studio's link: the same world, made so that its original data
         // stays at hand for the next edit.

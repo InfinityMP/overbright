@@ -54,6 +54,7 @@ step=5/6 the base set's other tracks   (with a base set mounted: the other gradu
 step=6/6 saving
 pipelines=<made in this run>
 ok=1                            (error=<why>, ok=0 and exit code 1 otherwise)
+crash=<line>                    (Windows: the run crashed, in a driver most likely; `diag::native_crash`'s line)
 ```
 
 **Per backend** (wgpu 30):
@@ -108,6 +109,9 @@ reads as not prepared.
   main screen).
 * Done or failed: one line and **Continue**. A failure is a note, never an obstacle ("The game
   works without it").
+* Crashed (a `crash=` line, a Windows exception code or a crash signal): the screen and the main screen say that the
+  graphics driver crashed, by name when the line has it, that the game may crash the same way, and offer **Start with
+  safe settings** (the failure screen's). No setting changes unless the player chooses it.
 * The launcher only starts the game with `--prepare` and reads its lines; it makes nothing
   itself and opens no graphics device.
 

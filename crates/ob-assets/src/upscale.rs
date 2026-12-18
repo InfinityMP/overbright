@@ -13,7 +13,7 @@
 //! a full alpha-weighted mip chain. Per category: roads sharper and
 //! deblocked (DXT1 4×4 seams), signs text-preserving (full clamp, no
 //! sharpening, no deblock), cut-outs and decals with their alpha.
-use ob_formats::formats::texture::{ALPHA_TEST_REF, Blend, PixelFormat, Texture};
+use ob_formats::formats::texture_data::{ALPHA_TEST_REF, Blend, PixelFormat, Texture};
 use crate::surface_maps::{Class, TextureInfo, classify};
 
 /// Bumped when the output of [`upscale`] changes.

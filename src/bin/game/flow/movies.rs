@@ -29,6 +29,8 @@ pub(crate) struct MovieScreen {
     pub(crate) shop: Option<usize>,
     /// Mode 1's event (0x863448): the race its end starts (0x499B10).
     pub(crate) event: Option<usize>,
+    /// The pack's movie stopped playing and the original plays instead (once: a second failure ends the movie).
+    pub(crate) fell_back: bool,
 }
 
 /// The boot screens (0x4D9580 builds the list from 0x7F6620 — the same
@@ -104,6 +106,7 @@ impl MovieScreen {
             boot: None,
             shop: None,
             event: None,
+            fell_back: false,
         };
         m.open(root);
         m
@@ -114,20 +117,33 @@ impl MovieScreen {
     /// `ob_assets::movie::path` gives (`game_assets::resolve_movie`).
     pub(crate) fn open(&mut self, root: &std::path::Path) {
         self.streaming = false;
-        let found = self.queue.get(self.current).map(|n| ob_assets::game_assets::resolve_movie(root, n));
-        if let Some(r) = found.as_ref().filter(|r| r.file.is_none()) {
+        // A mounted pack's replacement movie when it plays, else the original's (`game_assets::resolve_movie`).
+        let Some(name) = self.queue.get(self.current) else {
+            self.player = None;
+            return;
+        };
+        let opened = ob_assets::mod_packs::movies::open(root, name);
+        if let Some(r) = opened.resolved.as_ref().filter(|r| r.file.is_none()) {
             // Skipped as the original skips it; the names tried, for reports.
             log::info!("movie {}: no file (tried {})", r.want, r.tried.join(", "));
         }
-        self.player = found.and_then(|r| r.file).and_then(|p| {
-            match ob_assets::movie::Player::open(&p) {
-                Ok(p) => Some(p),
-                Err(e) => {
-                    log::warn!("movie {}: {e}", p.display());
-                    None
-                }
-            }
-        });
+        self.player = opened.player;
+        self.fell_back = false;
+    }
+
+    /// A pack's movie whose decoder hung or failed inside: the original plays from its start in its place, as for a file that
+    /// does not open (`mod_packs::movies::open_in`). Without a movie to fall back to, or when the original stops too, the
+    /// movie ends.
+    pub(crate) fn fall_back(&mut self, root: &std::path::Path, why: &str) {
+        let Some(name) = self.queue.get(self.current).cloned() else { return };
+        log::warn!("movie {name}: the mod pack's movie cannot be played ({why}); the original movie plays");
+        self.streaming = false;
+        self.player = if self.fell_back { None } else { ob_assets::mod_packs::movies::open_original(root, &name).player };
+        self.fell_back = true;
+        if self.player.is_none() {
+            self.next(root);
+            self.fell_back = false;
+        }
     }
 
     /// 0x55AFF0 on 0xC3960EB9 (the movie ended) or a skip: the next name,
@@ -231,6 +247,14 @@ impl Game {
         m.timer += dt;
         if let Some(p) = m.player.as_mut() {
             p.advance(dt);
+            if let Some(why) = p.broken() {
+                // The pictures stopped coming (or the decoder failed inside): the original takes over, sound included.
+                if let Some(a) = self.audio.as_ref() {
+                    a.mixer.set_stream(None);
+                }
+                m.fall_back(&self.game_data.root, &why);
+                return Ok(());
+            }
             if let Some((channels, rate, samples)) = p.audio(0.5) {
                 if let Some(a) = self.audio.as_ref() {
                     if !m.streaming {

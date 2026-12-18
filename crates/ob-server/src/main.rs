@@ -1,6 +1,6 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]
+//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]
 //!
 //! `--rendezvous` runs a meeting server instead (no rooms of its own): hosts register the room part of their code with
 //! it and joiners look it up. It never learns the secret part of a code; only `--port`, `--bind`, `--identity` and
@@ -11,6 +11,20 @@
 //! read or take over a join; it opens a channel only for an address that looked the room up, and only to that room's
 //! host; channels and bytes per channel are capped. Nothing is built into the game: players type its address.
 //!
+//! `ob-server sandbox-check` starts the verify worker as the server does and says whether its lockdown (Landlock, the
+//! system-call allowlist) is complete in this environment (a container runtime can block it).
+//! `ob-server prepare --game-dir DIR` checks the operator's own copy of the game and reads the data the simulation
+//! needs from it (the track table), then prints what it found; with `--game-dir DIR` (or `OVERBRIGHT_SERVER_GAME_DIR`)
+//! a running server uses that data for the minimum lap time and route progress checks. Without it the server says what
+//! is missing and runs with the checks that need no game data (docs/developing/operator-data.md).
+//!
+//! `--verified --store FILE` runs a verified-play server instead (0.12): players sign in with a key their game made
+//! for this server and submit run files, kept in the SQLite file FILE by content hash. Use `--identity` so the server
+//! keeps its certificate: a player's key belongs to the certificate, so a new one makes every player new. With
+//! `--game-dir DIR` it also offers time trials and a daily run (#733, docs/developing/trials.md): attempts, runs
+//! re-simulated by the locked-down `ob-verify-worker` (`--worker`, beside this program by default; `--workers N` at
+//! once, `--queue N` waiting), boards and ghosts.
+//!
 //! Prints the codes players enter, and a new one when five wrong tries renewed it. Nothing is stored except the
 //! identity file, when `--identity` is given (it and a `FILE.secret` beside it keep the codes the same across restarts;
 //! a renewed code is written there). Stop with Ctrl-C.
@@ -18,11 +32,53 @@
 use ob_server::{Server, ServerConfig};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+/// `ob-server sandbox-check [--worker PATH] [--game-dir DIR]`: starts the verify worker the way the server starts it for a
+/// run (same options, `--require-sandbox`) on a request that is not a run, and prints the layers of its lockdown (Landlock,
+/// the system-call allowlist). Exit 0 only when both are in force here: a container runtime or a kernel that blocks them
+/// makes the server refuse every run, and this says so before a player finds out. It needs no game files.
+fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<std::path::PathBuf>) {
+    use ob_verify_worker::pool::{WorkerCommand, WorkerLimits, run_one};
+    let mut worker: Option<std::path::PathBuf> = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--worker" => worker = args.next().map(Into::into),
+            "--game-dir" => game_dir = args.next().map(Into::into),
+            _ => usage(),
+        }
+    }
+    let program = worker.unwrap_or_else(|| {
+        let me = std::env::current_exe().unwrap_or_default();
+        me.with_file_name(if cfg!(windows) { "ob-verify-worker.exe" } else { "ob-verify-worker" })
+    });
+    if !program.is_file() {
+        eprintln!("ob-server: the verify worker {} is missing (give --worker PATH)", program.display());
+        std::process::exit(1);
+    }
+    // The folder the worker may read: the operator's copy when there is one, else the worker's own folder.
+    let data = game_dir.or_else(|| program.parent().map(Into::into)).unwrap_or_else(|| ".".into());
+    let cmd = WorkerCommand { program: program.clone(), args: vec!["--data".into(), data.into_os_string(), "--require-sandbox".into()] };
+    let v = run_one(&cmd, &WorkerLimits::default(), b"this is not a run file\n");
+    let words = v.sandbox.join("; ");
+    println!("verify worker {}: {words}", program.display());
+    let has = |w: &str| v.sandbox.iter().any(|x| x.starts_with(w));
+    let refused_for_sandbox = v.report.verdict.words().contains("sandbox");
+    if v.sandbox.is_empty() || refused_for_sandbox || !has("landlock: files read-only") || !has("seccomp: system-call allowlist") {
+        eprintln!(
+            "ob-server: the worker's lockdown is NOT complete here, so the server would refuse every run ({}; {})",
+            v.report.verdict.words(),
+            v.log.trim()
+        );
+        std::process::exit(1);
+    }
+    println!("sandbox: complete (a request that is not a run is refused in words: {})", v.report.verdict.words());
+}
+
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
+         --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
          --identity FILE    keep the server's key and certificate in FILE (a stable join code); made if missing\n  \
          --rendezvous       run a meeting server: maps the room part of a code to the host's address (rate limited per\n                     address, entries end when the host leaves or after 24 h); no rooms, no secret\n  \
          --relay            run a meeting server that also relays encrypted traffic between a joiner and its host (same port; channels
@@ -32,12 +88,50 @@ fn usage() -> ! {
   \
          --channels-per-address N  with --relay: most channels one address may hold (default 8)
   \
+         --verified         run a verified-play server: players sign in with their own per-server key and submit\n                     run files (needs --store; keep --identity so players keep their keys)\n  \
+         --store FILE       with --verified: the SQLite file of players, runs and results (made if missing, owner-only)\n  \
+         --max-run BYTES    with --verified: the largest run file taken (default 4194304)\n  \
+         --retain-days N    with --verified: delete players not seen for N days with their runs (default 365; 0 keeps everything)\n  \
+         with --verified and --game-dir: time trials and a daily run, re-simulated by the verify worker:\n  \
+         --worker PATH      the ob-verify-worker program (default: the one beside ob-server)\n  \
+         --workers N        runs re-simulated at once, one CPU core each (default: half the cores)\n  \
+         --queue N          runs waiting for a worker; past it players are told to submit later (default 64)\n  \
+         --daily-seed HEX   the daily run's seed, 64 hex digits (default: made once and kept in the store)\n  \
+         --weak-sandbox     verify even where the kernel lacks a sandbox layer (Landlock); not recommended\n  \
          --max-rooms N      with --rendezvous: most room parts held at once (default 4096)\n  \
          --no-long-codes    long codes only take a dropped player's slot back (a long code lets in anybody who\n                     can reach the server; the room code's secret is checked only without them)\n  \
-         --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default 8)\n  \
+         --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)"
     );
     std::process::exit(2)
+}
+
+/// `ob-server prepare [--game-dir DIR]`: checks the operator's copy of the game and reads what the simulation needs
+/// from it, prints what it found. Exit code 0 when the copy is good, 1 with a plain message when it is missing or
+/// different.
+fn prepare(mut args: impl Iterator<Item = String>, mut game_dir: Option<std::path::PathBuf>) {
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--game-dir" => game_dir = Some(args.next().unwrap_or_else(|| usage()).into()),
+            _ => usage(),
+        }
+    }
+    let Some(dir) = game_dir else {
+        eprintln!("ob-server prepare: {}", ob_operator::CopyError::NotSet);
+        std::process::exit(1);
+    };
+    match ob_server::operator::read_copy(&dir) {
+        Ok(data) => {
+            for line in ob_server::operator::prepared_report(&data) {
+                println!("{line}");
+            }
+            println!("prepared: ok");
+        }
+        Err(e) => {
+            eprintln!("ob-server prepare: {e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 fn main() {
@@ -53,7 +147,33 @@ fn main() {
     let mut max_rooms: Option<usize> = None;
     let mut code_file: Option<std::path::PathBuf> = None;
     let mut cfg = ServerConfig::default();
-    let mut args = std::env::args().skip(1);
+    let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| a == "sandbox-check") {
+        args.next();
+        return sandbox_check(args, game_dir);
+    }
+    if args.peek().is_some_and(|a| a == "prepare") {
+        args.next();
+        return prepare(args, game_dir);
+    }
+    if let Some(cmd) = args.peek().cloned().filter(|c| ob_server::kit::COMMANDS.contains(&c.as_str())) {
+        args.next();
+        let rest: Vec<String> = args.collect();
+        match ob_server::kit::run(&cmd, &rest) {
+            Ok(text) => print!("{text}"),
+            Err(e) => {
+                eprintln!("ob-server {cmd}: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    let mut verified = false;
+    let mut store: Option<std::path::PathBuf> = None;
+    let mut max_run: Option<u32> = None;
+    let mut retain_days: Option<u32> = None;
+    let mut trial_opts = TrialOpts::default();
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_else(|| usage());
         match a.as_str() {
@@ -61,14 +181,36 @@ fn main() {
             "--bind" => bind = val().parse().unwrap_or_else(|_| usage()),
             "--advertise" => advertise = Some(val().parse().unwrap_or_else(|_| usage())),
             "--identity" => identity = Some(val().into()),
+            "--game-dir" => game_dir = Some(val().into()),
             "--no-long-codes" => long_codes = false,
             "--rendezvous" => rendezvous = true,
+            "--verified" => verified = true,
+            "--store" => store = Some(val().into()),
+            "--max-run" => {
+                let n: u32 = val().parse().unwrap_or_else(|_| usage());
+                if n == 0 || n > ob_net_proto::verified::MAX_RUN_BYTES {
+                    usage()
+                }
+                max_run = Some(n);
+            }
+            "--worker" => trial_opts.worker = Some(val().into()),
+            "--workers" => trial_opts.workers = Some(val().parse().ok().filter(|n| *n > 0).unwrap_or_else(|| usage())),
+            "--queue" => trial_opts.queue = Some(val().parse().ok().filter(|n| *n > 0).unwrap_or_else(|| usage())),
+            "--daily-seed" => trial_opts.seed = Some(parse_seed(&val()).unwrap_or_else(|| usage())),
+            "--weak-sandbox" => trial_opts.weak_sandbox = true,
+            "--retain-days" => retain_days = Some(val().parse().unwrap_or_else(|_| usage())),
             "--relay" => relay = true,
             "--max-channels" => relay_cfg.max_channels = val().parse().unwrap_or_else(|_| usage()),
             "--channels-per-address" => relay_cfg.max_per_address = val().parse().unwrap_or_else(|_| usage()),
             "--max-rooms" => max_rooms = Some(val().parse().unwrap_or_else(|_| usage())),
             "--max-players" => cfg.max_players = val().parse().unwrap_or_else(|_| usage()),
-            "--room-capacity" => cfg.room_capacity = val().parse().unwrap_or_else(|_| usage()),
+            "--room-capacity" => {
+                cfg.room_capacity = val().parse().unwrap_or_else(|_| usage());
+                if cfg.room_capacity > ob_net_proto::limits::MAX_ROOM_PLAYERS {
+                    eprintln!("ob-server: a room holds at most {} players (a race grid has that many slots)", ob_net_proto::limits::MAX_ROOM_PLAYERS);
+                    std::process::exit(2);
+                }
+            }
             "--countdown" => {
                 let s: f64 = val().parse().unwrap_or_else(|_| usage());
                 if !(1.0..=120.0).contains(&s) {
@@ -79,9 +221,38 @@ fn main() {
             _ => usage(),
         }
     }
+    if verified {
+        let Some(store) = store else { usage() };
+        if rendezvous || relay {
+            usage()
+        }
+        run_verified(SocketAddr::new(bind, port), identity, &store, max_run, retain_days, game_dir.as_deref(), trial_opts);
+        return;
+    }
+    if store.is_some() || max_run.is_some() || retain_days.is_some() || trial_opts != TrialOpts::default() {
+        usage()
+    }
     if rendezvous || relay {
         run_rendezvous(SocketAddr::new(bind, port), identity, max_rooms, relay.then_some(relay_cfg));
         return;
+    }
+    match &game_dir {
+        Some(dir) => match ob_server::operator::read_copy(dir) {
+            Ok(data) => {
+                for line in ob_server::operator::prepared_report(&data) {
+                    println!("{line}");
+                }
+                cfg.tracks = Some(ob_server::operator::track_table(&data));
+            }
+            Err(e) => {
+                eprintln!("ob-server: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => println!(
+            "no game data ({}): minimum lap times and route progress are not checked; give --game-dir to turn them on",
+            ob_operator::CopyError::NotSet
+        ),
     }
     let mut server = Server::new(SocketAddr::new(bind, port));
     server.config = cfg;
@@ -226,6 +397,162 @@ fn run_rendezvous(bind: SocketAddr, identity: Option<std::path::PathBuf>, max_ro
             }
         }
     });
+    println!("stopping");
+    handle.stop();
+}
+
+/// The trial options of a verified-play server.
+#[derive(Default, PartialEq)]
+struct TrialOpts {
+    worker: Option<std::path::PathBuf>,
+    workers: Option<usize>,
+    queue: Option<usize>,
+    seed: Option<[u8; 32]>,
+    weak_sandbox: bool,
+}
+
+fn parse_seed(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(s.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+/// The trials of a verified-play server with game data: the catalog from the operator's copy, the verify worker pool.
+fn trials(
+    dir: &std::path::Path,
+    db: &mut ob_server::run_store::RunStore,
+    o: TrialOpts,
+) -> ob_server::verified::Trials {
+    use ob_verify_worker::pool::{Pool, PoolConfig, WorkerCommand, WorkerLimits};
+    let data = match ob_server::operator::read_copy(dir) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("ob-server: {e}");
+            std::process::exit(1);
+        }
+    };
+    for line in ob_server::operator::prepared_report(&data) {
+        println!("{line}");
+    }
+    let seed = match o.seed {
+        Some(s) => db.set_daily_seed(&s).map(|_| s),
+        None => db.daily_seed(),
+    };
+    let seed = seed.unwrap_or_else(|e| {
+        eprintln!("ob-server: {e}");
+        std::process::exit(1);
+    });
+    let catalog = ob_server::trials::Catalog::from_operator(&data, seed);
+    drop(data);
+    let program = o.worker.unwrap_or_else(|| {
+        let me = std::env::current_exe().unwrap_or_default();
+        me.with_file_name(if cfg!(windows) { "ob-verify-worker.exe" } else { "ob-verify-worker" })
+    });
+    if !program.is_file() {
+        eprintln!("ob-server: the verify worker {} is missing (give --worker PATH)", program.display());
+        std::process::exit(1);
+    }
+    let mut args = vec!["--data".into(), dir.as_os_str().to_owned()];
+    if !o.weak_sandbox {
+        args.push("--require-sandbox".into());
+    }
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let workers = o.workers.unwrap_or((cores / 2).max(1));
+    let queue = o.queue.unwrap_or(64);
+    let pool = Pool::new(PoolConfig {
+        command: WorkerCommand { program: program.clone(), args },
+        limits: WorkerLimits::default(),
+        workers,
+        queue,
+    });
+    let daily = ob_server::trials::day_of(
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64),
+    );
+    println!(
+        "trials: {} time trials ({} routes, {} classes); today's daily run: {}",
+        catalog.time_trials().len(),
+        catalog.routes.len(),
+        catalog.classes.len(),
+        catalog.daily(daily).map_or("none".into(), |d| format!("{} ({}, class {})", d.id, d.route, d.class))
+    );
+    println!("verify worker: {} ({workers} at once, {queue} waiting)", program.display());
+    ob_server::verified::Trials {
+        catalog,
+        config: ob_server::trials::TrialsConfig::default(),
+        verifier: std::sync::Arc::new(pool),
+    }
+}
+
+/// The verified-play server: prints its address and certificate fingerprint, runs until stopped.
+fn run_verified(
+    bind: SocketAddr,
+    identity: Option<std::path::PathBuf>,
+    store: &std::path::Path,
+    max_run: Option<u32>,
+    retain_days: Option<u32>,
+    game_dir: Option<&std::path::Path>,
+    trial_opts: TrialOpts,
+) {
+    let mut vs = ob_server::verified::VerifiedServer::new(bind);
+    if let Some(n) = max_run {
+        vs.config.max_run = n;
+    }
+    if let Some(n) = retain_days {
+        vs.config.retain_days = n;
+    }
+    match identity {
+        Some(p) => match ob_net::ServerIdentity::load_or_create(&p) {
+            Ok(i) => vs.identity = Some(i),
+            Err(e) => {
+                eprintln!("ob-server: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => println!("(no --identity: a new certificate each start, so every player gets a new key each start)"),
+    }
+    let first_start = !store.exists();
+    let mut db = match ob_server::run_store::RunStore::open(store, vs.config.store) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("ob-server: {}: {e}", store.display());
+            std::process::exit(1);
+        }
+    };
+    if first_start {
+        print!("{}", ob_server::kit::first_run_text(store, vs.config.retain_days));
+    }
+    match game_dir {
+        Some(dir) => vs.trials = Some(trials(dir, &mut db, trial_opts)),
+        None => {
+            if trial_opts != TrialOpts::default() {
+                usage()
+            }
+            println!("no game data: runs are kept, no trials are offered (give --game-dir to offer time trials)");
+        }
+    }
+    let vs_retain = vs.config.retain_days;
+    let handle = match vs.start(db) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("ob-server: could not start: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("ob-server verified-play server listening on {}", handle.local_addr());
+    // In groups of four, as the launcher shows it, so a player can compare it by eye.
+    println!("certificate fingerprint: {}", ob_net::grouped_hex(&handle.fingerprint()));
+    println!("store: {} (players, runs and results; no addresses)", store.display());
+    match vs_retain {
+        0 => println!("retention: off (nothing is deleted unless you delete it)"),
+        n => println!("retention: players not seen for {n} days are deleted with their runs"),
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    rt.block_on(wait_for_stop());
     println!("stopping");
     handle.stop();
 }

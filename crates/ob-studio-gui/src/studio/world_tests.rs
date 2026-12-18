@@ -537,7 +537,7 @@ fn a_click_on_a_place_opens_its_data_row_or_says_why() {
     let garage = at(&s, 0);
     click(&mut s, garage);
     let note = s.editor.as_ref().unwrap().app.state.as_ref().unwrap().places.note.clone();
-    assert!(note.is_some_and(|n| n.contains("CRIB_1") && n.contains("no Data rows")));
+    assert!(note.is_some_and(|n| n.contains("CRIB_1") && n.contains("no Data row")));
     assert_eq!(s.nav.workspace, Workspace::World);
     let start = at(&s, 2);
     click(&mut s, start);
@@ -690,4 +690,308 @@ fn the_places_panel_labels_risky_fields_and_names_the_rule_of_a_lock() {
         },
     );
     assert!(drawn >= 6, "{drawn}");
+}
+
+/// Two districts a little ahead of the camera: an L-shaped one and a boxed one.
+pub(crate) fn sample_districts() -> Vec<ob_studio::districts::District> {
+    use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
+    use ob_formats::formats::hash::bin_hash;
+    let zone = |name: &str, pts: &[(f32, f32)], min: (f32, f32), max: (f32, f32)| {
+        let mut polygon = [glam::Vec2::ZERO; TRIGGER_POINTS];
+        for (i, p) in pts.iter().enumerate() {
+            polygon[i] = glam::Vec2::new(p.0, p.1);
+        }
+        Trigger {
+            name: bin_hash(name),
+            position: glam::Vec3::ZERO,
+            gps: glam::Vec3::ZERO,
+            min: glam::Vec2::new(min.0, min.1),
+            max: glam::Vec2::new(max.0, max.1),
+            polygon,
+            points: pts.len() as u8,
+        }
+    };
+    ob_studio::districts::from(&[
+        zone("EL_NORTE", &[(-12.0, 30.0), (-1.0, 30.0), (-1.0, 38.0), (-6.0, 38.0), (-6.0, 50.0), (-12.0, 50.0)], (-12.0, 30.0), (-1.0, 50.0)),
+        zone("AIRPORT", &[], (4.0, 34.0), (14.0, 48.0)),
+    ])
+}
+
+/// The districts layer over World (View ▸ Districts): both outlines' names show inside the view, the panel of the
+/// selected one gives its facts, its name, its corners, what is worth saying about a seeded edit and the way back, at
+/// every review size.
+#[test]
+fn the_districts_layer_names_every_district_and_its_panel_edits_the_chosen_one() {
+    let mut scratches = Vec::new();
+    let mut n = 0;
+    let drawn = matrix::page(
+        "World districts",
+        3,
+        |size, input| {
+            n += 1;
+            let sc = Scratch::new(&format!("studio-districts-{}-{input:?}-{n}", size.label()));
+            let mut s = studio(&sc);
+            scratches.push(sc);
+            s.nav.workspace = Workspace::World;
+            s
+        },
+        |s, l, size, _| {
+            let mut bad = vec![];
+            let scale = matrix::scale_of(size);
+            frames(s, (size.w, size.h), scale, 3);
+            s.nav.drawer_open = true;
+            let st = editor_state(s);
+            st.districts.feed(sample_districts());
+            st.districts.on = true;
+            st.districts.selected = Some(0);
+            // A seeded step: the first corner over the airport.
+            crate::editor::districts::sync(st);
+            let own = st.districts.originals()[0].clone();
+            let file = own.plan_move(&st.districts.file(), 1, glam::Vec2::new(60.0, 30.0)).unwrap();
+            crate::editor::districts::write(st, "District EL_NORTE: corner 2", &file).unwrap();
+            st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+            let (out, _) = frames(s, (size.w, size.h), scale, 3);
+            // The name may also be a row of the tree (outside the view): one drawn inside the view is the layer's.
+            let named_in_view = |name: &str| {
+                fn walk(s: &egui::Shape, name: &str, view: egui::Rect, hit: &mut bool) {
+                    match s {
+                        egui::Shape::Text(t) if t.galley.text() == name => *hit |= view.contains(t.pos + t.galley.rect.center().to_vec2()),
+                        egui::Shape::Vec(list) => list.iter().for_each(|s| walk(s, name, view, hit)),
+                        _ => {}
+                    }
+                }
+                let mut hit = false;
+                out.shapes.iter().for_each(|c| walk(&c.shape, name, l.view, &mut hit));
+                hit
+            };
+            for name in ["EL NORTE", "AIRPORT"] {
+                if !named_in_view(name) {
+                    bad.push(format!("{name} is not named inside the view"));
+                }
+            }
+            let texts = every_text(&out);
+            if l.right.is_some() || l.drawer.is_some() {
+                for want in ["District: EL_NORTE", "6 corners", "Driving in shows this name", "Back to the game's own", "Open its row in Data", "cannot lock the career"] {
+                    if !texts.iter().any(|t| t.contains(want)) {
+                        bad.push(format!("{want:?} is not drawn in the panel"));
+                    }
+                }
+            }
+            bad
+        },
+    );
+    assert!(drawn >= 6, "{drawn}");
+}
+
+/// A click on a district's name selects it; the layer off draws and takes nothing.
+#[test]
+fn a_click_on_a_districts_name_selects_it_and_the_layer_off_takes_nothing() {
+    let sc = Scratch::new("studio-districts-click");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    frames(&mut s, size, 1.0, 3);
+    let st = editor_state(&mut s);
+    st.districts.feed(sample_districts());
+    st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+    let (out, _) = frames(&mut s, size, 1.0, 3);
+    assert!(drawn_at(&out, "AIRPORT").is_none() && editor_state(&mut s).districts.selected.is_none(), "off: nothing drawn");
+    editor_state(&mut s).districts.on = true;
+    let (out, _) = frames(&mut s, size, 1.0, 3);
+    let (view, at) = {
+        let l = &s.editor.as_ref().unwrap().app.view_rect;
+        (*l, drawn_at(&out, "AIRPORT").expect("the name is drawn"))
+    };
+    assert!(view.contains(at), "{at:?} in {view:?}");
+    let click = |down: bool| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: down,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [vec![egui::Event::PointerMoved(at)], vec![click(true)], vec![click(false)]] {
+        press(&mut s, size, events);
+    }
+    assert_eq!(editor_state(&mut s).districts.selected, Some(1));
+}
+
+/// #183, editing districts: a drag of a corner is one step of the mod's history that writes `records/district.toml`, Esc puts it
+/// back with no step, a drag of an edge's middle makes a corner there, and Ctrl+Z takes each step back. The findings
+/// reach the Problems list.
+#[test]
+fn dragging_a_districts_corner_is_one_undoable_step_and_an_edges_middle_adds_one() {
+    use crate::editor::districts::{Handle, handles_at};
+    use ob_studio::districts::{FILE, read_overlay};
+    let sc = Scratch::new("studio-districts-drag");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    frames(&mut s, size, 1.0, 3);
+    let st = editor_state(&mut s);
+    st.districts.feed(sample_districts());
+    st.districts.on = true;
+    st.districts.selected = Some(0);
+    st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+    frames(&mut s, size, 1.0, 3);
+    let handle = |s: &Studio, corner: usize, middle: bool| {
+        let app = &s.editor.as_ref().unwrap().app;
+        let st = app.state.as_ref().unwrap();
+        let proj = crate::editor::collision::Proj::Camera(st.camera, app.view_rect);
+        let list = handles_at(&st.districts, &proj);
+        list.iter().find(|h| h.0 == Handle { corner, middle }).expect("on screen").1
+    };
+    let button = |p: egui::Pos2, pressed| egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let steps = |s: &mut Studio| editor_state(s).session.history.as_ref().unwrap().steps().len();
+    let overlay = |s: &mut Studio| {
+        read_overlay(editor_state(s).session.history.as_ref().unwrap().doc(FILE).unwrap_or_default()).unwrap()
+    };
+    let start = |s: &mut Studio, from: egui::Pos2, to: egui::Pos2| {
+        press(s, size, vec![egui::Event::PointerMoved(from)]);
+        press(s, size, vec![button(from, true)]);
+        press(s, size, vec![egui::Event::PointerMoved(from + (to - from) * 0.5)]);
+        press(s, size, vec![egui::Event::PointerMoved(to)]);
+    };
+    let before = steps(&mut s);
+    let from = handle(&s, 2, false);
+    let to = from + egui::vec2(40.0, 10.0);
+    start(&mut s, from, to);
+    assert!(editor_state(&mut s).districts.drag.is_some(), "the press became a drag");
+    press(&mut s, size, vec![key(egui::Key::Escape, false)]);
+    press(&mut s, size, vec![button(to, false)]);
+    assert_eq!(steps(&mut s), before, "Esc made no step");
+    assert!(overlay(&mut s).entries.is_empty() && handle(&s, 2, false).distance(from) < 0.5);
+    // The corner.
+    start(&mut s, from, to);
+    press(&mut s, size, vec![button(to, false)]);
+    press(&mut s, size, vec![]);
+    assert_eq!(steps(&mut s), before + 1, "one step for the whole drag");
+    let label = editor_state(&mut s).session.history.as_ref().unwrap().steps().last().unwrap().label.clone();
+    assert_eq!(label, "District EL_NORTE: corner 3 by dragging");
+    let moved = overlay(&mut s);
+    assert_eq!(moved.entries.iter().map(|e| e.field.as_str()).collect::<Vec<_>>(), ["p.2.x", "p.2.y"]);
+    assert!(handle(&s, 2, false).distance(to) < 2.0);
+    // The middle of the edge after corner 1: a new corner there.
+    let from = handle(&s, 0, true);
+    let to = from + egui::vec2(5.0, 25.0);
+    start(&mut s, from, to);
+    press(&mut s, size, vec![button(to, false)]);
+    press(&mut s, size, vec![]);
+    assert_eq!(editor_state(&mut s).districts.districts()[0].outline.len(), 7);
+    assert!(handle(&s, 1, false).distance(to) < 2.0);
+    assert!(
+        editor_state(&mut s).session.issues.iter().any(|i| i.text == ob_studio::districts::CANNOT_LOCK),
+        "the Problems list has the districts' findings"
+    );
+    // Back, step by step.
+    assert!(crate::editor::undo::undo(editor_state(&mut s)));
+    press(&mut s, size, vec![]);
+    assert_eq!(overlay(&mut s), moved);
+    assert!(crate::editor::undo::undo(editor_state(&mut s)));
+    press(&mut s, size, vec![]);
+    assert!(overlay(&mut s).entries.is_empty());
+    assert_eq!(editor_state(&mut s).districts.districts(), sample_districts());
+    assert!(!editor_state(&mut s).session.issues.iter().any(|i| i.text == ob_studio::districts::CANNOT_LOCK));
+}
+
+/// The way from a place's and a district's panel into their Data rows.
+#[test]
+fn a_place_and_a_district_open_their_own_data_rows() {
+    let sc = Scratch::new("studio-world-data-rows");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    frames(&mut s, size, 1.0, 3);
+    for (kind, row) in [("district", "AIRPORT"), ("place", "CRIB_1")] {
+        s.nav.workspace = Workspace::World;
+        frames(&mut s, size, 1.0, 2);
+        editor_state(&mut s).districts.ask =
+            Some(crate::editor::places::Ask::Data(ob_studio::places::DataRow { kind, row: row.into() }));
+        frames(&mut s, size, 1.0, 2);
+        assert_eq!((s.nav.workspace, s.data.kind), (Workspace::Data, kind));
+    }
+}
+
+/// The look buttons stay off the inspector's drawer, so its tabs can be read and pressed (a narrow window).
+#[test]
+fn the_look_bar_keeps_off_the_drawer() {
+    let sc = Scratch::new("studio-look-bar-drawer");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    for size in [(960, 600), (1024, 768), (1280, 720)] {
+        for open in [true, false] {
+            s.nav.drawer_open = open;
+            let (out, _) = frames(&mut s, size, 1.0, 3);
+            let drawer = s.last.as_ref().unwrap().drawer;
+            let app = &s.editor.as_ref().unwrap().app;
+            let bar =
+                s.ctx.data(|d| d.get_temp::<Option<egui::Rect>>(crate::editor::viewport::look_bar_id())).flatten();
+            let bar = bar.unwrap_or_else(|| panic!("{size:?}, drawer {open}: no look bar"));
+            assert!(app.view_rect.contains_rect(bar), "{size:?}, drawer {open}: {bar:?} in {:?}", app.view_rect);
+            assert!(drawer.is_none_or(|d| !d.intersects(bar)), "{size:?}: {bar:?} over the drawer {drawer:?}");
+            for chip in ["Auto", "Street", "Whole map", "Top", "Haze", "Work light", "Game look"] {
+                let inside = out.shapes.iter().any(|c| match &c.shape {
+                    egui::Shape::Text(t) => t.galley.text() == chip && bar.contains_rect(t.visual_bounding_rect()),
+                    _ => false,
+                });
+                assert!(inside, "{size:?}, drawer {open}: {chip} is drawn outside the bar {bar:?}");
+            }
+            assert!(size.0 != 960 || drawer.is_some() == open, "the drawer is open at 960 wide");
+        }
+    }
+}
+
+/// The inspector's drawer over the view (a narrow window): a corner under it is neither drawn nor grabbed through it.
+#[test]
+fn a_corner_under_the_drawer_is_not_grabbed_through_it() {
+    use crate::editor::districts::{Handle, handles_at};
+    let sc = Scratch::new("studio-districts-drawer");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (960, 600);
+    frames(&mut s, size, 1.0, 3);
+    let st = editor_state(&mut s);
+    st.districts.feed(sample_districts());
+    st.districts.on = true;
+    st.districts.selected = Some(0);
+    let corner = |s: &Studio| {
+        let app = &s.editor.as_ref().unwrap().app;
+        let st = app.state.as_ref().unwrap();
+        let proj = crate::editor::collision::Proj::Camera(st.camera, app.view_rect);
+        let wanted = Handle { corner: 2, middle: false };
+        handles_at(&st.districts, &proj).iter().find(|h| h.0 == wanted).map(|h| h.1)
+    };
+    // The camera moves sideways until the corner lies where the open drawer is.
+    s.nav.drawer_open = true;
+    frames(&mut s, size, 1.0, 2);
+    let drawer = s.last.as_ref().unwrap().drawer.expect("a drawer at this size");
+    let found = (-80..80).find_map(|x| {
+        let x = x as f32;
+        editor_state(&mut s).camera =
+            ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(x, 0.0, 6.0), glam::Vec3::new(x, 38.0, 0.0));
+        corner(&s).filter(|p| drawer.shrink(40.0).contains(*p))
+    });
+    let at = found.expect("a view with the corner under the drawer");
+    for (open, grabbed) in [(true, false), (false, true)] {
+        s.nav.drawer_open = open;
+        press(&mut s, size, vec![]);
+        press(&mut s, size, vec![]);
+        let button = |p: egui::Pos2, pressed| egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        press(&mut s, size, vec![egui::Event::PointerMoved(at)]);
+        press(&mut s, size, vec![button(at, true)]);
+        press(&mut s, size, vec![egui::Event::PointerMoved(at + egui::vec2(-12.0, 0.0))]);
+        press(&mut s, size, vec![egui::Event::PointerMoved(at + egui::vec2(-20.0, 0.0))]);
+        assert_eq!(editor_state(&mut s).districts.drag.is_some(), grabbed, "the drawer open: {open}");
+        press(&mut s, size, vec![key(egui::Key::Escape, false)]);
+        press(&mut s, size, vec![button(at, false)]);
+    }
 }

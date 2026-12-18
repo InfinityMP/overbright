@@ -126,7 +126,7 @@ mod tests {
     /// are kind 2), and its glow in the air keeps to a share of its light's reach.
     #[test]
     fn signs_glow_in_front_within_their_reach() {
-        use ob_formats::formats::lights::WorldLight;
+        use ob_formats::formats::light_data::WorldLight;
         let sign = crate::render::lamps::Lamp {
             section: 0,
             light: WorldLight {
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn lights_pick_nearest_ahead_with_layers() {
-        use ob_formats::formats::lights::WorldLight;
+        use ob_formats::formats::light_data::WorldLight;
         let lamp = |x: f32| crate::render::lamps::Lamp {
             section: 0,
             light: WorldLight {

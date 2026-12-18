@@ -1,8 +1,8 @@
 use glam::{Mat4, Vec3};
 
 use super::*;
-use ob_formats::formats::ai_routes::RouteRecord;
-use ob_formats::formats::camera_tracks::{CameraEntry, CameraGroup, CameraKind, CameraTrack};
+use ob_formats::formats::route_data::RouteRecord;
+use ob_formats::formats::camera_data::{CameraEntry, CameraGroup, CameraKind, CameraTrack};
 use ob_core::game_rng::GameRng;
 use ob_core::draw::camera::Camera;
 

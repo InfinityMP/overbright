@@ -105,6 +105,8 @@ fn every_chord_the_studio_page_names_exists_in_the_code() {
     known.push_str(" Ctrl+Shift+J");
     // Engine sounds' Use for a car and Add a recording (`shell.rs`, `keymap::LOCAL`).
     known.push_str(" Ctrl+Shift+U Ctrl+Shift+A");
+    // The Mod media chip's Add a file, Take out and Put back (`shell.rs`, `keymap::LOCAL`).
+    known.push_str(" Ctrl+Shift+M Ctrl+Shift+T Ctrl+Shift+R");
     // Copy, cut and paste in every text field (`clip.rs`).
     known.push_str(" Ctrl+X Shift+Insert");
     // Looks' Repaint from blank and Pick in the 3D view (`shell.rs`).

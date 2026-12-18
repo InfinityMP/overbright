@@ -1,0 +1,748 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "route-edits.schema.json",
+  "title": "world/<REGION>/routes/edits.toml (ob.route-edits)",
+  "description": "roads-ai.md 3.8: a mod pack's edits of one region's roads and lanes, layered over the base set's network. Mod packs only. `at` is the place the original has the named point at; an edit whose point is not there is left out. Generated from the code (crates/ob-asset-format/src/kinds.rs); do not edit.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.route-edits/1\\.[0-9]+$"
+    },
+    "edit": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    },
+    "extras": {
+      "$ref": "common.schema.json#/$defs/extras"
+    },
+    "ext": {
+      "$ref": "common.schema.json#/$defs/ext"
+    }
+  },
+  "required": [
+    "schema",
+    "edit"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^(?=.*[a-z_-])[a-z0-9_-]{1,40}$"
+    },
+    "road": {
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1499
+        },
+        {
+          "$ref": "#/$defs/id"
+        }
+      ]
+    },
+    "coord": {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000
+    },
+    "xy": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "$ref": "#/$defs/coord"
+      }
+    },
+    "xyz": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/coord"
+      }
+    },
+    "width": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 60
+      }
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/xyz"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        }
+      },
+      "required": [
+        "position",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "edit": {
+          "enum": [
+            "road",
+            "point",
+            "insert",
+            "split",
+            "lanes",
+            "remove",
+            "join"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "road": {
+          "$ref": "#/$defs/road"
+        },
+        "point": {
+          "$ref": "common.schema.json#/$defs/u16"
+        },
+        "after": {
+          "$ref": "common.schema.json#/$defs/u16"
+        },
+        "at": {
+          "$ref": "#/$defs/xy"
+        },
+        "position": {
+          "$ref": "#/$defs/xyz"
+        },
+        "width": {
+          "$ref": "#/$defs/width"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "start": {
+          "$ref": "#/$defs/road"
+        },
+        "end": {
+          "$ref": "#/$defs/road"
+        },
+        "a": {
+          "$ref": "#/$defs/road"
+        },
+        "b": {
+          "$ref": "#/$defs/road"
+        },
+        "forward": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 60
+          }
+        },
+        "backward": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 60
+          }
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 60
+        },
+        "racers": {
+          "type": "boolean"
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [
+        "edit"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "road"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "points"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "road"
+                  ]
+                },
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "at"
+                  ]
+                },
+                {
+                  "required": [
+                    "position"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "point"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "road",
+              "point",
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                },
+                {
+                  "required": [
+                    "forward"
+                  ]
+                },
+                {
+                  "required": [
+                    "backward"
+                  ]
+                },
+                {
+                  "required": [
+                    "speed"
+                  ]
+                },
+                {
+                  "required": [
+                    "racers"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "insert"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "road",
+              "after",
+              "at",
+              "position",
+              "width"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                },
+                {
+                  "required": [
+                    "forward"
+                  ]
+                },
+                {
+                  "required": [
+                    "backward"
+                  ]
+                },
+                {
+                  "required": [
+                    "speed"
+                  ]
+                },
+                {
+                  "required": [
+                    "racers"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "split"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "road",
+              "point",
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "position"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                },
+                {
+                  "required": [
+                    "forward"
+                  ]
+                },
+                {
+                  "required": [
+                    "backward"
+                  ]
+                },
+                {
+                  "required": [
+                    "speed"
+                  ]
+                },
+                {
+                  "required": [
+                    "racers"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "lanes"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "road",
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "position"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "remove"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "road",
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "position"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "required": [
+                    "b"
+                  ]
+                },
+                {
+                  "required": [
+                    "forward"
+                  ]
+                },
+                {
+                  "required": [
+                    "backward"
+                  ]
+                },
+                {
+                  "required": [
+                    "speed"
+                  ]
+                },
+                {
+                  "required": [
+                    "racers"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "edit": {
+                "const": "join"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "id",
+              "a",
+              "b",
+              "at"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "road"
+                  ]
+                },
+                {
+                  "required": [
+                    "point"
+                  ]
+                },
+                {
+                  "required": [
+                    "after"
+                  ]
+                },
+                {
+                  "required": [
+                    "position"
+                  ]
+                },
+                {
+                  "required": [
+                    "width"
+                  ]
+                },
+                {
+                  "required": [
+                    "disabled"
+                  ]
+                },
+                {
+                  "required": [
+                    "points"
+                  ]
+                },
+                {
+                  "required": [
+                    "start"
+                  ]
+                },
+                {
+                  "required": [
+                    "end"
+                  ]
+                },
+                {
+                  "required": [
+                    "forward"
+                  ]
+                },
+                {
+                  "required": [
+                    "backward"
+                  ]
+                },
+                {
+                  "required": [
+                    "speed"
+                  ]
+                },
+                {
+                  "required": [
+                    "racers"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

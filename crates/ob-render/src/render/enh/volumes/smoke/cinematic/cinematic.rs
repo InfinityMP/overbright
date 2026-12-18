@@ -61,7 +61,7 @@ impl Cinematic {
         gpu: &Gpu,
         on: bool,
         library: &Library,
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
         targets: &[(wgpu::TextureFormat, u32, u32)],
     ) {
         if !on {
@@ -84,8 +84,8 @@ impl Cinematic {
         encoder: &mut wgpu::CommandEncoder,
         on: bool,
         library: &Library,
-        palettes: &[ob_assets::particles::Cubic],
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        palettes: &[ob_formats::formats::effect_data::Cubic],
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
         view: &View,
     ) -> bool {
         self.prepared = false;

@@ -10,11 +10,12 @@ build = "build.rs"
 links = "ob_menus"
 
 # The menus (`frontend`: screens, widgets, the HUD, the career, the options) and the performance overlay. On the
-# layers below it only (ob-core, ob-formats, ob-map, ob-settings, ob-assets, ob-sim, ob-audio, ob-render); no
-# window or audio crate of its own, checked by scripts/checks/crate_layers.sh.
+# layers below it only (ob-core, ob-formats, ob-asset-format, ob-map, ob-settings, ob-assets, ob-sim, ob-audio,
+# ob-render); no window or audio crate of its own, checked by scripts/checks/crate_layers.sh.
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
+ob-asset-format = { path = "../ob-asset-format" }
 ob-map = { path = "../ob-map" }
 ob-settings = { path = "../ob-settings" }
 ob-assets = { path = "../ob-assets" }
@@ -40,8 +41,6 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
-# Mod packs switched on and off in the career tests (added cars).
-ob-asset-format = { path = "../ob-asset-format" }
 # The lower crates' test helpers (their `dev-harness` hooks), on for this crate's own test build only.
 ob-core = { path = "../ob-core", features = ["dev-harness"] }
 ob-formats = { path = "../ob-formats", features = ["dev-harness"] }

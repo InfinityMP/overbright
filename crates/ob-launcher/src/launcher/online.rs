@@ -17,6 +17,11 @@ pub const ENV_STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
 pub const ENV_RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
 pub const ENV_RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
 pub const ENV_CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+/// Verified play: the servers the player listed, `IP:PORT@CERT` joined by `;` (`CERT` is the pinned certificate's SHA-256
+/// in hex, or missing for a server not contacted yet). Set only with Online and Verified play on and a server listed.
+pub const ENV_VERIFIED: &str = "OVERBRIGHT_ONLINE_VERIFIED";
+/// Verified play: the folder of the player's keys (`ob_net::player_key::KeyStore`), set beside [`ENV_VERIFIED`].
+pub const ENV_KEYS: &str = "OVERBRIGHT_ONLINE_KEYS";
 
 /// The UDP port a hosted game listens on.
 pub const PORT: u16 = 27020;
@@ -25,6 +30,59 @@ pub const PORT: u16 = 27020;
 pub enum Mode {
     Host,
     Join,
+}
+
+/// A verified-play server the player listed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VpServer {
+    /// `IP:PORT`.
+    pub addr: String,
+    /// The SHA-256 of the certificate it showed the first time (pinned); `None` until it was contacted.
+    pub cert: Option<[u8; 32]>,
+}
+
+/// Most servers in the list.
+pub const MAX_SERVERS: usize = 6;
+
+/// The folder of the player's keys inside the game's data folder.
+pub fn keys_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("online-keys")
+}
+
+/// The fingerprint of a server certificate as the operator's `ob-server` prints it (the first 16 bytes of the hash, hex),
+/// in groups of four so it can be read out and compared by eye.
+pub fn server_fingerprint(cert: &[u8; 32]) -> String {
+    ob_net::grouped_hex(&cert[..ob_net::FINGERPRINT_LEN])
+}
+
+fn hex32(b: &[u8; 32]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn parse_hex32(t: &str) -> Option<[u8; 32]> {
+    if t.len() != 64 || !t.is_ascii() {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+/// Checks a server address as typed: the address (`IP:PORT`) when it is usable, else what is wrong.
+pub fn check_server_address(typed: &str) -> Result<std::net::SocketAddr, String> {
+    let t = typed.trim();
+    if t.is_empty() {
+        return Err("Type the server's address first.".into());
+    }
+    t.parse::<std::net::SocketAddr>().map_err(|_| {
+        if t.parse::<std::net::IpAddr>().is_ok() {
+            "The server needs a port: 203.0.113.5:27040.".to_string()
+        } else {
+            "The server is an IP address and a port, like 203.0.113.5:27040.".to_string()
+        }
+    })
 }
 
 /// The Online page's choices.
@@ -44,11 +102,15 @@ pub struct OnlinePrefs {
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
     /// the traffic stays encrypted end to end).
     pub relay: bool,
+    /// Verified play (time trials a server keeps and checks): off by default. Only with it on is a key made or read.
+    pub verified: bool,
+    /// The verified-play servers the player listed (empty by default: the game holds no server address).
+    pub servers: Vec<VpServer>,
 }
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -57,8 +119,8 @@ impl OnlinePrefs {
     pub const NAME_MAX: usize = 24;
 
     pub fn text(&self) -> String {
-        format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\n",
+        let mut out = format!(
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -67,7 +129,12 @@ impl OnlinePrefs {
             if self.portmap { "on" } else { "off" },
             one_line(&self.rendezvous),
             if self.relay { "on" } else { "off" },
-        )
+            if self.verified { "on" } else { "off" },
+        );
+        for sv in &self.servers {
+            out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
+        }
+        out
     }
 
     pub fn parse(t: &str) -> OnlinePrefs {
@@ -82,6 +149,16 @@ impl OnlinePrefs {
                 Some(("portmap", v)) => p.portmap = v.trim() == "on",
                 Some(("rendezvous", v)) => p.rendezvous = v.trim().chars().take(64).collect(),
                 Some(("relay", v)) => p.relay = v.trim() != "off",
+                Some(("verified", v)) => p.verified = v.trim() == "on",
+                Some(("server", v)) => {
+                    let mut it = v.split_whitespace();
+                    if let Some(a) = it.next().and_then(|a| check_server_address(a).ok()).map(|a| a.to_string())
+                        && p.servers.len() < MAX_SERVERS
+                        && !p.servers.iter().any(|s| s.addr == a)
+                    {
+                        p.servers.push(VpServer { addr: a, cert: it.next().and_then(parse_hex32) });
+                    }
+                }
                 _ => {}
             }
         }
@@ -106,7 +183,12 @@ impl OnlinePrefs {
         })
     }
 
-    /// Whether the game can be started online with these choices (else the page says what is missing).
+    /// The game offers time trials with these choices: verified play on and a server listed.
+    pub fn plays_trials(&self) -> bool {
+        self.on && self.verified && !self.servers.is_empty()
+    }
+
+    /// Whether the game can host or join a room with these choices (else the page says what is missing).
     pub fn problem(&self) -> Option<String> {
         if self.name.trim().is_empty() {
             return Some("Type your name.".into());
@@ -183,12 +265,30 @@ pub fn read_report(identity: &Path) -> Option<PortmapReport> {
     PortmapReport::parse(&std::fs::read_to_string(status_file(identity)).ok()?)
 }
 
-/// The environment the game is started with: empty with Online off (or the choices not usable), so the game does
-/// what it always did.
+/// The environment the game is started with: empty with Online off (or nothing usable chosen), so the game does what
+/// it always did. A room (host or join) and verified play stand on their own: time trials need no join code.
 pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
-    if !p.on || p.problem().is_some() {
+    if !p.on {
         return Vec::new();
     }
+    let mut v = if p.problem().is_none() { room_env(p, identity) } else { Vec::new() };
+    if p.plays_trials() {
+        let name = p.name.trim();
+        if v.is_empty() && !name.is_empty() {
+            v.push((ENV_NAME.into(), name.to_string()));
+        }
+        let list: Vec<String> =
+            p.servers.iter().map(|s| format!("{}{}", s.addr, s.cert.map_or(String::new(), |c| format!("@{}", hex32(&c))))).collect();
+        v.push((ENV_VERIFIED.into(), list.join(";")));
+        if let Some(dir) = identity.parent() {
+            v.push((ENV_KEYS.into(), keys_dir(dir).display().to_string()));
+        }
+    }
+    v
+}
+
+/// [`game_env`]'s part for a room: the name, the role and how to connect (the choices are usable).
+fn room_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
     let mut v = vec![(ENV_NAME.to_string(), p.name.trim().to_string())];
     match p.mode {
         Mode::Join => v.push((ENV_JOIN.into(), p.code.trim().to_string())),
@@ -282,7 +382,7 @@ mod tests {
     fn the_choices_round_trip_and_make_the_games_environment() {
         let code = ob_net::JoinCode::with_secret("10.0.0.5:27020".parse().unwrap(), ob_net::Secret::from_bits(99)).to_text();
         let p =
-            OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code: code.clone(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true };
+            OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code: code.clone(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true, ..Default::default() };
         assert_eq!(OnlinePrefs::parse(&p.text()), p);
         let env = game_env(&p, Path::new("/x/id"));
         assert_eq!(
@@ -305,6 +405,53 @@ mod tests {
         assert!(env.contains(&(ENV_STATUS.to_string(), "/x/online-status.txt".to_string())));
         let j = OnlinePrefs { mode: Mode::Join, ..m };
         assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
+    }
+
+    #[test]
+    fn verified_play_is_off_and_empty_by_default_and_the_game_is_told_only_what_is_listed() {
+        let id = Path::new("/x/id");
+        let code = ob_net::JoinCode::with_secret("10.0.0.5:27020".parse().unwrap(), ob_net::Secret::from_bits(99)).to_text();
+        let base = OnlinePrefs { on: true, name: "Ann".into(), code, ..Default::default() };
+        assert!(base.problem().is_none(), "{:?}", base.problem());
+        assert!(!base.verified && base.servers.is_empty());
+        let plain = game_env(&base, id);
+        assert!(plain.iter().all(|(k, _)| k != ENV_VERIFIED && k != ENV_KEYS), "nothing about verified play");
+        // Servers listed but verified play off, or on with an empty list: still nothing.
+        let sv = VpServer { addr: "203.0.113.5:27040".into(), cert: Some([0xAB; 32]) };
+        let off = OnlinePrefs { servers: vec![sv.clone()], ..base.clone() };
+        assert_eq!(game_env(&off, id), plain);
+        assert_eq!(game_env(&OnlinePrefs { verified: true, ..base.clone() }, id), plain);
+        // Online off: nothing at all.
+        assert!(game_env(&OnlinePrefs { on: false, verified: true, servers: vec![sv.clone()], ..base.clone() }, id).is_empty());
+        // On with a server: the list and the key folder.
+        let two = OnlinePrefs {
+            verified: true,
+            servers: vec![sv.clone(), VpServer { addr: "[2001:db8::1]:27040".into(), cert: None }],
+            ..base.clone()
+        };
+        let env = game_env(&two, Path::new("/data/online-host.id"));
+        let want = format!("203.0.113.5:27040@{};[2001:db8::1]:27040", "ab".repeat(32));
+        assert!(env.contains(&(ENV_VERIFIED.to_string(), want)));
+        assert!(env.contains(&(ENV_KEYS.to_string(), "/data/online-keys".to_string())));
+        // The choices round trip; a damaged line is dropped, duplicates and the sixth-plus are ignored.
+        assert_eq!(OnlinePrefs::parse(&two.text()), two);
+        let junk = format!("verified on\nserver nonsense\nserver 1.2.3.4:5 zz\nserver 1.2.3.4:5\nserver 1.2.3.4:5\n{}", (6..12).map(|i| format!("server 10.0.0.{i}:1\n")).collect::<String>());
+        let p = OnlinePrefs::parse(&junk);
+        assert_eq!(p.servers.len(), MAX_SERVERS);
+        assert_eq!(p.servers[0], VpServer { addr: "1.2.3.4:5".into(), cert: None });
+    }
+
+    #[test]
+    fn server_addresses_are_checked_and_fingerprints_read_like_the_operators() {
+        assert!(check_server_address(" 203.0.113.5:27040 ").is_ok());
+        assert!(check_server_address("").unwrap_err().contains("Type"));
+        assert!(check_server_address("203.0.113.5").unwrap_err().contains("needs a port"));
+        assert!(check_server_address("play.example:1").unwrap_err().contains("IP address and a port"));
+        let mut c = [0u8; 32];
+        for (i, b) in c.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(17);
+        }
+        assert_eq!(server_fingerprint(&c), "0011-2233-4455-6677-8899-aabb-ccdd-eeff");
     }
 
     #[test]
@@ -400,6 +547,23 @@ mod tests {
         assert!(p.problem().is_some() && game_env(&p, Path::new("/x")).is_empty());
         p.name = " ".into();
         assert!(p.problem().unwrap().contains("name"));
+    }
+
+    /// The page's defaults (Join with no code) with verified play on and a server listed: the game gets the trials and
+    /// nothing about a room.
+    #[test]
+    fn time_trials_need_no_join_code() {
+        let sv = VpServer { addr: "203.0.113.5:27040".into(), cert: None };
+        let p = OnlinePrefs { on: true, name: "Ann".into(), verified: true, servers: vec![sv], ..Default::default() };
+        assert!(p.problem().unwrap().contains("join code"));
+        let want = [(ENV_NAME, "Ann"), (ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
+        let want: Vec<_> = want.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let id = Path::new("/data/online-host.id");
+        assert_eq!(game_env(&p, id), want);
+        // A wrong code or no name: the same trials (without a name the game uses its own default).
+        assert_eq!(game_env(&OnlinePrefs { code: "nonsense".into(), ..p.clone() }, id), want);
+        assert_eq!(game_env(&OnlinePrefs { name: " ".into(), ..p.clone() }, id), want[1..]);
+        assert!(game_env(&OnlinePrefs { on: false, ..p }, id).is_empty());
     }
 
     #[test]

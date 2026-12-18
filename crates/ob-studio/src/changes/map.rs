@@ -4,7 +4,8 @@
 //! their order (`enabled.txt`: applied in that order, the last the strongest).
 //!
 //! What the map mod knows of the original: an edited placement's solid and position (its `at`). Its heading
-//! comes from the game's files, which this does not read: a heading's original is unknown here.
+//! comes from the game's files, which this does not read: a heading's original is unknown here. Of a road it knows
+//! where the original has a moved point (x, y), not the original's lanes.
 
 use ob_asset_format::layering::{KindRules, Layer};
 use ob_map::tools::map::format::{MapMod, PropEdit};
@@ -18,7 +19,8 @@ pub const RACE: &str = "race";
 /// The rules both kinds merge with here: lists given whole.
 pub const RULES: KindRules = KindRules::ALL;
 
-pub use ob_assets::mod_packs::{added_key, heading, layers, placement_key, race_key};
+pub use ob_assets::mod_packs::{ROAD, added_key, heading, layers, placement_key, race_key};
+use ob_assets::mod_packs::{join_base, reset_road, road_layer};
 
 /// The player's game as layering tables: the enabled mods bottom to top (weakest first).
 #[derive(Clone, Debug, Default)]
@@ -26,6 +28,8 @@ pub struct Game {
     pub base: Vec<(String, toml::Table)>,
     pub placements: Vec<Layer>,
     pub races: Vec<Layer>,
+    pub road_base: Vec<(String, toml::Table)>,
+    pub roads: Vec<Layer>,
 }
 
 impl Game {
@@ -41,14 +45,20 @@ impl Game {
             }
             g.placements.push(places);
             g.races.push(races);
+            let (known, roads) = road_layer(m, pack);
+            for (k, t) in known {
+                join_base(&mut g.road_base, k, t);
+            }
+            g.roads.push(roads);
         }
         g
     }
 
-    fn tables(&self) -> [Tables<'_>; 2] {
+    fn tables(&self) -> [Tables<'_>; 3] {
         [
             Tables { kind: PLACEMENT, base: &self.base, layers: &self.placements, rules: &RULES },
             Tables { kind: RACE, base: &[], layers: &self.races, rules: &RULES },
+            Tables { kind: ROAD, base: &self.road_base, layers: &self.roads, rules: &RULES },
         ]
     }
 
@@ -65,8 +75,9 @@ impl Game {
 
 /// One state of a mod as items with their values (an edit's own fields over the original's; `disabled` when
 /// hidden), by kind.
-fn items(map: &MapMod, pack: &str) -> [Vec<(String, toml::Table)>; 2] {
+fn items(map: &MapMod, pack: &str) -> [Vec<(String, toml::Table)>; 3] {
     let (base, places, races) = layers(map, pack);
+    let (road_base, roads) = road_layer(map, pack);
     let flat = |l: Layer, base: &[(String, toml::Table)]| -> Vec<(String, toml::Table)> {
         l.entries
             .into_iter()
@@ -80,26 +91,30 @@ fn items(map: &MapMod, pack: &str) -> [Vec<(String, toml::Table)>; 2] {
             })
             .collect()
     };
-    [flat(places, &base), flat(races, &[])]
+    [flat(places, &base), flat(races, &[]), flat(roads, &road_base)]
 }
 
 /// Two states of one mod (before → after), value by value: `original` is the value before.
 pub fn compare_maps(before: &MapMod, after: &MapMod, pack: &str) -> Vec<Row> {
-    let ([pa, ra], [pb, rb]) = (items(before, pack), items(after, pack));
+    let ([pa, ra, oa], [pb, rb, ob]) = (items(before, pack), items(after, pack));
     let mut rows = compare(PLACEMENT, &pa, &pb);
     rows.extend(compare(RACE, &ra, &rb));
+    rows.extend(compare(ROAD, &oa, &ob));
     rows
 }
 
-/// Whether the original of `field` of a placement is known here (a heading's is in the game's files).
+/// Whether the original of `field` of a placement is known here (a heading's and a road's lanes are in the game's files).
 pub fn original_known(kind: &str, field: &str) -> bool {
-    !(kind == PLACEMENT && field == "heading")
+    !(kind == PLACEMENT && field == "heading") && !(kind == ROAD && !field.starts_with("point_") && field != "disabled")
 }
 
 /// `map` with the value at `field` of item `key` given back: a moved prop's position back to its original
 /// place; its heading (whose original is in the game's files), a hidden prop's `disabled`, an added prop or a
 /// race: the edit taken out. None when the mod has no such item.
 pub fn reset(map: &MapMod, pack: &str, kind: &str, key: &str, field: &str) -> Option<MapMod> {
+    if kind == ROAD {
+        return reset_road(map, pack, key, Some(field));
+    }
     let mut m = map.clone();
     if kind == RACE {
         let i = m.races.iter().position(|r| race_key(pack, &r.id) == key)?;
@@ -122,6 +137,9 @@ pub fn reset(map: &MapMod, pack: &str, kind: &str, key: &str, field: &str) -> Op
 /// `map` with the whole object `key` given back: a moved or hidden prop is as the original again, an added prop or a
 /// race is gone. None when the mod has no such object.
 pub fn reset_object(map: &MapMod, pack: &str, kind: &str, key: &str) -> Option<MapMod> {
+    if kind == ROAD {
+        return reset_road(map, pack, key, None);
+    }
     let mut m = map.clone();
     if kind == RACE {
         let i = m.races.iter().position(|r| race_key(pack, &r.id) == key)?;

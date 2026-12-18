@@ -1,5 +1,5 @@
-//! Golden bytes: the wire format of protocol version 2 (0.11: the race messages; the room code's join exchange before
-//! them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
+//! Golden bytes: the wire format of protocol version 3 (0.12: version 2's race messages plus the did-not-finish report
+//! and result; the room code's join exchange before them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
 //! vectors, do not just edit them.
 
 use ob_net_proto::*;
@@ -76,6 +76,68 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
         ("pose-up", postcard::to_stdvec(&DatagramUp::Pose(pose)).unwrap()),
         ("pose-down", postcard::to_stdvec(&DatagramDown::Pose { player: 2, pose }).unwrap()),
         ("pong", postcard::to_stdvec(&DatagramDown::ClockPong { id: 9, client_us: 100, server_us: 200 }).unwrap()),
+        ("did-not-finish", postcard::to_stdvec(&ClientMsg::DidNotFinish).unwrap()),
+        (
+            "results-did-not-finish",
+            postcard::to_stdvec(&ServerMsg::Race(RaceEvent::Results {
+                setup: RaceSetup::sprint(7),
+                entries: vec![ResultEntry {
+                    player: 2,
+                    place: 1,
+                    status: FinishStatus::DidNotFinish,
+                    value: None,
+                    flagged: false,
+                }],
+            }))
+            .unwrap(),
+        ),
+        // Verified play, its own protocol version 1 (ALPN overbright-vp/1).
+        ("vp-hello", postcard::to_stdvec(&verified::VpUp::Hello { version: 1 }).unwrap()),
+        (
+            "vp-submit",
+            postcard::to_stdvec(&verified::VpUp::SubmitRun {
+                size: 300,
+                hash: [0xAB; 32],
+                sig: verified::Signature([1; 32], [2; 32]),
+            })
+            .unwrap(),
+        ),
+        ("vp-refused", postcard::to_stdvec(&verified::VpDown::Refused(verified::VpRefusal::TooLarge { max: 1000 })).unwrap()),
+        ("vp-sign-in-bytes", verified::sign_in_message(&[1; 32], &[2; 32], &[3; 32], &[4; 32])),
+        ("vp-run-bytes", verified::run_message(&[2; 32], &[5; 32], 258)),
+        // Trials (#733), appended to the same version: older messages keep their numbers.
+        ("vp-start-attempt", postcard::to_stdvec(&verified::VpUp::StartAttempt { trial: "tt-4701-f.c3".into() }).unwrap()),
+        (
+            "vp-attempt",
+            postcard::to_stdvec(&verified::VpDown::Attempt { trial: "daily-20261216".into(), token: [7; 32], expires: 1_797_466_500 })
+                .unwrap(),
+        ),
+        (
+            "vp-board-page",
+            postcard::to_stdvec(&verified::VpDown::BoardPage {
+                trial: "tt-4701-f.c3".into(),
+                from: 0,
+                total: 1,
+                rows: vec![verified::BoardRow {
+                    place: 1,
+                    name: "Ann".into(),
+                    key: [1; 8],
+                    ms: 48_832,
+                    mark: verified::Mark::Verified,
+                    run: [4; 32],
+                }],
+            })
+            .unwrap(),
+        ),
+        (
+            "vp-status",
+            postcard::to_stdvec(&verified::VpDown::Status {
+                hash: [3; 32],
+                state: verified::RunState::Verified { ms: 61_234, mark: verified::Mark::Verified },
+            })
+            .unwrap(),
+        ),
+        ("vp-attempt-word", verified::attempt_word(&[0xAB; 32]).into_bytes()),
     ]
 }
 
@@ -97,11 +159,24 @@ const GOLDEN: &[(&str, &str)] = &[
         "0002ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03",
     ),
     ("pong", "010964c801"),
+    ("did-not-finish", "0a"),
+    ("results-did-not-finish", "050200070100010201030000"),
+    ("vp-hello", "0001"),
+    ("vp-submit", "02ac02abababababababababababababababababababababababababababababababab01010101010101010101010101010101010101010101010101010101010101010202020202020202020202020202020202020202020202020202020202020202"),
+    ("vp-refused", "0403e807"),
+    ("vp-sign-in-bytes", "6f7665726272696768742076657269666965642d706c6179207369676e2d696e207631000101010101010101010101010101010101010101010101010101010101010101020202020202020202020202020202020202020202020202020202020202020203030303030303030303030303030303030303030303030303030303030303030404040404040404040404040404040404040404040404040404040404040404"),
+    ("vp-run-bytes", "6f7665726272696768742076657269666965642d706c61792072756e207631000202020202020202020202020202020202020202020202020202020202020202050505050505050505050505050505050505050505050505050505050505050502010000"),
+    ("vp-start-attempt", "070c74742d343730312d662e6333"),
+    ("vp-attempt", "070e6461696c792d3230323631323136070707070707070707070707070707070707070707070707070707070707070788a699b20d"),
+    ("vp-board-page", "090c74742d343730312d662e63330001010103416e6e0101010101010101c0fd02000404040404040404040404040404040404040404040404040404040404040404"),
+    ("vp-status", "08030303030303030303030303030303030303030303030303030303030303030302b2de0300"),
+    ("vp-attempt-word", "617474656d70743d61626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162"),
 ];
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 2);
+    assert_eq!(PROTOCOL_VERSION, 3);
+    assert_eq!(verified::VERIFIED_VERSION, 2);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
         for (n, b) in &v {

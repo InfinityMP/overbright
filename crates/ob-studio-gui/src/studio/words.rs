@@ -243,6 +243,62 @@ pub const ENGINE_USE_BUTTON: &str = "Use";
 pub const ENGINE_TYPE_A_CAR: &str = "Type a car type, or step through them with the arrows";
 pub const ENGINE_TYPE_A_FILE: &str = "Type the path of a GIN file";
 pub const ENGINE_STEP_KEYS: &str = "← → change the car or the levels";
+pub const MEDIA_SEARCH: &str = "Search the mod's sound and movie files by place or file name";
+pub const MEDIA_HINT: &str = "Your sound and movie files: Ctrl+Shift+M adds, Ctrl+Shift+T takes out, Ctrl+Shift+R puts back, Ctrl+E exports";
+pub const MEDIA_NONE: &str = "This mod has no sound or movie files yet. Add one with Add a file (Ctrl+Shift+M).";
+pub const MEDIA_NO_MOD: &str = "Open a mod first: the sound and movie files are the mod's own";
+pub const MEDIA_CHOOSE_FILE: &str = "Choose one of the mod's files first (Ctrl+Shift+T takes the chosen one out)";
+pub const PREVIEW_MEDIA: &str = "A sound or movie file of this mod";
+pub const MEDIA_ADD: &str = "Add a file…";
+pub const MEDIA_ADD_TITLE: &str = "Add a sound or a movie";
+pub const MEDIA_ADD_LINE: &str = "Replaces one of the game's sounds, speech lines or movies. Nothing is written until Add.";
+pub const MEDIA_REMOVE: &str = "Take out";
+pub const MEDIA_UNDO: &str = "Put back";
+pub const MEDIA_EXPORT: &str = "Export all";
+pub const MEDIA_KIND: &str = "What it replaces";
+pub const MEDIA_SOUND: &str = "A sound";
+pub const MEDIA_SPEECH: &str = "A speech line";
+pub const MEDIA_MOVIE: &str = "A movie";
+pub const MEDIA_FILE: &str = FILE;
+pub const MEDIA_FILE_HINT: &str = "The path of a WAV, FLAC, Ogg, Opus or MP3 file, or an AV1 or VP6 movie file";
+pub const MEDIA_BANK: &str = LABEL_BANK;
+pub const MEDIA_BANK_SOUND_HINT: &str = "Below SOUND, as the Sounds chip shows it: IG_GLOBAL/FX_Rain_MB";
+pub const MEDIA_BANK_SPEECH_HINT: &str = "UG2_Speech or nisaudio";
+pub const MEDIA_SLOT: &str = "Sound number";
+pub const MEDIA_SLOT_HINT: &str = "The sound's number in the bank";
+pub const MEDIA_ENTRY: &str = LABEL_ENTRY;
+pub const MEDIA_ENTRY_HINT: &str = "0x4024 or a number";
+pub const MEDIA_RECORD: &str = LABEL_LINE;
+pub const MEDIA_RECORD_HINT: &str = "The line's number";
+pub const MEDIA_MOVIE_NAME: &str = PREVIEW_MOVIE;
+pub const MEDIA_MOVIE_HINT: &str = "The game's name for it: Scene01, ealogo";
+pub const MEDIA_SOUNDTRACK: &str = "Soundtrack (IVF only)";
+pub const MEDIA_SOUNDTRACK_HINT: &str = "A sound file for an IVF movie; empty for none";
+pub const MEDIA_TYPE_A_FILE: &str = "Type the path of the file";
+pub const MEDIA_CHECKING: &str = "Reading the file…";
+pub const MEDIA_STEP_KEYS: &str = "← → change what it replaces";
+pub const MEDIA_LABEL_REPLACES: &str = "Replaces";
+pub const MEDIA_LABEL_FILE: &str = FILE;
+pub const MEDIA_LABEL_SIZE: &str = SIZE;
+pub const MEDIA_LABEL_HOLDS: &str = "Holds";
+pub const MEDIA_LABEL_CHECK: &str = "Check";
+/// "FE/FE_MB #3 is added to this mod" after an Add.
+pub fn media_added(place: &str, replaced: &[String]) -> String {
+    if replaced.is_empty() {
+        format!("{place} is added to this mod")
+    } else {
+        format!("{place} is added to this mod; the mod also has {}, and only one file plays for a place: take it out", replaced.join(", "))
+    }
+}
+pub fn media_removed(place: &str) -> String {
+    format!("{place} is taken out of this mod; Put back (Ctrl+Shift+R) returns it")
+}
+pub fn media_restored(files: &[String]) -> String {
+    format!("Put back: {}", files.join(", "))
+}
+pub fn media_exported(n: usize, to: &str) -> String {
+    format!("{n} media file{} written to {to}", if n == 1 { "" } else { "s" })
+}
 /// The Browser's Engine sounds: "Level 2".
 pub fn engine_level(l: usize) -> String {
     format!("Level {l}")
@@ -473,6 +529,7 @@ pub const BASE_TRACK: &str = "Base track";
 pub const BACKWARD: &str = "Backward";
 pub const SWITCH_DIRECTION_TIP: &str = "Run the race the other way round on its base track, as one undo step; the simulation itself changes nothing";
 pub const CHECKPOINTS: &str = "Checkpoints";
+pub const AI_LINE: &str = "AI line";
 pub const START_GRID: &str = "Start grid";
 pub const RACE: &str = "Race";
 pub const IMAGE: &str = "Image";
@@ -527,6 +584,12 @@ pub const MAG_SETUPS: &str = "Cover setups";
 pub const SHOW_CAMERAS: &str = "Showcase cameras";
 pub const SHOW_LIGHTS: &str = "Showcase lights";
 pub const SHOW_SETUPS: &str = "Showcase setups";
+/// The Data page's free-roam tabs (under [`WORLD_2`]), and the Changes page's words for their rows.
+pub const WORLD_PLACES: &str = "Places";
+pub const WORLD_DISTRICTS: &str = "Districts";
+pub const WORLD_PLACE: &str = "Place";
+pub const WORLD_DISTRICT: &str = "District";
+pub const SHOW_IN_DATA: &str = "Show in Data";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -766,6 +829,17 @@ pub const TELEMETRY: &str = "Telemetry";
 pub const THE_MOD_IS_NOT_OPEN_IN: &str = "The mod is not open in the map editor";
 pub const A_PROP_S_ADDRESS_IS_REGION: &str = "A prop's address is region/section/index";
 pub const NO_SUCH_PROP_IN_THIS_REGION: &str = "No such prop in this region";
+pub const NO_SUCH_ROAD: &str = "No such road in this region";
+pub const ROAD_POINT: &str = "Point";
+pub const ROAD_WIDTH: &str = "Width at";
+pub const ROAD_SPLIT: &str = "Split at";
+pub const FORWARD_LANES: &str = "Forward lanes";
+pub const BACKWARD_LANES: &str = "Backward lanes";
+pub const TRAFFIC_SPEED: &str = "Traffic speed";
+pub const RACERS_ENTER: &str = "Racers enter";
+pub const ROAD_JOINS: &str = "Joins";
+pub const ROAD_START_JOINS: &str = "Start joins";
+pub const ROAD_END_JOINS: &str = "End joins";
 pub const NO_SUCH_RACE_IN_THIS_MOD: &str = "No such race in this mod";
 pub const ROW_SAVED: &str = "Saved";
 pub const ROW_OPEN_FOR: &str = "Open for";
@@ -820,11 +894,15 @@ pub const PICK_CANCELLED: &str = "Pick cancelled";
 pub fn looks_sub(painted: usize, textures: usize, region: &str) -> String {
     format!("{painted} painted · {textures} textures in {region}")
 }
-/// The mod's UI art (HUD and Looks sub-lines): how many UI textures and fonts its folder replaces.
-pub fn ui_art_sub(textures: usize, fonts: usize) -> String {
+/// The mod's UI art (HUD and Looks sub-lines): how many UI textures, fonts and menu packages its folder changes.
+pub fn ui_art_sub((textures, fonts, packages): (usize, usize, usize)) -> String {
     let t = if textures == 1 { "1 UI texture".to_string() } else { format!("{textures} UI textures") };
     let f = if fonts == 1 { "1 font".to_string() } else { format!("{fonts} fonts") };
-    format!("{t}, {f}")
+    match packages {
+        0 => format!("{t}, {f}"),
+        1 => format!("{t}, {f}, 1 menu package"),
+        n => format!("{t}, {f}, {n} menu packages"),
+    }
 }
 pub const UI_ART: &str = "UI art from this mod";
 /// Looks: how many models draw a texture.
@@ -1177,11 +1255,15 @@ pub const SAVES_STATS: &str = "Statistics";
 pub const SAVES_DRAFT: &str = "Draft";
 pub const SAVES_DISCARD: &str = "Discard";
 pub const SAVES_APPLY_BACKUP: &str = "Applied to the copy; its earlier state is kept as a backup";
+pub const SAVES_RISK_HEAD: &str = "This could break the career";
+pub const SAVES_RISK_AGAIN: &str = "This edit could break the career (see the Draft lines). Apply again to write it anyway; Undo brings the copy back";
 pub const SAVES_UNDO_APPLY: &str = "Undo the last apply";
 pub const SAVES_LAST_APPLY: &str = "Last apply";
 pub const SAVES_UNDONE: &str = "The copy is back to its earlier state";
 pub const SAVES_NOTHING_TO_UNDO: &str = "No earlier state to go back to";
 pub const SAVES_EXPERIMENTAL: &str = "Experimental";
+/// Under a Data table that has experimental columns (shared with `data show`).
+pub const DATA_EXPERIMENTAL_NOTE: &str = ob_studio::data::EXPERIMENTAL_NOTE;
 pub const SAVES_EXPERIMENTAL_NOTE: &str = "Experimental fields are written where the file keeps them, but what the game does with an unusual value is not traced. They change the copy only.";
 pub const SAVES_ESC_AGAIN: &str = "The draft is not applied: Esc again closes the copy and drops it";
 pub const SAVES_ENTER_TO_TYPE: &str = "Enter types a new value; on and off fields switch with Enter";
@@ -1362,6 +1444,15 @@ pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
 pub const CARS_MAKE: &str = "Make a car";
 pub const CARS_COPY_OF: &str = "Copy of";
 pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
+pub const CARS_UNLOCK: &str = "Unlocked by";
+pub const CARS_UNLOCK_HINT: &str = "From the start; Enter, then type a career event (S2_CIRCUIT_3)";
+pub const CARS_SET_UNLOCK: &str = "Use the unlock";
+pub const CARS_ENGINE: &str = "Engine sound of";
+pub const CARS_ZERO_60: &str = "0–60 factor";
+pub const CARS_ZERO_100: &str = "0–100 factor";
+pub const CARS_TABLES_COPIED: &str = "The copied car's";
+pub const CARS_FACTOR_HINT: &str = "The copied car's; Enter, then type a number (0.95)";
+pub const CARS_SET_TABLES: &str = "Use the engine and times";
 pub const CARS_MAKE_COPY: &str = "Make the copy";
 pub const CARS_TYPE_A_NAME: &str = "Type a name for the new car first";
 pub const CARS_THIS_MODS: &str = "This mod's cars";
@@ -1442,9 +1533,42 @@ pub fn build_kept(name: &str) -> String {
 pub fn cars_in_game(n: usize) -> String {
     format!("{n} cars in the game")
 }
+/// "Offered once S2_CIRCUIT_3 is won" (the car lot).
+pub fn cars_unlock_value(event: &str) -> String {
+    format!("{event} (car lot)")
+}
+/// "OBTEST is offered in the car lot once S2_CIRCUIT_3 is won".
+pub fn cars_unlock_set(name: &str, event: Option<&str>) -> String {
+    match event {
+        Some(e) => format!("{name} is offered in the car lot once {e} is won"),
+        None => format!("{name} is offered in the car lot from the start"),
+    }
+}
+pub fn cars_step_unlock(name: &str) -> String {
+    format!("Set the unlock of car {name}")
+}
 /// "copy of TAXI".
 pub fn cars_copy_of(src: &str) -> String {
     format!("copy of {src}")
+}
+/// "copy of TAXI · unlocked by S2_CIRCUIT_3 · engine of RX7 · 0–60 ×0.95".
+pub fn cars_line(c: &ob_studio::cars::AddedCar) -> String {
+    let unlock = c.unlock.as_deref().map_or(String::new(), |u| format!(" · unlocked by {u}"));
+    format!("{}{unlock}{}", cars_copy_of(&c.copy_of), cars_tables(&c.tables))
+}
+/// " · engine of RX7 · 0–60 ×0.95 · 0–100 ×1.1"; nothing for a car with none of its own.
+fn cars_tables(t: &ob_assets::car::registry::Tables) -> String {
+    let factor = |what: &str, v: Option<f32>| v.map_or(String::new(), |v| format!(" · {what} ×{v}"));
+    t.engine.as_deref().map_or(String::new(), |e| format!(" · engine of {e}"))
+        + &factor("0–60", t.zero_60_factor)
+        + &factor("0–100", t.zero_100_factor)
+}
+/// "OBTEST · engine of RX7 · 0–60 ×0.95", or that it has the copied car's.
+pub fn cars_tables_set(name: &str, t: &ob_assets::car::registry::Tables) -> String {
+    if t.is_empty() { format!("{name} has the copied car's engine sound and 0–60 factors") } else { format!("{name}{}", cars_tables(t)) }
+}
+pub fn cars_step_tables(name: &str) -> String {
+    format!("Set the engine and times of car {name}")
 }
 /// "Made HARBOUR_TAXI as a copy of TAXI".
 pub fn cars_made(name: &str, src: &str) -> String {
@@ -1538,6 +1662,9 @@ pub const ALL: &[&str] = &[
     CARS_MAKE,
     CARS_COPY_OF,
     CARS_NAME_HINT,
+    CARS_UNLOCK,
+    CARS_UNLOCK_HINT,
+    CARS_SET_UNLOCK,
     CARS_MAKE_COPY,
     CARS_TYPE_A_NAME,
     CARS_THIS_MODS,
@@ -1650,12 +1777,15 @@ pub const ALL: &[&str] = &[
     SAVES_DRAFT,
     SAVES_DISCARD,
     SAVES_APPLY_BACKUP,
+    SAVES_RISK_HEAD,
+    SAVES_RISK_AGAIN,
     SAVES_UNDO_APPLY,
     SAVES_LAST_APPLY,
     SAVES_UNDONE,
     SAVES_NOTHING_TO_UNDO,
     SAVES_EXPERIMENTAL,
     SAVES_EXPERIMENTAL_NOTE,
+    DATA_EXPERIMENTAL_NOTE,
     SAVES_ESC_AGAIN,
     SAVES_ENTER_TO_TYPE,
     SAVES_BANK,
@@ -1871,6 +2001,38 @@ pub const ALL: &[&str] = &[
     ENGINE_USE_BUTTON,
     ENGINE_TYPE_A_CAR,
     ENGINE_TYPE_A_FILE,
+    MEDIA_SEARCH,
+    MEDIA_HINT,
+    MEDIA_NONE,
+    MEDIA_NO_MOD,
+    MEDIA_CHOOSE_FILE,
+    PREVIEW_MEDIA,
+    MEDIA_ADD,
+    MEDIA_ADD_TITLE,
+    MEDIA_ADD_LINE,
+    MEDIA_REMOVE,
+    MEDIA_UNDO,
+    MEDIA_EXPORT,
+    MEDIA_KIND,
+    MEDIA_SOUND,
+    MEDIA_SPEECH,
+    MEDIA_MOVIE,
+    MEDIA_FILE_HINT,
+    MEDIA_BANK_SOUND_HINT,
+    MEDIA_BANK_SPEECH_HINT,
+    MEDIA_SLOT,
+    MEDIA_SLOT_HINT,
+    MEDIA_ENTRY_HINT,
+    MEDIA_RECORD_HINT,
+    MEDIA_MOVIE_HINT,
+    MEDIA_SOUNDTRACK,
+    MEDIA_SOUNDTRACK_HINT,
+    MEDIA_TYPE_A_FILE,
+    MEDIA_CHECKING,
+    MEDIA_STEP_KEYS,
+    MEDIA_LABEL_REPLACES,
+    MEDIA_LABEL_HOLDS,
+    MEDIA_LABEL_CHECK,
     ENGINE_STEP_KEYS,
     BENCH_CAR_FIRST,
     RPM_TABLE,
@@ -2118,6 +2280,7 @@ pub const ALL: &[&str] = &[
     BACKWARD,
     SWITCH_DIRECTION_TIP,
     CHECKPOINTS,
+    AI_LINE,
     START_GRID,
     RACE,
     IMAGE,
@@ -2167,6 +2330,11 @@ pub const ALL: &[&str] = &[
     CAREER_TRICKS,
     CAREER_TRACKS,
     MAGAZINES_TAB,
+    WORLD_PLACES,
+    WORLD_DISTRICTS,
+    WORLD_PLACE,
+    WORLD_DISTRICT,
+    SHOW_IN_DATA,
     MAG_CAMERAS,
     MAG_SETUPS,
     SHOW_CAMERAS,
@@ -2402,6 +2570,17 @@ pub const ALL: &[&str] = &[
     THE_MOD_IS_NOT_OPEN_IN,
     A_PROP_S_ADDRESS_IS_REGION,
     NO_SUCH_PROP_IN_THIS_REGION,
+    NO_SUCH_ROAD,
+    ROAD_POINT,
+    ROAD_WIDTH,
+    ROAD_SPLIT,
+    FORWARD_LANES,
+    BACKWARD_LANES,
+    TRAFFIC_SPEED,
+    RACERS_ENTER,
+    ROAD_JOINS,
+    ROAD_START_JOINS,
+    ROAD_END_JOINS,
     NO_SUCH_RACE_IN_THIS_MOD,
     ROW_SAVED,
     ROW_OPEN_FOR,

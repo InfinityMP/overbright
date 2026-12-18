@@ -29,7 +29,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
-use ob_formats::formats::zam::PartAnimations;
+use ob_formats::formats::part_anim_data::PartAnimations;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -233,7 +233,7 @@ fn seconds(anims: Option<&PartAnimations>, channel: usize, speed: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::zam::Animation;
+    use ob_formats::formats::part_anim_data::Animation;
 
     fn anims() -> PartAnimations {
         let turn = |a: f32| Quat::from_rotation_y(a.to_radians());
@@ -288,7 +288,7 @@ mod tests {
     fn door_requests_match_original_authored_duration_oracle() {
         let mut anims=PartAnimations { pivots:vec![Mat4::IDENTITY;21],..Default::default() };
         for channel in [2,3] {
-            for (variant,(name,_)) in ob_formats::formats::zam::NAMES[channel].iter().enumerate() {
+            for (variant,(name,_)) in ob_formats::formats::part_anim_data::NAMES[channel].iter().enumerate() {
                 // Captured RX8 headers: REG/SUICIDE 30, SCISSOR/WIDE 28.
                 anims.animations.insert((*name).into(),Animation { frames:if matches!(variant,0|2) {30} else {28},..Default::default() });
             }

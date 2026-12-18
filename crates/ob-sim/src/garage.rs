@@ -29,9 +29,9 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Vec2, Vec3};
 
 use ob_assets::car::Wheel;
-use ob_formats::formats::bundle::{chunks, walk};
+use ob_asset_format::scene_files;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use ob_assets::world::{Placement, World};
 
 /// The platform `name`'s file, FRONTEND/PLATFORMS/<name>.BIN (its name
@@ -687,20 +687,12 @@ fn front_end_pack_picks(root: &Path, wanted: &[u32]) -> Option<std::sync::Arc<Ve
     Some(picked)
 }
 
-/// [`front_end_pack_picks`] without the memo: FrontB.lzc read, decompressed
-/// and walked.
+/// [`front_end_pack_picks`] without the memo: from the base set's open items, else FrontB.lzc read, decompressed and
+/// walked.
 fn front_end_pack_scan(root: &Path, wanted: &[u32]) -> Option<Vec<Texture>> {
-    let raw = ob_core::game_fs::read(root, "FRONTEND/FrontB.lzc").ok()?;
-    let front = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw) } else { Ok(raw) }.ok()?;
+    let front = ob_core::game_fs::path(root, "FRONTEND/FrontB.lzc");
+    let picked = ob_asset_format::ui::textures_where(&front, &|h| wanted.contains(&h)).ok()?;
     FRONT_PACK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut picked = Vec::new();
-    walk(chunks(&front, 0), &mut |c| {
-        if c.id == 0xB330_0000
-            && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack(c)
-        {
-            picked.extend(ts.into_iter().filter(|t| wanted.contains(&t.hash)));
-        }
-    });
     Some(picked)
 }
 
@@ -708,7 +700,7 @@ fn front_end_pack_scan(root: &Path, wanted: &[u32]) -> Option<Vec<Texture>> {
 #[cfg(test)]
 static FRONT_PICKS_KEYS: std::sync::Mutex<Vec<Vec<u32>>> = std::sync::Mutex::new(Vec::new());
 
-/// How many times [`front_end_pack_picks`] decompressed FrontB.lzc.
+/// How many times [`front_end_pack_picks`] read FrontB.lzc's textures.
 static FRONT_PACK_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl GlobalbResident {
@@ -739,14 +731,7 @@ impl GlobalbResident {
         // (0x61ACF0, `ob_assets::glow::texture_hashes`).
         let neon = bin_hash(ob_assets::shadow::NEON_TUBE_TEXTURE);
         let glows = ob_assets::glow::texture_hashes();
-        let mut textures = Vec::new();
-        walk(chunks(&globalb, 0), &mut |c| {
-            if c.id == 0xB330_0000
-                && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack(c)
-            {
-                textures.extend(ts.into_iter().filter(|t| t.hash == neon || glows.contains(&t.hash)));
-            }
-        });
+        let textures = scene_files::bundle_textures(&globalb, |t| t.hash == neon || glows.contains(&t.hash));
         Some(GlobalbResident { emitters, textures })
     }
 }
@@ -760,36 +745,7 @@ impl Platform {
     pub fn load(root: &Path, name: &str) -> Result<Platform> {
         let path = platform_file(root, name)?;
         let data = ob_core::game_fs::read_file(&path)?;
-        let mut solids = Vec::new();
-        let mut textures = HashMap::new();
-        let mut faces: [Option<Texture>; 6] = Default::default();
-        let mut error = None;
-        let mut open = ob_assets::open_lists::Lists::of(&path);
-        walk(chunks(&data, 0), &mut |c| match c.id {
-            0x8013_4000 => match open.next(c) {
-                Ok(s) => solids.extend(s),
-                Err(e) => error = Some(e),
-            },
-            0xB330_0000 => match ob_formats::formats::texture::parse_texture_pack(c) {
-                Ok(ts) => {
-                    for t in ts {
-                        match ob_formats::formats::magazines::ENVMAP_FACES.iter().position(|f| bin_hash(f) == t.hash) {
-                            Some(i) => {
-                                faces[i].get_or_insert(t);
-                            }
-                            None => {
-                                textures.entry(t.hash).or_insert(t);
-                            }
-                        }
-                    }
-                }
-                Err(e) => error = Some(e),
-            },
-            _ => {}
-        });
-        if let Some(e) = error {
-            return Err(e.context(format!("{}", path.display())));
-        }
+        let scene_files::PlatformFile { solids, mut textures, faces } = scene_files::platform(&path, &data)?;
         // The scene's particle effects: like any bundle, the platform file's
         // descriptions (0x35021) join GLOBALB's resident ones (0x491C70 →
         // the list 0x830D08) and its placed emitters (0x35020; SHOWROOM's
@@ -806,12 +762,7 @@ impl Platform {
             }
         }
         emitters.add(&data);
-        let mut placed_emitters = Vec::new();
-        walk(chunks(&data, 0), &mut |c| {
-            if c.id == ob_assets::particles::PLACED_EMITTERS {
-                placed_emitters.extend(ob_assets::particles::parse_placed(c.aligned(16)));
-            }
-        });
+        let placed_emitters = ob_asset_format::world_effects::file_emitters(&data);
         // Also the car effects' (GLOBALB's emitter records, cloned by
         // 0x48B8B0 for the FE car's purge test: SFX_SMOKE_B_CS).
         let wanted: Vec<u32> = placed_emitters

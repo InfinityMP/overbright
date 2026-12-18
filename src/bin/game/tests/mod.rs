@@ -6,8 +6,14 @@ pub(crate) mod testkit;
 mod basics;
 #[cfg(test)]
 mod online_e2e;
+pub(crate) mod trial_parity;
+mod trials_e2e;
+
+#[cfg(test)]
+mod online_drift;
 mod dyno_audio;
 mod engine_assign;
+mod own_engine;
 mod encounters;
 // Free roam's encounter racers loaded ahead in the menus.
 #[cfg(test)]
@@ -55,6 +61,9 @@ mod free_purge;
 mod hood_shift_volume;
 mod physics_ai;
 mod race_route;
+// A map mod's roads: opponents, traffic and the GPS on an added road.
+#[cfg(test)]
+mod road_edits;
 // The crash camera in free roam.
 #[cfg(test)]
 mod roam_crash_camera;
@@ -77,6 +86,7 @@ mod rng;
 mod saves_shops;
 mod scene_audio;
 mod moved_places;
+mod districts;
 mod scenes;
 // A tick's settings and a frame's (docs/developing/frame-settings.md).
 #[cfg(test)]

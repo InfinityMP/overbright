@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 /// Values computed once a run for their key, by whichever thread asks
 /// first; a thread asking while one is being computed waits for it (the
@@ -12,10 +13,10 @@ pub(crate) struct Memo<K, V>(pub(crate) std::sync::Mutex<Option<HashMap<K, MemoC
 /// threads.
 #[derive(Default)]
 pub(crate) struct Caches {
-    /// [`free_roam_routes`]'s networks.
-    pub(crate) free_roam: Memo<(PathBuf, u32), ob_formats::formats::ai_routes::RouteFile>,
+    /// [`free_roam_routes`]'s networks, by the career's stage and the version of the mods' road edits.
+    pub(crate) free_roam: Memo<(PathBuf, u32, u64), ob_formats::formats::route_data::RouteFile>,
     /// [`encounter_routes`]'s routes.
-    pub(crate) encounter: Memo<(PathBuf, u32, Option<(usize, bool, usize)>), ob_sim::ai::route::AiRoutes>,
+    pub(crate) encounter: Memo<(PathBuf, u32, Option<(usize, bool, usize)>, u64), ob_sim::ai::route::AiRoutes>,
     /// [`typed_cameras`]'s groups.
     pub(crate) typed_cameras: std::sync::OnceLock<std::sync::Arc<Vec<CameraGroup>>>,
     /// FrontB's light setups (`frontend_rig_hash`).
@@ -50,26 +51,20 @@ impl<K: std::hash::Hash + Eq, V> Memo<K, V> {
 }
 
 /// RoutesFreeRoam.bin pruned as free roam loads it for career `stage`
-/// (`RouteFile::finalize_free_roam_paths` with PathsFreeRoam.bin): the same
+/// (`route_files::free_roam_routes` with PathsFreeRoam.bin): the same
 /// files give the same network, so it is made once a run (it took ~17 ms
 /// at every free roam start, twice: the traffic's and the encounters').
 pub(crate) fn free_roam_routes(
     caches: &Caches,
     root: &std::path::Path,
     stage: u32,
-) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>> {
-    caches.free_roam.get((root.to_path_buf(), stage), || {
+) -> Result<std::sync::Arc<ob_formats::formats::route_data::RouteFile>> {
+    caches.free_roam.get((root.to_path_buf(), stage, ob_map::tools::map::roads::version()), || {
         let path = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/RoutesFreeRoam.bin"));
-        let mut file = ob_formats::formats::ai_routes::RouteFile::parse(
-            &ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?,
-        );
+        let routes = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
         let paths = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
-        file.finalize_free_roam_paths(
-            &ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?,
-            4000,
-            stage,
-        );
-        Ok(file)
+        let paths = ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?;
+        Ok(ob_asset_format::route_files::free_roam_routes(&routes, &paths, 4000, stage))
     })
 }
 
@@ -85,7 +80,7 @@ pub(crate) fn encounter_routes(
     speeds: Option<(usize, bool, usize)>,
 ) -> Result<std::sync::Arc<ob_sim::ai::route::AiRoutes>> {
     let speeds = speeds.filter(|_| curves.is_some());
-    caches.encounter.get((root.to_path_buf(), stage, speeds), || {
+    caches.encounter.get((root.to_path_buf(), stage, speeds, ob_map::tools::map::roads::version()), || {
         let file = (*free_roam_routes(caches, root, stage)?).clone();
         let mut routes = ob_sim::ai::route::AiRoutes {
             file,
@@ -108,8 +103,27 @@ pub(crate) fn typed_cameras(caches: &Caches, root: &std::path::Path) -> std::syn
     caches
         .typed_cameras
         .get_or_init(|| {
-            let Ok(data) = ob_core::game_fs::read(&root, "GLOBAL/InGameCommon.bun") else { return Default::default() };
-            std::sync::Arc::new(chunks(&data, 0).find(|c| c.id == ob_formats::formats::camera_tracks::TYPED_CAMERAS).and_then(|c| parse_camera_tracks(c).ok()).unwrap_or_default())
+            std::sync::Arc::new(ob_assets::cameras::groups(root, "GLOBAL/InGameCommon.bun", ob_formats::formats::camera_data::TYPED_CAMERAS))
         })
         .clone()
+}
+
+/// The run's caches and the game folder as the world crate's route source (`ob_world::encounters::RouteCache`).
+pub(crate) struct GameRoutes {
+    pub(crate) caches: std::sync::Arc<Caches>,
+    pub(crate) root: PathBuf,
+}
+
+impl ob_world::encounters::RouteCache for GameRoutes {
+    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::route_data::RouteFile>> {
+        free_roam_routes(&self.caches, &self.root, stage)
+    }
+    fn encounter(
+        &self,
+        stage: u32,
+        curves: Option<&ob_sim::ai::route::ClassCurves>,
+        speeds: Option<(usize, bool, usize)>,
+    ) -> Result<std::sync::Arc<ob_sim::ai::route::AiRoutes>> {
+        encounter_routes(&self.caches, &self.root, stage, curves, speeds)
+    }
 }

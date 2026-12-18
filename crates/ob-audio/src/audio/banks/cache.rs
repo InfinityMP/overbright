@@ -1,5 +1,5 @@
 use super::abk::Bank;
-use crate::audio::collision::{Stitch, parse_stitches};
+use ob_asset_format::stitches::{self, Stitch};
 use crate::audio::aems::Events;
 use crate::audio::fe::Sample;
 use std::collections::HashMap;
@@ -28,7 +28,10 @@ pub fn shared_bank(root: &Path, path: &str) -> Option<Arc<Bank>> {
     let t = std::time::Instant::now();
     let bank = match ob_core::game_fs::read(root, path) {
         Ok(bytes) => match Bank::parse(bytes) {
-            Some(b) => Arc::new(b),
+            Some(mut b) => {
+                apply_pack_sounds(&mut b, path);
+                Arc::new(b)
+            }
             None => return unreadable(path, "it is not a sound bank Overbright can read (a replaced file in another format?)"),
         },
         Err(e) => return unreadable(path, &e.to_string()),
@@ -46,6 +49,30 @@ pub fn shared_bank(root: &Path, path: &str) -> Option<Arc<Bank>> {
     }
     all.insert(key, Arc::downgrade(&bank));
     Some(bank)
+}
+
+/// The sounds the mounted mod packs bring for the bank at `path` (`SOUND/IG_GLOBAL/FX_Rain_MB.abk`), laid over its
+/// slots (docs/modding/pack-sounds.md). With no pack that holds a sound for this bank nothing changes: the bank is the
+/// file's parse. A file that does not decode, or a slot the bank does not have, is named in the log and left alone.
+pub fn apply_pack_sounds(bank: &mut Bank, path: &str) {
+    use ob_assets::mod_packs::sounds;
+    let roots = ob_assets::mod_packs::overlay_roots();
+    if roots.is_empty() {
+        return;
+    }
+    let Some(key) = sounds::bank_key(path) else { return };
+    for (slot, (pack, file)) in sounds::bank_files(&roots, &key) {
+        match sounds::load(&file) {
+            Ok(l) => {
+                if bank.replace_slot(slot as usize, l.rate, l.mono_16bit_scale().into()) {
+                    log::info!("sound {key} #{slot}: replaced by {} from mod pack {pack}", file.display());
+                } else {
+                    log::warn!("sound {key} #{slot}: {} of mod pack {pack} is for a sound the bank does not have; ignored", file.display());
+                }
+            }
+            Err(e) => log::warn!("sound {key} #{slot}: {} of mod pack {pack} cannot be played ({e}); the original sound plays", file.display()),
+        }
+    }
 }
 
 /// A bank that cannot be read or parsed: its sounds stay silent (as before), and the log says which file and why,
@@ -129,7 +156,7 @@ impl CarFxSounds {
         let mut out: Players = Vec::new();
         for &p in &m.players {
             let at = m.code.1 + p;
-            let idx = ob_formats::formats::bundle::read_u32(&b.data, at + 0x14) as i32;
+            let idx = ob_formats::formats::reader::read_u32(&b.data, at + 0x14) as i32;
             let idx = idx.clamp(0, list.len().saturating_sub(1) as i32) as usize;
             let looped = list
                 .get(idx)
@@ -189,14 +216,14 @@ pub struct StitchBanks {
 /// file read once; the stitch banks and the collision sounds share them).
 static STITCHES: std::sync::Mutex<Vec<(std::path::PathBuf, Arc<[Vec<Stitch>; 2]>)>> = std::sync::Mutex::new(Vec::new());
 
-/// [`parse_stitches`] of `root`'s InGameCommon.bun, shared; `None` when
+/// [`stitches::load`] of `root`'s InGameCommon.bun, shared; `None` when
 /// the file cannot be read (asked again next time).
 pub fn shared_stitches(root: &Path) -> Option<Arc<[Vec<Stitch>; 2]>> {
     let mut all = STITCHES.lock().unwrap();
     if let Some((_, s)) = all.iter().find(|(r, _)| r == root) {
         return Some(s.clone());
     }
-    let s = Arc::new(parse_stitches(&ob_core::game_fs::read(root, "GLOBAL/InGameCommon.bun").ok()?));
+    let s = Arc::new(stitches::load(root)?);
     all.push((root.to_path_buf(), s.clone()));
     Some(s)
 }
@@ -249,7 +276,7 @@ mod read_once_tests {
         }
         assert!(held.iter().all(|b| Arc::ptr_eq(b.banks[0].as_ref().unwrap(), held[0].banks[0].as_ref().unwrap())));
         // The shared parse is the file's.
-        let fresh = parse_stitches(&ob_core::game_fs::read(&root, "GLOBAL/InGameCommon.bun").unwrap());
+        let fresh = stitches::load(&root).unwrap();
         assert_eq!(format!("{:?}", *held[0].stitches), format!("{fresh:?}"));
         let bank = Bank::parse(ob_core::game_fs::read(&root, "SOUND/IG_GLOBAL/MB_Stitch_Whoosh.abk").unwrap()).unwrap();
         assert_eq!(format!("{:?}", held[1].banks[1].as_deref().unwrap()), format!("{bank:?}"));

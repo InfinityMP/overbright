@@ -449,9 +449,7 @@ fn car_pipelines(
                 // Alpha-to-coverage with the Graphics page's MSAA; LOD Fade
                 // (clone deviation): the `_fade` forms add the screen-door
                 // dither, discarded per pixel at 1 sample, with MSAA a
-                // per-sample mask (`_ms`; ANDed with the coverage's). The
-                // mask forms are invalid Vulkan SPIR-V as naga writes them,
-                // so the 1-sample forms do not write it.
+                // per-sample mask (`_ms`; ANDed with the coverage's).
                 // (The discard forms where the sample-mask forms are not built, #682.)
                 entry_point: Some(match (alpha_test, mode.coverage, fade, mode.samples > 1 && mask_ok) {
                     (true, true, false, _) => "fs_alpha_coverage",

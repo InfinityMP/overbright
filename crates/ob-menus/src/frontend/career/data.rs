@@ -1,6 +1,7 @@
 //! The career tables (chunk 0x80034A10) and their loader.
 
 use super::*;
+use ob_asset_format::game_tables::{self, CareerFile, EventRecord, PickupRecord, StageRecord};
 
 pub struct CareerData {
     pub events: Vec<Event>,
@@ -22,7 +23,7 @@ pub struct CareerData {
     /// The car types that are SUVs (car type +0x88A).
     pub suvs: std::collections::HashSet<String>,
     /// The part cost table (0x34A1C): visual points, prices, unlocks.
-    pub costs: ob_formats::formats::parts::CostTable,
+    pub costs: ob_formats::formats::part_data::CostTable,
     /// The performance packages (0x34A15).
     pub packages: Vec<ob_assets::performance::Package>,
     /// The shops (0x34A12).
@@ -56,17 +57,9 @@ pub struct Bank {
     pub trigger: u32,
 }
 
-impl Bank {
-    pub fn parse(body: &[u8]) -> Vec<Bank> {
-        body.chunks_exact(12)
-            .map(|r| Bank {
-                cash: read_u16(r, 0),
-                condition: r[2],
-                flag: r[3],
-                value: read_u32(r, 4),
-                trigger: read_u32(r, 8),
-            })
-            .collect()
+impl From<PickupRecord> for Bank {
+    fn from(r: PickupRecord) -> Bank {
+        Bank { cash: r.cash, condition: r.condition, flag: r.flag, value: r.value, trigger: r.trigger }
     }
 }
 
@@ -129,23 +122,20 @@ pub struct StageDef {
     pub skill: (f32, f32),
 }
 
-impl StageDef {
-    /// One 0x50-byte record. The sponsor count (+0x01) is clamped to the
-    /// five hash slots +0x08…+0x1B (and `sponsor_wins`' five entries): a
-    /// damaged or modified count no longer reads past the record.
-    pub(super) fn parse(r: &[u8]) -> StageDef {
+impl From<StageRecord> for StageDef {
+    fn from(r: StageRecord) -> StageDef {
         StageDef {
-            stage: r[0],
-            outrun_bank: read_u16(r, 2) as i16,
-            cover_cash: read_u16(r, 4) as i16,
-            sponsors: (0..(r[1] as usize).min(5)).map(|i| read_u32(r, 8 + i * 4)).collect(),
-            final_event: read_u32(r, 0x28),
-            required: r[0x40] as i8,
-            sponsor_wins: std::array::from_fn(|i| read_u16(r, 0x1C + i * 2) as i16),
-            caps: [0x30, 0x31, 0x33, 0x34, 0x32, 0x37].map(|o| r[o] as i8),
-            always_cap: r[0x41] as i8,
-            skill_wins: read_u16(r, 0x42) as i16,
-            skill: (read_f32(r, 0x44), read_f32(r, 0x48)),
+            stage: r.stage,
+            outrun_bank: r.outrun_bank,
+            cover_cash: r.cover_cash,
+            sponsors: r.sponsors,
+            final_event: r.final_event,
+            required: r.required,
+            sponsor_wins: r.sponsor_wins,
+            caps: r.caps,
+            always_cap: r.always_cap,
+            skill_wins: r.skill_wins,
+            skill: r.skill,
         }
     }
 }
@@ -244,253 +234,135 @@ impl Milestone {
     }
 }
 
+/// The event the career table's record `index` describes.
+fn event(index: usize, r: EventRecord) -> Event {
+    let (track, variant, laps) = r.slots[0];
+    Event {
+        index,
+        name: r.name,
+        movie: r.movie,
+        won_movie: r.won_movie,
+        kind: EventKind::from(r.kind),
+        category: match r.category {
+            0 => Category::Scripted,
+            1 => Category::Sponsor,
+            2 => Category::Url,
+            3 => Category::Normal,
+            v => Category::Other(v),
+        },
+        stage: r.stage,
+        track,
+        variant,
+        laps,
+        reward: r.reward,
+        marker: r.marker,
+        unlock: r.unlock,
+        tier: r.tier,
+        suv: r.suv,
+        requirement: r.requirement,
+        always: r.always,
+        traffic: r.traffic,
+        throttle: r.throttle,
+        races: r.slots[..r.races].to_vec(),
+        opponents: r
+            .opponents
+            .into_iter()
+            .map(|o| Opponent { name: o.name, mode: o.mode, skill: o.skill, car: o.car, difficulty: o.difficulty, block: o.block })
+            .collect(),
+        goals: r.goals,
+        sender: r.sender,
+    }
+}
+
 impl CareerData {
     /// Reads the performance packages again (the packs' `records/part.toml` overlays changed under a running game).
     /// Nothing else of the career data is touched.
     pub fn reload_packages(&mut self, root: &Path) -> Result<()> {
-        let file = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
-        let data = ob_formats::formats::jdlz::decompress(&file)?;
-        let career = chunks(&data, 0).find(|c| c.id == 0x8003_4A10).context("no career chunk")?;
-        self.packages = career.child(0x34A15).map(|c| ob_assets::performance::parse(c.body)).unwrap_or_default();
+        let file = CareerFile::packed(root)?;
+        let tables = file.tables(&ob_assets::car::overlay_career_body)?;
+        self.packages = tables.package_records().map(ob_assets::performance::parse).unwrap_or_default();
         Ok(())
-    }
-
-    /// The bytes the career tables are read from: the unpacked `GlobalB.lzc`, or `GLOBALB.BUN` when the base set
-    /// holds the career as open files (the layer rebuilds it from them; the two are the same file otherwise).
-    fn source(root: &Path) -> Result<Vec<u8>> {
-        if ob_assets::car::career_open() {
-            return Ok(ob_core::game_fs::read(root, "GLOBAL/GLOBALB.BUN")?);
-        }
-        let file = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
-        Ok(ob_formats::formats::jdlz::decompress(&file)?)
     }
 
     /// The career data of `root`; also sets the game's region from its
     /// CARS folder ([`ob_core::region::init`]), which the car lists follow.
     pub fn load(root: &Path) -> Result<CareerData> {
         ob_core::region::init(root);
-        let data = Self::source(root)?;
-        let career = chunks(&data, 0).find(|c| c.id == 0x8003_4A10).context("no career chunk")?;
-        let pool = career.child(0x34A1D).map_or(&[][..], |c| c.body);
+        let file = CareerFile::open(root)?;
         // The packs' record overlays (docs/modding/asset-format/records.md) apply to each table's records.
-        use ob_assets::car::career_kinds as rk;
-        let overlaid = |kind: &str, body| ob_assets::car::overlay_career_body(kind, body, pool);
-        let string = |at: u32| -> String {
-            let at = at as usize;
-            if at >= pool.len() {
-                return String::new();
-            }
-            let end = pool[at..].iter().position(|&b| b == 0).map_or(pool.len(), |e| at + e);
-            String::from_utf8_lossy(&pool[at..end]).into_owned()
-        };
-        let events_chunk = career.child(0x34A11).context("no events")?;
-        let events_body = overlaid(rk::EVENT, events_chunk.body);
-        let events = events_body
-            .chunks_exact(0x88)
-            .enumerate()
-            .map(|(index, r)| Event {
-                index,
-                name: string(read_u16(r, 0) as u32),
-                movie: string(read_u16(r, 2) as u32),
-                won_movie: string(read_u16(r, 4) as u32),
-                kind: EventKind::from(r[0x0F]),
-                category: match r[0x34] {
-                    0 => Category::Scripted,
-                    1 => Category::Sponsor,
-                    2 => Category::Url,
-                    3 => Category::Normal,
-                    v => Category::Other(v),
-                },
-                stage: r[0x37],
-                track: read_u16(r, 0x18),
-                variant: r[0x1A],
-                laps: r[0x1B],
-                reward: read_u32(r, 0x30),
-                marker: read_u32(r, 0x28),
-                unlock: read_u32(r, 0x08),
-                tier: r[0x0C],
-                suv: r[0x0D] == 1,
-                requirement: read_u32(r, 0x10),
-                always: r[0x7F] != 0,
-                traffic: r[0x36] as i8,
-                throttle: r[0x7D] as i8,
-                races: (0..(r[0x7E] as usize).min(4))
-                    .map(|k| (read_u16(r, 0x18 + k * 4), r[0x1A + k * 4], r[0x1B + k * 4]))
-                    .collect(),
-                opponents: (0..(r[0x7C] as usize).min(5))
-                    .map(|k| {
-                        let o = &r[0x40 + k * 0xC..];
-                        Opponent {
-                            name: string(read_u16(o, 0) as u32),
-                            mode: o[2],
-                            skill: o[3],
-                            car: read_u32(o, 4),
-                            difficulty: [o[8], o[9], o[10]],
-                            block: o[11] as i8,
-                        }
-                    })
-                    .collect(),
-                goals: (0..(r[0x35] as i8).clamp(0, 10) as usize)
-                    .map(|k| (r[0x38 + k * 8], read_u32(r, 0x3C + k * 8)))
-                    .collect(),
-                sender: read_u32(r, 0x84),
-            })
-            .collect();
-        let tracks_chunk = chunks(&data, 0).find(|c| c.id == 0x34201).context("no track table")?;
-        let tracks_body = overlaid(rk::TRACK, tracks_chunk.body);
-        let mut tracks = tracks_body
-            .chunks_exact(0x128)
-            .enumerate()
-            .map(|(order, r)| Track {
-                number: read_u16(r, 0x8A),
-                order,
-                hidden: r[0x88] != 0,
-                icon: read_u32(r, 0x7C),
-                drift_kind: read_u32(r, 0x80),
-                reversible: r[0x86] == 1,
-                name: read_cstr(r, 0, 0x20),
-                path: read_cstr(r, 0x20, 0x20),
-                region: read_cstr(r, 0x40, 8),
-                flags: read_u32(r, 0x94),
-                length: read_u32(r, 0x98),
-                default_record: [f32::from_bits(read_u32(r, 0x9C)), f32::from_bits(read_u32(r, 0xA0))],
-                map_left: read_f32(r, 0xAC),
-                map_top: read_f32(r, 0xB0),
-                map_size: read_f32(r, 0xB4),
-                map_zoom: read_f32(r, 0xC0),
-                map_window: [read_f32(r, 0x118), read_f32(r, 0x11C), read_f32(r, 0x120)],
-                map_window_fixed: r[0x124] != 0,
-                traffic: std::array::from_fn(|k| r[0xEC + k] as i8),
-                traffic_with: std::array::from_fn(|k| read_f32(r, 0x108 + 4 * k)),
-                start_kind: r[0xF6] as i8,
-                start_gap: std::array::from_fn(|k| (r[0xF4 + k] == 0).then(|| read_f32(r, 0xF8 + 4 * k))),
-                drag_fill: std::array::from_fn(|k| read_f32(r, 0x100 + 4 * k)),
-            })
-            .map(|t| (t.number, t))
-            .collect();
+        let career = file.tables(&ob_assets::car::overlay_career_body)?;
+        let events = career.events()?.into_iter().enumerate().map(|(index, r)| event(index, r)).collect();
+        let mut tracks: HashMap<u16, Track> = Track::parse_table(&career.track_table()?).into_iter().map(|t| (t.number, t)).collect();
         crate::frontend::map_pack::remember_native(&tracks);
         if let Some(pack) = ob_assets::hd_ui_pack::active_root() {
             if let Err(error) = crate::frontend::map_pack::apply(pack, &mut tracks) {
                 log::warn!("Ignoring map calibration: {error:#}");
             }
         }
-        let unlocks = career
-            .child(0x34A1F)
-            .map(|c| c.body.chunks_exact(12).map(|r| (read_u32(r, 0), read_u32(r, 8))).collect())
-            .unwrap_or_default();
         // Each car type's manufacturer (car record +0xC0, 0x610180): the
         // car lot's logo is CARSELECT_MANUFACTURER_<it> (0x511E60).
-        let makes = ob_assets::car::parse_car_types(&data)
+        let makes = ob_assets::car::parse_car_types(file.bytes())
             .map(|types| types.into_iter().map(|t| (t.name, t.manufacturer)).collect())
             .unwrap_or_default();
-        let stages = career
-            .child(0x34A18)
-            .map(|c| overlaid(rk::STAGE, c.body).chunks_exact(0x50).map(StageDef::parse).collect())
-            .unwrap_or_default();
-        let brands = career
-            .child(0x34A14)
-            .map(|c| {
-                c.body
-                    .chunks_exact(0x44)
-                    .map(|r| Brand {
-                        name: read_cstr(r, 0, 0x20),
-                        display: read_cstr(r, 0x20, 0x20),
-                        hash: read_u32(r, 0x40),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let sponsors = career
-            .child(0x34A19)
-            .map(|c| {
-                overlaid(rk::SPONSOR, c.body)
-                    .chunks_exact(0x10)
-                    .map(|r| Sponsor {
-                        name: string(read_u16(r, 0) as u32),
-                        purse: read_u16(r, 2),
-                        races: [r[4], r[5], r[6], r[7]],
-                        hash: read_u32(r, 8),
-                        bonus: read_u16(r, 0xC) as i16,
-                        reputation: read_u16(r, 0xE) as i16,
-                    })
-                    .map(|s| (s.hash, s))
-                    .collect()
-            })
-            .unwrap_or_default();
+            .sponsors()
+            .into_iter()
+            .map(|r| Sponsor { name: r.name, purse: r.purse, races: r.races, hash: r.hash, bonus: r.bonus, reputation: r.reputation })
+            .map(|s| (s.hash, s))
+            .collect();
         let milestones = career
-            .child(0x34A16)
-            .map(|c| {
-                overlaid(rk::MILESTONE, c.body)
-                    .chunks_exact(0x40)
-                    .map(|r| Milestone {
-                        name: read_cstr(r, 0, 0x20),
-                        hash: read_u32(r, 0x20),
-                        stage: r[0x25],
-                        required: r[0x35] != 0,
-                        kind: r[0x24],
-                        cover: read_u32(r, 0x28),
-                        spot: read_u32(r, 0x2C),
-                        rating: read_f32(r, 0x3C),
-                        offer: r[0x34],
-                        offer_at: read_u32(r, 0x38),
-                        cash: read_u16(r, 0x26) as i16,
-                    })
-                    .collect()
+            .milestones()
+            .into_iter()
+            .map(|r| Milestone {
+                name: r.name,
+                hash: r.hash,
+                stage: r.stage,
+                required: r.required,
+                kind: r.kind,
+                cover: r.cover,
+                spot: r.spot,
+                rating: r.rating,
+                offer: r.offer,
+                offer_at: r.offer_at,
+                cash: r.cash,
             })
-            .unwrap_or_default();
-        let suvs = ob_assets::car::parse_car_types(&data)
+            .collect();
+        let suvs = ob_assets::car::parse_car_types(file.bytes())
             .map(|types| types.into_iter().filter(|t| t.suv).map(|t| t.name).collect())
             .unwrap_or_default();
-        let costs = career.child(0x34A1C).map(|c| ob_formats::formats::parts::CostTable::parse(c.body)).unwrap_or_default();
         let shops = career
-            .child(0x34A12)
-            .map(|c| {
-                c.body
-                    .chunks_exact(0xA0)
-                    .map(|r| Shop {
-                        name: read_cstr(r, 0, 0x20),
-                        hash: read_u32(r, 0x38),
-                        scene_file: read_cstr(r, 0x40, 0x10),
-                        movie: read_cstr(r, 0x20, 0x18),
-                        kind: r[0x50],
-                        announced: r[0x51] != 0,
-                        requirement: (r[0x9C], read_u32(r, 0x74)),
-                        stage: r[0x9D],
-                        trigger: read_u32(r, 0x3C),
-                    })
-                    .collect()
+            .shops()
+            .into_iter()
+            .map(|r| Shop {
+                name: r.name,
+                hash: r.hash,
+                scene_file: r.scene_file,
+                movie: r.movie,
+                kind: r.kind,
+                announced: r.announced,
+                requirement: r.requirement,
+                stage: r.stage,
+                trigger: r.trigger,
             })
-            .unwrap_or_default();
-        let packages = career.child(0x34A15).map(|c| ob_assets::performance::parse(c.body)).unwrap_or_default();
-        let mut stat_ranges = [0.0; 30];
-        ob_formats::formats::bundle::walk(chunks(&data, 0), &mut |c| {
-            if c.id == 0x34A32 && c.body.len() >= 0x78 {
-                stat_ranges = std::array::from_fn(|i| read_f32(c.body, i * 4));
-            }
-        });
-        let tuning = career.child(0x34A1A).map(|c| ob_assets::tuning::parse(c.body)).unwrap_or_default();
-        let messages = career.child(0x34A17).map(|c| crate::frontend::sms::parse(c.body, &string)).unwrap_or_default();
-        let mag_triggers =
-            career.child(0x34A1B).map(|c| crate::frontend::sms::parse_triggers(&overlaid(rk::CHALLENGE, c.body), &string)).unwrap_or_default();
-        let banks = career.child(0x34A1E).map(|c| Bank::parse(&overlaid(rk::PICKUP, c.body))).unwrap_or_default();
+            .collect();
         Ok(CareerData {
             events,
             tracks,
-            unlocks,
+            unlocks: career.unlocks(),
             makes,
-            stages,
+            stages: career.stages().into_iter().map(StageDef::from).collect(),
             sponsors,
-            brands,
+            brands: career.brands().into_iter().map(|r| Brand { name: r.name, display: r.display, hash: r.hash }).collect(),
             milestones,
             suvs,
-            costs,
+            costs: career.costs(),
             shops,
-            packages,
-            stat_ranges,
-            tuning,
-            messages,
-            mag_triggers,
-            banks,
+            packages: career.package_records().map(ob_assets::performance::parse).unwrap_or_default(),
+            stat_ranges: game_tables::performance_bounds(file.bytes()).unwrap_or([0.0; 30]),
+            tuning: career.tuning_records().map(ob_assets::tuning::parse).unwrap_or_default(),
+            messages: career.messages().into_iter().map(crate::frontend::sms::Message::from).collect(),
+            mag_triggers: career.challenges().into_iter().map(crate::frontend::sms::MagTrigger::from).collect(),
+            banks: career.pickups().into_iter().map(Bank::from).collect(),
         })
     }
 

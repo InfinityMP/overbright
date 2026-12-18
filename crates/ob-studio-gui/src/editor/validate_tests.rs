@@ -390,3 +390,24 @@ fn show_selects_the_drawn_wall_an_entry_names() {
     show(&mut s, &Check::general(Level::Warning, "y".into(), Vec2::ZERO).wall("wall-9"));
     assert!(s.wall.is_none());
 }
+
+/// An AI line of one point is no line (the opponents drive the base track's), and a race's AI line is part of what
+/// "tested" is remembered for: its points change the fingerprint, no line leaves it as it was.
+#[test]
+fn a_one_point_ai_line_is_a_warning_and_the_line_is_in_the_tested_fingerprint() {
+    let net = straight(false);
+    let mut r = sprint(&[(20.0, 0.0), (180.0, 0.0), (380.0, 1.0)]);
+    r.start = Some(Spot { position: Vec3::new(30.0, 0.0, 0.0), heading: 0.0 });
+    let plain = ob_studio::validate::fingerprint(&r);
+    r.ai_line = vec![Vec2::new(30.0, 0.0)];
+    let c = run(&map_of(vec![r.clone()]), &net);
+    assert!(warnings(&c).iter().any(|w| w.text.contains("the AI line has 1 point")), "{c:#?}");
+    let one = ob_studio::validate::fingerprint(&r);
+    r.ai_line.push(Vec2::new(100.0, 0.0));
+    let c = run(&map_of(vec![r.clone()]), &net);
+    assert!(!warnings(&c).iter().any(|w| w.text.contains("AI line")), "{c:#?}");
+    let two = ob_studio::validate::fingerprint(&r);
+    assert!(plain != one && one != two, "each change of the line is a change of the race");
+    r.ai_line.clear();
+    assert_eq!(ob_studio::validate::fingerprint(&r), plain, "no line: as before");
+}

@@ -496,8 +496,8 @@ impl Page {
         };
         let sub = match &src {
             Some(s) => {
-                let (nt, nf) = self.art_count.get(s.dir);
-                if nt + nf > 0 { format!("{sub} · {}", words::ui_art_sub(nt, nf)) } else { sub }
+                let art = self.art_count.get(s.dir);
+                if art != (0, 0, 0) { format!("{sub} · {}", words::ui_art_sub(art)) } else { sub }
             }
             None => sub,
         };
