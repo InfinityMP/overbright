@@ -1,0 +1,80 @@
+# Starting an online race from the front end (spike #741)
+
+The question: can the room's race be loaded from the game's front end (the LAN tab's lobby screens, no world loaded)
+and not only from free roam, on the existing online code paths, with no rivals and no traffic?
+
+## Result: yes, with named limits
+
+The race loader the online race uses is the one Quick Race calls from its own car select in the front end, so it
+needs nothing new to run there. The only thing that stops it today is the online flow's own "busy" rule, which
+counts every front-end screen as busy. With that rule opened for the lobby, a hosted room's pick loads the race from
+the main menu, holds it on the grid and releases it on the go time as from free roam. What is missing is around the
+load, not in it (see "What is missing").
+
+## The code path
+
+Front-end Quick Race (native path, unchanged):
+`menus/keys/car_lot.rs` (car select Accept) → `Game::start_race(event, quick = true, from_map = false)`
+(`flow/race_setup.rs`) → `start_race_from` → `start_round`. It runs with `sim.drive == None` and the mode a
+front-end menu; it builds the track, the car and the race itself.
+
+Online race (`src/bin/game/online_race.rs`):
+
+1. `online_net_tick` (once per simulation tick from `update::update_end`; it runs in the front end too) polls the
+   connection and hands each event to `online_event`.
+2. `online_event(NetEvent::Load { setup, racers })` asks `online_free_roam()` first. Today that is true only in free
+   roam or its pause, map and statistics screens; in the front end the game sits the race out and the server counts
+   it out after its load time-out (`ob-server` `load_timeout_us`, 30 s).
+3. `online_begin_race` writes the pick into the mode's Quick Race record (track, laps, direction; `opponents = 0`,
+   `traffic = 0`, no lap knock-out), builds the event with `quick_event`, takes the car from the drive or, with no
+   drive, from `quick.car`, drops the drive and calls `start_race(event, true, false)`: the same call as above.
+4. `online_take_slot` puts the car on its grid slot; the stage becomes `Ready { lead }` and `Net::race_ready` tells
+   the server.
+5. `NetEvent::Go` arms the hold (`Stage::Armed`), counted in simulation ticks; `Stage::Running` releases it.
+6. `online_race_finished` (from `flow/race_end_impl.rs`, `finish_race`) reports the time or score and calls
+   `online_back_to_roam`, which goes to free roam (`explore`), where the results list appears as HUD text.
+
+## The proof of concept
+
+On branch `spike/741-frontend-race`:
+
+- `OnlinePlay::from_front_end` (default `false`; nothing sets it but the test). When set, `online_free_roam()` also
+  accepts a front-end menu with no world loaded. With online off there is no `Net`, so nothing of this runs.
+- `src/bin/game/tests/online_front_end.rs` (needs the player's game files):
+  - `without_the_opt_in_the_front_end_sits_the_race_out`: a game hosting from the main menu with a bot guest; the
+    pick reaches it and it stays in the menu, stage `None` (today's rule).
+  - `the_front_end_loads_the_rooms_race_and_starts_it_on_the_go_time`: the same with the opt-in; the Circuit pick
+    loads from the main menu (about 0.08 s on the development machine), no rivals, the record's opponents and
+    traffic 0, stage `Ready`, then `Armed` after the guest is ready, then `Running`; the finish is reported; the
+    game then goes to free roam.
+
+Both pass. The held start after `Ready` is the same code for both start paths, so it is the same at every display
+rate (inferred from the code; #751's own test at 30, 60, 120 and 200 fps checks it).
+
+## What is missing
+
+For the lobby race start (#751):
+
+- The lobby sets `from_front_end` while the player is in the Game Room (or the rule names the lobby screens), not a
+  test flag; any other front-end screen stays busy.
+- The car from the Game Room's pick: `quick.car` and `quick.parts`, as Quick Race's car select leaves them.
+- Leaving the race: `online_net_tick` treats any `Mode::Menu` as still in the race, so a Quit to Main Menu from the
+  race pause (front end, no drive) leaves the stage at `Running` and the room is never told. Needs a "no drive and a
+  front-end screen" test.
+- A cancelled race (`NetEvent::Aborted`) and a failed load go to free roam (`online_back_to_roam`, `explore`); from
+  the lobby they must go back to the Game Room.
+- The Waiting screen (UI_OLPreRaceStart) while `Ready` and `Armed`.
+- `online_hud` draws only in free roam and races: notices sent while the player is in the front end are not shown.
+
+For the lobby race end (#752):
+
+- `online_race_finished` and `online_report_did_not_finish` go to free roam and show the results as HUD text; from
+  the lobby they go to the native results screen and then the Game Room.
+
+Native behaviour: not traced here. Which loader the original's own LAN start calls is part of #740.
+
+## Estimates
+
+- #751: about 7 hours (was 9). The loader needs no work and the load rule is one condition; the leave check above
+  is added to the slice.
+- #752: unchanged, about 8 hours.
