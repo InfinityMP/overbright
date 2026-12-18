@@ -553,7 +553,7 @@ fn free_roam_loads_in_a_row_draw_new_encounter_cars() {
 }
 
 /// Outrun Variety's frame (the row read) on the game's own free-roam state, as the world's tick lends it
-/// (`GameCareer::encounter_racers`).
+/// (`RoamCareer::encounter_racers`).
 fn variety_frame(game: &mut Game) {
     let (mut e, d, ai) = (game.sim.encounters.take().unwrap(), game.sim.drive.take().unwrap(), game.sim.ai.take().unwrap());
     game.outrun_variety_frame(&mut e, &d, &ai);

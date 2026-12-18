@@ -1,4 +1,5 @@
 use crate::*;
+use ob_core::detmath;
 
 /// One explore frame's cars: the traffic's think (seeing the encounter
 /// racers placed as racers, as a race's traffic sees the rivals), one
@@ -219,4 +220,86 @@ pub fn step_explore_traced(
     // on every in-world frame, as `Drive::step` does; this path had left
     // them out, so free roam with traffic stayed on the sunrise sky.
     d.tick_clock(dt, rng);
+}
+
+/// Where free roam's reset key puts the car: the career stage's free-roam road network and PathsFreeRoam.bin's kind-4
+/// reset zones (0x5D9C00(point, 4, 0) in free roam).
+#[derive(Clone, Default)]
+pub struct ResetRoads {
+    pub routes: Option<std::sync::Arc<ob_sim::ai::route::AiRoutes>>,
+    pub zones: Vec<ob_sim::ai::route::ResetZone>,
+    pub angles: ResetAngles,
+}
+
+/// The two angle functions of free roam's reset. The game gives the system's maths, which its recorded free-roam runs
+/// were made with: `ob_core::detmath`, the default, gives other last bits for some road directions, so a run with a
+/// reset in it would replay differently. (A race's reset, `race::frame::reset_to_road`, is on `detmath`.)
+#[derive(Clone, Copy)]
+pub struct ResetAngles {
+    /// The heading of a direction.
+    pub heading: fn(Vec2) -> f32,
+    /// The direction of a heading.
+    pub direction: fn(f32) -> Vec2,
+}
+
+impl Default for ResetAngles {
+    fn default() -> ResetAngles {
+        ResetAngles {
+            heading: |d| detmath::atan2(d.y, d.x),
+            direction: |h| Vec2::new(detmath::cos(h), detmath::sin(h)),
+        }
+    }
+}
+
+/// Racer_ResetCar (0x6009B0, **verified** decompile) in free roam (no race
+/// coordinates, 0x88F2BE clear): the car in a kind-4 zone (at car +0x60)
+/// goes to the zone's point facing its direction at 8 m/s (0x8021CC);
+/// else onto the human's road node when within 150 m (0x43CE10), facing
+/// the node's way, at the kept speed max(speed, 0) × max(way · forward, 0),
+/// at most 8 m/s; else to the oldest saved place (racer +0xBC + 1 & 3) at
+/// rest. Each placement is stamped (flag 1: 0x600DAC / 0x600DF1). The
+/// road node is the clone's stand-in for the human controller's +0x0C
+/// (the nearest human-flagged control point, as `reset_to_road`;
+/// **inferred**); a car on the road drops from 5 m as there.
+pub fn reset_in_free_roam(d: &mut Drive, roads: &ResetRoads) {
+    use crate::race::frame::RESET_SPEED;
+    let st = &d.state;
+    let at = st.position;
+    let forward = st.forward().truncate().normalize_or_zero();
+    let mut placed: Option<(Vec3, f32, f32)> = None;
+    let ResetAngles { heading, direction } = roads.angles;
+    if let Some(z) = roads.zones.iter().find(|z| z.trigger.contains(at.truncate())) {
+        placed = Some((z.trigger.position, heading(z.direction), RESET_SPEED));
+    } else if let Some(routes) = roads.routes.as_deref() {
+        let h = st.heading();
+        let f = &routes.file;
+        if let Some((record, cp, backward)) = ob_sim::ai::route::RacerRoute::find_flagged(
+            routes,
+            at,
+            direction(h),
+            None,
+            true,
+            0x0800_0000,
+        ) {
+            let p = f.records[record].points[cp].position;
+            if p.distance(at - Vec3::Z) < 150.0 {
+                let dir = f.direction(record, cp, backward);
+                let kept = (st.speed().max(0.0) * dir.normalize_or_zero().dot(forward).max(0.0)).min(RESET_SPEED);
+                placed = Some((p, heading(dir), kept));
+            }
+        }
+    }
+    let (p, facing, speed) = placed.unwrap_or_else(|| {
+        // The ring fills on the first free-roam update (all four places),
+        // so it is never empty here but before that update.
+        if d.roam.place_index == 0 {
+            (at - Vec3::Z * 5.0, st.heading(), 0.0)
+        } else {
+            let (p, h) = d.roam.places[(d.roam.place_index.wrapping_add(1) & 3) as usize];
+            (p, h, 0.0)
+        }
+    });
+    d.place_reset(p + Vec3::Z * 5.0, facing);
+    d.state.set_placement_speed(speed);
+    d.stamp_placement();
 }

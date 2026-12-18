@@ -10,6 +10,7 @@ mod pairs;
 mod queue;
 mod replay_keys;
 
+pub(crate) use dispatch::reset_roads;
 pub(crate) use keys::*;
 pub(crate) use pairs::{Edge, Pairs};
 pub(crate) use queue::{InputEvent, InputQueue};

@@ -396,6 +396,64 @@ fn a_race_snapshot_restores_into_a_new_world_and_runs_on_identically() {
     }
 }
 
+/// Every race type run some ticks, its snapshot restored into a new world in the same process, and both run on: every
+/// tick's root hash (`state_hash`, the one a run file's `H` record carries) is the uninterrupted run's.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_race_of_every_type_goes_on_from_its_snapshot_with_every_ticks_root_hash() {
+    testkit::game();
+    let d = data();
+    let dt = 1.0 / 60.0;
+    let roots = |w: &mut crate::World, n: u32, controls: Controls| -> Vec<u64> {
+        (0..n)
+            .map(|_| {
+                w.step(&crate::TickInputs { controls, dt });
+                w.root_hash()
+            })
+            .collect()
+    };
+    for (kind, mode, track, rivals) in [
+        (EventKind::Circuit, RaceMode::FreeRoam, 4705, 3),
+        (EventKind::Sprint, RaceMode::FreeRoam, 4705, 3),
+        (EventKind::Drag, RaceMode::Drag, 4709, 0),
+        (EventKind::Drift, RaceMode::Drift, 4705, 3),
+        (EventKind::StreetX, RaceMode::StreetX, 4705, 3),
+        (EventKind::Special, RaceMode::FreeRoam, 4705, 3),
+    ] {
+        let ev = event(kind, track, rivals, false);
+        let new = || race_world(&d, &ev, mode, true, rivals, None).0;
+        let mut a = new();
+        // Steering changes lanes in a drag race, into its wall.
+        let steer = if kind == EventKind::Drag { 0.0 } else { 0.05 };
+        let go = Controls { throttle: 1.0, steer, ..Default::default() };
+        let before = roots(&mut a, 420, go);
+        let snap = a.snapshot().expect("a snapshot of a race with no scene");
+        // Each tick of the running race changes the hash; a race that is over (a drag car's engine given up) stands.
+        let mut running = 0;
+        let straight: Vec<u64> = (0..300)
+            .map(|_| {
+                let last = a.root_hash();
+                let root = roots(&mut a, 1, go)[0];
+                if a.outcome.is_none() {
+                    running += 1;
+                    assert_ne!(root, last, "{kind:?}: tick {running} after the snapshot left the hash as it was");
+                }
+                root
+            })
+            .collect();
+        assert!(running >= 60, "{kind:?}: the race ran on after its snapshot: {running} ticks");
+        // A new world, driven another way first so the restore has something to overwrite.
+        let mut b = new();
+        let other = roots(&mut b, 150, Controls { brake: 1.0, steer: -0.6, ..Default::default() });
+        assert_ne!(other.last(), before.get(149), "{kind:?}: another run");
+        b.restore(&snap).unwrap();
+        assert_eq!(Some(&b.root_hash()), before.last(), "{kind:?}: the restored state's hash");
+        let on = roots(&mut b, 300, go);
+        let first = on.iter().zip(&straight).position(|(x, y)| x != y);
+        assert_eq!(first, None, "{kind:?}: the first tick after the snapshot whose root hash differs");
+    }
+}
+
 /// The hash of the world a snapshot holds (a fresh world with it restored).
 fn snap_hash(snap: &crate::WorldSnapshot, d: &Data, ev: &Event, mode: RaceMode) -> u64 {
     let (mut w, _) = race_world(d, ev, mode, true, 3, None);

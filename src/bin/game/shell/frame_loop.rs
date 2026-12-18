@@ -390,6 +390,16 @@ impl Game {
     /// A frame's simulation: the game, its sounds and particles.
     pub(crate) fn step(&mut self, dt: f32) -> Result<()> {
         profiling::scope!("step");
+        self.step_begin(dt);
+        let span = ob_core::prof::acc::span("tick: update");
+        self.update(dt)?;
+        drop(span);
+        self.step_rest(dt);
+        Ok(())
+    }
+
+    /// The step's part before the update.
+    pub(crate) fn step_begin(&mut self, dt: f32) {
         self.pacing.frame_dt = dt;
         self.pacing.world_time += f64::from(dt);
         // The device stream kept alive (`Mixer::keep_alive`).
@@ -398,9 +408,10 @@ impl Game {
         }
         dev_hooks::teleport(self);
         self.audio_step_begin();
-        let span = ob_core::prof::acc::span("tick: update");
-        self.update(dt)?;
-        drop(span);
+    }
+
+    /// The step's part after the update: the HUD, the loads, the sounds, the particles.
+    pub(crate) fn step_rest(&mut self, dt: f32) {
         // The HUD's update on the tick, after the world update and
         // the package clock, before the tick's sounds (0x5811D0 steps 13,
         // 15, 16, 18); its sounds go out with them (`audio_sounds`).
@@ -430,7 +441,6 @@ impl Game {
         self.fe_tick();
         // The native visuals at the tick's camera (render::visuals).
         self.visuals_tick();
-        Ok(())
     }
 
     /// Photo mode closes once no pause menu is up. Called first

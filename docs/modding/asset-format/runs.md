@@ -265,7 +265,8 @@ part of the run file).
 A run with its inputs (3.3) is replayed from them: `game --map-file <mod> --map-race <id>` (or `--map-at` the
 header's spot, with its `--map-car` and `--map-clock`) `--replay <run> --replay-fps <n> --stream <file>` seeds the
 game with the header's seed, starts the test as the run started (the start-up's draws, the test, then the
-recording), and runs it headless at `n` frames a second: each frame is cut by the tick clock as a window of that
+recording), and runs it headless on the world crate alone (`ob_world::world_loop::replay`; a run recorded with
+sound has the sound's part of each tick beside it, on a mixer with no device) at `n` frames a second: each frame is cut by the tick clock as a window of that
 rate cuts it, and at each tick the run's inputs take the place of the keys, pads and wheel: its presses first, then
 its controls and actions held, the tick as long as it was recorded. Nothing else of the run is read back. The
 replay writes its own run file with every channel, and ends with the run's end word after the run's last tick (or

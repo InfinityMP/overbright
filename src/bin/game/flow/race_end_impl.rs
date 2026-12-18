@@ -43,14 +43,13 @@ impl Game {
     /// standings and stats pages, the track record, then the next round,
     /// or the event's outcome and the post-race screens; the ending scene
     /// (called from `update_world`).
-    pub(crate) fn finish_race(&mut self, end: RaceEnd) -> Flow {
-        let RaceEnd { time } = end;
+    pub(crate) fn finish_race(&mut self, outcome: ob_world::race::RaceOutcome) -> Flow {
+        // The world ended the race (`Race::finish`): the racers still running stopped, the places.
+        let ob_world::race::RaceOutcome { time, order, places, board } = outcome;
         if let Some(flow) = self.online_race_finished(time) {
             return flow;
         }
         let Mode::Race(race) = &mut self.mode else { unreachable!("finish_race outside a race") };
-        // The world's side of the end (`Race::finish`): the racers still running ended, the places.
-        let outcome = race.finish(time);
         // The race's ending scene (see `play_race_ending`): its
         // marker, the start line on a circuit, else the finish
         // line (0x42FC60 with its flag clear).
@@ -76,7 +75,6 @@ impl Game {
         // Every racer, the player first, and the finishing order.
         let mut runs: Vec<(String, String, &Progress)> = vec![(name.clone(), car.clone(), &race.racers.me)];
         runs.extend(race.racers.rivals.iter().map(|r| (r.name.clone(), r.car.car_type.name.clone(), &r.progress)));
-        let ob_world::race::RaceOutcome { order, places, board, .. } = outcome;
         let place_of = |i: usize| places[i];
         let place = place_of(0);
         let ending = race_ending(ending, self.sim.drive.as_ref(), race, &order);

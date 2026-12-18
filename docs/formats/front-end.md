@@ -1360,8 +1360,8 @@ The menus are FEng packages: FRONTEND/FrontB.lzc (137), GLOBAL/GlobalB.lzc
     stamped placement (+0x974). So free roam resets like a race (kept
     speed, kind-4 zone, node within 150 m, saved place — not a 1 m lift)
     and saves its places too. Clone: `racer_reset::{reset_key,
-    may_reset}`; the key handler (src/bin/game/input/dispatch.rs,
-    `reset_key_allowed`, the shop fixes) gates both paths: the controller condition
+    may_reset}`; the key's gate (crates/ob-world/src/world_loop.rs,
+    `reset_allowed`, the shop fixes) is one for both paths: the controller condition
     is the human driver's race-start hold (car +0x30 is the driver /
     input block: 0x41E37E reads its +0x2B4 and brakes through 0x5EB900 on
     the same object; 0x410430 writes it — `CarState::held`; car +0x24 = 1

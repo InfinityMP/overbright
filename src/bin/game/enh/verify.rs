@@ -1,7 +1,7 @@
 //! The game's world source for the re-simulation library (`ob_verify`, docs/developing/verify.md): a recorded test
 //! race's world built from the run's header and the player's own game files and mods, as the recording game built it
 //! (the header's seed, the start-up's draws, the map mod's race on its base event's set-up), then handed to an
-//! `ob_world::World` (`Game::race_world`). The library puts the run's inputs back on that world and compares; nothing
+//! `ob_world::World` (`Game::run_world`). The library puts the run's inputs back on that world and compares; nothing
 //! else of the game runs.
 use crate::*;
 
@@ -30,9 +30,7 @@ impl WorldSource for GameSource {
     fn start(&mut self, run: &RunFile) -> std::result::Result<Start, String> {
         let h = &run.header;
         if h.mode != SimMode::Race {
-            return Err(
-                "a free-roam run: its traffic and street racers are the game's, not the world crate's yet".into()
-            );
+            return Err("a free-roam run: only races are verified".into());
         }
         let mut game = Game::new().map_err(|e| format!("the game's data: {e:#}"))?;
         game.profile = None;
@@ -53,6 +51,6 @@ impl WorldSource for GameSource {
         }
         let kb_steer = game.settings.enh.pad.kb_steer_times();
         let hydraulics = game.hydraulics_level();
-        Ok(Start { world: game.race_world(), kb_steer, hydraulics })
+        Ok(Start { world: game.run_world(), kb_steer, hydraulics })
     }
 }

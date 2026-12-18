@@ -198,7 +198,7 @@ pub(crate) fn run(command: &Command, args: &[String]) -> Result<()> {
         let mut boot_seed = boot_seed;
         let mut run_header = None;
         if let Some((path, tick)) = &take_over {
-            let h = game.start_feed(path, Some(*tick))?;
+            let h = game.start_feed(path, *tick)?;
             boot_seed = h.seed;
             run_header = Some(h);
             game.rng = ob_core::game_rng::GameRng::boot(boot_seed);

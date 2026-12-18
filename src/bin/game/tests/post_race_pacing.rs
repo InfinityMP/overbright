@@ -22,7 +22,9 @@ fn post_race() -> Game {
         }
         game.step_for(0.5).unwrap();
     }
-    let _ = game.finish_race(crate::flow::race_end::RaceEnd { time: 60.0 });
+    let Mode::Race(race) = &mut game.mode else { panic!("a race") };
+    let outcome = race.finish(60.0);
+    let _ = game.finish_race(outcome);
     while matches!(game.mode, Mode::Menu(Menu::Results(..) | Menu::Reward(_))) {
         game.menu_key(Key::Accept).unwrap();
         game.step_for(0.25).unwrap();

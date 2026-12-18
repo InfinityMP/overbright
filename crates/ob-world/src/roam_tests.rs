@@ -171,6 +171,7 @@ pub(crate) fn roam_world(
             challenge: false,
             outrun_road_gap: false,
             career: Some(Box::new(Career(view, frames))),
+            resets: Default::default(),
         },
     };
     let stamps = w.stamps;

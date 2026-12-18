@@ -55,7 +55,7 @@ release); another math, build, `data=` or `settings=` than `Here` → refused, n
 ## Re-simulation
 
 The source builds the world the run started in (the game's: the header's seed, the start-up's draws, the map mod's
-race on its base event's set-up, then `Game::race_world` hands the race to an `ob_world::World`). For each `I`
+race on its base event's set-up, then `Game::run_world` hands the race to an `ob_world::World`). For each `I`
 record, in order:
 
 1. **The tick's length.** The native frame clock (`ob_core::frame_clock::FrameClock`) gives every tick its length

@@ -123,10 +123,9 @@ impl Game {
     /// drive-in opens the shop (0x4995A0) and a drive-out gives the car
     /// back.
     pub(crate) fn shop_scene_frame(&mut self, dt: f32) {
-        // The scene's step is the simulation's (`Session::scene_frame`);
+        // The scene's step is the simulation's (`World::scene_frame`);
         // its end comes back for the flow (`shop_scene_end`).
-        let camera = self.settings.players[0].camera;
-        if let Some(ob_world::session::SceneTick::Ended(run)) = self.sim_session().world.scene_frame(dt, camera) {
+        if let Some(ob_world::session::SceneTick::Ended(run)) = self.world_scene_frame(dt) {
             self.shop_scene_end(*run, dt);
         }
     }

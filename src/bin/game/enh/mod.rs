@@ -3,6 +3,7 @@ pub(crate) mod texed;
 pub(crate) mod photo;
 pub(crate) mod free_camera;
 pub(crate) mod map_race;
+pub(crate) mod side;
 pub(crate) mod sim_stream;
 pub(crate) mod ghost;
 pub(crate) mod replay;
