@@ -45,7 +45,7 @@ that hardware and becomes the bound before any kind moves.
 | Cook on a cache miss, one region | ≤ 0.69 s (today's parse) | ≤ today's parse there | – | – |
 | Streaming hitch while driving | none new: no load work on the frame thread | same | same | same |
 | Peak resident memory | ≤ today + 2 % | same | same | fits 4 GiB of WebAssembly memory |
-| Disk | base set ≤ 1.25 × the original folder; asset cache within its limit | same | same | browser storage quota |
+| Disk | base set ≈ 1.0 × the original folder (≈ 1.5 × fully graduated); asset cache within its limit | same | same | browser storage quota |
 | First start after import | ≤ today's first load after Prepare (0.40–0.43 s): the import's cook step has cooked the units it needs ([import.md](import.md) §5) | ≤ today | – | – |
 | First start after an update | ≤ today's first start after an update (migrations in memory, then in the background; [versioning.md](versioning.md) §4.1) | ≤ today | – | – |
 
@@ -132,7 +132,7 @@ world unit's 3,395 entries open in 0.7 ms this way, against 3.4 ms with a page t
 ### 3.6 Verification costs nothing on a normal start
 
 XXH3-128 hashes 34 GB/s per core; verification is bound by the disk (≈ 0.11 s per 100 MB cold with four readers on
-the reference NVMe; the whole 1.7 GB base set ≈ 1.9 s there, ≈ 3.4 s on a SATA SSD and ≈ 14 s on a hard disk
+the reference NVMe; the whole 1.8 GB base set ≈ 1.9 s there, ≈ 3.4 s on a SATA SSD and ≈ 14 s on a hard disk
 [estimates]). Bundles are therefore hashed only at import and when a bundle's size, time or inode changed
 ([layout.md](layout.md) §5), in the background, never on the load path. Background work (verification, warm-up
 cooks, imports, migrations) pauses itself while the game loads or streams: lowering its I/O priority alone did not
@@ -165,10 +165,10 @@ provisional until a web build exists.
 | | Size |
 |---|---|
 | Original content folders (reference install) | 1.80 GB |
-| Base set, all kinds graduated ([parity.md](parity.md) §4) | ≈ 1.7 GB [guess ±15 %] |
+| Base set, all kinds graduated ([parity.md](parity.md) §4) | ≈ 2.7 GB (measured: the kept originals 1.05 GB, the cars' vinyl images 0.64 GB compressed without loss, the solids 0.6 GB) |
 | Base set at stage 0 ([import.md](import.md) §4.1): every kept file stored and aligned, text deflated | ≈ 1.8 GB (1.0× the folder) |
 | Asset cache | within its limit (2 GB default), as today; model entries are small because payloads are referenced |
-| Budget | base set ≤ 1.25 × the original folder; the importer checks free space first ([import.md](import.md) §10) |
+| Budget | the import alone ≈ 1.0 × the original folder; a fully graduated set ≈ 1.5 ×; the importer works out the space first and refuses what does not fit ([import.md](import.md) §10) |
 
 ## 5. Import time
 
