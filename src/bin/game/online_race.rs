@@ -84,6 +84,9 @@ pub(crate) struct OnlinePlay {
     /// The race time this game reported at its finish (ms), kept for the harness's report: the results may arrive in
     /// the frame after the report (the last finisher's, over a fast link), before a tick shows `Stage::Finished`.
     pub(crate) reported_time_ms: Option<u32>,
+    /// The room's race may also be loaded from the front end (the LAN tab's lobby, #751), not only from free roam.
+    /// Off by default: nothing sets it yet but the spike's test (#741), so today's start stays free roam only.
+    pub(crate) from_front_end: bool,
 }
 
 impl OnlinePlay {
@@ -252,6 +255,10 @@ impl Game {
     pub(crate) fn online_free_roam(&self) -> bool {
         if self.online_play.stage != Stage::None {
             return true; // already in the room's race: `online_begin_race` ignores a second load itself
+        }
+        // The front end, no world loaded (the lobby's screens): the load is Quick Race's own from its car select.
+        if self.online_play.from_front_end && self.sim.drive.is_none() && matches!(self.mode, Mode::Menu(_)) {
+            return true;
         }
         match &self.mode {
             Mode::Explore => self.sim.scene.is_none() && self.scenes.audio_tail.is_none(),

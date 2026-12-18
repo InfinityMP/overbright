@@ -11,6 +11,9 @@ mod trials_e2e;
 
 #[cfg(test)]
 mod online_drift;
+// Spike #741: the room's race loaded from the front end.
+#[cfg(test)]
+mod online_front_end;
 mod dyno_audio;
 mod engine_assign;
 mod own_engine;
