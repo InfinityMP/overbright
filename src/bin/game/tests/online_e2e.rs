@@ -842,7 +842,7 @@ fn the_live_order_follows_the_others_poses() {
         &mut game,
         &mut bot,
         // About a thousand steps; a fully loaded machine was seen to take a quarter of a second for one.
-        900.0,
+        60.0,
         |_, b| {
             let along = (driven.get() + STEP_M).min(total + 50.0);
             driven.set(along);
@@ -855,6 +855,8 @@ fn the_live_order_follows_the_others_poses() {
         // Ready once the bot has been driven past its two laps and the game has it in front.
         |g| driven.get() >= total + 50.0 && g.online_play.order.order == [bot_id, ME],
     );
+    eprintln!("DIAG driven {} of {total}, len {len}, order {:?}, notices {:?}, in room {}", driven.get(), game.online_play.order.order,
+        bot.events.iter().filter_map(|e| if let NetEvent::Notice(n) = e { Some(n.clone()) } else { None }).collect::<Vec<_>>(), game.online_play.net.as_ref().unwrap().player_count());
     assert!(done, "the bot's two laps were seen");
     let o = &game.online_play.order;
     assert_eq!(o.order, vec![bot_id, ME], "the bot is ahead, the host second");
