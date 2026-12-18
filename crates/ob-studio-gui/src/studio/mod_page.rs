@@ -168,13 +168,26 @@ fn run_road_checks(
     given: Option<GivenTracks>,
 ) -> Option<Vec<ob_studio::validate::Check>> {
     use ob_menus::tools::map::assets::GameAssets;
-    if map.races.is_empty() {
+    if map.races.is_empty() && map.roads.is_empty() {
         return Some(vec![]);
     }
     let assets: Box<dyn MapAssets> = match given {
         Some(make) => make(),
         None => Box::new(GameAssets::new(game?.to_path_buf())),
     };
+    let mut roads = Vec::new();
+    if !map.roads.is_empty() {
+        let region = ob_studio::cli::REGION;
+        let r = ob_studio::roads::Roads::new(assets.roads_file(region));
+        if !r.known() {
+            return None;
+        }
+        roads = ob_studio::roads::checks(&r.view(map, region), None);
+        assets.set_roads(ob_studio::roads::network(map));
+        if map.races.is_empty() {
+            return Some(roads);
+        }
+    }
     let tracks: Vec<u16> = assets.tracks(ob_studio::cli::REGION).iter().map(|t| t.number).collect();
     let mut nets = HashMap::new();
     for t in tracks.iter().copied().chain(map.races.iter().map(|r| r.track)) {
@@ -184,7 +197,8 @@ fn run_road_checks(
         return None;
     }
     let tested = ob_studio::validate::Tested::load(&dir.join(store::EDITOR_DIR));
-    Some(ob_studio::validate::checks(map, &nets, &tracks, &tested))
+    roads.extend(ob_studio::validate::checks(map, &nets, &tracks, &tested));
+    Some(roads)
 }
 
 /// Read the page's data for the mod in `maps/<folder>`; `game` is the game folder the map checks read.

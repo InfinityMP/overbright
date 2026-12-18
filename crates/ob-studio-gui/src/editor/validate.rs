@@ -35,6 +35,9 @@ pub fn quick(s: &EditorState, region_tracks: &[u16], tested: &Tested) -> Vec<Che
         let c = &w.map_overlay.collision;
         out.extend(ob_studio::validate::collision_checks(&s.session.map, &under, &c.unmatched_at, &c.outside_at));
     }
+    // The mod's roads: dead ends, roads nothing leads to, joins that do not hold, points off the ground.
+    let floor = |p: glam::Vec3| w.grid_ground(p + glam::Vec3::Z * 2.0);
+    out.extend(ob_studio::roads::checks(&s.session.road_view(), w.has_floors().then_some(&floor)));
     // The props the mod added or moved: where they would pop in, and models a section cannot load (view-only).
     out.extend(ob_studio::world_checks::of(w));
     // The districts the mod edits.
@@ -122,6 +125,9 @@ pub fn show(s: &mut EditorState, c: &Check) {
             s.collision = super::collision::Show::Invisible;
         }
     }
+    if c.code.is_some_and(|k| k.starts_with("road")) {
+        super::road_edit::show_problem(s, &c.text);
+    }
     if let Some(at) = c.at {
         let target = at.extend(ground(s, at));
         let f = s.camera.forward();
@@ -134,6 +140,8 @@ pub fn show(s: &mut EditorState, c: &Check) {
 
 /// Show for an entry of the Problems dock: the same action as the Validation tab's Show.
 pub fn show_issue(s: &mut EditorState, i: &Issue) {
+    // (An issue has no code: the roads' own are known by their words.)
+    super::road_edit::show_problem(s, &i.text);
     let c = Check {
         level: i.level,
         ok: false,

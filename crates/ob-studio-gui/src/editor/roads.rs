@@ -19,6 +19,8 @@ pub struct RoadLayer {
     overview: Option<Option<(u16, RoadNet)>>,
     /// The drivable sections' outlines (x, y), read from the world once.
     outlines: Option<Vec<Vec<Vec2>>>,
+    /// The generation of the mod's road edits these were read with ([`super::road_edit::RoadUi::generation`]).
+    generation: u32,
     /// Each base track's own route line (x, y), read once through the assets.
     routes: HashMap<u16, Vec<Vec2>>,
 }
@@ -88,6 +90,11 @@ impl RoadLayer {
     /// Read the networks the layer needs and the state does not hold yet: the current race's base track's (into
     /// `s.nets`, its race barriers closed as `tools::map::race::road_net` does) and the overview.
     pub fn load(&mut self, s: &mut EditorState) {
+        if self.generation != s.road_edit.generation {
+            self.generation = s.road_edit.generation;
+            self.overview = None;
+            self.routes.clear();
+        }
         if let Some(t) = s.race.and_then(|k| s.session.map.races.get(k)).map(|r| r.track)
             && !s.nets.contains_key(&t)
         {

@@ -58,7 +58,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-860.2, -842.4), mv(-805.1, -799.2), PropEdit::Delete { target: target(-700.0) }],
         races: vec![race],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     let drift = MapMod {
         name: "Drift park".into(),
@@ -67,7 +67,7 @@ fn maps(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -801.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     put(&d, "harbour-edits", &harbour);
     put(&d, "drift-park", &drift);
@@ -663,7 +663,7 @@ fn three(name: &str) -> PathBuf {
         props: vec![mv(-805.1, -795.0)],
         races: vec![],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     put(&d, "night-run", &night);
     std::fs::write(d.join("enabled.txt"), "harbour-edits\ndrift-park\nnight-run\n").unwrap();
@@ -837,5 +837,21 @@ fn places_and_districts_are_rows_that_reset_and_lose_like_any_other() {
     let to = super::jump(&d, &airport, None).unwrap();
     s.go(&Address::parse(&to).unwrap()).unwrap();
     assert_eq!((s.nav.workspace, s.data.kind), (Workspace::Data, DISTRICT));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A road's field names end before the source mark of their row.
+#[test]
+fn the_names_of_a_roads_fields_fit_their_column() {
+    let dir = maps("road-names");
+    let mut s = Studio::new(dir.clone(), Some("harbour-edits"));
+    frames(&mut s, (960, 600), 1.0, 1);
+    let room = super::SOURCE_X - super::NAME_X;
+    for field in ["lanes_forward", "lanes_backward", "speed", "racers", "joins", "start", "end", "points", "widths", "point_120", "width_120", "split_120"] {
+        let name = super::field_name(field);
+        let font = crate::editor::theme::font("body", 15.0);
+        let wide = s.ctx.fonts_mut(|f| f.layout_no_wrap(name.clone(), font, egui::Color32::WHITE).size().x);
+        assert!(wide > 20.0 && wide <= room, "{name:?} is {wide:.0} wide, its column {room:.0}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

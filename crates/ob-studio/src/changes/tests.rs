@@ -178,7 +178,7 @@ fn mv(x: f32, to: f32) -> PropEdit {
 }
 
 fn mapmod(props: Vec<PropEdit>, races: Vec<CustomRace>) -> MapMod {
-    MapMod { name: "m".into(), author: String::new(), description: String::new(), props, races, collision: vec![], looks: vec![], lamps: vec![] }
+    MapMod { name: "m".into(), author: String::new(), description: String::new(), props, races, collision: vec![], looks: vec![], lamps: vec![], roads: vec![] }
 }
 
 #[test]
@@ -239,6 +239,29 @@ fn map_reset_puts_a_prop_back_or_takes_the_edit_out() {
     let rows = map::compare_maps(&m, &back, "harbour");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].values[0].field, "position");
+}
+
+/// Road edits are rows like any other: yours, another mod's, the clash of both, and back with Reset.
+#[test]
+fn road_edits_are_rows_that_clash_and_reset() {
+    use ob_formats::formats::route_edit::{Lanes, RoadEdit, RoadKey};
+    let change = |edit| ob_map::tools::map::roads::RoadChange { region: "L4RA".into(), edit };
+    let moved = |x: f32| change(RoadEdit::Point { road: 469, point: 3, at: [0.0; 2], position: Some([x, 0.0, 0.0]), width: None, remove: false });
+    let lanes = change(RoadEdit::Lanes { road: RoadKey::Original(469), at: [9.0, 0.0], lanes: Lanes { forward: vec![3.5], ..Lanes::default() } });
+    let mut docks = mapmod(vec![], vec![]);
+    docks.roads = vec![moved(1.0), lanes];
+    let mut hills = mapmod(vec![], vec![]);
+    hills.roads = vec![moved(2.0)];
+    let g = Game::new(&[("docks".into(), docks.clone()), ("hills".into(), hills)]);
+    let rows = g.this_mod("docks");
+    let row = rows.iter().find(|r| r.kind == map::ROAD).expect("a row of the road");
+    let field = row.values.iter().find(|v| v.field.starts_with("point_")).expect("the moved point").field.clone();
+    assert_eq!(value(&rows, &row.key, &field).from, From::Other("hills".into()));
+    assert!(row.values.iter().any(|v| v.field == "lanes_forward" && v.from == From::Yours));
+    let c = g.clashes("docks");
+    assert_eq!(c.iter().map(|c| (c.key.as_str(), c.field.as_str())).collect::<Vec<_>>(), [(row.key.as_str(), field.as_str())]);
+    let back = map::reset(&docks, "docks", map::ROAD, &row.key, &field).unwrap();
+    assert!(matches!(&back.roads[..], [c] if matches!(c.edit, RoadEdit::Lanes { .. })), "{:?}", back.roads);
 }
 
 fn paint(hashes: &[(u32, &str)]) -> crate::looks::Looks {

@@ -7,12 +7,14 @@
 //! world as it loads ([`load_world`]) and their races can be raced from
 //! the editor. The game's own files are never written. With no mod
 //! enabled nothing is read beyond that list and the world is the
-//! original's.
+//! original's. Their road edits reach every route file the game reads
+//! ([`road_source::use_mods`]).
 //!
 //! The editor itself (free camera, picking, the edits) is opt-in: only a
 //! start with `--editor` makes it reachable ([`editor_enabled`]).
 
 pub mod edit;
+pub mod road_source;
 // The map data without a world (crates/ob-map), at its old paths.
 use ob_map::tools::map::{format, ops, store};
 

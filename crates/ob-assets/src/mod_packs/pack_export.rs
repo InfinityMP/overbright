@@ -238,8 +238,11 @@ pub fn export_dir(
     files.extend(movies);
     let textures = files.iter().filter(|f| f.0.contains("/textures/images/")).count();
     let mut contents = Vec::new();
-    if !map.props.is_empty() || !map.collision.is_empty() {
+    if !map.props.is_empty() || !map.collision.is_empty() || !map.lamps.is_empty() {
         contents.push("world");
+    }
+    if !map.roads.is_empty() {
+        contents.push("routes");
     }
     if !map.races.is_empty() {
         contents.push("races");
@@ -292,6 +295,7 @@ pub fn export_dir(
             affects_play: !map.props.is_empty()
                 || !map.races.is_empty()
                 || !map.collision.is_empty()
+                || !map.roads.is_empty()
                 || has_audio
                 || has_cars
                 || has_career

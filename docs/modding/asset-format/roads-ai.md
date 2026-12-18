@@ -45,6 +45,8 @@ global/ai/
   tuning.toml                  ob.ai-tuning     the AI tuning …
   tuning.bin                                    … its one record
 races/<id>.toml                ob.race          one custom race (mod packs only)
+world/<REGION>/routes/
+  edits.toml                   ob.route-edits   edits of the region's roads and lanes (mod packs only)
 ```
 
 File names keep the original's suffix (`4001F`, `FreeRoam`, `All`) as conventions §6.2 allows for original names.
@@ -65,6 +67,7 @@ Item keys (short names as in the registry, [README.md](README.md) §3):
 | `marker` | `marker:<REGION>/<name>/<i>` | the *i*-th record of a markers file |
 | `ai-tuning` | `ai-tuning:global` | the one AI tuning record |
 | `race` | `race:<pack>:<id>` (`race:docks-remix:docks-sprint`) | a custom race; the id is unique in its pack |
+| `road-edit` | by what it edits: `road 469`, `road 469 point 3`, `road <pack>:<id>` | an entry of a pack's `edits.toml` (§3.8); an added road's id is unique in its pack |
 
 ## 3. Source form
 
@@ -460,6 +463,7 @@ on that track. The race file gives the rest. The fields map 1:1 to today's map-m
 | `grid` | array<table> | – | no | `[]` | `grid` (repeated): spots, pole first, at most 8. Empty: 8 slots behind the start, rows of two, 7 m between rows, 4 m across (`crates/ob-map/src/tools/map/race.rs:59`). |
 | `start` | table | – | no | from the first two checkpoints | `start`: the start line spot. |
 | `finish` | table | – | no | loop: the start; else the last checkpoint | `finish`: the finish line spot. |
+| `ai_line` | array<vec2> | m | no | `[]` | `ai` (repeated; `ob.race/1.1`): the race's own racing line in driving order, 2 to 256 points; a file with it is written as 1.1. |
 | `extras` | table | – | no | – | conventions §9 (e.g. the editor's notes). |
 
 A pack adds its own races (an entry with `id` and no `op` is an addition, layering.md §3.1). A pack that lists the
@@ -499,7 +503,75 @@ grid = [
 ]
 ```
 
-### 3.8 Limits
+### 3.8 `ob.route-edits` (`world/<REGION>/routes/edits.toml`, mod packs)
+
+What a pack changes in one region's roads and lanes, as a list of edits over the original network. The file holds
+the changes only, never a copy of the original's roads. The game applies one list to both of its networks: the AI
+route files (§3.4: opponents, traffic, the GPS) and, for custom races, the race road graph (§3.3). An original race
+keeps its own course.
+
+| Field | Type | Req. | Meaning |
+|---|---|---|---|
+| `schema` | string | yes | `ob.route-edits/1.0`. A higher minor is refused as made by a newer Overbright. |
+| `edit` | array<table> | yes | The edits, at most 10,000; applied by kind, not by their order in the file. |
+| `extras`, `ext` | table | no | conventions §9. |
+
+Every `[[edit]]` has `edit`, the kind, and the fields of that kind and no others:
+
+| `edit` | Needs | May have | What it does |
+|---|---|---|---|
+| `road` | `id`, `points` | `start`, `end`, `forward`, `backward`, `speed`, `racers` | Adds a road through `points` (2 to 1,000, each `{ position = vec3, width = vec2 }`, 1 to 1,000 m apart). `start` and `end` name the roads its ends are joined to. |
+| `point` | `road`, `point`, `at` | `position`, `width`, `disabled` | Moves an original road's point, gives it other half widths, or (`disabled = true`) takes it out. One of the three is required. |
+| `insert` | `id`, `road`, `after`, `at`, `position`, `width` | – | Adds a point to an original road after its point `after`. |
+| `split` | `id`, `road`, `point`, `at` | – | Cuts an original road in two at an inner point. The later part is the road `id`; the parts stay joined. |
+| `lanes` | `road`, `at` | `forward`, `backward`, `speed`, `racers` | Gives a road other traffic lanes. Both lists are set: one left out means no lane that way. |
+| `remove` | `road`, `at` | – | Takes a road out: no traffic, and no way leads over it. |
+| `join` | `id`, `a`, `b`, `at` | – | Joins two roads where they meet or cross near `at`. |
+
+- **Naming a road**: an original road by its record id (an integer, unique and the same in all of a region's route
+  files), one of the file's own by its `id` (`[a-z0-9_-]{1,40}`, not only digits).
+- **The guard `at`** is where the original has the point (for `lanes` and `remove`: the road's first point), x and y
+  in metres. An edit whose road, point or place is not in the player's data does nothing and is reported; the place
+  may differ by 0.6 m.
+- **`width`** is the half width left and right of the road's middle, 1 to 60 m each.
+- **Lanes**: the middle of each lane in metres right of the road's middle, seen along its points (negative: left), at
+  most 4 a side. `speed` is the traffic's, 2 to 60 m/s (an added road: 18). `racers` says whether opponents that
+  choose their own way may turn in.
+- **Joins**: an end named in `start` / `end` reaches a road within 25 m of it. A join whose roads do not meet there is
+  reported and left out.
+- **Ids**: a region holds at most 1,499 roads; added roads take free record ids, in the order of the merged list.
+- **Not editable**: the racing line (a race's `ai_line`, §3.7), traffic lights' intersections, the opaque bytes of the
+  records, and the region's triggers and barriers.
+
+The edits go with the pack's play-affecting files: they are part of the online check of what both sides drive on.
+
+```toml
+schema = "ob.route-edits/1.0"
+
+[[edit]]
+edit = "road"
+id = "by-pass"
+points = [
+  { position = [-1210.0, 450.0, 13.5], width = [7.0, 7.0] },
+  { position = [-1150.0, 480.0, 13.5], width = [7.0, 7.0] },
+]
+start = 469
+end = 12
+forward = [3.5]
+backward = [-3.5]
+
+[[edit]]
+edit = "point"
+road = 469
+point = 3
+at = [-1180.0, 420.5]
+position = [-1178.0, 424.0, 13.25]
+```
+
+The field tables are `crates/ob-asset-format/src/kinds/route_edits.rs` (also `schemas/route-edits.schema.json`); the
+engine is `crates/ob-formats/src/formats/route_edit`.
+
+### 3.9 Limits
 
 | What | Limit |
 |---|---|
@@ -512,30 +584,31 @@ grid = [
 | Nodes and segments per network | 65,535 |
 | Markers per file | 65,536 |
 | Races per pack; checkpoints; grid slots; laps | 256; 64; 8; 20 |
+| Road edits per file; points per added road; lanes a side; roads per region | 10,000; 1,000; 4; 1,499 |
 
 ## 4. Layering
 
 | Kind | merge | add | replace | disable | Notes |
 |---|---|---|---|---|---|
-| `ob.route-paths`, `ob.road-net`, `ob.ai-routes`, `ob.track-markers` | MRG.3 | MRG.3 | MRG.3 | MRG.3 | Read-only in 1.0: what lanes, junctions and barriers may change without breaking the AI is not known until the original's AI route choice is traced. A mod pack with any file under `world/<REGION>/routes/` is refused. |
+| `ob.route-paths`, `ob.road-net`, `ob.ai-routes`, `ob.track-markers` | MRG.3 | MRG.3 | MRG.3 | MRG.3 | Read-only: a mod pack changes the roads with `ob.route-edits`. Any other file of a pack under `world/<REGION>/routes/` is refused. |
+| `ob.route-edits` | by what is edited | `road`, `insert`, `split`, `join` | – | `disabled` (a point), `remove` (a road) | One file per region and pack. The packs' edits add up; where two change one thing, the stronger pack's is used and the clash is shown. |
 | `ob.ai-tuning` | MRG.3 | MRG.3 | MRG.3 | MRG.3 | Read-only in 1.0 (the opaque ranges of `ai_tuning` cannot be merged field by field yet). |
 | `ob.race` | MRG.3 | yes (implicit) | MRG.3 | own races only | A race file defines a new item in its pack's own namespace; `op` is absent or `"add"`. A disabled race is kept but not offered. Races of other packs cannot be changed in 1.0. |
 
 - **No clashes are possible** between races: keys carry the pack id. Two packs' races may run on the same base track.
 - **Wildcards**: none.
 - **Mods off**: no race of any pack is listed; Quick Race and the career show the native lists.
-- **Extension point (routes).** Once the original's AI route choice is traced, a minor version adds the kind
-  `ob.route-edits` (`world/<REGION>/routes/edits.toml`, name reserved) with keyed lists: barrier records keyed
-  `route-barrier:<REGION>/<i>` (merge of `groups`; disable) and added barriers keyed by pack; added route records keyed
-  `route:<REGION>/<name>#<pack>:<id>` with their own points, and added junctions joining them to original records
-  by `(record id, point index)` with guards (the original point's position); route triggers keyed by index (merge,
-  disable) and added triggers keyed by pack (event markers for pack career events, [career.md](career.md)). Added
-  items go after the originals (layering §3.3), so original record ids, junction slots and trigger order keep their
-  meaning. `ob.race` 1.1 may then add `close_groups` / `open_groups` (barrier groups switched for the race) and
-  `network` (another track's network). Until then these names are reserved and a reader refuses them (CONV.4).
-  `ob.race/1.1`'s `ai_line` (a race's own racing line, §3.7) is the part of this that exists: it is a plain list on
-  the race, applied by the race set-up to the base track's route at load, so it needs no `routes/` file; the
-  `routes/` rule above still stands, and `ob.route-edits` (shared lines, records joined to original roads) is not implemented.
+- **Road edits of several packs.** Each edit changes one thing, named by `road 469`, `road 469 lanes`,
+  `road 469 point 3` and so on. Edits of different things add up, and every pack's added roads are its own (two packs may
+  both have a road `by-pass`). Where two packs change the same thing the stronger one's edit is used whole and the
+  game's log and the launcher's clash list say so: "L4RA: road 469 point 3 is changed by both Docks and Hills; Hills is
+  used". A road one pack takes out and another builds on is a clash too. A road two packs split at the same point is
+  cut once.
+- **Extension point (routes).** Later minors of `ob.route-edits` may add barrier records keyed
+  `route-barrier:<REGION>/<i>` (merge of `groups`; disable) and route triggers keyed by index, with added ones keyed by
+  pack (event markers for pack career events, [career.md](career.md)). `ob.race` may add `close_groups` /
+  `open_groups` (barrier groups switched for the race) and `network` (another track's network). Until then these names
+  are reserved and a reader refuses them (CONV.4).
 - **Extension point (AI tuning).** A minor version may add named TOML fields for the known parts of `ai_tuning`
   (skill rows, block rows, catch-up scales, traffic spacing); a pack then merges those fields, and the `.bin`
   record stays the base. Until then the field names are reserved.
@@ -673,7 +746,7 @@ MRG.3 covers the refused operations of §4.
 
 - 1.x minors may add optional fields with defaults: named meanings for `u_*` bytes (the bytes stay where they are),
   `ob.race` 1.1's barrier and network fields (§4), a `drag` mode once drag lanes are traced.
-- Reserved: the kind `ob.route-edits`, the file name `routes/edits.toml`, the AI tuning's field names (§4), the race
+- Reserved: the AI tuning's field names (§4), the race
   fields `close_groups`, `open_groups`, `network`.
 - `[ext.<NAME>]` tables are allowed in every file of this page (conventions §9).
 

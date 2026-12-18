@@ -531,6 +531,13 @@ impl Studio {
                 menu::post(&self.ctx, menu::Command::FrameSelection);
                 Ok(())
             }
+            "road" => {
+                let [region, item] = key.as_slice() else { return Err(words::t(words::NO_SUCH_ROAD).into()) };
+                if !region.eq_ignore_ascii_case(&s.session.region) {
+                    return Err(format!("This mod is open on {}, not {region}", s.session.region));
+                }
+                if crate::editor::road_edit::go(s, item) { Ok(()) } else { Err(words::t(words::NO_SUCH_ROAD).into()) }
+            }
             "race" => {
                 let id = key.first().and_then(|k| k.split_once(':')).map(|(_, id)| id).unwrap_or_default();
                 let i = s.session.map.races.iter().position(|r| r.id == id).ok_or(words::t(words::NO_SUCH_RACE_IN_THIS_MOD))?;

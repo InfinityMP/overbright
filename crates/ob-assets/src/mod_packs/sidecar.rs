@@ -53,10 +53,10 @@ impl Notice {
 }
 
 /// Whether a pack affects play: what its manifest says, or (the stricter value, layering.md §8) when its map data holds
-/// races, placements or collision edits.
+/// races, placements, road or collision edits.
 pub fn affects_play(manifest: &ob_asset_format::manifest::Manifest, map: Option<&MapMod>) -> bool {
     manifest.affects_play.unwrap_or(false)
-        || map.is_some_and(|m| !m.props.is_empty() || !m.races.is_empty() || !m.collision.is_empty())
+        || map.is_some_and(|m| !m.props.is_empty() || !m.races.is_empty() || !m.collision.is_empty() || !m.roads.is_empty())
 }
 
 /// The digest of a pack file.

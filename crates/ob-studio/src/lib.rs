@@ -43,6 +43,7 @@ pub mod placement_checks;
 pub mod player;
 pub mod records;
 pub mod registry;
+pub mod roads;
 pub mod runs;
 pub mod saves;
 pub mod session;

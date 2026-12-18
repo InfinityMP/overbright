@@ -11,7 +11,7 @@
 //! placement needs instance slots the renderer was not built with: the world
 //! renderer is made again then (as Studio's viewport does), which takes a
 //! moment but no load. Anything else (the run's own race, the car or clock) starts the run over
-//! as before, and the status says so.
+//! as before, and the status says so. So does an edit of the roads: the traffic and the opponents are made from them.
 use crate::*;
 use ob_map::tools::map::format::MapMod;
 
@@ -42,6 +42,10 @@ fn props_of(world: &World) -> Vec<(usize, [u32; 16], [u32; 6])> {
 /// the start, route and grid of the run: a change there starts the run over. The other races are not part
 /// of the world, so a free-roam run or another race's run takes their edit as it is.
 pub(crate) fn needs_restart(old: &MapMod, new: &MapMod, race: Option<&str>) -> Option<&'static str> {
+    // The traffic, the opponents and the GPS hold the network they were started with.
+    if old.roads != new.roads {
+        return Some("the roads changed");
+    }
     let of = |m: &MapMod| race.and_then(|id| m.races.iter().find(|r| r.id == id)).cloned();
     (old.races != new.races && of(old) != of(new)).then_some("the race under test changed")
 }
@@ -228,6 +232,9 @@ mod tests {
         let gone = MapMod { races: vec![race("b", 1)], ..Default::default() };
         assert!(needs_restart(&m(1, 1), &gone, Some("a")).is_some(), "the run's race removed");
         assert!(needs_restart(&gone, &m(1, 1), Some("a")).is_some(), "the run's race added");
+        let edit = ob_formats::formats::route_edit::RoadEdit::Remove { road: ob_formats::formats::route_edit::RoadKey::Original(4), at: [0.0; 2] };
+        let road = MapMod { roads: vec![ob_map::tools::map::roads::RoadChange { region: "L4RA".into(), edit }], ..m(1, 1) };
+        assert!(needs_restart(&m(1, 1), &road, None).is_some(), "the roads");
     }
 
     const FOLDER: &str = "test-live";

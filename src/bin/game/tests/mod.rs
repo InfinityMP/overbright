@@ -61,6 +61,9 @@ mod free_purge;
 mod hood_shift_volume;
 mod physics_ai;
 mod race_route;
+// A map mod's roads: opponents, traffic and the GPS on an added road.
+#[cfg(test)]
+mod road_edits;
 // The crash camera in free roam.
 #[cfg(test)]
 mod roam_crash_camera;

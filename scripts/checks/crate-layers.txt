@@ -55,6 +55,7 @@ tools::map::draw ob-map
 tools::map::format ob-map
 tools::map::ops ob-map
 tools::map::race ob-map
+tools::map::roads ob-map
 tools::map::share ob-map
 tools::map::sim ob-map
 tools::map::store ob-map

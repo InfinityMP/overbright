@@ -129,6 +129,44 @@ fn a_change_against_an_older_step_merges_item_by_item() {
     assert_eq!(h.steps().last().unwrap().author, "cli");
 }
 
+/// Two writers' changes joined keep everything a mod holds: walls, looks, lamps and roads were left out once.
+#[test]
+fn a_merge_keeps_walls_looks_lamps_and_roads() {
+    use glam::Vec3;
+    use ob_formats::formats::route_edit::{Lanes, RoadEdit, RoadKey};
+    use ob_map::tools::map::format::{CollisionEdit, PlacedLamp};
+    let s = Scratch::new("history-merge-all");
+    let mut base = MapMod::parse(&map("a", &[("r1", 2)])).unwrap();
+    let (from, to) = (Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0));
+    base.collision.push(CollisionEdit::Wall { id: "wall-1".into(), region: "L4RA".into(), from, to, height: 3.0, surface: 16 });
+    base.lamps.push(PlacedLamp::new("lamp-1", "L4RA", Vec3::ONE));
+    let lanes = |road: u16, m: f32| ob_map::tools::map::roads::RoadChange {
+        region: "L4RA".into(),
+        edit: RoadEdit::Lanes { road: RoadKey::Original(road), at: [0.0; 2], lanes: Lanes { forward: vec![m], ..Lanes::default() } },
+    };
+    base.roads.push(lanes(1, 2.0));
+    std::fs::write(s.path().join(store::FILE), base.write()).unwrap();
+    let mut h = open(s.path());
+    let at = h.seq();
+    let mut a = base.clone();
+    a.races[0].laps = 5;
+    a.roads[0] = lanes(1, 3.0);
+    h.commit(STUDIO, "Laps and lanes", put(&a.write())).unwrap();
+    let mut b = base.clone();
+    b.lamps.push(PlacedLamp::new("lamp-2", "L4RA", Vec3::ZERO));
+    b.roads.push(lanes(2, 4.0));
+    let o = h.transact("cli", "Lamp and road", Some(at), &put(&b.write()), None).unwrap();
+    assert!(matches!(o, Outcome::Made(_)), "{o:?}");
+    let got = MapMod::parse(h.doc(store::FILE).unwrap()).unwrap();
+    assert_eq!((got.races[0].laps, got.collision.len(), got.lamps.len()), (5, 1, 2));
+    assert_eq!(got.roads, [lanes(1, 3.0), lanes(2, 4.0)]);
+    // Both gave one road other lanes: a conflict naming it.
+    let mut c = base.clone();
+    c.roads[0] = lanes(1, 5.0);
+    let o = h.transact("cli", "Lanes", Some(at), &put(&c.write()), None).unwrap();
+    assert!(matches!(&o, Outcome::Conflict(l) if l.len() == 1 && l[0].contains("road:L4RA/road 1")), "{o:?}");
+}
+
 #[test]
 fn any_step_of_any_author_can_be_reverted() {
     let s = Scratch::new("history-revert");

@@ -88,11 +88,6 @@ const LOOK_BAR_ROW: f32 = 30.0;
 /// The look buttons' layer: above the overlays' (route, checkpoints, gizmo) and below dialogs and menus.
 pub const LOOK_BAR_ORDER: egui::Order = egui::Order::Middle;
 
-/// The part of the view no drawer covers (a [`Rect`] in egui's memory, set before the view is laid out).
-pub fn open_part_id() -> egui::Id {
-    egui::Id::unique("editor.viewport.open_part")
-}
-
 /// Where the look bar was last laid out (an `Option<Rect>` in egui's memory).
 pub fn look_bar_id() -> egui::Id {
     egui::Id::unique("editor.viewport.look_bar.rect")
@@ -951,8 +946,7 @@ impl Viewport {
     /// The look buttons at the top right of the view's open part: Auto, Street, Whole map,
     /// Top (T), Haze for the whole map, then Work light / Game look (in a second row where one is too wide).
     fn look_bar(&mut self, s: &mut EditorState, ui: &mut egui::Ui, rect: Rect) {
-        let open = ui.ctx().data(|d| d.get_temp::<Rect>(open_part_id())).map_or(rect, |o| o.intersect(rect));
-        let place = look_bar_place(open);
+        let place = look_bar_place(app::uncovered(ui.ctx(), rect));
         ui.ctx().data_mut(|d| d.insert_temp(look_bar_id(), place.map(|p| p.0)));
         let Some((bar, rows)) = place else { return };
         let top = self.persp.is_some();

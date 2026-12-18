@@ -202,6 +202,8 @@ const F32: Ty = Ty::Def("f32", &Ty::F32);
 const VEC3: Ty = Ty::Def("vec3", &Ty::Array { item: &F32, min: 3, max: Some(3), unique: false });
 const RGB: Ty = Ty::Def("rgb", &Ty::Array { item: &U8, min: 3, max: Some(3), unique: false });
 const MAT3: Ty = Ty::Def("mat3", &Ty::Array { item: &F32, min: 9, max: Some(9), unique: false });
+const VEC2: Ty = Ty::Def("vec2", &Ty::Array { item: &F32, min: 2, max: Some(2), unique: false });
+const LANE_LIST: Ty = Ty::Array { item: &F32, min: 0, max: Some(4), unique: false };
 const U8: Ty = Ty::Def("u8", &Ty::Int { min: 0, max: 255 });
 const OUTLINE: Ty = Ty::Array { item: &VEC3, min: 3, max: Some(32), unique: false };
 const U16: Ty = Ty::Def("u16", &Ty::Int { min: 0, max: 65535 });
@@ -212,6 +214,13 @@ const PART: Ty = Ty::Enum(&["checkpoint", "grid", "start", "finish", "ai_line"])
 /// A JSON value of the shape the command's summary names (a whole race, a list of edits).
 const JSON: Ty = Ty::Def("json", &Ty::Extras);
 const KEY: Field = f("key", TEXT, Req::Yes, "Object");
+/// A road: an original one by its number, one of the mod's by its id (`roads show` lists them).
+const ROAD: Field = f("road", TEXT, Req::Yes, "Road (its number, or an added road's id)");
+const ROAD_POINT: Field = f("point", TEXT, Req::Yes, "Point (its number in the road from 0, or an inserted point's id)");
+const FORWARD: &str = "Lanes the way the points run: each one's middle, metres right of the road's middle";
+const BACKWARD: &str = "Lanes the other way, metres right of the road's middle (negative: left)";
+const LANE_SPEED: Field = f("speed", F32, Req::No, "Traffic speed, metres a second");
+const RACERS: Field = f("racers", Ty::Bool, Req::No, "Opponents on their own way may turn in");
 const RACE_ID: Field = f("race", TEXT, Req::Yes, "Race");
 const AT: Field = f("position", VEC3, Req::Yes, "Position");
 const HEADING: Field = f("heading", F32, Req::No, "Heading");
@@ -310,6 +319,91 @@ pub const COMMANDS: &[Command] = &[
         kind: CommandKind::Edit,
         summary: "Take a placed lamp away",
         args: &[f("id", TEXT, Req::Yes, "Lamp")],
+    },
+    Command {
+        name: "roads.put",
+        kind: CommandKind::Edit,
+        summary: "Add a road through points (JSON [[x, y, z], ...], with the half widths behind them when they differ) or change the added one with this id; its ends join the roads named; what is left out keeps its value",
+        args: &[
+            f("id", TEXT, Req::No, "Road id (road-<n> when left out)"),
+            f("points", JSON, Req::No, "Points"),
+            f("width", F32, Req::No, "Half width on each side in metres, of points given without (7 when left out)"),
+            f("start", TEXT, Req::No, "The road its start joins"),
+            f("end", TEXT, Req::No, "The road its end joins"),
+            f("forward", LANE_LIST, Req::No, FORWARD),
+            f("backward", LANE_LIST, Req::No, BACKWARD),
+            LANE_SPEED,
+            RACERS,
+        ],
+    },
+    Command {
+        name: "roads.lanes",
+        kind: CommandKind::Edit,
+        summary: "Give a road other lanes: both lists, an empty one as [] (no lane that way)",
+        args: &[
+            ROAD,
+            f("forward", LANE_LIST, Req::Yes, FORWARD),
+            f("backward", LANE_LIST, Req::Yes, BACKWARD),
+            LANE_SPEED,
+            RACERS,
+        ],
+    },
+    Command {
+        name: "roads.point.add",
+        kind: CommandKind::Edit,
+        summary: "Put a point into a road after one of its points",
+        args: &[ROAD, f("after", TEXT, Req::Yes, "After this point"), f("position", VEC3, Req::No, "Position (the middle of the piece when left out)")],
+    },
+    Command {
+        name: "roads.point.move",
+        kind: CommandKind::Edit,
+        summary: "Move a road's point and/or give it other half widths",
+        args: &[ROAD, ROAD_POINT, f("position", VEC3, Req::No, "Position"), f("width", VEC2, Req::No, "Half widths left and right in metres")],
+    },
+    Command { name: "roads.point.delete", kind: CommandKind::Edit, summary: "Take a point out of a road", args: &[ROAD, ROAD_POINT] },
+    Command {
+        name: "roads.split",
+        kind: CommandKind::Edit,
+        summary: "Cut a road in two at one of its points; the parts stay joined",
+        args: &[ROAD, ROAD_POINT, f("id", TEXT, Req::No, "The later part's id (road-<n> when left out)")],
+    },
+    Command {
+        name: "roads.join",
+        kind: CommandKind::Edit,
+        summary: "Join two roads where they meet or cross near a place",
+        args: &[f("a", TEXT, Req::Yes, "Road"), f("b", TEXT, Req::Yes, "Other road"), f("at", VEC2, Req::Yes, "Near this place (x, y)")],
+    },
+    Command {
+        name: "roads.separate",
+        kind: CommandKind::Edit,
+        summary: "Take a join away: by its id, or an added road's end",
+        args: &[
+            f("join", TEXT, Req::No, "Join id"),
+            f("road", TEXT, Req::No, "Added road"),
+            f("end", Ty::Enum(&["start", "end"]), Req::No, "Which end of it"),
+        ],
+    },
+    Command {
+        name: "roads.delete",
+        kind: CommandKind::Edit,
+        summary: "Take a road out: an added one leaves the mod, an original one carries no traffic and no way leads over it",
+        args: &[ROAD],
+    },
+    Command {
+        name: "roads.reset",
+        kind: CommandKind::Edit,
+        summary: "Put an original road, or one of its points, back as the original has it",
+        args: &[ROAD, f("point", TEXT, Req::No, "Only this point")],
+    },
+    Command {
+        name: "roads.show",
+        kind: CommandKind::Read,
+        summary: "The roads with the mod's edits: those the mod changes and what is wrong with them, those near a place, or one with its points and lanes",
+        args: &[
+            f("road", TEXT, Req::No, "Only this road, with its points"),
+            f("near", VEC2, Req::No, "The roads near this place (x, y), nearest first"),
+            f("reach", F32, Req::No, "How near, in metres (60 when left out)"),
+        ],
     },
     Command {
         name: "collision.remove",
@@ -1597,6 +1691,16 @@ pub fn command_of(op: &Op) -> &'static str {
         Op::RevertLook { .. } => "props.look.reset",
         Op::PutLamp { .. } => "lamps.put",
         Op::RemoveLamp { .. } => "lamps.remove",
+        Op::PutRoad { .. } => "roads.put",
+        Op::EditRoadPoint { .. } => "roads.point.move",
+        Op::InsertRoadPoint { .. } => "roads.point.add",
+        Op::DeleteRoadPoint { .. } => "roads.point.delete",
+        Op::SetRoadLanes { .. } => "roads.lanes",
+        Op::SplitRoad { .. } => "roads.split",
+        Op::JoinRoads { .. } => "roads.join",
+        Op::SeparateRoads { .. } => "roads.separate",
+        Op::DeleteRoad { .. } => "roads.delete",
+        Op::ResetRoad { .. } => "roads.reset",
         Op::RemoveCollision { .. } => "collision.remove",
         Op::DrawWall { .. } => "collision.wall",
         Op::DrawGround { .. } => "collision.ground",

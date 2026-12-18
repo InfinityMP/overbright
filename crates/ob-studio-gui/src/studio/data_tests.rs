@@ -60,7 +60,7 @@ fn maps(name: &str) -> PathBuf {
             race("c", "Charlie", 4010, RaceKind::Drift, 1),
         ],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     put(&d, "harbour-edits", &m);
     std::fs::write(d.join("enabled.txt"), "harbour-edits\n").unwrap();

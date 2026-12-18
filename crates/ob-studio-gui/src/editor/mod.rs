@@ -18,6 +18,7 @@ pub mod places;
 pub mod props;
 pub mod race_strip;
 pub mod races;
+pub mod road_edit;
 pub mod roads;
 pub mod sim;
 pub mod state;

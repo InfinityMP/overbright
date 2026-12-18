@@ -75,6 +75,10 @@ pub enum Action {
     Places,
     /// View ▸ Districts: the free roam's neighbourhoods as outlines.
     Districts,
+    /// View ▸ Edit roads: the region's roads and lanes, to select and change.
+    EditRoads,
+    /// Edit ▸ Add road: the next clicks put down a new road.
+    AddRoad,
     /// Arm a drawing tool (Edit ▸ Draw wall / Draw ground).
     Draw(super::collision::Draw),
     /// A camera preset (View ▸ Top view / Isometric view).
@@ -775,6 +779,10 @@ pub fn edit_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         }
         command(ui, s, "Remove wall", &bindings::label("editor.delete"), Command::RemoveWall);
     });
+    if item_why(ui, "Add road", "", (!open).then_some("Open a map mod first")) {
+        out.push(Action::AddRoad);
+        ui.close();
+    }
 }
 
 /// The View menu's items.
@@ -795,6 +803,14 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         .clicked()
     {
         out.push(Action::Places);
+    }
+    let edit_roads = app.state.as_ref().is_some_and(|s| s.road_edit.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(edit_roads, "Edit roads"))
+        .on_hover_text("The roads and lanes traffic, opponents and the GPS arrow follow: click one to change it")
+        .clicked()
+    {
+        out.push(Action::EditRoads);
     }
     let districts = app.state.as_ref().is_some_and(|s| s.districts.on);
     if ui
@@ -1373,10 +1389,11 @@ pub fn hint_job_in(s: &EditorState, p: &Props, r: &Races, plan: bool) -> egui::t
     let mut job = egui::text::LayoutJob::default();
     // A collision drawing tool names itself and what its clicks do; Esc steps back one level at a time.
     let drawing = s.draw.as_ref();
+    let roads = s.road_edit.armed.as_ref().filter(|_| drawing.is_none()).map(super::road_edit::hint);
     let name = match drawing {
         Some(super::collision::Draw::Wall { .. }) => "Draw wall".to_string(),
         Some(super::collision::Draw::Ground { .. }) => "Draw ground".to_string(),
-        None => format!("{} tool", tool.name()),
+        None => roads.map_or_else(|| format!("{} tool", tool.name()), |r| r.0.to_string()),
     };
     job.append(&name, 0.0, egui::TextFormat::simple(theme::font(theme::LABEL, 14.0), theme::lime()));
     let chip = hint_chip;
@@ -1384,12 +1401,19 @@ pub fn hint_job_in(s: &EditorState, p: &Props, r: &Races, plan: bool) -> egui::t
     if let Some(d) = drawing {
         chip(&mut job, "Esc", 14.0);
         job.append(&format!(" {}", super::collision::esc_words(d)), 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
+    } else if let Some(r) = roads {
+        chip(&mut job, "Esc", 14.0);
+        job.append(&format!(" {}", r.2), 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
     } else if tool.armed() {
         chip(&mut job, "Esc", 14.0);
         job.append(" back to Select", 0.0, egui::TextFormat::simple(small.clone(), theme::ink()));
     }
     let words: String = match (drawing, tool, s.focus) {
         (Some(d), _, _) => super::collision::draw_words(d).to_string(),
+        _ if roads.is_some() => roads.map_or(String::new(), |r| r.1.to_string()),
+        (None, Tool::Select, _) if s.road_edit.selected.is_some() => {
+            format!("Drag a point of the road to move it · {} deletes the point or the road", bindings::label("editor.delete"))
+        }
         (None, Tool::Select, _) if s.wall.is_some() => {
             format!("A wall is selected · {} removes it · click another wall to pick it", bindings::label("editor.delete"))
         }
@@ -1855,6 +1879,10 @@ mod tests {
             }
             let text = std::fs::read_to_string(&p).unwrap();
             for (at, _) in text.match_indices("Key::") {
+                // `RoadKey::…` and the like are no keyboard keys.
+                if text[..at].ends_with(|c: char| c.is_ascii_alphanumeric()) {
+                    continue;
+                }
                 let name: String =
                     text[at + 5..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                 if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {

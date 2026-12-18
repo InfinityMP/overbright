@@ -221,7 +221,21 @@ fn full_mod() -> MapMod {
             },
         ],
         lamps: vec![ob_map::tools::map::format::PlacedLamp::new("lamp-1", "L4RA", Vec3::new(5.0, 6.0, 7.0))],
+        roads: road_edits(),
     }
+}
+
+fn road_edits() -> Vec<ob_map::tools::map::roads::RoadChange> {
+    use ob_formats::formats::route_edit::{Lanes, RoadEdit, RoadKey, RoadPoint};
+    let point = |x: f32| RoadPoint { position: [x, 2.25, 3.5], width: [7.0, 6.5] };
+    [
+        RoadEdit::Road { id: "by-pass".into(), points: vec![point(0.1), point(40.0)], lanes: Lanes::two_way(), start: Some(RoadKey::Original(469)), end: None },
+        RoadEdit::Point { road: 469, point: 3, at: [10.125, -4.5], position: Some([11.0, -4.5, 2.0]), width: None, remove: false },
+        RoadEdit::Remove { road: RoadKey::Original(12), at: [1.0, 2.0] },
+    ]
+    .into_iter()
+    .map(|edit| ob_map::tools::map::roads::RoadChange { region: "L4RA".into(), edit })
+    .collect()
 }
 
 fn unpack(file: &Path, into: &Path) {
@@ -252,6 +266,7 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
         "pack.toml",
         "provenance.toml",
         "map.obmap",
+        "world/L4RA/routes/edits.toml",
     ] {
         assert!(root.join(f).is_file(), "{f}");
     }
@@ -269,10 +284,20 @@ fn a_pack_holds_each_kind_as_its_own_file_and_reads_back_whole() {
     assert_eq!(back.races, m.races);
     assert_eq!(back.collision, m.collision);
     assert_eq!(back.looks, m.looks, "texture swaps and tints read back bit for bit");
-    // Without collision edits and looks there is no map file at all.
+    // Placed lamps were left out of packs: they ride in the map file too.
+    assert_eq!(back.lamps, m.lamps);
+    assert_eq!(back.roads, m.roads, "road edits read back bit for bit");
+    let roads = std::fs::read_to_string(root.join("world/L4RA/routes/edits.toml")).unwrap();
+    assert!(roads.starts_with("schema = \"ob.route-edits/1.0\""), "{roads}");
+    assert!(content::read_roads(&roads.replace("edits/1.0", "edits/1.1"), "L4RA").unwrap_err().contains("newer Overbright"));
+    assert!(content::read_roads(&roads.replace("edits/1.0", "edits/2.0"), "L4RA").is_err());
+    let i = std::fs::read_to_string(root.join("pack.toml")).unwrap();
+    assert!(i.contains("\"routes\"") && i.contains("affects_play = true"), "{i}");
+    // Without collision edits, looks and lamps there is no map file at all.
     let mut plain = full_mod();
     plain.collision.clear();
     plain.looks.clear();
+    plain.lamps.clear();
     make(&maps, "plain", &plain, false);
     let e = export_map_mod(&maps, "plain", &out, None, &opts()).unwrap();
     let r2 = scratch("kinds-root2");

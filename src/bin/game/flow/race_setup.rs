@@ -263,12 +263,21 @@ impl Game {
             .ok()
             .map(|r| ob_sim::ai::route::AiRoutes { race_coords: true, ..r });
         // A custom race with an AI line of its own: its opponents drive that line, not the base track's
-        // (docs/modding/map-editor.md, "AI line"). No line, no map race: the original's file as loaded.
+        // (docs/modding/map-editor.md, "AI line"). No line: its own road where its course leaves the
+        // base race's. No map race: the original's file as loaded.
         if let (Some(routes), Some(custom)) = (race.racers.ai_routes.as_mut(), self.sim.map_race.as_ref())
             && custom.track == track.number
-            && custom.ai_line.len() >= 2
         {
-            ob_sim::ai::route::custom_line::apply(&mut routes.file, &custom.ai_line, custom.kind.loops());
+            use ob_sim::ai::route::custom_line;
+            if custom.ai_line.len() >= 2 {
+                custom_line::apply(&mut routes.file, &custom.ai_line, custom.kind.loops());
+            } else if let Some(line) = career::load_route(&self.game_data.root, &track, custom.backward)
+                .ok()
+                .and_then(|base| ob_map::tools::map::race::own_line(&race.route, &base))
+            {
+                // Its course leaves the base race's: the opponents drive the middle of its own road.
+                custom_line::follow(&mut routes.file, &line, custom.kind.loops());
+            }
         }
         drop(t_routes);
         // The grid order (0x5264B0's argument): a Quick Race's set-up's
