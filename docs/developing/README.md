@@ -33,6 +33,7 @@ and the [developer guide](developer-guide.md).
 | [Developer guide](developer-guide.md) | Tools, diagnostic switches, the early graphics rows, performance notes. |
 | [The simulation's boundary](sim-session.md) | One world update is one call to `sim::Session::step`. |
 | [Re-simulating a run](verify.md) | `ob-verify`: a run file checked from its recorded inputs on the world crate, its verdicts and limits. |
+| [The room protocol](room-protocol.md) | The wire protocol of a game's rooms and the lobby (version 4): every message with its bytes and size, the version and feature-bit rules, the remote-text rule, limits, the lobby's rules; golden vectors, a second encoder, a schema check and a check that fails when a message changes without a version bump. |
 | [The verified-play protocol](verified-protocol.md) | The wire protocol of `ob-server --verified`: every message with its fields, sizes and limits, version rules, what a server must refuse, the worker's pipes; golden vectors and a check that fails when a message changes without a version bump. |
 | [The verify worker](verify-worker.md) | `ob-verify-worker`: each run checked in a locked-down process (limits, Landlock, seccomp) fed by a bounded queue; threat model and operator options. |
 | [The world state file](state-file.md) | `ob.state`: what a world snapshot holds, the file's layout and versions, the dump. |

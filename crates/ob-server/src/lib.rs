@@ -16,6 +16,7 @@
 pub mod failover;
 mod handover;
 mod hub;
+mod lobby;
 #[cfg(feature = "store")]
 pub mod kit;
 pub mod operator;
@@ -33,7 +34,7 @@ pub mod trials;
 pub mod verified;
 pub mod witness;
 
-pub use hub::{ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable};
+pub use hub::{ALL_MODES, ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable, mode_bit, native_race_type};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};

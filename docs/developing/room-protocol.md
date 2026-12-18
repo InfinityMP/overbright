@@ -1,0 +1,288 @@
+# The room protocol
+
+The wire protocol between a game and the server of a room it joins: the server a game runs when it hosts, or a
+standalone `ob-server`. Players, rooms, the lobby, races, the host's handover and the car poses. It is written from the
+code (`crates/ob-net-proto/src/msg.rs`, `validate.rs`, `codec.rs`, `lib.rs`; the client in `crates/ob-net/src/client.rs`;
+the server in `crates/ob-server/src/hub.rs`, `lobby.rs`, `race.rs`, `handover.rs`) and tested against it:
+`crates/ob-net-proto/tests/room_spec.rs` holds a golden vector for every message, a second encoder written from the
+rules below that must give the same bytes, the check that fails when a message changes without a version bump, and
+the schema check. `tests/fuzz.rs` throws random, mutated and cut bytes at every decoder and holds the lobby's fuzz
+cases; `crates/ob-server/tests/lobby.rs` holds the lobby's rules. Verified play is a different protocol with its own
+version: [verified-protocol.md](verified-protocol.md). The room code's join exchange (before the first message below)
+is `crates/ob-net/src/pake.rs`.
+
+## Version rules
+
+| Version | Built in | ALPN | Digest of the vectors |
+|---|---|---|---|
+| 1 | 0.10.0 | `overbright/1` | (before this spec) |
+| 2 | 0.11 | `overbright/1` | (before this spec) |
+| 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
+| 4 | 0.13 | `overbright/1` | sha256:d4044d4d4682caf5a3dff835bbaad1dd7ec6f293f333f53c8a963eda2427c7f5 |
+
+Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
+ride on its feature bits.
+
+The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
+the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
+and its bytes, in the test's order).
+
+- **`PROTOCOL_VERSION` is a single number** (a `u16`). Client and server must speak the same one. One change per
+  milestone: a release bumps it at most once.
+- **The hello and the version refusal never change.** `ClientMsg::Hello { version, build }` (variant 0) and
+  `ServerMsg::Refused(RefuseReason::VersionMismatch { server })` (variant 2, reason 0) have the same bytes in every
+  version, and the hello's text rule stays "any text without control characters". So a build of any version reaches
+  the version check: the server refuses another version with its own, and the game's dialog says which side is older
+  (`ob_net_proto::version_words`): "This game is older than the server (online version 4 here, 5 there): update
+  Overbright to play with it." or "The server is older than this game (online version 3 there, 4 here): it needs an
+  update to Overbright's current version." The room code's exchange starts with the version too (two bytes,
+  little-endian); a host with another version answers status 1 and its version, and the joiner's message says which
+  side is older the same way. Builds before version 4 show their own, older words.
+- **Feature bits ride on a version.** The server's hello offers its bits, the join says the client's; a feature is
+  used only when both have its bit, and a bit a side does not know is ignored (a later build of the same version).
+  No bit is reused across versions.
+- **The variant order of every enum is the wire format.** A new variant goes at the end; a changed field, a reordered
+  variant or a changed limit that alters an encoding bumps the version, adds a row with the new digest (the old row
+  stays) and gets new vectors. A release that shipped a version never changes its vectors.
+- **The ALPN names the transport, not the layout**: `overbright/1` stays across versions, so an older build reaches
+  the hello and is refused with words instead of failing the handshake.
+
+### Feature bits (version 4)
+
+| Bit | Value | What both sides then do |
+|---|---|---|
+| `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
+| `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
+
+This build offers and takes none of them yet (`features::THIS_BUILD` is 0); each feature's change sets its bit.
+
+### What changed in version 4 (0.13, the lobby)
+
+- `ClientMsg::StageSetup(LobbySetup)` (14), `SetReady(bool)` (15), `Start` (16), appended.
+- `ErrorCode`: `NoLobby`, `NotAllReady`, `CountdownRunning`, `TrackNotInstalled`, `TrackNotForMode`, `BadLaps`,
+  `TooManyPlayers`, `TooFast`, appended.
+- `ClientMsg::Join` gains `features: u32` at its end; `ServerMsg::Hello` gains `features: u32` at its end.
+- `RoomState` gains `lobby: Option<Lobby>` at its end; `PlayerInfo` drops `in_race` for `slot: u8` and
+  `state: LobbyState` (`in_race()` is now Loading or Racing).
+- All remote text follows the native font's rule (below); a room state, a race's load and its results hold at most
+  `MAX_ROOM_PLAYERS`.
+
+## Transport and framing
+
+- QUIC with TLS 1.3, ALPN `overbright/1`. A joiner with a room code proves the code's secret first (`pake.rs`); a
+  joiner with a long code pins the host's certificate.
+- One **bidirectional stream**, opened by the client, carries the control messages both ways as **frames**: a `u16`
+  little-endian length, then that many bytes of one message. A frame announcing more than `MAX_CONTROL` bytes ends the
+  stream; the header is not counted in the cap.
+- **Datagrams** carry what may be lost (poses, clock sync): one message per datagram, at most `MAX_DATAGRAM` bytes.
+- A decoded message must consume its frame or datagram exactly, be well formed, and pass the validators below. The
+  server counts a message that fails as a strike and removes a client after `max_strikes`; a frame header past the
+  cap ends the connection at once.
+
+### How values are encoded (the second encoder's rules)
+
+[postcard](https://docs.rs/postcard) version 1:
+
+| Type | Bytes |
+|---|---|
+| `u8`, `i8` | one byte (`i8` two's complement) |
+| `u16`, `u32`, `u64` | LEB128 varint, 7 bits a byte, low bits first, the high bit set while more follow |
+| `f32` | 4 bytes, IEEE 754 little-endian |
+| `bool` | one byte, 0 or 1 (anything else is malformed) |
+| `String`, `Vec<T>` | the length as a varint, then the UTF-8 bytes, or the items one after another |
+| `[u8; N]` | exactly N bytes, no length |
+| `Option<T>` | 0, or 1 followed by the value |
+| `(A, B)`, struct | the fields in order, no names, no padding |
+| enum | the variant's index (declaration order, from 0) as a varint, then its fields |
+| `SocketAddr` | 0 then the 4 IPv4 bytes, or 1 then the 16 IPv6 bytes; then the port as a varint |
+
+## Limits
+
+Protocol limits: a sender keeps to them, a receiver refuses what is past them. The test checks this table against the
+constants.
+
+| Constant | Value | What it caps |
+|---|---|---|
+| `MAX_CONTROL` | 4096 | bytes of one control message (a frame's payload) |
+| `MAX_DATAGRAM` | 512 | bytes of one datagram |
+| `NAME_CHARS` | 24 | a player's name, characters |
+| `ROOM_CHARS` | 24 | a room's name, characters |
+| `GAME_NAME_CHARS` | 24 | a lobby game's name, characters |
+| `TEXT_CHARS` | 120 | a reason's text, the client's build |
+| `MAX_ROOM_PLAYERS` | 8 | players in a room, a race's load and its results (a race grid has eight slots) |
+| `MAX_PLAYERS` | 16 | players in a handover roster, names in a barred list |
+| `MAX_REACH_ADDRS` | 4 | addresses a player gives for a handover |
+| `MAX_PHRASE` | 1023 | the highest quick-chat phrase |
+| `MAX_LAPS` | 50 | laps of a picked race |
+| `LOBBY_MAX_LAPS` | 10 | laps of a lobby's staged race (the native Quick Race's Laps row, 1 to 10) |
+| `MAX_COUNTDOWN_TICKS` | 1800 | the Start's countdown, 1/60 s ticks (30 s) |
+| `MAX_RACE_MS` | 3600000 | a reported finish time |
+| `MAX_SCORE` | 100000000 | a reported score |
+
+The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
+is 657 bytes (`tests/fuzz.rs` measures it).
+
+### Remote text (version 4)
+
+Every text that crosses the network in this protocol (player, room and game names, the names of the barred list and of
+`LetRejoin`, the reasons of `Refused(Other)` and `Kicked(Other)`) holds only characters the native front-end fonts
+draw: U+0020 to U+007E and U+00A1 to U+00FF without U+00AD. Traced from the shipped fonts (LANGUAGES/English.bin, chunk
+0x30201: font_arial, conduitmditc_tt14i and font_conduitmditctt38bi have glyphs for U+0020 to U+007E and U+00A0 to
+U+00FF). The no-break space and the soft hyphen are left out (a name made of them could pass for another). No control
+characters, no line breaks, no direction overrides, no zero-width characters, nothing outside Latin-1. Names are not
+empty and have no space at either end. A receiver draws remote text as text only: never a link, a command or markup.
+The hello's build string keeps the old rule (no control characters), because a build of another version must reach the
+version check.
+
+### No game data
+
+No message carries game data or a pointer to it: tracks and cars are named by the game's own numbers (the track
+number of the career table, the car type number), and a receiver refuses a number its own game data does not have.
+The schema check (`no_message_carries_a_blob_url_or_path`) reads the message source and fails on a byte blob
+(`Vec<u8>` and the like), a path or URL type, a text field named like a file, path, URL, texture or image, a byte
+array past 32 bytes (keys, tokens and fingerprints are 16 or 32), and on any text field not in its reviewed list.
+
+## A session
+
+1. The client opens the stream and sends `Hello { version, build }`.
+2. The server answers `Hello { version, server_time_us, pose_hz, features }`, or `Refused(VersionMismatch { server })`
+   and closes.
+3. The client sends `Join { room, profile, resume, features }`. The server answers `Joined { player, token }` and
+   the room state, or `Refused(..)` (full, name taken, bad name, removed) and closes. The first player in a room is its
+   host; when the host leaves, the next in join order is.
+4. In the room: profile changes, quick chat, the lobby, races, the handover messages; poses and clock pings as
+   datagrams. `Leave` goes back to step 3 on the same connection.
+
+## The lobby (version 4)
+
+A room becomes a lobby game when its host stages one. The server keeps every rule; a game shows what the room state
+says.
+
+- **Staging.** `StageSetup(LobbySetup { name, race, max_players, access })`, from the host only (`NotHost`), not while
+  a race runs (`RaceBusy`). The decoder checks the ranges: a name of 1 to 24 native characters; laps 1 to 10 for the
+  lapped modes (Circuit, URL, Street X, Drift) and exactly 1 for Sprint and Drag; the race options' known bits only;
+  2 to 8 players. A server with track data (a game that hosts, or `ob-server --game-dir`) also checks the track: one
+  it does not have is `TrackNotInstalled`, one whose flags do not give it the mode (the Quick Race list's test,
+  0x4987C0) is `TrackNotForMode`, reverse on a one-way track is `BadRace`. A size below the players already in the
+  room is `TooManyPlayers`. A changed race takes every ready mark back and stops a countdown; a changed name, size or
+  access does not. `access` is `Open` (anyone who finds the game) or `Code` (only with the join code).
+- **Slots.** Every player holds a slot 0 to 7, unique in the room, the lowest free one when it joins: the grid slot it
+  starts from and the row the Game Room shows it on. A room takes at most the server's room size, eight, and the
+  game's size; one more is `Refused(RoomFull)`.
+- **Ready.** `SetReady(bool)` is always the sender's own mark: the message names no player, so a ready flag for another
+  slot cannot be sent (bytes after it make the frame `Trailing`). Without a lobby game: `NoLobby`; while the sender
+  races: `RaceBusy`. Not ready while the countdown runs stops it; the host's own "not ready" is its cancel.
+- **Start.** `Start` from the host only, when every other player is ready (`NotAllReady`); the host counts as ready.
+  The server puts a `Countdown { number, from_us, ticks }` in the room's lobby (`ticks` from the server's
+  `lobby_countdown_ticks`, default 300 = 5 s; inferred: the native waiting screen UI_OLPreRaceStart is traced in #740). A Start while one
+  counts down is `CountdownRunning` and does not restart it; a new countdown has a new `number`, so a repeated room
+  state never restarts what a game shows. The host leaving stops it.
+- **Tick release.** The countdown ends at `release_us = from_us + ticks × 1,000,000 / 60` (rounded down; 60 ticks are
+  exactly 1 s) on the server clock. A game releases it on the first tick of its fixed 1/60 s step whose server time is
+  at or after `release_us`, so it ends on the same tick at 30, 60, 120 and 200 fps. The server, on its first tick at
+  or after it, loads the staged race for the players that are ready (`RaceEvent::Load`); a player who came in during
+  the countdown waits in the room for the next race. From there the race runs as every online race does: load,
+  `RaceReady`, the server's `Countdown { go_at_us }`, finish reports, `Results`.
+- **Lobby states.** Each player's `state` in the room state: `NotReady`, `Ready`, `Loading` (the race is loading and
+  its game has not said `RaceReady`), `Racing` (loaded, counting down or driving), `Results` (its race ended; it stays
+  there until it marks itself ready or not ready). After a race every racer's ready mark is cleared.
+- **Rate.** `StageSetup`, `SetReady` and `Start` share an allowance per player (`lobby_burst` 8 per `lobby_window_us`
+  4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. All
+  control messages are also under the connection's general limit (15 a second, a burst of 30).
+
+## The join code's lockout
+
+The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
+gets no more for 10 minutes; 5 wrong tries from all addresses together renew the code. A locked-out joiner gets status
+2 followed by the seconds to wait (`u16` little-endian, version 4), and its dialog says how long: "the host is not
+taking tries from here right now (too many wrong codes): try again in 10 minutes and ask the host for the current
+code".
+
+## Messages and vectors
+
+Every message, error, refusal, kick reason, race event and lobby state with its golden bytes and size (the payload,
+without the frame's 2-byte header). `PRINT_VECTORS=1 cargo test -p ob-net-proto --test room_spec -- --nocapture`
+prints them.
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello` | 5 | `0004026f62` |
+| `up-join` | 32 | `010172045a6fc3ab078090fe0701040909090909090909090909090909090902` |
+| `up-set-profile` | 11 | `02045a6fc3ab078090fe07` |
+| `up-say` | 3 | `03ac02` |
+| `up-pick-race` | 6 | `0401b51f0301` |
+| `up-race-ready` | 1 | `05` |
+| `up-finish-time` | 5 | `0600b2de03` |
+| `up-finish-score` | 4 | `06019423` |
+| `up-abort-race` | 1 | `07` |
+| `up-leave` | 1 | `08` |
+| `up-let-rejoin` | 4 | `09026379` |
+| `up-did-not-finish` | 1 | `0a` |
+| `up-reach` | 11 | `0b040100cb0071098cd301` |
+| `up-successor-key` | 17 | `0c07070707070707070707070707070707` |
+| `up-successor-ack` | 17 | `0d07070707070707070707070707070707` |
+| `up-stage-setup` | 18 | `0e094a6f27732067616d6501b51f03010401` |
+| `up-set-ready` | 2 | `0f01` |
+| `up-set-not-ready` | 2 | `0f00` |
+| `up-start` | 1 | `10` |
+| `down-hello` | 8 | `0004c096b1021e01` |
+| `down-joined` | 18 | `010301010101010101010101010101010101` |
+| `refused-version` | 3 | `020004` |
+| `refused-server-full` | 2 | `0201` |
+| `refused-room-full` | 2 | `0202` |
+| `refused-name-taken` | 2 | `0203` |
+| `refused-bad-name` | 2 | `0204` |
+| `refused-protocol` | 2 | `0205` |
+| `refused-other` | 9 | `020606636c6f736564` |
+| `refused-removed` | 2 | `0207` |
+| `down-room-lobby` | 53 | `030172010201045a6fc3ab078090fe0700010202426f030101000001094a6f27732067616d6501b51f030104010102c0a8a504ac02` |
+| `down-room-race` | 29 | `030172010101045a6fc3ab078090fe0700030201b51f0301c0a8a50400` |
+| `down-room-loading` | 11 | `030000000101b51f030100` |
+| `down-room-running` | 12 | `030000000301b51f03010100` |
+| `down-said` | 3 | `04020e` |
+| `down-race-load` | 10 | `050001b51f0301020102` |
+| `down-race-countdown` | 6 | `0501c0a8a504` |
+| `down-race-results` | 31 | `050201b51f0301040101000100e80700020201000103030200000404030000` |
+| `down-race-aborted` | 2 | `0503` |
+| `kicked-malformed` | 2 | `0700` |
+| `kicked-rate-limit` | 2 | `0701` |
+| `kicked-timeout` | 2 | `0702` |
+| `kicked-replaced` | 2 | `0703` |
+| `kicked-server-closing` | 2 | `0704` |
+| `kicked-other` | 6 | `070503627965` |
+| `down-removed` | 2 | `0800` |
+| `down-barred` | 5 | `0901026379` |
+| `down-be-successor` | 1 | `0a` |
+| `down-successor` | 29 | `0b010307070707070707070707070707070707020100cb0071098cd301` |
+| `down-successor-none` | 2 | `0b00` |
+| `down-handover-token` | 20 | `0ccdd70209090909090909090909090909090909` |
+| `down-handover-ready` | 2 | `0d03` |
+| `down-roster` | 46 | `0e056c6f62627901b42489cf15050102045a6fc3ab078090fe070404040404040404040404040404040401026379` |
+| `down-race-carry` | 60 | `0f0101b51f03010280dac4090180bbb02101c0bfed21010201010000cb8703a0c8b6210000010000803f000000400000404080bbb02100509a440103` |
+| `down-race-carry-none` | 2 | `0f00` |
+| `dg-up-pose` | 82 | `00ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |
+| `dg-up-ping` | 3 | `010964` |
+| `dg-down-pose` | 83 | `0002ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |
+| `dg-down-pong` | 5 | `010964c801` |
+| `error-not-in-room` | 2 | `0600` |
+| `error-not-host` | 2 | `0601` |
+| `error-race-busy` | 2 | `0602` |
+| `error-no-race` | 2 | `0603` |
+| `error-bad-finish` | 2 | `0604` |
+| `error-say-too-fast` | 2 | `0605` |
+| `error-name-taken` | 2 | `0606` |
+| `error-bad-race` | 2 | `0607` |
+| `error-not-successor` | 2 | `0608` |
+| `error-no-lobby` | 2 | `0609` |
+| `error-not-all-ready` | 2 | `060a` |
+| `error-countdown-running` | 2 | `060b` |
+| `error-track-not-installed` | 2 | `060c` |
+| `error-track-not-for-mode` | 2 | `060d` |
+| `error-bad-laps` | 2 | `060e` |
+| `error-too-many-players` | 2 | `060f` |
+| `error-too-fast` | 2 | `0610` |
+| `state-not-ready` | 20 | `030172010101045a6fc3ab078090fe0702000000` |
+| `state-ready` | 20 | `030172010101045a6fc3ab078090fe0702010000` |
+| `state-loading` | 20 | `030172010101045a6fc3ab078090fe0702020000` |
+| `state-racing` | 20 | `030172010101045a6fc3ab078090fe0702030000` |
+| `state-results` | 20 | `030172010101045a6fc3ab078090fe0702040000` |

@@ -142,10 +142,13 @@ pub enum RaceValue {
 /// Client to server, on the control stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClientMsg {
-    /// The first message: the protocol version and the client's build (free text, for logs).
+    /// The first message: the protocol version and the client's build (free text, for logs). Its layout is the same
+    /// in every version (so is the answer that refuses another version, [`RefuseReason::VersionMismatch`]): an older or
+    /// newer build always gets as far as the version check and is told which side is older.
     Hello { version: u16, build: String },
-    /// Enter a room (made when it does not exist). With `resume` the client takes its old slot back.
-    Join { room: String, profile: Profile, resume: Option<Resume> },
+    /// Enter a room (made when it does not exist). With `resume` the client takes its old slot back. `features`: the
+    /// [`features`](crate::features) this client takes (version 4; unknown bits are ignored).
+    Join { room: String, profile: Profile, resume: Option<Resume>, features: u32 },
     /// Change this player's name, car or colour.
     SetProfile(Profile),
     /// Say a quick-chat phrase (the number is the flavor's; the text is the receiver's language).
@@ -173,6 +176,16 @@ pub enum ClientMsg {
     SuccessorKey { fingerprint: [u8; 16] },
     /// This player holds the successor's fingerprint announced by [`ServerMsg::Successor`].
     SuccessorAck { fingerprint: [u8; 16] },
+    /// The host sets up or edits the room's lobby game (version 4). A changed race takes every ready mark back and
+    /// stops a countdown; a changed name, size or access does not. Not while a race runs.
+    StageSetup(LobbySetup),
+    /// This player marks itself ready or not ready (version 4). It names no player: it is always the sender's own mark.
+    /// Not ready while the countdown runs stops it.
+    SetReady(bool),
+    /// The host starts the staged race (version 4): every other player must be ready. The server answers with a
+    /// [`Countdown`] in the room state; when it ends the room loads the race ([`RaceEvent::Load`]). A second Start
+    /// while one counts down is refused ([`ErrorCode::CountdownRunning`]) and does not restart it.
+    Start,
 }
 
 /// How a player can be reached by the others (what [`ClientMsg::Reach`] reports).
@@ -274,6 +287,22 @@ pub enum ErrorCode {
     BadRace,
     /// A successor message from a player that is not the successor (#718).
     NotSuccessor,
+    /// A lobby message in a room that has no lobby game (version 4).
+    NoLobby,
+    /// The host's Start while some other player is not ready.
+    NotAllReady,
+    /// A Start while the countdown runs: the running one goes on unchanged.
+    CountdownRunning,
+    /// The staged race's track is not in this server's (or this game's) data.
+    TrackNotInstalled,
+    /// The staged race's track does not run the staged mode.
+    TrackNotForMode,
+    /// The staged laps are out of the mode's range.
+    BadLaps,
+    /// The staged size is below the players already in the room.
+    TooManyPlayers,
+    /// Lobby messages faster than the server takes them.
+    TooFast,
 }
 
 /// How far a room's race is.
@@ -296,13 +325,96 @@ pub enum RacePhase {
     },
 }
 
+/// Where a player is in the lobby's round (version 4): the Game Room shows it next to the name. The server derives
+/// it; a client never sends it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LobbyState {
+    /// In the room, not ready (the state of a newcomer, and of everybody after the host changed the race).
+    #[default]
+    NotReady,
+    /// Marked ready ([`ClientMsg::SetReady`]).
+    Ready,
+    /// Loading the race the room started.
+    Loading,
+    /// In the race (loaded, counting down or driving, and not finished yet).
+    Racing,
+    /// Finished (or out of) the race and looking at the results, until it marks itself ready or not ready again.
+    Results,
+}
+
 /// One player in a room.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerInfo {
     pub id: u32,
     pub profile: Profile,
-    /// Takes part in the race now running.
-    pub in_race: bool,
+    /// The player's place in the room, 0 to [`limits::MAX_ROOM_PLAYERS`] - 1, unique in the room: the grid slot it
+    /// starts the race from and the row the Game Room shows it on. Kept while the player stays.
+    pub slot: u8,
+    pub state: LobbyState,
+}
+
+impl PlayerInfo {
+    /// Takes part in the race now running (loading or racing, not finished).
+    pub fn in_race(&self) -> bool {
+        matches!(self.state, LobbyState::Loading | LobbyState::Racing)
+    }
+}
+
+/// Who may join a lobby game (version 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Access {
+    /// Anybody who finds the game may join.
+    #[default]
+    Open,
+    /// Only who has the game's join code (the room code's secret, proven without sending it; see ob-net's `pake`).
+    Code,
+}
+
+/// The game a host sets up in its lobby (version 4): what the lobby list shows and the race the Start button runs.
+/// The host edits it with [`ClientMsg::StageSetup`]; the server keeps it in [`RoomState::lobby`]. Tracks and cars are
+/// named by the game's own numbers only; a receiver refuses a number its game data does not have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbySetup {
+    /// The game's name (1 to [`limits::GAME_NAME_CHARS`] characters the native font draws).
+    pub name: String,
+    /// The race the host staged: laps 1 to [`limits::LOBBY_MAX_LAPS`] for the lapped modes, 1 for the others.
+    pub race: RaceSetup,
+    /// The most players the game takes, 2 to [`limits::MAX_ROOM_PLAYERS`].
+    pub max_players: u8,
+    pub access: Access,
+}
+
+/// The host's Start, counting down (version 4). The countdown is released by simulation ticks: it ends at
+/// [`Countdown::release_us`] on the server clock, `ticks` 1/60 s ticks after `from_us`, and a game releases it on the
+/// first tick of its fixed 1/60 s step at or after that moment, so it ends on the same tick at any frame rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Countdown {
+    /// Counts the room's countdowns (wraps): a new number is a new countdown, the same number the same one (a
+    /// repeated room state never restarts what a game shows).
+    pub number: u32,
+    /// When the host's Start was taken, server clock microseconds.
+    pub from_us: u64,
+    /// Its length in 1/60 s ticks, 1 to [`limits::MAX_COUNTDOWN_TICKS`].
+    pub ticks: u16,
+}
+
+impl Countdown {
+    /// When the countdown ends, server clock microseconds (tick `ticks` of the 1/60 s step after `from_us`).
+    pub fn release_us(&self) -> u64 {
+        self.from_us.saturating_add(ticks_us(self.ticks))
+    }
+}
+
+/// The length of `ticks` 1/60 s ticks in whole microseconds (rounded down; 60 ticks are exactly 1 s).
+pub fn ticks_us(ticks: u16) -> u64 {
+    u64::from(ticks) * 1_000_000 / 60
+}
+
+/// A room's lobby (version 4): the setup the host staged and the Start's countdown while it runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lobby {
+    pub setup: LobbySetup,
+    pub countdown: Option<Countdown>,
 }
 
 /// The room as everybody in it sees it; sent whenever it changes.
@@ -312,6 +424,8 @@ pub struct RoomState {
     pub host: u32,
     pub players: Vec<PlayerInfo>,
     pub race: RacePhase,
+    /// The room's lobby (version 4); `None` for a room nobody set a game up in (a free-roam room).
+    pub lobby: Option<Lobby>,
 }
 
 /// How a racer ended.
@@ -368,6 +482,8 @@ pub enum ServerMsg {
         version: u16,
         server_time_us: u64,
         pose_hz: u8,
+        /// The [`features`](crate::features) this server offers (version 4). Unknown bits are ignored.
+        features: u32,
     },
     /// The answer to a good Join; the room state follows.
     Joined {

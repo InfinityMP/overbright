@@ -132,23 +132,7 @@ pub fn race_type(mode: QrMode) -> usize {
 /// 0 bit 0, 1 bit 2, 2 bit 1, 3 bit 3, 4 bit 13, 5 bit 12, 8 / 9 bit 4,
 /// 10 bit 11, 12 bits 0 or 2.
 pub fn listed(track: &Track, race_type: usize) -> bool {
-    if track.hidden {
-        return false;
-    }
-    let f = track.flags;
-    let bit = |b: u32| f >> b & 1 != 0;
-    match race_type {
-        0 => bit(0),
-        1 => bit(2),
-        2 => bit(1),
-        3 => bit(3),
-        4 => bit(13),
-        5 => bit(12),
-        8 | 9 => bit(4),
-        10 => bit(11),
-        12 => f & 5 != 0,
-        _ => false,
-    }
+    !track.hidden && track.runs_race_type(race_type)
 }
 
 /// Whether a track is open in Quick Race (0x5156F0(1, track, …): the

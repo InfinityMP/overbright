@@ -52,7 +52,15 @@ Nothing is stored except the identity file (a verified-play server also keeps it
   driver) sends `DidNotFinish`: accepted from the countdown on, once per racer, and listed as `FinishStatus::DidNotFinish`
   with no value, after the finishers in the order the reports came. With everybody out before the green and a
   `DidNotFinish` among them the room gets results; with only leavers it is cancelled as before.
-  A build speaking another protocol version is refused at the hello with the server's version.
+  A build speaking another protocol version is refused at the hello with the server's version; the game's dialog says
+  which side is older.
+- The lobby (protocol version 4, #743; the full rules in [the room protocol](room-protocol.md#the-lobby-version-4)):
+  the host stages a game (`StageSetup`: name, race, 2 to 8 players, open or by code), players mark themselves ready
+  (`SetReady`), the host's `Start` counts down in 1/60 s ticks (`lobby_countdown_ticks`, default 300) and then loads
+  the staged race for the ready players. The room state carries each player's slot (0 to 7) and lobby state (not
+  ready, ready, loading, racing, results). With track data the staged track must be one the server has and one that
+  runs the mode (the Quick Race list's flags). Lobby messages share a per-player allowance (`lobby_burst`,
+  `lobby_window_us`). A host's handover does not carry the lobby: a successor's room comes back without it (#751).
 - Plausibility checks (#724) run on the poses a racer sends while a race runs, on the server's own clock (the
   moment a pose arrived), and need no track data. A pose claiming more than `max_speed_mps` (150) is flagged; so is a
   car farther from its reference position than `max_speed_mps` times the time passed plus `jump_slack_m` (30 m)

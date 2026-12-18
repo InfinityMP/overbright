@@ -53,6 +53,17 @@ impl ActiveRace {
         self.racers.iter().any(|r| r.player == player && r.outcome.is_none())
     }
 
+    /// A racer's lobby state (`None`: not in this race): loading until its game loaded the race, then racing, and
+    /// looking at the results once its race ended.
+    pub fn lobby_state(&self, player: u32) -> Option<LobbyState> {
+        let r = self.racers.iter().find(|r| r.player == player)?;
+        Some(match (r.outcome, self.stage) {
+            (Some(_), _) => LobbyState::Results,
+            (None, Stage::Loading { .. }) if !r.ready => LobbyState::Loading,
+            (None, _) => LobbyState::Racing,
+        })
+    }
+
     pub fn phase(&self) -> RacePhase {
         match self.stage {
             Stage::Loading { .. } => RacePhase::Loading { setup: self.setup },
@@ -142,12 +153,7 @@ impl Hub {
         if setup.laps != 1 && !setup.mode.lapped() {
             return false;
         }
-        match &self.cfg.tracks {
-            None => true,
-            Some(t) => {
-                t.0.get(&setup.track).is_some_and(|r| setup.options & race_options::REVERSE == 0 || r.reversible)
-            }
-        }
+        self.cfg.tracks.as_ref().is_none_or(|t| t.check(setup).is_ok())
     }
 
     pub(crate) fn pick_race(&mut self, cid: ConnId, pid: u32, room: &str, setup: RaceSetup, now: u64) {
@@ -162,8 +168,21 @@ impl Hub {
             return self.send(cid, ServerMsg::Error(ErrorCode::BadRace));
         }
         let Some(r) = self.rooms.get(room) else { return };
-        let racers: Vec<Racer> = r.players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default(), carried: false }).collect();
+        let players = r.players.clone();
+        self.start_race(room, setup, players, now);
+    }
+
+    /// Loads `setup` for `players` (the host's pick, or the lobby's Start when its countdown ran out).
+    pub(crate) fn start_race(&mut self, room: &str, setup: RaceSetup, players: Vec<u32>, now: u64) {
+        let racers: Vec<Racer> = players.iter().map(|&p| Racer { player: p, ready: false, outcome: None, flagged: false, watch: Watch::default(), carried: false }).collect();
         let ids: Vec<u32> = racers.iter().map(|r| r.player).collect();
+        // Everybody marks ready again for the next race.
+        for p in &ids {
+            if let Some(p) = self.players.get_mut(p) {
+                p.ready = false;
+                p.results = false;
+            }
+        }
         let deadline = now + self.cfg.load_timeout_us;
         if let Some(r) = self.rooms.get_mut(room) {
             r.race = Some(ActiveRace { setup, stage: Stage::Loading { deadline }, racers, carry_until: None });
@@ -474,8 +493,18 @@ impl Hub {
 
     /// Ends the race: results (or an abort notice) to the room, the room is idle again.
     fn end_race(&mut self, room: &str, results: Option<(RaceSetup, Vec<ResultEntry>)>) {
-        if let Some(r) = self.rooms.get_mut(room) {
-            r.race = None;
+        let racers: Vec<u32> = self
+            .rooms
+            .get_mut(room)
+            .and_then(|r| r.race.take())
+            .map(|x| x.racers.iter().map(|r| r.player).collect())
+            .unwrap_or_default();
+        // The lobby's round is over: the racers look at the results (or, after an abort, are back in the room). Their
+        // ready marks were taken back at the load; one a racer set again after its own race ended stands.
+        for p in racers {
+            if let Some(p) = self.players.get_mut(&p) {
+                p.results = results.is_some() && !p.ready;
+            }
         }
         let ev = match results {
             Some((setup, entries)) => RaceEvent::Results { setup, entries },

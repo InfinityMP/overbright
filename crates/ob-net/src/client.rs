@@ -493,7 +493,12 @@ async fn run(
                                             let l = sh.origin.elapsed().as_micros() as u64;
                                             lock(&sh.clock).note_hello(*server_time_us, l);
                                             sh.pose_hz.store((*pose_hz).clamp(1, 120), Ordering::Relaxed);
-                                            let j = ClientMsg::Join { room: join.room.clone(), profile: join.profile.clone(), resume: join.resume };
+                                            let j = ClientMsg::Join {
+                                                room: join.room.clone(),
+                                                profile: join.profile.clone(),
+                                                resume: join.resume,
+                                                features: ob_net_proto::features::THIS_BUILD,
+                                            };
                                             if let Err(e) = write_frame(&mut send, &j).await {
                                                 result = Err(e);
                                                 break 'main;

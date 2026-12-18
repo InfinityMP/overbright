@@ -15,7 +15,7 @@ fn cfg() -> ServerConfig {
         load_timeout_us: 10 * S,
         straggler_timeout_us: 20 * S,
         resume_grace_us: 30 * S,
-        tracks: Some(TrackTable([(7, TrackRules { length_m: 1000, reversible: false })].into_iter().collect())),
+        tracks: Some(TrackTable([(7, TrackRules { length_m: 1000, reversible: false, modes: ob_server::ALL_MODES })].into_iter().collect())),
         ..ServerConfig::default()
     }
 }
@@ -66,7 +66,7 @@ impl T {
     fn join(&mut self, c: u64, name: &str, resume: Option<Resume>) {
         self.hub.connect(c, self.now);
         self.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-        self.ctl(c, ClientMsg::Join { room: "r".into(), profile: profile(name), resume });
+        self.ctl(c, ClientMsg::Join { room: "r".into(), profile: profile(name), resume, features: 0 });
     }
     fn take(&mut self, c: u64) -> Vec<ServerMsg> {
         self.inbox.remove(&c).unwrap_or_default()
@@ -361,7 +361,7 @@ fn a_racer_the_successor_wrote_off_is_back_in_the_race_by_saying_it_is_still_in(
         }
     });
     let st = |n: &T| n.last(103, |m| if let ServerMsg::Room(r) = m { Some(r.clone()) } else { None }).unwrap();
-    assert!(!st(&n).players.iter().find(|p| p.id == 3).unwrap().in_race);
+    assert!(!st(&n).players.iter().find(|p| p.id == 3).unwrap().in_race());
     n.ctl(103, ClientMsg::RaceReady);
     assert!(st(&n).players.iter().find(|p| p.id == 3).is_some());
     drive(&mut n, 103, 600.0, 700.0, 3);

@@ -1,6 +1,8 @@
-//! Golden bytes: the wire format of protocol version 3 (0.12: version 2's race messages plus the did-not-finish report
-//! and result; the room code's join exchange before them is ob-net's pake.rs). If one of these fails, the layout changed: bump `PROTOCOL_VERSION` and write the new
-//! vectors, do not just edit them.
+//! Golden bytes of the messages whose layout version 4 (0.13, the lobby) kept from version 3 (0.12: version 2's race
+//! messages plus the did-not-finish report and result; the room code's join exchange before them is ob-net's pake.rs),
+//! and of verified play. Version 4 changed the join, the server's hello and the room state: their version 3 vectors
+//! left this file, and every version 4 message has its vector in `room_spec.rs`. If one of these fails, the layout
+//! changed: bump `PROTOCOL_VERSION` and write the new vectors, do not just edit them.
 
 use ob_net_proto::*;
 
@@ -29,10 +31,6 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
     let profile = Profile { name: "Ann".into(), car: 7, color: 0x00FF_0000 };
     vec![
         ("hello", postcard::to_stdvec(&ClientMsg::Hello { version: 2, build: "ob".into() }).unwrap()),
-        (
-            "join",
-            postcard::to_stdvec(&ClientMsg::Join { room: "r".into(), profile: profile.clone(), resume: None }).unwrap(),
-        ),
         ("finish", postcard::to_stdvec(&ClientMsg::FinishReport(RaceValue::Time(61_234))).unwrap()),
         ("finish-score", postcard::to_stdvec(&ClientMsg::FinishReport(RaceValue::Score(4_500))).unwrap()),
         (
@@ -60,19 +58,11 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
             .unwrap(),
         ),
         (
-            "server-hello",
-            postcard::to_stdvec(&ServerMsg::Hello { version: 2, server_time_us: 5_000_000, pose_hz: 30 }).unwrap(),
+            "set-profile",
+            postcard::to_stdvec(&ClientMsg::SetProfile(profile)).unwrap(),
         ),
-        (
-            "room",
-            postcard::to_stdvec(&ServerMsg::Room(RoomState {
-                room: "r".into(),
-                host: 1,
-                players: vec![PlayerInfo { id: 1, profile, in_race: true }],
-                race: RacePhase::Countdown { setup: RaceSetup::sprint(3), go_at_us: 9_000_000 },
-            }))
-            .unwrap(),
-        ),
+        // The refusal an older or newer build gets: the same bytes in every version.
+        ("refused-version", postcard::to_stdvec(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: 3 })).unwrap()),
         ("pose-up", postcard::to_stdvec(&DatagramUp::Pose(pose)).unwrap()),
         ("pose-down", postcard::to_stdvec(&DatagramDown::Pose { player: 2, pose }).unwrap()),
         ("pong", postcard::to_stdvec(&DatagramDown::ClockPong { id: 9, client_us: 100, server_us: 200 }).unwrap()),
@@ -143,13 +133,12 @@ fn vectors() -> Vec<(&'static str, Vec<u8>)> {
 
 const GOLDEN: &[(&str, &str)] = &[
     ("hello", "0002026f62"),
-    ("join", "01017203416e6e078080fc0700"),
     ("finish", "0600b2de03"),
     ("finish-score", "06019423"),
     ("pick", "0401b51f0301"),
     ("results", "050200070100010101000100e80700"),
-    ("server-hello", "0002c096b1021e"),
-    ("room", "03017201010103416e6e078080fc07010200030100c0a8a504"),
+    ("set-profile", "0203416e6e078080fc07"),
+    ("refused-version", "020003"),
     (
         "pose-up",
         "00ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03",
@@ -175,7 +164,7 @@ const GOLDEN: &[(&str, &str)] = &[
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 3);
+    assert_eq!(PROTOCOL_VERSION, 4);
     assert_eq!(verified::VERIFIED_VERSION, 2);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {

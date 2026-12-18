@@ -49,7 +49,7 @@ impl T {
     fn join(&mut self, c: u64, name: &str, room: &str) {
         self.hub.connect(c, self.now);
         self.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-        self.ctl(c, ClientMsg::Join { room: room.into(), profile: profile(name), resume: None });
+        self.ctl(c, ClientMsg::Join { room: room.into(), profile: profile(name), resume: None, features: 0 });
     }
     /// The control messages sent to `c` so far (and forgets them).
     fn take(&mut self, c: u64) -> Vec<ServerMsg> {
@@ -109,7 +109,7 @@ fn refusals() {
     assert!(t.closed(9));
 
     t.hub.connect(8, 0);
-    t.ctl(8, ClientMsg::Join { room: "x".into(), profile: profile("zed"), resume: None });
+    t.ctl(8, ClientMsg::Join { room: "x".into(), profile: profile("zed"), resume: None, features: 0 });
     assert!(t.take(8).contains(&ServerMsg::Refused(RefuseReason::Protocol)));
 
     t.join(1, "Ann", "a");
@@ -391,8 +391,8 @@ fn host_rights_busy_race_abort_and_load_timeout() {
     assert!(m.iter().any(|m| matches!(m, ServerMsg::Race(RaceEvent::Countdown { .. }))));
     let room = t.last_room(2);
     assert!(matches!(room.race, RacePhase::Countdown { setup: RaceSetup { track: 1, .. }, .. }));
-    assert!(room.players.iter().find(|p| p.id == 1).unwrap().in_race);
-    assert!(!room.players.iter().find(|p| p.id == 2).unwrap().in_race);
+    assert!(room.players.iter().find(|p| p.id == 1).unwrap().in_race());
+    assert!(!room.players.iter().find(|p| p.id == 2).unwrap().in_race());
     t.ctl(2, ClientMsg::AbortRace);
     assert!(t.take(2).contains(&ServerMsg::Error(ErrorCode::NotHost)));
     t.ctl(1, ClientMsg::AbortRace);
@@ -424,6 +424,7 @@ fn resume_takes_the_slot_back_for_a_while() {
             room: "r".into(),
             profile: profile("mallory"),
             resume: Some(Resume { player: 2, token: [7; 16] }),
+            features: 0,
         },
     );
     let id = joined_id(&t.take(5));
@@ -432,7 +433,7 @@ fn resume_takes_the_slot_back_for_a_while() {
     // The right token gets id 2 back.
     t.hub.connect(6, t.now);
     t.ctl(6, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-    t.ctl(6, ClientMsg::Join { room: "r".into(), profile: profile("bob"), resume: Some(bob) });
+    t.ctl(6, ClientMsg::Join { room: "r".into(), profile: profile("bob"), resume: Some(bob), features: 0 });
     assert_eq!(joined_id(&t.take(6)), 2);
     // While the old connection still lingers, a resume replaces it.
     t.hub.connect(7, t.now);
@@ -528,8 +529,8 @@ fn setup_for(mode: RaceMode) -> RaceSetup {
 fn tracks() -> TrackTable {
     TrackTable(
         [
-            (4021, TrackRules { length_m: 3000, reversible: true }),
-            (4022, TrackRules { length_m: 900, reversible: false }),
+            (4021, TrackRules { length_m: 3000, reversible: true, modes: ob_server::ALL_MODES }),
+            (4022, TrackRules { length_m: 900, reversible: false, modes: ob_server::ALL_MODES }),
         ]
         .into(),
     )
@@ -843,7 +844,7 @@ fn repeated_flags_remove_the_player_and_only_the_host_lets_it_back() {
     let room = for_host.into_iter().rev().find_map(|m| if let ServerMsg::Room(r) = m { Some(r) } else { None }).unwrap();
     assert_eq!(room.players.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2]);
     // cat cannot come back, not under another name on the same connection either.
-    t.ctl(3, ClientMsg::Join { room: "r".into(), profile: profile("cat"), resume: None });
+    t.ctl(3, ClientMsg::Join { room: "r".into(), profile: profile("cat"), resume: None, features: 0 });
     assert!(t.take(3).contains(&ServerMsg::Refused(RefuseReason::Removed)));
     // A player that is not the host cannot let anybody in.
     t.ctl(2, ClientMsg::LetRejoin { name: "Cat".into() });
@@ -906,7 +907,10 @@ fn operator_tracks() -> Option<(std::path::PathBuf, TrackTable)> {
 #[test]
 fn a_standalone_server_prepared_from_a_copy_refuses_a_short_lap_and_flags_a_finish_without_progress() {
     let Some((_, table)) = operator_tracks() else { return };
-    let (&number, rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track with a route");
+    // A circuit track: the server checks that the track runs the mode (the game's Quick Race flags).
+    let circuit = ob_server::mode_bit(RaceMode::Circuit);
+    let (&number, rules) =
+        table.0.iter().find(|(_, r)| r.length_m >= 1000 && r.modes & circuit != 0).expect("a circuit with a route");
     let lap_ms = u64::from(rules.length_m) * 1000 / u64::from(TrackTable::FASTEST_LAP_MPS);
     let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 2, options: 0 };
     let cfg = ServerConfig { tracks: Some(table.clone()), ..cfg() };
@@ -950,7 +954,8 @@ fn no_message_carries_game_data() {
         samples.extend(windows(&bytes, 4096));
     }
     assert!(samples.len() > 1000);
-    let (&number, &rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track");
+    let circuit = ob_server::mode_bit(RaceMode::Circuit);
+    let (&number, &rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000 && r.modes & circuit != 0).expect("a track");
     let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 1, options: 0 };
     let mut t = T::new(ServerConfig { tracks: Some(table), ..cfg() });
     start_race_with(&mut t, &["ann", "bob"], setup);
