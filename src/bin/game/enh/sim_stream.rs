@@ -13,9 +13,10 @@
 //! `--sim-seconds` (default 900 for a race, 120 in free roam), or when
 //! standard input reads `quit`. Nothing is saved.
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 
 use ob_map::tools::map::sim::format::{Header, SimMode, VERSION};
-pub(crate) use ob_world::stream::{Channels, StreamIn, Streamer, WorldView};
+use ob_world::stream::{Channels, StreamIn, Streamer, WorldView};
 
 /// One update of the original's 60 fps cadence, ns.
 const TICK_NS: u64 = 1_000_000_000 / 60;

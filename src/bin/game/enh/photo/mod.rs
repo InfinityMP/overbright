@@ -6,6 +6,8 @@
 //! its help bar instead, and puts the game's camera and settings back after
 //! every frame. Logic without the GPU: `ob_sim::photo`.
 use crate::*;
+use ob_world::draw_id::DrawId;
+use ob_world::player::Drive;
 use ob_sim::photo as ph;
 use ob_sim::photo::{Look, Rig, Row};
 

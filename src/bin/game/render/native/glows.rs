@@ -1,4 +1,8 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::encounters::Encounters;
+use ob_world::race::Race;
+use ob_world::traffic::Traffic;
 
 /// Render info +0x364 / +0x37C this frame: the engine and trunk neon's
 /// pulsed colours (0x622AA8 / 0x622BF8, only with the slot's part; else

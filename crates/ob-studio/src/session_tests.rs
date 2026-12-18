@@ -201,6 +201,15 @@ fn every_op() -> Vec<Op> {
         Op::MovePoint { race: "loop".into(), point: pt(RacePart::Grid, 0), position: Vec3::Z, heading: Some(1.0) },
         Op::MovePoint { race: "loop".into(), point: pt(RacePart::Start, 0), position: Vec3::Z, heading: None },
         Op::DeletePoint { race: "loop".into(), point: pt(RacePart::Checkpoint, 1) },
+        Op::AddPoint {
+            race: "loop".into(),
+            part: RacePart::AiLine,
+            index: Some(0),
+            position: Vec3::new(5.5, 6.5, 0.0),
+            heading: 0.0,
+        },
+        Op::MovePoint { race: "loop".into(), point: pt(RacePart::AiLine, 2), position: Vec3::Z, heading: None },
+        Op::DeletePoint { race: "loop".into(), point: pt(RacePart::AiLine, 1) },
         Op::MoveCheckpoint { race: "loop".into(), index: 0, later: true },
         Op::PutRace { race: "loop".into(), to: race },
         Op::Details { name: "N".into(), author: String::new(), description: "two\nlines".into() },
@@ -897,4 +906,45 @@ fn a_placed_lamp_is_one_undo_step_lights_the_added_prop_and_a_mod_without_one_is
     assert_ne!(at(&s), unlit, "the lamp comes back with redo");
     while s.undo().is_some() {}
     assert_eq!(s.map.write(), plain);
+}
+
+#[test]
+fn the_ai_line_is_edited_one_undo_step_per_edit_and_saved_in_the_mod_file() {
+    let mut s = session();
+    s.run(Op::NewRace { track: 4001, kind: RaceKind::Circuit, id: None }).unwrap();
+    let r = || "race-1".to_string();
+    let at = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+    let add = |index, x, y| Op::AddPoint { race: r(), part: RacePart::AiLine, index, position: at(x, y), heading: 0.0 };
+    let mut labels = Vec::new();
+    for op in [add(None, 0.0, 0.0), add(None, 100.0, 0.0), add(None, 100.0, 100.0), add(Some(1), 50.0, -10.0)] {
+        let c = s.run(op).unwrap();
+        assert!(c.changed);
+        labels.push(c.label);
+    }
+    assert_eq!(labels, ["Add AI line point 1", "Add AI line point 2", "Add AI line point 3", "Insert AI line point 2"]);
+    assert_eq!(s.map.races[0].ai_line.len(), 4);
+    let point = RacePoint { part: RacePart::AiLine, index: 2 };
+    let c = s.run(Op::MovePoint { race: r(), point, position: at(110.0, 5.0), heading: Some(90.0) }).unwrap();
+    assert_eq!(c.label, "Move AI line point 3");
+    assert_eq!(s.map.races[0].ai_line[2], Vec2::new(110.0, 5.0));
+    assert_eq!(s.run(Op::DeletePoint { race: r(), point: RacePoint { part: RacePart::AiLine, index: 0 } }).unwrap().label, "Delete AI line point 1");
+    assert_eq!(s.map.races[0].ai_line.len(), 3);
+    // A point that is not there, or too far out, changes nothing.
+    assert_eq!(s.run(Op::DeletePoint { race: r(), point: RacePoint { part: RacePart::AiLine, index: 9 } }), Err(Refused::NoPoint));
+    assert_eq!(s.run(add(None, 1e9, 0.0)), Err(Refused::BadValue));
+    // The file holds the line and reads back the same; every edit is one undo step, and undo brings it back.
+    let text = s.map.write();
+    assert_eq!(ob_map::tools::map::format::MapMod::parse(&text).unwrap(), s.map);
+    assert_eq!(text.matches("\nai = ").count(), 3);
+    for expected in [3, 4, 4, 3, 2, 1] {
+        assert_eq!(s.map.races[0].ai_line.len(), expected);
+        s.undo().unwrap();
+    }
+    assert!(s.map.races[0].ai_line.is_empty());
+    assert!(!s.map.write().contains("ai ="), "no line: the file is as it was");
+    // Redo puts the whole line back.
+    for _ in 0..6 {
+        s.redo().unwrap();
+    }
+    assert_eq!(s.map.races[0].ai_line.len(), 3);
 }

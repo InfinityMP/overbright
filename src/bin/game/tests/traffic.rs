@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::race::EXPLORE_REGION;
+use ob_world::traffic::{Traffic, TrafficCar};
 
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]

@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::player::Drive;
 
 /// `NFSU2_QR_MODE`: a Quick Race mode for the `qrstart` shot and the
 /// `race` bench (default Circuit).

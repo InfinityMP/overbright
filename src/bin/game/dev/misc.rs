@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 impl Game {
     /// The nearest stage event that starts in the explore region, and its

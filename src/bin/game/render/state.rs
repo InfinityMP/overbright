@@ -2,8 +2,8 @@
 //! simulation session): the drive's world renderer, the cars' renderers by
 //! the sim's car id, the kept region's renderer, the scene crowd's
 //! renderer and the front end's garage scene. The sim keeps only ids
-//! ([`crate::sim::car_id::DrawId`]).
-use crate::sim::car_id::DrawId;
+//! ([`ob_world::draw_id::DrawId`]).
+use ob_world::draw_id::DrawId;
 use crate::*;
 
 /// A renderer per sim id, created where the frame first draws the id (as

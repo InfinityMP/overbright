@@ -1,4 +1,9 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::encounters::Encounters;
+use ob_world::encounters::ai::encounter_car;
+use ob_world::encounters::draw::EncounterDraw;
+use ob_world::race::AiData;
 
 /// The ticks after which the deterministic headless modes take an Outrun
 /// Variety load (a car loads in well under this on the reference machine).

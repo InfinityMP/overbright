@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::{EXPLORE_REGION, Race, scene_cars};
+use ob_world::race::frame::{RESET_SPEED, reset_to_road};
 use ob_map::tools::map::sim::format::{ACT_CAMERA, ACT_RESET, ACT_SHIFT_DOWN, ACT_SHIFT_UP};
 
 impl Game {

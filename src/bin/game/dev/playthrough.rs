@@ -37,6 +37,9 @@
 //! own save folder, `NFSU2_PLAYTHROUGH_JOBS` at once (4), logs in
 //! `NFSU2_PLAYTHROUGH_DIR` (a temp folder).
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::progress::race_lines;
+use ob_world::race::Race;
 
 const DT: f32 = 1.0 / 30.0;
 

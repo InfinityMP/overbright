@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::AiData;
 
 impl Game {
     /// `perf` with the career car's performance uniques added as

@@ -91,6 +91,8 @@ pub(crate) const VARIANTS: &[(&str, &str)] = &[
 
 /// Entries the full check set leaves out, with why.
 pub(crate) const UNLISTED: &[(&str, &str)] = &[
+    ("testset", "needs a generated test set as NFSU2_ROOT: scripts/checks/test_set.sh"),
+    ("testset_lap", "needs a generated test set as NFSU2_ROOT: scripts/checks/test_set.sh"),
     ("shop_checks", "needs the finished career: run as finished_career_shop_checks"),
     ("specials_hydro3", "needs the finished career: run as finished_career_specials_hydro3"),
     ("specials_purge", "needs the finished career: run as finished_career_specials_purge"),

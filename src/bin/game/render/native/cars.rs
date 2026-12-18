@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::Race;
+use ob_world::traffic::Traffic;
 
 /// The headlight pools of the cars on the road (0x6154A0 walks every car
 /// render object, 0x890080): the player's, the race's rivals and the

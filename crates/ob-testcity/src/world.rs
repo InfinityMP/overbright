@@ -233,6 +233,28 @@ pub(crate) fn radius(m: &Mesh) -> f32 {
 
 /// One solid chunk (`0x80134010`) of `mesh` named `name`, using the textures named in `tex`.
 pub(crate) fn write_solid(o: &mut Out, name: &str, mesh: &Mesh, tex: &[&str]) {
+    write_solid_as(o, name, mesh, tex, false);
+}
+
+/// [`write_solid`] as a car's lit mesh (the car shader's flag 0x80, 36-byte vertices with a normal): the car renderer
+/// draws no other. The normals are the faces' (the car meshes' faces own their vertices) summed per vertex.
+pub(crate) fn write_lit_solid(o: &mut Out, name: &str, mesh: &Mesh, tex: &[&str]) {
+    write_solid_as(o, name, mesh, tex, true);
+}
+
+fn normals(mesh: &Mesh) -> Vec<[f32; 3]> {
+    let mut n = vec![glam::Vec3::ZERO; mesh.verts.len()];
+    for t in mesh.idx.chunks_exact(3) {
+        let p = |i: u16| glam::Vec3::from(mesh.verts[i as usize].0);
+        let f = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+        for &i in t {
+            n[i as usize] += f;
+        }
+    }
+    n.into_iter().map(|v| v.try_normalize().unwrap_or(glam::Vec3::Z).to_array()).collect()
+}
+
+fn write_solid_as(o: &mut Out, name: &str, mesh: &Mesh, tex: &[&str], lit: bool) {
     let solid = o.begin(0x8013_4010);
     // Header: hash at 0x10, bounds at 0x20 and 0x30, the name at 0xA4.
     let mut h = vec![0u8; 0xA4 + name.len() + 1];
@@ -254,10 +276,17 @@ pub(crate) fn write_solid(o: &mut Out, name: &str, mesh: &Mesh, tex: &[&str]) {
     let mut mh = vec![0u8; 0x40];
     put_u32(&mut mh, 0x10, mesh.mats.len() as u32);
     put_u32(&mut mh, 0x34, mesh.verts.len() as u32);
+    if lit {
+        put_u32(&mut mh, 0x0C, 0x80 | 0x100);
+    }
     o.leaf16(0x0013_4900, &mh);
     let mut vb = Vec::new();
-    for (p, uv) in &mesh.verts {
+    let n = if lit { normals(mesh) } else { Vec::new() };
+    for (i, (p, uv)) in mesh.verts.iter().enumerate() {
         f32s(&mut vb, p);
+        if lit {
+            f32s(&mut vb, &n[i]);
+        }
         vb.extend_from_slice(&[255, 255, 255, 255]); // baked colour: white (B, G, R, A)
         f32s(&mut vb, uv);
     }

@@ -3,6 +3,7 @@
 //! drive's barriers (docs/notes/graphics/ambient-detail.md "Kept-world caches",
 //! docs/notes/graphics/lamps-shadows.md, docs/notes/graphics/lighting2.md).
 use super::*;
+use ob_world::race::EXPLORE_REGION;
 
 const SIZE: (u32, u32) = (320, 240);
 

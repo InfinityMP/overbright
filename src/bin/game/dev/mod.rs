@@ -6,6 +6,7 @@ pub(crate) mod photo_check;
 pub(crate) mod playthrough;
 pub(crate) mod post_race;
 pub(crate) mod rate;
+pub(crate) mod testset;
 pub(crate) mod state_hash;
 #[cfg(test)]
 mod state_hash_tests;

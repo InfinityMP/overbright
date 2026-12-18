@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::MEGALOW;
 
 impl Game {
     /// A performance package (category, level 1–3), when there is one.

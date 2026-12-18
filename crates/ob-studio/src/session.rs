@@ -847,6 +847,12 @@ impl MapSession {
                         r.finish = Some(spot);
                         0
                     }
+                    RacePart::AiLine => {
+                        ensure(r.ai_line.len() < max_points(part), Refused::Full)?;
+                        let i = index.unwrap_or(r.ai_line.len()).min(r.ai_line.len());
+                        r.ai_line.insert(i, position.truncate());
+                        i
+                    }
                 };
                 c.race = Some(race);
                 c.point = Some(RacePoint { part, index });
@@ -869,6 +875,7 @@ impl MapSession {
                     }
                     RacePart::Start => r.start = Some(turn(r.start.ok_or(Refused::NoPoint)?)),
                     RacePart::Finish => r.finish = Some(turn(r.finish.ok_or(Refused::NoPoint)?)),
+                    RacePart::AiLine => *r.ai_line.get_mut(point.index).ok_or(Refused::NoPoint)? = position.truncate(),
                 }
                 c.race = Some(race);
                 c.point = Some(point);
@@ -892,6 +899,10 @@ impl MapSession {
                     }
                     RacePart::Finish => {
                         r.finish.take().ok_or(Refused::NoPoint)?;
+                    }
+                    RacePart::AiLine => {
+                        ensure(point.index < r.ai_line.len(), Refused::NoPoint)?;
+                        r.ai_line.remove(point.index);
                     }
                 }
                 c.race = Some(race);
@@ -976,6 +987,8 @@ fn valid_race(r: &CustomRace) -> bool {
         && (1..=MAX_LAPS).contains(&r.laps)
         && r.checkpoints.len() <= max_points(RacePart::Checkpoint)
         && r.grid.len() <= max_points(RacePart::Grid)
+        && r.ai_line.len() <= max_points(RacePart::AiLine)
+        && r.ai_line.iter().all(|c| valid_position(c.extend(0.0)))
         && r.checkpoints.iter().all(|c| valid_position(c.extend(0.0)))
         && spots.clone().all(|s| valid_position(s.position) && s.heading.is_finite())
 }

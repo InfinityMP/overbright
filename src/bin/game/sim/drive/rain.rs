@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::player::Drive;
 
 /// `NFSU2_RAIN_CLOCK=<s>`: the world clock (0x7FB718) a track load starts
 /// at (1.0 s in the game), to see the rain at a given time; a `--shot`

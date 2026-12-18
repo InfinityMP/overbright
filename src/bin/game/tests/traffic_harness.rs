@@ -24,6 +24,10 @@
 //! Writes `<dir>/ours-<scen>-s<seed>.tsv` and, for `bot`, `<dir>/route.tsv`
 //! (the route the original's bot drives too).
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::ai::rival::Rival;
+use ob_world::player::Drive;
+use ob_world::traffic::Traffic;
 use std::collections::HashMap;
 use std::io::Write;
 
@@ -105,7 +109,7 @@ impl Table {
         // spacing) and each car's state (slot:parked:race coordinate).
         #[cfg(feature = "dev-harness")]
         if std::env::var("TRAFH_PLACER").is_ok() {
-            for l in crate::sim::traffic::think::place_probe::take() {
+            for l in ob_world::traffic::think::place_probe::take() {
                 let _ = writeln!(self.w, "# try\t{t:.3}\t{l}");
             }
             let cars: Vec<String> = tr
@@ -208,7 +212,7 @@ impl Table {
     /// list slot): the mover in `lane`, the action type in `action`, its
     /// tracked car in `target` (`P`, `R<k>`, or a traffic car's slot), the
     /// goal in `note` (9 the pursuit, 5 / 6 an outrun's, 1 after it).
-    fn racers(&mut self, t: f32, e: &crate::sim::encounters::Encounters) {
+    fn racers(&mut self, t: f32, e: &ob_world::encounters::Encounters) {
         for (i, c) in e.cars.iter().enumerate().filter(|(_, c)| c.active) {
             let a = c.controller.actions.as_ref();
             let goal = match (a.map(|a| a.goal), c.controller.goal) {
@@ -233,7 +237,7 @@ impl Table {
                     pos: c.state.position,
                     hd: c.state.heading().to_degrees(),
                     speed: c.state.speed(),
-                    lane: crate::sim::encounters::ai::encounter_mover_kind(c).to_string(),
+                    lane: ob_world::encounters::ai::encounter_mover_kind(c).to_string(),
                     action: if c.unstuck.since.is_some() { 9 } else { a.map_or(-1, |a| a.kind.type_id()) },
                     target,
                     stopped: false,
@@ -276,7 +280,7 @@ impl Table {
                     lane: r.lane.lane.map_or("-".into(), |l| l.to_string()),
                     // The controller's running action as the original's
                     // +0x204 reads it: GetUnstuck 9 while it runs.
-                    action: crate::sim::ai::racer::racer_action(Some(&r.actions), &r.unstuck),
+                    action: ob_world::ai::racer::racer_action(Some(&r.actions), &r.unstuck),
                     // As the rows name them: the player, a traffic car's
                     // slot (road car 1000 + slot), rival k + 1 (`R<k + 1>`).
                     target: r.actions.target.map_or("-".into(), |id| match id {

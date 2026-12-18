@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::encounters::ai::encounter_mover_kind;
 
 /// One encounter car's row for the outrun logs (docs/original/outrun.md, "Live
 /// comparison"): the same fields the native logger reads (goal type 9 / 6

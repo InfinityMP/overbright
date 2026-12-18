@@ -368,10 +368,10 @@ impl Cli {
                     })
                 }
                 "--tool" => {
-                    let v = val("--tool")?.to_ascii_lowercase();
+                    let v = val("--tool")?.to_ascii_lowercase().replace(['-', '_'], " ");
                     c.tool =
                         Some(menu::Tool::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(&v)).with_context(
-                            || format!("--tool: `{v}` (select, move, rotate, checkpoint, start, finish or grid)"),
+                            || format!("--tool: `{v}` (select, move, rotate, checkpoint, start, finish, grid or ai-line)"),
                         )?);
                 }
                 "--view" => {
@@ -3530,6 +3530,7 @@ mod tests {
             "Start",
             "Finish",
             "Grid",
+            "AI line",
             "Undo",
             "Redo",
             "Save",

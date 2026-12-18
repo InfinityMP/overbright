@@ -2,6 +2,7 @@
 //! `GameData`, and `Game::new`. The owners live with their behaviour
 //! (`shell::cadence::Pacing`, `loads::Loads`, `sim::SimSession` …).
 use crate::*;
+use ob_world::race::AiData;
 
 /// Ray Traced reflections (docs/notes/graphics/reflections.md "Ray-traced reflections (experimental)"): the frame's
 /// ray-query scene (the world, the cars where they are) for `ssr`.

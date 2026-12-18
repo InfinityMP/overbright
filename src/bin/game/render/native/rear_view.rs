@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::draw_id::CarId;
+use ob_world::encounters::Encounters;
+use ob_world::traffic::Traffic;
 
 /// The cars in the rear-view mirror (World_DrawCars 0x6316E0 with view
 /// 3, into its target after the world): the race's rivals, the free-roam

@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::{Race, ShopRun};
 
 impl Game {
     /// The performance parts of the car driven, for its sounds (0x4593B0

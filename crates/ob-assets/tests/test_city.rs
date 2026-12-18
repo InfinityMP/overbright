@@ -30,7 +30,7 @@ fn the_city_is_the_same_bytes_every_time() {
 }
 
 /// The digest of the generated track and stream bytes.
-const DIGEST: u64 = 0xe12295171c2578a2;
+const DIGEST: u64 = 0xbe36f669385b03fa;
 
 #[test]
 fn the_world_loader_reads_the_city_with_no_game_files() {
@@ -113,7 +113,7 @@ fn the_world_loader_reads_the_city_with_no_game_files() {
 // ---- slice 3: the generated car ------------------------------------------------------------------------------------
 
 /// The digest of the car's files (path and bytes).
-const CAR_DIGEST: u64 = 0x6fd1f6c6dba7b10c;
+const CAR_DIGEST: u64 = 0x712f16e4311ad63e;
 
 #[test]
 fn the_car_is_the_same_bytes_every_time() {
@@ -161,5 +161,73 @@ fn the_car_loader_reads_the_generated_car() {
     // The physics-only loader reads the same car.
     let phys = ob_assets::car::Car::load_physics(&root, ob_testcity::car::NAME, &[], &|_| false, None).unwrap();
     assert_eq!(phys.hull, car.hull);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Slice 5: the shared files the game needs to start, from the generator alone.
+#[test]
+fn the_shared_files_let_the_front_end_load_and_the_folder_check_pass() {
+    let root = scratch("shared");
+    ob_testcity::write_folder(&root).unwrap();
+    // The folder check takes the generated set as it is (the marker), and the marker is the one the generator writes.
+    assert_eq!(ob_testcity::shared::MARKER, ob_assets::qol::setup::TEST_SET_MARKER);
+    assert!(ob_assets::qol::setup::is_test_set(&root));
+    let c = ob_assets::qol::setup::check_for(&root, false, "English");
+    assert!(c.ok(), "missing: {:?}", c.missing);
+    assert!(c.different.is_empty(), "differing: {:?}", c.different);
+    // Without the marker the same folder is an install with the wrong files, as before.
+    std::fs::remove_file(root.join(ob_testcity::shared::MARKER)).unwrap();
+    assert!(!ob_assets::qol::setup::is_test_set(&root));
+    assert!(!ob_assets::qol::setup::check_for(&root, false, "English").different.is_empty());
+
+    // `GlobalB.lzc` holds the chunks of `GLOBALB.BUN`.
+    let packed = std::fs::read(root.join("GLOBAL/GlobalB.lzc")).unwrap();
+    assert_eq!(ob_formats::formats::jdlz::decompress(&packed).unwrap(), std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap());
+
+    // The front end loads: the HUD package with the objects the engine's HUD code fills in, its font and its textures.
+    let a = ob_assets::frontend::assets::Assets::load_for(&root, "English").expect("the front end loads");
+    let hud = a.package("HUD_SingleRace").expect("the HUD package");
+    for name in ["3rdPersonSpeed", "3rdPersonSpeedUnits", "3rdPersonGear", "3rdPersonNeedle", "LapNumber", "NumberLaps", "CurrentLapTime", "BestLapTime", "RaceTime", "RacePositionNumber"] {
+        assert!(hud.object(ob_formats::formats::hash::fe_hash(name)).is_some(), "{name}");
+    }
+    assert!(hud.object(0x2DA2_20AA).is_some(), "the countdown (known by hash)");
+    let font = a.font_for(ob_testcity::hud::FONT).expect("the font");
+    assert!(font.glyphs.contains_key(&('0' as u32)) && font.glyphs.contains_key(&('Z' as u32)));
+    for t in [ob_testcity::hud::FONT_TEXTURE, ob_testcity::hud::DIAL, ob_testcity::hud::NEEDLE, ob_testcity::hud::PANEL] {
+        assert!(a.texture_for(t).is_some(), "{t}");
+    }
+    // The language table carries the speed units the HUD reads.
+    assert_eq!(a.strings.get(0x8569_A25F), Some("KM/H"));
+
+    // The car's table holds the rival's preset ride, with the body and wheels.
+    let globalb = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
+    let presets = ob_assets::car::parse_presets(&globalb);
+    assert_eq!(presets.len(), 1);
+    assert_eq!((presets[0].name.as_str(), presets[0].car.as_str()), (ob_testcity::shared::RIVAL_PRESET, ob_testcity::car::NAME));
+    assert_eq!(presets[0].parts.iter().filter(|&&p| p != 0).count(), 3);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Nothing in the generated folder is big or named like the original's data: the folder is small, and every file is one
+/// of the generator's own.
+#[test]
+fn the_generated_folder_is_small_and_holds_only_what_is_listed() {
+    let root = scratch("small");
+    ob_testcity::write_folder(&root).unwrap();
+    let mut files = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(d).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                stack.push(e.path());
+            } else {
+                files.push((e.path().strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"), e.metadata().unwrap().len()));
+            }
+        }
+    }
+    files.sort();
+    assert_eq!(files.len(), 27);
+    assert!(files.iter().map(|f| f.1).sum::<u64>() < 1_000_000, "{files:?}");
     let _ = std::fs::remove_dir_all(&root);
 }

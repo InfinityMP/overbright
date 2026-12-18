@@ -128,7 +128,7 @@ fn action(a: &Action) -> Cli {
         Action::Tool(t) => match t {
             Tool::Select => WindowOnly("the pointer's job in the window; a command names what it acts on"),
             Tool::Move | Tool::Rotate => Has(&["props move", "race point move"]),
-            Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid => Has(&["race point add"]),
+            Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid | Tool::AiLine => Has(&["race point add"]),
         },
         Action::Snap(_) => WindowOnly("how the window's drags and clicks snap; a command gives the exact position it means"),
         Action::Roads => WindowOnly("a drawing over the window's top view; `checks run` reports the roads' own findings"),

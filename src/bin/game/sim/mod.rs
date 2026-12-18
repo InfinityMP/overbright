@@ -1,7 +1,5 @@
 #![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 
-pub(crate) use ob_world::{ai, encounters, race, traffic};
-pub(crate) mod car_id;
 pub(crate) mod event_camera;
 pub(crate) mod drive;
 pub(crate) mod effects;
@@ -11,11 +9,14 @@ pub(crate) mod effects;
 
 
 pub(crate) mod rng;
-pub(crate) mod session;
 pub(crate) mod tick_settings;
 
 
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::encounters::Encounters;
+use ob_world::race::{AiData, Race, RaceCamera, SceneCrowd, ShopRun};
+use ob_world::traffic::Traffic;
 pub(crate) use tick_settings::TickSettings;
 
 /// The simulation's session: the drive, the AI's data and the game's
@@ -28,7 +29,7 @@ pub(crate) struct SimSession {
     /// `drive` is).
     pub(crate) view: Option<DriveView>,
     /// The scene holding the cars: a shop's drive-in or drive-out, a race's start or ending, the career's start, the
-    /// dyno (`ob_sim::shop_scene`); the world's tick plays it (`ob_world::session::Session`).
+    /// dyno (`ob_sim::shop_scene`); the world's tick plays it (`ob_world::session::RoamSession`).
     pub(crate) scene: Option<ShopRun>,
     /// The race start scene's characters (`ob_assets::character`): the starter and the crowd, played on to the
     /// scene's end (header +0x28) after the green light ends the scene's camera.

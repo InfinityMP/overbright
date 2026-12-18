@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::replay::camera::{ReplayCamera, track_cameras};
+use ob_world::replay::playback::{Playback, SkipTo};
+use ob_world::replay::snapshot::RaceSnapshot;
 
 impl Game {
     /// `act`'s quit / in-game / race group (as `act_main_options`).

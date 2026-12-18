@@ -18,6 +18,7 @@
 use crate::online_net::Link;
 use crate::online_race::Stage;
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -196,7 +197,7 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             }
             stuck = if d.state.speed().abs() < 2.0 { stuck + dt } else { 0.0 };
             if stuck > 8.0 {
-                crate::sim::race::frame::reset_to_road(d, r);
+                ob_world::race::frame::reset_to_road(d, r);
                 stuck = 0.0;
             }
             anyhow::ensure!(r.timing.clock < 900.0, "online: no finish in 15 minutes");

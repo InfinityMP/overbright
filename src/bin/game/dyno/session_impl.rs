@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::ShopRun;
 
 impl Game {
     /// The tuning session's entry (0x5309F0 → 0x526980(1)): the dyno

@@ -5,6 +5,7 @@
 //! a head-on hit on a traffic car).
 
 use crate::*;
+use ob_world::event_camera::crash_route;
 
 /// The player's car +0x60 and its forward axis when kind 6 started (the
 /// frame of the hit), +0x70 at that frame's start (before the hit; after

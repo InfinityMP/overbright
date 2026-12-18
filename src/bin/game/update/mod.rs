@@ -1,13 +1,13 @@
 #![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
-use crate::sim::session::{RaceTick, SceneTick, SimSound, TickEvents, WorldMode};
+use ob_world::session::{RaceTick, SimSound, TickEvents, WorldMode};
 
 mod explore;
 mod fe;
 mod input;
 
 /// What the frame's input phase hands the later phases (`tick_input`;
-/// the simulation's own input is `sim::session::TickInput`).
+/// the simulation's own input is `ob_world::session::TickInput`).
 #[derive(Clone, Copy)]
 pub(crate) struct TickControls {
     /// This frame's driving controls (the script's hold and the
@@ -143,14 +143,14 @@ impl Game {
     /// world's, `update_roam`): its input built (the settings it reads
     /// copied, the AI data and route triggers shared) and the session lent
     /// (disjoint fields: the drive, the race, the scene and its crowd, the
-    /// shared generator), then [`sim::session::Session::step`].
+    /// shared generator), then [`ob_world::session::RoamSession::step`].
     fn sim_step(&mut self, dt: f32, controls: Controls) -> TickEvents {
         let world = match &self.mode {
             Mode::Menu(_) => WorldMode::Menus,
             Mode::Explore => unreachable!("free roam ticks on the world (`update_roam`)"),
             Mode::Race(_) => WorldMode::Race,
         };
-        let input = sim::session::TickInput {
+        let input = ob_world::session::TickInput {
             dt,
             world,
             controls,
@@ -163,7 +163,7 @@ impl Game {
             // Read only in free roam.
             roam: None,
         };
-        let mut session = sim::session::Session {
+        let mut session = ob_world::session::RoamSession {
             world: ob_world::session::Session {
                 drive: &mut self.sim.drive,
                 race: match &mut self.mode {
@@ -185,8 +185,8 @@ impl Game {
     /// The session lent outside the tick's `sim_step` (a shop
     /// scene's frame at its start or skip, `shop_scene_frame`): the same
     /// disjoint fields.
-    pub(crate) fn sim_session(&mut self) -> sim::session::Session<'_> {
-        sim::session::Session {
+    pub(crate) fn sim_session(&mut self) -> ob_world::session::RoamSession<'_> {
+        ob_world::session::RoamSession {
             world: ob_world::session::Session {
                 drive: &mut self.sim.drive,
                 race: match &mut self.mode {

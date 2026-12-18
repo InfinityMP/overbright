@@ -237,6 +237,7 @@ pub fn resolve(s: &EditorState, query: &str) -> Result<Target, String> {
         "finish" => Some(RacePart::Finish),
         "checkpoint" | "cp" => Some(RacePart::Checkpoint),
         "grid" => Some(RacePart::Grid),
+        "ai" | "ai-line" => Some(RacePart::AiLine),
         _ => None,
     };
     if let Some(part) = part {

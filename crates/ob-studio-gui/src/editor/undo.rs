@@ -143,6 +143,7 @@ mod tests {
         let mut map = MapMod::default();
         let mut r = CustomRace::new("r", 1, RaceKind::Sprint);
         r.checkpoints = vec![Vec2::ZERO, Vec2::X * 100.0, Vec2::X * 200.0];
+        r.ai_line = (0..4).map(|k| Vec2::X * (k as f32 * 70.0)).collect();
         r.start = Some(Spot { position: Vec3::ZERO, heading: 0.0 });
         r.finish = Some(Spot { position: Vec3::X * 300.0, heading: 0.0 });
         map.races.push(r.clone());
@@ -165,6 +166,7 @@ mod tests {
             RacePoint { part: RacePart::Grid, index: 2 },
             RacePoint { part: RacePart::Start, index: 0 },
             RacePoint { part: RacePart::Finish, index: 0 },
+            RacePoint { part: RacePart::AiLine, index: 3 },
         ] {
             // Dragging or typing a point: "Move " + the panel's title.
             let mv = point_op(&r, p).unwrap();
@@ -173,8 +175,9 @@ mod tests {
                 RacePart::Grid => format!("Grid slot {}", p.index + 1),
                 RacePart::Start => "Start line".into(),
                 RacePart::Finish => "Finish line".into(),
+                RacePart::AiLine => format!("AI line point {}", p.index + 1),
             };
-            assert_eq!(mv.label(&map), format!("Move {}", title.to_lowercase()));
+            assert_eq!(mv.label(&map), format!("Move {}", ob_map::tools::map::ops::lower_first(&title)));
         }
         // The props panel: the verb and the one prop's solid name.
         let mut s = super::super::props::tests::state();

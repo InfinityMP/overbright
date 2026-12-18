@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::player::Drive;
 
 /// A `sync` line of an INTRO_FRAMES replay (rep.py): the car set to the
 /// original's logged state (centre of mass, rows, velocity, spin, wheel

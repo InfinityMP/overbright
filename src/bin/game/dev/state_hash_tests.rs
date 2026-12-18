@@ -1,6 +1,7 @@
 //! The state hash's parts (`state_hash::parts`, the developer columns) and the root hash (`ob_world::state_hash`):
 //! one changed field in a part changes that part's sub-hash, and no other sub-hash.
 use crate::*;
+use ob_world::race::Race;
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

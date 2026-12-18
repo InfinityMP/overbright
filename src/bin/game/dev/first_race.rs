@@ -13,6 +13,7 @@
 //! within [`HIT_SETTLE`] s of a new contact of the player's car are not
 //! paced).
 use crate::*;
+use ob_world::race::Race;
 
 /// Seconds after the green the rivals' lateral path is checked.
 const WINDOW: f32 = 6.0;

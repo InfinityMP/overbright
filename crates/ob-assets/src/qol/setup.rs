@@ -27,6 +27,15 @@ pub const WATCHED_FILES: [(&str, u64, u64); 1] = [
     ("TRACKS/LOC4DYNTEX.BIN", 3_515_072, 0x70d7_a2e8_84e9_4e75),
 ];
 
+/// The marker a generated test set carries (`ob_testcity::shared::MARKER`; the generator is a dev-only crate, so the name is
+/// repeated here and a test of the generator pins the two together).
+pub const TEST_SET_MARKER: &str = "OVERBRIGHT_TESTSET.txt";
+
+/// Whether `root` is a generated test set (the marker file is there).
+pub fn is_test_set(root: &Path) -> bool {
+    root.join(TEST_SET_MARKER).is_file()
+}
+
 /// What [`check`] found.
 #[derive(Debug, Default)]
 pub struct Check {
@@ -80,6 +89,8 @@ pub fn check(root: &Path, hash: bool) -> Check {
 pub fn check_for(root: &Path, hash: bool, language: &str) -> Check {
     let mut c = Check { language: language.to_string(), ..Default::default() };
     let english = super::language::text_file_of(super::language::DEFAULT_LANGUAGE);
+    // A generated test set (docs/developing/checks.md, "The test city"): its files are ours, so only their being there counts.
+    let generated = is_test_set(root);
     for (file, size, known) in KEY_FILES {
         if file == english && !language.eq_ignore_ascii_case(super::language::DEFAULT_LANGUAGE) {
             let own = super::language::text_file_of(&text_source(root, language));
@@ -91,7 +102,7 @@ pub fn check_for(root: &Path, hash: bool, language: &str) -> Check {
             Ok(m) if m.is_file() => {
                 let same_hash = !hash
                     || known.is_none_or(|h| std::fs::read(&path).is_ok_and(|b| xxhash_rust::xxh3::xxh3_64(&b) == h));
-                if m.len() != size || !same_hash {
+                if !generated && (m.len() != size || !same_hash) {
                     c.different.push(file.to_string());
                 }
             }

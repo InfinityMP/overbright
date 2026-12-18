@@ -5,6 +5,7 @@
 //! keyboard or a controller, with or without rain.
 
 use crate::*;
+use ob_world::race::Race;
 use ob_pad::pad::host::Btn;
 use std::collections::BTreeMap;
 

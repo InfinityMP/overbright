@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::ai::rival::drag_nitrous_end;
+use ob_world::progress::Progress;
 
 /// docs/notes/outrun/pace.md: a drag rival's running shot ends the frame
 /// 0x40D850 fails and the next starts when it passes, so the tank goes

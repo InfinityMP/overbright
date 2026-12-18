@@ -17,6 +17,7 @@
 //! Smoke (High / Ultra / Cinematic) and Sparks & Fire record and step in
 //! the world update itself (`Effects::step_in_order`).
 use crate::*;
+use ob_world::draw_id::DrawId;
 
 impl Game {
     /// The tick hook (the end of `Game::update`): the Enhanced

@@ -56,7 +56,7 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `race create` | edit | Make a race on a base track (`--track`, optional `--kind`, default sprint, and `--id`) |
 | `race delete` | edit | Delete a race |
 | `race set` | edit | Change a race's `--name`, `--id`, `--track`, `--kind`, `--laps` or `--backward`; several at once are one step |
-| `race point add` | edit | Add a checkpoint or grid slot, or place the start or finish line (`--part`, `--position`, optional `--index`, `--heading`) |
+| `race point add` | edit | Add a checkpoint, grid slot or AI line point, or place the start or finish line (`--part` checkpoint, grid, start, finish or ai_line, `--position`, optional `--index`, `--heading`) |
 | `race point move` | edit | Move a race point to `--position`, or a checkpoint one place `--later` (or `--later=false`: earlier) in the route |
 | `race point delete` | edit | Delete a race point (`--part`, optional `--index`) |
 | `race put` | edit | Put a whole race in place (`--to`, the race as JSON) |

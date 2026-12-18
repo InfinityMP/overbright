@@ -60,8 +60,8 @@ There are no modes: one tree, one toolbar, and the tools follow what is selected
 
 - **Toolbar**: the same buttons in the same order in every state. At the left **Select** (Q), **Move** (W),
   **Rotate** (E) and **Snap** (right-click it for the steps; with a race tool armed it snaps race points to the
-  road); then the race tools in their own slot: **Checkpoint** (C), **Start** (S), **Finish** (X) and
-  **Grid** (G); then **Undo**, **Redo** and **Save**; at the right **Simulate**, **Drive here** and
+  road); then the race tools in their own slot: **Checkpoint** (C), **Start** (S), **Finish** (X),
+  **Grid** (G) and **AI line** (A); then **Undo**, **Redo** and **Save**; at the right **Simulate**, **Drive here** and
   **Test race**. A button that cannot act is greyed out and says why when hovered (the race tools until
   a race exists). On narrower windows the labels get shorter (no key hints, "Drive" for Drive here); nothing
   moves or disappears.
@@ -133,6 +133,7 @@ tools' tooltips and the hint line show the keys as set; the table below is the d
 | `S` | Start tool: a click on the road puts the start line |
 | `X` | Finish tool: a click on the road puts the finish line |
 | `G` | Grid tool: a click on the road adds a grid slot |
+| `A` | AI line tool: a click adds a point to the racing line the opponents drive |
 | `Esc` | Back to Select (a race tool armed); else clear the selection |
 | `RMB + W A S D` | Fly |
 | `RMB + Q / E  (F / R)` | Fly down / up |
@@ -309,7 +310,7 @@ copy. The same edit is `props swap`, `props tint` and `props look reset` in the 
   pans as before.
 - With **Select**, a click on a race point selects it, a drag moves it, Del removes it, `[` / `]` step through the
   checkpoints. With Checkpoint armed, Shift+click on the route inserts a checkpoint into that leg. Grid adds a
-  slot (8 at most; with a slot selected, a click moves it).
+  slot (8 at most; with a slot selected, a click moves it). AI line adds a point to the AI line (see "AI line").
 - **Properties** of a race: name, mode (circuit, sprint, street X, drift), laps, **Base track** (which race track
   lends the road network, barriers, AI lanes, traffic and opponents; the list names each track's race modes and
   neighbourhood), **Direction** (forward or backward),
@@ -675,6 +676,24 @@ last checkpoint. Checkpoints taken from a track's own route build that track's r
 Custom races are raced through Test race. They do not appear in the career or the Quick Race lists, and their
 results do not count toward the career.
 
+## AI line
+
+A custom race's opponents drive the base track's own racing line. That line follows the base race's course, so where
+your checkpoints leave it the opponents still head the base course's way. The **AI line** tool draws the racing line
+the opponents drive instead: click points along the course in driving order (a click adds after the selected AI line
+point, else at the end; a drag moves a point, Del removes it, each one undo step; the same edits are `race point
+add|move|delete --part ai_line` in the command line). The line is drawn amber over the view, a smooth curve through
+its numbered points; a circuit closes it back to its first point. A line needs 2 points and has at most 256. With
+no AI line the race drives the base track's own line, as before.
+
+In the game the race set-up takes the base track's own racing line away from the opponents (its points stop being start
+points) and adds one record made from your line, sampled every 10 m with the road 16 m wide, and for a circuit adds a race link from its end back to its start
+(the junction type the shipped race files use at a lap's end); a sprint's line runs 60 m past its last point. The
+racing-line speeds are then made for it at the race's load, from its curvature and the class of the field, as for
+any race. Every other record, the traffic roads included, stays as the base track's. Lanes beyond the racing line (branches, traffic lanes), the
+road network itself and a line for a race on roads that the base track's route does not cover are not editable yet.
+The racers' start search uses the line's points as the start points, so the grid should be on or near the line.
+
 ## Collision
 
 The Collision submenu of the View menu draws the game's collision over the 3D view, the top overview and the
@@ -1035,7 +1054,7 @@ Open: the original's own pack build is not traced (the cell rule is read from th
   in free roam with 100 props near the car, every one with its own tint (a third also with a swapped texture): 254
   model copies, 367 more draws in a frame of 63 648, and the same frame time as with no look (0.62 to 0.65 ms
   against 0.63 to 0.65 ms, the headless explore bench).
-- Shops, event markers, traffic lanes and AI lanes cannot be edited yet. Drag races are not offered (their lanes
+- Shops, event markers, traffic lanes, the road network and branching AI lanes cannot be edited yet (a custom race's racing line can: see "AI line"). Drag races are not offered (their lanes
   are fixed to the drag tracks).
 - Copy and paste in text fields use the system's clipboard through the system's own tools (see Studio's
   "Settings and accessibility"); if none is installed they work only inside the editor. The editor's window is Studio's, which is read by screen
@@ -1082,7 +1101,7 @@ Header: `name`, `author`, `description` (optional, at most 200 characters each).
 | `[collision.wall]` | `id` (a-z 0-9 - _, unique among the drawn walls and ground), `region`, `from`, `to` (x y z: the wall's ends on the ground, 0.5 to 500 m apart), `height` (0.5 to 50 m), `surface` (0 to 255) |
 | `[collision.ground]` | `id`, `region`, `point` (x y z, 3 to 32 times, an outline that does not cross itself, at most 500 m across), `surface` |
 | `[collision.mesh]` | `id`, `region`, `object` (the id of an added prop), `surface`, `levels` and `flip` (yes or no: how it was built), `face` (64 hex digits, 1 to 8,192 times: the 32-byte face records the build wrote, the object's record) |
-| `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading) |
+| `[race]` | `id` (a-z 0-9 - _, unique), `name`, `track` (base track number), `backward` (yes/no: the base track's backward barriers and lanes), `mode` (circuit, sprint, streetx, drift), `laps` (1–20; 1 for sprint and drift), `checkpoint` (x y, repeated, in order, at most 64), `grid` (x y z heading, repeated, at most 8, pole first), `start` / `finish` (x y z heading), `ai` (x y, repeated, in driving order, at most 256: the AI line; written only when the race has one, so a file without it reads and writes as before; an older Overbright refuses a file with it) |
 
 Every heading is in degrees around +z from +x and is the way the cars face: a grid slot's car, the cars behind
 a start line, the cars crossing a finish line. The game turns a line's heading into its own line markers'

@@ -56,6 +56,15 @@ data, not traced; **open** = not known.
   the base race's type 2 links (taken always), so AI racers tend to follow the base course there; traffic is
   unaffected (its lanes are the free-roam ones). Not measured; the `--simulate` warnings (wrong way, stuck)
   are the check.
+- **A drawn racing line** (Overbright's own, not the original's; opt-in through a map mod's `ai` keys,
+  docs/modding/map-editor.md "AI line"): the race set-up makes the base race records' control points stop being
+  start points for racers (flag bit 11, the filter 0x5E2E50 tests) and adds one race record made from the line
+  (points every 10 m, lane 0 / 1 at the centre, flag bit 11 and bit 18 on each point, +0x70 bit 6, +0x0C 0), and for
+  a circuit a type 2 junction from its last point to its first. This is **inferred** to be what the walk needs from
+  the rules above (racers start on the nearest listed record with bit 11 points, a type 2 junction is always taken,
+  the racing-line speeds are rebuilt at load for every listed record); it is **measured** in the clone (rivals'
+  median 0.5 m off the drawn line against 4 m for the base line, at 30 / 60 / 120 / 200 fps, test
+  `the_opponents_drive_the_drawn_ai_line`), not checked in the original under Wine.
 - A custom route can only use roads in its base track's `Paths` graph; a route across the city needs a
   region graph (the 60 L4RA graphs overlap: 3,284 of their 3,923 distinct node spots are in two or more
   files, so a merged graph is plausible but not checked for consistent connections).

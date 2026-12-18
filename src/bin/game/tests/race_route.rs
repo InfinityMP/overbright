@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::race::{COUNTDOWN, wrong_way};
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

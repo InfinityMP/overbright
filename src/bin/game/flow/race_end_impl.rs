@@ -1,5 +1,8 @@
 use crate::update::Flow;
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::progress::{Progress, lap_places};
+use ob_world::race::{Race, SceneCar};
 
 impl Game {
     /// An outcome left unsettled (Restart, 0x5F41F0(9)): no handler runs;

@@ -4,6 +4,7 @@
 //! clone does not read are in `ob_sim::rng_sites`.
 
 use crate::*;
+use ob_world::traffic::traffic_seed;
 
 impl Game {
     /// The start-up's draws after the boot seed (0x57ED20's chain): the two
@@ -168,7 +169,7 @@ impl Game {
     /// the first tick step it from that tick at every display rate).
     pub(crate) fn placed_traffic_renderers<'a>(
         &mut self,
-        cars: impl Iterator<Item = (&'a crate::sim::car_id::DrawId, &'a Car)>,
+        cars: impl Iterator<Item = (&'a ob_world::draw_id::DrawId, &'a Car)>,
     ) {
         let Some(w) = self.platform.window.as_ref() else { return };
         let opts = ob_render::render::RenderOptions::in_force();

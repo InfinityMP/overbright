@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::{Race, ShopRun};
+use ob_world::traffic::Traffic;
 
 impl Game {
     /// The mix map (`audio::mixmap`, 0x486920 / 0x478FE0): the file by the

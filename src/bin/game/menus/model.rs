@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::Race;
 
 pub(crate) enum Mode {
     /// A menu over a black background.

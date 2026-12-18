@@ -1,4 +1,7 @@
 use crate::*;
+use ob_world::encounters::Encounters;
+use ob_world::race::{EXPLORE_REGION, RaceCamera};
+use ob_world::traffic::Traffic;
 
 /// The encounter racers career free roam sets up (0x540790: 0x89E7C4 = 3 →
 /// 0x53F010(3)), whose cars' render infos the world build makes after the
@@ -239,7 +242,7 @@ impl Game {
         // generator, a render info for each car placed (**measured**, the
         // sequence log: 16 cars in 33 tries on the stage-1 save).
         let plan = traffic.as_ref().map(|t| {
-            crate::sim::traffic::place::traffic_fill_plan(t, t.pool_len(), at.truncate(), &[], None, false, &mut world)
+            ob_world::traffic::place::traffic_fill_plan(t, t.pool_len(), at.truncate(), &[], None, false, &mut world)
         });
         let placed = plan.as_ref().map_or(0, |p| p.iter().flatten().count());
         self.render_infos(placed);
@@ -265,7 +268,7 @@ impl Game {
         }
         self.traffic_models_draws(placed);
         if let (Some(t), Some(plan), Some(d)) = (traffic.as_mut(), plan, self.sim.drive.as_ref()) {
-            crate::sim::traffic::place::traffic_fill_apply(&d.world, t, plan, false, None);
+            ob_world::traffic::place::traffic_fill_apply(&d.world, t, plan, false, None);
         }
         self.placed_traffic_renderers(
             traffic.iter().flat_map(|t| t.cars.iter().filter(|c| c.lane.is_some()).map(|c| (&c.id, &*c.car))),

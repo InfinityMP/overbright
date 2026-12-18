@@ -199,10 +199,14 @@ pub fn mark_tested(dir: &Path, race: &CustomRace) -> std::io::Result<()> {
 
 /// FNV-1a over what makes the race drive the way it does.
 pub fn fingerprint(r: &CustomRace) -> u64 {
-    let text = format!(
+    let mut text = format!(
         "{} {} {:?} {} {:?} {:?} {:?} {:?}",
         r.track, r.backward, r.kind, r.laps, r.checkpoints, r.grid, r.start, r.finish
     );
+    // Only a race with an AI line adds to it, so the others keep the fingerprints they were marked tested with.
+    if !r.ai_line.is_empty() {
+        text += &format!(" ai {:?}", r.ai_line);
+    }
     text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
@@ -426,6 +430,14 @@ pub fn race_checks(
             )
         };
         out.push(warn(text).at(grid[i].position.truncate(), point(RacePart::Grid, i)).fix(Fix::SnapGrid));
+    }
+
+    // The AI line: one point is no line, and the opponents drive the base track's.
+    if r.ai_line.len() == 1 {
+        out.push(
+            warn("the AI line has 1 point; it needs 2 or more, and with fewer the opponents drive the base track's line".into())
+                .at(r.ai_line[0], point(RacePart::AiLine, 0)),
+        );
     }
 
     // The finish.

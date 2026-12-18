@@ -12,7 +12,7 @@
 
 use crate::art;
 use crate::chunks::{Out, put_f32, put_u16, put_u32};
-use crate::world::{Mesh, write_solid};
+use crate::world::{Mesh, write_lit_solid};
 use ob_formats::formats::hash::bin_hash;
 use ob_formats::formats::parts::SLOT_TYPES;
 use ob_formats::formats::texwizard::tpk_bytes;
@@ -182,12 +182,27 @@ fn hull_volume(o: &mut Out) {
 pub fn geometry() -> Vec<u8> {
     let mut o = Out::default();
     let list = o.begin(0x8013_4000);
-    write_solid(&mut o, BODY_SOLID, &body_mesh(), &[art::CAR_PAINT, art::CAR_GLASS, art::CAR_TRIM]);
-    write_solid(&mut o, WHEEL_SOLID, &wheel_mesh(), &[art::CAR_TYRE, art::CAR_RIM]);
+    write_lit_solid(&mut o, BODY_SOLID, &body_mesh(), &[art::CAR_PAINT, art::CAR_GLASS, art::CAR_TRIM]);
+    write_lit_solid(&mut o, WHEEL_SOLID, &wheel_mesh(), &[art::CAR_TYRE, art::CAR_RIM]);
     o.end(list);
     o.align_chunks(16);
     hull_volume(&mut o);
     o.buf
+}
+
+/// The one light material, "DEFAULT" (the car renderer falls back to it for every surface): a soft diffuse light with a
+/// little highlight and no environment reflection (0xA0 bytes, the floats from +0x30).
+fn default_light_material() -> Vec<u8> {
+    let mut r = vec![0u8; 0xA0];
+    r[0x14..0x14 + 7].copy_from_slice(b"DEFAULT");
+    let rgb = |r: &mut Vec<u8>, at: usize, scale: f32, c: [f32; 3]| put(r, at, &[scale, c[0], c[1], c[2]]);
+    rgb(&mut r, 0x30, 1.0, [1.0; 3]); // diffuse minimum (the ambient)
+    rgb(&mut r, 0x40, 1.0, [1.6; 3]); // diffuse maximum
+    put(&mut r, 0x50, &[1.0, 1.0, 24.0]); // alpha minimum and maximum, specular power
+    rgb(&mut r, 0x5C, 1.0, [0.0; 3]); // specular minimum
+    rgb(&mut r, 0x6C, 1.0, [0.35; 3]); // specular maximum
+    put(&mut r, 0x7C, &[1.0]); // environment power
+    r
 }
 
 /// `GLOBAL/GLOBALB.BUN`: the car-type table, the part database and the slot groups.
@@ -243,19 +258,26 @@ pub fn globalb() -> Vec<u8> {
         sg.extend(0u32.to_le_bytes());
     }
     o.leaf(0x0003_4607, &sg);
+    o.leaf(0x0013_5200, &default_light_material());
+    crate::shared::presets(&mut o);
+    crate::shared::career(&mut o);
+    o.buf.extend(crate::ai::data_file());
     o.buf
 }
 
 /// Every file of the car, by path below the folder root.
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let (cars, wheels) = art::shared_car_textures();
-    vec![
-        ("GLOBAL/GLOBALB.BUN".into(), globalb()),
+    let global = globalb();
+    let mut v = crate::shared::files(&global);
+    v.extend([
+        ("GLOBAL/GLOBALB.BUN".into(), global),
         (format!("CARS/{NAME}/GEOMETRY.BIN"), geometry()),
         (format!("CARS/{NAME}/TEXTURES.BIN"), tpk_bytes(&art::car_textures())),
         ("CARS/TEXTURES.BIN".into(), tpk_bytes(&cars)),
         ("CARS/WHEELS/TEXTURES.BIN".into(), tpk_bytes(&wheels)),
-    ]
+    ]);
+    v
 }
 
 #[cfg(test)]

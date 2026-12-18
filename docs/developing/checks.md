@@ -1202,5 +1202,28 @@ points in reverse order), the backward markers (grid, start and finish line), an
 barriers (collision walls and boxes) beside both edges of the ring road. `crates/ob-world/tests/test_city_reverse.rs` runs the AI two
 laps clockwise; `test_city_traffic.rs` runs free roam with the free-roam traffic on the generated car (`World::from_roam`) with the player at
 full throttle into the outer barrier: the car stops at it, the traffic stays on the road. Both run at 30, 60, 120 and 200 drawn frames a
-second and compare the end state bit for bit. `crates/ob-world/tests/common` is their shared set-up. The later slices (the shared files,
-a booting game on the set, the public check on the set) are in the issue.
+second and compare the end state bit for bit. `crates/ob-world/tests/common` is their shared set-up.
+
+Slice 5 makes the game binary start on the generated folder alone (`ob_testcity::shared`, `hud`; `cargo run -p ob-testcity --example gen -- DIR`
+writes it). The folder now also holds the files the game's start reads: `OVERBRIGHT_TESTSET.txt` (the marker), `GLOBAL/GlobalB.lzc` (the
+`GLOBALB.BUN` chunks stored in a JDLZ block), the career tables in `GLOBALB.BUN` (one two-lap circuit event with one rival, its track record, the
+AI's numbers, one light material, one rival preset ride), `LANGUAGES/English.bin` (four labels), and the front end's, the HUD's and the fonts' bundles.
+A folder with the marker is checked by `qol::setup::check` for the files being there and not for the original's sizes and hashes; a folder
+without it is checked as before. With the marker the game, started as a window, skips the boot screens and the menus and starts on the grid of
+the set's one event with its one car as a race outside the career (`Game::start_test_set`; nothing is saved). Native play on an original install
+is unchanged: no marker, no other branch.
+
+Placeholders, as the set has no art of the original: the front end has no screens (no menus, no loading screen, no movies; the game starts
+in the race), the HUD is one package of our own (`HUD_SingleRace`: the speed and its unit, the gear, a ring with the rpm needle, lap, lap and best
+times, race time, place and the start countdown, in a 5 by 7 pixel font drawn in `ob_testcity::hud`), there is no sky (the sky is the clear
+colour), no sound bank (the game's sounds stay silent, as for a folder without them), no start scene, no minimap and no sun or weather data. The
+world's textures are made half as bright as they look, since the world shader brightens them. The car, the city and the AI route are slice
+1 to 4's.
+
+`scripts/checks/test_set.sh` (a step of `checks.sh`, fast and full; `--shot testset` and `testset_lap` are the harness's targets, left out of the
+shot set) generates a set into the run's output folder and checks its size, then runs the game on it with the player's folders masked and
+the original's folder (when `NFSU2_ROOT` names one) replaced by an empty one in the run's mount namespace: two laps on the autopilot to the
+player's finish at 30, 60, 120 and 200 drawn frames a second, one result line (ticks, finish time, the car's position bits, the state hashes of the
+player, the race, the rival and the traffic) that must be the same at all four, and three pictures (the grid, the first lap, the second lap) that
+must not be empty. `crates/ob-assets/tests/test_city.rs` also loads the set's front end and checks the folder check on it. The stray-opens and
+original-readers lints see no new direct open and no new reader. The public check on the set (the rest of the issue) comes after this slice.

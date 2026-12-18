@@ -9,6 +9,9 @@
 //!   menu too and every encounter car, active or not.
 
 use crate::*;
+use ob_world::encounters::Encounters;
+use ob_world::race::{Race, SceneCrowd, ShopRun};
+use ob_world::traffic::{Traffic, TrafficCar};
 
 /// Which traffic a car set takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
