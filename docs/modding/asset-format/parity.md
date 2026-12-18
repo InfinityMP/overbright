@@ -84,7 +84,7 @@ pages [guess ±15 %]. "Shadow" is what the residual keeps twice until an encoder
 | Movies ([movies.md](movies.md)) | VP6 in IVF + the sound stream and chunk order | Eq2: every `.vp6` rebuilds byte for byte | 261 MB → ≈261 MB | 0 | 1–2 s |
 | Engine tables ([engine-tables.md](engine-tables.md)) | built into the engine; packs override | an empty override set keeps every pin | – | – | – |
 
-**Totals**: import only (stage 0): base set ≈ **1.7 GB** (the original's content folders: 1.80 GB), of which ≈ 15 MB kept bytes
+**Totals**: import only (stage 0): base set ≈ **1.8 GB** (the original's content folders: 1.80 GB), of which ≈ 15 MB kept bytes
 of chunks no code reads and ≈ 3 MB shadow. **Every kind graduated (measured 2026-12): ≈ 2.7 GB** (39 % the kept originals, 24 % the vinyl images, 22 % the solids; the vinyl images stored whole would make it 20.5 GB); see [import.md](import.md) §10. The asset cache stays within its limit (2 GB by default) as today; model
 entries are small because large payloads are referenced, not copied. **Import** at stage 0 (the first import every
 player runs) is a copy plus digests: under a minute on an SSD, about half a minute to two minutes on a hard disk or an
