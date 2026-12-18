@@ -27,6 +27,7 @@ mod enh_ticks;
 mod fe_real_time_clock;
 mod fe_ticks;
 mod frontend;
+mod text_entry;
 #[cfg(test)]
 mod game_side_fixes;
 mod hud_texture_list;

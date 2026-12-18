@@ -239,9 +239,28 @@ impl Game {
                     codes.push(k);
                 }
             }
+            // On-Screen Keys and Paste (opt-in): Select on MC_Main's name editor opens the on-screen keys; with
+            // them open the d-pad and sticks move, Select types, the top button erases, Back closes.
+            let mut keys_open = false;
+            if self.settings.enh.pad.text_entry
+                && let Mode::Menu(Menu::McMain(m)) = &mut self.mode
+                && m.step == McStep::Name
+            {
+                if m.osk.is_none() {
+                    if codes.iter().any(|k| matches!(k, KeyCode::Enter | KeyCode::NumpadEnter)) {
+                        m.toggle_osk();
+                        codes.retain(|k| !matches!(k, KeyCode::Enter | KeyCode::NumpadEnter));
+                    }
+                } else if codes.contains(&KeyCode::Comma) {
+                    m.char('\u{8}');
+                    codes.retain(|k| *k != KeyCode::Comma);
+                }
+                keys_open = m.osk.is_some();
+            }
             // Controller extra (Controller Layout Modern): MC_Main's name editor
             // takes the directions (`McMain::pad_edit`).
             if self.platform.pads.any_modern()
+                && !keys_open
                 && let Mode::Menu(Menu::McMain(m)) = &mut self.mode
                 && m.step == McStep::Name
             {

@@ -174,7 +174,7 @@ impl Game {
 
     /// A key pressed: the typed text to the screens that take it, the key
     /// itself (not its auto-repeats) to the game, then held.
-    fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+    pub(crate) fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
         // Alt+Enter toggles the Screen Mode anywhere (clone option). Only
         // the keyboard's Enter with the system's Alt modifier: a
         // controller's Select (which presses Enter on the menus, `pad_frame`)
@@ -195,6 +195,24 @@ impl Game {
         if let Mode::Menu(Menu::McMain(m)) = &mut self.mode
             && m.step == McStep::Name
         {
+            // On-Screen Keys and Paste (opt-in): Tab shows or hides the keys, Ctrl+V and Shift+Insert paste.
+            if self.settings.enh.pad.text_entry && !repeat {
+                let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+                let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                    || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+                if code == KeyCode::Tab {
+                    m.toggle_osk();
+                    self.platform.keys.insert(code);
+                    return;
+                }
+                if paste {
+                    if let Some(t) = clipboard_text() {
+                        m.paste(&t);
+                    }
+                    self.platform.keys.insert(code);
+                    return;
+                }
+            }
             if code == KeyCode::Backspace {
                 m.char('\u{8}');
                 return;
@@ -216,6 +234,19 @@ impl Game {
         }
         self.platform.keys.insert(code);
     }
+}
+
+/// The clipboard's text for a paste (the tests put theirs in `TEST_CLIPBOARD`: no test reads the player's).
+fn clipboard_text() -> Option<String> {
+    #[cfg(test)]
+    return TEST_CLIPBOARD.with(|c| c.borrow().clone());
+    #[cfg(not(test))]
+    ob_menus::diag::clipboard::paste_text()
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]

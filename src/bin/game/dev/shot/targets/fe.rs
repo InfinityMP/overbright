@@ -53,6 +53,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("mc_save", mc_save),
     Target::name("mc_done", mc_done),
     Target::name("mc_name", mc_name),
+    Target::name("mc_name_keys", mc_name_keys),
+    Target::name("mc_name_keys_lower", mc_name_keys),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -324,6 +326,20 @@ pub(super) fn mc_name(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     m.key(Key::Left, 0.0);
     m.key(Key::Accept, 0.0);
     "Ray".chars().for_each(|c| m.char(c));
+    Ok(Mode::Menu(Menu::McMain(m)))
+}
+
+/// The name editor with On-Screen Keys and Paste on and the keys up (`mc_name_keys_lower`: Shift pressed, the
+/// focus on the second row).
+pub(super) fn mc_name_keys(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.settings.enh.pad.text_entry = true;
+    let Mode::Menu(Menu::McMain(mut m)) = mc_name(game, cx)? else { anyhow::bail!("MC_Main") };
+    m.toggle_osk();
+    if cx.screen == "mc_name_keys_lower" {
+        m.key(Key::Down, 0.0);
+        m.key(Key::Right, 0.0);
+        m.osk.as_mut().context("the keys")?.upper = false;
+    }
     Ok(Mode::Menu(Menu::McMain(m)))
 }
 

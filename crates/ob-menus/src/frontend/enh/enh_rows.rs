@@ -197,6 +197,7 @@ pub(crate) fn qol_rows(s: &Settings) -> Vec<Row> {
         row(RowId::PadSticksQuit, PAD_STICKS_QUIT, Kind::Cycle, on_off(e.pad.sticks_quit)),
         row(RowId::PadPauseControls, PAD_PAUSE_CONTROLS, Kind::Cycle, on_off(e.pad.pause_controls)),
         row(RowId::PadStickShift, PAD_STICK_SHIFT, Kind::Cycle, on_off(e.pad.stick_shift)),
+        row(RowId::PadTextEntry, PAD_TEXT_ENTRY, Kind::Cycle, on_off(e.pad.text_entry)),
     ]
 }
 
@@ -392,6 +393,9 @@ pub fn detail(category: Category, id: RowId, s: &Settings) -> Option<String> {
         }
         RowId::PadStickShift => {
             "Push the right stick up to shift up and pull it down to shift down (manual transmission), as well as the bound buttons. The stick's vertical axis then no longer brakes or accelerates, whatever the layout. Off: as the original (the right stick does not shift)."
+        }
+        RowId::PadTextEntry => {
+            "The profile name box takes Ctrl+V (or Shift+Insert) to paste, and shows on-screen keys for a pad or the mouse: Tab, a click or Select on the name opens them; the d-pad moves, Select types, the top button erases, Back hides them, Done accepts the name. Off: as the original (typed letters and digits only)."
         }
         RowId::PerfOverlay => {
             "The performance overlay shown at start: Minimal (FPS and frame times), Standard (lows, frame-time graph, CPU, GPU, memory) or Full (cores, threads, I/O, pacing, GPU passes). F3 cycles the layouts at any time, Shift+F3 hides it. Off: hidden until F3."
