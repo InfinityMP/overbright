@@ -197,7 +197,7 @@ pub fn texture_anim(b: &[u8]) {
     if let Some(c) = chunk(b)
         && let Ok(a) = texture_anim::parse_texture_animations(c)
     {
-        black_box(a.iter().map(|a| a.frame_at(1.0)).sum::<u32>());
+        black_box(a.iter().fold(0, |h, a| h ^ a.frame_at(1.0)));
     }
 }
 
