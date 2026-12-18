@@ -91,13 +91,14 @@ https://crates.io/crates/symphonia. They bring `encoding_rs` ((Apache-2.0 OR MIT
 
 ## rav1d, matroska-demuxer and opus-decoder (AV1 movies, Opus sound)
 
-The game and Studio play replacement movies of mod packs in AV1 and read sounds in Opus, with these Rust crates,
-unmodified (`crates/ob-assets/src/media/`, feature `av1`): `rav1d` 1.1.0, the Rust port of the dav1d AV1 decoder
+The game and Studio play replacement movies of mod packs in AV1 and read sounds in Opus, with these Rust crates
+(`crates/ob-assets/src/media/`, feature `av1`): `rav1d` 1.1.0, the Rust port of the dav1d AV1 decoder
 (https://github.com/memorysafety/rav1d; BSD-2-Clause, Copyright (c) 2018-2019 VideoLAN and the dav1d authors,
 2023-2024 VideoLAN, the dav1d authors and the Internet Security Research Group), with `assert_matches`, `atomig`, `paste`, `raw-cpuid`, `strum`, `to_method` (CC0-1.0) and
 `zerocopy` (MIT, Apache-2.0 or BSD-2-Clause); `matroska-demuxer` 0.8.2 (Matroska and WebM files;
 Zlib OR MIT OR Apache-2.0, https://github.com/hasenbanck/matroska-demuxer); `opus-decoder` 0.1.1 (a pure-Rust Opus
-decoder; MIT OR Apache-2.0, https://github.com/TadeuszWolfGang/Rusopus). All are GPL-3-compatible. Their licence texts
+decoder; MIT OR Apache-2.0, https://github.com/TadeuszWolfGang/Rusopus). rav1d and opus-decoder are changed copies in
+`third_party/` (their `OVERBRIGHT.md` describes the change); the others are unmodified. All are GPL-3-compatible. Their licence texts
 are in THIRD-PARTY-LICENSES.txt of a release. The review (alternatives, build requirements) is
 docs/developing/media-licences.md.
 
