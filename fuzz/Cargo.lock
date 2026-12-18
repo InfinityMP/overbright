@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "ob-asset-format"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "ob-assets"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "ob-audio"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "cpal",
  "glam",
@@ -1657,7 +1657,7 @@ dependencies = [
 
 [[package]]
 name = "ob-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "ob-formats"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "block_compression",
@@ -1691,7 +1691,7 @@ dependencies = [
 
 [[package]]
 name = "ob-map"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "ob-menus"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "ob-render"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "ash",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "ob-settings"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "env_logger",
  "glam",
@@ -1764,7 +1764,7 @@ dependencies = [
 
 [[package]]
 name = "ob-sim"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1787,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "ob-verify"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ob-core",
  "ob-map",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "ob-world"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glam",
