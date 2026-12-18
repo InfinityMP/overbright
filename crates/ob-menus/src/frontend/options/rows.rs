@@ -115,6 +115,7 @@ pub enum RowId {
     PadKbSteer,
     PadPauseControls,
     PadStickShift,
+    PadTextEntry,
     /// docs/notes/performance/overlay.md: the performance overlay's rows.
     PerfOverlay,
     OverlayPosition,

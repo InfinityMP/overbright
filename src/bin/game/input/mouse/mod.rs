@@ -771,6 +771,7 @@ impl Game {
             Mode::Menu(Menu::Status(_)) => self.mouse_status(c),
             Mode::Menu(Menu::TuneGraph(_)) => self.mouse_tune_graph(c),
             Mode::Menu(Menu::McMain(mc)) if mc.step != screens::McStep::Name => self.mouse_mc_main(c),
+            Mode::Menu(Menu::McMain(_)) if self.settings.enh.pad.text_entry => self.mouse_mc_name(c),
             Mode::Menu(Menu::McMessage(..)) => self.mouse_mc_message(c),
             Mode::Menu(Menu::Dialog(..)) => self.mouse_dialog(c),
             _ => Ok(()),

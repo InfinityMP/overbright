@@ -1,5 +1,6 @@
 use crate::frontend::fe_ids;
 use super::*;
+use crate::frontend::text_entry::{KeyAction, OnScreenKeys, TextRules};
 
 /// MC_Main (factory entry 0x7F9144 → 0x4F3320, vtable 0x797DFC, message
 /// handler 0x4FD570 over the base 0x4FB8F0) in Start New Career's
@@ -58,6 +59,9 @@ pub struct McMain {
     /// Opened by Start New Career (mode 0x21961: the career starts after);
     /// else by the Profile Manager's Create (0x861) or the boot.
     pub career: bool,
+    /// The on-screen keys over the name editor (opt-in: Enhancements, On-Screen Keys and Paste; never open
+    /// without it, so the native editor is the original's).
+    pub osk: Option<OnScreenKeys>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +119,7 @@ impl McMain {
             autosave: false,
             keys: 0,
             career: true,
+            osk: None,
         }
     }
 
@@ -126,7 +131,67 @@ impl McMain {
         self.opened = now;
     }
 
+    /// Opens (or closes) the on-screen keys over the name editor (opt-in; the caller checks the option).
+    pub fn toggle_osk(&mut self) {
+        if self.step != McStep::Name {
+            return;
+        }
+        self.osk = match self.osk {
+            Some(_) => None,
+            None => Some(OnScreenKeys::new(TextRules::NAME)),
+        };
+    }
+
+    /// Ctrl+V in the name editor (opt-in): what the clipboard leaves under the editor's rules is appended, after
+    /// the starting "NAME" too, as typing is. Counts as one key (0x551280's key count).
+    pub fn paste(&mut self, clipboard: &str) {
+        if self.step != McStep::Name {
+            return;
+        }
+        let add = TextRules::NAME.paste(clipboard, self.name.len());
+        if !add.is_empty() {
+            self.keys += 1;
+            self.name.push_str(&add);
+        }
+    }
+
+    /// A press on the on-screen key at (`row`, `col`) or, with `None`, on the focused one. Done closes the keys
+    /// and accepts the name as Enter does.
+    pub fn press_osk(&mut self, at: Option<(usize, usize)>, now: f32) -> Option<McOutcome> {
+        let osk = self.osk.as_mut()?;
+        if let Some((row, col)) = at {
+            osk.row = row;
+            osk.col = col;
+        }
+        match osk.press() {
+            KeyAction::Char(c) => self.char(c),
+            KeyAction::Space => self.char(' '),
+            KeyAction::Erase => self.char('\u{8}'),
+            KeyAction::Shift => {}
+            KeyAction::Done => {
+                self.osk = None;
+                // Done is a key the player pressed: Enter's first-key rule (0x5512A9) is for a stray Enter.
+                self.keys = self.keys.max(1);
+                return self.key(Key::Accept, now);
+            }
+        }
+        None
+    }
+
     pub fn key(&mut self, key: Key, now: f32) -> Option<McOutcome> {
+        if self.step == McStep::Name && self.osk.is_some() {
+            match key {
+                Key::Up => self.osk.as_mut()?.step(0),
+                Key::Down => self.osk.as_mut()?.step(1),
+                Key::Left => self.osk.as_mut()?.step(2),
+                Key::Right => self.osk.as_mut()?.step(3),
+                Key::Accept => return self.press_osk(None, now),
+                // Back closes the keys; the editor stays as it is.
+                Key::Back => self.osk = None,
+                _ => {}
+            }
+            return None;
+        }
         match self.step {
             McStep::Ask | McStep::Confirm => match key {
                 Key::Left | Key::Up => self.selected = 0,
@@ -270,7 +335,13 @@ impl McMain {
                 }
             }
         }
-        layout(assets, package, &state, now - self.opened)
+        let mut quads = layout(assets, package, &state, now - self.opened);
+        if self.step == McStep::Name
+            && let Some(osk) = &self.osk
+        {
+            quads.extend(osk.quads(assets));
+        }
+        quads
     }
 }
 
