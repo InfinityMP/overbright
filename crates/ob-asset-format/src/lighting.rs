@@ -21,6 +21,7 @@
 use crate::float::{self, Allow};
 use crate::graduate::multi::{Chunks, Scope, Session, Taken};
 use crate::graduate::{InputFile, Item, ItemSet, Kind, Model, UnitInput};
+use crate::region_items::Last;
 use crate::residual::{ChunkInfo, Claim, Node, Proof};
 use crate::roads_text::{self as rt, BytesModel, Tab};
 use crate::text;
@@ -1127,7 +1128,8 @@ impl Session for Sess {
 
     fn claim(&mut self, file: &InputFile, c: &ChunkInfo) -> Option<Taken> {
         let part = Part::of(c.id)?;
-        if c.path != format!("0x{:08X}", c.id) {
+        // Top-level chunks only (a repeated id's path ends in `#n`).
+        if c.path.contains('/') {
             return None;
         }
         let (region, parts) = parts_of(file.path)?;
@@ -1213,12 +1215,14 @@ impl Kind for Lighting {
                 chunk_bytes(PARAMETER_MAPS, &encode_fog(&maps), out);
             }
             Part::Lights => {
-                let packs = parse_lights_text(src).map_err(|r| refused(path, r))?;
+                static LAST: Last<Vec<PackRec>> = Last::new();
+                let packs = LAST.read(src, parse_lights_text).map_err(|r| refused(path, r))?;
                 let p = packs.get(k).ok_or_else(|| format!("{path} has no pack {k}"))?;
                 encode_pack(p, node.offset, out);
             }
             Part::Flares => {
-                let packs = parse_flares_text(src).map_err(|r| refused(path, r))?;
+                static LAST: Last<Vec<FlarePackRec>> = Last::new();
+                let packs = LAST.read(src, parse_flares_text).map_err(|r| refused(path, r))?;
                 let p = packs.get(k).ok_or_else(|| format!("{path} has no pack {k}"))?;
                 encode_flare_pack(p, node.offset, out);
             }
