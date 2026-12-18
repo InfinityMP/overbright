@@ -833,23 +833,26 @@ fn the_live_order_follows_the_others_poses() {
         (r.route.road.clone(), r.route.grid[0].0.z, r.route.start_at, r.route.road.length)
     };
     let bot_id = game.online_play.net.as_ref().unwrap().others()[0].0;
-    // The bot drives two laps at 300 m/s from the start line, the host stands still.
-    let t0 = Instant::now();
+    // The bot drives two laps from the start line, the host stands still. It moves a fixed way per step, not by the
+    // clock: a stall of the machine would otherwise make it jump along the route, past parts the laps are counted on.
+    const STEP_M: f32 = 2.5;
     let total = 2.0 * len;
+    let driven = std::cell::Cell::new(0.0f32);
     let done = play_until_with(
         &mut game,
         &mut bot,
-        120.0,
+        240.0,
         |_, b| {
-            let along = (300.0 * t0.elapsed().as_secs_f32()).min(total + 50.0);
+            let along = (driven.get() + STEP_M).min(total + 50.0);
+            driven.set(along);
             let p = road.point_at((start_at + along) % len);
             let mut car = car_at(0.0);
             car.position = [p.x, p.y, z];
             car.speed = 300.0;
             b.pump(Some(&car));
         },
-        // Ready once the bot has been driven past its two laps and seen across the line.
-        |_| 300.0 * t0.elapsed().as_secs_f32() >= total + 30.0,
+        // Ready once the bot has been driven past its two laps and the game has it in front.
+        |g| driven.get() >= total + 50.0 && g.online_play.order.order == [bot_id, ME],
     );
     assert!(done, "the bot's two laps were seen");
     let o = &game.online_play.order;
