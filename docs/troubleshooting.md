@@ -210,7 +210,10 @@ When the game closes and its log names a graphics driver in the `native crash` l
 `at amdvlk64.dll+0x…`, AMD's Vulkan driver), the driver itself stopped, usually while it turned one of the
 game's shaders into a program for the graphics card. The line names the thread that crashed and, when it was
 making one, the shader module or pipeline and where the game asked for it (`on thread programs, making a
-pipeline (src/…:…)`); it ends with what to try. In order:
+pipeline (src/…:…, vs_main + fs_world, 1 sample)`); it ends with what to try. The launcher's "Get shaders
+ready" step makes the same programs in a run of its own: when the driver crashes there, the launcher says so,
+names the driver when Windows does, and offers to start with safe settings. Your settings change only if you
+choose that. In order:
 
 1. **Update the graphics driver** from the card maker (on a handheld or a laptop, the maker's or AMD's,
    NVIDIA's or Intel's current one). Driver updates fix most of these.
@@ -224,6 +227,13 @@ and the Anti-Aliasing page's MSAA alpha-to-coverage use
 On that driver the game does not build them: LOD Fade dithers per pixel with multisampling as it does at 1
 sample, and alpha-tested scenery keeps the plain alpha test under the MSAA override (the game log says so
 at the start). `NFSU2_SAMPLE_MASK=0` does the same on any driver, `=1` builds them on any.
+
+Those programs declared the mask in a form Vulkan does not allow
+([gfx-rs/wgpu#7311](https://github.com/gfx-rs/wgpu/issues/7311)). Intel's driver on Windows also crashed while it
+built LOD Fade's programs with Anti-Aliasing on (`igc1464.dll` in the `native crash` line,
+[#865](https://github.com/j0braun/overbright/issues/865)). Every driver that gets them is now given the correct form;
+on AMD's own driver they stay off until someone has tried the correct form there. If the game still closes there, turn
+LOD Fade off (Graphics page; `enh.lod_fade 0` in `options.txt`).
 
 A maintainer may ask you for one more start to narrow it down, for example with wgpu's `WGPU_DEBUG=1`
 switch (it hands the driver the shaders with their source lines; a known crash of AMD's Windows Vulkan driver

@@ -51,7 +51,7 @@ pub fn named_app<'e>(env: &'e FakeEnv, fonts: &Fonts, name: &str, w: u32, h: u32
 
 /// The named states: (name, the screen it is shown on). The fake data of
 /// each comes from [`state_model`].
-pub const STATES: [(&str, Screen); 113] = [
+pub const STATES: [(&str, Screen); 114] = [
     ("update-no-roots", Screen::Main),
     ("update-rollback", Screen::Recover),
     ("update-ask", Screen::Main),
@@ -117,6 +117,7 @@ pub const STATES: [(&str, Screen); 113] = [
     ("prepare-running", Screen::Prepare),
     ("prepare-done", Screen::Prepare),
     ("prepare-failed", Screen::Prepare),
+    ("prepare-crashed", Screen::Prepare),
     ("game-data-offer", Screen::GameData),
     ("game-data-running", Screen::GameData),
     ("game-data-checking", Screen::GameData),
@@ -842,6 +843,9 @@ pub fn state_model(name: &str) -> Option<(Screen, Model)> {
             super::game_data::state(n, &mut m);
         }
         "prepare-failed" => m.prepare.state = super::prepare::State::Failed("it ended with code 1".into()),
+        "prepare-crashed" => {
+            m.prepare.state = super::prepare::State::Crashed("; inside the Intel Vulkan driver: x".into())
+        }
         "mods-busy" => {
             m.mods.busy = Some("Importing NFSU2 Redux HD Textures.tpf (1 of 2): 212 of 430 textures converted…".into())
         }

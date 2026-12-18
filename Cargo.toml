@@ -17,7 +17,7 @@ license.workspace = true
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
 members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
-exclude = ["fuzz"]
+exclude = ["fuzz", "third_party/naga"]
 default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
@@ -208,3 +208,8 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# naga 30.0.1 with one change: `@builtin(sample_mask)` is written as the array Vulkan asks for (gfx-rs/wgpu#7311;
+# third_party/naga/OVERBRIGHT.md). Drop it once a wgpu release writes it so.
+[patch.crates-io]
+naga = { path = "third_party/naga" }

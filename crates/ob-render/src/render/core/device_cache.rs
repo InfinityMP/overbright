@@ -132,13 +132,34 @@ std::thread_local! {
     /// driver that crashes while it compiles names the program.
     static MAKING: std::cell::Cell<Option<(&'static str, &'static std::panic::Location<'static>)>> =
         const { std::cell::Cell::new(None) };
+    /// The pipeline's entry points and sample count beside it ([`naming`]).
+    static MAKING_WHAT: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Runs `f` (which makes a pipeline) with `what` as its name in the line a
+/// native crash writes.
+fn naming<T>(what: String, f: impl FnOnce() -> T) -> T {
+    let before = MAKING_WHAT.try_with(|m| m.replace(what)).unwrap_or_default();
+    let v = f();
+    let _ = MAKING_WHAT.try_with(|m| m.replace(before));
+    v
+}
+
+/// A render pipeline in words: `vs_main + fs_world, 1 sample`.
+fn render_name(desc: &wgpu::RenderPipelineDescriptor<'_>) -> String {
+    let fragment = desc.fragment.as_ref().map_or("no fragment stage", |f| f.entry_point.unwrap_or("main"));
+    let n = desc.multisample.count;
+    format!("{} + {fragment}, {n} sample{}", desc.vertex.entry_point.unwrap_or("main"), if n == 1 { "" } else { "s" })
 }
 
 /// What the calling thread is making now ([`MAKING`]), in words: `making a
-/// pipeline (src/render/fsr.rs:120)`. None outside a build.
+/// pipeline (src/render/fsr.rs:120)`. A pipeline's entry points
+/// and sample count follow when known. None outside a build.
 pub fn making_here() -> Option<String> {
     let (what, at) = MAKING.try_with(std::cell::Cell::get).ok().flatten()?;
-    Some(format!("making a {what} ({}:{})", at.file(), at.line()))
+    let named = MAKING_WHAT.try_with(|m| m.try_borrow().map(|m| m.clone()).unwrap_or_default()).unwrap_or_default();
+    let named = if named.is_empty() { named } else { format!(", {named}") };
+    Some(format!("making a {what} ({}:{}{named})", at.file(), at.line()))
 }
 
 fn timed_at<T>(counter: &AtomicU64, at: &'static std::panic::Location<'static>, f: impl FnOnce() -> T) -> T {
@@ -151,7 +172,8 @@ fn timed_at<T>(counter: &AtomicU64, at: &'static std::panic::Location<'static>, 
     counter.fetch_add(ns, Ordering::Relaxed);
     if *crate::render::debug_env::once::pipeline_log() {
         let what = if std::ptr::eq(counter, &MODULE_NS) { "module" } else { "pipeline" };
-        eprintln!("{what} made in {:.2} ms: {}:{}", ns as f64 / 1e6, at.file(), at.line());
+        let named = MAKING_WHAT.try_with(|m| m.borrow().clone()).unwrap_or_default();
+        eprintln!("{what} made in {:.2} ms: {}:{} {named}", ns as f64 / 1e6, at.file(), at.line());
     }
     v
 }
@@ -164,7 +186,8 @@ pub fn timed_render_pipeline(device: &wgpu::Device, desc: &wgpu::RenderPipelineD
     if let Some(entry) = desc.fragment.as_ref().and_then(|f| f.entry_point) {
         check_fragment_entry(device, entry);
     }
-    timed(&PIPELINE_NS, || device.create_render_pipeline(desc))
+    let at = std::panic::Location::caller();
+    naming(render_name(desc), || timed_at(&PIPELINE_NS, at, || device.create_render_pipeline(desc)))
 }
 
 /// [`timed_render_pipeline`] with its fragment form counted in `forms`
@@ -184,7 +207,7 @@ pub fn timed_render_pipeline_counted(
 
 /// Pipelines a device's shared set made with one of LOD Fade's fragment
 /// forms (`*_fade*`), and with a form that writes the sample mask (`*_ms`,
-/// `*coverage*`: invalid Vulkan SPIR-V as naga writes it,
+/// `*coverage*`: not made on AMD's own driver,
 /// `backend::sample_mask_writes_ok`), so far (a measuring aid: the #682
 /// regression test reads them, `Gpu::fragment_forms_built`).
 #[derive(Debug, Default)]
@@ -275,7 +298,7 @@ pub fn uncached_pipeline_layout(device: &wgpu::Device, desc: &wgpu::PipelineLayo
 pub fn uncached_render_pipeline(device: &wgpu::Device, tag: u64, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline {
     let at = std::panic::Location::caller();
     crate::render::core::gpu::note_pipeline_at(at, tag);
-    timed_at(&PIPELINE_NS, at, || device.create_render_pipeline(desc))
+    naming(render_name(desc), || timed_at(&PIPELINE_NS, at, || device.create_render_pipeline(desc)))
 }
 
 /// A compute pipeline made without the cache (as [`uncached_render_pipeline`]).
@@ -283,7 +306,9 @@ pub fn uncached_render_pipeline(device: &wgpu::Device, tag: u64, desc: &wgpu::Re
 pub fn uncached_compute_pipeline(device: &wgpu::Device, tag: u64, desc: &wgpu::ComputePipelineDescriptor<'_>) -> wgpu::ComputePipeline {
     let at = std::panic::Location::caller();
     crate::render::core::gpu::note_pipeline_at(at, tag);
-    timed_at(&PIPELINE_NS, at, || device.create_compute_pipeline(desc))
+    naming(desc.entry_point.unwrap_or("main").into(), || {
+        timed_at(&PIPELINE_NS, at, || device.create_compute_pipeline(desc))
+    })
 }
 
 /// A bind group layout, one per set of entries.
@@ -317,7 +342,7 @@ fn render_pipeline_in(
 ) -> wgpu::RenderPipeline {
     let make = || {
         crate::render::core::gpu::note_pipeline_at(at, tag);
-        timed_at(&PIPELINE_NS, at, || device.create_render_pipeline(desc))
+        naming(render_name(desc), || timed_at(&PIPELINE_NS, at, || device.create_render_pipeline(desc)))
     };
     let key = RenderKey {
         layout: desc.layout.cloned(),
@@ -376,7 +401,9 @@ pub fn compute_pipeline(gpu: &Gpu, desc: &wgpu::ComputePipelineDescriptor<'_>) -
     let at = std::panic::Location::caller();
     let make = || {
         crate::render::core::gpu::note_pipeline_at(at, gpu.tag);
-        timed_at(&PIPELINE_NS, at, || device.create_compute_pipeline(desc))
+        naming(desc.entry_point.unwrap_or("main").into(), || {
+            timed_at(&PIPELINE_NS, at, || device.create_compute_pipeline(desc))
+        })
     };
     let key = ComputeKey {
         layout: desc.layout.cloned(),
@@ -437,6 +464,8 @@ mod tests {
         let inside = super::timed(&super::PIPELINE_NS, super::making_here);
         let inside = inside.expect("named while it builds");
         assert!(inside.starts_with("making a pipeline (") && inside.contains("device_cache.rs:"), "{inside}");
+        let named = super::naming("vs + fs, 2 samples".into(), || super::timed(&super::PIPELINE_NS, super::making_here));
+        assert!(named.unwrap().ends_with(", vs + fs, 2 samples)"));
         let module = super::timed(&super::MODULE_NS, super::making_here).unwrap();
         assert!(module.starts_with("making a shader module ("), "{module}");
         assert_eq!(super::making_here(), None);

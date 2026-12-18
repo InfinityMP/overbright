@@ -9,10 +9,8 @@
 // dither is per pixel and a dropped pixel is discarded (`fs_*_fade`). With
 // MSAA the dither is per sample, given as a sample mask (`fs_*_fade_ms`,
 // chosen by the pipeline's sample count; alpha to coverage's effect).
-// naga writes `sample_mask` as a scalar, which Vulkan rejects and some
-// drivers crash compiling, so the 1-sample forms do not write it; the MSAA
-// forms still do, like the alpha-to-coverage ones, until naga writes it as
-// Vulkan wants. The alpha is not touched (the destination-alpha blends and
+// The 1-sample forms write no mask: a driver given no mask form
+// (`backend::sample_mask_writes_ok`) uses them with MSAA too. The alpha is not touched (the destination-alpha blends and
 // the bleach bypass mask read it).
 struct VertexOutFade {
 #if !INVARIANT_POSITION

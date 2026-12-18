@@ -1088,6 +1088,9 @@ fn update_block(b: &mut Builder, m: &Model) {
     b.buttons(Align::Left, buttons);
 }
 
+/// The title over a prepare run that crashed.
+const CRASHED_TITLE: &str = "Preparing the shaders crashed";
+
 /// What the shaders' preparation is at, for its block.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shaders {
@@ -1101,6 +1104,8 @@ pub enum Shaders {
     JustReady,
     /// A run did not finish (its reason).
     Failed(String),
+    /// A run crashed (its words).
+    Crashed(String),
 }
 
 pub fn shaders(m: &Model) -> Shaders {
@@ -1111,6 +1116,7 @@ pub fn shaders(m: &Model) -> Shaders {
         State::Idle if p.wanted || (p.background && p.started.is_some()) => Shaders::Running,
         State::Done if p.done_at.is_some() => Shaders::JustReady,
         State::Failed(e) => Shaders::Failed(e.clone()),
+        State::Crashed(_) => Shaders::Crashed(p.state.words()),
         _ => match &m.probe {
             ProbeState::Ready(pr) if pr.ok() && pr.prepared == Some(false) && p.state != State::Done && m.root.is_some() => {
                 Shaders::NotPrepared
@@ -1154,6 +1160,15 @@ fn shader_block(b: &mut Builder, m: &Model, main: bool) {
                 "The first race starts without stutter.",
                 Some((1.0, "100 %".into())),
                 Vec::new(),
+            );
+        }
+        Shaders::Crashed(words) => {
+            b.gap(10.0);
+            b.message_with(
+                Mark::Warn,
+                CRASHED_TITLE,
+                &words,
+                vec![Ctrl::button("safe", "Start with safe settings"), Ctrl::button("prepare_now", "Try again")],
             );
         }
         Shaders::Failed(e) => {
@@ -2078,6 +2093,12 @@ fn build_prepare(b: &mut Builder, m: &Model) {
             "The first race starts without stutter.",
             Some((1.0, "100 %".into())),
             vec![Ctrl::primary("continue", "Continue")],
+        ),
+        State::Crashed(_) => b.message_with(
+            Mark::Warn,
+            CRASHED_TITLE,
+            &state.words(),
+            vec![Ctrl::primary("continue", "Continue"), Ctrl::button("safe", "Start with safe settings")],
         ),
         State::Failed(_) => b.message_with(
             Mark::Warn,
@@ -4174,7 +4195,7 @@ impl<'e> App<'e> {
                 self.model.start_unfinished = false;
                 return Some(Outcome::Play);
             }
-            (Screen::Recover | Screen::Failure, Event::Activate("safe")) => {
+            (Screen::Recover | Screen::Failure | Screen::Main | Screen::Prepare, Event::Activate("safe")) => {
                 self.safe_settings();
                 self.model.start_unfinished = false;
                 if self.save() {

@@ -20,7 +20,7 @@
 //! Progress goes to stdout as `key=value` lines (`ob_menus::launch::prepare`
 //! reads them): `prepare=1`, then `step=<n>/<of> <what>` as each step
 //! starts, `ok=1` at the end (`error=…`, `ok=0` and exit code 1
-//! otherwise). The last step writes the stamp the probe reads
+//! otherwise; `crash=…` when a driver crashed on Windows). The last step writes the stamp the probe reads
 //! (`prepared.txt` in the cache folder: the build, the adapter and its
 //! driver), after the cache writes are flushed: a run stopped half way
 //! leaves whole cache files (they are renamed into place) and no stamp,
@@ -48,6 +48,14 @@ fn window_format() -> wgpu::TextureFormat {
 
 pub(crate) fn run(game: &mut Game) -> Result<()> {
     println!("prepare=1");
+    // A crash that is no Rust panic (Windows: a graphics driver that fails
+    // on a shader) as a line of its own, for the launcher to name it.
+    ob_core::diag::native_crash::set_context(ob_render::render::core::device_cache::making_here);
+    ob_core::diag::native_crash::install(|line| {
+        use std::io::Write;
+        println!("crash={line}");
+        let _ = std::io::stdout().flush();
+    });
     step(0);
     let gpu = Arc::new(pollster::block_on(Gpu::new(None, Gpu::new_instance()))?);
     let info = gpu.adapter.get_info();
