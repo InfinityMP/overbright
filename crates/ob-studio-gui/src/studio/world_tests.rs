@@ -916,6 +916,35 @@ fn a_place_and_a_district_open_their_own_data_rows() {
     }
 }
 
+/// The look buttons stay off the inspector's drawer, so its tabs can be read and pressed (a narrow window).
+#[test]
+fn the_look_bar_keeps_off_the_drawer() {
+    let sc = Scratch::new("studio-look-bar-drawer");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    for size in [(960, 600), (1024, 768), (1280, 720)] {
+        for open in [true, false] {
+            s.nav.drawer_open = open;
+            let (out, _) = frames(&mut s, size, 1.0, 3);
+            let drawer = s.last.as_ref().unwrap().drawer;
+            let app = &s.editor.as_ref().unwrap().app;
+            let bar =
+                s.ctx.data(|d| d.get_temp::<Option<egui::Rect>>(crate::editor::viewport::look_bar_id())).flatten();
+            let bar = bar.unwrap_or_else(|| panic!("{size:?}, drawer {open}: no look bar"));
+            assert!(app.view_rect.contains_rect(bar), "{size:?}, drawer {open}: {bar:?} in {:?}", app.view_rect);
+            assert!(drawer.is_none_or(|d| !d.intersects(bar)), "{size:?}: {bar:?} over the drawer {drawer:?}");
+            for chip in ["Auto", "Street", "Whole map", "Top", "Haze", "Work light", "Game look"] {
+                let inside = out.shapes.iter().any(|c| match &c.shape {
+                    egui::Shape::Text(t) => t.galley.text() == chip && bar.contains_rect(t.visual_bounding_rect()),
+                    _ => false,
+                });
+                assert!(inside, "{size:?}, drawer {open}: {chip} is drawn outside the bar {bar:?}");
+            }
+            assert!(size.0 != 960 || drawer.is_some() == open, "the drawer is open at 960 wide");
+        }
+    }
+}
+
 /// The inspector's drawer over the view (a narrow window): a corner under it is neither drawn nor grabbed through it.
 #[test]
 fn a_corner_under_the_drawer_is_not_grabbed_through_it() {
