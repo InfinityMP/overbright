@@ -143,6 +143,8 @@ pub struct Open {
     pub draft: Draft,
     /// Set once Esc warned about a draft that was not applied.
     confirm_close: bool,
+    /// The risks the first Apply showed; a second Apply with the same risks writes anyway.
+    warned: Vec<String>,
     /// What the last apply wrote, as the summary lines read (shown under the Last apply row).
     last_lines: Vec<String>,
     /// The parts picker of each car: (the slot's place among the car's slots, the part's place among its parts).
@@ -275,6 +277,11 @@ fn summary_lines(open: &Open, cat: Option<&Catalogue>, names: Option<&HashMap<u3
             format!("{}: {b} → {a}{x}", part_label(l.field, &open.save, cat))
         })
         .collect()
+}
+
+/// What applying the draft could break in the career ([`ob_studio::saves::risk`]), as lines.
+fn risk_lines(open: &Open) -> Vec<String> {
+    ob_studio::saves::risk::warnings(&open.save, &open.draft).map(|w| w.into_iter().map(|w| w.text).collect()).unwrap_or_default()
 }
 
 /// [`shown`], with a part's name from the part tables (`COBRA (0xE6430012)`).
@@ -546,6 +553,7 @@ impl State {
                     draft: Draft::default(),
                     confirm_close: false,
                     last_lines: vec![],
+                    warned: vec![],
                     pick: HashMap::new(),
                     pick_car: HashMap::new(),
                 });
@@ -730,6 +738,7 @@ impl State {
         match open.draft.set_checked(&open.save, Change { field: f, value: v }, cat) {
             Ok(()) => {
                 open.confirm_close = false;
+                open.warned.clear();
                 open.last_lines.clear();
                 None
             }
@@ -867,6 +876,11 @@ impl State {
                     return note(Some((Mark::Info, words::t(words::SAVES_DISCARD).into())));
                 }
                 let lines = summary_lines(open, cat, self.names.as_ref());
+                let risks = risk_lines(open);
+                if !risks.is_empty() && open.warned != risks {
+                    open.warned = risks;
+                    return note(Some((Mark::Warn, words::t(words::SAVES_RISK_AGAIN).into())));
+                }
                 match copy::apply(&open.copy, &open.draft) {
                     Ok(_) => {
                         open.last_lines = lines;
@@ -1240,6 +1254,13 @@ impl State {
             v.push(Item::Chips(Line::Save(Id::Draft)));
             for l in summary_lines(open, self.parts.as_ref().and_then(Option::as_ref), self.names.as_ref()) {
                 v.push(Self::text(l, false, Some(Mark::Warn)));
+            }
+            let risks = risk_lines(open);
+            if !risks.is_empty() {
+                v.push(Self::text(t(words::SAVES_RISK_HEAD), false, Some(Mark::Error)));
+                for r in risks {
+                    v.push(Self::text(r, false, Some(Mark::Error)));
+                }
             }
         } else if !open.copy.backups().is_empty() {
             v.push(self.row(Id::Undo, Mark::Info, t(words::SAVES_LAST_APPLY).into(), words::saves_backups(open.copy.backups().len()), None));
