@@ -88,7 +88,9 @@ menu timings under heavy load can differ; no failure seen from it.
   `qol::test_globals()` (library tests). Add a new global's default to
   `test_isolation::reset_globals` / `TestGlobals::drop`.
 * A lock of the test's own (a `TURN` mutex) is taken before `exclusive()`, the packs' `mod_packs::test_lock()`
-  after it: a test waiting for `exclusive()` then holds nothing another test waits for.
+  after it. A game test that mounts packs calls `test_isolation::exclusive_with_packs()`, which takes both in that
+  order; a test fails when a game test takes the packs' lock by itself. (Taken the other way round, two tests wait for
+  each other and the run never ends.)
 * `NFSU2_TEST_SHARED_STATE=1` turns the game tests' sandbox off, to
   reproduce the old behaviour.
 * The game test binary runs with `RADV_DEBUG=nodcc` (set before `main` by

@@ -222,6 +222,15 @@ pub(crate) fn exclusive() {
     });
 }
 
+/// For a test that mounts packs (they are process-wide): this test alone, then the packs' lock, which it returns. The
+/// only place in the game's tests that takes `mod_packs::test_lock`, so the order is always the same: a test that held
+/// the packs' lock and then waited in `Game::new`, beside one in [`exclusive`] that waited for the packs' lock, stopped
+/// the whole run.
+pub(crate) fn exclusive_with_packs() -> ob_assets::mod_packs::TestLock {
+    exclusive();
+    ob_assets::mod_packs::test_lock()
+}
+
 /// Whether the calling thread holds the settings exclusively.
 #[allow(dead_code)]
 pub(crate) fn is_exclusive() -> bool {
@@ -231,6 +240,26 @@ pub(crate) fn is_exclusive() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No game test takes the packs' lock by itself ([`exclusive_with_packs`] says why).
+    #[test]
+    fn only_this_file_takes_the_packs_lock() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+                if e.is_dir() {
+                    walk(&e, out);
+                } else if e.extension().is_some_and(|x| x == "rs")
+                    && !e.ends_with("tests/test_isolation.rs")
+                    && std::fs::read_to_string(&e).unwrap().contains("test_lock()")
+                {
+                    out.push(e.display().to_string());
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/game")), &mut found);
+        assert!(found.is_empty(), "use test_isolation::exclusive_with_packs() in {found:?}");
+    }
 
     /// The slots: the override first, else the available memory less the
     /// reserve in 1 GB steps, never fewer than one.
