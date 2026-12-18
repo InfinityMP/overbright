@@ -16,6 +16,8 @@ ob-core = { path = "../ob-core" }
 log.workspace = true
 memmap2.workspace = true
 miniz_oxide.workspace = true
+# KTX 2.0 supercompression (textures.md §3.3).
+ruzstd.workspace = true
 # The PNG items of the textures kind (textures.md §3.3).
 png.workspace = true
 rayon.workspace = true

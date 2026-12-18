@@ -21,12 +21,12 @@ Sounds and movies in open formats (WAV, FLAC, Ogg, Opus, MP3; AV1 in IVF, WebM, 
 With nothing graduated and no pack on, the game reads the original files exactly as before.
 
 **Disk space.** The import alone takes the size of your game files (about 1.8 GB). Graduating every kind takes about
-**20.5 GB**: the open files are bigger than the original's packed ones. The biggest by far are the 29 cars' vinyl
-images (about 18.2 GB, 627 MB per car), then the kept originals (1.0 GB), the solids (0.6 GB) and the other texture
-images (0.6 GB); everything else is under 0.1 GB per kind. `overbright-import plan` shows the estimate per kind and in
-total before anything is written; a graduation that does not fit stops before it starts, and one that runs out of
-space midway stops cleanly with the finished units intact ([import.md](asset-format/import.md) §10). Graduate the
-kinds you need (`--kind`) to keep the set small.
+**2.7 GB**: the original files stay beside the open ones (1.05 GB), the 29 cars' vinyl images are 0.64 GB (compressed
+without loss, 22 MB per car), the solids 0.6 GB and the other images 0.3 GB. `overbright-import plan` shows the estimate
+per kind and in total before anything is written; a graduation that does not fit stops before it starts, and one that
+runs out of space midway stops cleanly with the finished units intact ([import.md](asset-format/import.md) §10). Graduate
+the kinds you need (`--kind`) to keep the set smaller. A set graduated before the vinyl images were compressed (20 GB)
+is shrunk by the next `graduate`, unit by unit.
 
 ## The kinds that are open now
 

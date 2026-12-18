@@ -716,20 +716,36 @@ fn decoded(set: &Path) -> Vec<String> {
 #[test]
 fn the_estimate_names_the_growth_and_the_peak() {
     let (_s, set) = three("grad-est");
-    let e = estimate::plan_estimate(&set, &[&WIDE], 1).unwrap();
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
     assert_eq!(e.units.len(), 3);
     assert!(e.growth > 0 && e.peak > e.growth, "{e:?}");
     assert_eq!(e.by_kind["parts"].0, 3);
     assert_eq!(e.basis, Some(estimate::Basis::Measured));
     // Two units in flight hold two old bundles beside the growth.
-    let e2 = estimate::plan_estimate(&set, &[&WIDE], 2).unwrap();
+    let e2 = estimate::plan_estimate(&set, &[&WIDE], 2, &[], &[]).unwrap();
     assert!(e2.peak > e.peak);
+}
+
+#[test]
+fn the_plans_estimate_honours_kind_and_unit_as_graduate_does() {
+    let (_s, set) = three("grad-est-filter");
+    let all = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
+    let one = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &["cars-GOLF".to_string()]).unwrap();
+    assert_eq!((all.units.len(), one.units.len()), (3, 1));
+    assert_eq!(one.units[0].unit, "cars-GOLF");
+    let kind = estimate::plan_estimate(&set, &[&WIDE], 1, &["parts".to_string()], &[]).unwrap();
+    assert_eq!(kind.units.len(), 3);
+    let none = estimate::plan_estimate(&set, &[&WIDE], 1, &["nothing".to_string()], &[]).unwrap();
+    assert!(none.units.is_empty() && none.growth == 0);
+    // What `graduate` would run is the same set of units.
+    let ran = graduate(&set, &GradOptions { only_units: vec!["cars-GOLF".into()], ..one_thread(|_| Some(u64::MAX)) }, &|_| {}).unwrap();
+    assert_eq!(ran.graduated, ["cars-GOLF"]);
 }
 
 #[test]
 fn the_estimate_is_never_below_the_bundle_a_graduation_writes() {
     let (_s, set) = three("grad-est-real");
-    let e = estimate::plan_estimate(&set, &[&WIDE], 1).unwrap();
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
     graduate(&set, &one_thread(|_| Some(u64::MAX)), &|_| {}).unwrap();
     let rec = read_record(&set).unwrap();
     for u in &e.units {
@@ -744,7 +760,7 @@ fn the_estimate_is_never_below_the_bundle_a_graduation_writes() {
 #[test]
 fn too_little_room_is_refused_before_anything_is_written() {
     let (_s, set) = three("grad-nospace");
-    let e = estimate::plan_estimate(&set, &[&WIDE], 1).unwrap();
+    let e = estimate::plan_estimate(&set, &[&WIDE], 1, &[], &[]).unwrap();
     static LOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     LOW.store(e.peak - 1, std::sync::atomic::Ordering::SeqCst);
     let before = std::fs::read(set.join("import.toml")).unwrap();
@@ -828,8 +844,8 @@ fn the_biggest_growth_is_the_vinyl_pack_and_the_estimate_knows_it() {
     let vinyl = estimate::EstFile { path: "CARS/240SX/VINYLS.BIN", size: 13_971_328 };
     let members = multi::members(&builtin(), "cars-240SX");
     let (total, ..) = estimate::estimate_unit(&members, "cars-240SX", &[vinyl]);
-    // A reference unit's vinyl pack made 640 MB (import.md §10).
-    assert!(total > 640_000_000 && total < 800_000_000, "{total}");
+    // A reference unit's vinyl pack made 22 MB of KTX 2.0 images beside its 14 MB shadow (import.md §10).
+    assert!(total > 30_000_000 && total < 60_000_000, "{total}");
 }
 
 /// Compares the estimate with an existing fully graduated set: `OB_EST_SET=<set dir>`

@@ -609,7 +609,7 @@ impl Kind for Meshes {
         "meshes"
     }
     fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
-        crate::graduate::estimate::measured(file, &[("CARS/*/GEOMETRY*.BIN", 1_500)], crate::graduate::estimate::PLAIN)
+        crate::graduate::estimate::measured(file, &[("CARS/WHEELS/GEOMETRY*.BIN", 1_150), ("CARS/*/GEOMETRY*.BIN", 1_500)], crate::graduate::estimate::PLAIN)
     }
     fn since_epoch(&self) -> u32 {
         3

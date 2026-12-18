@@ -50,6 +50,18 @@ pub fn extension(format: PixelFormat, mips: u32) -> &'static str {
     }
 }
 
+/// The extension of the item a texture of a pack is written as: `ktx2` (Zstandard levels) for an image of a
+/// block-compressed pack that holds at least [`super::ktx2::MIN_COMPRESSED`] bytes, else [`extension`]. The plain packs'
+/// images and the small ones stay as they were: stored, read in place.
+pub fn extension_in(compressed_pack: bool, img: &Img) -> &'static str {
+    if compressed_pack && img.data.len() >= super::ktx2::MIN_COMPRESSED { "ktx2" } else { extension(img.format, img.mips) }
+}
+
+/// [`write`] for an item whose extension [`extension_in`] chose.
+pub fn write_in(compressed_pack: bool, img: &Img) -> Result<Vec<u8>, String> {
+    if extension_in(compressed_pack, img) == "ktx2" { super::ktx2::write(img, true) } else { write(img) }
+}
+
 fn tex11(msg: impl std::fmt::Display) -> String {
     format!("TEX.11 {msg}")
 }
@@ -295,7 +307,8 @@ pub fn read(path: &str, bytes: &[u8]) -> Result<Img, String> {
     let img = match ext.as_str() {
         "dds" => read_dds(bytes),
         "png" => read_png(bytes),
-        _ => Err(format!("TEX.12 {path}: an image that is neither PNG nor DDS")),
+        "ktx2" => super::ktx2::read(bytes),
+        _ => Err(format!("TEX.12 {path}: an image that is neither PNG, DDS nor KTX 2.0")),
     };
     img.map_err(|m| format!("{path}: {m}"))
 }

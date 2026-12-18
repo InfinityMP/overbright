@@ -539,3 +539,151 @@ fn each_texture_kind_reads_only_its_own_items_of_a_shared_unit() {
         TEXTURES_GLOBALB.load_open("global", &items).unwrap().hash()
     );
 }
+
+/// Every image of every block-compressed pack of the install (the cars' vinyls and textures, the magazines, the
+/// language and the dynamic textures) that the kind writes as KTX 2.0 reads back as the same bytes: format, size,
+/// levels and palette. One car at a time in memory; nothing is written. Needs the player's game files and takes
+/// minutes: `cargo test --release -p ob-asset-format every_vinyl_of_every_car -- --ignored --nocapture`.
+#[test]
+#[ignore = "streams every compressed image of the install through KTX 2.0 in memory; needs NFSU2_ROOT"]
+fn every_vinyl_of_every_car_is_the_same_pixels_through_ktx2() {
+    let (mut files, mut images, mut plain_bytes, mut packed_bytes, mut vinyls) = (0, 0usize, 0usize, 0usize, 0usize);
+    for (rel, p) in install_files() {
+        let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        if !matches!(ext.as_str(), "bin" | "bun") {
+            continue;
+        }
+        let bytes = std::fs::read(&p).unwrap();
+        let ps = packs(&bytes);
+        if ps.is_empty() {
+            continue;
+        }
+        let mut here = 0;
+        for pack in ps {
+            let Some(parsed) = classify(pack) else { continue };
+            if parsed.plain {
+                continue;
+            }
+            for (t, _) in &parsed.textures {
+                let img = img_of(t);
+                if image::extension_in(true, &img) != "ktx2" {
+                    continue;
+                }
+                let f = ktx2::write(&img, true).unwrap();
+                let back = ktx2::read(&f).unwrap();
+                assert!(back == img, "{rel}: texture {:08X} differs after KTX 2.0", t.hash);
+                // The engine's own model of it is the same too (the bytes the loader hands out).
+                let item = ob_core::cache::Bytes::from(f.clone());
+                let rec = parsed.textures.iter().find(|(x, _)| x.hash == t.hash).unwrap().1.clone();
+                let tex = texture_of_item(&rec, "x.ktx2", item).unwrap();
+                assert!(tex.data[..] == t.data[..] && tex.palette == t.palette, "{rel}: {:08X}", t.hash);
+                images += 1;
+                here += 1;
+                plain_bytes += img.data.len();
+                packed_bytes += f.len();
+            }
+        }
+        if here > 0 {
+            files += 1;
+            if rel.to_ascii_uppercase().ends_with("VINYLS.BIN") {
+                vinyls += here;
+            }
+        }
+    }
+    eprintln!(
+        "{files} files, {images} images ({vinyls} of them vinyls): {plain_bytes} bytes as pixels, {packed_bytes} as KTX 2.0 ({:.1}x)",
+        plain_bytes as f64 / packed_bytes.max(1) as f64
+    );
+    assert!(images > 0);
+}
+
+/// Inflating alone (a timing run): the KTX 2.0 images of one unit's bundle, eight of them (what a car with four
+/// vinyls worn reads: image and mask per layer), then every one, one thread and all threads.
+/// `OB_BENCH_BUNDLE=<set>/bundles/cars-240SX.obz cargo test --release -p ob-asset-format inflating_alone -- --ignored --nocapture`.
+#[test]
+#[ignore = "a timing run: OB_BENCH_BUNDLE names a bundle with KTX 2.0 images"]
+fn inflating_alone() {
+    use rayon::prelude::*;
+    let path = std::env::var("OB_BENCH_BUNDLE").expect("OB_BENCH_BUNDLE");
+    let b = crate::bundle::Bundle::open(std::path::Path::new(&path), crate::bundle::Kind::Bundle).unwrap();
+    let files: Vec<Vec<u8>> = b
+        .entries()
+        .iter()
+        .filter(|e| e.path.ends_with(".ktx2") && e.path.contains("vinyls"))
+        .map(|e| b.read(e).unwrap().into_owned())
+        .collect();
+    assert!(files.len() > 100, "{} images", files.len());
+    let plain: usize = files.iter().map(|f| ktx2::view(f).unwrap().plain_size()).sum();
+    let packed: usize = files.iter().map(Vec::len).sum();
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    let mut eight = Vec::new();
+    for r in 0..9 {
+        let t = std::time::Instant::now();
+        for f in files.iter().skip(r * 8).take(8) {
+            let v = ktx2::view(f).unwrap();
+            std::hint::black_box(v.data(f).unwrap());
+        }
+        eight.push(ms(t));
+    }
+    eight.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let t = std::time::Instant::now();
+    for f in &files {
+        std::hint::black_box(ktx2::view(f).unwrap().data(f).unwrap());
+    }
+    let one = ms(t);
+    let t = std::time::Instant::now();
+    files.par_iter().for_each(|f| {
+        std::hint::black_box(ktx2::view(f).unwrap().data(f).unwrap());
+    });
+    let all = ms(t);
+    println!(
+        "bench inflate: {} images, {:.1} MB as pixels from {:.1} MB; eight images one thread: median {:.2} ms (min {:.2}, max {:.2}); all, one thread {one:.0} ms ({:.2} GB/s); all, {} threads {all:.0} ms",
+        files.len(),
+        plain as f64 / 1e6,
+        packed as f64 / 1e6,
+        eight[4],
+        eight[0],
+        eight[8],
+        plain as f64 / one / 1e6,
+        rayon::current_num_threads()
+    );
+}
+
+#[test]
+fn only_big_images_of_block_compressed_packs_become_ktx2() {
+    let big = Img {
+        format: PixelFormat::P8,
+        width: 512,
+        height: 512,
+        mips: 7,
+        data: vec![3; image::chain_size(PixelFormat::P8, 512, 512, 7)],
+        palette: pattern(1024, 1),
+    };
+    let small = images().remove(4);
+    assert_eq!(image::extension_in(true, &big), "ktx2");
+    assert_eq!(image::extension_in(false, &big), "dds", "a plain pack's images stay stored and mapped");
+    assert_eq!(image::extension_in(true, &small), "dds", "small images stay mappable");
+    // One level and big: the PNG as before for a plain pack, KTX 2.0 in a compressed one.
+    let flat = Img { mips: 1, data: vec![1; 512 * 512], ..big.clone() };
+    assert_eq!(image::extension_in(false, &flat), "png");
+}
+
+#[test]
+fn a_set_written_before_the_compression_reads_as_the_same_textures() {
+    // Version 2 wrote DDS; version 3 writes KTX 2.0. Both items give the engine the same texture.
+    let img = Img {
+        format: PixelFormat::P8,
+        width: 256,
+        height: 256,
+        mips: 6,
+        data: pattern(image::chain_size(PixelFormat::P8, 256, 256, 6), 9).iter().map(|b| b / 16).collect(),
+        palette: pattern(1024, 5),
+    };
+    let r = rec(0x1234_5678, "VINYL_X", 256, 256);
+    let old = texture_of_item(&r, "A/12345678.dds", ob_core::cache::Bytes::from(image::write(&img).unwrap())).unwrap();
+    let new = texture_of_item(&r, "A/12345678.ktx2", ob_core::cache::Bytes::from(image::write_in(true, &img).unwrap())).unwrap();
+    assert_eq!(old.data[..], new.data[..]);
+    assert_eq!((old.palette, old.width, old.height, old.mip_count), (new.palette, new.width, new.height, new.mip_count));
+    // The compressed item is the smaller one.
+    assert!(image::write_in(true, &img).unwrap().len() < image::write(&img).unwrap().len());
+}

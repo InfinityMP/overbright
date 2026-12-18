@@ -45,6 +45,8 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 profiling = "1"
 sha2 = "0.10"
 miniz_oxide = "0.8"
+# Zstandard (RFC 8878), pure Rust, MIT: the KTX 2.0 images of the textures kind (supercompression 2).
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 lzma-rs = { version = "0.3", default-features = false }
 block_compression = { version = "0.11.0", default-features = false, features = ["bc7", "bc15"] }
 toml = { version = "1.1.4", default-features = false, features = ["parse", "serde"] }

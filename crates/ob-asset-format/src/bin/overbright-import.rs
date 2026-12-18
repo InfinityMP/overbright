@@ -169,11 +169,28 @@ fn run(argv: Vec<String>) -> i32 {
                 return match ob_asset_format::graduate::plan(&set, &kinds) {
                     Ok(p) => {
                         for (unit, step) in p {
-                            line(&format!("unit={unit} {step:?}"));
+                            // `--kind` and `--unit` limit the list as they limit a graduation.
+                            let name = match &step {
+                                ob_asset_format::graduate::Step::Graduate { kind }
+                                | ob_asset_format::graduate::Step::Regraduate { kind, .. }
+                                | ob_asset_format::graduate::Step::Current { kind } => (*kind).to_string(),
+                                ob_asset_format::graduate::Step::Unknown { kind } => kind.clone(),
+                                _ => String::new(),
+                            };
+                            if (only_kinds.is_empty() && only_units.is_empty())
+                                || ob_asset_format::graduate::estimate::selected(&unit, &name, &only_kinds, &only_units)
+                            {
+                                line(&format!("unit={unit} {step:?}"));
+                                if let ob_asset_format::graduate::Step::Regraduate { from, to, .. } = &step {
+                                    line(&format!(
+                                        "note={unit}: written by an older decoder (version {from}, now {to}); it stays readable as it is, and `graduate` re-derives it from the set's own open files (no game folder needed)"
+                                    ));
+                                }
+                            }
                         }
                         // What the graduation would write, and what the disk must have (import.md §10).
                         let threads = ob_asset_format::graduate::GradOptions::default().threads;
-                        match ob_asset_format::graduate::estimate::plan_estimate(&set, &kinds, threads) {
+                        match ob_asset_format::graduate::estimate::plan_estimate(&set, &kinds, threads, &only_kinds, &only_units) {
                             Ok(e) => print_estimate(&set, &e),
                             Err(r) => return fail(r),
                         }
