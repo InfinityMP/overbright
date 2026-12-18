@@ -1378,14 +1378,13 @@ fn the_sprint_goes_on_when_the_host_game_dies_mid_race() {
     let (la, lb) = (lines(&a), lines(&b));
     let sum = |l: &[ResultLine]| l.iter().map(|x| (x.name.clone(), x.place, x.status, x.time_ms, x.flagged)).collect::<Vec<_>>();
     assert_eq!(sum(&la), sum(&lb), "one list");
-    // The host's car is the third line; the game has no name for a player that left the room, so only its place counts.
-    let mut got = sum(&la);
-    assert_eq!(got.pop().map(|x| (x.1, x.2, x.3, x.4)), Some((3, FinishStatus::Left, None, false)));
+    // The host's car is the third line, under its name although it left the room.
     assert_eq!(
-        got,
+        sum(&la),
         vec![
             ("Bob".to_string(), 1, FinishStatus::Finished, Some(bob_ms), false),
             ("Ann".to_string(), 2, FinishStatus::Finished, Some(ann_ms), false),
+            ("Host".to_string(), 3, FinishStatus::Left, None, false),
         ]
     );
     // Both are free to race again: the room is idle and the host's pick works.
