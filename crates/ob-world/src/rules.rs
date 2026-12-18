@@ -10,9 +10,13 @@
 //!   catch up, up to [`CATCH_UP_CAP`] ticks in one frame ([`SessionRules::cap_of`]); a frame that would pass it
 //!   drops the rest as offline does and marks the run not verifiable ([`Verdict`]) instead of falling ever further
 //!   behind.
-//! - **Sound's random draws always happen.** The draws for sound selection are made as with sound on, whether a
-//!   sound device plays or not ([`SessionRules::sound_part_runs`]); a silent mixer with no device stands in when
-//!   sound is off or no device exists, so audio settings never change the shared sequence.
+//! - **Sound draws on its own generator.** Natively (rules off) the sound's random draws are the shared generator's
+//!   (the original's 0x7EA624). Under the rules the game makes every sound draw (the tick's sounds and the sound-only
+//!   set-up draws, those made while a race loads included) on a generator of the sound's own (the game's
+//!   `Game::sound_rng`), so how many there are (the device's playback, the playlist, sound on or off) never moves the
+//!   shared sequence. The sound part of a tick still runs whether a device plays or not
+//!   ([`SessionRules::sound_part_runs`]; a silent mixer stands in when sound is off or no device exists), which the
+//!   shared sequence no longer needs.
 //! - **Inputs are always recorded.** A run recorded with the rules on carries its inputs
 //!   ([`SessionRules::channels`]).
 use ob_core::frame_clock::Rate;

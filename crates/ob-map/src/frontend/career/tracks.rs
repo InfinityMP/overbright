@@ -70,3 +70,39 @@ impl Track {
         self.name.split_once(") ").map_or(&self.name, |(_, t)| t)
     }
 }
+
+impl Track {
+    /// The tracks of chunk 0x34201's body (0x128-byte records), in table order. The game's loader
+    /// (`CareerData::load`) and the headless server's (`ob-operator`) read the table through this one function.
+    pub fn parse_table(body: &[u8]) -> Vec<Track> {
+        use ob_formats::formats::bundle::{read_cstr, read_f32, read_u16, read_u32};
+        body.chunks_exact(0x128)
+            .enumerate()
+            .map(|(order, r)| Track {
+                number: read_u16(r, 0x8A),
+                order,
+                hidden: r[0x88] != 0,
+                icon: read_u32(r, 0x7C),
+                drift_kind: read_u32(r, 0x80),
+                reversible: r[0x86] == 1,
+                name: read_cstr(r, 0, 0x20),
+                path: read_cstr(r, 0x20, 0x20),
+                region: read_cstr(r, 0x40, 8),
+                flags: read_u32(r, 0x94),
+                length: read_u32(r, 0x98),
+                default_record: [f32::from_bits(read_u32(r, 0x9C)), f32::from_bits(read_u32(r, 0xA0))],
+                map_left: read_f32(r, 0xAC),
+                map_top: read_f32(r, 0xB0),
+                map_size: read_f32(r, 0xB4),
+                map_zoom: read_f32(r, 0xC0),
+                map_window: [read_f32(r, 0x118), read_f32(r, 0x11C), read_f32(r, 0x120)],
+                map_window_fixed: r[0x124] != 0,
+                traffic: std::array::from_fn(|k| r[0xEC + k] as i8),
+                traffic_with: std::array::from_fn(|k| read_f32(r, 0x108 + 4 * k)),
+                start_kind: r[0xF6] as i8,
+                start_gap: std::array::from_fn(|k| (r[0xF4 + k] == 0).then(|| read_f32(r, 0xF8 + 4 * k))),
+                drag_fill: std::array::from_fn(|k| read_f32(r, 0x100 + 4 * k)),
+            })
+            .collect()
+    }
+}

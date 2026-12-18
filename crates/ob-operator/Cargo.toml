@@ -1,0 +1,27 @@
+[package]
+name = "ob-operator"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's server-side game data: the operator's own copy of the game, checked, and the world a time trial starts in built from it with no window, graphics or audio."
+license.workspace = true
+publish = false
+build = "build.rs"
+
+# What `ob-server` needs from the operator's own copy of the game (docs/developing/operator-data.md): the folder checked
+# against the known edition, the tables the simulation reads (tracks, cars, parts, packages), and a world source for the
+# re-simulation library (`ob_verify::WorldSource`). On the verify layer; no window, graphics, audio or game-pad crate,
+# checked by scripts/checks/crate_layers.sh. No game file is in the repository: the data is read from the operator's
+# folder at start.
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-map = { path = "../ob-map" }
+ob-assets = { path = "../ob-assets" }
+ob-sim = { path = "../ob-sim" }
+ob-world = { path = "../ob-world" }
+ob-verify = { path = "../ob-verify" }
+anyhow.workspace = true
+
+[dev-dependencies]
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
+ob-assets = { path = "../ob-assets", features = ["dev-harness"] }
+glam.workspace = true

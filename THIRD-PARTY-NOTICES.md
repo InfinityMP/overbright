@@ -69,7 +69,9 @@ https://github.com/rustls/rustls), `rcgen` (the server's self-signed certificate
 https://github.com/rustls/rcgen), `spake2` with `curve25519-dalek` and `hkdf` (the room code's password-authenticated
 key exchange; MIT OR Apache-2.0 / BSD-3-Clause, by the RustCrypto and dalek-cryptography contributors,
 https://github.com/RustCrypto/PAKEs), `postcard` (message encoding; MIT OR Apache-2.0, https://github.com/jamesmunns/postcard),
-and `tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), with the crates they bring in (`x509-parser`,
+`tokio` (the async runtime; MIT, https://github.com/tokio-rs/tokio), and, in the `ob-server` program only,
+`rusqlite` and `libsqlite3-sys` (the verified-play server's store; MIT, https://github.com/rusqlite/rusqlite) with
+SQLite itself built in (public domain, https://sqlite.org/copyright.html), with the crates they bring in (`x509-parser`,
 `asn1-rs`, `der-parser`, `yasna`, `socket2`, `time` and others, all MIT, Apache-2.0, BSD or ISC). All are
 GPL-3-compatible. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release, which
 `scripts/release/crate_licenses.py` writes for the programs that link them.

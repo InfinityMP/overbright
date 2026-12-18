@@ -1384,6 +1384,7 @@ impl ApplicationHandler for Run<'_> {
             || self.app.model.dialog.is_some()
             || self.prepare.is_some()
             || self.app.game_data_busy()
+            || self.app.vp_busy()
         {
             el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50)));
         } else if self.pad.is_some() {

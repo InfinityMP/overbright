@@ -458,7 +458,7 @@ fn export_key(conn: &quinn::Connection) -> Result<[u8; 32], NetError> {
 }
 
 /// The host certificate a joiner's connection got (the first of the chain), as DER.
-fn peer_cert(conn: &quinn::Connection) -> Option<Vec<u8>> {
+pub(crate) fn peer_cert(conn: &quinn::Connection) -> Option<Vec<u8>> {
     let certs = conn.peer_identity()?.downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>().ok()?;
     certs.first().map(|c| c.as_ref().to_vec())
 }

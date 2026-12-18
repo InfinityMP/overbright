@@ -29,6 +29,28 @@ impl Game {
         Ok(())
     }
 
+    // The Time Trials board (a clone extra in the results screen): a move over a row selects it, a click on the
+    // selected row picks it (its ghost), the wheel steps.
+    pub(super) fn mouse_trial_board(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        let Mode::Menu(Menu::TrialBoard(b)) = &self.mode else { return Ok(()) };
+        let (top, selected, n) = (b.top, b.selected, b.rows.len());
+        let row = (0..ob_menus::frontend::screens::TrialBoard::ROWS).filter(|&r| top + r < n).find(|&r| {
+            ["RANKING", "PLAYER", "CAR", "TIME"].iter().any(|f| c.drawn("UI_PostRaceResults", fe_hash(&format!("{f}_DATA_{}", r + 1))))
+                || c.drawn("UI_PostRaceResults", 0x949F_4946 + r as u32)
+        });
+        let Some(r) = row else { return Ok(()) };
+        if c.wheel.is_some() {
+            return self.mouse_key(if c.m.wheel < 0.0 { Key::Down } else { Key::Up });
+        }
+        if c.m.pressed && top + r == selected {
+            return self.mouse_key(Key::Accept);
+        }
+        if let Mode::Menu(Menu::TrialBoard(b)) = &mut self.mode {
+            b.select(top + r);
+        }
+        Ok(())
+    }
+
     // UI_SMS_Mailbox (0x4CCC10): its rows are an icon scroller with
     // +0xA4 = Select, +0xA8 = 1: a click on another row selects
     // it, on the selected one opens it; the wheel steps inside the

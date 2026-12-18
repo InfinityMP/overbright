@@ -11,6 +11,12 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("customize", customize),
     Target::name("qrmode", qrmode),
     Target::name("qrsaved", qrsaved),
+    Target::name("trial_list", trial_list),
+    Target::name("trial_board", trial_board),
+    Target::name("trial_board_long", trial_board_long),
+    Target::name("trial_verdict", trial_verdict),
+    Target::name("trial_notice", trial_notice),
+    Target::name("trial_notice_kept", trial_notice),
     Target::name("online", online),
     Target::name("ealogin", ealogin),
     Target::name("ealogin_connect", ealogin_connect),
@@ -460,6 +466,111 @@ pub(super) fn dialog_sized(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     let m = game.ask(q, Mode::Explore, Mode::Explore);
     if let Mode::Menu(Menu::Dialog(d, _)) = &m {
         println!("{} characters: {}", d.text.chars().count(), d.package);
+    }
+    Ok(m)
+}
+
+/// A game with verified play set up and a made-up server answer (no socket): the trials, a board and a verdict, to
+/// look at the Time Trials screens (docs/playing/online.md).
+fn trials_sample(game: &mut Game) {
+    use ob_net_proto::verified::{BoardRow, CarClass, Mark, TrialInfo};
+    use crate::trials::{Board, Listing, Trials, config::{Config, Server}};
+    let mk = |track: u16, backward: bool, class: u8, daily: bool| TrialInfo {
+        id: if daily { "daily-20261216".into() } else { format!("tt-{track}-{}.c{class}", if backward { 'b' } else { 'f' }) },
+        route: ob_operator::trial_id(track, backward),
+        track,
+        backward,
+        laps: 1,
+        class,
+        clock: None,
+        settings: String::new(),
+        opens: 0,
+        closes: 0,
+        daily,
+    };
+    let mut t = Trials::new(Config {
+        servers: vec![Server { addr: "127.0.0.1:27030".parse().unwrap(), cert: None }],
+        keys: std::env::temp_dir().join("ob-shot-keys"),
+        name: "Ann".into(),
+    });
+    t.listing = Some(Listing {
+        trials: vec![mk(4014, false, 2, true), mk(4701, false, 3, false), mk(4701, true, 3, false), mk(4705, false, 2, false)],
+        classes: vec![CarClass { class: 3, cars: vec!["240SX".into()] }],
+    });
+    t.picked = Some(1);
+    let row = |place: u32, name: &str, ms: u64, mark: Mark, k: u8| BoardRow { place, name: name.into(), key: [k; 8], ms, mark, run: [k; 32] };
+    t.board = Some(Board {
+        trial: "tt-4701-f.c3".into(),
+        rows: vec![
+            row(1, "Bea", 47_912, Mark::Witnessed, 1),
+            row(2, "Ann", 48_866, Mark::Verified, 7),
+            row(3, "Cid", 51_204, Mark::Verified, 3),
+        ],
+        me: [7; 8],
+    });
+    game.trials = Some(t);
+}
+
+/// The Quick Race strip's Time Trials list (a made-up server answer).
+pub(super) fn trial_list(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    trials_sample(game);
+    Ok(game.icon_menu(MenuKind::Trials))
+}
+
+/// A trial's board, the player's own row selected.
+pub(super) fn trial_board(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    trials_sample(game);
+    let mut m = game.trial_board_mode();
+    // Opened at the shot's clock zero, so the highlight has run when the frame is taken.
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
+    }
+    Ok(m)
+}
+
+/// The verdict dialog over the Quick Race strip.
+pub(super) fn trial_verdict(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    trials_sample(game);
+    let text = "Your time 0:48.866 is on the board, verified: the server re-drove your inputs and got the same run.";
+    let ok = game.label(0x0639, "OK");
+    // The selected button's label blinks (the original's highlight script, about once a second): opened 400 ms
+    // before the frame, the label is in its lit half whatever NFSU2_SHOT_MS is.
+    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
+    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], (at - 400.0).max(0.0));
+    Ok(dialog_over(Mode::Menu(Menu::Dialog(d, vec![game.trial_board_mode()])), true, None))
+}
+
+/// The privacy notice's two dialogs (#735) over the Quick Race strip: `trial_notice` is the first (what is sent),
+/// `trial_notice_kept` the second (what a server keeps).
+pub(super) fn trial_notice(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    trials_sample(game);
+    let mut m = if cx.screen.ends_with("_kept") { game.notice_second() } else { game.notice_first() };
+    // The selected button's label blinks: opened 400 ms before the frame, it is in its lit half whatever NFSU2_SHOT_MS is.
+    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut m {
+        d.opened = (at - 400.0).max(0.0);
+    }
+    Ok(m)
+}
+
+/// A board longer than the six rows the screen shows: the player's own row (8th) selected, the title naming the rows up.
+pub(super) fn trial_board_long(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    use ob_net_proto::verified::{BoardRow, Mark};
+    trials_sample(game);
+    let b = game.trials.as_mut().and_then(|t| t.board.as_mut()).unwrap();
+    b.rows = (0..11u32)
+        .map(|i| BoardRow {
+            place: i + 1,
+            name: if i == 7 { "Ann".into() } else { format!("Racer{}", i + 1) },
+            key: [if i == 7 { 7 } else { 20 + i as u8 }; 8],
+            ms: 47_000 + 700 * u64::from(i),
+            mark: if i % 3 == 0 { Mark::Witnessed } else { Mark::Verified },
+            run: [i as u8; 32],
+        })
+        .collect();
+    let mut m = game.trial_board_mode();
+    if let Mode::Menu(Menu::TrialBoard(b)) = &mut m {
+        b.opened = 0.0;
     }
     Ok(m)
 }

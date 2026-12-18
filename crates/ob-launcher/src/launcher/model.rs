@@ -431,11 +431,82 @@ impl PackStatus {
     }
 }
 
+/// A verified-play server's key as the page shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum VpKey {
+    /// No key for that server yet (or it was never contacted).
+    #[default]
+    None,
+    /// The key exists: its short fingerprint.
+    Have(String),
+    /// The key file cannot be used (why); it is left as it is.
+    Damaged(String),
+}
+
+/// What the last action on a server said (not saved).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VpNote {
+    /// A connection test is running.
+    Testing,
+    /// The test signed in: whether the server had not known this key.
+    SignedIn { new_player: bool },
+    /// Another certificate answers than the pinned one (the certificate hash seen).
+    Changed([u8; 32]),
+    /// The test failed (plain words).
+    Failed(String),
+    /// Something else the player should read (export done, key deleted, …).
+    Said(Mark, String),
+}
+
+/// The Online page's verified-play state that is not kept in `online.txt`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VpUi {
+    /// The address typed in the Add field.
+    pub add: String,
+    /// Why the last Add did not take (plain words).
+    pub add_problem: Option<String>,
+    /// Each listed server's key, in the list's order (read only with verified play on).
+    pub keys: Vec<VpKey>,
+    /// The last note per server address.
+    pub notes: Vec<(String, VpNote)>,
+}
+
+impl VpUi {
+    pub fn note(&self, addr: &str) -> Option<&VpNote> {
+        self.notes.iter().find(|(a, _)| a == addr).map(|(_, n)| n)
+    }
+    pub fn set_note(&mut self, addr: &str, n: VpNote) {
+        self.notes.retain(|(a, _)| a != addr);
+        self.notes.push((addr.to_string(), n));
+    }
+    pub fn clear_note(&mut self, addr: &str) {
+        self.notes.retain(|(a, _)| a != addr);
+    }
+    pub fn testing(&self) -> bool {
+        self.notes.iter().any(|(_, n)| *n == VpNote::Testing)
+    }
+}
+
+/// A connection test the Online page starts (on a worker; see [`Env::vp_probe`]).
+#[derive(Clone, Debug)]
+pub struct VpProbeReq {
+    pub addr: std::net::SocketAddr,
+    pub pinned: Option<[u8; 32]>,
+    pub name: String,
+}
+
+/// A finished connection test: the address text it was for and the result in words.
+pub type VpProbeDone = (String, Result<ob_net::verified::Probe, String>);
+
 /// A question over a page (its buttons; the safe one focused).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Dialog {
     /// Quit the launcher without starting the game?
     Quit,
+    /// Write a copy of the player's key for this listed server into this folder?
+    VpExportKey(usize, PathBuf),
+    /// Delete the player's key for this listed server?
+    VpDeleteKey(usize),
     /// Settings back to the suggested values?
     Reset,
     /// Remove this texture pack (its id)?
@@ -492,6 +563,8 @@ pub struct Model {
     pub online_report: Option<super::online::PortmapReport>,
     /// How the running (or last) game is connected, as the game wrote it (the Online page shows it).
     pub online_conn: Option<ob_net::ConnStatus>,
+    /// The Online page's verified-play servers: what the page shows beside the saved list ([`VpUi`]).
+    pub vp: VpUi,
     /// The update check's state ([`super::update_check`]).
     pub update: super::update_check::UpdateModel,
     /// The game folder was found on this computer at this start (not kept
@@ -815,6 +888,22 @@ pub struct EditorExit {
 thread_local! {
     /// What the fake data's clipboard holds (tests).
     pub static COPIED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The keys the fake data holds (certificate hashes of the servers they are for) and how many connection tests
+    /// were started (tests).
+    pub static FAKE_VP_KEYS: std::cell::RefCell<Vec<[u8; 32]>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static FAKE_VP_TESTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// How many times the page read a key (tests: none with verified play off).
+    pub static FAKE_VP_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The certificate hash the fake server on port 27040 shows (27041 shows [`FAKE_CERT_OTHER`], 27042 does not answer).
+pub const FAKE_CERT: [u8; 32] = [0x3F; 32];
+pub const FAKE_CERT_OTHER: [u8; 32] = [0xC4; 32];
+
+/// The fake keys' short fingerprint (the same form as a real one).
+fn fake_key_fingerprint(cert: &[u8; 32]) -> String {
+    let h = cert[0];
+    format!("{h:02x}a1-9c01-77de-4b10")
 }
 
 /// The real process: a started program (Studio) and its name for the
@@ -1591,6 +1680,22 @@ pub trait Env {
     fn online_report(&self) -> Option<super::online::PortmapReport> {
         None
     }
+    /// The player's key for the server with this certificate hash: its short fingerprint (reads, never makes one).
+    fn vp_key(&self, _cert: &[u8; 32]) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// Writes a copy of that key into `dest`; the file's path (`None`: there is no key).
+    fn vp_export_key(&self, _cert: &[u8; 32], _dest: &Path) -> Result<Option<PathBuf>, String> {
+        Ok(None)
+    }
+    /// Deletes that key (`false`: there was none).
+    fn vp_delete_key(&self, _cert: &[u8; 32]) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// Starts a connection test on a worker (only the player's press on Test calls it, and only with verified play on).
+    fn vp_probe(&self, _req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
+        std::sync::mpsc::channel().1
+    }
     /// The connection status the game kept in its file.
     fn online_connection(&self) -> Option<ob_net::ConnStatus> {
         None
@@ -2175,6 +2280,7 @@ impl Env for RealEnv {
             online_code: None,
             online_report: None,
             online_conn: None,
+            vp: VpUi::default(),
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
             support_busy: false,
@@ -2455,6 +2561,36 @@ impl Env for RealEnv {
 
     fn online_report(&self) -> Option<super::online::PortmapReport> {
         super::online::read_report(&super::online::identity_file(&super::dirs::data_dir()))
+    }
+
+    fn vp_key(&self, cert: &[u8; 32]) -> Result<Option<String>, String> {
+        let store = ob_net::player_key::KeyStore::new(super::online::keys_dir(&super::dirs::data_dir()));
+        store.existing(cert).map(|k| k.map(|k| k.fingerprint())).map_err(|e| e.to_string())
+    }
+
+    fn vp_export_key(&self, cert: &[u8; 32], dest: &Path) -> Result<Option<PathBuf>, String> {
+        let store = ob_net::player_key::KeyStore::new(super::online::keys_dir(&super::dirs::data_dir()));
+        store.export(cert, dest).map_err(|e| e.to_string())
+    }
+
+    fn vp_delete_key(&self, cert: &[u8; 32]) -> Result<bool, String> {
+        let store = ob_net::player_key::KeyStore::new(super::online::keys_dir(&super::dirs::data_dir()));
+        store.delete(cert).map_err(|e| e.to_string())
+    }
+
+    fn vp_probe(&self, req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let keys = super::online::keys_dir(&super::dirs::data_dir());
+        let spawned = std::thread::Builder::new().name("vp-test".into()).spawn(move || {
+            let store = ob_net::player_key::KeyStore::new(keys);
+            let r = ob_net::verified::probe(req.addr, req.pinned, Some((&store, &req.name)), std::time::Duration::from_secs(6))
+                .map_err(|e| ob_net::verified::failure_words(&e, req.addr));
+            let _ = tx.send((req.addr.to_string(), r));
+        });
+        if spawned.is_err() {
+            log::warn!("verified play: could not start the connection test");
+        }
+        rx
     }
 
     fn online_connection(&self) -> Option<ob_net::ConnStatus> {
@@ -2968,6 +3104,7 @@ impl Env for FakeEnv {
             online_code: None,
             online_report: None,
             online_conn: None,
+            vp: VpUi::default(),
             update: Default::default(),
             just_found: false,
             support_busy: false,
@@ -3173,6 +3310,51 @@ impl Env for FakeEnv {
 
     fn home(&self) -> Option<PathBuf> {
         Some(PathBuf::from("/data/player"))
+    }
+
+    fn vp_key(&self, cert: &[u8; 32]) -> Result<Option<String>, String> {
+        FAKE_VP_READS.with(|n| n.set(n.get() + 1));
+        Ok(FAKE_VP_KEYS.with(|k| k.borrow().contains(cert)).then(|| fake_key_fingerprint(cert)))
+    }
+
+    fn vp_export_key(&self, cert: &[u8; 32], dest: &Path) -> Result<Option<PathBuf>, String> {
+        Ok(FAKE_VP_KEYS
+            .with(|k| k.borrow().contains(cert))
+            .then(|| dest.join(format!("overbright-key-{}.key", fake_key_fingerprint(cert)))))
+    }
+
+    fn vp_delete_key(&self, cert: &[u8; 32]) -> Result<bool, String> {
+        Ok(FAKE_VP_KEYS.with(|k| {
+            let had = k.borrow().contains(cert);
+            k.borrow_mut().retain(|c| c != cert);
+            had
+        }))
+    }
+
+    fn vp_probe(&self, req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
+        use ob_net::verified::Probe;
+        FAKE_VP_TESTS.with(|n| n.set(n.get() + 1));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cert = match req.addr.port() {
+            27040 => Some(FAKE_CERT),
+            27041 => Some(FAKE_CERT_OTHER),
+            _ => None,
+        };
+        let r = match cert {
+            None => Err(format!("No answer from {}. Check the address and that the server's UDP port is open.", req.addr)),
+            Some(c) if req.pinned.is_some_and(|p| p != c) => Ok(Probe::CertChanged { seen: c }),
+            Some(c) => {
+                let new_player = !FAKE_VP_KEYS.with(|k| k.borrow().contains(&c));
+                FAKE_VP_KEYS.with(|k| {
+                    if !k.borrow().contains(&c) {
+                        k.borrow_mut().push(c)
+                    }
+                });
+                Ok(Probe::SignedIn { cert: c, new_player })
+            }
+        };
+        let _ = tx.send((req.addr.to_string(), r));
+        rx
     }
 
     fn places(&self) -> Vec<(String, PathBuf)> {

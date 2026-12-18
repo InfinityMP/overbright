@@ -1411,6 +1411,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1869,6 +1881,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashlink"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
+dependencies = [
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2124,6 +2145,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "landlock"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03795bb5dba9d001e861618f7301289e3ad0bb146d0a8192ff5fd8b06d069087"
+dependencies = [
+ "enumflags2",
+ "libc",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2170,6 +2202,17 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.0",
+]
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "133c182a6a2c87864fe97778797e46c7e999672690dc9fa3ee8e241aa4a9c13f"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -2448,6 +2491,7 @@ dependencies = [
  "ob-menus",
  "ob-net",
  "ob-net-proto",
+ "ob-operator",
  "ob-pad",
  "ob-presence",
  "ob-render",
@@ -2455,6 +2499,7 @@ dependencies = [
  "ob-settings",
  "ob-sim",
  "ob-testkit",
+ "ob-verify",
  "ob-world",
  "pollster 0.4.0",
  "profiling",
@@ -2464,6 +2509,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
  "toml",
  "wgpu",
  "winit",
@@ -2783,6 +2829,7 @@ dependencies = [
  "quinn",
  "rand_core 0.6.4",
  "rcgen",
+ "ring",
  "rustls",
  "sha2",
  "spake2",
@@ -2795,6 +2842,21 @@ version = "0.11.0"
 dependencies = [
  "postcard",
  "serde",
+ "sha2",
+]
+
+[[package]]
+name = "ob-operator"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "glam",
+ "ob-assets",
+ "ob-core",
+ "ob-map",
+ "ob-sim",
+ "ob-verify",
+ "ob-world",
 ]
 
 [[package]]
@@ -2847,9 +2909,19 @@ version = "0.11.0"
 dependencies = [
  "env_logger",
  "getrandom 0.3.4",
+ "glam",
  "log",
+ "ob-core",
+ "ob-map",
  "ob-net",
  "ob-net-proto",
+ "ob-operator",
+ "ob-sim",
+ "ob-verify",
+ "ob-verify-worker",
+ "ob-world",
+ "rusqlite",
+ "sha2",
  "tokio",
 ]
 
@@ -2959,6 +3031,40 @@ dependencies = [
 [[package]]
 name = "ob-testkit"
 version = "0.11.0"
+
+[[package]]
+name = "ob-verify"
+version = "0.11.0"
+dependencies = [
+ "glam",
+ "ob-assets",
+ "ob-core",
+ "ob-map",
+ "ob-sim",
+ "ob-world",
+ "postcard",
+ "serde",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "ob-verify-worker"
+version = "0.11.0"
+dependencies = [
+ "glam",
+ "landlock",
+ "libc",
+ "ob-assets",
+ "ob-core",
+ "ob-map",
+ "ob-operator",
+ "ob-sim",
+ "ob-verify",
+ "ob-world",
+ "postcard",
+ "seccompiler",
+ "serde",
+]
 
 [[package]]
 name = "ob-world"
@@ -4073,6 +4179,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusqlite"
+version = "0.37.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "165ca6e57b20e1351573e3729b958bc62f0e48025386970b6e4d29e7a7e71f3f"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4250,6 +4370,15 @@ dependencies = [
  "memmap2",
  "smithay-client-toolkit",
  "tiny-skia",
+]
+
+[[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -5138,6 +5267,12 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vec_map"

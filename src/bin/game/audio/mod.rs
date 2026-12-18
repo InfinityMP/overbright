@@ -145,6 +145,9 @@ pub(crate) struct Audio {
     /// sounds after the update (a headless capture's own pass in `update`
     /// stands aside then).
     pub(crate) stepping: bool,
+    /// The sound's own generator under a verified session's rules ([`Game::sound_rng`]; made at its first draw,
+    /// never with the rules off).
+    pub(crate) session_rng: Option<ob_core::game_rng::GameRng>,
 }
 
 /// A tick's real-time length in [`ob_core::frame_clock::UNITS`]: a RACE tick
@@ -199,8 +202,10 @@ impl Game {
         // shared generator (0x7EA624, docs/original/rng.md), as the original's do
         // (docs/native-fixes/N-RNG.tsv): the audio's generator is the game's for the
         // tick's sounds (the game draws nothing on its own copy in
-        // between). Only with sound, as natively.
-        let saved = self.audio.is_some().then(|| ob_audio::audio::collision::enter_game_rng(self.rng.0));
+        // between). Only with sound, as natively. Under a verified
+        // session's rules the window is the sound's own generator
+        // instead ([`Game::sound_rng`]).
+        let saved = self.audio.is_some().then(|| ob_audio::audio::collision::enter_game_rng(self.sound_rng().0));
         self.engine_sound(dt);
         self.impact_sounds();
         self.car_sounds(dt);
@@ -208,7 +213,7 @@ impl Game {
         self.dialog_ready_sound();
         self.stream_sounds(dt);
         if let Some(saved) = saved {
-            self.rng.0 = ob_audio::audio::collision::leave_game_rng(saved);
+            self.sound_rng().0 = ob_audio::audio::collision::leave_game_rng(saved);
         }
         // The main menu's car after the sound's start-up draws.
         self.menu_car_draw();
@@ -305,6 +310,7 @@ impl Game {
             mix_kind: None,
             tick_frames: (0, 0, 0),
             stepping: false,
+            session_rng: None,
         }
     }
 }

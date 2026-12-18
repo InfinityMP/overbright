@@ -280,6 +280,11 @@ was computed with the system's own math library: it still reads, shows in Studio
 recorded positions (a verdict it got from the check before keeps it raceable), but it no longer re-simulates, so
 the check and `studio runs replay` refuse it with that reason; record it again to replay it.
 
+The re-simulation library `ob-verify` (docs/developing/verify.md) checks a run the same way without the game's
+window or update: the run's inputs are put back on the world crate alone and every line the run claims is compared
+as it is re-simulated, with a verdict (identical, differs at a tick and where, refused, ghost only) and the result
+the re-simulation reached, never the run's own.
+
 **Portable runs.** A run re-simulates on another PC only when everything the simulation reads matches what it was
 recorded with. The header records it: `build=` (the simulation build: the release's version), `math=`, `data=` (a
 hash of the gameplay data: record overlays such as handling, engine tables, races, added cars, road and collision

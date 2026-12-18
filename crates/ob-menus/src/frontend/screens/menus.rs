@@ -96,6 +96,22 @@ pub const QR_MODE_MENU: [IconOption; 7] = [
 pub const SAVED_RACES_OPTION: IconOption =
     opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::SAVED_RACES, Action::SavedRaces);
 
+/// Clone extra (Time Trials in Quick Race): the entry the mode strip gets after Free Run (and after Saved Races) while
+/// verified play is on and a server is listed. Circuit's icon.
+pub const TIME_TRIALS_OPTION: IconOption =
+    opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::TIME_TRIALS, Action::TimeTrials);
+
+/// A strip of the time trials' screens (clone extra): one entry per text, each titled with it (as the saved-race strip
+/// titles its entries), with `action(i)` for the ith.
+pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..texts.len()).map(|i| opt(icon, crate::frontend::options::TRIAL_ENTRY, action(i))).collect();
+    let extra = texts.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
+}
+
+/// The icons the time trials' strips use.
+pub const TRIAL_ICON: u32 = fe_ids::QR_MODE_CIRCUIT_ICON;
+
 /// The strip of saved races (clone extra): one entry per preset, each titled with the preset's name (the strip's title
 /// text is set per entry, as the sponsor screens set theirs) and showing its mode's Quick Race icon.
 pub fn saved_races_menu(names: &[String], modes: &[QrMode]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {

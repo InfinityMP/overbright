@@ -436,6 +436,20 @@ fn a_world_streams_its_race_as_a_run_file() {
 /// (`setup::start_scene`), the player's slot on the AI racer controller, then `world_loop::run` through the scene, the
 /// countdown, the green light, the race and every racer's finish to the results, at a display of `fps`.
 fn whole_race(d: &Data, ev: &Event, fps: u32) -> (String, &'static str, crate::race::RaceOutcome, u64) {
+    let (run, why, outcome, hash, _) = whole_race_with(d, ev, fps, None);
+    (run, why, outcome, hash)
+}
+
+/// [`whole_race`]; `perturb`: None runs `world_loop::run`; Some runs its loop here and writes the state hash's parts
+/// of every frame with the shared generator held aside (`shared_rng_tests::parts_but_the_generator`), Some(true) with
+/// the shared generator (`World::rng`) changed after every drawn frame of the run (a stand-in for the game's sound
+/// draws on it, `shared_rng_tests`).
+fn whole_race_with(
+    d: &Data,
+    ev: &Event,
+    fps: u32,
+    perturb: Option<bool>,
+) -> (String, &'static str, crate::race::RaceOutcome, u64, Vec<[u64; 6]>) {
     use crate::stream::{Channels, Streamer};
     let (mut w, _) = race_world(d, ev, RaceMode::FreeRoam, true, 3, None);
     let race = w.race.as_mut().unwrap();
@@ -459,12 +473,35 @@ fn whole_race(d: &Data, ev: &Event, fps: u32) -> (String, &'static str, crate::r
     let mut clock = ob_core::frame_clock::TickClock::default();
     let mut s = Streamer::with_channels(Vec::new(), Channels { hash: true, ..Default::default() });
     let input = crate::world_loop::LoopInput::default();
-    let why = crate::world_loop::run(&mut w, &mut clock, &input, &mut s, 1_000_000_000 / u64::from(fps), 900.0, &|| false)
-        .unwrap();
+    let mut parts = Vec::new();
+    let why = if let Some(perturb) = perturb {
+        // `world_loop::run`'s loop, the generator changed after each frame.
+        let mut time = 0.0f32;
+        let mut frames = 0u64;
+        loop {
+            if time >= 900.0 {
+                break "limit";
+            }
+            let dt = w.advance_frame(&mut clock, 1_000_000_000 / u64::from(fps), &input);
+            time += dt.max(1.0 / 120.0);
+            let step = s.step(&w.stream_in(), ob_map::tools::map::sim::format::SimMode::Race, dt).unwrap();
+            parts.push(crate::shared_rng_tests::parts_but_the_generator(&w));
+            if perturb {
+                w.rng.0 ^= crate::shared_rng_tests::perturbation(frames);
+            }
+            frames += 1;
+            if let Some(why) = step {
+                break why;
+            }
+        }
+    } else {
+        crate::world_loop::run(&mut w, &mut clock, &input, &mut s, 1_000_000_000 / u64::from(fps), 900.0, &|| false)
+            .unwrap()
+    };
     s.end(why).unwrap();
     let race = w.race.as_ref().unwrap();
     let outcome = w.outcome.clone().unwrap_or_else(|| race.outcome(race.racers.me.finished.unwrap_or(0.0)));
-    (String::from_utf8(s.out).unwrap(), why, outcome, world_hash(&w))
+    (String::from_utf8(s.out).unwrap(), why, outcome, world_hash(&w), parts)
 }
 
 #[test]
@@ -487,5 +524,37 @@ fn a_whole_race_runs_on_the_world_alone_to_its_results_at_any_frame_rate() {
     for fps in [30, 120, 200] {
         let (_, other_why, other, other_hash) = whole_race(&d, &ev, fps);
         assert_eq!((other_why, &other, other_hash), (why, &outcome, hash), "{fps} fps");
+    }
+}
+
+/// A whole race (its start scene, countdown, race and results) with the shared generator changed after every frame
+/// writes the same run file at 30, 60, 120 and 200 fps, as a run is compared (`shared_rng_tests::without_root`):
+/// nothing a run compares reads it (`shared_rng_tests`; the camera director and the weather do, and neither is in the
+/// file). The root column covers the generator itself and moves with nothing else: every part of the state hash is the
+/// same every frame with the generator held aside.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_whole_race_is_the_same_file_whatever_the_shared_generator_holds() {
+    use crate::shared_rng_tests::without_root;
+    testkit::game();
+    let d = data();
+    let ev = event(EventKind::Sprint, 4705, 3, false);
+    for fps in [30, 60, 120, 200] {
+        let (plain, why, outcome, _, _) = whole_race_with(&d, &ev, fps, None);
+        let (_, _, _, _, plain_parts) = whole_race_with(&d, &ev, fps, Some(false));
+        let (perturbed, pwhy, poutcome, _, perturbed_parts) = whole_race_with(&d, &ev, fps, Some(true));
+        assert_eq!(why, "finish", "{fps} fps: the race runs to its end");
+        assert_ne!(plain, perturbed, "{fps} fps: the root column covers the shared generator");
+        let (plain, perturbed) = (without_root(&plain), without_root(&perturbed));
+        let first = plain.lines().zip(perturbed.lines()).position(|(a, b)| a != b);
+        assert_eq!(first.map(|i| (plain.lines().nth(i), perturbed.lines().nth(i))), None, "{fps} fps: the first line");
+        assert_eq!((plain.lines().count(), pwhy, &poutcome), (perturbed.lines().count(), why, &outcome), "{fps} fps");
+        assert_eq!(plain_parts.len(), perturbed_parts.len(), "{fps} fps: the frames");
+        let first = plain_parts.iter().zip(&perturbed_parts).position(|(a, b)| a != b);
+        let moved = first.map(|t| {
+            let names = crate::state_hash::PARTS.iter().enumerate();
+            (t, names.filter(|(i, _)| plain_parts[t][*i] != perturbed_parts[t][*i]).map(|(_, n)| *n).collect::<Vec<_>>())
+        });
+        assert_eq!(moved, None, "{fps} fps: the first frame and the parts of the root the shared generator moved");
     }
 }

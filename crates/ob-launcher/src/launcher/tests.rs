@@ -4053,3 +4053,168 @@ fn the_online_page_takes_a_meeting_server_and_shows_how_the_game_is_connected() 
     h.event(&Event::Activate("online_copy_lan"));
     assert_eq!(super::model::COPIED.with(|c| c.borrow().clone()).as_deref(), Some("K7Q2-9XMB"));
 }
+
+/// The Online page's verified-play servers (#731): off and empty by default with nothing read or opened; a server is added
+/// by address, tested (its fingerprint pinned on first contact, the player's key made then), its key exported and deleted
+/// with a confirm, and a changed fingerprint is flagged.
+#[test]
+fn the_online_page_lists_verified_play_servers_and_their_keys() {
+    use super::model::{FAKE_CERT, FAKE_CERT_OTHER, FAKE_VP_KEYS, FAKE_VP_READS, FAKE_VP_TESTS, VpKey, VpNote};
+    use super::ui::Edit;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    let has_id = |a: &App, id: &str| a.ui.widgets.iter().any(|w| w.id == Some(id));
+    let texts = |a: &App| -> Vec<String> { a.ui.widgets.iter().flat_map(|w| w.texts.iter().map(|t| t.text.clone())).collect() };
+    let has = |a: &App, s: &str| texts(a).iter().any(|t| t.contains(s));
+    FAKE_VP_KEYS.with(|k| k.borrow_mut().clear());
+    FAKE_VP_READS.with(|n| n.set(0));
+    FAKE_VP_TESTS.with(|n| n.set(0));
+    let keys0 = ob_net::player_key::key_store_uses();
+    let net0 = ob_net::network_attempts();
+    let type_in = |a: &mut App, text: &str| {
+        a.event(&Event::Edit("vp_add", Edit::Insert(text.into())));
+        a.rebuild(&fonts);
+    };
+
+    // Online off: nothing of verified play is on the page. Online on, verified play off: only the switch.
+    let off = super::headless::state_app(&env, &fonts, "online-off", 1280, 720, 1.0).unwrap();
+    assert!(!has_id(&off, "vp_on") && !has_id(&off, "vp_add"));
+    let mut a = super::headless::state_app(&env, &fonts, "online-join", 1280, 720, 1.0).unwrap();
+    assert!(has_id(&a, "vp_on") && !has_id(&a, "vp_add") && !a.model.online.verified && a.model.online.servers.is_empty());
+    for id in ["vp_add", "vp_add_btn", "vp_test_0", "vp_export_0", "vp_delete_0", "vp_remove_0"] {
+        a.event(&Event::Activate(id));
+    }
+    a.refresh_online_code_for_test();
+    assert_eq!(FAKE_VP_TESTS.with(|n| n.get()), 0);
+    assert_eq!(FAKE_VP_READS.with(|n| n.get()), 0, "no key is read with verified play off");
+
+    // Switch it on: an empty list, no key made, no connection.
+    a.event(&Event::Toggle("vp_on"));
+    a.rebuild(&fonts);
+    assert!(a.model.online.verified && has_id(&a, "vp_add") && has(&a, "No servers yet"));
+    assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()));
+    assert_eq!(FAKE_VP_TESTS.with(|n| n.get()), 0);
+
+    // Wrong addresses are explained and add nothing.
+    type_in(&mut a, "play.example");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert!(a.model.online.servers.is_empty() && has(&a, "IP address and a port"));
+    for _ in 0.."play.example".len() {
+        a.event(&Event::Edit("vp_add", Edit::Backspace));
+    }
+    type_in(&mut a, "203.0.113.5");
+    a.event(&Event::Activate("vp_add"));
+    a.rebuild(&fonts);
+    assert!(a.model.online.servers.is_empty() && has(&a, "needs a port"));
+    for _ in 0.."203.0.113.5".len() {
+        a.event(&Event::Edit("vp_add", Edit::Backspace));
+    }
+    // A good one is listed (once), unpinned, with no key and nothing opened.
+    type_in(&mut a, "203.0.113.5:27040");
+    a.event(&Event::Activate("vp_add_btn"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 1);
+    assert_eq!(a.model.online.servers[0].cert, None);
+    assert!(a.model.vp.add.is_empty());
+    assert!(has(&a, "Not contacted yet") && has(&a, "no key for this server yet"), "{:?}", texts(&a));
+    assert!(has_id(&a, "vp_test_0") && has_id(&a, "vp_remove_0"));
+    type_in(&mut a, "203.0.113.5:27040");
+    a.event(&Event::Activate("vp_add"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.online.servers.len(), 1);
+    assert!(has(&a, "already in the list"));
+    assert_eq!(FAKE_VP_TESTS.with(|n| n.get()), 0, "adding opens no connection");
+    assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()), "adding makes no key");
+    assert_eq!(ob_net::player_key::key_store_uses(), keys0);
+    assert_eq!(ob_net::network_attempts(), net0);
+
+    // Test: first contact pins the fingerprint and the key is made then.
+    a.event(&Event::Activate("vp_test_0"));
+    a.rebuild(&fonts);
+    assert_eq!(a.model.vp.note("203.0.113.5:27040"), Some(&VpNote::Testing));
+    assert!(a.poll_jobs(&fonts));
+    assert_eq!(a.model.online.servers[0].cert, Some(FAKE_CERT));
+    assert!(matches!(a.model.vp.keys[0], VpKey::Have(_)));
+    assert!(has(&a, "Server fingerprint (pinned): 3f3f-3f3f") && has(&a, "Your key for this server: 3fa1-9c01-77de-4b10"), "{:?}", texts(&a));
+    assert!(has(&a, "Test passed") && has(&a, "you are new there"));
+
+    // Export asks first and writes nothing until confirmed; the key is kept either way.
+    a.event(&Event::Activate("vp_export_0"));
+    a.rebuild(&fonts);
+    assert!(has(&a, "Export your key?"));
+    a.event(&Event::Activate("vp_cancel"));
+    a.rebuild(&fonts);
+    assert!(a.model.ask.is_none() && FAKE_VP_KEYS.with(|k| k.borrow().len()) == 1);
+    a.event(&Event::Activate("vp_export_0"));
+    a.event(&Event::Activate("vp_export_yes"));
+    a.rebuild(&fonts);
+    assert!(has(&a, "Key written to /data/player/overbright-key-3fa1-9c01-77de-4b10.key"), "{:?}", texts(&a));
+    // Delete asks first too; confirmed, the key is gone and the pin stays.
+    a.event(&Event::Activate("vp_delete_0"));
+    a.rebuild(&fonts);
+    assert!(has(&a, "Delete your key?"));
+    a.event(&Event::Back);
+    assert!(a.model.ask.is_none() && FAKE_VP_KEYS.with(|k| k.borrow().len()) == 1, "Back keeps the key");
+    a.event(&Event::Activate("vp_delete_0"));
+    a.event(&Event::Activate("vp_delete_yes"));
+    a.rebuild(&fonts);
+    assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()));
+    assert_eq!(a.model.vp.keys[0], VpKey::None);
+    assert!(a.model.online.servers[0].cert.is_some());
+    assert!(!a.ui.widgets.iter().any(|w| w.id == Some("vp_export_0") && w.enabled), "nothing to export or delete");
+
+    // Another certificate at the pinned address is flagged; nothing is signed in until the player trusts it.
+    a.model.online.servers[0].cert = Some(FAKE_CERT_OTHER);
+    a.event(&Event::Activate("vp_test_0"));
+    assert!(a.poll_jobs(&fonts));
+    assert_eq!(a.model.vp.note("203.0.113.5:27040"), Some(&VpNote::Changed(FAKE_CERT)));
+    assert!(has(&a, "fingerprint changed") && has_id(&a, "vp_trust_0") && has_id(&a, "vp_keep_0"));
+    assert!(FAKE_VP_KEYS.with(|k| k.borrow().is_empty()), "no key for the new certificate yet");
+    a.event(&Event::Activate("vp_keep_0"));
+    assert_eq!(a.model.online.servers[0].cert, Some(FAKE_CERT_OTHER));
+    a.event(&Event::Activate("vp_test_0"));
+    a.poll_jobs(&fonts);
+    a.event(&Event::Activate("vp_trust_0"));
+    assert_eq!(a.model.online.servers[0].cert, Some(FAKE_CERT));
+    // A server nobody answers at: the words say so.
+    a.model.online.servers.push(super::online::VpServer { addr: "192.0.2.80:27042".into(), cert: None });
+    a.event(&Event::Activate("vp_test_1"));
+    a.poll_jobs(&fonts);
+    a.rebuild(&fonts);
+    assert!(has(&a, "No answer from 192.0.2.80:27042"));
+    // Remove forgets the entry.
+    a.event(&Event::Activate("vp_remove_1"));
+    a.event(&Event::Activate("vp_remove_0"));
+    a.rebuild(&fonts);
+    assert!(a.model.online.servers.is_empty() && has(&a, "No servers yet"));
+
+    // Switching verified play off hides the list and reads nothing more; the saved list stays for next time.
+    a.model.online.servers.push(super::online::VpServer { addr: "203.0.113.5:27040".into(), cert: Some(FAKE_CERT) });
+    a.event(&Event::Toggle("vp_on"));
+    a.rebuild(&fonts);
+    assert!(!has_id(&a, "vp_add") && a.model.vp.keys.is_empty());
+    assert_eq!(ob_net::network_attempts(), net0, "the launcher itself opens no socket");
+}
+
+/// Every verified-play state fits and stays operable at the resolution matrix (nothing lies outside the window, every
+/// button can be reached by the keys).
+#[test]
+fn the_verified_play_states_fit_every_size_and_every_button_can_be_reached() {
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    for state in ["online-vp-empty", "online-vp-servers", "online-vp-export", "online-vp-delete"] {
+        for (w, h) in [(640, 480), (1280, 720), (1280, 800), (1366, 768), (1920, 1080), (2560, 1080), (3840, 2160)] {
+            let a = super::headless::state_app(&env, &fonts, state, w, h, 1.0).unwrap();
+            for wd in &a.ui.widgets {
+                assert!(wd.rect.x >= -0.5 && wd.rect.x + wd.rect.w <= w as f32 + 0.5, "{state} {w}x{h}: {:?} outside", wd.id);
+            }
+            let order = a.ui.focus_order();
+            if state == "online-vp-servers" {
+                for id in ["vp_on", "vp_add", "vp_add_btn", "vp_test_0", "vp_export_0", "vp_delete_0", "vp_remove_0", "vp_trust_2", "vp_keep_2", "vp_test_3"] {
+                    assert!(order.contains(&id), "{state} {w}x{h}: {id} cannot be focused: {order:?}");
+                }
+            }
+        }
+    }
+}

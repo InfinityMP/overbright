@@ -15,6 +15,12 @@ pub(crate) const SERVER_NAME: &str = "overbright";
 /// Bytes of the SHA-256 the join code carries (128 bits: out of reach of a forged certificate).
 pub const FINGERPRINT_LEN: usize = 16;
 
+/// `bytes` as lowercase hex in groups of four digits joined by `-` (`3f2a-9c01-...`), the way the launcher and
+/// `ob-server` show a fingerprint so it can be read out and compared by eye.
+pub fn grouped_hex(bytes: &[u8]) -> String {
+    bytes.chunks(2).map(|c| c.iter().map(|b| format!("{b:02x}")).collect::<String>()).collect::<Vec<_>>().join("-")
+}
+
 /// The fingerprint of a DER certificate.
 pub fn fingerprint_of(cert_der: &[u8]) -> [u8; FINGERPRINT_LEN] {
     let h = Sha256::digest(cert_der);
@@ -32,7 +38,18 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(ring_provider::default_provider())
 }
 
-pub(crate) fn server_crypto(id: &ServerIdentity, rendezvous: bool) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
+/// Which protocol a server endpoint answers (each answers its own ALPN names and no other's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Service {
+    /// A game's server: the room protocol, with a pinned certificate or the room code's secret.
+    Game,
+    /// A meeting server ([`crate::rendezvous`]).
+    Meeting,
+    /// A verified-play server ([`crate::verified`]).
+    Verified,
+}
+
+pub(crate) fn server_crypto(id: &ServerIdentity, service: Service) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(id.key_der.clone()));
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -41,10 +58,10 @@ pub(crate) fn server_crypto(id: &ServerIdentity, rendezvous: bool) -> Result<qui
         .with_single_cert(vec![CertificateDer::from(id.cert_der.clone())], key)
         .map_err(|e| NetError::Tls(e.to_string()))?;
     // A meeting server speaks only its own protocol; a game's server never answers it.
-    cfg.alpn_protocols = if rendezvous {
-        vec![crate::rendezvous::RV_ALPN.to_vec()]
-    } else {
-        vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()]
+    cfg.alpn_protocols = match service {
+        Service::Meeting => vec![crate::rendezvous::RV_ALPN.to_vec()],
+        Service::Verified => vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()],
+        Service::Game => vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()],
     };
     quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
 }
@@ -127,4 +144,35 @@ pub(crate) fn rendezvous_client_config() -> Result<quinn::ClientConfig, NetError
     let mut c = quinn::ClientConfig::new(Arc::new(q));
     c.transport_config(Arc::new(crate::transport_config()));
     Ok(c)
+}
+
+/// The client of a verified-play server: with `pin`, that certificate only; without, any certificate. Either way the
+/// player's key is chosen by the certificate the server showed ([`crate::player_key::KeyStore`]), and the sign-in's
+/// signature covers that certificate and this TLS session, so a server in the middle gains nothing it can use
+/// elsewhere ([`crate::verified`]).
+pub(crate) fn verified_client_config(pin: Option<[u8; FINGERPRINT_LEN]>) -> Result<quinn::ClientConfig, NetError> {
+    let p = provider();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(p.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| NetError::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider: p }))
+        .with_no_client_auth();
+    cfg.alpn_protocols = vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()];
+    let q = quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))?;
+    let mut c = quinn::ClientConfig::new(Arc::new(q));
+    c.transport_config(Arc::new(crate::transport_config()));
+    Ok(c)
+}
+
+#[cfg(test)]
+mod grouped_tests {
+    use super::grouped_hex;
+
+    #[test]
+    fn fingerprints_are_grouped_by_four_digits() {
+        assert_eq!(grouped_hex(&[0x3f, 0x2a, 0x9c, 0x01, 0x77, 0xde]), "3f2a-9c01-77de");
+        assert_eq!(grouped_hex(&[0xab]), "ab");
+        assert_eq!(grouped_hex(&[]), "");
+    }
 }

@@ -287,7 +287,9 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
         v.f(d.screen_flash.amount());
     }
     let mut a = Xxh3::new();
-    if let Some(au) = game.audio.as_ref() {
+    // Under a verified session's rules the root is the same on every machine: the mixer's posted voices (their
+    // resampling step follows the device's rate, the songs its playback) are left out, as with no mixer.
+    if let Some(au) = game.audio.as_ref().filter(|_| !game.session_rules.is_on()) {
         for w in au.mixer.dev_posted() {
             a.u(w);
         }

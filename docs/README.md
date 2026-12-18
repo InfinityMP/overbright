@@ -18,6 +18,12 @@ Getting the game running, the settings, and what differs from the original. See 
 - [Online play (experimental)](playing/online.md): race friends on a local network or over the internet; one
   player hosts, the others join with a code.
 
+## Running a server
+
+Time trials and a daily run for your own group: [running a verified-play server](running-a-server.md) (set-up on a
+VPS or in a container, settings, limits, logs, export and delete, bans, backups, updates) and
+[what a server holds and a privacy notice for your players](server-privacy.md).
+
 ## Modding
 
 Texture packs, the texture editor, the map editor, Overbright Studio and the asset format (a draft). See

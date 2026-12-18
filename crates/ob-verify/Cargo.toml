@@ -1,0 +1,27 @@
+[package]
+name = "ob-verify"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's re-simulation library: a run file checked from its recorded inputs on the world crate, with a verdict and bounded work."
+license.workspace = true
+publish = false
+build = "build.rs"
+
+# A run file read with limits, compared with what this game is (its build, math, gameplay data and settings), then
+# re-simulated from its inputs on the world crate (ob-world) and compared line by line with what it claims
+# (docs/developing/verify.md). On the world layer and the layers below it; no window, graphics, audio or game-pad
+# crate, checked by scripts/checks/crate_layers.sh. Studio and the server's verify worker use it.
+[dependencies]
+ob-core = { path = "../ob-core" }
+ob-map = { path = "../ob-map" }
+ob-sim = { path = "../ob-sim" }
+ob-world = { path = "../ob-world" }
+postcard.workspace = true
+# The report and limits cross a process boundary as data (the server's verify worker, ob-verify-worker, #728).
+serde.workspace = true
+xxhash-rust.workspace = true
+
+[dev-dependencies]
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
+ob-assets = { path = "../ob-assets" }
+glam.workspace = true

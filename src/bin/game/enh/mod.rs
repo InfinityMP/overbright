@@ -6,4 +6,5 @@ pub(crate) mod map_race;
 pub(crate) mod sim_stream;
 pub(crate) mod ghost;
 pub(crate) mod replay;
+pub(crate) mod verify;
 pub(crate) mod encounter_variety;

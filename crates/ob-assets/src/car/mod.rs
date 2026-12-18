@@ -19,6 +19,7 @@ use ob_formats::formats::texture::{Texture, parse_texture_pack};
 use crate::handling::{Handling, parse_handling};
 
 mod assets;
+pub mod global_tables;
 mod lights;
 mod load;
 mod lod;

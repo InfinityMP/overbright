@@ -890,6 +890,93 @@ fn a_few_resets_are_fine_and_a_flood_of_them_is_flagged() {
     assert!(flagged(&results(&mut t, 1), 1));
 }
 
+// --- The track data read from the operator's own copy of the game (#729) ------------------------------------------
+// These need the game's files: they use `NFSU2_ROOT` and report a skip without it (no game file is in the repository).
+
+/// The track table read from the operator's copy at `NFSU2_ROOT`; None (and a note) without one.
+fn operator_tracks() -> Option<(std::path::PathBuf, TrackTable)> {
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(std::path::PathBuf::from) else {
+        eprintln!("skipped: needs NFSU2_ROOT (the operator's own copy of the game)");
+        return None;
+    };
+    let data = ob_server::operator::read_copy(&root).expect("the copy reads");
+    Some((root, ob_server::operator::track_table(&data)))
+}
+
+#[test]
+fn a_standalone_server_prepared_from_a_copy_refuses_a_short_lap_and_flags_a_finish_without_progress() {
+    let Some((_, table)) = operator_tracks() else { return };
+    let (&number, rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track with a route");
+    let lap_ms = u64::from(rules.length_m) * 1000 / u64::from(TrackTable::FASTEST_LAP_MPS);
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 2, options: 0 };
+    let cfg = ServerConfig { tracks: Some(table.clone()), ..cfg() };
+    // Under two laps' minimum: refused (the server's own clock allows it, the route cannot be driven so fast).
+    let mut t = T::new(cfg.clone());
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    t.advance(go - t.now + 600 * S);
+    t.take(1);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time((2 * lap_ms - 1) as u32)));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    // A believable time with no ground covered in the positions: the finish counts but is flagged (route progress);
+    // the refused one is flagged too. The straggler time runs out and the results stand.
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time((2 * lap_ms + 5000) as u32)));
+    assert!(!t.take(2).contains(&ServerMsg::Error(ErrorCode::BadFinish)));
+    t.advance(9 * S);
+    let r = results(&mut t, 1);
+    assert!(flagged(&r, 2), "no route progress seen: flagged");
+    assert_eq!(r.iter().find(|e| e.player == 2).unwrap().status, FinishStatus::Finished);
+    // A track the game does not have is turned down at the pick.
+    let mut t = T::new(cfg);
+    t.join(1, "ann", "r");
+    t.log.clear();
+    t.ctl(1, ClientMsg::PickRace(RaceSetup { track: 1, ..setup }));
+    assert!(t.take(1).contains(&ServerMsg::Error(ErrorCode::BadRace)));
+}
+
+/// 32-byte windows of `file`, taken every `step` bytes.
+fn windows(file: &[u8], step: usize) -> Vec<Vec<u8>> {
+    (0..file.len().saturating_sub(32)).step_by(step).map(|i| file[i..i + 32].to_vec()).collect()
+}
+
+#[test]
+fn no_message_carries_game_data() {
+    let Some((root, table)) = operator_tracks() else { return };
+    // Samples of the game's own files (the tables, a track's world): a window of any of them in a message would be game
+    // data on the wire.
+    let mut samples = Vec::new();
+    for rel in ["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "TRACKS/L4RA.BUN"] {
+        let bytes = std::fs::read(ob_core::game_fs::path(&root, rel)).expect("a game file");
+        samples.extend(windows(&bytes, 4096));
+    }
+    assert!(samples.len() > 1000);
+    let (&number, &rules) = table.0.iter().find(|(_, r)| r.length_m >= 1000).expect("a track");
+    let setup = RaceSetup { mode: RaceMode::Circuit, track: number, laps: 1, options: 0 };
+    let mut t = T::new(ServerConfig { tracks: Some(table), ..cfg() });
+    start_race_with(&mut t, &["ann", "bob"], setup);
+    let go = go_at(&mut t, 1);
+    let mut wire: Vec<u8> = Vec::new();
+    let mut note = |log: &[Out]| {
+        for o in log {
+            match o {
+                Out::Control(_, m) => wire.extend(ob_net_proto::codec::encode_control(m).unwrap()),
+                Out::Datagram(_, d) => wire.extend(ob_net_proto::codec::encode_datagram(d).unwrap()),
+                Out::Close(_) => {}
+            }
+        }
+    };
+    let lap_ms = u64::from(rules.length_m) * 1000 / u64::from(TrackTable::FASTEST_LAP_MPS);
+    t.advance(go - t.now + 300 * S);
+    t.ctl(1, ClientMsg::FinishReport(RaceValue::Time((lap_ms + 20_000) as u32)));
+    t.ctl(2, ClientMsg::FinishReport(RaceValue::Time((lap_ms + 21_000) as u32)));
+    t.advance(20 * S);
+    note(&t.log);
+    assert!(wire.len() > 100, "{} bytes of messages", wire.len());
+    for s in &samples {
+        assert!(!wire.windows(32).any(|w| w == s.as_slice()), "a message carries 32 bytes of a game file");
+    }
+}
+
 /// A drag room: lanes are the game's grid slots, so the server needs nothing but the mode. A racer whose game reports
 /// "did not finish" (a blown engine, or a false start before the green) is listed so, without a time, after the
 /// finishers; the race ends without waiting for it.

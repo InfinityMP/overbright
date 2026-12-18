@@ -242,7 +242,6 @@ launcher ob-launcher
 package ob-testkit
 package ob-net-proto
 package ob-net
-package ob-server
 package ob-core
 package ob-presence
 package ob-look
@@ -254,6 +253,10 @@ package ob-settings
 package ob-assets
 package ob-sim
 package ob-world
+package ob-verify
+package ob-operator
+package ob-verify-worker
+package ob-server
 package ob-pad
 package ob-audio
 package ob-render
@@ -273,6 +276,10 @@ forbid ob-settings winit cpal egui wgpu
 forbid ob-assets winit cpal egui wgpu
 forbid ob-sim winit cpal egui gilrs wgpu
 forbid ob-world wgpu winit cpal gilrs egui
+# The re-simulation library: the world crate and below, no window, GPU, audio or pad.
+forbid ob-verify wgpu winit cpal gilrs egui
+# The server's locked-down verify worker: the re-simulation library in a process of its own.
+forbid ob-verify-worker wgpu winit cpal gilrs egui
 forbid ob-pad winit cpal egui
 forbid ob-audio winit egui
 forbid ob-render cpal egui
@@ -284,6 +291,7 @@ forbid ob-look wgpu winit cpal egui
 # The online protocol, transport and server: no window, GPU, audio or game code.
 forbid ob-net-proto wgpu winit cpal egui
 forbid ob-net wgpu winit cpal egui
+forbid ob-operator wgpu winit cpal gilrs egui
 forbid ob-server wgpu winit cpal egui
 forbid ob-presence wgpu winit cpal egui
 forbid nfsu2 egui

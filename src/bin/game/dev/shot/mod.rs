@@ -399,7 +399,7 @@ fn post_setup(game: &mut Game, screen: &str, cust: bool) -> Result<Keys> {
     // career's (1).
     let base = if screen == "customize_display" { "options" } else { screen.split('_').next().unwrap_or(screen) };
     game.race_flow.game_mode = match base {
-        "main" | "career" | "qrmode" | "qrsaved" | "online" | "lan" | "quickrace" | "qropts" | "qrcars" | "qrsponsor"
+        "main" | "career" | "qrmode" | "qrsaved" | "trial" | "online" | "lan" | "quickrace" | "qropts" | "qrcars" | "qrsponsor"
         | "options" | "controls" | "controls_capture" | "jukebox" | "credits" | "mc" | "profile" | "splash"
         | "movie" | "music" | "wheel" | "dialog" => 2,
         "customize" | "custcars" => 0x20,

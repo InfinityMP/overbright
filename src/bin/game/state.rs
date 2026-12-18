@@ -51,6 +51,8 @@ pub(crate) struct Game {
     pub(crate) online: crate::online_presence::RemoteCars,
     /// Online play (experimental): the connection and the sprint flow; inert (`net` None) unless the launcher asked.
     pub(crate) online_play: crate::online_race::OnlinePlay,
+    /// Verified time trials (#734): None unless the launcher set verified play up with a server listed.
+    pub(crate) trials: Option<crate::trials::Trials>,
     /// A recorded run's inputs driving the player's car (`--replay`, `enh::replay`): a replay, or the part of a
     /// run before the player takes over. None: the player's own input (the game's).
     pub(crate) feed: Option<crate::enh::replay::Feed>,
@@ -268,6 +270,7 @@ impl Game {
             ghost: None,
             online: Default::default(),
             online_play: Default::default(),
+            trials: None,
             feed: None,
             fe: menus::FeState::new(boot_profiles),
             save_flow: Default::default(),

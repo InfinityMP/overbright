@@ -298,6 +298,15 @@ pub fn options_text(b: &[u8]) {
     black_box(s.options_text().len());
 }
 
+/// A run file as the re-simulation library reads it (`ob_verify::RunFile::read`, docs/developing/verify.md): a
+/// file from anyone, so bounded and never a panic. The portable-run checks run on what reads.
+pub fn run_verify(b: &[u8]) {
+    let limits = ob_verify::Limits { max_bytes: 4 << 20, ..Default::default() };
+    if let Ok(run) = ob_verify::RunFile::read(b, &limits) {
+        black_box((run.ghost_only(), run.fits(&ob_verify::Here::this_build(0, "")).is_ok(), run.inputs.len()));
+    }
+}
+
 /// The player's text files: the SMS inbox lines, the memory-card language
 /// table.
 pub fn profile_text(b: &[u8]) {
@@ -485,6 +494,7 @@ pub const TARGETS: &[Target] = &[
     t!(feng_strings, Seed::File("LANGUAGES/English.bin")),
     t!(feng_font, Seed::Bodies("FRONTEND/FrontB.lzc", &[0x30201]), Seed::Bodies("GLOBAL/GlobalB.lzc", &[0x30201])),
     t!(options_text, Seed::Text("options")),
+    t!(run_verify, Seed::Text("obrun")),
     t!(profile_text, Seed::Text("profile")),
     t!(globalb, Seed::File("GLOBAL/GLOBALB.BUN"), Seed::Top("GLOBAL/GLOBALB.BUN")),
     t!(dds, Seed::Text("dds")),

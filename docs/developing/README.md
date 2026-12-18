@@ -32,6 +32,9 @@ and the [developer guide](developer-guide.md).
 |---|---|
 | [Developer guide](developer-guide.md) | Tools, diagnostic switches, the early graphics rows, performance notes. |
 | [The simulation's boundary](sim-session.md) | One world update is one call to `sim::Session::step`. |
+| [Re-simulating a run](verify.md) | `ob-verify`: a run file checked from its recorded inputs on the world crate, its verdicts and limits. |
+| [The verified-play protocol](verified-protocol.md) | The wire protocol of `ob-server --verified`: every message with its fields, sizes and limits, version rules, what a server must refuse, the worker's pipes; golden vectors and a check that fails when a message changes without a version bump. |
+| [The verify worker](verify-worker.md) | `ob-verify-worker`: each run checked in a locked-down process (limits, Landlock, seccomp) fed by a bounded queue; threat model and operator options. |
 | [The world state file](state-file.md) | `ob.state`: what a world snapshot holds, the file's layout and versions, the dump. |
 | [Settings per frame and per tick](frame-settings.md) | Which settings are read once per frame or per world update. |
 | [Settings model](settings-model.md) | Every setting's group, kind and rules; the conflict and redundancy audit. |
@@ -41,6 +44,8 @@ and the [developer guide](developer-guide.md).
 | [Mesa meta guard](mesa-meta-guard.md) | The lock around a Mesa Vulkan driver's internal-work commands (a driver race). |
 | [Prepare](prepare.md) | `game --prepare`: the first drive's work done ahead. |
 | [Running ob-server](ob-server.md) | The online server as a program: options, ports, the join code, its tests. |
+| [Time trials and the daily run](trials.md) | A verified-play server's trials: attempts, the daily run's choice, verification through the worker, boards, ghosts; operator options, protocol and threat model. |
+| [The server's game data](operator-data.md) | `ob-server prepare --game-dir`: the operator's own copy of the game, checked and read for the track checks and the verifier's world source. |
 | [Read-ahead](read-ahead.md) | Reading the next minutes' files ahead of time. |
 | [Waits and frame times in the log](waits-log.md) | What the game's log records about waits and slow frames. |
 | [Runtime I/O robustness](io-robustness.md) | How file and device errors are handled without a panic. |

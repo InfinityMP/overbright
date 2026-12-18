@@ -1,0 +1,49 @@
+[package]
+name = "ob-verify-worker"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's locked-down verify worker: one run re-simulated in a process of its own, with hard limits and no network or file writes, fed by a bounded queue."
+license.workspace = true
+publish = false
+
+# The server's side (`Pool`, `run_one`) starts a worker process per run and turns any crash, time-out or limit into a
+# plain refusal; the worker's side (`child::serve`) locks itself down and runs ob_verify::verify on the operator's
+# data (docs/developing/verify-worker.md). Above ob-verify; no window, graphics, audio or pad crate
+# (scripts/checks/crate_layers.sh).
+
+[[bin]]
+name = "ob-verify-worker"
+path = "src/main.rs"
+
+# The worker tests start their own test binary as the worker (with stub world sources), so they own its stdout:
+# no libtest harness (it would print into the answer pipe).
+[[test]]
+name = "worker"
+harness = false
+
+[dependencies]
+ob-verify = { path = "../ob-verify" }
+# The operator's own copy of the game, read inside the sandbox (docs/developing/operator-data.md).
+ob-operator = { path = "../ob-operator" }
+serde.workspace = true
+postcard.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The kernel's own sandbox features, no root needed: Landlock (files and network; MIT OR Apache-2.0) and a seccomp
+# system-call allowlist (Firecracker's compiler; Apache-2.0 OR BSD-3-Clause). Both GPL-3.0-compatible.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+seccompiler = "0.5"
+
+[dev-dependencies]
+ob-core = { path = "../ob-core", features = ["dev-harness"] }
+ob-map = { path = "../ob-map" }
+ob-sim = { path = "../ob-sim" }
+ob-world = { path = "../ob-world" }
+ob-assets = { path = "../ob-assets" }
+glam.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
