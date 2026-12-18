@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use ob_assets::car::CarType;
-use ob_formats::formats::parts::{Part, PartDb};
+use ob_formats::formats::part_data::{Part, PartDb};
 use ob_core::game_rng::GameRng;
 
 /// One row of the AI parts table 0x802C50 (14 × 0x1C bytes, count

@@ -6,7 +6,7 @@
 use glam::{Vec2, Vec3};
 
 use super::ghost::GhostRun;
-use ob_formats::formats::roads::RoadNet;
+use ob_formats::formats::road_data::RoadNet;
 use crate::tools::map::format::{CustomRace, MAX_LAPS, RaceKind, Spot, valid_id};
 use crate::tools::map::ops::{Op, RacePart, max_points};
 use crate::tools::map::race::{self, polyline_distance};
@@ -299,7 +299,7 @@ pub fn free_id(base: &str, taken: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::roads::Segment;
+    use ob_formats::formats::road_data::Segment;
     use crate::tools::map::sim::format::{CarInfo, CarKind, CarLook, CarSample, Frame, Header, Line, VERSION, Wheels};
     use glam::Quat;
 

@@ -141,7 +141,7 @@ pub struct DragPlace {
 pub fn place_traffic(
     world: &Region,
     c: &mut TrafficCar,
-    routes: &ob_formats::formats::ai_routes::RouteFile,
+    routes: &ob_formats::formats::route_data::RouteFile,
     lane: ob_sim::ai::traffic::TrafficLane,
     at: Vec3,
     heading: f32,
@@ -205,7 +205,7 @@ pub fn traffic_fill_plan(
     n: usize,
     me: Vec2,
     racers: &[(Vec2, Vec2)],
-    race: Option<(&ob_formats::formats::roads::RoadRoute, DragPlace)>,
+    race: Option<(&ob_formats::formats::road_data::RoadRoute, DragPlace)>,
     drag: bool,
     rng: &mut ob_core::game_rng::GameRng,
 ) -> FillPlan {
@@ -270,7 +270,7 @@ pub fn traffic_fill_apply(
     t: &mut Traffic,
     plan: FillPlan,
     drop_unplaced: bool,
-    road: Option<&ob_formats::formats::roads::RoadRoute>,
+    road: Option<&ob_formats::formats::road_data::RoadRoute>,
 ) {
     t.filled = true;
     for (c, p) in t.cars.iter_mut().zip(plan) {
@@ -313,7 +313,7 @@ pub fn traffic_fill_apply(
 /// the first +0x14 of the world list is open).
 #[allow(clippy::too_many_arguments)]
 pub fn drag_gate(
-    road: &ob_formats::formats::roads::RoadRoute,
+    road: &ob_formats::formats::road_data::RoadRoute,
     p: &DragPlace,
     racing: bool,
     gap: f32,

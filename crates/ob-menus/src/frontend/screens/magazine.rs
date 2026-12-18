@@ -49,7 +49,7 @@ pub struct CoverView {
     pub dvd: bool,
     pub opened: f32,
     /// The photo-shoot camera picked, when the setups loaded.
-    pub camera: Option<ob_formats::formats::magazines::PhotoCamera>,
+    pub camera: Option<ob_formats::formats::magazine_data::PhotoCamera>,
     /// The picked layers (0x5105C0): background, masthead, model, extra.
     pub layers: [u32; 4],
     /// UI_MagazineReward after the photo shoot instead of UI_MagazineView.

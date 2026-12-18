@@ -29,9 +29,9 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Vec2, Vec3};
 
 use ob_assets::car::Wheel;
-use ob_formats::formats::bundle::{chunks, walk};
+use ob_asset_format::scene_files;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use ob_assets::world::{Placement, World};
 
 /// The platform `name`'s file, FRONTEND/PLATFORMS/<name>.BIN (its name
@@ -731,14 +731,7 @@ impl GlobalbResident {
         // (0x61ACF0, `ob_assets::glow::texture_hashes`).
         let neon = bin_hash(ob_assets::shadow::NEON_TUBE_TEXTURE);
         let glows = ob_assets::glow::texture_hashes();
-        let mut textures = Vec::new();
-        walk(chunks(&globalb, 0), &mut |c| {
-            if c.id == 0xB330_0000
-                && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack(c)
-            {
-                textures.extend(ts.into_iter().filter(|t| t.hash == neon || glows.contains(&t.hash)));
-            }
-        });
+        let textures = scene_files::bundle_textures(&globalb, |t| t.hash == neon || glows.contains(&t.hash));
         Some(GlobalbResident { emitters, textures })
     }
 }
@@ -752,36 +745,7 @@ impl Platform {
     pub fn load(root: &Path, name: &str) -> Result<Platform> {
         let path = platform_file(root, name)?;
         let data = ob_core::game_fs::read_file(&path)?;
-        let mut solids = Vec::new();
-        let mut textures = HashMap::new();
-        let mut faces: [Option<Texture>; 6] = Default::default();
-        let mut error = None;
-        let mut open = ob_assets::open_lists::Lists::of(&path);
-        walk(chunks(&data, 0), &mut |c| match c.id {
-            0x8013_4000 => match open.next(c) {
-                Ok(s) => solids.extend(s),
-                Err(e) => error = Some(e),
-            },
-            0xB330_0000 => match ob_formats::formats::texture::parse_texture_pack(c) {
-                Ok(ts) => {
-                    for t in ts {
-                        match ob_formats::formats::magazines::ENVMAP_FACES.iter().position(|f| bin_hash(f) == t.hash) {
-                            Some(i) => {
-                                faces[i].get_or_insert(t);
-                            }
-                            None => {
-                                textures.entry(t.hash).or_insert(t);
-                            }
-                        }
-                    }
-                }
-                Err(e) => error = Some(e),
-            },
-            _ => {}
-        });
-        if let Some(e) = error {
-            return Err(e.context(format!("{}", path.display())));
-        }
+        let scene_files::PlatformFile { solids, mut textures, faces } = scene_files::platform(&path, &data)?;
         // The scene's particle effects: like any bundle, the platform file's
         // descriptions (0x35021) join GLOBALB's resident ones (0x491C70 →
         // the list 0x830D08) and its placed emitters (0x35020; SHOWROOM's

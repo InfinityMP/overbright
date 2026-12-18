@@ -139,7 +139,7 @@ impl AiRoutes {
         let point = |f: &RouteFile, (r, p): (i16, i16)| {
             f.record(r).and_then(|r| usize::try_from(p).ok().filter(|&p| p < f.records[r].points.len()).map(|p| (r, p)))
         };
-        let own_of = |j: &ob_formats::formats::ai_routes::Junction| (j.target_record[1], j.target_point[1]);
+        let own_of = |j: &ob_formats::formats::route_data::Junction| (j.target_record[1], j.target_point[1]);
         for k in 0..live {
             let j = f.junctions[k];
             let kind = j.kind();

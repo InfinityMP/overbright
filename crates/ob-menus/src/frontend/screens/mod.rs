@@ -417,7 +417,7 @@ pub struct ShowcasePreview {
     /// The camera set (+0x78, an index into `Showcase::setups`) and the
     /// picks (+0x80..+0x90; 0x4B57B0(0, 0) at the constructor).
     pub setup: Option<usize>,
-    pub picks: ob_formats::formats::magazines::ShowcasePicks,
+    pub picks: ob_formats::formats::magazine_data::ShowcasePicks,
     /// Hood, doors, trunk (+0xE9, +0xEA, +0xEB): whether Show Off has them
     /// open.
     pub open: [bool; 3],

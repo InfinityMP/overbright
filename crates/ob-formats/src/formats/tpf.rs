@@ -14,6 +14,8 @@
 use anyhow::{Context, Result, bail, ensure};
 
 use super::reader::{Limits, Reader};
+use super::zip::{crc_table, crc_update};
+pub use super::zip::zip_crc;
 
 /// The dword every 4 bytes of a `.tpf` are XORed with (little-endian).
 pub const XOR_MASK: u32 = 0x3FA4_3FA4;
@@ -24,35 +26,9 @@ pub const PASSWORD: [u8; 42] = [
     0x74, 0x5C, 0x22, 0x74, 0x5D, 0x6E, 0x6A, 0x73, 0x41, 0x77, 0x6E, 0x46, 0x47, 0x77, 0x49, 0x0C, 0x4B, 0x46, 0x6F,
 ];
 
-fn crc_table() -> &'static [u32; 256] {
-    static T: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        std::array::from_fn(|n| {
-            let mut c = n as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-            c
-        })
-    })
-}
-
-fn crc_update(mut c: u32, bytes: &[u8]) -> u32 {
-    let t = crc_table();
-    for &b in bytes {
-        c = t[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
-    }
-    c
-}
-
 /// TexMod's checksum: CRC-32 without the final XOR.
 pub fn texmod_crc(bytes: &[u8]) -> u32 {
     crc_update(0xFFFF_FFFF, bytes)
-}
-
-/// Standard CRC-32 (ZIP).
-pub fn zip_crc(bytes: &[u8]) -> u32 {
-    !crc_update(0xFFFF_FFFF, bytes)
 }
 
 /// Undo the dword mask in place (a trailing partial dword is masked with

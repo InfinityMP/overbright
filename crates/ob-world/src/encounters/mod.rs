@@ -8,7 +8,7 @@ pub mod draw;
 /// network for a career stage and the racers' routes with their racing speeds for a class, SUV flag and speed mode.
 pub trait RouteCache: Send + Sync {
     /// RoutesFreeRoam.bin pruned as free roam loads it for career `stage`.
-    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>>;
+    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::route_data::RouteFile>>;
     /// [`RouteCache::free_roam`] with the racing speeds for the racers' best class, SUV flag and speed mode.
     fn encounter(
         &self,
@@ -90,7 +90,7 @@ pub struct Encounters {
     /// (0x42EE2C); LOADING_OPPONENTS (2) is not entered from it.
     pub state: u8,
     /// The routes' points by place, for `player_node`.
-    pub grid: Option<ob_formats::formats::ai_routes::PointGrid>,
+    pub grid: Option<ob_formats::formats::route_data::PointGrid>,
     /// The career's state (+0x1AE8: 0 idle, 1 asking for opponents, 2 a
     /// car in reach, 3 none) and timer (+0x1AE4: 30 s from the career
     /// reset 0x532840, kept in `Profile::outrun_timer`; 0 after an
@@ -197,7 +197,7 @@ impl Encounters {
         routes: &std::sync::Arc<dyn RouteCache>,
         draw_names: &dyn Fn(&mut ob_core::game_rng::GameRng, usize) -> Vec<String>,
         car_types: &[ob_assets::car::CarType],
-        parts: &ob_formats::formats::parts::PartDb,
+        parts: &ob_formats::formats::part_data::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
         ai: &AiData,
         track: Option<&ob_map::frontend::career::Track>,
@@ -314,7 +314,7 @@ impl Encounters {
     pub fn picks(
         draw_names: &dyn Fn(&mut ob_core::game_rng::GameRng, usize) -> Vec<String>,
         car_types: &[ob_assets::car::CarType],
-        parts: &ob_formats::formats::parts::PartDb,
+        parts: &ob_formats::formats::part_data::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
         ai: &AiData,
         player: &Car,
@@ -394,7 +394,7 @@ impl Encounters {
         // (Called once a frame, as the controller's think, 0x42CAA0.)
         let f = &self.routes.file;
         let (record, cp) =
-            self.grid.get_or_insert_with(|| ob_formats::formats::ai_routes::PointGrid::new(f)).nearest(f, state.position)?;
+            self.grid.get_or_insert_with(|| ob_formats::formats::route_data::PointGrid::new(f)).nearest(f, state.position)?;
         let dir = f.direction(record, cp, !self.forward);
         let travel = if state.velocity.length() * 2.237 <= 10.0 {
             state.forward().truncate()

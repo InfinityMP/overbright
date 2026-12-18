@@ -86,7 +86,7 @@ pub struct TrafficSnapshot {
         BeltState,
         // The paused car's walk, +0x550, +0x77D and the race coordinate
         // (+0x8FC): its road locator (car +0x8D8).
-        (Option<ob_sim::ai::traffic::TrafficLane>, bool, bool, Option<ob_formats::formats::roads::Locator>),
+        (Option<ob_sim::ai::traffic::TrafficLane>, bool, bool, Option<ob_formats::formats::road_data::Locator>),
     )>,
     pub rng: ob_core::game_rng::GameRng,
     pub clock: f32,

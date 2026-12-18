@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 use super::format::{Block, FormatError, MapMod, err, floats, region, yes_no};
-use ob_formats::formats::roads::RoadNet;
+use ob_formats::formats::road_data::RoadNet;
 use ob_formats::formats::route_edit::graph::{Lines, Moves, extend, lines};
 use ob_formats::formats::route_edit::network::{Applied, Use, apply};
 use ob_formats::formats::route_edit::{Lanes, RoadEdit, RoadKey, RoadPoint, check_list};

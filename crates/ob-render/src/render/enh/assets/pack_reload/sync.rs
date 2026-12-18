@@ -49,7 +49,7 @@ impl crate::render::WorldRenderer {
             self.pack_seen = now;
             return false;
         }
-        let sources: Vec<Option<&ob_formats::formats::texture::Texture>> =
+        let sources: Vec<Option<&ob_formats::formats::texture_data::Texture>> =
             self.pack_slots.iter().map(|h| h.and_then(|h| world.textures.get(&h))).collect();
         let hit: Vec<usize> = sources
             .iter()

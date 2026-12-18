@@ -14,6 +14,7 @@
 
 use ob_formats::formats::bundle;
 use ob_formats::formats::bundle::{Chunk, id};
+use ob_formats::codecs::vp6;
 use ob_formats::formats::*;
 use std::hint::black_box;
 
@@ -67,14 +68,14 @@ pub fn texture_pack(b: &[u8]) {
 
 pub fn viv_big(b: &[u8]) {
     black_box(viv::Viv::parse_header(std::path::PathBuf::new(), b).map(|v| v.entries.len()));
-    // `Viv::open` on a file with this content (header size from file fields).
+    // `SoundArchive::open_file` on a file with this content (header size from file fields).
     let p = std::env::temp_dir().join(format!(
         "nfsu2-fuzz-viv-{}-{:?}.viv",
         std::process::id(),
         std::thread::current().id()
     ));
     if std::fs::write(&p, b).is_ok() {
-        if let Some(v) = viv::Viv::open(&p) {
+        if let Some(v) = ob_asset_format::sound_archive::SoundArchive::open_file(&p) {
             for e in v.entries.iter().take(4) {
                 black_box(v.read_range(e, 0, 64).map(|r| r.len()));
                 black_box(v.read(&e.name).map(|r| r.len()));
@@ -435,11 +436,11 @@ pub fn speech_bank(d: &[u8]) {
     use ob_audio::audio::speech;
     use ob_audio::audio::speech::{Bank, BankId, Library};
     let k = d.len() as u8;
-    let (events, event_switches) = speech::parse_evt_switches(d);
+    let (events, event_switches) = speech_data::parse_evt_switches(d);
     let bank = Bank {
-        entries: speech::parse_idx(d),
+        entries: speech_data::parse_idx(d),
         events,
-        switches: speech::parse_csi(d),
+        switches: speech_data::parse_csi(d),
         event_switches,
         ..Bank::default()
     };

@@ -1,4 +1,4 @@
-use ob_formats::formats::bundle::{read_u16, read_u32};
+use ob_asset_format::game_tables::MessageRecord;
 use ob_formats::formats::hash::bin_hash;
 
 /// One message (career chunk 0x34A17, 0x14 bytes).
@@ -57,21 +57,18 @@ pub mod condition {
     pub const TIP: u8 = 15;
 }
 
-/// The message table (0x34A17), names from the career string pool.
-pub fn parse(body: &[u8], string: impl Fn(u32) -> String) -> Vec<Message> {
-    body.chunks_exact(0x14)
-        .map(|r| {
-            let name = string(read_u16(r, 0) as u32);
-            Message {
-                hash: bin_hash(&name),
-                name,
-                condition: r[2],
-                category: r[3],
-                urgent: r[4] == 1,
-                icon: r[5],
-                value: [read_u32(r, 8), read_u32(r, 0xC)],
-                sender: read_u32(r, 0x10),
-            }
-        })
-        .collect()
+/// The message of a record of the table.
+impl From<MessageRecord> for Message {
+    fn from(r: MessageRecord) -> Message {
+        Message {
+            hash: bin_hash(&r.name),
+            name: r.name,
+            condition: r.condition,
+            category: r.category,
+            urgent: r.urgent,
+            icon: r.icon,
+            value: r.value,
+            sender: r.sender,
+        }
+    }
 }

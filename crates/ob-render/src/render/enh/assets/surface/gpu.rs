@@ -104,7 +104,7 @@ fn array_view(t: &wgpu::Texture) -> wgpu::TextureView {
 /// (None: no pack, or the pack does not replace it).
 pub(in crate::render) fn pack_source(
     domain: crate::render::texture_pack::Domain,
-    t: &ob_formats::formats::texture::Texture,
+    t: &ob_formats::formats::texture_data::Texture,
 ) -> Option<ob_assets::surface_maps::PackSource> {
     if !crate::render::texture_pack::enabled(domain) {
         return None;
@@ -186,7 +186,7 @@ impl SurfaceMaps {
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        jobs: Vec<(usize, ob_formats::formats::texture::Texture, Class, bool)>,
+        jobs: Vec<(usize, ob_formats::formats::texture_data::Texture, Class, bool)>,
     ) -> SurfaceMaps {
         let max = device.limits().max_texture_array_layers.max(2);
         let jobs: Vec<_> = jobs.into_iter().take(max as usize - 1).collect();

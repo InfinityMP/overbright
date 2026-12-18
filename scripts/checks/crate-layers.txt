@@ -47,6 +47,7 @@ region ob-core
 state_serde ob-core
 
 exe_tables ob-formats
+codecs ob-formats
 formats ob-formats
 
 frontend::career::routes ob-map

@@ -32,7 +32,7 @@ pub fn traffic_think(
     player: &CarState,
     player_half: Vec2,
     racers: &[ob_sim::ai::traffic::Other],
-    road: Option<&ob_formats::formats::roads::RoadRoute>,
+    road: Option<&ob_formats::formats::road_data::RoadRoute>,
     drag: Option<DragPlace>,
     node: Option<(usize, usize)>,
     wrong_way: bool,
@@ -83,7 +83,7 @@ fn traffic_place_pass(
     t: &mut Traffic,
     player: &CarState,
     racers: &[ob_sim::ai::traffic::Other],
-    road: Option<&ob_formats::formats::roads::RoadRoute>,
+    road: Option<&ob_formats::formats::road_data::RoadRoute>,
     drag: Option<DragPlace>,
     node: Option<(usize, usize)>,
     wrong_way: bool,
@@ -111,7 +111,7 @@ fn traffic_place_pass(
         .or_else(|| coords.map(|c| c.me))
         .or_else(|| road.map(|r| r.locate_once(me.truncate())));
     // The racers' race coordinates likewise (their car +0x8FC).
-    let racer_coord = |k: usize, r: &ob_sim::ai::traffic::Other, road: &ob_formats::formats::roads::RoadRoute| {
+    let racer_coord = |k: usize, r: &ob_sim::ai::traffic::Other, road: &ob_formats::formats::road_data::RoadRoute| {
         coords.and_then(|c| c.racers.get(k).copied()).unwrap_or_else(|| road.locate_once(r.position))
     };
     // 0x42F910 draws the spacing (0x418240) for each human racer
@@ -415,7 +415,7 @@ pub fn placed_active(held: bool, active: bool, old_loaded: bool, new_loaded: boo
 /// the AI routes, the intersections, the traffic's clock and the sim tick
 /// 0x865188 (the drivers' adaptive PIDs).
 struct TrafficLanes<'a> {
-    routes: &'a ob_formats::formats::ai_routes::RouteFile,
+    routes: &'a ob_formats::formats::route_data::RouteFile,
     crossings: &'a mut ob_sim::ai::traffic::Crossings,
     clock: f32,
     tick: u32,
@@ -508,7 +508,7 @@ fn traffic_lane_think(
     stop: &mut bool,
     why: &mut &'static str,
     others: &[ob_sim::ai::traffic::Other],
-    routes: &ob_formats::formats::ai_routes::RouteFile,
+    routes: &ob_formats::formats::route_data::RouteFile,
     crossings: &mut ob_sim::ai::traffic::Crossings,
     rng: &mut ob_core::game_rng::GameRng,
 ) -> bool {

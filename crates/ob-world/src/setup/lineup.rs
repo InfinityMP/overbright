@@ -3,7 +3,7 @@ use ob_assets::car::{CarType, Preset};
 use ob_assets::frontend::career::events::Event;
 use ob_assets::performance::Package;
 use ob_core::game_rng::GameRng;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::part_data::PartDb;
 use ob_sim::ai::route::HumanPerf;
 use ob_sim::opponents::{Entrant, StageSkill};
 use std::path::Path;

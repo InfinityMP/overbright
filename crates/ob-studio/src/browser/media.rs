@@ -236,7 +236,7 @@ pub struct GameMedia {
     /// The magazine covers' textures (`MAGAZINES_STREAMING_*.bin`), read when a cover's picture is first asked for.
     streaming: RefCell<Option<std::collections::HashMap<u32, ob_formats::formats::texture::Texture>>>,
     /// The speech archive and the banks read from it.
-    speech: RefCell<Option<Option<(ob_formats::formats::viv::Viv, Vec<(String, ob_audio::audio::speech::Bank)>)>>>,
+    speech: RefCell<Option<Option<(ob_asset_format::sound_archive::SoundArchive, Vec<(String, ob_audio::audio::speech::Bank)>)>>>,
 }
 
 /// The time into a menu's scripts its preview is laid out at (ms): past the fades that start a screen.
@@ -282,10 +282,10 @@ impl GameMedia {
         f(t)
     }
 
-    fn with_speech<R>(&self, f: impl FnOnce(&ob_formats::formats::viv::Viv, &[(String, ob_audio::audio::speech::Bank)]) -> R) -> Option<R> {
+    fn with_speech<R>(&self, f: impl FnOnce(&ob_asset_format::sound_archive::SoundArchive, &[(String, ob_audio::audio::speech::Bank)]) -> R) -> Option<R> {
         let mut c = self.speech.borrow_mut();
         let s = c.get_or_insert_with(|| {
-            let viv = ob_formats::formats::viv::Viv::mount_game(&self.root)?;
+            let viv = ob_asset_format::sound_archive::SoundArchive::mount_game(&self.root)?;
             // The in-game bank as the game picks it (a single-language edition's `UG2_Speech_GR`), then the NIS bank.
             let speech = ob_audio::audio::speech::Bank::load_in_game(&viv, ob_assets::game_assets::text_language());
             let banks: Vec<_> = speech

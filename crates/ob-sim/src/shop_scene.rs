@@ -39,7 +39,7 @@ use std::path::Path;
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 
-use ob_formats::formats::bundle::read_u32;
+use ob_asset_format::scene_files::{self, EndingEntry, IntroEntry, RaceEntry};
 use ob_formats::formats::camera_data::{CameraGroup, CameraTrack, GENERIC_CAMERAS};
 use ob_asset_format::anim::scene::Header;
 use ob_formats::formats::channel_data::Channel;
@@ -283,27 +283,6 @@ impl Scene {
     }
 }
 
-/// A race start scene of the NIS table (chunk 0x80037050 → 0x37070 in
-/// `GLOBAL\InGameCommon.bun`, kept at 0x827AD4 by 0x431870): the race
-/// intro list is the table's fourth (count +0x0C, 0x14-byte entries from
-/// +0x2BC).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IntroEntry {
-    /// +0x00: BinHash("IntroNis<nn>").
-    pub hash: u32,
-    /// +0x05: flags; 0x40 marks it a race start scene, the low bits the
-    /// grid slots (1 << (slot − 1)) a human racer may start from.
-    pub flags: u8,
-    /// +0x06 / +0x07: the racer counts it is for.
-    pub min_racers: u8,
-    pub max_racers: u8,
-    /// +0x08: the start kind it is for (the track record's +0xF6).
-    pub start_kind: u8,
-    /// +0x0C: the scene car each grid slot takes (0x436840's car number,
-    /// table byte (index·5 + 0xAF)·4 + 0x0B + slot).
-    pub slot_cars: [u8; 4],
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct IntroTable {
     pub entries: Vec<IntroEntry>,
@@ -328,37 +307,6 @@ pub struct IntroTable {
     pub ending_masks: Vec<(u16, u16)>,
 }
 
-/// A race ending scene (0x436840 case 1; 8 bytes from table +0x25C).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EndingEntry {
-    /// +0x00: BinHash("EndingNis<nn>").
-    pub hash: u32,
-    /// +0x04: the variant, handed out with the hash (the camera track,
-    /// "Track %d").
-    pub variant: u8,
-    /// +0x05: flags (0x40 offline single player, 0x80 see
-    /// [`IntroTable::ending_candidates`]).
-    pub flags: u8,
-    pub rest: [u8; 2],
-}
-
-/// A single-player race start scene (0x436840 case 0; 12 bytes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RaceEntry {
-    /// +0x00: BinHash("IntroNis<nn>").
-    pub hash: u32,
-    /// +0x04: the variant (case 0 hands it out with the hash: the scene's
-    /// camera track, "Track %d").
-    pub variant: u8,
-    /// +0x05: flags, 0x40 and the grid slots a human may start from.
-    pub flags: u8,
-    /// +0x06 / +0x07: the racer counts.
-    pub min_racers: u8,
-    pub max_racers: u8,
-    /// +0x08: the start kind (track record +0xF6).
-    pub start_kind: u8,
-}
-
 impl IntroTable {
     pub fn load(root: &Path) -> Result<IntroTable> {
         let t = ob_assets::mod_packs::anims::scene_table(root).map_err(anyhow::Error::msg)?;
@@ -366,29 +314,16 @@ impl IntroTable {
     }
 
     pub fn parse(t: &[u8]) -> IntroTable {
-        let count = |o: usize| if t.len() >= o + 4 { read_u32(t, o) as usize } else { 0 };
-        let entries = (0..count(0x0C))
-            .filter_map(|k| {
-                let e = t.get(0x2BC + k * 0x14..0x2BC + (k + 1) * 0x14)?;
-                Some(IntroEntry { hash: read_u32(e, 0), flags: e[5], min_racers: e[6], max_racers: e[7], start_kind: e[8], slot_cars: [e[0xC], e[0xD], e[0xE], e[0xF]] })
-            })
-            .collect();
-        let list = |at: usize, n: usize| (0..n).filter_map(|k| t.get(at + k * 0xC..at + k * 0xC + 4).map(|r| (u16::from_le_bytes([r[0], r[1]]), u16::from_le_bytes([r[2], r[3]])))).collect();
-        let race_list = (0..count(0x00))
-            .filter_map(|k| {
-                let e = t.get(0x1C + k * 12..0x1C + (k + 1) * 12)?;
-                Some(RaceEntry { hash: read_u32(e, 0), variant: e[4], flags: e[5], min_racers: e[6], max_racers: e[7], start_kind: e[8] })
-            })
-            .collect();
-        let masks = |at: usize, n: usize| (0..n).filter_map(|k| t.get(at + k * 0xC..at + k * 0xC + 0xC).map(|r| (u16::from_le_bytes([r[0], r[1]]), read_u32(r, 4), u16::from_le_bytes([r[8], r[9]])))).collect();
-        let ending_list = (0..count(0x04))
-            .filter_map(|k| {
-                let e = t.get(0x25C + k * 8..0x25C + (k + 1) * 8)?;
-                Some(EndingEntry { hash: read_u32(e, 0), variant: e[4], flags: e[5], rest: [e[6], e[7]] })
-            })
-            .collect();
-        let ending_masks = (0..count(0x18)).filter_map(|k| t.get(0x91C + k * 0xC..0x91C + k * 0xC + 0xC).map(|r| (u16::from_le_bytes([r[0], r[1]]), u16::from_le_bytes([r[10], r[11]])))).collect();
-        IntroTable { entries, tracks: [list(0x37C, count(0x14)), list(0x91C, count(0x18))], race_list, track_masks: [masks(0x37C, count(0x14)), masks(0x91C, count(0x18))], ending_list, ending_masks }
+        let table = scene_files::scene_table(t);
+        let masks = |list: &[scene_files::TrackMask]| list.iter().filter_map(|m| m.race.map(|(low, high)| (m.track, low, high))).collect();
+        IntroTable {
+            tracks: [0, 1].map(|k| table.tracks[k].iter().map(|m| (m.track, m.starts)).collect()),
+            track_masks: [0, 1].map(|k| masks(&table.tracks[k])),
+            ending_masks: table.tracks[1].iter().filter_map(|m| m.endings.map(|e| (m.track, e))).collect(),
+            entries: table.starts,
+            race_list: table.race,
+            ending_list: table.endings,
+        }
     }
 
     /// The scenes 0x436840 case 3 may pick for a race: the track's own

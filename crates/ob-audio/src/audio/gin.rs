@@ -9,7 +9,7 @@
 //! cycle starts, then the data in 19-byte blocks of 32 samples.
 
 use crate::audio::codec::eaxa::{coef, scaled};
-use ob_formats::formats::bundle::{read_f32, read_u32};
+use ob_formats::formats::reader::{read_f32, read_u32};
 
 #[derive(Clone, Debug)]
 pub struct Gin {

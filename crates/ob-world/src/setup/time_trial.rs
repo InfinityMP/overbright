@@ -13,7 +13,7 @@ use ob_assets::car::{Car, CarType};
 use ob_assets::world::BarrierSetup;
 use ob_core::game_rng::GameRng;
 use ob_core::race_mode::RaceMode;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::part_data::PartDb;
 use ob_map::frontend::career::Track;
 use ob_sim::rng_sites;
 use std::path::Path;

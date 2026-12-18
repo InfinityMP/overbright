@@ -209,7 +209,7 @@ fn watcher_publishes_changes_and_the_loader_follows() {
         return;
     }
     ob_assets::hd_ui_pack::initialize(false);
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: 0xabcdef12,
@@ -326,7 +326,7 @@ fn renderers_follow_changes_on_the_gpu() {
         }
     };
     ob_assets::hd_ui_pack::initialize(false);
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: ob_sim::sky::SKY_TABLE[0].into(),
         hash: sky,
@@ -455,7 +455,7 @@ fn every_save_shows_under_a_slow_disk() {
         assert!(out.status.success(), "{text}");
         return;
     }
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     use std::sync::Arc;
     use std::time::Instant;
     let scratch = PathBuf::from(crate::render::debug_env::test_child(CHILD).unwrap());

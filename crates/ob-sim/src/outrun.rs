@@ -420,8 +420,8 @@ pub fn pursuit_cap(distance: f32, target_speed: f32) -> f32 {
 /// not native; docs/original/outrun.md): from the control point nearest `at`,
 /// travelled along `dir`, the racer search (0x415130, `racer_search`)
 /// stepped until it moves, `seed` drawing its junctions, for `metres`.
-pub fn road_path(f: &ob_formats::formats::ai_routes::RouteFile, at: glam::Vec3, dir: glam::Vec2, metres: f32, seed: u32) -> Vec<glam::Vec3> {
-    let grid = ob_formats::formats::ai_routes::PointGrid::new(f);
+pub fn road_path(f: &ob_formats::formats::route_data::RouteFile, at: glam::Vec3, dir: glam::Vec2, metres: f32, seed: u32) -> Vec<glam::Vec3> {
+    let grid = ob_formats::formats::route_data::PointGrid::new(f);
     let Some((r, c)) = grid.nearest(f, at) else { return Vec::new() };
     let backward = f.direction(r, c, false).dot(dir) < 0.0;
     let mut rng = ob_core::game_rng::GameRng(seed);

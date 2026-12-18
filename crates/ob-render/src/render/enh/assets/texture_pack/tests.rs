@@ -81,7 +81,7 @@ fn several_folders_first_match_wins() {
 
 #[test]
 fn drop_levels_keeps_the_lower_chain() {
-    use ob_formats::formats::texture::PixelFormat;
+    use ob_formats::formats::texture_data::PixelFormat;
     let size = |w: u32, h: u32| PixelFormat::Dxt1.level_size(w, h);
     let total: usize = (0..9).map(|m| size((256u32 >> m).max(1), (128u32 >> m).max(1))).sum();
     let bytes: Vec<u8> = (0..total).map(|i| i as u8).collect();
@@ -142,7 +142,7 @@ fn generated_dds_loads_with_its_mips_and_a_png_overrides_it() {
     let e = ob_assets::upscale::encode(&up);
     std::fs::write(p.0.join("0000ABCD.dds"), ob_assets::upscale::dds_bytes(&e)).unwrap();
     let r = load(&p.0, 0xabcd, "sign", 4096).unwrap();
-    assert_eq!((r.width, r.height, r.mips, r.format), (16, 8, 5, Some(ob_formats::formats::texture::PixelFormat::Dxt1)));
+    assert_eq!((r.width, r.height, r.mips, r.format), (16, 8, 5, Some(ob_formats::formats::texture_data::PixelFormat::Dxt1)));
     assert_eq!(r.bytes, e.data);
     // Over the GPU's limit, truncated or not a DDS: the original is used.
     assert!(load(&p.0, 0xabcd, "sign", 8).is_none());
@@ -180,7 +180,7 @@ fn world_layer_uses_bc_as_is_or_decodes_with_mips() {
         return;
     }
     ob_assets::hd_ui_pack::initialize(false);
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: 0xabcdef12,
@@ -245,7 +245,7 @@ fn overbright_pack_reaches_the_world_layer_as_bc7() {
         return;
     }
     ob_assets::hd_ui_pack::initialize(false);
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: ob_formats::formats::hash::bin_hash("road"),
@@ -302,7 +302,7 @@ fn world_pack_works_with_hd_ui_disabled() {
     }
     ob_assets::hd_ui_pack::initialize(false);
     assert!(!ob_assets::hd_ui_pack::active());
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: 0xabcdef12,
@@ -362,7 +362,7 @@ fn scoped_packs_isolate_hashes_and_restore_native_without_ui_or_maps() {
         return;
     };
     ob_assets::hd_ui_pack::initialize(false);
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: 0xabcdef12,
@@ -437,7 +437,7 @@ fn runtime_arrays_use_pack_without_changing_native_arrays_or_metadata() {
         }
         return;
     }
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
     let t = Texture {
         name: "road".into(),
         hash: 0xabcdef12,
@@ -514,7 +514,7 @@ fn launcher_texture_mods_reach_the_loader() {
         ob_assets::texture_mods::install(&pkg, std::path::Path::new("one.tpf"), &game, &packages, &|_, _| {}).unwrap();
     let id = info.unwrap().id;
     let shape =
-        |d, t: &ob_formats::formats::texture::Texture| crate::render::texture_layer_with_pack(d, Some(t), false, 4096).0;
+        |d, t: &ob_formats::formats::texture_data::Texture| crate::render::texture_layer_with_pack(d, Some(t), false, 4096).0;
     let (road_native, wall_native, road_car) =
         (shape(Domain::World, &road), shape(Domain::World, &wall), shape(Domain::Car, &road));
     assert_eq!((road_native.1, road_native.2), (4, 4), "not listed: native");
@@ -545,7 +545,7 @@ fn enabled_map_mod_textures_reach_the_loader() {
     let wall = tm::texture("WALL_MAPMOD", 4, 4, [30, 60, 90, 255]);
     let maps = store::maps_dir();
     let shape =
-        |d, t: &ob_formats::formats::texture::Texture| crate::render::texture_layer_with_pack(d, Some(t), false, 4096).0;
+        |d, t: &ob_formats::formats::texture_data::Texture| crate::render::texture_layer_with_pack(d, Some(t), false, 4096).0;
     let road_native = shape(Domain::World, &road);
     assert_eq!((road_native.1, road_native.2), (4, 4), "no mod: native");
     for (folder, side) in [("weak", 8), ("strong", 16), ("off", 32)] {
@@ -585,7 +585,7 @@ fn launcher_flare_replacement_edge_adds_nothing() {
     let home = tm::scratch("flare-loader");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
     let glow = tm::flare_original();
-    assert_eq!(glow.blend, ob_formats::formats::texture::Blend::Additive);
+    assert_eq!(glow.blend, ob_formats::formats::texture_data::Blend::Additive);
     let game = vec![ob_assets::tpf_import::Source {
         file: "GLOBAL/GLOBALB.BUN".into(),
         domain: ob_assets::tpf_import::Domain::Other,

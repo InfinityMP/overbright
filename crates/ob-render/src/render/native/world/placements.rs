@@ -150,7 +150,7 @@ impl WorldRenderer {
             self.slot_group.get(slot as usize).and_then(|&g| self.group_draws.get(g as usize)).is_some_and(|draws| {
                 draws.iter().any(|&d| {
                     let d = &self.draws[d as usize];
-                    !d.sky && d.key.blend == ob_formats::formats::texture::Blend::None
+                    !d.sky && d.key.blend == ob_formats::formats::texture_data::Blend::None
                 })
             })
         })

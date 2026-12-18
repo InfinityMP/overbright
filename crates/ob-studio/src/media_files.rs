@@ -127,7 +127,7 @@ pub fn place_exists(root: Option<&Path>, place: &Place) -> Result<bool, String> 
             }
         }
         Place::Sound(sounds::Target::Line(bank, entry, record)) => {
-            let viv = ob_formats::formats::viv::Viv::mount_game(root).ok_or("the game's sound archive was not found")?;
+            let viv = ob_asset_format::sound_archive::SoundArchive::mount_game(root).ok_or("the game's sound archive was not found")?;
             let b = ob_audio::audio::speech::Bank::load(&viv, bank).ok_or_else(|| format!("the game has no speech bank `{bank}` (UG2_Speech or nisaudio; see the Browser's Speech chip)"))?;
             let e = b.entries.iter().find(|e| u32::from(e.id) == *entry).ok_or_else(|| format!("speech bank {bank} has no entry {entry:#x} (see the Browser's Speech chip)"))?;
             if (*record as usize) < e.records.len() {

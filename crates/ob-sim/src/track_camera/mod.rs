@@ -22,7 +22,7 @@ pub use self::typed_director::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::ai_routes::RouteRecord;
+    use ob_formats::formats::route_data::RouteRecord;
     use ob_formats::formats::camera_data::CameraEntry;
     use ob_formats::formats::camera_data::CameraTrack;
     use glam::{Mat4, Vec3};
@@ -254,7 +254,7 @@ mod typed_tests {
 #[cfg(test)]
 mod native_fix_tests {
     use super::*;
-    use ob_formats::formats::ai_routes::RouteRecord;
+    use ob_formats::formats::route_data::RouteRecord;
     use ob_formats::formats::camera_data::{CameraEntry, CameraGroup, CameraKind, CameraTrack};
     use ob_core::game_rng::GameRng;
     use glam::{Mat3, Mat4, Vec3};

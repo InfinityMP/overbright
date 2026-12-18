@@ -324,7 +324,7 @@ fn replay_road_record<'a>(
     d: &Drive,
     race: &Race,
     routes: &'a ob_sim::ai::route::AiRoutes,
-) -> Option<&'a ob_formats::formats::ai_routes::RouteRecord> {
+) -> Option<&'a ob_formats::formats::route_data::RouteRecord> {
     let h = d.state.heading();
     let (record, _, _) =
         race.autopilot.as_ref().and_then(|a| a.route.as_ref()).and_then(|r| r.node()).or_else(|| {

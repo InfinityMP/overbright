@@ -8,7 +8,7 @@
 
 use glam::{Vec2, Vec3};
 
-use ob_formats::formats::ai_routes::{Junction, RouteFile};
+use ob_formats::formats::route_data::{Junction, RouteFile};
 
 /// A control point: record index and point index.
 pub type Cp = (usize, usize);
@@ -660,7 +660,7 @@ impl Follower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::ai_routes::{ControlPoint, RouteRecord};
+    use ob_formats::formats::route_data::{ControlPoint, RouteRecord};
 
     fn point(x: f32, y: f32, junctions: [u16; 2]) -> ControlPoint {
         ControlPoint { position: Vec3::new(x, y, 0.0), coord: 0.0, flags: 1 << 27, length: 10.0, half_width: [5.0, 5.0], tangent: Vec2::X, junctions, bank: 0.0, grade: 0.0, lane_position: [0; 10], lane_speed: [0; 10] }

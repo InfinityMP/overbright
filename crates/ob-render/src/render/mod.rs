@@ -139,8 +139,8 @@ use wgpu::util::DeviceExt;
 use ob_assets::fog::Fog;
 use ob_sim::sky::{SKY_TABLE, SkyFrame};
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::solid::{MESH_FLAG_REFLECTIVE, Vertex};
-use ob_formats::formats::texture::{Blend, PixelFormat, Scroll, Texture};
+use ob_formats::formats::solid_data::{MESH_FLAG_REFLECTIVE, Vertex};
+use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll, Texture};
 use ob_assets::world::World;
 
 pub use camera::Camera;

@@ -163,7 +163,7 @@ impl Profile {
     /// (**inferred** rare: every wide body's lookups resolve).
     pub fn store_ride(
         &mut self,
-        db: &ob_formats::formats::parts::PartDb,
+        db: &ob_formats::formats::part_data::PartDb,
         packages: &[ob_assets::performance::Package],
         before: &BTreeSet<u8>,
     ) {
@@ -184,7 +184,7 @@ impl Profile {
     /// ([`ob_assets::car::perf_visual_parts`], as the ride's last 0x639CF0 set
     /// them) and 0x61BCE0's derived slots ([`ob_assets::car::ride_slot_parts`],
     /// run by every 0x631D30 fit). Stock parts are kept implicit.
-    fn store_parts(&mut self, db: &ob_formats::formats::parts::PartDb, packages: &[ob_assets::performance::Package]) {
+    fn store_parts(&mut self, db: &ob_formats::formats::part_data::PartDb, packages: &[ob_assets::performance::Package]) {
         let perf = self.perf.clone();
         let parts = ob_assets::car::perf_visual_parts(&self.installed, db, &self.car, packages, &|id| perf.contains(&id));
         self.installed = ob_assets::car::with_derived_slots(&parts, db, &self.car);
@@ -216,7 +216,7 @@ impl Profile {
     /// only the 0x5D part's level (0x610300(0x5D) +5 >> 5), never the new
     /// slot-6 part's (not a bug). **Verified** by code;
     /// `hash` the slot's stock part takes it back to stock.
-    pub fn fit_visual(&mut self, db: &ob_formats::formats::parts::PartDb, slot: u8, hash: u32) {
+    pub fn fit_visual(&mut self, db: &ob_formats::formats::part_data::PartDb, slot: u8, hash: u32) {
         let car = self.car.clone();
         let set = |installed: &mut BTreeMap<u8, u32>, slot: u8, hash: u32| {
             if hash == 0 || db.stock(&car, slot as usize).is_some_and(|s| s.hash == hash) {
@@ -290,7 +290,7 @@ impl Profile {
     /// (Customize) only the part slots (the record there is **open**).
     pub fn store_visual(
         &mut self,
-        db: &ob_formats::formats::parts::PartDb,
+        db: &ob_formats::formats::part_data::PartDb,
         packages: &[ob_assets::performance::Package],
         before: &BTreeMap<u8, u32>,
     ) {

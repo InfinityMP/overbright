@@ -13,6 +13,7 @@ build = "build.rs"
 ob-formats = { path = "../ob-formats" }
 # The importer: atomic writes, renames and the free-space query (import.rs).
 ob-core = { path = "../ob-core" }
+anyhow.workspace = true
 log.workspace = true
 memmap2.workspace = true
 miniz_oxide.workspace = true

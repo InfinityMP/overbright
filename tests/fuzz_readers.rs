@@ -299,7 +299,7 @@ fn real_seeds() -> Vec<(String, Vec<u8>)> {
         "SOUND/ENGINE/GIN_Mazda_RX7_DCL.gin",
         "MOVIES/IndustEast.vp6",
     ] {
-        let p = ob_formats::formats::viv::find_ci(&root, f).unwrap_or_else(|| panic!("seed file {f} is missing from the game"));
+        let p = ob_core::game_fs::find(&root, f).unwrap_or_else(|| panic!("seed file {f} is missing from the game"));
         let file = std::fs::File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         {
             use std::io::Read;
@@ -312,7 +312,7 @@ fn real_seeds() -> Vec<(String, Vec<u8>)> {
     // The first chunks of the streamed world (its sections' scenery,
     // lights, texture packs and solids).
     {
-        let p = ob_formats::formats::viv::find_ci(&root, "TRACKS/STREAML4RA.BUN").expect("TRACKS/STREAML4RA.BUN is missing from the game");
+        let p = ob_core::game_fs::find(&root, "TRACKS/STREAML4RA.BUN").expect("TRACKS/STREAML4RA.BUN is missing from the game");
         let f = std::fs::File::open(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
         use std::io::Read;
         let mut b = vec![0u8; 24 << 20];

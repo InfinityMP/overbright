@@ -104,7 +104,7 @@ pub(crate) fn selftest_pause_options(game: &mut Game) -> Result<()> {
 /// EA Trax song 0 decode, and both chyron packages are there.
 pub(crate) fn selftest_streams(game: &mut Game) -> Result<()> {
     use ob_audio::audio::{mixer, music, speech};
-    let viv = ob_formats::formats::viv::Viv::mount_game(&game.game_data.root).context("SDATA/sdat.viv")?;
+    let viv = ob_asset_format::sound_archive::SoundArchive::mount_game(&game.game_data.root).context("SDATA/sdat.viv")?;
     let bank = speech::Bank::load(&viv, "nisaudio").context("the NIS bank")?;
     let r = *bank.select(speech::nis::EVENT_END, &speech::nis::CAREER).first().context("CareerNis1's line")?;
     let pcm = bank.decode(&viv, 0x4024, r).context("decoding CareerNis1's line")?;

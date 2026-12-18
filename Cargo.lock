@@ -2686,6 +2686,7 @@ dependencies = [
 name = "ob-asset-format"
 version = "0.11.0"
 dependencies = [
+ "anyhow",
  "glam",
  "log",
  "memmap2",
@@ -2747,6 +2748,7 @@ dependencies = [
  "cpal",
  "glam",
  "log",
+ "ob-asset-format",
  "ob-assets",
  "ob-core",
  "ob-formats",
@@ -2943,6 +2945,7 @@ dependencies = [
  "glam",
  "image",
  "log",
+ "ob-asset-format",
  "ob-assets",
  "ob-core",
  "ob-formats",
@@ -3129,6 +3132,7 @@ version = "0.11.0"
 dependencies = [
  "anyhow",
  "glam",
+ "ob-asset-format",
  "ob-assets",
  "ob-core",
  "ob-formats",

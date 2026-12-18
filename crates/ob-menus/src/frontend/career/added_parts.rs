@@ -149,7 +149,7 @@ mod tests {
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn an_added_part_is_kept_beside_the_native_save() {
-        use ob_formats::formats::parts::PartDb;
+        use ob_formats::formats::part_data::PartDb;
         let _serial = ob_assets::mod_packs::test_lock();
         let home = std::env::temp_dir().join(format!("ob-addon-parts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -245,7 +245,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn an_added_vinyl_is_bought_fitted_kept_and_painted() {
         use ob_formats::formats::hash::bin_hash;
-        use ob_formats::formats::parts::PartDb;
+        use ob_formats::formats::part_data::PartDb;
         let _serial = ob_assets::mod_packs::test_lock();
         let home = std::env::temp_dir().join(format!("ob-addon-vinyls-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);

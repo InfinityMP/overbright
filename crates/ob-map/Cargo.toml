@@ -11,11 +11,12 @@ links = "ob_map"
 
 # The map data (docs/modding/map-editor.md): the map mod file and its store, the edit operations, custom races
 # on the original's road network and the simulation record. Used by the game library, Studio and the
-# command-line tool. On ob-core and ob-formats only; no window, GPU or audio crate, and it builds for the web
+# command-line tool. On ob-core, ob-formats and ob-asset-format only; no window, GPU or audio crate, and it builds for the web
 # (scripts/checks/crate_layers.sh).
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
+ob-asset-format = { path = "../ob-asset-format" }
 anyhow.workspace = true
 glam.workspace = true
 log.workspace = true
@@ -24,10 +25,6 @@ serde.workspace = true
 serde_json.workspace = true
 # A mod's texture list (`looks.toml`), read for the sharing warning. MIT OR Apache-2.0.
 toml.workspace = true
-
-[dev-dependencies]
-# The asset format's run file kind (`ob.run`), which the simulation stream's tests keep the writer and reader on.
-ob-asset-format = { path = "../ob-asset-format" }
 
 [features]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).

@@ -10,11 +10,12 @@ build = "build.rs"
 links = "ob_render"
 
 # The renderer (`render`, with its WGSL shaders), the sky and the rear-view mirror, the GPU timing scopes and the
-# monitor facts. On the layers below it only (ob-core, ob-formats, ob-settings, ob-assets, ob-sim); no audio crate,
-# checked by scripts/checks/crate_layers.sh.
+# monitor facts. On the layers below it only (ob-core, ob-formats, ob-asset-format, ob-settings, ob-assets,
+# ob-sim); no audio crate, checked by scripts/checks/crate_layers.sh.
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
+ob-asset-format = { path = "../ob-asset-format" }
 ob-settings = { path = "../ob-settings" }
 ob-assets = { path = "../ob-assets" }
 ob-sim = { path = "../ob-sim" }

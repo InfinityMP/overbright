@@ -13,7 +13,7 @@ pub use super::texture_pack::{live, set_live};
 /// What the loader gives for `texture` of the world (`car` false) or the
 /// cars now: its top level's size and first pixel (RGBA). Studio's test of
 /// the live path reads it to see when a save has arrived.
-pub fn loaded_top(car: bool, texture: &ob_formats::formats::texture::Texture) -> (u32, u32, [u8; 4]) {
+pub fn loaded_top(car: bool, texture: &ob_formats::formats::texture_data::Texture) -> (u32, u32, [u8; 4]) {
     let domain = if car { Domain::Car } else { Domain::World };
     let (key, bytes) = crate::render::texture_layer_with_pack(domain, Some(texture), false, 4096);
     let mut px = [0; 4];

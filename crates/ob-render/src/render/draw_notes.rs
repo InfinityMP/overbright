@@ -1,7 +1,7 @@
 //! What the renderers draw, noted for the texture browser (tools::texed) while its panel is open. The state
 //! lives here, in the render layer, so the renderers do not name the tool above them.
 
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use ob_formats::formats::solid::Vertex;
-use ob_formats::formats::texture::Blend;
+use ob_formats::formats::solid_data::Vertex;
+use ob_formats::formats::texture_data::Blend;
 use crate::render::{
     ANIM_MASK_FORMAT, DEPTH_FORMAT, Effect, PipelineKey, TextureImmediates, WET_MASK_FORMAT, WET_MASK_TINT_FORMAT,
     array_layout, bound_arrays, debug_env, frame_layout, make_reflection_layout, make_texture_layout, modern_light, modern_light_bold,
@@ -1587,7 +1587,7 @@ mod scene_mode_tests {
 #[cfg(test)]
 mod blend_factor_tests {
     use super::native_blend_factors;
-    use ob_formats::formats::texture::Blend;
+    use ob_formats::formats::texture_data::Blend;
     use wgpu::BlendFactor as F;
 
     /// 0x5BCC40's factors per blend byte 0–6 (jump table 0x5BCF90; bytes

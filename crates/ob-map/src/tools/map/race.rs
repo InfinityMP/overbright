@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use glam::{Vec2, Vec3};
 
 use super::format::{CustomRace, Spot};
-use ob_formats::formats::roads::{RoadNet, RoadRoute};
+use ob_formats::formats::road_data::{RoadNet, RoadRoute};
 use crate::frontend::career::routes::{Route, route_path};
 use crate::frontend::career::tracks::Track;
 
@@ -37,7 +37,7 @@ pub fn road_net_with(root: &std::path::Path, track: &Track, roads: Option<&super
 
 /// [`road_net`] from the file's bytes.
 pub fn net_from(data: &[u8], track: u16) -> RoadNet {
-    let mut net = RoadNet::parse(data);
+    let mut net = ob_asset_format::route_files::road_net(data);
     let n = track as i16;
     net.close_barriers(&[&format!("BARRIERS_{n}"), &format!("PLAYER_BARRIERS_{n}")]);
     net.track = Some(track);

@@ -434,7 +434,7 @@ mod tests {
         assert!(text.contains(&format!("const DROP_BLOCKS: u32 = {DROP_BLOCKS}u;")));
         assert!(text.contains(&format!("const DROP_WIDTH: f32 = {}.0;", DROP_PROBE_SIZE.0)));
         assert!(text.contains(&format!("const DROP_HALF: f32 = {}.0;", DROP_PROBE_SIZE.1 / 2)));
-        assert_eq!(DROP_KEY.blend, ob_formats::formats::texture::Blend::Alpha);
+        assert_eq!(DROP_KEY.blend, ob_formats::formats::texture_data::Blend::Alpha);
     }
 
     /// The alpha-0 entries: only alpha-blended keys without the alpha
@@ -442,7 +442,7 @@ mod tests {
     /// the native modules.
     #[test]
     fn clear_skip_takes_only_alpha_blended_keys_with_the_lamps() {
-        use ob_formats::formats::texture::Blend;
+        use ob_formats::formats::texture_data::Blend;
         use crate::render::native::world::draws::Effect;
         let lamps = SceneMode { lamps: true, ..SceneMode::NATIVE };
         let key = |blend, alpha_test| PipelineKey { effect: Effect::World, blend, alpha_test };

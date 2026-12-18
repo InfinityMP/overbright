@@ -9,7 +9,7 @@
 use glam::{Vec2, Vec3};
 
 use super::{AiRoutes, RacerRoute};
-use ob_formats::formats::ai_routes::RouteFile;
+use ob_formats::formats::route_data::RouteFile;
 
 /// Control point flag bit 27: the human controller's road points (0x5E2E50
 /// mask 0x400).
@@ -228,7 +228,7 @@ impl HumanRoad {
         while i < walk.points.len() && path.len() < 20 {
             let p = &walk.points[i];
             let cp = &f.records[p.record].points[p.cp];
-            let line = ob_formats::formats::ai_routes::lane_offset(cp, ob_formats::formats::ai_routes::lane(0, p.backward)) + p.adjust;
+            let line = ob_formats::formats::route_data::lane_offset(cp, ob_formats::formats::route_data::lane(0, p.backward)) + p.adjust;
             let (left, right) =
                 if p.backward { (cp.half_width[1], cp.half_width[0]) } else { (cp.half_width[0], cp.half_width[1]) };
             let (lo, hi) = (-left - line, right - line);
@@ -290,7 +290,7 @@ pub fn human_append(path: &mut Vec<Vec3>, q: Vec3, car: Vec3, velocity: Vec3, fo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::ai_routes::{ControlPoint, RouteRecord};
+    use ob_formats::formats::route_data::{ControlPoint, RouteRecord};
 
     fn point(x: f32, flags: u32) -> ControlPoint {
         ControlPoint {

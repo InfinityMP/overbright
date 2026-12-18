@@ -21,7 +21,6 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use glam::Vec3;
 
-use ob_formats::formats::bundle::{chunks, read_cstr, read_f32, read_u16, read_u32};
 use ob_formats::formats::hash::bin_hash;
 
 mod added;
@@ -60,23 +59,3 @@ pub use shops::*;
 pub use slots::*;
 pub use stats::{CareerStats, PAGES, Row, STAGE_GOALS, career_rows};
 pub use triggers::*;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A sponsor count above the five hash slots is
-    /// clamped instead of reading past the 0x50-byte record.
-    #[test]
-    fn stage_def_clamps_the_sponsor_count() {
-        let mut r = [0u8; 0x50];
-        r[1] = 0xFF;
-        for i in 0..5 {
-            r[8 + 4 * i] = i as u8 + 1;
-        }
-        let d = StageDef::parse(&r);
-        assert_eq!(d.sponsors, [1, 2, 3, 4, 5]);
-        r[1] = 2;
-        assert_eq!(StageDef::parse(&r).sponsors, [1, 2]);
-    }
-}

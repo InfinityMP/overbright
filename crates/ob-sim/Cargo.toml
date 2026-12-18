@@ -11,7 +11,7 @@ links = "ob_sim"
 
 # What advances the world each tick (`drive`, `ai`, `contact`, `smackable`, `weather`, the opponents, the camera
 # and shop scenes, the effect controller, the audio cues' data). On the layers below it only (ob-core, ob-formats,
-# ob-map, ob-settings, ob-assets); no window or audio crate, checked by scripts/checks/crate_layers.sh.
+# ob-asset-format, ob-map, ob-settings, ob-assets); no window or audio crate, checked by scripts/checks/crate_layers.sh.
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }

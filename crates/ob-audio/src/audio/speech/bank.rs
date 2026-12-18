@@ -1,7 +1,5 @@
-use ob_formats::formats::viv::Viv;
-pub use ob_formats::formats::speech_data::{
-    Alternative, Constraint, Entry, Event, Step, parse_csi, parse_evt, parse_evt_switches, parse_idx,
-};
+use ob_asset_format::sound_archive::SoundArchive;
+use ob_formats::formats::speech_data::{Entry, Event, Step};
 
 #[derive(Clone, Debug, Default)]
 pub struct Bank {
@@ -19,23 +17,20 @@ impl Bank {
     /// the language's bank of the table 0x7ECFA8, else English's, else the
     /// first in table order whose `.big` the archive or a loose file holds;
     /// `ob_formats::formats::speech_banks`), with its name.
-    pub fn load_in_game(viv: &Viv, language: &str) -> Option<(&'static str, Bank)> {
-        let name = ob_formats::formats::speech_banks::pick(language, |n| viv.find(n).is_some())?;
+    pub fn load_in_game(viv: &SoundArchive, language: &str) -> Option<(&'static str, Bank)> {
+        let name = viv.in_game_bank(language)?;
         Some((name, Bank::load(viv, name)?))
     }
 
     /// Load `speech/<name>.{evt,idx,csi}` from the archive.
-    pub fn load(viv: &Viv, name: &str) -> Option<Bank> {
-        let idx = viv.read(&format!("speech/{name}.idx"))?;
-        let evt = viv.read(&format!("speech/{name}.evt"))?;
-        let csi = viv.read(&format!("speech/{name}.csi"))?;
-        let (events, event_switches) = parse_evt_switches(&evt);
+    pub fn load(viv: &SoundArchive, name: &str) -> Option<Bank> {
+        let b = viv.speech_bank(name)?;
         Some(Bank {
             big: format!("speech/{name}.big"),
-            entries: parse_idx(&idx),
-            events,
-            switches: parse_csi(&csi),
-            event_switches,
+            entries: b.entries,
+            events: b.events,
+            switches: b.switches,
+            event_switches: b.event_switches,
         })
     }
 
@@ -177,7 +172,7 @@ impl Bank {
     }
 
     /// Read and decode record `r` of entry `entry`.
-    pub fn decode(&self, viv: &Viv, entry: u32, r: usize) -> Option<crate::audio::schl::Pcm> {
+    pub fn decode(&self, viv: &SoundArchive, entry: u32, r: usize) -> Option<crate::audio::schl::Pcm> {
         let e = self.entry(entry)?;
         if let Some(p) = self.pack_line(e.id, r) {
             return Some(p);

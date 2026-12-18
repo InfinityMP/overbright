@@ -7,7 +7,6 @@
 //! performance object). A "RANDOM" car is drawn by 0x4FEAF0 against that
 //! skill; any other is the named car type.
 
-use ob_formats::formats::bundle::{chunks, read_f32, walk};
 use ob_assets::frontend::career::events::Event;
 
 use ob_core::game_rng::GameRng;
@@ -28,19 +27,13 @@ pub struct Bounds {
 
 impl Bounds {
     pub fn parse(globalb: &[u8]) -> Option<Bounds> {
-        let mut out = None;
-        walk(chunks(globalb, 0), &mut |c| {
-            if c.id == 0x34A32 && c.body.len() >= 0x78 {
-                let f = |o| read_f32(c.body, o);
-                let pair = |o: usize| (f(o), f(o + 4));
-                out = Some(Bounds {
-                    rating: pair(0x28),
-                    spread: pair(0x70),
-                    score: [pair(0x38), pair(0x40), pair(0x30), pair(0x48), (0.0, 1.0), pair(0x50), pair(0x58), pair(0x60), pair(0x68)],
-                });
-            }
-        });
-        out
+        let f = ob_asset_format::game_tables::performance_bounds(globalb)?;
+        let pair = |o: usize| (f[o / 4], f[o / 4 + 1]);
+        Some(Bounds {
+            rating: pair(0x28),
+            spread: pair(0x70),
+            score: [pair(0x38), pair(0x40), pair(0x30), pair(0x48), (0.0, 1.0), pair(0x50), pair(0x58), pair(0x60), pair(0x68)],
+        })
     }
 
     /// A rating on the 0–10 scale skills use (0x5B69A0 with its scaling

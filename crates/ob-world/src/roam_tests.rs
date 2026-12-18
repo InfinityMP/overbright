@@ -17,9 +17,9 @@ use std::sync::Arc;
 struct Routes(std::path::PathBuf);
 
 impl RouteCache for Routes {
-    fn free_roam(&self, stage: u32) -> anyhow::Result<Arc<ob_formats::formats::ai_routes::RouteFile>> {
+    fn free_roam(&self, stage: u32) -> anyhow::Result<Arc<ob_formats::formats::route_data::RouteFile>> {
         let path = ob_core::game_fs::path(&self.0, "TRACKS/ROUTESL4RA/RoutesFreeRoam.bin");
-        let mut file = ob_formats::formats::ai_routes::RouteFile::parse(&ob_core::game_fs::read_file(&path)?);
+        let mut file = ob_formats::formats::route_data::RouteFile::parse(&ob_core::game_fs::read_file(&path)?);
         let paths = ob_core::game_fs::path(&self.0, "TRACKS/ROUTESL4RA/PathsFreeRoam.bin");
         file.finalize_free_roam_paths(&ob_core::game_fs::read_file(&paths)?, 4000, stage);
         Ok(Arc::new(file))

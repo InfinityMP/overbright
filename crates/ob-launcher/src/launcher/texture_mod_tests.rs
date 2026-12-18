@@ -1,7 +1,7 @@
 //! The launcher's texture-mod import and package browser on the texture-mod tests' fixtures (they name the
 //! launcher, so they live with it rather than with `texture_mods`).
 
-use ob_formats::formats::texture::PixelFormat;
+use ob_formats::formats::texture_data::PixelFormat;
 use ob_assets::texture_mods::fixtures::{key, png, scratch, texwizard_files, zip};
 use ob_assets::texture_mods::*;
 use ob_assets::tpf_import::{Domain, Source};

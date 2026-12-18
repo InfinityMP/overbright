@@ -19,7 +19,7 @@ pub(crate) struct Data {
     pub(crate) root: PathBuf,
     pub(crate) car_types: Vec<CarType>,
     pub(crate) car_records: Vec<(String, Vec<u8>)>,
-    pub(crate) parts: ob_formats::formats::parts::PartDb,
+    pub(crate) parts: ob_formats::formats::part_data::PartDb,
     pub(crate) presets: Vec<Preset>,
     pub(crate) packages: Vec<Package>,
     pub(crate) tricks: Vec<ob_sim::drift::TrickDef>,
@@ -39,7 +39,7 @@ pub(crate) fn data() -> Data {
     Data {
         car_types: ob_assets::car::parse_car_types(&globalb).unwrap(),
         car_records: ob_assets::car::car_type_records(&globalb).unwrap(),
-        parts: ob_formats::formats::parts::PartDb::load(&globalb).unwrap(),
+        parts: ob_formats::formats::part_data::PartDb::load(&globalb).unwrap(),
         presets: ob_assets::car::parse_presets(&globalb),
         packages: career.child(0x34A15).map(|c| ob_assets::performance::parse(c.body)).unwrap_or_default(),
         tricks: ob_sim::drift::parse_tricks(&globalb),

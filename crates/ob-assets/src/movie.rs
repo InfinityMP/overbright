@@ -1,12 +1,12 @@
 //! EA's movie files (MOVIES/*.vp6) and their playback as SPEED2.EXE does
 //! it: the chunked container the AV library walks (0x700AFF), the VP6
-//! video ([`ob_formats::formats::vp6`]) and the EA-XA audio of the SCHl/SCDl
+//! video ([`ob_formats::codecs::vp6`]) and the EA-XA audio of the SCHl/SCDl
 //! stream (0x72250B, 0x7228AF, 0x734AFF). See docs/formats.md, "Movies".
 
 use anyhow::{Context as _, Result};
 use std::path::{Path, PathBuf};
 
-use ob_formats::formats::vp6;
+use ob_formats::codecs::vp6;
 
 fn be(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes(b[at..at + 4].try_into().unwrap())
