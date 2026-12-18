@@ -63,7 +63,7 @@ pub fn crash_route(
 pub fn crash_camera(d: &mut Drive, race: &mut Race, dt: f32, crash_velocity: Option<Vec3>) {
     let road = &race.route.road;
     let locate = |p: Vec2| {
-        let mut loc = ob_formats::formats::roads::Locator::default();
+        let mut loc = ob_formats::formats::road_data::Locator::default();
         road.locate(&mut loc, p);
         loc.t
     };

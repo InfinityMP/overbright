@@ -11,7 +11,7 @@ mod score;
 use super::mixer::{Levels, Mixer, TrackBuf, TrackPcm};
 use super::music::{self, Mpf};
 use super::speech::{self, Bank};
-use ob_formats::formats::viv::Viv;
+use ob_asset_format::sound_archive::{self, SoundArchive};
 use lines::{Backup, LineStamp};
 pub use lines::{LineClock, line_limit_frames, line_limit_secs};
 use music_manager::Backoff;
@@ -74,7 +74,7 @@ pub struct Streams {
     backoff: Backoff,
     song_since: Option<LineStamp>,
     score_since: Option<LineStamp>,
-    viv: Option<Arc<Viv>>,
+    viv: Option<Arc<SoundArchive>>,
     nis: Option<Arc<Bank>>,
     /// The in-game speech bank (the game language's of the table 0x7ECFA8,
     /// [`speech_bank`]) and the line playing on the speech stream (0x82BA30
@@ -143,7 +143,7 @@ pub(super) fn vol(v: i32) -> f32 {
 
 /// The in-game speech bank for `language` ([`Bank::load_in_game`]), logged
 /// when it is a language's own or when there is none.
-pub fn speech_bank(viv: &Viv, language: &str) -> Option<Bank> {
+pub fn speech_bank(viv: &SoundArchive, language: &str) -> Option<Bank> {
     match Bank::load_in_game(viv, language) {
         Some((name, bank)) => {
             if name != ob_formats::formats::speech_banks::BANKS[0] {
@@ -166,12 +166,12 @@ impl Streams {
     /// bank's index files and the music map.
     pub fn new(root: &Path) -> Streams {
         // Where the original looks (the game folder, then the CD path).
-        let search = ob_formats::formats::viv::find_sound_archive(root);
-        let viv = Viv::mount_found(root, &search).map(Arc::new);
+        let search = sound_archive::find_sound_archive(root);
+        let viv = SoundArchive::mount_found(root, &search).map(Arc::new);
         let nis = viv.as_ref().and_then(|v| Bank::load(v, "nisaudio")).map(Arc::new);
         let speech = viv.as_ref().and_then(|v| speech_bank(v, ob_assets::game_assets::text_language())).map(Arc::new);
-        let mpf = viv.as_ref().and_then(|v| v.read("pfdata/MusicSFx.mpf")).and_then(|d| Mpf::parse(&d)).map(Arc::new);
-        music_log::log_start(&ob_formats::formats::viv::music_files_of(root, search), viv.as_deref(), mpf.as_deref());
+        let mpf = viv.as_ref().and_then(|v| v.music_map()).map(|t| Arc::new(Mpf::from_tables(&t)));
+        music_log::log_start(&sound_archive::music_files_of(root, search), viv.as_deref(), mpf.as_deref());
         Streams {
             backoff: Backoff::default(),
             song_since: None,

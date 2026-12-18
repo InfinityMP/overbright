@@ -178,7 +178,7 @@ and `derived` are never overridable.
 | `trains` | `[(u32, u32); 24]` | tunable | src/audio/world/enviro |
 | `utk_rc`, `utk_codebooks`, `utk_commands` | UTK decoder | decoder | src/audio/codec/utk.rs |
 | `mp3_huff`, `mp3_linbits`, `mp3_window_rows` | layer III decoder | decoder | src/audio/codec/mp3_tables.rs |
-| `vp6` | `Vp6Tables` | decoder | crates/ob-formats/src/formats/vp6.rs, src/movie.rs |
+| `vp6` | `Vp6Tables` | decoder | crates/ob-formats/src/codecs/vp6.rs, src/movie.rs |
 | `in_game_rig`, `default_rig` | `[RigLight; 3]` | tunable | crates/ob-render/src/render/native/car/lighting.rs |
 | `slot_shots`, `vinyl_shots`, `suv_engine_shot` | `[[(u32, Shot); 42]; 2]`, `[[Shot; 7]; 2]`, `Shot` | tunable | src/garage.rs |
 | `world_map_zooms` | `[(f32, f32, f32, u32); 6]` | tunable | crates/ob-menus/src/frontend/screens/ingame_map.rs |

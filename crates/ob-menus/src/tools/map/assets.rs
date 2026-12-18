@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ob_formats::formats::roads::RoadNet;
+use ob_formats::formats::road_data::RoadNet;
 use ob_map::tools::map::roads::RoadNetwork;
 use crate::frontend::career::CareerData;
 use crate::frontend::career::tracks::Track;
@@ -204,7 +204,7 @@ impl MapAssets for GameAssets {
         {
             data = edited;
         }
-        let routes = ob_formats::formats::ai_routes::RouteFile::parse(&data);
+        let routes = ob_asset_format::route_files::ai_routes(&data);
         routes.records.iter().map(|r| r.points.iter().map(|p| p.position).collect()).collect()
     }
 

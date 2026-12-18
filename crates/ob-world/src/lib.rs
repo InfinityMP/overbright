@@ -35,13 +35,11 @@ mod shared {
     pub use ob_assets::car::{Car, LodDraw};
     pub use ob_assets::world::World as Region;
     pub use ob_core::race_mode::RaceMode;
-    pub use ob_formats::formats::roads::Locator;
     pub use ob_map::frontend::career::Route;
     pub use ob_sim::chase::{ChaseCamera, VIEW_ORDER};
     pub use ob_sim::drive::{CarState, Controls};
     pub use ob_sim::sky::TimeOfDay;
     pub use ob_assets::frontend::career::triggers::RouteTriggers;
-    pub use ob_formats::formats::bundle::chunks;
     pub use ob_sim::smackable::Props;
     pub use ob_sim::track_camera::TrackDirector;
     pub use anyhow::{Context, Result};

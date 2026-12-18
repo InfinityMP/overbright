@@ -94,7 +94,7 @@ fn replaced_effect_ambience_and_speech_play_the_same_at_every_game_frame_rate() 
     let orig_amb = amb.decode(amb_slot).unwrap();
     // The pack: a 1 kHz tone for the effect (22.05 kHz, 0.25 s), a 2 kHz stereo tone for the ambience (44.1 kHz, 0.5 s), a 3 kHz
     // tone for speech.
-    let viv = ob_formats::formats::viv::Viv::mount_game(&root).unwrap();
+    let viv = ob_asset_format::sound_archive::SoundArchive::mount_game(&root).unwrap();
     let speech = crate::audio::speech::Bank::load(&viv, "UG2_Speech").unwrap();
     let entry = speech.entries.iter().find(|e| !e.records.is_empty()).unwrap();
     let dir = std::env::temp_dir().join(format!("ob-pack-sounds-{}", std::process::id()));

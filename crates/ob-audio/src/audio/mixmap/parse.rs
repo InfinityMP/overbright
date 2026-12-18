@@ -69,7 +69,7 @@ impl MixMap {
     /// +0x18 event controls (offsets from the section, −1 none); each
     /// block a count and 12 bytes before its entries.
     pub fn parse(d: &[u8]) -> Option<MixMap> {
-        Some(MixMap::from_raw(&ob_formats::formats::mixmap_data::Raw::parse(d)?))
+        Some(MixMap::from_raw(&ob_asset_format::audio::mix_map(d)?))
     }
 
     /// The levels and curves the engine derives from a file's words (`ob_formats::formats::mixmap_data`): the same

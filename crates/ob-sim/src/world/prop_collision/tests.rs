@@ -1,4 +1,4 @@
-use ob_formats::formats::collision::FLAG_TALL;
+use ob_formats::formats::collision_data::FLAG_TALL;
 use ob_assets::world::*;
 use glam::{Mat4, Vec3};
 use std::collections::{HashMap, HashSet};

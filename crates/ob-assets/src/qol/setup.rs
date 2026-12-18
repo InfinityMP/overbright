@@ -52,19 +52,19 @@ pub struct Check {
     /// files the game will look for ([`crate::game_assets::scan`]).
     pub assets: Option<crate::game_assets::Report>,
     /// Why the music cannot play, when it cannot
-    /// ([`ob_formats::formats::viv::MusicFiles::problem`]): the game runs
+    /// ([`ob_asset_format::sound_archive::MusicFiles::problem`]): the game runs
     /// without it, so a warning, not a missing file.
     pub music: Option<String>,
     /// Where the music comes from when it can play ("the game folder", "the
     /// game disc in D:\", …).
     pub music_source: Option<String>,
     /// Why the in-game voices stay silent, when they do
-    /// ([`ob_formats::formats::viv::MusicFiles::speech_problem`]): a
+    /// ([`ob_asset_format::sound_archive::MusicFiles::speech_problem`]): a
     /// warning, as for the music.
     pub speech: Option<String>,
     /// The in-game speech bank when it is a language's own (a
     /// single-language edition's `UG2_Speech_GR`), in words
-    /// ([`ob_formats::formats::viv::MusicFiles::speech_words`]).
+    /// ([`ob_asset_format::sound_archive::MusicFiles::speech_words`]).
     pub speech_bank: Option<String>,
 }
 
@@ -123,7 +123,7 @@ pub fn check_for(root: &Path, hash: bool, language: &str) -> Check {
     }
     // Not for a folder that is mostly not a game (its error line says it).
     if c.missing.len() <= 3 {
-        let m = ob_formats::formats::viv::music_files(root);
+        let m = ob_asset_format::sound_archive::music_files(root);
         c.music = m.problem();
         c.music_source = m.source().filter(|_| c.music.is_none()).map(str::to_string);
         c.speech = m.speech_problem(language);
@@ -345,7 +345,7 @@ pub fn text_source(root: &Path, language: &str) -> String {
 
 /// The language files of the game folder alone ([`installed_languages`] without what mod packs add).
 pub fn game_languages(root: &Path) -> Vec<String> {
-    let Some(dir) = ob_formats::formats::viv::find_ci(root, "LANGUAGES") else { return Vec::new() };
+    let Some(dir) = ob_core::game_fs::find(root, "LANGUAGES") else { return Vec::new() };
     let Ok(rd) = ob_core::dir_order::read_dir(dir) else { return Vec::new() };
     let mut v: Vec<String> = rd
         .filter_map(|e| e.ok())

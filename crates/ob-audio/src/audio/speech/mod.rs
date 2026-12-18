@@ -60,13 +60,13 @@ pub use tuples::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::viv::Viv;
+    use ob_asset_format::sound_archive::SoundArchive;
 
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn outrun_uses_each_native_selector_and_decodes_its_own_entry() {
         let root = crate::testkit::game_root();
-        let viv = Viv::mount_game(std::path::Path::new(&root)).unwrap();
+        let viv = SoundArchive::mount_game(std::path::Path::new(&root)).unwrap();
         let bank = Bank::load(&viv, "UG2_Speech").unwrap();
         // Native mode1 descriptor uses tuple component4 as an integer
         // entry selector, while component3 still filters record keys.
@@ -102,7 +102,7 @@ mod tests {
     /// The archive `viv` with its `speech/UG2_Speech.*` entries renamed to
     /// `bank` (a single-language edition's archive, #802) and every other
     /// in-game bank dropped.
-    fn renamed(viv: &Viv, bank: &str) -> Viv {
+    fn renamed(viv: &SoundArchive, bank: &str) -> SoundArchive {
         let mut v = viv.clone();
         v.entries.retain(|e| !e.name.to_ascii_lowercase().starts_with("speech/ug2_speech_"));
         for e in &mut v.entries {
@@ -123,7 +123,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn a_language_suffixed_bank_loads_for_its_language() {
         let root = crate::testkit::game_root();
-        let viv = Viv::mount_game(std::path::Path::new(&root)).unwrap();
+        let viv = SoundArchive::mount_game(std::path::Path::new(&root)).unwrap();
         let en = Bank::load(&viv, "UG2_Speech").unwrap();
         // The English game on the English archive: unchanged.
         let (name, same) = Bank::load_in_game(&viv, "English").unwrap();
@@ -162,7 +162,7 @@ mod tests {
             }
             std::fs::write(dir.join(format!("speech/{bank}.big")), [mark; 16]).unwrap();
         }
-        let viv = Viv::mount_game(&dir).expect("the loose files mount");
+        let viv = SoundArchive::mount_game(&dir).expect("the loose files mount");
         assert!(Bank::load(&viv, "UG2_Speech").is_none());
         for lang in ["German", "English"] {
             let (name, b) = Bank::load_in_game(&viv, lang).expect(lang);
@@ -172,7 +172,7 @@ mod tests {
         for ext in ["idx", "evt", "csi", "big"] {
             std::fs::write(dir.join(format!("speech/UG2_Speech.{ext}")), if ext == "idx" { idx.clone() } else { vec![2; 0x40] }).unwrap();
         }
-        let viv = Viv::mount_game(&dir).unwrap();
+        let viv = SoundArchive::mount_game(&dir).unwrap();
         assert_eq!(Bank::load_in_game(&viv, "English").map(|b| b.0), Some("UG2_Speech"));
         assert_eq!(Bank::load_in_game(&viv, "German").map(|b| b.0), Some("UG2_Speech_GR"));
         assert_eq!(Bank::load_in_game(&viv, "Spanish").map(|b| b.0), Some("UG2_Speech"));
@@ -180,7 +180,7 @@ mod tests {
         // .idx the German bank is still the one picked (the original then
         // reads the picked record's files with no further test), so no bank.
         std::fs::remove_file(dir.join("speech/UG2_Speech_GR.idx")).unwrap();
-        let viv = Viv::mount_game(&dir).unwrap();
+        let viv = SoundArchive::mount_game(&dir).unwrap();
         assert!(Bank::load_in_game(&viv, "German").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -196,7 +196,7 @@ mod tests {
         d.extend_from_slice(&0x68u32.to_le_bytes());
         d.extend_from_slice(&0x40AD00u32.to_le_bytes());
         d.extend_from_slice(&e);
-        let entries = parse_idx(&d);
+        let entries = ob_formats::formats::speech_data::parse_idx(&d);
         assert_eq!(entries[0].range(0), Some((0x40AD00, 0x70000)));
         assert_eq!(entries[0].range(1), Some((0x40AD00 + 0x70000, 0x70000)));
     }
@@ -223,7 +223,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn soundfx_lines() {
         let root = crate::testkit::game_root();
-        let viv = Viv::mount_game(&root).expect("mounting the game's archives");
+        let viv = SoundArchive::mount_game(&root).expect("mounting the game's archives");
         let bank = Bank::load(&viv, "nisaudio").expect("the nisaudio bank");
         assert_eq!(bank.select(nis::EVENT_SOUNDFX, &[4, 1]), (14..=22).collect::<Vec<_>>());
         assert!(bank.select(nis::EVENT_SOUNDFX, &[4, 2]).is_empty());
@@ -234,7 +234,7 @@ mod tests {
 
     fn banks() -> (Bank, Bank) {
         let root = crate::testkit::game_root();
-        let viv = Viv::mount_game(std::path::Path::new(&root)).expect("mounting the game's archives");
+        let viv = SoundArchive::mount_game(std::path::Path::new(&root)).expect("mounting the game's archives");
         (Bank::load(&viv, "UG2_Speech").expect("UG2_Speech"), Bank::load(&viv, "nisaudio").expect("nisaudio"))
     }
 

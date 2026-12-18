@@ -40,7 +40,7 @@ const LAYER_GAP: f32 = 0.05;
 /// Grows `b` (min, max) by a draw's indexed vertices (model space).
 pub(crate) fn extend_box(
     b: &mut (Vec3, Vec3),
-    vertices: &[ob_formats::formats::solid::Vertex],
+    vertices: &[ob_formats::formats::solid_data::Vertex],
     indices: &[u16],
     first: u32,
     count: u32,
@@ -108,7 +108,7 @@ pub fn copy_rect(rects: &[Option<[f32; 4]>], size: (u32, u32)) -> Option<[u32; 4
 }
 
 /// The mean position of a draw's indexed vertices (model space).
-pub(crate) fn centre(vertices: &[ob_formats::formats::solid::Vertex], indices: &[u16], first: u32, count: u32) -> Vec3 {
+pub(crate) fn centre(vertices: &[ob_formats::formats::solid_data::Vertex], indices: &[u16], first: u32, count: u32) -> Vec3 {
     let range = indices.get(first as usize..(first + count) as usize).unwrap_or(&[]);
     let sum =
         range.iter().filter_map(|&i| vertices.get(i as usize)).fold(Vec3::ZERO, |a, v| a + Vec3::from(v.position));

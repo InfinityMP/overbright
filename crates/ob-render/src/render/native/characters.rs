@@ -12,7 +12,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 
 use ob_assets::character::{SceneCharacters, SkinBounds, shade};
-use ob_formats::formats::solid::Vertex;
+use ob_formats::formats::solid_data::Vertex;
 use crate::render::{Effect, Gpu, Pending, PipelineKey, WorldRenderer};
 
 /// Corners a frame may hold (21 crowd members of ~1–2.5k corners and the
@@ -291,7 +291,7 @@ impl CharacterRenderer {
         pass.set_vertex_buffer(1, self.instance.slice(..));
         for &(tex, first, count) in runs {
             let (slot, key) = self.textures[&tex];
-            if key.blend != ob_formats::formats::texture::Blend::None {
+            if key.blend != ob_formats::formats::texture_data::Blend::None {
                 continue;
             }
             let k = crate::render::DepthKey { reflect: false, alpha_test: key.alpha_test, fade: 0 };

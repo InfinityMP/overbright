@@ -420,7 +420,7 @@ fn read(rel: &str) -> std::sync::Arc<Vec<u8>> {
         return b.clone();
     }
     let root = common::game_root();
-    let p = ob_formats::formats::viv::find_ci(&root, rel).unwrap_or_else(|| panic!("seed file {rel} is not in the game"));
+    let p = ob_core::game_fs::find(&root, rel).unwrap_or_else(|| panic!("seed file {rel} is not in the game"));
     let mut b = Vec::new();
     {
         use std::io::Read;
@@ -496,8 +496,8 @@ fn seeds_of(t: &Target) -> Vec<Vec<u8>> {
             }
             Seed::Viv(file, magic) => {
                 let root = common::game_root();
-                let p = ob_formats::formats::viv::find_ci(&root, file).unwrap_or_else(|| panic!("{file} is not in the game"));
-                let viv = ob_formats::formats::viv::Viv::open(&p).unwrap_or_else(|| panic!("{file} does not open"));
+                let p = ob_core::game_fs::find(&root, file).unwrap_or_else(|| panic!("{file} is not in the game"));
+                let viv = ob_asset_format::sound_archive::SoundArchive::open_file(&p).unwrap_or_else(|| panic!("{file} does not open"));
                 let mut all = Vec::new();
                 for e in &viv.entries {
                     if let Some(h) = viv.read_range(e, 0, 4096)

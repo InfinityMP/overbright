@@ -236,7 +236,7 @@ pub(crate) enum SlotUse {
 /// texture's name, blend, cut-out flag and size ([`ob_assets::surface_maps::slot_class`])
 /// and `reflect` alone, so one decision per texture and `reflect` holds
 /// for every material that draws it.
-fn slot_use(t: &ob_formats::formats::texture::Texture, reflect: bool) -> (SlotUse, bool) {
+fn slot_use(t: &ob_formats::formats::texture_data::Texture, reflect: bool) -> (SlotUse, bool) {
     let class = ob_assets::surface_maps::slot_class(t, reflect, false);
     let upper = t.name.to_ascii_uppercase();
     let used = if is_grill(&t.name) {
@@ -264,12 +264,12 @@ impl SlotUses {
     fn of(
         &mut self,
         world: &ob_assets::world::World,
-        solid: &ob_formats::formats::solid::Solid,
-        m: &ob_formats::formats::solid::Material,
+        solid: &ob_formats::formats::solid_data::Solid,
+        m: &ob_formats::formats::solid_data::Material,
     ) -> Option<(SlotUse, bool)> {
         let &h = solid.textures.get(m.texture_slot as usize)?;
         let t = world.textures.get(&h)?;
-        let reflect = solid.mesh_flags & ob_formats::formats::solid::MESH_FLAG_REFLECTIVE != 0;
+        let reflect = solid.mesh_flags & ob_formats::formats::solid_data::MESH_FLAG_REFLECTIVE != 0;
         Some(*self.0.entry((h, reflect)).or_insert_with(|| slot_use(t, reflect)))
     }
 }
@@ -306,7 +306,7 @@ pub(crate) fn surfaces_with(world: &ob_assets::world::World, uses: &mut SlotUses
             };
             let idx = &solid.indices[m.first_index as usize..(m.first_index + m.index_count) as usize];
             for tri in idx.chunks_exact(3) {
-                let v: [&ob_formats::formats::solid::Vertex; 3] = [
+                let v: [&ob_formats::formats::solid_data::Vertex; 3] = [
                     &solid.vertices[tri[0] as usize],
                     &solid.vertices[tri[1] as usize],
                     &solid.vertices[tri[2] as usize],

@@ -13,8 +13,6 @@
 //! boundary *in the file* (the engine loads the file at an aligned address and
 //! uses the bytes in place). [`Chunk::payload`] strips that filler.
 
-use anyhow::{Result, bail};
-
 use super::reader::Reader;
 
 /// Chunk ids we know. Names follow what the data turned out to contain.
@@ -160,45 +158,8 @@ pub fn walk<'a>(chunks: ChunkIter<'a>, visit: &mut impl FnMut(Chunk<'a>)) {
     }
 }
 
-// --- little-endian readers ------------------------------------------------
-//
-// These index the slice directly and panic past its end. They stay for the
-// callers outside `formats` (a later step switches them); the parsers in
-// `formats` read through the checked [`Reader`].
-
-pub fn read_u16(b: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([b[at], b[at + 1]])
-}
-
-pub fn read_i16(b: &[u8], at: usize) -> i16 {
-    read_u16(b, at) as i16
-}
-
-pub fn read_u32(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
-}
-
-pub fn read_f32(b: &[u8], at: usize) -> f32 {
-    f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
-}
-
-pub fn read_vec3(b: &[u8], at: usize) -> [f32; 3] {
-    [read_f32(b, at), read_f32(b, at + 4), read_f32(b, at + 8)]
-}
-
-/// A NUL-terminated string in a fixed-size field.
-pub fn read_cstr(b: &[u8], at: usize, max: usize) -> String {
-    let field = &b[at..(at + max).min(b.len())];
-    let len = field.iter().position(|&c| c == 0).unwrap_or(field.len());
-    String::from_utf8_lossy(&field[..len]).into_owned()
-}
-
-pub fn ensure_len(b: &[u8], need: usize, what: &str) -> Result<()> {
-    if b.len() < need {
-        bail!("{what}: need {need} bytes, have {}", b.len());
-    }
-    Ok(())
-}
+// The plain little-endian reads live with the checked reader; the parsers' callers name them here too.
+pub use super::reader::{ensure_len, read_cstr, read_f32, read_i16, read_u16, read_u32, read_vec3};
 
 #[cfg(test)]
 mod walk_tests {

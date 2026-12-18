@@ -128,7 +128,7 @@ mod tests {
                 continue;
             }
             let solid = &world.solids[pl.solid];
-            let reflect = solid.mesh_flags & ob_formats::formats::solid::MESH_FLAG_REFLECTIVE != 0;
+            let reflect = solid.mesh_flags & ob_formats::formats::solid_data::MESH_FLAG_REFLECTIVE != 0;
             for m in &solid.materials {
                 let Some(t) = solid.textures.get(m.texture_slot as usize).and_then(|h| world.textures.get(h)) else {
                     continue;
@@ -150,7 +150,7 @@ mod tests {
                 let loose = is_gravel(&t.name);
                 let idx = &solid.indices[m.first_index as usize..(m.first_index + m.index_count) as usize];
                 for tri in idx.chunks_exact(3) {
-                    let v: [&ob_formats::formats::solid::Vertex; 3] = [
+                    let v: [&ob_formats::formats::solid_data::Vertex; 3] = [
                         &solid.vertices[tri[0] as usize],
                         &solid.vertices[tri[1] as usize],
                         &solid.vertices[tri[2] as usize],

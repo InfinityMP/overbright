@@ -4,7 +4,7 @@
 //! 8 / 9 PCM, 10 EA-XA, 4 / 0x16 MicroTalk, 0x17 EALayer3).
 //!
 //! A stream is a run of chunks, each `{fourcc, u32 LE size including the
-//! 8-byte head}`: "SCHl" (+8 "PT\0\0" then the tags of [`abk::tags`]:
+//! 8-byte head}`: "SCHl" (+8 "PT\0\0" then the tags of [`tags`]:
 //! 0x80 version, 0x82 channels, 0x83 codec 1, 0x84 rate, 0x85 samples,
 //! 0xA0 codec), "SCCl" (+8 the block count), "SCDl" (+8 the block's
 //! samples, then per codec), "SCLl" (loop) and "SCEl" (the end).
@@ -20,7 +20,7 @@
 //!   fresh header each block ([`utk`]).
 
 use super::utk::Utk;
-use crate::audio::banks::abk::tags;
+use ob_formats::codecs::tags::tags;
 
 #[derive(Clone, Debug, Default)]
 pub struct Header {

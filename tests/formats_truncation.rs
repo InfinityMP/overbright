@@ -16,6 +16,7 @@ mod common;
 use ob_formats::formats::bundle;
 use ob_formats::formats::bundle::{Chunk, id};
 use ob_formats::formats::reader::Limits;
+use ob_formats::codecs::vp6;
 use ob_formats::formats::*;
 use std::hint::black_box;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -81,7 +82,7 @@ const EVERY: usize = 32 << 10;
 
 fn read(rel: &str) -> Vec<u8> {
     let root = common::game_root();
-    let p = viv::find_ci(&root, rel).unwrap_or_else(|| panic!("{rel} not in the game"));
+    let p = ob_core::game_fs::find(&root, rel).unwrap_or_else(|| panic!("{rel} not in the game"));
     let b = std::fs::read(&p).unwrap_or_else(|e| panic!("{rel}: {e}"));
     if b.starts_with(jdlz::MAGIC) { jdlz::decompress(&b).unwrap() } else { b }
 }
@@ -261,7 +262,7 @@ data_test!(huff_block, {
 
 data_test!(viv_header, {
     let root = common::game_root();
-    let p = viv::find_ci(&root, "SDATA/sdat.viv").unwrap();
+    let p = ob_core::game_fs::find(&root, "SDATA/sdat.viv").unwrap();
     let v = viv::Viv::open(&p).expect("sdat.viv");
     let end = v.entries.iter().map(|e| e.offset as usize).min().unwrap_or(0x40).min(64 << 10);
     let s = std::fs::read(&p).unwrap()[..end].to_vec();

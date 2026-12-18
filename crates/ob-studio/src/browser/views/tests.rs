@@ -72,7 +72,8 @@ fn movies_read_only_their_header_and_say_what_the_original_would_open() {
 
 #[test]
 fn speech_lines_are_the_records_of_each_entry() {
-    use ob_audio::audio::speech::{Bank, Entry};
+    use ob_audio::audio::speech::Bank;
+    use ob_formats::formats::speech_data::Entry;
     let entry = Entry {
         id: 0x1234,
         selector: 2,

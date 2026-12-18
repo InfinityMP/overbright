@@ -14,6 +14,34 @@ use anyhow::{Context, Result, bail, ensure};
 
 use super::reader::Limits;
 
+/// The table of [`crc_update`].
+pub(super) fn crc_table() -> &'static [u32; 256] {
+    static T: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        std::array::from_fn(|n| {
+            let mut c = n as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+            c
+        })
+    })
+}
+
+/// CRC-32 (reflected polynomial 0xEDB88320) over `bytes`, going on from `c`.
+pub(super) fn crc_update(mut c: u32, bytes: &[u8]) -> u32 {
+    let t = crc_table();
+    for &b in bytes {
+        c = t[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
+    }
+    c
+}
+
+/// Standard CRC-32 (ZIP).
+pub fn zip_crc(bytes: &[u8]) -> u32 {
+    !crc_update(0xFFFF_FFFF, bytes)
+}
+
 /// One file of the archive (folders are left out).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -132,7 +160,7 @@ pub fn read_entry(b: &[u8], e: &Entry) -> Result<Vec<u8>> {
         m => bail!("{name}: ZIP method {m} is not read (stored, deflate and LZMA are)"),
     };
     ensure!(
-        data.len() == e.size && super::tpf::zip_crc(&data) == e.crc,
+        data.len() == e.size && zip_crc(&data) == e.crc,
         "{name}: CRC or size mismatch (a damaged download?)"
     );
     Ok(data)
@@ -149,7 +177,7 @@ pub fn build(files: &[(&str, &[u8], u16)]) -> Vec<u8> {
             8 => miniz_oxide::deflate::compress_to_vec(data, 6),
             _ => data.to_vec(),
         };
-        let crc = super::tpf::zip_crc(data);
+        let crc = zip_crc(data);
         let local = zip.len() as u32;
         let head = |v: &mut Vec<u8>| {
             v.extend_from_slice(&method.to_le_bytes());

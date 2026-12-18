@@ -28,7 +28,7 @@
 //! the install has exactly the release and parameter nodes.
 
 use super::abk::Bank;
-use ob_formats::formats::bundle::{read_u16, read_u32};
+use ob_formats::formats::reader::{read_u16, read_u32};
 use std::sync::Arc;
 
 mod decode;

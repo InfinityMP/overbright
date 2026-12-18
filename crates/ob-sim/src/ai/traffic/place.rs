@@ -76,7 +76,7 @@ pub const DRAG_REACH: f32 = 250.0;
 /// wrap). After each point the scan skips −2 − trunc(measure × −0.02)
 /// (0x7852AC; `_ftol`) points more when that is positive.
 pub(super) fn reach_point(
-    r: &ob_formats::formats::ai_routes::RouteRecord,
+    r: &ob_formats::formats::route_data::RouteRecord,
     pos: Option<Vec2>,
     coord: f32,
     reach: f32,
@@ -461,35 +461,13 @@ pub struct TrafficZone {
 
 impl TrafficZone {
     pub fn parse(paths: &[u8]) -> Vec<TrafficZone> {
-        use ob_formats::formats::bundle::{read_f32, read_u16, read_u32};
-        let key = 0x3414Au32.to_le_bytes();
-        let Some(at) = paths.windows(4).position(|w| w == key) else { return Vec::new() };
-        if at + 8 > paths.len() {
-            return Vec::new();
-        }
-        let end = (at + 8 + read_u32(paths, at + 4) as usize).min(paths.len());
-        let mut out = Vec::new();
-        let mut p = at + 8;
-        while p + 0x44 <= end {
-            let (kind, n, size) =
-                (read_u32(paths, p), read_u16(paths, p + 0x40) as usize, read_u16(paths, p + 0x42) as usize);
-            if size < 0x44 || p + size > end {
-                break;
-            }
-            if kind == 0x10 && 0x44 + n * 8 <= size {
-                out.push(TrafficZone {
-                    min: Vec2::new(read_f32(paths, p + 0x20), read_f32(paths, p + 0x24)),
-                    max: Vec2::new(read_f32(paths, p + 0x28), read_f32(paths, p + 0x2C)),
-                    polygon: (0..n)
-                        .map(|k| Vec2::new(read_f32(paths, p + 0x44 + k * 8), read_f32(paths, p + 0x48 + k * 8)))
-                        .collect(),
-                    rows: [read_u32(paths, p + 0x30), read_u32(paths, p + 0x34), read_u32(paths, p + 0x38)],
-                    caps: read_u32(paths, p + 0x3C) as usize,
-                });
-            }
-            p += size;
-        }
-        out
+        ob_asset_format::route_files::triggers(paths, 0x10..=0x10)
+            .into_iter()
+            .filter_map(|t| {
+                let [a, b, c, caps] = t.values;
+                Some(TrafficZone { min: t.min, max: t.max, polygon: t.polygon?, rows: [a, b, c], caps: caps as usize })
+            })
+            .collect()
     }
 
     /// 0x5D9C00 with kind 0x10: the first zone holding a point.

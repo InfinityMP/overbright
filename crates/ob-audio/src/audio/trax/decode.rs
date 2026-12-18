@@ -1,5 +1,5 @@
 use super::Mpf;
-use ob_formats::formats::viv::Viv;
+use ob_asset_format::sound_archive::{SoundArchive, StreamFile};
 
 /// How a decoder thread spreads a stream's decode over its playing time
 /// instead of decoding it whole at once (a song is 0.6–1.1 s of a full
@@ -30,13 +30,13 @@ impl Pace {
 }
 
 /// Decode song `i` progressively into `buf` (run on a worker thread).
-pub fn decode_song(viv: &Viv, mpf: &Mpf, i: usize, buf: &crate::audio::mixer::TrackBuf) -> Option<()> {
+pub fn decode_song(viv: &SoundArchive, mpf: &Mpf, i: usize, buf: &crate::audio::mixer::TrackBuf) -> Option<()> {
     decode_song_paced(viv, mpf, i, buf, None)
 }
 
 /// [`decode_song`], spread over the song's playing time with `pace`.
 pub fn decode_song_paced(
-    viv: &Viv,
+    viv: &SoundArchive,
     mpf: &Mpf,
     i: usize,
     buf: &crate::audio::mixer::TrackBuf,
@@ -47,13 +47,13 @@ pub fn decode_song_paced(
 
 /// Decode the `.mus` stream `s` (an index of the `.mpf`'s sample table)
 /// progressively into `buf`.
-pub fn decode_sample(viv: &Viv, mpf: &Mpf, s: usize, buf: &crate::audio::mixer::TrackBuf) -> Option<()> {
+pub fn decode_sample(viv: &SoundArchive, mpf: &Mpf, s: usize, buf: &crate::audio::mixer::TrackBuf) -> Option<()> {
     decode_sample_paced(viv, mpf, s, buf, None)
 }
 
 /// [`decode_sample`], spread over the stream's playing time with `pace`.
 pub fn decode_sample_paced(
-    viv: &Viv,
+    viv: &SoundArchive,
     mpf: &Mpf,
     s: usize,
     buf: &crate::audio::mixer::TrackBuf,
@@ -109,7 +109,7 @@ impl std::fmt::Display for DecodeEnd {
 /// the other streams lie does not matter, so a replaced `.mus` may hold
 /// them in any order, or share one. Read a piece at a time, as the file
 /// may be hundreds of MB.
-fn read_stream(viv: &Viv, e: &ob_formats::formats::viv::Entry, off: u64) -> Result<Vec<u8>, DecodeEnd> {
+fn read_stream(viv: &SoundArchive, e: &StreamFile, off: u64) -> Result<Vec<u8>, DecodeEnd> {
     const PIECE: usize = 8 << 20;
     if off >= e.size {
         return Err(DecodeEnd::Unreadable);
@@ -147,7 +147,7 @@ fn read_stream(viv: &Viv, e: &ob_formats::formats::viv::Entry, off: u64) -> Resu
 
 /// [`decode_sample_paced`] with the reason it ended early.
 pub fn decode_sample_checked(
-    viv: &Viv,
+    viv: &SoundArchive,
     mpf: &Mpf,
     s: usize,
     buf: &crate::audio::mixer::TrackBuf,
@@ -223,7 +223,7 @@ mod tests {
     use crate::audio::mixer::{TrackBuf, TrackPcm};
     use crate::audio::schl::testing::stream;
 
-    fn decoded(viv: &Viv, mpf: &Mpf, s: usize) -> (Result<(), DecodeEnd>, u32, usize, Vec<f32>) {
+    fn decoded(viv: &SoundArchive, mpf: &Mpf, s: usize) -> (Result<(), DecodeEnd>, u32, usize, Vec<f32>) {
         let buf: TrackBuf = std::sync::Arc::new(std::sync::Mutex::new(TrackPcm {
             channels: 2,
             rate: 32000,
@@ -257,7 +257,7 @@ mod tests {
         }
         std::fs::write(dir.path().join("pfdata/MusicSFx.mus"), &mus).unwrap();
         let viv =
-            Viv::mount_found(dir.path(), &ob_formats::formats::viv::find_sound_archive_in(dir.path(), None)).unwrap();
+            SoundArchive::mount_found(dir.path(), &ob_asset_format::sound_archive::find_sound_archive_in(dir.path(), None)).unwrap();
         // The table: the later stream first, then one twice, then the bad one and one past the end.
         let mpf = Mpf {
             samples: [at[1], at[0], at[0], at[2], mus.len() as u64].map(|o| (o, 1120)).to_vec(),
@@ -285,8 +285,8 @@ mod tests {
     #[test]
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn each_stream_of_the_games_mus_ends_before_the_next() {
-        let viv = Viv::mount_game(&crate::testkit::game_root()).expect("mounting the game's archives");
-        let mpf = viv.read("pfdata/MusicSFx.mpf").and_then(|d| Mpf::parse(&d)).expect("pfdata/MusicSFx.mpf");
+        let viv = SoundArchive::mount_game(&crate::testkit::game_root()).expect("mounting the game's archives");
+        let mpf = viv.music_map().map(|t| Mpf::from_tables(&t)).expect("pfdata/MusicSFx.mpf");
         let e = viv.find("pfdata/MusicSFx.mus").unwrap();
         assert_eq!(mpf.samples.len(), 43);
         for (i, &(off, _)) in mpf.samples.iter().enumerate() {

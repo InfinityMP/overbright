@@ -6,7 +6,7 @@
 //! where the clone has a reader for them.
 
 use ob_assets::car::CarType;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::part_data::PartDb;
 use ob_core::game_rng::GameRng;
 
 /// The start-up's input binding (0x579560, its tail 0x5795B6..0x5795C3):

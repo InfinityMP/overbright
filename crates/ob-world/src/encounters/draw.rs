@@ -32,7 +32,7 @@ impl EncounterDraw {
     pub fn pick(
         &self,
         car_types: &[ob_assets::car::CarType],
-        parts: &ob_formats::formats::parts::PartDb,
+        parts: &ob_formats::formats::part_data::PartDb,
         ai: &AiData,
         difficulty: usize,
         rng: &mut ob_core::game_rng::GameRng,
@@ -72,7 +72,7 @@ impl EncounterDraw {
     /// the levels that leaves (0x6399E0(1, 1)). Returns the fitted parts.
     pub fn dress(
         car_types: &[ob_assets::car::CarType],
-        parts: &ob_formats::formats::parts::PartDb,
+        parts: &ob_formats::formats::part_data::PartDb,
         perf: (&[ob_assets::performance::Package], &[(String, Vec<u8>)], Option<ob_sim::ai::route::HumanPerf>),
         ai: &AiData,
         p: &mut EncounterPick,

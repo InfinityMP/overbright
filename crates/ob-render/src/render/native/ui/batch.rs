@@ -82,17 +82,17 @@ impl UiRenderer {
         // under Wine as 121,194,194,194,121 across its edge, not the
         // alpha-blended 7,75,192,192,192,75,7 the clone drew. Flat colours
         // and rendered textures blend by alpha, untested.
-        use ob_formats::formats::texture::Blend;
+        use ob_formats::formats::texture_data::Blend;
         // Each quad's texture, looked up once (`tex_of`).
         let tex_of = |q: &Quad| q.texture.and_then(|h| assets.textures.get(&h));
-        let blend_of = |t: Option<&ob_formats::formats::texture::Texture>| match t.map(|t| t.blend) {
+        let blend_of = |t: Option<&ob_formats::formats::texture_data::Texture>| match t.map(|t| t.blend) {
             Some(Blend::Additive) => 1,
             Some(Blend::DestAlpha) => 2,
             Some(Blend::DestAlphaAdditive) => 3,
             Some(Blend::None) => 5,
             _ => 0,
         };
-        let tested = |t: Option<&ob_formats::formats::texture::Texture>| t.is_some_and(|t| t.alpha_test);
+        let tested = |t: Option<&ob_formats::formats::texture_data::Texture>| t.is_some_and(|t| t.alpha_test);
         // Destination alpha: the frame function ends (0x5CBA9F..0x5CBAE6)
         // with COLORWRITEENABLE 8 (alpha alone) and a full-screen quad of
         // colour 0 (0x5C7150), so the front end draws over alpha 0 and its
@@ -329,7 +329,7 @@ fn scene_bar_bands(
 /// fill, spans the target).
 fn quad_pieces(
     q: &Quad,
-    qt: Option<&ob_formats::formats::texture::Texture>,
+    qt: Option<&ob_formats::formats::texture_data::Texture>,
     frame: &crate::render::display::UiFrame,
     boxed: bool,
     hairline: f32,

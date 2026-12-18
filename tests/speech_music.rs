@@ -5,11 +5,11 @@ mod common;
 
 use ob_audio::audio::music::Mpf;
 use ob_audio::audio::{schl, speech};
-use ob_formats::formats::viv::Viv;
+use ob_asset_format::sound_archive::SoundArchive;
 
-fn viv() -> Viv {
+fn viv() -> SoundArchive {
     let root = common::game_root();
-    Viv::mount_game(&root).expect("mounting the game's archives")
+    SoundArchive::mount_game(&root).expect("mounting the game's archives")
 }
 
 fn rms(s: &[f32]) -> f32 {

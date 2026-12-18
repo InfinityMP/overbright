@@ -7,11 +7,10 @@ license.workspace = true
 publish = false
 build = "build.rs"
 
-# The settings store (`qol`), the extras' and the pad's options. On ob-core and ob-formats only; no window or audio
+# The settings store (`qol`), the extras' and the pad's options. On ob-core only; no window or audio
 # crate (the GPU's adapter facts are plain values the renderer converts), checked by scripts/checks/crate_layers.sh.
 [dependencies]
 ob-core = { path = "../ob-core" }
-ob-formats = { path = "../ob-formats" }
 env_logger.workspace = true
 glam.workspace = true
 log.workspace = true
@@ -19,7 +18,9 @@ log.workspace = true
 [dev-dependencies]
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "../ob-testkit" }
+# The original's save format, for the test that saves stay its own files byte for byte.
+ob-formats = { path = "../ob-formats" }
 
 [features]
 # The developer harness's hooks (the root package's `dev-harness` turns it on).
-dev-harness = ["ob-core/dev-harness", "ob-formats/dev-harness"]
+dev-harness = ["ob-core/dev-harness"]

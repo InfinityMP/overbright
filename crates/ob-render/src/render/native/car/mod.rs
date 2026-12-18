@@ -14,7 +14,7 @@ pub(crate) use self::shader_variants::{
 };
 use ob_assets::car::{Car, CarMaterialConstants, WheelPose};
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::texture::Blend;
+use ob_formats::formats::texture_data::Blend;
 use crate::render::{DEPTH_FORMAT, Gpu, upload_rgba, upload_texture_for};
 
 // Refactor: car.rs split (native/car/*), car_shader_variants.rs,
@@ -110,7 +110,7 @@ pub(crate) struct Draw {
 /// `CarRenderer::textures`, the texture and its relief regions.
 struct SurfaceJob {
     texture: usize,
-    t: ob_formats::formats::texture::Texture,
+    t: ob_formats::formats::texture_data::Texture,
     regions: Vec<ob_assets::surface_maps::CarRegion>,
 }
 
@@ -527,7 +527,7 @@ mod paint_tests {
     fn every_paint_part_has_its_finish_type() {
         let root = crate::testkit::game_root();
         let data = std::fs::read(root.join("GLOBAL/GLOBALB.BUN")).unwrap();
-        let db = ob_formats::formats::parts::PartDb::load(&data).unwrap();
+        let db = ob_formats::formats::part_data::PartDb::load(&data).unwrap();
         let materials = ob_assets::car::parse_light_materials(&data);
         let mut seen = std::collections::HashMap::<PaintType, usize>::new();
         let mut after = None;

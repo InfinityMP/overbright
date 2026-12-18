@@ -1,4 +1,4 @@
-use ob_formats::formats::bundle::{read_u16, read_u32};
+use ob_asset_format::game_tables::ChallengeRecord;
 use ob_formats::formats::hash::bin_hash;
 
 /// A world challenge (career chunk 0x34A1B, 0x18 bytes, 28 records;
@@ -30,23 +30,23 @@ pub struct MagTrigger {
     pub slots: [u8; 3],
 }
 
-/// The trigger table (0x34A1B); `string` reads the career's string pool.
-pub fn parse_triggers(body: &[u8], string: impl Fn(u32) -> String) -> Vec<MagTrigger> {
-    body.chunks_exact(0x18)
-        .map(|r| MagTrigger {
-            name: bin_hash(&string(read_u16(r, 0) as u32)),
-            marker: bin_hash(&string(read_u16(r, 2) as u32)),
-            stage: read_u16(r, 4) as i16,
-            condition: r[6],
-            count: r[7],
-            message: read_u32(r, 8),
-            milestone: read_u32(r, 0xC),
-            time: read_u32(r, 0x10) as i32,
-            kind: r[0x14],
-            part: r[0x15],
-            slots: [r[0x15], r[0x16], r[0x17]],
-        })
-        .collect()
+/// The trigger of a record of the table.
+impl From<ChallengeRecord> for MagTrigger {
+    fn from(r: ChallengeRecord) -> MagTrigger {
+        MagTrigger {
+            name: bin_hash(&r.name),
+            marker: bin_hash(&r.marker),
+            stage: r.stage,
+            condition: r.condition,
+            count: r.count,
+            message: r.message,
+            milestone: r.milestone,
+            time: r.time,
+            kind: r.kind,
+            part: r.slots[0],
+            slots: r.slots,
+        }
+    }
 }
 
 /// The counters 0x5338D0 cycles its generic texts by: magazines

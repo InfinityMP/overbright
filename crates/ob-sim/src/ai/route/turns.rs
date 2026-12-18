@@ -8,7 +8,7 @@ use glam::Vec2;
 
 use super::walk::{FuturePoint, Turn};
 use super::{DECEL, DECEL_SUV, GRIP, GRIP_SUV, MAX_POINTS, RacerRoute, TURN_CAP, curvature, hermite, path::lane_room};
-use ob_formats::formats::ai_routes::{RouteFile, lane, lane_offset};
+use ob_formats::formats::route_data::{RouteFile, lane, lane_offset};
 
 /// 0x41EE20's clearance unit: √(5² · 0.5) (0x783C80, 0x784260).
 const APEX_IN: f32 = 3.535_534;

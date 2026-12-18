@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use glam::{Vec2, Vec3};
 
 use super::tracks::Track;
-use ob_formats::formats::bundle::{chunks, read_f32, read_u16, read_u32};
+use ob_asset_format::route_files::{self, Checkpoints};
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::roads::{RoadNet, RoadRoute};
+use ob_formats::formats::road_data::RoadRoute;
 
 /// A placed marker (TrackPosMarkers*.bin, chunk 0x34146 after 16 bytes:
 /// 0x30-byte records `u32 11, u32 11, u32 name hash, u32 0, f32 x, y, z,
@@ -29,16 +29,9 @@ pub struct Marker {
 
 pub fn load_markers(path: &Path) -> Result<Vec<Marker>> {
     let data = ob_core::game_fs::read_route(path).with_context(|| format!("reading {}", path.display()))?;
-    let body = data.get(16..).unwrap_or(&[]);
-    Ok(body
-        .chunks_exact(0x30)
-        .map(|r| Marker {
-            name: read_u32(r, 8),
-            position: Vec3::new(read_f32(r, 16), read_f32(r, 20), read_f32(r, 24)),
-            heading: read_u16(r, 32) as f32 * std::f32::consts::TAU / 65536.0,
-            track: read_u16(r, 36),
-            slot: read_u32(r, 12),
-        })
+    Ok(route_files::markers(&data)
+        .into_iter()
+        .map(|m| Marker { name: m.name, position: m.position, heading: m.heading, track: m.track, slot: m.slot })
         .collect())
 }
 
@@ -83,30 +76,13 @@ pub fn route_path(root: &Path, track: &Track) -> PathBuf {
     ob_core::game_fs::path(root, &format!("TRACKS/ROUTES{}/Paths{}.bin", track.region, track.number))
 }
 
-/// A track's route. The checkpoints are the track's record in the paths
-/// file's 0x3414C table (0x110-byte records: u16 track, u8 count, u8 loop
-/// flag, u8 branches (the road also takes the ways off the route that come back to it, 0x5E5BC0), u8 width?, u16 —, then up to 33 × (f32 x, f32 y); read at
-/// 0x5D9AA0); markers come from the region's TrackPosMarkersAll.bin.
+/// A track's route. The checkpoints are the track's record in the paths file ([`route_files::checkpoints`]); markers come
+/// from the region's TrackPosMarkersAll.bin.
 /// `backward` runs the route the other way with the Backward markers.
 pub fn load_route(root: &Path, track: &Track, backward: bool) -> Result<Route> {
     let path = route_path(root, track);
     let data = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
-    let mut checkpoints = Vec::new();
-    let mut loops = false;
-    let mut branches = false;
-    ob_formats::formats::bundle::walk(chunks(&data, 0), &mut |c| {
-        if c.id == 0x3414C && checkpoints.is_empty() {
-            for r in c.body.chunks_exact(0x110) {
-                if read_u16(r, 0) == track.number {
-                    let count = (r[2] as usize).min(33);
-                    loops = r[3] != 0;
-                    branches = r[4] != 0;
-                    checkpoints =
-                        (0..count).map(|k| Vec2::new(read_f32(r, 8 + k * 8), read_f32(r, 12 + k * 8))).collect();
-                }
-            }
-        }
-    });
+    let Checkpoints { points: mut checkpoints, loops, branches } = route_files::checkpoints(&data, track.number);
     anyhow::ensure!(checkpoints.len() >= 2, "no checkpoints for track {} in {}", track.number, path.display());
     if backward {
         checkpoints.reverse();
@@ -125,7 +101,7 @@ pub fn load_route(root: &Path, track: &Track, backward: bool) -> Result<Route> {
     let finish_heading = mine().find(|m| m.name == named("FinishLine")).map(|m| m.heading);
     // The road through the checkpoints; the checkpoints themselves stand
     // in if the network has no way through (none of the game's tracks).
-    let mut net = RoadNet::parse(&data);
+    let mut net = route_files::road_net(&data);
     // The race's barriers close their road records first (0x578070).
     let n = track.number as i16;
     net.close_barriers(&[&format!("BARRIERS_{n}"), &format!("PLAYER_BARRIERS_{n}")]);

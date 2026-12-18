@@ -8,9 +8,8 @@
 //! the call relocations, the pointer relocations and the event table.
 
 pub use crate::audio::codec::eaxa::decode_eaxa;
-use ob_formats::formats::bundle::read_u32;
-
-pub use ob_formats::formats::abk::{Module, SampleInfo, tags};
+use ob_formats::formats::bank_data::{Module, SampleInfo};
+use ob_formats::formats::reader::read_u32;
 
 #[derive(Clone, Debug, Default)]
 pub struct Bank {
@@ -26,7 +25,7 @@ pub struct Bank {
 
 impl Bank {
     pub fn parse(data: Vec<u8>) -> Option<Bank> {
-        let i = ob_formats::formats::abk::Index::parse(&data)?;
+        let i = ob_asset_format::audio::bank_tables(&data)?;
         Some(Bank {
             bank: i.bank,
             samples: i.samples,

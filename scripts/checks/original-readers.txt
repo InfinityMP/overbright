@@ -6,16 +6,20 @@
 #                        reader helper, the name hash, the player's own formats and the mod formats are not among them)
 # depends CRATE          the crate has ob-formats in its [dependencies]
 # uses CRATE MODULE...   the parser modules the crate names outside test code
-reader abk ai_routes bundle camera_tracks collision comp eagl effects fe_font feng huff jdlz lights magazines parameter_map parts roads scenery smackable solid texture texture_anim tpf track viv visibility vp6 world_anim zam
+reader abk ai_routes bundle camera_tracks collision comp eagl effects fe_font feng huff jdlz lights magazines parameter_map parts roads scenery smackable solid texture texture_anim tpf track viv visibility world_anim zam
+# The decoders of bitstreams the open files store unchanged (ob_formats::codecs: VP6, the EA audio header's tags; ob_audio::audio::codec: EA-XA,
+# MicroTalk, EALayer3) are no readers: they take a frame, a block or a header as a slice and know no container (import.md §4.3).
 depends nfsu2
 depends ob-asset-format
 depends ob-assets
+# ob-audio names no parser; it needs ob-formats for the engine's tables (exe_tables), the bitstream decoders' tags and the plain data types
 depends ob-audio
+# ob-launcher names no parser; it needs ob-formats for the player's saves (native_save), ZIP files, TexWizard packs and the name hash
 depends ob-launcher
+# ob-map, ob-menus, ob-render, ob-sim and ob-world name no parser; they need ob-formats for the plain data types, the name hash, the player's own files (native_save, ZIP) and the road edits
 depends ob-map
 depends ob-menus
 depends ob-render
-depends ob-settings
 depends ob-sim
 depends ob-world
 # ob-testcity writes the original's layouts from its own numbers (#92), so the generated files go through every reader the game has; it reads no file of the original
@@ -23,7 +27,7 @@ depends ob-testcity
 depends ob-studio
 depends ob-studio-gui
 uses examples ai_routes bundle jdlz texture tpf
-uses nfsu2 ai_routes bundle huff jdlz magazines parts solid texture viv
+uses nfsu2 ai_routes bundle huff jdlz magazines parts solid texture
 # the roads kind's Eq1 model runs today's parsers on the original (graduate::Kind::load_original), as the meshes kind does with solid; the same for the world kind (scenery), the textures kind (texture) and the track-markers kind (track)
 # the magazines kind's Eq1 model and its open-file reader run the magazine parser on the original's chunks (the files are still read in the original encoding where no set is mounted; #97)
 # the world-lighting kind's Eq1 model and its fallback readers (lighting::parameter_maps, lighting::OpenPacks: the original's bytes where no set is mounted) run the light, flare and parameter-map parsers; the game, render and asset crates read lights and fog through ob-assets (#97)
@@ -33,17 +37,11 @@ uses nfsu2 ai_routes bundle huff jdlz magazines parts solid texture viv
 # the audio, audio-streams, movies and movie-table kinds' Eq1 models (abk, mixmap_data, mpf, speech_data, movie: the same parsers the audio engine and the movie player call, moved out of ob-audio and ob-assets so the open-file importer reads the original with them; #97)
 # the camera-tracks kind's Eq1 model and its fallback loader (cameras::groups: the original's bytes where no set is mounted) run the camera parser; the game, the world and sim crates read cameras through ob-assets (#97)
 # the strings, text and animation kinds' Eq1 models and their fallback readers (anim::Objects, anim::parts: the original's bytes where no set is mounted) run the animation-object parsers, which also decode the open .eagl files; the asset and sim crates read animations through ob-asset-format (#97)
-uses ob-asset-format abk ai_routes bundle camera_tracks eagl effects fe_font feng jdlz magazines parameter_map roads scenery smackable solid texture tpf track visibility viv zam
-uses ob-assets bundle collision jdlz magazines parts scenery solid texture texture_anim tpf track viv vp6
-uses ob-audio abk bundle viv
-uses ob-map bundle collision roads tpf
-uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
-uses ob-render ai_routes bundle solid texture
-uses ob-sim ai_routes bundle parts roads texture
+# the game's own readers (route_files, game_tables, scene_files) run the route, road, part-table, mesh and texture parsers on the bytes game_fs gives: what a mounted set makes, or the original's where none is mounted; the sim, world, map, menu and render crates read through them (#97)
+uses ob-asset-format abk ai_routes bundle camera_tracks eagl effects fe_font feng jdlz magazines parameter_map parts roads scenery smackable solid texture tpf track visibility viv zam
+uses ob-assets bundle collision jdlz magazines parts scenery solid texture texture_anim tpf track
 # ob-studio collision: the car importer checks an imported car folder for its collision volume (an importer reads the original encoding by design).
 # ob-studio ai_routes: the road editor draws and checks the region's route file with the mod's edits applied, the network as the game will read it (ob_studio::roads).
-uses ob-studio ai_routes bundle collision jdlz magazines parts roads solid texture viv
+uses ob-studio ai_routes bundle collision jdlz magazines parts roads solid texture
 uses ob-studio-gui roads
-# ob-world carries the simulation code moved out of the game, which reads the road, AI-route and camera-track data directly until those kinds graduate
-uses ob-world ai_routes bundle parts roads
 uses ob-testcity collision parts texture

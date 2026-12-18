@@ -46,12 +46,12 @@ impl Arrays {
 
 /// The arrays for `sources` (a slot each; None the white stand-in): the
 /// slots grouped by shape in slot order, at most `max_layers` an array.
-pub(crate) fn arrays(sources: &[Option<&ob_formats::formats::texture::Texture>], bc: bool, max_layers: usize) -> Arrays {
+pub(crate) fn arrays(sources: &[Option<&ob_formats::formats::texture_data::Texture>], bc: bool, max_layers: usize) -> Arrays {
     arrays_impl(sources, bc, max_layers, None)
 }
 
 pub(crate) fn arrays_with_pack(
-    sources: &[Option<&ob_formats::formats::texture::Texture>],
+    sources: &[Option<&ob_formats::formats::texture_data::Texture>],
     bc: bool,
     max_layers: usize,
     max_dimension: u32,
@@ -60,7 +60,7 @@ pub(crate) fn arrays_with_pack(
 }
 
 fn arrays_impl(
-    sources: &[Option<&ob_formats::formats::texture::Texture>],
+    sources: &[Option<&ob_formats::formats::texture_data::Texture>],
     bc: bool,
     max_layers: usize,
     max_dimension: Option<u32>,
@@ -159,7 +159,7 @@ pub(crate) fn file_geometry(file: &CacheFile) -> Option<(Bytes, Bytes)> {
 /// checked by gathering it back.
 pub(crate) fn texture_map(
     arrays: &Arrays,
-    sources: &[Option<&ob_formats::formats::texture::Texture>],
+    sources: &[Option<&ob_formats::formats::texture_data::Texture>],
 ) -> Vec<(u32, Vec<ob_core::cache::TexturePiece>)> {
     use rayon::prelude::*;
     sources
@@ -278,7 +278,7 @@ impl Cached {
     /// The same data made from `world` now, slot for slot as cached
     /// (`--verify-cache`): whether every byte matches.
     pub(crate) fn matches(&self, world: &World) -> bool {
-        let sources: Option<Vec<Option<&ob_formats::formats::texture::Texture>>> = self
+        let sources: Option<Vec<Option<&ob_formats::formats::texture_data::Texture>>> = self
             .meta
             .slot_hashes
             .iter()
@@ -396,7 +396,7 @@ mod tests {
     /// for another pack fingerprint or another device's layout.
     #[test]
     fn pack_arrays_round_trip_and_key() {
-        use ob_formats::formats::texture::{Blend, PixelFormat, Texture};
+        use ob_formats::formats::texture_data::{Blend, PixelFormat, Texture};
         use crate::render::prepared;
         use ob_core::cache::{CacheFile, write_now};
         let dir = std::env::temp_dir().join(format!("nfsu2-cache-pack-{}", std::process::id()));

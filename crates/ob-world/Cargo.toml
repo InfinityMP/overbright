@@ -13,6 +13,7 @@ build = "build.rs"
 [dependencies]
 ob-core = { path = "../ob-core" }
 ob-formats = { path = "../ob-formats" }
+ob-asset-format = { path = "../ob-asset-format" }
 ob-map = { path = "../ob-map" }
 ob-assets = { path = "../ob-assets" }
 ob-sim = { path = "../ob-sim" }

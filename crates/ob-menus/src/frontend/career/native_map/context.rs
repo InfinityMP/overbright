@@ -37,7 +37,7 @@ pub struct NativeContext {
     pub cars: HashMap<u32, String>,
     pub stock: HashMap<String, Vec<u32>>,
     /// The game's part database (for the owned-part bits' part order).
-    pub db: Option<ob_formats::formats::parts::PartDb>,
+    pub db: Option<ob_formats::formats::part_data::PartDb>,
     /// Each car type's stock paint (car type +0x84C).
     pub paints: HashMap<String, u32>,
     /// Each stage record's definition number (+0xFD; 0 without one).
@@ -62,19 +62,19 @@ static NATIVE_CONTEXT: std::sync::OnceLock<NativeContext> = std::sync::OnceLock:
 impl NativeContext {
     pub fn new(root: &Path, data: &CareerData) -> NativeContext {
         let g = ob_core::game_fs::read(root, "GLOBAL/GLOBALB.BUN").ok();
-        let db = g.as_ref().and_then(|g| ob_formats::formats::parts::PartDb::load(g).ok());
+        let db = g.as_ref().and_then(|g| ob_asset_format::game_tables::part_db(g).ok());
         let types = g.as_ref().and_then(|g| ob_assets::car::parse_car_types(g).ok()).unwrap_or_default();
         NativeContext::build(data, db.as_ref(), &types)
     }
 
     /// Set once at start-up from the game's own part database.
-    pub fn init_with(data: &CareerData, db: &ob_formats::formats::parts::PartDb, types: &[ob_assets::car::CarType]) {
+    pub fn init_with(data: &CareerData, db: &ob_formats::formats::part_data::PartDb, types: &[ob_assets::car::CarType]) {
         let _ = NATIVE_CONTEXT.set(NativeContext::build(data, Some(db), types));
     }
 
     fn build(
         data: &CareerData,
-        db: Option<&ob_formats::formats::parts::PartDb>,
+        db: Option<&ob_formats::formats::part_data::PartDb>,
         types: &[ob_assets::car::CarType],
     ) -> NativeContext {
         let events = data.events.iter().map(|e| (e.unlock, e.stage, e.category, e.suv)).collect();

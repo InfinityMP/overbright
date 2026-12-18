@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{Vec2, Vec3};
 
-use ob_formats::formats::collision::{BarrierGroup, CollisionFace, FLAG_TALL};
+use ob_formats::formats::collision_data::{BarrierGroup, CollisionFace, FLAG_TALL};
 
 /// How far drawn scenery may stand from a wall and still count as the
 /// wall's look (a facade's skin sits up to about a metre off its wall).
@@ -555,7 +555,7 @@ fn closest_on_triangle(p: Vec3, t: &[Vec3; 3]) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::collision::{FLAG_QUAD, FLAG_WALL};
+    use ob_formats::formats::collision_data::{FLAG_QUAD, FLAG_WALL};
 
     /// A face with corners `v` (z as given; a tall wall's as the game
     /// replaces them).

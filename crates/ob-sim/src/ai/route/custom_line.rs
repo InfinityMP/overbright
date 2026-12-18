@@ -6,7 +6,7 @@
 
 use glam::Vec2;
 
-use ob_formats::formats::ai_routes::{ControlPoint, Junction, PointGrid, RouteFile, RouteRecord};
+use ob_formats::formats::route_data::{ControlPoint, Junction, PointGrid, RouteFile, RouteRecord};
 use ob_map::tools::map::ai_line::{HALF_WIDTH, LINK_FLAGS, POINT_FLAGS, RECORD_FLAGS, RUN_ON, curve};
 
 /// The control points of a drawn line: positions on `curve`, heights from `z`, half widths from `wide`, tangents along the curve, segment

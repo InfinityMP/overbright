@@ -1,5 +1,5 @@
 use ob_sim::ai::gps::{FRAME_WORK, Follower, MODE_PLAYER, Router};
-use ob_formats::formats::ai_routes::RouteFile;
+use ob_formats::formats::route_data::RouteFile;
 use glam::{Vec2, Vec3};
 
 /// The engaged GPS (0x838590: +0 the target's hash, +0x10 its point, +0x20

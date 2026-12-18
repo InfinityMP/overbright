@@ -3,7 +3,7 @@
 
 use wgpu::util::DeviceExt;
 
-use ob_formats::formats::texture::Scroll;
+use ob_formats::formats::texture_data::Scroll;
 use crate::render::{BOUND_ARRAYS, lamps, scroll_params, surface, wet_road};
 
 /// A world texture's bind group: the texture, the sampler and its scroll

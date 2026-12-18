@@ -94,7 +94,7 @@ impl GpuSmoke {
         gpu: &Gpu,
         params: TierParams,
         library: &Library,
-        textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
+        textures: &std::collections::HashMap<u32, ob_formats::formats::texture_data::Texture>,
     ) -> GpuSmoke {
         let device = &gpu.device;
         let buffer = |label, size: u64, usage| {

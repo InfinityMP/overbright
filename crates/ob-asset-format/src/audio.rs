@@ -142,6 +142,17 @@ pub struct Slot {
     pub data_size: u64,
 }
 
+/// The tables the audio engine plays a bank image from: its samples, event modules and events; `None` for a file that is
+/// not a bank. The image is the stored `.bin` item of a base set and the original's `.abk` alike, so this reads both.
+pub fn bank_tables(image: &[u8]) -> Option<Index> {
+    Index::parse(image)
+}
+
+/// The words the audio engine reads of a mix map file (`SOUND/MIXMAPS/*.mxb`, which a base set gives back byte for byte).
+pub fn mix_map(file: &[u8]) -> Option<Raw> {
+    Raw::parse(file)
+}
+
 /// What a bank's TOML holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BankIndex {
