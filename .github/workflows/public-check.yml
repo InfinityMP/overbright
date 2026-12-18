@@ -1,5 +1,6 @@
 # The public determinism check (issue #705, docs/developing/checks.md "The public determinism check"): the same-everywhere
-# math's test vectors and a synthetic car on a generated flat world, one hash per tick, with no game files. The tests pin
+# math's test vectors, a synthetic car on a generated flat world and the generated test city (issue #92: the AI drives one
+# lap of it), one hash per tick, with no game files. The tests pin
 # their digests, so a run on any system that differs fails. Ready for hosted Linux and Windows runners; it stays off until
 # the maintainer enables hosted runners (#691): it runs only by hand (workflow_dispatch) for now.
 name: Public determinism check
@@ -31,12 +32,23 @@ jobs:
       - name: The synthetic car, a hash per tick
         shell: bash
         env:
-          PUBLIC_CHECK_OUT: ticks-${{ matrix.os }}.txt
+          PUBLIC_CHECK_OUT: ${{ github.workspace }}/ticks-${{ matrix.os }}.txt
         run: cargo test --release --locked -p ob-world --test public_check -- --test-threads 1 --nocapture
+      - name: Generate the test city
+        shell: bash
+        run: cargo run --release --locked -p ob-testcity --example gen -- city
+      - name: The test city, a lap by the AI, a hash per tick
+        shell: bash
+        env:
+          PUBLIC_CHECK_CITY_DIR: ${{ github.workspace }}/city
+          PUBLIC_CHECK_CITY_OUT: ${{ github.workspace }}/city-ticks-${{ matrix.os }}.txt
+        run: cargo test --release --locked -p ob-world --test public_check_city -- --test-threads 1 --nocapture
       - name: Keep the per-tick hashes
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ticks-${{ matrix.os }}
-          path: ticks-${{ matrix.os }}.txt
+          path: |
+            ticks-${{ matrix.os }}.txt
+            city-ticks-${{ matrix.os }}.txt
           if-no-files-found: ignore

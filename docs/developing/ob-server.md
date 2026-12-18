@@ -118,6 +118,20 @@ burst, then 1,800 a minute. Per key: 10 submissions in a burst, then 60 an hour,
 The program prints its address, the certificate's fingerprint (in groups of four, as the launcher shows it), the store's path and the retention. Keep `--identity`: a player's key
 belongs to the server's certificate, so a new certificate makes every player new.
 
+The first start on a new store prints the **first-run text** (`ob_server::kit::first_run_text`): what the store keeps, that the
+operator is responsible, the retention in force and where the notice template is (`docs/server-privacy.md`). It is shown when the
+store file did not exist before the start, never again for that file.
+
+The **container image** is `deploy/server/Containerfile` (a build stage from the source or a `prebuilt` folder of the two
+programs; the image is Debian slim with `ob-server` and `ob-verify-worker`, user 10001, `/data` for the state, an empty `/game` for
+the operator's own copy, no game file ever copied in). Its entrypoint is the verified-play server on UDP 27040 with `--store
+/data/runs.sqlite --identity /data/server.id`; `OVERBRIGHT_SERVER_GAME_DIR=/game` turns trials on. The service unit files are
+`deploy/server/ob-server.service` (system service) and `ob-server-container.service` (rootless podman user service).
+`ob-server sandbox-check [--worker PATH] [--game-dir DIR]` starts the worker as the server does and exits 1 unless Landlock and
+the allowlist are both in force; the per-address limits use the address QUIC proved (`remote_address()` of a retried connection),
+so the image runs with `--network=pasta`. `scripts/checks/server_image.sh` is the check ([checks.md](checks.md#the-server-image-server_imagesh-in-full-735)); its test client
+is `crates/ob-server/examples/test_client.rs`.
+
 Tests: `crates/ob-server/tests/verified.rs` (loopback QUIC: sign-in with a key from a key store, a forged signature,
 a signature replayed on another connection and one made for another server refused, a duplicate run stored once, the
 size cap, the rate limits on messages, submissions and connections, a wrong pin, a silent client dropped), the

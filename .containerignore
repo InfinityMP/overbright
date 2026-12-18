@@ -1,0 +1,42 @@
+# What `podman build -f deploy/server/Containerfile .` sends into the build (the server image's build stage compiles
+# the source; nothing else of this folder belongs in an image). Also read by docker as .dockerignore if it is copied.
+# Build output and history
+target/
+**/target/
+.git/
+.github/
+# Anything that could be game files or private: the original game's folders and file kinds, the maintainer's private set,
+# saves, caches and local settings.
+*.exe
+*.dll
+*.bun
+*.lzc
+*.viv
+*.fng
+*.tpk
+*.bin
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.id
+*.pem
+*.key
+.env
+.env.*
+**/.env
+scripts/local.env
+private/
+**/private/
+**/OB_PRIVATE*
+GLOBAL/
+CARS/
+TRACKS/
+LANGUAGES/
+MOVIES/
+SOUND/
+FRONTEND/
+**/.claude/
+**/.codex/
+# Screenshots, documents and releases are not source of the programs
+docs/screenshots/
+docs/*.png

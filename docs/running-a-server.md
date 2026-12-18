@@ -72,10 +72,11 @@ The protocol's own account is in [the verified-play protocol](developing/verifie
    path and the retention it will apply. Give players the `IP:PORT` and the fingerprint; the launcher's Online page pins
    it the first time they test the server, and they can compare it by eye.
 4. Open the UDP port in your firewall (`sudo ufw allow 27040/udp`, or the same in your provider's panel).
-5. Run it as a service. A unit that restarts it and gives it only its own folder:
+5. Run it as a service. The unit file is `deploy/server/ob-server.service` in the source: it restarts the server and gives
+   it only its own folder (edit the paths if yours differ):
 
    ```
-   # /etc/systemd/system/ob-server.service
+   # deploy/server/ob-server.service, installed as /etc/systemd/system/ob-server.service
    [Unit]
    Description=Overbright verified-play server
    After=network-online.target
@@ -100,7 +101,10 @@ The protocol's own account is in [the verified-play protocol](developing/verifie
    WantedBy=multi-user.target
    ```
 
+   `sudo install -m 0644 deploy/server/ob-server.service /etc/systemd/system/`, then
    `sudo systemctl daemon-reload && sudo systemctl enable --now ob-server`; `journalctl -u ob-server -f` follows the log.
+   The first time the server starts on a new store it prints a text in the log: what it keeps, that you are responsible
+   for it, and where the [notice template](server-privacy.md) is. It is shown once, for the new store file.
 
 **Keep `--identity`.** A player's key belongs to the server's certificate. Without the file every start makes a new
 certificate, and every player becomes a new player with a new key (the server says so at its start). Back it up with
@@ -108,29 +112,47 @@ the store.
 
 ## Set up in a container
 
-The same program in a container, with the state and your game copy as volumes. This is the shape; it has not been
-built by the project's checks yet (open), so test it before you rely on it:
+The same program in a container image, with the state and your game copy as mounts. The image is defined in
+`deploy/server/Containerfile`; it holds the server and its verify worker on a small Debian base, runs as a user that is not
+root, and **never holds game files**: your copy of the game is mounted into the running container, read-only, and stays on
+your machine. The project's checks build this image, start it rootless with a read-only root, connect a test client and stop
+it cleanly (`scripts/checks/server_image.sh`).
 
 ```
-# Containerfile
-FROM docker.io/library/rust:1-bookworm AS build
-COPY . /src
-RUN cd /src && cargo build --release -p ob-server -p ob-verify-worker
-
-FROM docker.io/library/debian:bookworm-slim
-COPY --from=build /src/target/release/ob-server /src/target/release/ob-verify-worker /usr/local/bin/
-RUN useradd --system --uid 10001 --home /data ob-server && install -d -o ob-server /data
-USER ob-server
-VOLUME /data
-EXPOSE 27040/udp
-ENTRYPOINT ["ob-server", "--verified", "--store", "/data/runs.sqlite", "--identity", "/data/server.id", \
-            "--game-dir", "/game", "--port", "27040"]
+podman build -t ob-server -f deploy/server/Containerfile .
 ```
 
+builds the programs inside the build from the source (it needs the network for the base image and the crates).
+`--build-arg PROGRAMS=prebuilt` with a folder holding `ob-server` and `ob-verify-worker` as the build context packs programs
+you already have (built for glibc 2.36 or older, as a release's Linux programs are). Then, as the user that runs it
+(no root needed):
+
 ```
-podman build -t ob-server .
-podman run -d --name ob-server -p 27040:27040/udp -v ob-data:/data -v /srv/nfsu2:/game:ro ob-server
+mkdir -p ~/ob-server-data
+podman run -d --name ob-server --network=pasta --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+    --cap-drop=all --security-opt no-new-privileges --userns=keep-id:uid=10001,gid=10001 --user 10001:10001 \
+    -p 27040:27040/udp -v ~/ob-server-data:/data -v /srv/nfsu2:/game:ro \
+    -e OVERBRIGHT_SERVER_GAME_DIR=/game ob-server
+podman logs ob-server        # the first-run text, the address and the certificate fingerprint
 ```
+
+**Keep `--network=pasta`.** The server limits what one address may do (connections a minute, open connections). Rootless podman's
+older network modes (rootlessport with slirp4netns) can show every player as the same address, and then the limits would hit
+everybody at once; pasta keeps each player's own address (its documented behaviour). The project's check runs the server this way and fails when
+the server sees an address that is neither the client's nor pasta's own gateway; a test client on the same machine is shown as
+that gateway (169.254.1.2), so a remote player's address is not something one machine can confirm. **Check the sandbox once** with the container running: `podman exec ob-server ob-server sandbox-check`. It starts the verify
+worker as the server does for a run and must say `sandbox: complete`; if it says the lockdown is not complete, the container
+runtime or the kernel blocks Landlock or the system-call filter, and the server would refuse every run (fix that rather than
+turning the sandbox off). On a machine without game files it is a probe of the lockdown, not a verified run.
+
+Leave out the `/game` mount and the `-e` line to keep runs only, without trials. `podman stop ob-server` ends it cleanly
+(exit code 0). The operator's commands run in the same image:
+`podman run --rm --userns=keep-id:uid=10001,gid=10001 --user 10001:10001 -v ~/ob-server-data:/data --entrypoint ob-server ob-server players --store /data/runs.sqlite`
+(and `export`, `delete`, `ban`, `prune`, `backup`).
+
+As a service that starts at boot and restarts on failure, use `deploy/server/ob-server-container.service` (a user
+service: copy it to `~/.config/systemd/user/ob-server.service`, edit the two folders, then
+`systemctl --user daemon-reload && systemctl --user enable --now ob-server` and `loginctl enable-linger $USER`).
 
 If runs are refused with a message about the sandbox, the kernel or the container runtime is not allowing Landlock;
 fix that rather than turning the sandbox off.

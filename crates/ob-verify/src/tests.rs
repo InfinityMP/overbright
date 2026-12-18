@@ -373,3 +373,48 @@ fn damaged_files_are_refused_fast_and_never_panic() {
     );
     assert!(refused > cases.len() / 3);
 }
+
+/// The re-simulation budget (#727): a three-minute run verifies in 20 s or less on the reference CPU. A timing, so it is
+/// ignored in the ordinary test runs and run alone on a quiet machine by `scripts/checks/verify_budget.sh` (release
+/// build): it records a three-minute free-roam run of the check's car (10,800 ticks, every channel on, a hash per tick),
+/// verifies it `VERIFY_BUDGET_REPS` times (default 3) and prints the numbers. `VERIFY_BUDGET_SECONDS` (default 20)
+/// is the limit the median must keep. The synthetic car on a flat world costs less per tick than a race with traffic
+/// and rivals, so the lead's measurement also names a real recorded run's own ticks per second (docs/developing/verify.md).
+#[test]
+#[ignore = "a timing: run it alone on a quiet machine with scripts/checks/verify_budget.sh"]
+fn a_three_minute_run_verifies_within_the_budget() {
+    let env_num = |name: &str, default: f64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let (budget, reps) = (env_num("VERIFY_BUDGET_SECONDS", 20.0), env_num("VERIFY_BUDGET_REPS", 3.0) as usize);
+    let ticks = 3 * 60 * 60;
+    let t = std::time::Instant::now();
+    let run = record(ticks, 60);
+    let recorded = t.elapsed().as_secs_f64();
+    let mut times = Vec::new();
+    for _ in 0..reps.max(1) {
+        let t = std::time::Instant::now();
+        let r = check(&run);
+        times.push(t.elapsed().as_secs_f64());
+        assert!(r.verdict.is_identical(), "{}", r.verdict.words());
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = times[times.len() / 2];
+    println!(
+        "VERIFY_BUDGET: {ticks} ticks ({} s of racing), run file {} bytes {} lines; recorded in {recorded:.2} s",
+        ticks / 60,
+        run.len(),
+        run.lines().count()
+    );
+    println!(
+        "VERIFY_BUDGET: verified {} times in {:?} s; median {median:.2} s = {:.1} us a tick, {:.0} ticks a second; budget {budget} s",
+        times.len(),
+        times.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>(),
+        median / ticks as f64 * 1e6,
+        ticks as f64 / median
+    );
+    println!(
+        "VERIFY_BUDGET: {}{}",
+        if median <= budget { "within" } else { "OVER" },
+        if cfg!(debug_assertions) { " (a debug build: not a measurement, use --release)" } else { "" }
+    );
+    assert!(median <= budget, "median {median:.2} s is over the budget of {budget} s");
+}

@@ -11,6 +11,8 @@
 //! read or take over a join; it opens a channel only for an address that looked the room up, and only to that room's
 //! host; channels and bytes per channel are capped. Nothing is built into the game: players type its address.
 //!
+//! `ob-server sandbox-check` starts the verify worker as the server does and says whether its lockdown (Landlock, the
+//! system-call allowlist) is complete in this environment (a container runtime can block it).
 //! `ob-server prepare --game-dir DIR` checks the operator's own copy of the game and reads the data the simulation
 //! needs from it (the track table), then prints what it found; with `--game-dir DIR` (or `OVERBRIGHT_SERVER_GAME_DIR`)
 //! a running server uses that data for the minimum lap time and route progress checks. Without it the server says what
@@ -30,9 +32,50 @@
 use ob_server::{Server, ServerConfig};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+/// `ob-server sandbox-check [--worker PATH] [--game-dir DIR]`: starts the verify worker the way the server starts it for a
+/// run (same options, `--require-sandbox`) on a request that is not a run, and prints the layers of its lockdown (Landlock,
+/// the system-call allowlist). Exit 0 only when both are in force here: a container runtime or a kernel that blocks them
+/// makes the server refuse every run, and this says so before a player finds out. It needs no game files.
+fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<std::path::PathBuf>) {
+    use ob_verify_worker::pool::{WorkerCommand, WorkerLimits, run_one};
+    let mut worker: Option<std::path::PathBuf> = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--worker" => worker = args.next().map(Into::into),
+            "--game-dir" => game_dir = args.next().map(Into::into),
+            _ => usage(),
+        }
+    }
+    let program = worker.unwrap_or_else(|| {
+        let me = std::env::current_exe().unwrap_or_default();
+        me.with_file_name(if cfg!(windows) { "ob-verify-worker.exe" } else { "ob-verify-worker" })
+    });
+    if !program.is_file() {
+        eprintln!("ob-server: the verify worker {} is missing (give --worker PATH)", program.display());
+        std::process::exit(1);
+    }
+    // The folder the worker may read: the operator's copy when there is one, else the worker's own folder.
+    let data = game_dir.or_else(|| program.parent().map(Into::into)).unwrap_or_else(|| ".".into());
+    let cmd = WorkerCommand { program: program.clone(), args: vec!["--data".into(), data.into_os_string(), "--require-sandbox".into()] };
+    let v = run_one(&cmd, &WorkerLimits::default(), b"this is not a run file\n");
+    let words = v.sandbox.join("; ");
+    println!("verify worker {}: {words}", program.display());
+    let has = |w: &str| v.sandbox.iter().any(|x| x.starts_with(w));
+    let refused_for_sandbox = v.report.verdict.words().contains("sandbox");
+    if v.sandbox.is_empty() || refused_for_sandbox || !has("landlock: files read-only") || !has("seccomp: system-call allowlist") {
+        eprintln!(
+            "ob-server: the worker's lockdown is NOT complete here, so the server would refuse every run ({}; {})",
+            v.report.verdict.words(),
+            v.log.trim()
+        );
+        std::process::exit(1);
+    }
+    println!("sandbox: complete (a request that is not a run is refused in words: {})", v.report.verdict.words());
+}
+
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -106,6 +149,10 @@ fn main() {
     let mut cfg = ServerConfig::default();
     let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
     let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| a == "sandbox-check") {
+        args.next();
+        return sandbox_check(args, game_dir);
+    }
     if args.peek().is_some_and(|a| a == "prepare") {
         args.next();
         return prepare(args, game_dir);
@@ -468,6 +515,7 @@ fn run_verified(
         },
         None => println!("(no --identity: a new certificate each start, so every player gets a new key each start)"),
     }
+    let first_start = !store.exists();
     let mut db = match ob_server::run_store::RunStore::open(store, vs.config.store) {
         Ok(d) => d,
         Err(e) => {
@@ -475,6 +523,9 @@ fn run_verified(
             std::process::exit(1);
         }
     };
+    if first_start {
+        print!("{}", ob_server::kit::first_run_text(store, vs.config.retain_days));
+    }
     match game_dir {
         Some(dir) => vs.trials = Some(trials(dir, &mut db, trial_opts)),
         None => {
