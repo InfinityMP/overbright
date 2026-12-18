@@ -198,7 +198,7 @@ pub const SAVED_RACES: u32 = 0xC1_04E1_01;
 /// The title the saved-race strip gives an entry before the preset's own name is set.
 pub const SAVED_RACE: u32 = 0xC1_04E1_02;
 /// The host's pause menu item that lists the players the server removed.
-pub const LET_BACK_IN: u32 = 0xC1_04E1_03;
+pub const LET_BACK_IN: u32 = 0xC1_04E1_07;
 /// The title the removed-players strip gives an entry before the player's name is set.
 pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 /// The Quick Race mode strip's entry for a verified-play server's time trials (listed only with Online and verified
@@ -360,4 +360,54 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         TRIAL_ENTRY => "Time Trial",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both ids were once 0xC1_04E1_03, so the Enhancements row and the host's pause menu entry showed one text.
+    #[test]
+    fn outrun_road_gap_and_let_back_in_keep_their_own_text() {
+        assert_eq!(clone_label(OUTRUN_ROAD_GAP), Some("Outrun Road Gap"));
+        assert_eq!(clone_label(LET_BACK_IN), Some("Let Player Back In"));
+    }
+
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// No two custom label constants (`const NAME: u32 = 0xC1_....;`) anywhere in this crate share an id.
+    #[test]
+    fn custom_label_ids_are_unique() {
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut seen: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
+        let mut dups = Vec::new();
+        let mut count = 0;
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            for line in text.lines() {
+                let l = line.trim();
+                let Some(at) = l.find("const ") else { continue };
+                let rest = &l[at + 6..];
+                let Some((name, val)) = rest.split_once(": u32 = 0xC1") else { continue };
+                let hex: String = val.chars().take_while(|c| c.is_ascii_hexdigit() || *c == '_').collect();
+                let Ok(id) = u32::from_str_radix(&format!("C1{}", hex.replace('_', "")), 16) else { continue };
+                count += 1;
+                if let Some(prev) = seen.insert(id, name.to_string()) {
+                    dups.push(format!("{prev} and {name} share {id:#010X}"));
+                }
+            }
+        }
+        assert!(count > 50, "scan found only {count} constants");
+        assert!(dups.is_empty(), "duplicate label ids: {dups:?}");
+    }
 }
