@@ -2,7 +2,8 @@
 
 use anyhow::{Context, Result, bail};
 
-use super::model::*;
+use super::bundle::Chunk;
+use super::feng_data::*;
 
 // A field past the end of its record reads as 0 (fuzz: these records come
 // from the file; the checked readers of `formats` answer with an error,
@@ -15,6 +16,23 @@ fn read_u32(b: &[u8], at: usize) -> u32 {
     b.get(at..at + 4).map_or(0, |w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
 }
 
+/// A package chunk's FEng file: 0x30203 plain, 0x30210 a name hash then a
+/// JDLZ or HUFF block.
+pub fn package_bytes(c: &Chunk) -> Option<Vec<u8>> {
+    match c.id {
+        0x30203 => Some(c.body.to_vec()),
+        0x30210 => {
+            let at = c.body.windows(4).take(32).position(|w| w == b"JDLZ" || w == b"HUFF")?;
+            let p = &c.body[at..];
+            if p.starts_with(b"JDLZ") {
+                super::jdlz::decompress(p).ok()
+            } else {
+                super::huff::decompress(p).ok()
+            }
+        }
+        _ => None,
+    }
+}
 
 /// The message nodes of one `MsgR` body (two-character tags, u16 sizes).
 pub fn parse_responses(b: &[u8]) -> Vec<MessageNode> {
@@ -39,7 +57,8 @@ pub fn parse_responses(b: &[u8]) -> Vec<MessageNode> {
     nodes
 }
 
-fn tags4(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+/// The four-character tags of `b`: (tag, body).
+pub fn tags4(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
         if at + 8 > b.len() {
@@ -53,7 +72,8 @@ fn tags4(b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-fn tags2(b: &[u8]) -> impl Iterator<Item = ([u8; 2], &[u8])> {
+/// The two-character tags of `b`: (tag, body).
+pub fn tags2(b: &[u8]) -> impl Iterator<Item = ([u8; 2], &[u8])> {
     let mut at = 0;
     std::iter::from_fn(move || {
         if at + 4 > b.len() {
@@ -144,8 +164,8 @@ fn parse_object(b: &[u8]) -> Result<Object> {
         leading: 0,
         max_width: 0,
         scripts: Vec::new(),
-        responses: Vec::new(),
         messages: Vec::new(),
+        disabled: false,
     };
     for (tag, body) in tags4(b) {
         match &tag {
@@ -180,10 +200,7 @@ fn parse_object(b: &[u8]) -> Result<Object> {
                 }
             }
             b"Scrp" => o.scripts.push(parse_script(body)),
-            b"MsgR" => {
-                o.messages.extend(parse_responses(body));
-                o.responses.push(Response { raw: body.to_vec() });
-            }
+            b"MsgR" => o.messages.extend(parse_responses(body)),
             _ => {}
         }
     }

@@ -20,8 +20,8 @@ scale = 1.2    # 20 % bigger, with everything inside it
 hidden = false # true: not drawn at all
 ```
 
-The ids are the package's own: a base set keeps each package as `frontend/ui/packages/<NAME>.toml`, with every object's
-`id`. Studio's command line writes all of them for you:
+The ids are the package's own. To change more of an object than its place, size and visibility (its colour, picture,
+text or animation), see [Menus and fonts](menus.md). Studio's command line writes all of them for you:
 
 ```
 overbright-studio-cli hud export --to my-pack/frontend/ui/hud-layout.toml
@@ -65,13 +65,13 @@ and `tex_png`-style exports give the starting files).
 |---|---|
 | `frontend/textures/images/` | Pictures of the front end (menus, icons, glyph pages): PNG or DDS |
 | `global/textures/images/ui/` | Pictures of the in-game screens (HUD, pause, post race, custom gauges): PNG or DDS |
-| `frontend/ui/fonts/` | Fonts for every language: `<FONT NAME>.bin` |
+| `frontend/ui/fonts/` | Fonts for every language: `<FONT NAME>.bin`, or `<FONT NAME>.toml` with the glyphs that change ([Menus and fonts](menus.md#change-a-font)) |
 | `text/<language>/fonts/` | Fonts for one language (read for the game's text language), over the shared ones |
 
 - **A texture** is named by the game's texture name (`MAIN_ICON_CAREER.png`) or its name hash (`0x1A2B3C4D.png`, as
   the texture editor writes it). It takes the place of the texture of that name, at any size (the picture is drawn in
   the same box; the sharper art is sampled as HD UI Art is). A name the game does not have is not used.
-- **A font** is a font file in the game's own format: the body of the font chunk (`0x30201`) as it is in
+- **A whole font** is a font file in the game's own format: the body of the font chunk (`0x30201`) as it is in
   `LANGUAGES/<language>.bin` and `GLOBAL/GLOBALA.BUN`: the name at the start, the glyph page's texture name at +0x100
   and the `FNTF` glyph table at +0x200 ([asset-format/ui.md](asset-format/ui.md) §3.2). `hud fonts --to <folder>` (Studio CLI)
   writes the game's own fonts as such files to start from. The file's name (without `.bin`, any case) is the font's
@@ -80,8 +80,8 @@ and `tex_png`-style exports give the starting files).
   table's coordinates stay those of the original page, so a sharper page of the same layout needs no new table). Glyph
   tables for another script are made the same way; the language's own `text/<language>/fonts/` holds them.
 
-Studio shows what a mod replaces: the HUD view and Looks name the number of UI textures and fonts in their sub-line, the
-HUD view lists each file with what the game does with it (replaces the original, overruled by a stronger pack, not a
+Studio shows what a mod replaces: the HUD view and Looks name the number of UI textures, fonts and menu packages in their
+sub-line, the HUD view lists each file with what the game does with it (replaces the original, overruled by a stronger pack, not a
 texture of the game, does not read), and `hud art` prints the same list.
 
 A file that does not read (not an image, a font with no glyphs, a line height out of range, larger than 1 MB) is left

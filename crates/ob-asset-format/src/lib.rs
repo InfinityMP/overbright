@@ -74,6 +74,7 @@ pub mod world_anims;
 pub mod text;
 pub mod textures;
 pub mod track_markers;
+pub mod ui;
 
 pub use refusal::Refusal;
 pub use rules::Rule;

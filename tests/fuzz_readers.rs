@@ -132,9 +132,9 @@ fn targets() -> Vec<Target> {
             let _ = s.options_text();
         } },
         Target { name: "frontend (font, FEng package, responses, language)", ids: &[], run: |b| {
-            let _ = ob_menus::frontend::font::Font::parse(b);
-            let _ = ob_assets::frontend::feng::parse::parse(b);
-            let _ = ob_menus::frontend::feng::parse_responses(b);
+            let _ = ob_formats::formats::fe_font::parse(b);
+            let _ = ob_formats::formats::feng::parse(b);
+            let _ = ob_formats::formats::feng::parse_responses(b);
             let _ = ob_menus::frontend::profiles::parse_loc(b);
         } },
         Target { name: "audio (ABK, GIN, SCHL)", ids: &[], run: |b| {

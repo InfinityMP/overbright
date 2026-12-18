@@ -246,9 +246,9 @@ fn feng_strings_and_packages_survive_cut_records() {
     let _ = ob_assets::frontend::feng::strings::Strings::parse(&chunk(0x39000, &[1, 2, 3]));
     // A package whose objects hold cut tags and records.
     for body in [b"FEngObjd".to_vec(), [b"FEng".as_slice(), &9u32.to_le_bytes(), b"Obj\0\xff\xff\xff\xff\xff"].concat()] {
-        let _ = ob_assets::frontend::feng::parse::parse(&body);
+        let _ = ob_formats::formats::feng::parse(&body);
     }
-    let _ = ob_menus::frontend::feng::parse_responses(b"Mi\x02\x00\x01");
+    let _ = ob_formats::formats::feng::parse_responses(b"Mi\x02\x00\x01");
 }
 
 #[test]

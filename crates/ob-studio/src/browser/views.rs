@@ -20,7 +20,7 @@
 //! read by `GameMedia`.
 
 use glam::Vec3;
-use ob_assets::frontend::feng::font::Font;
+use ob_formats::formats::fe_font_data::Font;
 
 use super::Kind;
 
@@ -571,7 +571,7 @@ pub fn sample(kind: Kind) -> Vec<Item> {
             })
             .collect(),
         Kind::Fonts => {
-            let glyph = |x: f32| ob_assets::frontend::feng::font::Glyph { width: 8.0, height: 12.0, x, y: 0.0, x_offset: 0.0, y_offset: 0.0, advance: 9.0, kerning: vec![] };
+            let glyph = |x: f32| ob_formats::formats::fe_font_data::Glyph { width: 8.0, height: 12.0, x, y: 0.0, x_offset: 0.0, y_offset: 0.0, advance: 9.0, kerning: vec![] };
             let glyphs = [('T', 0.0), ('H', 10.0), ('E', 20.0), (' ', 30.0)].into_iter().map(|(c, x)| (c as u32, glyph(x))).collect();
             let font = Font { name: "ConduitMdITC_TT21i".into(), texture: "conduit".into(), line_height: 14.0, texture_size: [64.0, 32.0], glyphs };
             vec![Item {

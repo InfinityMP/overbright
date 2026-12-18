@@ -272,7 +272,7 @@ pub const HUD_PACKAGES: [&str; 4] = ["HUD_SingleRace", "HUD_Drag", "HUD_Drift", 
 /// change nothing, and a comment line with what it is (kind, picture, place and size on the 640 × 480 canvas, and
 /// whether it is top-level, where `anchor` counts). A modder deletes what they leave alone. Read back, it draws the
 /// native HUD exactly.
-pub fn native_template<'a>(packages: impl IntoIterator<Item = &'a crate::frontend::feng::model::Package>) -> String {
+pub fn native_template<'a>(packages: impl IntoIterator<Item = &'a ob_formats::formats::feng_data::Package>) -> String {
     let mut out = format!(
         "# The native HUD as a starting layout (docs/modding/hud-layout.md): every object with values that change nothing.\n\
          # Keep the objects you change, delete the rest. dx, dy: canvas pixels (640 x 480); scale: factor;\n\

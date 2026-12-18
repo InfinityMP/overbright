@@ -265,6 +265,9 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::magazines::MAGAZINES,
         &crate::textures::TEXTURES,
         &crate::textures::TEXTURES_GLOBALB,
+        &crate::ui::TEXTURES_FRONTB,
+        &crate::ui::UI,
+        &crate::ui::UI_GLOBALB,
     ]
 }
 

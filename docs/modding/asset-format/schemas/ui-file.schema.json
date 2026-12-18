@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ui-file.schema.json",
+  "title": "Overbright asset format: what a menu file holds (ob.ui-file)",
+  "description": "ui.md section 2. ui/<file>/index.toml of a base set: the menu packages, the fonts and the number of texture packs of one game file, in the file's order.",
+  "type": "object",
+  "properties": {
+    "schema": { "type": "string", "pattern": "^ob\\.ui-file/1\\.[0-9]+$" },
+    "file": { "description": "The game file's path", "type": "string", "minLength": 1, "maxLength": 255 },
+    "same_as": { "description": "The game file beside it with the same content; its items are this file's and the lists are left out", "type": "string", "minLength": 1, "maxLength": 255 },
+    "texture_packs": { "description": "How many texture packs the file holds (textures.md has their items)", "type": "integer", "minimum": 0, "maximum": 65536 },
+    "packages": { "description": "The package names without .fng", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,59}$" } },
+    "fonts": { "description": "The font names", "type": "array", "items": { "$ref": "common.schema.json#/$defs/name" } }
+  },
+  "required": ["schema", "file"],
+  "additionalProperties": false
+}

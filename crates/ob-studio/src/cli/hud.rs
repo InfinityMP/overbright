@@ -70,7 +70,7 @@ fn show(m: &Mod) -> Result<Done, Done> {
     Ok(Done { code: OK, doc: json!({ "count": objects.len(), "objects": objects }), text })
 }
 
-/// `hud art`: the UI textures and fonts the mod's folder replaces, each with what the game does with it.
+/// `hud art`: the UI textures, fonts and menu packages the mod's folder changes, each with what the game does with it.
 fn art(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let root = game_root(line, env)?;
     let assets = ob_assets::frontend::assets::Assets::load(&root)
@@ -78,7 +78,7 @@ fn art(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let language = ob_assets::game_assets::text_language();
     let items = ob_assets::mod_packs::ui_art::scan(&m.dir, &assets, language, &mut Default::default(), "this mod");
     let text: Vec<String> = if items.is_empty() {
-        vec!["The mod replaces no UI texture or font: the front end and the HUD are the original's.".into()]
+        vec!["The mod changes no UI texture, font or menu package: the front end and the HUD are the original's.".into()]
     } else {
         items.iter().map(|i| i.line()).collect()
     };
@@ -86,7 +86,7 @@ fn art(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
         .iter()
         .map(|i| {
             json!({
-                "kind": match i.kind { ob_assets::mod_packs::ui_art::Kind::Texture => "texture", _ => "font" },
+                "kind": i.kind.word(),
                 "name": i.name,
                 "file": i.file.strip_prefix(&m.dir).unwrap_or(&i.file).display().to_string(),
                 "state": i.line().split_once(": ").map_or("", |x| x.1),
@@ -94,6 +94,55 @@ fn art(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
         })
         .collect();
     Ok(Done { code: OK, doc: json!({ "count": list.len(), "items": list }), text })
+}
+
+/// `hud packages`: the names of the game's menu and HUD packages, or one of them (or one of its objects) as the open
+/// file a mod changes it with.
+pub(super) fn packages(line: &args::Line, env: &Env) -> Done {
+    packages_of(line, env).unwrap_or_else(|d| d)
+}
+
+fn packages_of(line: &args::Line, env: &Env) -> Result<Done, Done> {
+    use ob_assets::mod_packs::ui_art;
+    let root = game_root(line, env)?;
+    let arg = |k: &str| line.args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    let only = arg("package").map(|p| p.trim_end_matches(".fng"));
+    if only.is_none() && (arg("object").is_some() || arg("to").is_some()) {
+        return Err(fail(USAGE, "--object and --to need --package".to_string()));
+    }
+    let found = ui_art::original_packages(&root, only)
+        .map_err(|e| fail(NO_GAME, format!("the game's menus do not load: {e:#}")))?;
+    let Some(only) = only else {
+        let mut names: Vec<String> = found.into_iter().map(|f| f.0).collect();
+        names.sort();
+        return Ok(Done { code: OK, doc: json!({ "count": names.len(), "packages": names }), text: names });
+    };
+    let Some((name, mut text)) = found.into_iter().next() else {
+        return Err(fail(USAGE, format!("--package: the game has no menu package {only}")));
+    };
+    if let Some(o) = arg("object") {
+        let id = match o.strip_prefix("0x").or_else(|| o.strip_prefix("0X")) {
+            Some(h) => u32::from_str_radix(h, 16).ok(),
+            None => o.parse().ok(),
+        };
+        let id = id.ok_or_else(|| fail(USAGE, format!("--object: {o:?} is not an id")))?;
+        text = ob_asset_format::ui::one_object(&text, id)
+            .map_err(|e| fail(FAILED, e))?
+            .ok_or_else(|| fail(USAGE, format!("--object: {name} has no object {o}")))?;
+    }
+    let Some(to) = arg("to") else {
+        let lines = text.lines().map(str::to_string).collect();
+        return Ok(Done { code: OK, doc: json!({ "package": name, "file": text }), text: lines });
+    };
+    let path = std::path::Path::new(to);
+    if path.exists() {
+        return Err(fail(FAILED, format!("{to} exists already; the export never writes over a file")));
+    }
+    if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| fail(FAILED, format!("{}: {e}", d.display())))?;
+    }
+    std::fs::write(path, &text).map_err(|e| fail(FAILED, format!("{to}: {e}")))?;
+    Ok(Done { code: OK, doc: json!({ "package": name, "to": to }), text: vec![format!("{to}: {name}")] })
 }
 
 fn start(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {

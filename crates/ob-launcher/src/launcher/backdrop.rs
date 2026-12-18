@@ -40,19 +40,8 @@ pub struct Picture {
 /// is not there or cannot be read: the fallback stays).
 pub fn load(root: &Path) -> Option<Picture> {
     let path = ob_core::game_fs::path(root, "FRONTEND/FrontB.lzc");
-    let raw = ob_core::game_fs::read_file(&path).ok()?;
-    let data = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw).ok()? } else { raw };
     let hash = ob_formats::formats::hash::bin_hash(PICTURE);
-    let mut found = None;
-    ob_formats::formats::bundle::walk(ob_formats::formats::bundle::chunks(&data, 0), &mut |c| {
-        if found.is_none()
-            && c.id == 0xB330_0000
-            && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| h == hash)
-        {
-            found = ts.into_iter().find(|t| t.hash == hash);
-        }
-    });
-    let t = found?;
+    let t = ob_asset_format::ui::textures_where(&path, &|h| h == hash).ok()?.into_iter().next()?;
     let rgba = t.decode_rgba();
     if t.width == 0 || t.height == 0 || rgba.len() != (t.width * t.height * 4) as usize {
         return None;

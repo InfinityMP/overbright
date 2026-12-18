@@ -18,8 +18,16 @@ fn is_image(name: &str) -> bool {
     n.ends_with(".png") || n.ends_with(".dds")
 }
 
-fn is_font(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".bin")
+/// Whether the file `name` at `path` is a font the game reads: a font chunk that reads, or an open file (its changes
+/// are checked against the game's font when it is applied).
+fn is_font(name: &str, path: &Path) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.ends_with(".bin") && super::ui_art::read_font(path, None).is_ok()) || (n.ends_with(".toml") && is_toml(path))
+}
+
+/// Whether the file at `path` is TOML.
+fn is_toml(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|t| ob_asset_format::text::parse_toml(&t).is_ok())
 }
 
 /// The files of `dir/rel` (recursively, sorted) that `keep` accepts, as logical paths with their bytes. A file that is
@@ -56,18 +64,20 @@ pub(super) fn table_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     all
 }
 
-/// The UI art of the mod: texture images (`frontend/textures/images/`, `global/textures/images/`) and the fonts every
-/// language shares (`frontend/ui/fonts/*.bin`, kept when they read).
+/// The UI art of the mod: texture images (`frontend/textures/images/`, `global/textures/images/`), the fonts every
+/// language shares (`frontend/ui/fonts/*.bin` and `*.toml`, kept when they read) and the changed menu packages
+/// (`frontend/ui/packages/*.toml`).
 pub(super) fn ui_art_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     for d in IMAGE_DIRS {
         walk(dir, d, DEPTH, &|n, _| is_image(n), &mut out);
     }
-    walk(dir, super::ui_art::FONT_DIR, 0, &|n, p| is_font(n) && super::ui_art::read_font(p).is_ok(), &mut out);
+    walk(dir, super::ui_art::FONT_DIR, 0, &is_font, &mut out);
+    walk(dir, super::ui_art::PACKAGE_DIR, 0, &|n, p| n.to_ascii_lowercase().ends_with(".toml") && is_toml(p), &mut out);
     out
 }
 
-/// The fonts of each language the mod holds (`text/<language>/fonts/*.bin`, kept when they read), for the language
+/// The fonts of each language the mod holds (`text/<language>/fonts/*.bin` and `*.toml`, kept when they read), for the language
 /// folders whose key is a pack folder's.
 pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let Ok(rd) = ob_core::dir_order::read_dir(dir.join("text")) else { return Vec::new() };
@@ -80,7 +90,7 @@ pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     keys.sort();
     let mut out = Vec::new();
     for k in keys {
-        walk(dir, &format!("text/{k}/fonts"), 0, &|n, p| is_font(n) && super::ui_art::read_font(p).is_ok(), &mut out);
+        walk(dir, &format!("text/{k}/fonts"), 0, &is_font, &mut out);
     }
     out
 }

@@ -1,4 +1,5 @@
-//! FEng package model: objects, scripts, tracks, message nodes, resources.
+//! FEng package model (docs/formats/front-end.md): objects, scripts, tracks, message nodes, resources. The data only;
+//! [`super::feng`] reads the original's packages into it, the open files' reader (`ob_asset_format::ui`) the same from text.
 
 use glam::{Quat, Vec3};
 
@@ -36,6 +37,25 @@ impl Kind {
             11 => Kind::SimpleImage,
             12 => Kind::MultiImage,
             v => Kind::Other(v),
+        }
+    }
+
+    /// The stored code ([`Kind::from`] the other way).
+    pub fn code(self) -> u32 {
+        match self {
+            Kind::Image => 1,
+            Kind::String => 2,
+            Kind::Model => 3,
+            Kind::List => 4,
+            Kind::Group => 5,
+            Kind::CodeList => 6,
+            Kind::Movie => 7,
+            Kind::Effect => 8,
+            Kind::ColoredImage => 9,
+            Kind::AnimImage => 10,
+            Kind::SimpleImage => 11,
+            Kind::MultiImage => 12,
+            Kind::Other(v) => v,
         }
     }
 }
@@ -78,7 +98,7 @@ impl Attributes {
 }
 
 /// One keyframe track: which attribute dwords it drives and its keys.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Track {
     /// `FI`: parameter type (4 vector, 5 quaternion, 6 colour, …).
     pub param: u8,
@@ -98,14 +118,14 @@ pub struct Track {
 }
 
 /// A timed message a script sends (`EV`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
     pub message: u32,
     pub target: u32,
     pub time: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Script {
     /// `Sh`: name hash (`bin_hash` of e.g. "INIT").
     pub name: u32,
@@ -117,12 +137,6 @@ pub struct Script {
     pub events: Vec<Event>,
 }
 
-/// A response to a message (`MsgR`), kept raw.
-#[derive(Clone, Debug)]
-pub struct Response {
-    pub raw: Vec<u8>,
-}
-
 /// One message node of an object's `MsgR` (0x54D1E0): `Mi` the message
 /// hash (node +0xC), then per entry `Ri` type, `Ru` arg 1, `Rt` arg 2
 /// (12 bytes each, node +0x14); 0x52C7D0 runs them in order.
@@ -132,7 +146,7 @@ pub struct MessageNode {
     pub entries: Vec<[u32; 3]>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Object {
     pub kind: Kind,
     pub hash: u32,
@@ -152,10 +166,12 @@ pub struct Object {
     pub leading: i32,
     pub max_width: u32,
     pub scripts: Vec<Script>,
-    pub responses: Vec<Response>,
     /// The `MsgR` nodes, in file order (0x5367F0 runs the first one whose
     /// message matches).
     pub messages: Vec<MessageNode>,
+    /// A mod pack left the object out (`disabled`, docs/modding/menus.md): neither it nor its children are drawn,
+    /// whatever the screen does. Never set by the original's packages.
+    pub disabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,14 +182,14 @@ pub enum ResourceKind {
     Other(u32),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Resource {
     pub name: String,
     pub hash: u32,
     pub kind: ResourceKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Package {
     pub name: String,
     pub path: String,

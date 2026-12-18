@@ -687,20 +687,12 @@ fn front_end_pack_picks(root: &Path, wanted: &[u32]) -> Option<std::sync::Arc<Ve
     Some(picked)
 }
 
-/// [`front_end_pack_picks`] without the memo: FrontB.lzc read, decompressed
-/// and walked.
+/// [`front_end_pack_picks`] without the memo: from the base set's open items, else FrontB.lzc read, decompressed and
+/// walked.
 fn front_end_pack_scan(root: &Path, wanted: &[u32]) -> Option<Vec<Texture>> {
-    let raw = ob_core::game_fs::read(root, "FRONTEND/FrontB.lzc").ok()?;
-    let front = if raw.starts_with(b"JDLZ") { ob_formats::formats::jdlz::decompress(&raw) } else { Ok(raw) }.ok()?;
+    let front = ob_core::game_fs::path(root, "FRONTEND/FrontB.lzc");
+    let picked = ob_asset_format::ui::textures_where(&front, &|h| wanted.contains(&h)).ok()?;
     FRONT_PACK_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut picked = Vec::new();
-    walk(chunks(&front, 0), &mut |c| {
-        if c.id == 0xB330_0000
-            && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack(c)
-        {
-            picked.extend(ts.into_iter().filter(|t| wanted.contains(&t.hash)));
-        }
-    });
     Some(picked)
 }
 
@@ -708,7 +700,7 @@ fn front_end_pack_scan(root: &Path, wanted: &[u32]) -> Option<Vec<Texture>> {
 #[cfg(test)]
 static FRONT_PICKS_KEYS: std::sync::Mutex<Vec<Vec<u32>>> = std::sync::Mutex::new(Vec::new());
 
-/// How many times [`front_end_pack_picks`] decompressed FrontB.lzc.
+/// How many times [`front_end_pack_picks`] read FrontB.lzc's textures.
 static FRONT_PACK_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl GlobalbResident {

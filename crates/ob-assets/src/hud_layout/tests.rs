@@ -88,8 +88,8 @@ fn anchors_read_words_and_pairs() {
     assert!(!l.of("P").unwrap()[&1].is_identity());
 }
 
-fn object(guid: u32, parent: Option<u32>) -> crate::frontend::feng::model::Object {
-    use crate::frontend::feng::model::{Attributes, Kind, Object};
+fn object(guid: u32, parent: Option<u32>) -> ob_formats::formats::feng_data::Object {
+    use ob_formats::formats::feng_data::{Attributes, Kind, Object};
     Object {
         kind: Kind::Group,
         hash: guid,
@@ -105,14 +105,14 @@ fn object(guid: u32, parent: Option<u32>) -> crate::frontend::feng::model::Objec
         leading: 0,
         max_width: 0,
         scripts: Vec::new(),
-        responses: Vec::new(),
         messages: Vec::new(),
+        disabled: false,
     }
 }
 
 #[test]
 fn the_native_template_reads_back_as_no_change() {
-    let package = crate::frontend::feng::model::Package {
+    let package = ob_formats::formats::feng_data::Package {
         name: "HUD_Test.fng".into(),
         path: String::new(),
         resources: Vec::new(),

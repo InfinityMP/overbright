@@ -131,7 +131,9 @@ impl Rebuilt {
                 if !self.kind.serves_original_file(&self.original) {
                     return None;
                 }
+                let t = std::time::Instant::now();
                 let bytes = crate::graduate::rebuild_original(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
+                log::debug!("asset layer: rebuilt {} in {:.1} ms", self.original, t.elapsed().as_secs_f64() * 1e3);
                 let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
                 m[..bytes.len()].copy_from_slice(&bytes);
                 let m = std::sync::Arc::new(m.make_read_only().ok()?);
@@ -265,6 +267,9 @@ pub struct BaseSet {
     /// The game files whose chunks are items of a [`CHUNK_ITEMS`] kind, by (folder, upper-case key): the items by the
     /// name the layer gives them.
     chunk_items: HashMap<(&'static str, String), Vec<(String, ob_core::game_fs::Mapped)>>,
+    /// The menu files whose packages and fonts are items (upper-case key): the bundle and the folder `ui/<file>/` of
+    /// their items (the ui kinds).
+    ui_files: HashMap<String, (std::sync::Arc<Bundle>, String)>,
     /// The track file and the stream file (upper-case keys) of each graduated region the world kind took.
     world_files: HashMap<String, std::sync::Arc<world_open::WorldOpen>>,
     /// Bytes hashed at this mount (0 when every bundle's stamp matched).
@@ -526,6 +531,7 @@ impl BaseSet {
         // folder (the compressed copy of a file next to it) are not told apart: neither is served from items.
         let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
         let mut camera_files = HashMap::new();
+        let mut ui_files = HashMap::new();
         let mut chunk_items: HashMap<(&str, String), Vec<(String, ob_core::game_fs::Mapped)>> = HashMap::new();
         for f in &rec.scan.files {
             let unit = unit_of(&f.path);
@@ -545,6 +551,17 @@ impl BaseSet {
                         .entry((unit.clone(), id))
                         .and_modify(|v| *v = None)
                         .or_insert_with(|| Some((key.clone(), b.clone())));
+                }
+                // `FrontB.lzc` is packed as a whole; the packs of its content are items of a kind of their own.
+                if ur.has_kind(crate::graduate::Kind::name(&crate::ui::TEXTURES_FRONTB)) && key == "FRONTEND/FRONTB.LZC" {
+                    let id = crate::textures::file_id(&f.path);
+                    texture_files.entry((unit.clone(), id)).or_insert_with(|| Some((key.clone(), b.clone())));
+                }
+                if [&crate::ui::UI, &crate::ui::UI_GLOBALB].iter().any(|k| ur.has_kind(crate::graduate::Kind::name(*k))) {
+                    let dir = crate::ui::dir_of(&f.path);
+                    if b.get(&format!("{dir}/index.toml")).is_some() {
+                        ui_files.insert(key.clone(), (b.clone(), format!("{dir}/")));
+                    }
                 }
                 if ur.has_kind(crate::graduate::Kind::name(&crate::cameras::CAMERA_TRACKS))
                     && crate::cameras::is_camera_file(&f.path)
@@ -636,6 +653,7 @@ impl BaseSet {
             texture_files,
             camera_files,
             chunk_items,
+            ui_files,
             world_files,
             hashed,
             added: Default::default(),
@@ -779,10 +797,20 @@ impl BaseSet {
     /// The texture items of the game file `key`: `<n>.TOML` and `<n>/<HASH>.DDS|PNG`, slices of the bundle (empty
     /// when the file was replaced in the game folder, is not graduated, or an item is not stored in place).
     fn texture_items_of(&self, key: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
+        self.folder_items_of(key, &self.texture_files)
+    }
+
+    /// The items of the game file `key` under its folder in `of`, by the rest of their path in upper case; empty as
+    /// [`BaseSet::texture_items_of`] says.
+    fn folder_items_of(
+        &self,
+        key: &str,
+        of: &HashMap<String, (std::sync::Arc<Bundle>, String)>,
+    ) -> Vec<(String, ob_core::game_fs::Mapped)> {
         if self.added.contains(key) || !self.files.contains_key(key) {
             return Vec::new();
         }
-        let Some((b, prefix)) = self.texture_files.get(key) else { return Vec::new() };
+        let Some((b, prefix)) = of.get(key) else { return Vec::new() };
         let Some(map) = b.shared_map() else { return Vec::new() };
         let entries = b.entries();
         let from = entries.partition_point(|e| e.path.as_str() < prefix.as_str());
@@ -846,6 +874,9 @@ impl ob_core::game_fs::Layer for BaseSet {
         }
         if folder.eq_ignore_ascii_case("textures") {
             return self.texture_items_of(key);
+        }
+        if folder.eq_ignore_ascii_case(crate::ui::FOLDER) {
+            return self.folder_items_of(key, &self.ui_files);
         }
         if folder.eq_ignore_ascii_case(crate::cameras::FOLDER) {
             // The camera chunk's text, when the kind took the chunk (a chunk it left whole has no item) and the file

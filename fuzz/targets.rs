@@ -279,8 +279,8 @@ pub fn movie(b: &[u8]) {
 }
 
 pub fn feng_package(b: &[u8]) {
-    black_box(ob_assets::frontend::feng::parse::parse(b).is_ok());
-    black_box(ob_menus::frontend::feng::parse_responses(b).len());
+    black_box(ob_formats::formats::feng::parse(b).is_ok());
+    black_box(ob_formats::formats::feng::parse_responses(b).len());
 }
 
 pub fn feng_strings(b: &[u8]) {
@@ -290,7 +290,7 @@ pub fn feng_strings(b: &[u8]) {
 }
 
 pub fn feng_font(b: &[u8]) {
-    black_box(ob_assets::frontend::feng::font::Font::parse(b).is_ok());
+    black_box(ob_formats::formats::fe_font::parse(b).is_ok());
 }
 
 pub fn options_text(b: &[u8]) {

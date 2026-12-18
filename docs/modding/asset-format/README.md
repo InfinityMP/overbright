@@ -1,7 +1,7 @@
 # The Overbright asset format
 
 Status: **draft 1 — design; the core library exists (`crates/ob-asset-format`) and Studio and the run files
-use it; the game reads the cars, car models, world sections and scenery, roads and AI routes, collision, textures and the career from open files of a graduated base set, and the rest of its data from the original's files.**
+use it; the game reads the cars, car models, world sections and scenery, roads and AI routes, collision, textures, the menus with their fonts and the career from open files of a graduated base set, and the rest of its data from the original's files.**
 
 > **This is mostly a design.** The game still reads the original game folder directly, and its caches and mod
 > files are the ones described in the other docs ([asset-cache.md](../../developing/asset-cache.md),
@@ -14,7 +14,7 @@ use it; the game reads the cars, car models, world sections and scenery, roads a
 > numbers may still change before the first implementation; numbers marked [guess] or [est] are estimates.
 > The format's core library exists (`crates/ob-asset-format`: exact floats, names and digests, bundles, the
 > manifest, `order.txt`, the layer stack and the merge engine, the rule registry). Of the game's data the kinds that
-> [open-files.md](../open-files.md) lists (cars, meshes, world, roads, collision, textures, career) are read from open
+> [open-files.md](../open-files.md) lists (cars, meshes, world, roads, collision, textures, menus, career) are read from open
 > files, and only from a base set that holds them; the rest is read from the original's files.
 
 Overbright's own documented, versioned format for everything the engine loads. A one-time **import** turns the
@@ -53,7 +53,7 @@ Kinds (one page per family; each follows conventions §12):
 | [roads-ai.md](roads-ai.md) | road network, AI routes, traffic, track markers, custom races |
 | [cars.md](cars.md) | car types, handling, parts, performance packages, vinyls, region car lists |
 | [career.md](career.md) | career data, events, stages, unlocks, tracks and track maps, magazines |
-| [ui.md](ui.md) | menu packages (FEng), fonts, HUD |
+| [ui.md](ui.md) | menu packages (FEng), fonts, HUD (the game reads its menus, HUD and fonts from the open files) |
 | [text.md](text.md) | strings, languages, credits, subtitles, legal texts |
 | [audio.md](audio.md) | sound banks, engine sounds, streams, speech, music, mix maps, effects |
 | [movies.md](movies.md) | full-motion video |
@@ -117,7 +117,7 @@ references (by name or hash) resolve in the referencing unit by the engine's ori
 | `event`, `stage`, `sponsor`, … | `ob.career/1.0` | `event:<NAME>`, `stage:<n>`, `<kind>:<NAME>` | [career.md](career.md) |
 | `track`, `track-map` | `ob.tracks/1.0`, `ob.track-maps/1.0` | `track:<n>`, `track-map:<n>` | [career.md](career.md) |
 | – | `ob.magazines/1.0` | `<kind>:<name or 0xHASH>` | [career.md](career.md) |
-| `fe-package`, `fe-object` | `ob.fe-package/1.0` | `fe-package:<NAME>`; `fe-object:<NAME>/0xID` | [ui.md](ui.md) |
+| `fe-package`, `fe-object` | `ob.fe-package/1.1`, `ob.ui-file/1.0` | `fe-package:<NAME>`; `fe-object:<NAME>/0xID` | [ui.md](ui.md) |
 | `hud-layout` | `ob.hud-layout/1.0` (packs) | `hud-layout:<PACKAGE>/0xID` | [ui.md](ui.md) |
 | `font` | `ob.font/1.0` | `font:<name>` (no case; the language's fonts first) | [ui.md](ui.md) |
 | `language`, `string` | `ob.language/1.0`, `ob.strings/1.0` | `language:<language>`; `string:0xHASH` (in the active language) | [text.md](text.md) |

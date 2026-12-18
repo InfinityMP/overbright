@@ -65,6 +65,7 @@ art; every pack is one you add yourself.
 | [Studio HUD](studio-hud.md) | See the in-game HUD on every screen shape and place its parts: offsets, sizes, anchors, each change one step of the mod's history. |
 | [Studio Looks](studio-looks.md) | Paint a game texture in your own paint program: work files, each save one step of the mod's history, live in the test game. |
 | [HUD layout](hud-layout.md) | Move, resize or hide objects of the in-game HUD from a mod pack; the native HUD stays the default. |
+| [Menus and fonts](menus.md) | Change any object of the menus and the HUD (colour, place, text, picture, animation) and single characters of the fonts from a mod pack. |
 | [Translating the tools' words](translations.md) | A language file for the launcher's, the editor's and Studio's own words. |
 
 ## Asset format (draft)

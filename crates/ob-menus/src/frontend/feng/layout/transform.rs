@@ -35,9 +35,10 @@ pub(crate) fn local_matrix(size: Vec3, pivot: Vec3, rotation: Quat, position: Ve
 /// 2026-10-29). On PC that drops the console footers — the button glyphs,
 /// "Select", and the screens' own player name / cash group — which
 /// UI_PC_Help_Bar stands in for. A screen's code can show one again
-/// (`state.shown`).
+/// (`state.shown`). An object a mod pack left out (`disabled`, never in
+/// the original's packages) is hidden whatever the screen does.
 pub(crate) fn hidden(o: &feng::Object, state: &ScreenState) -> bool {
-    state.hidden.contains(&o.hash) || (o.flags & 0x41 != 0 && !state.shown.contains(&o.hash))
+    o.disabled || state.hidden.contains(&o.hash) || (o.flags & 0x41 != 0 && !state.shown.contains(&o.hash))
 }
 
 /// [`layout`]'s attributes, each worked out on first use.
