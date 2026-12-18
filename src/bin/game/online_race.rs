@@ -659,7 +659,7 @@ pub(crate) const ME: u32 = u32::MAX;
 /// order is the server's results).
 #[derive(Default)]
 pub(crate) struct RaceOrder {
-    runs: BTreeMap<u32, Progress>,
+    pub(crate) runs: BTreeMap<u32, Progress>,
     pub(crate) names: Vec<(u32, String)>,
     /// The order now, first to last ([`ME`] for this game's player).
     pub(crate) order: Vec<u32>,
