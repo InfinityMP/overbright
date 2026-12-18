@@ -101,6 +101,18 @@ decoder; MIT OR Apache-2.0, https://github.com/TadeuszWolfGang/Rusopus). All are
 are in THIRD-PARTY-LICENSES.txt of a release. The review (alternatives, build requirements) is
 docs/developing/media-licences.md.
 
+## ruzstd (compressed images of open files)
+
+The importer and the game pack and unpack the pictures of open files (KTX2 with Zstandard) with `ruzstd` 0.9.1, a
+pure-Rust Zstandard (https://github.com/KillingSpark/zstd-rs; MIT, Copyright (c) 2019 Moritz Borcherding), unmodified.
+Its licence text is in THIRD-PARTY-LICENSES.txt of a release.
+
+## landlock and seccompiler (the verify worker's sandbox on Linux)
+
+The program that re-drives uploaded runs on a server locks itself down with `landlock` (MIT OR Apache-2.0,
+https://github.com/landlock-lsm/rust-landlock) and `seccompiler` (Apache-2.0 OR BSD-3-Clause,
+https://github.com/rust-vmm/seccompiler), unmodified. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release.
+
 ## openxr, openxr-sys and the OpenXR loader (VR, opt-in)
 
 In every release build (the `vr` feature is compiled in; VR stays off until the game is started with `--vr`; `crates/ob-render/src/render/xr/`): the `openxr` crate 0.22 and

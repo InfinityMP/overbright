@@ -5,8 +5,8 @@ Status: **draft 1 — stage 0 and the graduation machinery implemented** (`crate
 #97 (the `cars` kind, unit `global`, is the first: [cars.md](cars.md)). The game reads through a finished, verified base set by default (§13, "Reading through the asset layer"). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md)
 apply. Schema of the import record: [`schemas/import.schema.json`](schemas/import.schema.json).
 
-The importer turns the player's own installed copy of the game into a base set, once. It is the only part of
-Overbright that reads the original game's file formats; everything else reads the base set.
+The importer turns the player's own installed copy of the game into a base set, once. The game then reads
+the set's open files, and the original's bytes where the set holds no open file (§4.3.1).
 
 Prior art taken: an edition database with per-file hashes and an order-independent identity (OpenGOAL's extractor,
 https://github.com/open-goal/jak-project; OpenTTD's base-set files with per-file checksums,
