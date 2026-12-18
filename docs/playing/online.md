@@ -291,7 +291,7 @@ opens no connection, and the game is told no server.
 The first time you open **Time Trials** the game shows two dialogs before it connects to anything: what it sends (your
 display name, the key it made on your PC for that server, the runs you submit and, while you drive a trial, its
 controls as you drive; no e-mail, no account, no game files) and what a server keeps (your key, name and runs; the operator can also see your address while you connect).
-**I agree** goes on to the list; **Not now** goes back and asks again next time. Your answer is kept in a small file
+**Continue** shows the second dialog and **I agree** goes on to the list; **Not now** on either goes back and asks again next time. Your answer is kept in a small file
 (`online-notice-2`; a notice whose meaning changed asks again) in Overbright's own folder; delete it to see the notice again. With Online or verified play off,
 none of this appears and nothing is read or sent.
 
@@ -310,8 +310,8 @@ With Online and **Verified play** on and a server listed, Quick Race's mode stri
 2. A trial offers **Race this trial** and **Board and ghosts**.
 3. **Race this trial** lists the cars of its class. Picking one asks the server for an attempt (a one-use token), then
    loads the trial: one lap on the track's route, your car stock, no opponents, no traffic, no start scene, the game's
-   own weather and time of day, the options Normal difficulty, Automatic and the game's Stability Control. Your own
-   options are not changed, and a loaded career is left alone and handed back afterwards.
+   own weather and time of day, and the same driving options for everybody: Normal difficulty, Automatic gearbox and
+   Stability Control off. Your own options are not changed, and a loaded career is left alone and handed back afterwards.
 4. The race is recorded as a run file (every tick's controls, positions and state hash, with the attempt's token in its
    header). While you drive, the game also sends your controls to the server as they happen (in the background: a slow
    or broken connection never holds up the race). At the finish the run is sent to the server, which drives the same
@@ -322,7 +322,7 @@ With Online and **Verified play** on and a server listed, Quick Race's mode stri
    asks for a new attempt on the same trial and car.
 5. **Board and ghosts** lists the trial's board: place, name, time and the mark (**verified**: re-driven after you
    recorded it; **witnessed**: also, its controls reached the server while you drove, in step with the server's
-   clock, which rules out a run driven with the game slowed down), your own row
+   clock, which rules out a run driven with the game slowed down; see [what the marks do not prove](#what-verified-and-witnessed-do-not-prove)), your own row
    marked "(you)" and selected. Picking a row downloads that run's ghost (your best, the row above you, a friend's); you
    then pick a car and race with the ghost alongside as a see-through car. It only shows where that run was at each
    moment of the race clock, so it is the same at any frame rate and takes no part in the race (no contact).
@@ -332,6 +332,24 @@ is (30, 60, 120 or 200 fps record the same kind of run and verify alike), and a 
 dropped marks the run as not verifiable. **Keyboard Steering** and the hydraulics option change what the controls do, so
 a trial will not start with either on (the game says so). The server's view of a run is its own re-drive, so the time on
 the board is the server's, never the one the game showed.
+
+### What verified and witnessed do not prove
+
+- **Verified** means: the server drove your recorded controls again on its own copy of the game and got the same run
+  and the same time. It proves the time is what those controls produce in that car on that route, under the game's own
+  physics, at any frame rate. It does not prove who or what made the controls. A run edited by hand, or a time typed
+  in, does not re-drive to the same result and is refused; a run made by a program (a bot, a tool-assisted run) does.
+- **Witnessed** means: on top of that, the controls reached the server while they were driven, in step with the
+  server's clock, and are the ones submitted. It rules out the cheap way to make a hard time, driving the game in slow
+  motion (or pausing it) and submitting the result afterwards: such a run is still **verified** but never
+  **witnessed**.
+- **The limit.** A run driven in advance, in slow motion, and then played back live, input by input, at normal speed
+  while the game talks to the server looks like an honest run to the server and can be marked **witnessed**. The mark
+  shows the controls came in real time, not that a person made them just then. So treat a time on a board as "this
+  driving produces this time", not as proof of a human at a pad. An operator can ban a key that does this
+  ([Running a verified-play server](../running-a-server.md#players-data-export-delete-ban)).
+- A short break in the connection (up to about three seconds, in all) does not cost the mark; a long one, a paused game
+  or a game that fell far behind does, and the dialog says why.
 
 ## Fair play
 
@@ -345,6 +363,9 @@ next one from free roam.
 
 ## Good to know
 
+- A join gets the time a poor connection needs: a slow or lossy link that keeps making progress is given up to 30
+  seconds to get in, and a host that does not answer at all is given up on after a few seconds with "could not reach the
+  host: no answer".
 - One room per host, up to eight players (the host counts as one): a race grid has eight slots. A ninth player is told
   "the room is full (8 players at most)". One address also gets at most 8 connections and 8 new handshakes at once,
   which only matters when many players share one public address.
@@ -417,6 +438,8 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   for 12 seconds; then the line says who hosts now or that it failed.
 - **A result is marked "(flagged)"**: the server doubts it. After a handover that is the old host's finish, which
   nobody present can vouch for; otherwise see [Fair play](#fair-play).
+- **"could not reach the host: no answer"**: nothing answered within a few seconds. Check the code, that the host's game
+  is running and that its UDP port is reachable.
 - **Name taken**: pick another name; each name in a room is used once.
 - A log of the session is in the game's log file ([where Overbright keeps its files](platform-dirs.md)).
   Attach it to a bug report ([troubleshooting](../troubleshooting.md)).

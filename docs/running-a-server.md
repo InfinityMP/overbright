@@ -24,6 +24,26 @@ The protocol is written down in [the verified-play protocol](developing/verified
   it the server refuses every run with a plain message; `--weak-sandbox` runs the worker unprotected and is not
   recommended.
 
+## What the server's marks tell your players, and what they do not
+
+Say this on your server's page, because players will read a board as more than it is:
+
+- **Verified**: the server drove the player's recorded controls again, on its own copy of the game, and got the same
+  run and the same time. A hand-edited run, a typed-in time and a run for another car, route or settings are refused.
+  A run made by a program (a bot or a tool-assisted run) re-drives fine and is verified.
+- **Witnessed**: also, the controls reached your server while they were driven, in step with its clock, and are the
+  ones in the submitted run. That rules out driving the game in slow motion (or paused) and submitting afterwards; such
+  a run is **verified** only. A short break in the connection is allowed (about 3 seconds in all, plus 0.5 % of the
+  run's time).
+- **What neither proves.** A run driven in advance in slow motion and then replayed live, in step with the clock, while
+  the game streams it, looks the same to the server and can be marked **witnessed**: the mark proves the controls came
+  in real time, not that a person made them then. A time on a board therefore says "this driving produces this time", not
+  "a person at a pad drove it". Keep that in mind for any prize, and use the ban list below for keys you decide to
+  keep out. A key is not a person: a banned player can come back with a new key.
+
+The protocol's own account is in [the verified-play protocol](developing/verified-protocol.md#witnessed-runs) and
+[the trials guide](developing/trials.md).
+
 ## Set up on a VPS
 
 1. Make a user and folders, and put the two programs and your game copy in place:

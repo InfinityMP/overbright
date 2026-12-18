@@ -507,8 +507,9 @@ elif [ "$SET" != shots ]; then
   if [ ! -d "$REPO/scripts/tests" ]; then
     SKIPPED+=("pytests (needs the maintainer's private set laid over the checkout)")
     say "scripts/tests: SKIP (not in this tree: the importers' tests are in the maintainer's private set)"
-  elif python3 -I -c 'import PIL' 2> /dev/null; then
-    run pytests 300 python3 -I -m unittest discover -s "$REPO/scripts/tests"
+  elif PY_PIL=$(for p in python3 /usr/bin/python3; do "$p" -I -c 'import PIL' 2> /dev/null && echo "$p" && break; done) && [ -n "$PY_PIL" ]; then
+    # The first python3 on the path may lack Pillow while the system's has it.
+    run pytests 300 "$PY_PIL" -I -m unittest discover -s "$REPO/scripts/tests"
     say "scripts/tests rc=$RC: $(grep -E '^(Ran|OK|FAILED)' "$O/pytests.log" | tr '\n' ' ')"; [ $RC = 0 ] || fail pytests
   else
     say "scripts/tests: SKIP (no Python Pillow)"; SKIPPED+=(pytests)
