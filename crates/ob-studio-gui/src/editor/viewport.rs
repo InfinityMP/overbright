@@ -80,11 +80,32 @@ pub const AUTO_DOWN: f32 = 110.0;
 /// this many output pixels (the game's own size cull is 17 pixels of a
 /// 512-wide view, tuned for the street).
 pub const WHOLE_MIN_PX: f32 = 2.0;
-/// The look bar's width (points); it is left out when the image is
-/// narrower.
+/// The look bar's width (points) in one row.
 pub const LOOK_BAR_WIDTH: f32 = 520.0;
+/// The look bar's width (points) in two rows, for a view with less room; it is left out when even that does not fit.
+pub const LOOK_BAR_NARROW: f32 = 290.0;
+const LOOK_BAR_ROW: f32 = 30.0;
 /// The look buttons' layer: above the overlays' (route, checkpoints, gizmo) and below dialogs and menus.
 pub const LOOK_BAR_ORDER: egui::Order = egui::Order::Middle;
+
+/// The part of the view no drawer covers (a [`Rect`] in egui's memory, set before the view is laid out).
+pub fn open_part_id() -> egui::Id {
+    egui::Id::unique("editor.viewport.open_part")
+}
+
+/// Where the look bar was last laid out (an `Option<Rect>` in egui's memory).
+pub fn look_bar_id() -> egui::Id {
+    egui::Id::unique("editor.viewport.look_bar.rect")
+}
+
+/// The look bar's rectangle at the top right of `open` and its rows: one where it fits, else two, else none.
+fn look_bar_place(open: Rect) -> Option<(Rect, usize)> {
+    [(LOOK_BAR_WIDTH, 1), (LOOK_BAR_NARROW, 2)].into_iter().find_map(|(width, rows)| {
+        let size = EVec2::new(width, LOOK_BAR_ROW * rows as f32);
+        let bar = Rect::from_min_size(open.right_top() + EVec2::new(-size.x - 10.0, 10.0), size);
+        open.contains_rect(bar).then_some((bar, rows))
+    })
+}
 
 /// How the 3D viewport draws the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -927,14 +948,13 @@ impl Viewport {
         let _ = s;
     }
 
-    /// The look buttons at the image's top right: Auto, Street, Whole map,
-    /// Top (T), Haze for the whole map, then Work light / Game look.
+    /// The look buttons at the top right of the view's open part: Auto, Street, Whole map,
+    /// Top (T), Haze for the whole map, then Work light / Game look (in a second row where one is too wide).
     fn look_bar(&mut self, s: &mut EditorState, ui: &mut egui::Ui, rect: Rect) {
-        let size = EVec2::new(LOOK_BAR_WIDTH, 30.0);
-        let bar = Rect::from_min_size(rect.right_top() + EVec2::new(-size.x - 10.0, 10.0), size);
-        if !rect.contains_rect(bar) {
-            return;
-        }
+        let open = ui.ctx().data(|d| d.get_temp::<Rect>(open_part_id())).map_or(rect, |o| o.intersect(rect));
+        let place = look_bar_place(open);
+        ui.ctx().data_mut(|d| d.insert_temp(look_bar_id(), place.map(|p| p.0)));
+        let Some((bar, rows)) = place else { return };
         let top = self.persp.is_some();
         let look = self.look;
         let mut pressed = None;
@@ -947,20 +967,21 @@ impl Viewport {
             .fixed_pos(bar.min)
             .constrain(false)
             .show(&ctx, |ui| {
-                ui.painter().rect_filled(
-                    Rect::from_min_size(bar.min, size).expand(2.0),
-                    6.0,
-                    colour::PAGE.gamma_multiply(0.85),
-                );
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(EVec2::new(6.0, 2.0))));
-                child.horizontal_centered(|ui| {
-                    let seg = |ui: &mut egui::Ui, on: bool, text: &str, tip: &str| {
-                        let rt = egui::RichText::new(text).font(super::theme::font(super::theme::LABEL, 14.0));
-                        let rt = if on { rt.color(super::theme::lime()) } else { rt };
-                        ui.add(egui::Button::selectable(on, rt)).on_hover_text(tip).clicked()
-                    };
+                ui.painter().rect_filled(bar.expand(2.0), 6.0, colour::PAGE.gamma_multiply(0.85));
+                let seg = |ui: &mut egui::Ui, on: bool, text: &str, tip: &str| {
+                    let rt = egui::RichText::new(text).font(super::theme::font(super::theme::LABEL, 14.0));
+                    let rt = if on { rt.color(super::theme::lime()) } else { rt };
+                    ui.add(egui::Button::selectable(on, rt)).on_hover_text(tip).clicked()
+                };
+                let row = |ui: &mut egui::Ui, n: usize| {
+                    let min = bar.min + EVec2::new(0.0, LOOK_BAR_ROW * n as f32);
+                    let row = Rect::from_min_size(min, EVec2::new(bar.width(), LOOK_BAR_ROW));
+                    ui.new_child(egui::UiBuilder::new().max_rect(row.shrink2(EVec2::new(6.0, 2.0))))
+                };
+                let modes = |ui: &mut egui::Ui| {
+                    let mut press = None;
                     if seg(ui, self.auto && !top, "Auto", "Street near the ground, whole map from above") {
-                        pressed = Some("auto");
+                        press = Some("auto");
                     }
                     if seg(
                         ui,
@@ -968,41 +989,57 @@ impl Viewport {
                         "Street",
                         "The game's own draw: what the street shows, fog",
                     ) {
-                        pressed = Some("street");
+                        press = Some("street");
                     }
                     if seg(ui, !top && look == Look::Whole, "Whole map", "Every section of the region, no fog") {
-                        pressed = Some("whole");
+                        press = Some("whole");
                     }
                     if seg(ui, top, "Top", "Top-down overview (T): drag with the right button, wheel zooms, Home fits")
                     {
-                        pressed = Some("top");
+                        press = Some("top");
                     }
-                    ui.separator();
+                    press
+                };
+                let lights = |ui: &mut egui::Ui| {
+                    let mut press = None;
                     if seg(ui, self.haze, "Haze", "A light haze over the whole map and the overview") {
-                        pressed = Some("haze");
+                        press = Some("haze");
                     }
                     ui.separator();
                     // The work light lights the game's own draw only: in the other shading modes it does nothing, so
                     // the chip is greyed out there and says why.
                     let shaded = self.shade != 0;
-                    let work = ui.add_enabled_ui(!shaded, |ui| seg(
-                        ui,
-                        self.light && !shaded,
-                        "Work light",
-                        "Brightens the dark parts for editing; the game is not changed",
-                    ));
+                    let work = ui.add_enabled_ui(!shaded, |ui| {
+                        seg(
+                            ui,
+                            self.light && !shaded,
+                            "Work light",
+                            "Brightens the dark parts for editing; the game is not changed",
+                        )
+                    });
                     if shaded {
                         work.response.on_hover_text_at_pointer(
                             "Work light lights the game look only; choose the game look in the shading (F8) to use it",
                         );
                     }
                     if work.inner {
-                        pressed = Some("work");
+                        press = Some("work");
                     }
                     if seg(ui, !self.light, "Game look", "The picture exactly as the game draws it") {
-                        pressed = Some("game");
+                        press = Some("game");
+                    }
+                    press
+                };
+                row(ui, 0).horizontal_centered(|ui| {
+                    pressed = modes(ui);
+                    if rows == 1 {
+                        ui.separator();
+                        pressed = pressed.or(lights(ui));
                     }
                 });
+                if rows > 1 {
+                    row(ui, 1).horizontal_centered(|ui| pressed = pressed.or(lights(ui)));
+                }
             });
         match pressed {
             Some("auto") => {
@@ -1979,6 +2016,19 @@ mod tests {
         assert!(!frame(&mut vp, &mut s, &mut egui));
     }
 
+    /// The bar keeps to the open part of the view: one row where it fits, two in a narrow view, none in a tiny one.
+    #[test]
+    fn the_look_bar_takes_two_rows_in_a_narrow_view() {
+        for (w, h, rows) in
+            [(1200.0, 600.0, 1), (540.0, 400.0, 1), (515.0, 440.0, 2), (310.0, 200.0, 2), (200.0, 400.0, 0)]
+        {
+            let open = Rect::from_min_size(Pos2::new(77.0, 72.0), EVec2::new(w, h));
+            let place = look_bar_place(open);
+            assert_eq!(place.map_or(0, |p| p.1), rows, "{w}x{h}");
+            assert!(place.is_none_or(|(bar, _)| open.contains_rect(bar)), "{w}x{h}");
+        }
+    }
+
     /// The look chips are drawn above the overlays (route, checkpoints, gizmo): egui draws a layer that is no area
     /// after the areas of its order, so the overlays live in a lower order than the chips.
     #[test]
@@ -1990,14 +2040,18 @@ mod tests {
         // Two frames: an area is sized in its first.
         let mut out = None;
         for _ in 0..2 {
-            out = Some(crate::editor::run_headless(&ctx, egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
-                let layer = egui::LayerId::new(super::app::OVERLAY_ORDER, egui::Id::unique("test.overlay"));
-                let stroke = egui::Stroke::new(3.0, Color32::RED);
-                ui.ctx().layer_painter(layer).line_segment([Pos2::ZERO, Pos2::new(800.0, 400.0)], stroke);
-                egui::Area::new(egui::Id::new("test.chips"))
-                    .order(LOOK_BAR_ORDER)
-                    .show(ui.ctx(), |ui| ui.label("Auto"));
-            }));
+            out = Some(crate::editor::run_headless(
+                &ctx,
+                egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+                |ui| {
+                    let layer = egui::LayerId::new(super::app::OVERLAY_ORDER, egui::Id::unique("test.overlay"));
+                    let stroke = egui::Stroke::new(3.0, Color32::RED);
+                    ui.ctx().layer_painter(layer).line_segment([Pos2::ZERO, Pos2::new(800.0, 400.0)], stroke);
+                    egui::Area::new(egui::Id::new("test.chips"))
+                        .order(LOOK_BAR_ORDER)
+                        .show(ui.ctx(), |ui| ui.label("Auto"));
+                },
+            ));
         }
         let out = out.unwrap();
         let at = |f: &dyn Fn(&egui::Shape) -> bool| out.shapes.iter().position(|s| f(&s.shape)).unwrap();

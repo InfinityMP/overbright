@@ -2146,7 +2146,10 @@ impl App {
         let open = covered.map_or(rect, |c| rect.with_max_x(rect.max.x.min(c.min.x)));
         let painter = ui.ctx().layer_painter(layer).with_clip_rect(open);
         let mut taken = false;
-        ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), false));
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(pointer_taken_id(), false);
+            d.insert_temp(super::viewport::open_part_id(), open);
+        });
         for o in p.overlays.iter_mut() {
             taken |= o.overlay(s, ui.ctx(), &painter, rect);
             ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), taken));
