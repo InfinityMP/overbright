@@ -289,7 +289,7 @@ impl GpuSmoke {
     }
 
     /// The description and colour tables (again when the colour slots grew).
-    pub(super) fn tables(&mut self, gpu: &Gpu, library: &Library, palettes: &[ob_assets::particles::Cubic]) {
+    pub(super) fn tables(&mut self, gpu: &Gpu, library: &Library, palettes: &[ob_formats::formats::effect_data::Cubic]) {
         let n = library.descriptions.len().min(MAX_DESCS);
         let count = n + palettes.len();
         if count == self.color_count {

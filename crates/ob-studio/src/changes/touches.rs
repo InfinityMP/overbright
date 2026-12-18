@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use glam::Vec2;
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 use super::{Row, looks::TEXTURE, map::{PLACEMENT, RACE, ROAD}};
 

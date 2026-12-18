@@ -145,7 +145,7 @@ are bare hashes, conventions §6.6):
 | Data | Where | Meanwhile |
 |---|---|---|
 | Light materials (0x135200) | `GLOBAL/GLOBALB.BUN` | solids and materials hold their hashes as bare `hash32` (meshes.md) |
-| Particle effect descriptions (0x35021) | `GLOBALB.BUN`, `FRONTEND/PLATFORMS/Showroom.BIN`; a region's own records | a region's records are carried opaque in `world/<REGION>/effects.bin` (world.md); placed emitters (0x35020) in regions are decoded by world.md, those in `Showroom.BIN` are kept |
+| Particle effects (0x35021) and emitter records (0x35020) outside the regions | `GLOBALB.BUN`, `FRONTEND/PLATFORMS/Showroom.BIN` | residual; a region's own are `world/<REGION>/effects.toml` and `emitters.toml` (world.md) |
 | Car collision volumes (0x80034020) | `CARS/*/GEOMETRY.BIN` | kept |
 | Collision-audio stitch records (0x8003B500) | front-end and in-game bundles | kept |
 | Front-end light setups (0x3B700) | `FRONTEND/FrontB.lzc` | kept |

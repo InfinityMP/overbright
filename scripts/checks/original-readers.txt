@@ -6,7 +6,7 @@
 #                        reader helper, the name hash, the player's own formats and the mod formats are not among them)
 # depends CRATE          the crate has ob-formats in its [dependencies]
 # uses CRATE MODULE...   the parser modules the crate names outside test code
-reader ai_routes bundle camera_tracks collision comp eagl fe_font feng huff jdlz lights magazines parameter_map parts roads scenery smackable solid texture texture_anim tpf track viv visibility vp6 world_anim zam
+reader ai_routes bundle camera_tracks collision comp eagl effects fe_font feng huff jdlz lights magazines parameter_map parts roads scenery smackable solid texture texture_anim tpf track viv visibility vp6 world_anim zam
 depends nfsu2
 depends ob-asset-format
 depends ob-assets
@@ -29,9 +29,10 @@ uses nfsu2 ai_routes bundle huff jdlz magazines parts solid texture viv
 # the world-lighting kind's Eq1 model and its fallback readers (lighting::parameter_maps, lighting::OpenPacks: the original's bytes where no set is mounted) run the light, flare and parameter-map parsers; the game, render and asset crates read lights and fog through ob-assets (#97)
 # the smackables and world-anims kinds' Eq1 models and their fallback readers (smackables::track_props, smackables::OpenProps, world_anims::world_animations: the original's bytes where no set is mounted) run the prop and world-animation parsers; the asset crate reads both through ob-asset-format (#97)
 # the ui kinds' importer, Eq1 model and fallback loader (ui::load_files, ui::textures_where: the original's bytes where no set is mounted) run the menu package, font and texture parsers; the asset, sim and launcher crates read the front end through it (#97)
+# the world-visibility and world-effects kinds' Eq1 models and their fallback readers (visibility::track_visibility, world_effects::{horizon_sources, descriptions, OpenEmitters}: the original's bytes where no set is mounted; file_descriptions and file_emitters for GLOBALB.BUN and the menu scene) run the visibility and effect parsers; the asset, sim, Studio and game crates read both through it (#97)
 # the camera-tracks kind's Eq1 model and its fallback loader (cameras::groups: the original's bytes where no set is mounted) run the camera parser; the game, the world and sim crates read cameras through ob-assets (#97)
-uses ob-asset-format ai_routes bundle camera_tracks fe_font feng jdlz magazines parameter_map roads scenery smackable solid texture tpf track
-uses ob-assets bundle collision eagl jdlz magazines parts scenery solid texture texture_anim tpf track visibility viv vp6 zam
+uses ob-asset-format ai_routes bundle camera_tracks effects fe_font feng jdlz magazines parameter_map roads scenery smackable solid texture tpf track visibility
+uses ob-assets bundle collision eagl jdlz magazines parts scenery solid texture texture_anim tpf track viv vp6 zam
 uses ob-audio bundle viv
 uses ob-map bundle collision roads tpf
 uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
@@ -39,8 +40,8 @@ uses ob-render ai_routes bundle solid texture
 uses ob-sim ai_routes bundle eagl jdlz parts roads texture
 # ob-studio collision: the car importer checks an imported car folder for its collision volume (an importer reads the original encoding by design).
 # ob-studio ai_routes: the road editor draws and checks the region's route file with the mod's edits applied, the network as the game will read it (ob_studio::roads).
-uses ob-studio ai_routes bundle collision jdlz magazines parts roads solid texture visibility viv
-uses ob-studio-gui roads visibility
+uses ob-studio ai_routes bundle collision jdlz magazines parts roads solid texture viv
+uses ob-studio-gui roads
 # ob-world carries the simulation code moved out of the game, which reads the road, AI-route and camera-track data directly until those kinds graduate
 uses ob-world ai_routes bundle parts roads
 uses ob-testcity collision parts texture

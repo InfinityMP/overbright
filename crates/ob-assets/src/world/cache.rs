@@ -205,6 +205,15 @@ impl World {
         Some(world)
     }
 
+    /// `change` made to the loaded state [`World::reset_to_loaded`] comes back to, which a run has not touched.
+    pub fn change_loaded(&mut self, change: impl FnOnce(&mut World)) {
+        if let Ok(mut w) = World::get_rest(&mut ob_core::cache::Reader::new(&self.loaded)) {
+            change(&mut w);
+            w.retake_loaded();
+            self.loaded = std::mem::take(&mut w.loaded);
+        }
+    }
+
     /// Back to the state [`World::load`] left it in, for a load of the same
     /// track that keeps it in memory instead of reading it again: scenery
     /// groups and switches, placements, doors, the held groups, and (unless
@@ -312,6 +321,7 @@ impl World {
             cache: _,
             loaded: _,
             map_overlay: _,
+            files_original: _,
         } = self;
         gps_aid.put(w);
         dyno_rollers.put(w);
@@ -410,6 +420,7 @@ impl World {
             cache: None,
             loaded: Default::default(),
             map_overlay: Default::default(),
+            files_original: None,
         })
     }
 }

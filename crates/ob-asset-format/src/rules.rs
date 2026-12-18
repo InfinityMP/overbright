@@ -286,7 +286,7 @@ rules! {
     Wld7 "WLD.7" "world.md" r#"A rotation or position that is not finite."#;
     Wld8 "WLD.8" "world.md" r#"A visible list longer than 72, or an outline with fewer than 3 points."#;
     Wld9 "WLD.9" "world.md" r#"A scenery link (or a prop instance's `link`) naming no original placement."#;
-    Wld10 "WLD.10" "world.md" r#"A mod pack holding a file of this page other than `placements.toml`, or a base set holding `placements.toml`."#;
+    Wld10 "WLD.10" "world.md" r#"A mod pack holding a file of this page other than `placements.toml` and the files of §4.5, or a base set holding `placements.toml`."#;
     Wld11 "WLD.11" "world.md" r#"A guard that does not match the base set's placement (solid differs or position more than 0.05 m off). Refuses the whole pack (§4.3)."#;
     Wld12 "WLD.12" "world.md" r#"In `placements.toml`: a rotation whose rows are not unit within 0.01 or whose \|det\| < 0.9; a coordinate beyond ±100,000 m."#;
     Wld13 "WLD.13" "world.md" r#"In `placements.toml`: two entries with the same key; an entry with neither `key` nor `id`; `merge` of an original without `guard`; `add` without `id`, `scenery`, `solid` or `position`, or with `key`; an invalid `id`."#;

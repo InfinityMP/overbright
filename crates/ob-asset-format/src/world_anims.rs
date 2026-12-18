@@ -31,6 +31,7 @@ pub(crate) static WORLD_ANIMS: RegionKind = RegionKind {
         file: "anims.toml",
         rest: REST,
         stream: false,
+        container: 0,
         ids: &[ENTITY, INSTANCE],
         text: text_of,
         encode,

@@ -29,6 +29,11 @@ impl<'a> Tab<'a> {
         Refusal::new(rule, format!("{}: {msg}", self.what)).in_field(key)
     }
 
+    /// The value of `key` as it stands.
+    pub fn value(&mut self, key: &'a str) -> Option<&'a toml::Value> {
+        self.get(key)
+    }
+
     fn get(&mut self, key: &'a str) -> Option<&'a toml::Value> {
         self.used.push(key);
         self.t.get(key)
@@ -138,6 +143,11 @@ impl<'a> Tab<'a> {
 
     /// Refuses the keys nothing took (outside `extras` and `ext`).
     pub fn finish(self) -> Result<(), Refusal> {
+        self.done()
+    }
+
+    /// [`Tab::finish`] for a reader that is still needed.
+    pub fn done(&self) -> Result<(), Refusal> {
         for k in self.t.keys() {
             if !self.used.contains(&k.as_str()) && k != "extras" && k != "ext" {
                 return Err(Refusal::new(Rule::Conv4, format!("{}: unknown key", self.what)).in_field(k));

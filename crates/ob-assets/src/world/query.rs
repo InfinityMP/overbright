@@ -64,6 +64,12 @@ impl World {
         ))
     }
 
+    /// Puts other outlines and visible lists in use; what was looked up in the old ones goes.
+    pub fn set_visibility(&mut self, v: ob_formats::formats::visibility_data::Visibility) {
+        self.visibility = v;
+        self.lookahead = Default::default();
+    }
+
     /// Whether some native visible list holds both sections.
     pub fn listed_together(&self, a: u32, b: u32) -> bool {
         let lists_of = self.lookahead.lists_of.get_or_init(|| {

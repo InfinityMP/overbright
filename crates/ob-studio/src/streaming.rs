@@ -19,7 +19,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glam::Vec2;
 use ob_assets::world::{World, is_panorama};
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 use crate::world_checks::{Prop, blind, props_of, sight, visible_lists};
 

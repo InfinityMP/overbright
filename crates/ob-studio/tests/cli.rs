@@ -2146,3 +2146,27 @@ fn districts_and_places_are_edited_on_the_command_line_as_in_the_world_view() {
     assert!(!file("place.toml").contains("CRIB_1"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// With the game's own files: `world files` counts and lists a region's entries, writes one as the file a pack changes
+/// it with (which reads back), and refuses an unknown entry, an unknown file and a file that exists.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn world_files_lists_a_region_and_writes_one_entry() {
+    let root = std::env::var("NFSU2_ROOT").unwrap();
+    let (_s, dir) = fixture("cli-world-files", false);
+    let go = |w: &[&str]| run(&[&["world", "files", "--game", &root], w].concat(), &dir, &Env::system());
+    let (code, out, err) = go(&["--region", "l4rd", "--json"]);
+    assert_eq!(code, cli::OK, "{err}");
+    assert!(out.contains("L4RD") && !out.contains("\"horizon\": 0") && !out.contains("\"horizon\":0"), "{out}");
+    let (code, out, _) = go(&["--file", "horizon"]);
+    assert_eq!((code, out.lines().count()), (cli::OK, 8), "{out}");
+    let to = dir.join("world/L4RA/horizon.toml");
+    let write = ["--file", "horizon.toml", "--item", "0", "--to", to.to_str().unwrap()];
+    assert_eq!(go(&write).0, cli::OK);
+    let text = std::fs::read_to_string(&to).unwrap();
+    assert!(text.starts_with("schema = \"ob.horizon/1.0\"") && text.matches("[[source]]").count() == 1, "{text}");
+    assert_ne!(go(&write).0, cli::OK, "never over a file");
+    assert_eq!(go(&["--file", "horizon", "--item", "99"]).0, cli::USAGE);
+    assert_eq!(go(&["--file", "nope"]).0, cli::USAGE);
+    assert_eq!(go(&["--region", "NOPE"]).0, cli::NO_GAME);
+}

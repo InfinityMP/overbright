@@ -46,6 +46,7 @@ fn walk(root: &Path, rel: &str, top: &str, out: &mut Vec<(String, Vec<u8>)>) {
             let lower = name.to_ascii_lowercase();
             let looks = [".png", ".dds", ".gltf", ".glb", ".md"].iter().any(|x| lower.ends_with(x));
             let text_only = top == "cars" && !lower.ends_with(".toml");
+            let looks = looks || (top == "world" && super::world_files::LOOKS.contains(&lower.as_str()));
             if !looks && !text_only && let Ok(b) = std::fs::read(e.path()) {
                 out.push((path, b));
             }

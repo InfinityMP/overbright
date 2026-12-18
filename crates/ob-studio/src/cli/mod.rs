@@ -255,6 +255,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
         "hud.packages" => hud::packages(line, env),
+        "world.files" => world::files(line, env).unwrap_or_else(|d| d),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
         "places.show" | "places.move" | "places.reset" | "districts.show" | "districts.name" | "districts.move"
         | "districts.insert" | "districts.delete" | "districts.reset" => {
@@ -938,6 +939,18 @@ fn hud_export(line: &args::Line, env: &Env) -> Done {
     }
     let n = text.matches("\n[object.").count();
     Done { code: OK, doc: json!({ "objects": n, "layout": text }), text: text.lines().map(str::to_string).collect() }
+}
+
+/// Writes `text` to the new file `to` (its folders made); never over an existing one.
+fn write_new(to: &str, text: &str) -> Result<(), Done> {
+    let path = Path::new(to);
+    if path.exists() {
+        return Err(fail(FAILED, format!("{to} exists already; the export never writes over a file")));
+    }
+    if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| fail(FAILED, format!("{}: {e}", d.display())))?;
+    }
+    std::fs::write(path, text).map_err(|e| fail(FAILED, format!("{to}: {e}")))
 }
 
 fn hud_fonts(line: &args::Line, env: &Env) -> Done {

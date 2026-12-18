@@ -2,7 +2,6 @@
 schema = "ob.region/1.0"
 region = "L4RA"
 detail_limit = 20
-effects = { file = "effects.bin", offset = 0, count = 2, layout = "emitter_description" }
 
 [[section]]
 name = "--"

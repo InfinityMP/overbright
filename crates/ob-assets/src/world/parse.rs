@@ -12,6 +12,7 @@ use ob_formats::formats::collision::{BARRIER_GROUPS, COLLISION_PACK, parse_barri
 use ob_formats::formats::hash::bin_hash;
 use ob_asset_format::lighting::OpenPacks;
 use ob_asset_format::smackables::{OpenProps, track_props};
+use ob_asset_format::world_effects;
 use ob_formats::formats::light_data::{FLARE_PACK, FlarePack, LIGHT_PACK, LightPack};
 use ob_formats::formats::scenery::parse_scenery_section;
 use ob_formats::formats::smackable_data::{OBJECT_INSTANCES, ObjectInstance};
@@ -19,7 +20,7 @@ use ob_formats::formats::solid::{Solid, parse_solid_list};
 use ob_formats::formats::texture::{Texture, parse_texture_pack};
 use ob_formats::formats::texture_anim::{TEXTURE_ANIMATIONS, TextureAnimation, parse_texture_animations};
 use ob_formats::formats::track::{StreamingSection, parse_streaming_sections};
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 use super::*;
 
@@ -111,7 +112,7 @@ pub struct SectionData {
     texture_animations: Vec<TextureAnimation>,
     light_packs: Vec<LightPack>,
     flare_packs: Vec<FlarePack>,
-    placed_emitters: Vec<crate::particles::Placed>,
+    placed_emitters: Vec<ob_formats::formats::effect_data::Placed>,
     objects: Vec<ObjectInstance>,
     scenery: Vec<(u32, ob_formats::formats::scenery::ScenerySection)>,
 }
@@ -125,6 +126,25 @@ pub struct SectionData {
 /// placed a second time.
 fn loads(section: &StreamingSection) -> bool {
     section.number != 0
+}
+
+/// What the load takes from the track file besides the sections' table. Read right behind the file, beside the much
+/// longer read of the stream file (its time is in that span, "World::load: read"): the visibility data is some 170 KB of
+/// text in a base set, 5 to 6 ms to read.
+struct TrackHead {
+    visibility: Result<Visibility, String>,
+    parameter_maps: Result<HashMap<u32, ParameterMap>, String>,
+    horizon_fog: Vec<ob_formats::formats::effect_data::HorizonSource>,
+}
+
+impl TrackHead {
+    fn of(path: &Path, bytes: &[u8]) -> TrackHead {
+        TrackHead {
+            visibility: ob_asset_format::visibility::track_visibility(path, bytes),
+            parameter_maps: ob_asset_format::lighting::parameter_maps(path, bytes),
+            horizon_fog: world_effects::horizon_sources(path, bytes),
+        }
+    }
 }
 
 /// The stream file's solid lists as the base set's open files hold them: the lists by their number in the file, and
@@ -148,7 +168,7 @@ impl OpenLists {
 }
 
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks, props: &OpenProps) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks, props: &OpenProps, emitters: &world_effects::OpenEmitters) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
@@ -170,9 +190,7 @@ impl SectionData {
                     .extend(parse_texture_animations(chunk).with_context(|| format!("section {}", section.name))?),
                 LIGHT_PACK => d.light_packs.push(packs.light(chunk)),
                 FLARE_PACK => d.flare_packs.extend(packs.flare(chunk)),
-                crate::particles::PLACED_EMITTERS => {
-                    d.placed_emitters.extend(crate::particles::parse_placed(chunk.aligned(16)))
-                }
+                id if world_effects::is_emitter_pack(id) => d.placed_emitters.extend(emitters.placed(chunk)),
                 OBJECT_INSTANCES => d.objects.extend(props.instances(chunk)),
                 id::SCENERY_SECTION if scenery => d.scenery.push((
                     section.number,
@@ -251,7 +269,10 @@ impl World {
                 rayon::join(
                     || {
                         rayon::join(
-                            || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")),
+                            || ob_core::game_fs::read(game_root, &format!("TRACKS/{name}.BUN")).map(|b| {
+                                let head = TrackHead::of(&track_path, &b);
+                                (b, head)
+                            }),
                             || match ob_core::game_fs::sparse(&stream_path, &OPEN_STREAM_CHUNKS).or_else(|| ob_core::game_fs::sparse(&stream_path, &ob_asset_format::world::OPEN_SCENERY_CHUNKS)) {
                                 Some(m) => Ok((ob_core::cache::SourceBytes::Layer(m), true)),
                                 None => ob_core::cache::SourceBytes::open(&stream_path).map(|b| (b, false)),
@@ -276,14 +297,14 @@ impl World {
             (_, false) => (None, Ok(stream)),
         };
         let stream = stream.with_context(|| format!("reading STREAM{name}.BUN"))?;
-        let track_bun = track_bun.with_context(|| format!("reading {name}.BUN"))?;
+        let (track_bun, head) = track_bun.with_context(|| format!("reading {name}.BUN"))?;
         drop(t_read);
         let t_head = ob_core::prof::span("World::load: track bundle");
         let sections = parse_streaming_sections(&track_bun)?;
         let mut world = World {
-            visibility: Visibility::parse(&track_bun)?,
-            parameter_maps: ob_asset_format::lighting::parameter_maps(&track_path, &track_bun).map_err(anyhow::Error::msg)?,
-            horizon_fog: crate::horizon_fog::parse_sources(&track_bun),
+            visibility: head.visibility.map_err(anyhow::Error::msg)?,
+            parameter_maps: head.parameter_maps.map_err(anyhow::Error::msg)?,
+            horizon_fog: head.horizon_fog,
             ..Default::default()
         };
         drop(t_head);
@@ -296,13 +317,14 @@ impl World {
         let open_lists = OpenLists::of(&stream_path, &stream);
         let open_packs = OpenPacks::of(&stream_path, &stream);
         let open_props = OpenProps::of(&stream_path, &stream);
+        let open_emitters = world_effects::OpenEmitters::of(&stream_path, &stream);
         if let Some(l) = &open_lists {
             log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
         }
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs, &open_props)).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs, &open_props, &open_emitters)).collect()
         };
         let mut scenery = Vec::new();
         if let Some(open) = open_scenery {
@@ -403,7 +425,7 @@ impl World {
                 .map(|(shared, bytes)| {
                     let bytes = bytes.as_ref().ok()?;
                     let emitters =
-                        (*shared == "GLOBAL/GLOBALB.BUN").then(|| crate::particles::parse_descriptions(bytes));
+                        (*shared == "GLOBAL/GLOBALB.BUN").then(|| world_effects::file_descriptions(bytes));
                     Some((emitters, texture_packs(bytes)))
                 })
                 .collect()
@@ -429,7 +451,7 @@ impl World {
 
         // The track's own emitter descriptions follow GLOBALB's (0x491C70
         // appends each loaded chunk to 0x830D08).
-        world.emitters.add(&track_bun);
+        world.emitters.descriptions.extend(world_effects::descriptions(&track_path, &track_bun));
 
         drop(t_shared);
         let _t_rest = ob_core::prof::span("World::load: placements, props, doors");

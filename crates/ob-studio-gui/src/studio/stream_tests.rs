@@ -3,7 +3,7 @@
 
 use glam::{Mat3, Mat4, Vec3};
 use ob_assets::world::{Placement, World};
-use ob_formats::formats::visibility::{DrivableBoundary, VisibleSections, Visibility};
+use ob_formats::formats::visibility_data::{DrivableBoundary, VisibleSections, Visibility};
 use ob_map::tools::map::ops::Op;
 
 use super::matrix;

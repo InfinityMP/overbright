@@ -26,6 +26,8 @@ pub mod formats {
     pub mod collision;
     pub mod comp;
     pub mod eagl;
+    pub mod effect_data;
+    pub mod effects;
     pub mod fe_font;
     pub mod fe_font_data;
     pub mod feng;
@@ -54,6 +56,7 @@ pub mod formats {
     pub mod texture_anim;
     pub mod track;
     pub mod visibility;
+    pub mod visibility_data;
     pub mod viv;
     pub mod vp6;
     pub mod world_anim;

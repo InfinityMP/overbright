@@ -2,44 +2,200 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "visibility.schema.json",
   "title": "world/<REGION>/visibility.toml (ob.visibility)",
-  "description": "world.md 3.3: drivable outlines (0x34152) and visible lists (0x34153), in original order. The const list links (+0x00) are not written.",
+  "description": "world.md 3.3: drivable outlines (0x34152), visible lists (0x34153), the sections a track always loads (0x34154) and the loading groups (0x34155), in file order. A base set's file has every field; a mod pack's file holds only the entries and fields it changes (world.md 4.5).",
   "type": "object",
   "properties": {
-    "schema": { "type": "string", "pattern": "^ob\\.visibility/1\\.[0-9]+$" },
-    "outline": { "type": "array", "items": { "$ref": "#/$defs/outline" } },
-    "list": { "type": "array", "items": { "$ref": "#/$defs/visibleList" } },
-    "extras": { "$ref": "common.schema.json#/$defs/extras" },
-    "ext": { "$ref": "common.schema.json#/$defs/ext" }
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.visibility/1\\.[0-9]+$"
+    },
+    "outline": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/outline"
+      }
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/visibleList"
+      }
+    },
+    "track": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/track"
+      }
+    },
+    "group": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/group"
+      }
+    },
+    "extras": {
+      "$ref": "common.schema.json#/$defs/extras"
+    },
+    "ext": {
+      "$ref": "common.schema.json#/$defs/ext"
+    }
   },
-  "required": ["schema", "outline", "list"],
+  "required": [
+    "schema"
+  ],
   "additionalProperties": false,
   "$defs": {
     "outline": {
       "type": "object",
       "properties": {
-        "section": { "$ref": "common.schema.json#/$defs/u16" },
-        "bbox": { "$ref": "common.schema.json#/$defs/vec4" },
-        "inside": { "$ref": "common.schema.json#/$defs/vec2" },
-        "points": {
-          "type": "array", "minItems": 3, "maxItems": 65535,
-          "items": { "$ref": "common.schema.json#/$defs/vec2" }
+        "section": {
+          "$ref": "common.schema.json#/$defs/u16"
         },
-        "extras": { "$ref": "common.schema.json#/$defs/extras" }
+        "op": {
+          "enum": [
+            "merge",
+            "add",
+            "replace"
+          ],
+          "description": "mod packs only"
+        },
+        "bbox": {
+          "$ref": "common.schema.json#/$defs/vec4"
+        },
+        "inside": {
+          "$ref": "common.schema.json#/$defs/vec2"
+        },
+        "points": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 65535,
+          "items": {
+            "$ref": "common.schema.json#/$defs/vec2"
+          }
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
       },
-      "required": ["section", "bbox", "inside", "points"],
+      "required": [
+        "section"
+      ],
       "additionalProperties": false
     },
     "visibleList": {
       "type": "object",
       "properties": {
-        "section": { "$ref": "common.schema.json#/$defs/u32" },
-        "sections": {
-          "type": "array", "maxItems": 72,
-          "items": { "$ref": "common.schema.json#/$defs/u16" }
+        "section": {
+          "$ref": "common.schema.json#/$defs/u32"
         },
-        "extras": { "$ref": "common.schema.json#/$defs/extras" }
+        "op": {
+          "enum": [
+            "merge",
+            "add",
+            "replace"
+          ],
+          "description": "mod packs only"
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 72,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "u_after": {
+          "type": "array",
+          "maxItems": 72,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "add_sections": {
+          "type": "array",
+          "maxItems": 72,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          },
+          "description": "mod packs only"
+        },
+        "remove_sections": {
+          "type": "array",
+          "maxItems": 72,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          },
+          "description": "mod packs only"
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
       },
-      "required": ["section", "sections"],
+      "required": [
+        "section"
+      ],
+      "additionalProperties": false
+    },
+    "track": {
+      "type": "object",
+      "properties": {
+        "number": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "u_after": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [
+        "number",
+        "sections"
+      ],
+      "additionalProperties": false
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 15,
+          "pattern": "^[!-~]+$"
+        },
+        "sections": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "u_after": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "common.schema.json#/$defs/u16"
+          }
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [
+        "name",
+        "sections"
+      ],
       "additionalProperties": false
     }
   }

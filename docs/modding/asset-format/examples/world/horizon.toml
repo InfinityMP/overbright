@@ -1,0 +1,9 @@
+# world/L4RA/horizon.toml (made-up values).
+schema = "ob.horizon/1.0"
+
+[[source]]
+index = 0
+colour = [120.0, 110.0, 100.0]
+position = [2500.0, -1800.0, 0.0]
+start_m = 300.0
+full_m = 800.0

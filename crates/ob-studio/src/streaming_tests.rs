@@ -1,4 +1,4 @@
-use ob_formats::formats::visibility::{DrivableBoundary, VisibleSections};
+use ob_formats::formats::visibility_data::{DrivableBoundary, VisibleSections};
 
 use super::*;
 use glam::Vec3;

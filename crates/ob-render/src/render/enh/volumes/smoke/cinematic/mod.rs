@@ -179,7 +179,7 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU adapter; run serially with --ignored"]
     fn gpu_spawn_update_and_draw() {
-        use ob_assets::particles::{Cubic, Description};
+        use ob_formats::formats::effect_data::{Cubic, Description};
         let gpu = pollster::block_on(Gpu::new(
             None,
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()),

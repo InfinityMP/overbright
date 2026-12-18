@@ -230,9 +230,10 @@ pub fn texture_roots(car: bool) -> Vec<std::path::PathBuf> {
 }
 
 /// A world as the game drives it: [`crate::world::World::load`], then the
-/// enabled map mods' edits for the region.
+/// packs' world files and the enabled map mods' edits for the region.
 pub fn load_world(root: &std::path::Path, region: &str) -> anyhow::Result<crate::world::World> {
     let mut world = crate::world::World::load(root, region)?;
+    crate::mod_packs::world_files::apply(&mut world, region);
     let mods = active();
     if live() && let [(folder, map)] = &mods[..] {
         // Studio's link: the same world, made so that its original data

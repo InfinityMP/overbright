@@ -721,3 +721,52 @@ fn graduated_menus_are_read_from_items_and_equal_the_originals() {
     assert!(!ob_core::game_fs::items_of(&root.join("GLOBAL/InGameDrag.bun"), ui::FOLDER).is_empty());
     ob_core::game_fs::unmount();
 }
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_visibility_and_effects_are_read_from_items_and_equal_the_originals_in_every_region() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::{visibility, world_effects};
+    use ob_formats::formats::bundle;
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-world-rest-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let regions = ["L4RA", "L4RB", "L4RC", "L4RD", "L4RF", "L4RG", "L4RH", "L4RR"];
+    let files = |r: &str| [format!("TRACKS/{r}.BUN"), format!("TRACKS/STREAM{r}.BUN")];
+    for p in regions.iter().flat_map(|r| files(r)) {
+        let to = game.join(&p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(root.join(&p), &to).or_else(|_| std::fs::copy(root.join(&p), &to).map(|_| ())).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["world-visibility".to_string(), "world-effects".to_string()],
+        only_units: regions.iter().map(|r| format!("world-{r}")).collect(),
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    // Everything the game reads of the two kinds in region `r`, as text.
+    let read = |r: &str| {
+        let [track, stream] = files(r).map(|p| root.join(p));
+        let (t, s) = (std::fs::read(&track).unwrap(), std::fs::read(&stream).unwrap());
+        let open = world_effects::OpenEmitters::of(&stream, &s);
+        let placed: Vec<_> = bundle::chunks(&s, 0).filter(|c| world_effects::is_emitter_pack(c.id)).map(|c| open.placed(c)).collect();
+        let v = visibility::track_visibility(&track, &t).unwrap();
+        assert!(!v.lists.is_empty() && v.detail_limit > 0);
+        format!("{v:?}\n{:?}\n{:?}\n{placed:?}", world_effects::horizon_sources(&track, &t), world_effects::descriptions(&track, &t))
+    };
+    let items = |r: &str, folder: &str| files(r).map(|p| ob_core::game_fs::items_of(&root.join(p), folder).len());
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let original: Vec<String> = regions.iter().map(|r| read(r)).collect();
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    for (r, original) in regions.iter().zip(original) {
+        let emitters = usize::from(matches!(*r, "L4RA" | "L4RD"));
+        assert_eq!((items(r, visibility::FOLDER), items(r, world_effects::FOLDER)), ([1, 0], [2, emitters]), "{r}");
+        assert!(original == read(r), "{r}: the items read as the original's chunks");
+    }
+    ob_core::game_fs::unmount();
+}

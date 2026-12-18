@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{Vec2, Vec3};
 use ob_assets::world::{HIDDEN_FLAG, World, is_panorama};
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 use crate::session::Level;
 use crate::validate::Check;

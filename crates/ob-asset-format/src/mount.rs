@@ -221,7 +221,7 @@ struct ChunkItems {
     items_of_file: fn(&str) -> Vec<(&'static str, String)>,
 }
 
-static CHUNK_ITEMS: [ChunkItems; 3] = [
+static CHUNK_ITEMS: [ChunkItems; 5] = [
     ChunkItems {
         kind: &crate::lighting::LIGHTING,
         folder: crate::lighting::FOLDER,
@@ -236,6 +236,16 @@ static CHUNK_ITEMS: [ChunkItems; 3] = [
         kind: &crate::world_anims::WORLD_ANIMS,
         folder: crate::world_anims::FOLDER,
         items_of_file: |p| crate::world_anims::WORLD_ANIMS.items_of_file(p),
+    },
+    ChunkItems {
+        kind: &crate::visibility::VISIBILITY,
+        folder: crate::visibility::FOLDER,
+        items_of_file: |p| crate::visibility::VISIBILITY.items_of_file(p),
+    },
+    ChunkItems {
+        kind: &crate::world_effects::WORLD_EFFECTS,
+        folder: crate::world_effects::FOLDER,
+        items_of_file: |p| crate::world_effects::WORLD_EFFECTS.items_of_file(p),
     },
 ];
 

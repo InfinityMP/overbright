@@ -28,6 +28,7 @@ pub mod strings;
 pub mod sidecar;
 mod stack;
 pub mod ui_art;
+pub mod world_files;
 
 pub use inside::{Inside, inside};
 pub use stack::{Layer, LayerKind, hud_layer, texture_layers, texture_stack_dirs};

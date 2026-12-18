@@ -185,9 +185,10 @@ each file kind is defined on the page named at the right. Shortened with `…`.
         frontend/magazines/magazines.toml        photo-shoot cameras, cover setups              career.md
       world-L4RA.obz
         world/L4RA/region.toml                   stream sections, detail limit                  world.md
-        world/L4RA/visibility.toml               drivable outlines, visible-section lists
+        world/L4RA/visibility.toml               drivable outlines, visible-section and loading lists
         world/L4RA/sections/1427.toml, 1427.bin  stream section 1427: scenery sections 1427 and 1407, in order
         world/L4RA/smackables.toml, props.toml, anims.toml, fog.toml
+        world/L4RA/horizon.toml, effects.toml, emitters.toml    horizon fog, particle effects, placed emitters
         world/L4RA/textures/A21.toml, A21/636C197D.ktx2   the region's texture sets         textures.md
         world/L4RA/meshes/1427.0.gltf, 1427.0.bin         solid list 0 of stream section 1427   meshes.md
         world/L4RA/anim/L4RA.BUN.banks.toml, L4RA.BUN.0.eagl                                   animation.md

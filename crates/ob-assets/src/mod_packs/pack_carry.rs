@@ -95,6 +95,16 @@ pub(super) fn language_font_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
+/// The world files of the mod's regions (`world/<REGION>/horizon.toml`, ..., kept when they read), see
+/// [`super::world_files`].
+pub(super) fn world_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    use super::world_files::{FILES, refused};
+    let mut out = Vec::new();
+    walk(dir, "world", 1, &|n, _| FILES.contains(&n), &mut out);
+    out.retain(|(path, b)| path.matches('/').count() == 2 && refused(path, b).is_none());
+    out
+}
+
 /// The replacement movies of the mod (`movies/<name>.vp6`, kept when they read as a movie with video frames), see
 /// [`super::movies`].
 pub(super) fn movie_files(dir: &Path) -> Vec<(String, Vec<u8>)> {

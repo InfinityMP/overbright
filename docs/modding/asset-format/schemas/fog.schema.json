@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "fog.schema.json",
   "title": "world/<REGION>/fog.toml (ob.fog)",
-  "description": "world.md 3.7: parameter maps (0x8003B600, values level) and horizon fog sources (0x34250), in file order. Base sets only (WLD.10). The kind world-lighting writes `map`; `horizon` is optional until a kind takes 0x34250.",
+  "description": "world.md 3.7: parameter maps (0x8003B600, values level), in file order. Base sets only (WLD.10). The horizon fog sources are horizon.toml.",
   "type": "object",
   "properties": {
     "schema": {
@@ -13,12 +13,6 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/map"
-      }
-    },
-    "horizon": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/horizon"
       }
     },
     "extras": {
@@ -88,46 +82,6 @@
         "max",
         "types",
         "rows"
-      ],
-      "additionalProperties": false
-    },
-    "horizon": {
-      "description": "Layout horizon_source (0x64 bytes); const rows (+0x00, +0x38, +0x40, +0x54) are not written",
-      "type": "object",
-      "properties": {
-        "type": {
-          "$ref": "common.schema.json#/$defs/u32"
-        },
-        "colour": {
-          "$ref": "common.schema.json#/$defs/vec3"
-        },
-        "position": {
-          "$ref": "common.schema.json#/$defs/vec3"
-        },
-        "full_m": {
-          "$ref": "common.schema.json#/$defs/f32"
-        },
-        "u_0x30": {
-          "$ref": "common.schema.json#/$defs/f32"
-        },
-        "start_m": {
-          "$ref": "common.schema.json#/$defs/f32"
-        },
-        "u_0x44": {
-          "$ref": "common.schema.json#/$defs/vec4"
-        },
-        "u_0x58": {
-          "$ref": "common.schema.json#/$defs/vec3"
-        },
-        "extras": {
-          "$ref": "common.schema.json#/$defs/extras"
-        }
-      },
-      "required": [
-        "colour",
-        "position",
-        "full_m",
-        "start_m"
       ],
       "additionalProperties": false
     }

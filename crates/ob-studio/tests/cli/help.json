@@ -1375,6 +1375,32 @@
       "words": "career check"
     },
     {
+      "command": "world.files",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "horizon, emitters, effects or visibility (default: how many each has)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--item",
+          "label": "Only this entry, as the list names it (a source's number, 226/0, an effect's name, a section)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--to",
+          "label": "Write to this file (default: list the entries, or print the one of --item); never over an existing file",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "The region's horizon fog, placed emitters, effects and visible lists, or one entry as the file a mod changes it with (world/<REGION>/<file>)",
+      "words": "world files"
+    },
+    {
       "command": "places.show",
       "flags": [
         {
