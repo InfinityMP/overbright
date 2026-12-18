@@ -333,8 +333,15 @@ answer have their own version, independent of the network protocol's; both sides
   seeded lossy links (witnessed), at half speed and through a 4 s outage (verified only).
 - `crates/ob-server/src/witness.rs`: the pacing rule's unit tests (latency, jitter, batching, slow and fast streams,
   short and long drops, gaps).
-- A network gate (a headless server and bot clients over a seeded lossy link) is the remaining part of #736; the
-  server's tests already run over `ob_net::LinkProfile` links.
+- `crates/ob-server/tests/trials.rs` `a_whole_session_over_a_lossy_link`: the network gate. A server and three bots
+  (30, 60 and 200 fps) over a seeded link of 40 ms ± 10 ms and 2 % loss in both directions (the `linux-netem` case's
+  link): each signs in, reads the trial and class lists, takes an attempt, streams its inputs live, submits, polls its
+  verdict and reads the board on ONE connection, with no fall-back to another. Every run must be verified and witnessed at
+  the time its own world reached and have its row on the board; a round trip must take at least two one-way delays, so a
+  link that shaped nothing fails. It runs in the same process as the server (a link of `ob_net::LinkProfile`), not
+  through `tc netem` in containers: the verified protocol has no client in the dev game for a container to run, and the
+  in-process link is seeded, so a failure repeats. Not covered here: kernel-level loss on real sockets, and reordering
+  (`LinkProfile::poor` and `broadband` in `witnessed_runs_on_lossy_links_at_any_frame_rate` have it).
 
 The lobby protocol and the shared world room are versions of the room protocol (`PROTOCOL_VERSION`), not of this one;
 this protocol changes its version only when a message layout changes (2: witnessed runs).

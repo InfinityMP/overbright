@@ -192,6 +192,11 @@ fn load(root: &Path) -> OperatorData {
 /// The server on loopback with the trials of the operator's copy, this binary as its verify worker and a clock the
 /// test sets.
 fn start(root: &Path, data: &OperatorData, clock: Arc<AtomicI64>) -> VerifiedHandle {
+    start_over(root, data, clock, None)
+}
+
+/// [`start`], the server sending through a seeded lossy link (each side of a connection shapes what it sends).
+fn start_over(root: &Path, data: &OperatorData, clock: Arc<AtomicI64>, link: Option<LinkProfile>) -> VerifiedHandle {
     let mut args: Vec<OsString> = vec!["--worker-child".into(), "--data".into(), root.into()];
     if cfg!(target_os = "linux") {
         args.push("--require-sandbox".into());
@@ -205,6 +210,7 @@ fn start(root: &Path, data: &OperatorData, clock: Arc<AtomicI64>) -> VerifiedHan
     let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..VpConfig::default() };
     let mut s = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = cfg;
+    s.link = link;
     s.trials = Some(Trials {
         catalog: Catalog::from_operator(data, [0x33; 32]),
         config: Default::default(),
@@ -596,6 +602,122 @@ fn witnessed_runs_on_lossy_links_at_any_frame_rate() {
     Arc::try_unwrap(h).ok().expect("the bots are done").stop();
 }
 
+/// One whole verified session on ONE connection over a lossy link, both directions shaped (#736): sign in, the trial and
+/// class lists, an attempt, the live witness stream, the run's upload, the verdict polled to its end and the board, with
+/// no fall-back to a second connection. Returns the verdict, the board's row of this player and the recorded time.
+fn whole_session(
+    h: &VerifiedHandle,
+    key: &PlayerKey,
+    name: &str,
+    link: LinkProfile,
+    recorded: Recorded,
+    fps: u32,
+) -> (Result<(), String>, RunState, Option<ob_net_proto::verified::BoardRow>, Recorded) {
+    let rt = rt();
+    rt.block_on(async {
+        let mut c = connect(h.local_addr(), Some(h.fingerprint()), Some(link), Duration::from_secs(20))
+            .await
+            .expect("connects over the lossy link");
+        c.sign_in(key, name).await.expect("signs in");
+        let (day, list) = c.trials().await.expect("the trial list");
+        assert_eq!(day, DAY);
+        assert!(list.iter().any(|t| t.id == TRIAL));
+        // Both directions are shaped: one question and its answer take at least two one-way delays (30 ms each at the least).
+        let asked = Instant::now();
+        assert!(!c.classes().await.expect("the class list").is_empty());
+        let round = asked.elapsed();
+        assert!(round >= Duration::from_millis(60), "{name}: a round trip of {round:?} over a 40 ms ± 10 ms link each way");
+        let (token, _) = c.start_attempt(TRIAL).await.expect("an attempt");
+        let r = Recorded { text: with_token(&recorded.text, &token), ..recorded };
+        assert!(r.text.contains("\nEND finish"), "{name} finished the trial");
+        assert_eq!(c.witness(&token).await.expect("the server watches"), 3000);
+        let (tx, feed) = std::sync::mpsc::channel();
+        let lines: Vec<String> = r.text.lines().filter(|l| l.starts_with("I ")).map(String::from).collect();
+        let (frames, text) = (r.frames.clone(), r.text.clone());
+        let game = std::thread::spawn(move || {
+            let t0 = Instant::now();
+            let mut next = lines.into_iter();
+            for (k, n) in frames.iter().enumerate() {
+                let due = t0 + Duration::from_secs_f64((k + 1) as f64 / f64::from(fps));
+                if let Some(wait) = due.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(wait);
+                }
+                for _ in 0..*n {
+                    let _ = tx.send(Feed::Line(next.next().expect("a line for every tick")));
+                }
+            }
+            let _ = tx.send(Feed::Finish(text.into_bytes()));
+        });
+        let Streamed::Finished { run, witness } = stream_witness(&mut c, &feed).await else { panic!("abandoned") };
+        game.join().unwrap();
+        let receipt = c.submit_run(key, &run).await.expect("the run goes up on the same connection");
+        let t = Instant::now();
+        let state = loop {
+            match c.run_status(&receipt.hash).await.expect("the verdict is asked on the same connection") {
+                RunState::Queued if t.elapsed() < Duration::from_secs(300) => {
+                    tokio::time::sleep(Duration::from_millis(250)).await
+                }
+                s => break s,
+            }
+        };
+        let board = c.board(TRIAL).await.expect("the board");
+        let mine = board.into_iter().find(|b| b.run == receipt.hash);
+        c.close().await;
+        (witness, state, mine, r)
+    })
+}
+
+/// A whole session over a link of 40 ms ± 10 ms and 2 % loss, in both directions (the `linux-netem` case's link, #736):
+/// three bots at 30, 60 and 200 fps sign in, take an attempt, stream their inputs live, submit, wait for the verdict and
+/// read the board, each on one connection that never falls back to another. Every run is verified and witnessed at the
+/// time its own world reached, and the board has each bot's row marked witnessed. Real time: about a minute.
+fn a_whole_session_over_a_lossy_link() {
+    let Some(root) = game_root() else {
+        println!("  (skipped: NFSU2_ROOT not set)");
+        return;
+    };
+    let data = Arc::new(load(&root));
+    let clock = Arc::new(AtomicI64::new(i64::from(DAY) * DAY_S + 12 * 3600));
+    let netem = |seed| LinkProfile { latency_ms: 40.0, jitter_ms: 10.0, loss: 0.02, ..LinkProfile::perfect(seed) };
+    let h = Arc::new(start_over(&root, &data, clock, Some(netem(700))));
+    let spec = h.shared().trials().unwrap().catalog.find(TRIAL).expect("the trial");
+    let threads: Vec<_> = [("Ann30", 30u32), ("Bob60", 60), ("Cy200", 200)]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, fps))| {
+            let (h, data, spec) = (h.clone(), data.clone(), spec.clone());
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn(move || {
+                    let key = PlayerKey::generate().unwrap();
+                    let rec = record(&data, &spec, "240SX", &[0; 32], fps, false, STYLES[i]);
+                    let (witness, state, row, r) = whole_session(&h, &key, name, netem(710 + i as u64), rec, fps);
+                    println!("  {name}: {fps} fps, live inputs {witness:?}, verdict {state:?}, board row {row:?}");
+                    (name, witness, state, row, r.ms)
+                })
+                .unwrap()
+        })
+        .collect();
+    let mut failed = Vec::new();
+    for t in threads {
+        let (name, witness, state, row, ms) = t.join().unwrap();
+        let ms = ms.expect("finished");
+        let ok_row = row.as_ref().is_some_and(|r| r.ms == ms && r.mark == Mark::Witnessed && r.name == name);
+        if witness.is_err() || state != (RunState::Verified { ms, mark: Mark::Witnessed }) || !ok_row {
+            failed.push(format!("{name}: {witness:?} {state:?} {row:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    let rt = rt();
+    rt.block_on(async {
+        let mut c = player(&h, &PlayerKey::generate().unwrap(), "Reader").await;
+        let board = c.board(TRIAL).await.unwrap();
+        assert_eq!(board.iter().filter(|r| r.mark == Mark::Witnessed).count(), 3, "{board:?}");
+        c.close().await;
+    });
+    Arc::try_unwrap(h).ok().expect("the bots are done").stop();
+}
+
 /// The worker's side of this binary: one run on the operator's copy, as `ob-verify-worker` does it.
 fn worker_child(args: &[OsString]) -> i32 {
     ob_verify_worker::child::serve(
@@ -611,9 +733,10 @@ fn main() {
     }
     let filter: Vec<String> =
         args[1..].iter().filter_map(|a| a.to_str()).filter(|a| !a.starts_with('-')).map(String::from).collect();
-    let cases: [(&str, fn()); 2] = [
+    let cases: [(&str, fn()); 3] = [
         ("a_trial_day_runs_end_to_end_through_the_verify_worker", a_trial_day_runs_end_to_end_through_the_verify_worker),
         ("witnessed_runs_on_lossy_links_at_any_frame_rate", witnessed_runs_on_lossy_links_at_any_frame_rate),
+        ("a_whole_session_over_a_lossy_link", a_whole_session_over_a_lossy_link),
     ];
     let (mut passed, mut failed) = (0, 0);
     for (name, f) in cases {
