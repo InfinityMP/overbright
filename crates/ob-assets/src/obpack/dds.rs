@@ -3,7 +3,7 @@
 //! and BC7 (texconv, GIMP, Photoshop plug-ins). The DX9 FourCC files
 //! (DXT1/DXT3/DXT5) stay `upscale::parse_dds`'s.
 
-use ob_formats::formats::texture::PixelFormat;
+use ob_formats::formats::texture_data::PixelFormat;
 use crate::upscale::Encoded;
 
 /// DXGI_FORMAT values read (UNORM and SRGB: the same bits; the renderer

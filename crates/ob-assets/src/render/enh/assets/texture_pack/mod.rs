@@ -17,7 +17,7 @@ pub struct Replacement {
     pub mips: u32,
     /// None: RGBA8 levels (PNG); Dxt1/Dxt5: block-compressed levels from a
     /// DDS (the upscaled world pack, `crate::upscale`).
-    pub format: Option<ob_formats::formats::texture::PixelFormat>,
+    pub format: Option<ob_formats::formats::texture_data::PixelFormat>,
     pub bytes: Vec<u8>,
 }
 

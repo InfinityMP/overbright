@@ -3,7 +3,7 @@
 //! them), with the packs' record overlays of the magazine kinds applied to each used slot.
 
 use ob_asset_format::magazines as kinds;
-use ob_formats::formats::magazines::{CHUNK, Magazines, SHOWCASE_CHUNK, Showcase};
+use ob_formats::formats::magazine_data::{Magazines, Showcase};
 use std::path::Path;
 
 /// The chunk body of `file` with the overlays applied to the used slots of each of `list`'s kinds.
@@ -36,20 +36,20 @@ fn body(root: &Path, file: &str, id: u32, list: &[&str]) -> Option<Vec<u8>> {
 
 /// The photo shoot's cameras, setups and environment maps.
 pub fn load(root: &Path) -> Option<Magazines> {
-    Magazines::parse(&body(
+    kinds::engine_front(&body(
         root,
         "FRONTEND/MAGAZINES_FRONTEND.BIN",
-        CHUNK,
+        kinds::FRONT_CHUNK,
         &[kinds::MAGAZINE_CAMERA, kinds::MAGAZINE_ENVMAP, kinds::MAGAZINE_SETUP],
     )?)
 }
 
 /// The showcase's cameras and setups.
 pub fn load_showcase(root: &Path) -> Option<Showcase> {
-    Showcase::parse(&body(
+    kinds::engine_show(&body(
         root,
         "FRONTEND/MAGAZINES_SHOWCASE.BIN",
-        SHOWCASE_CHUNK,
+        kinds::SHOW_CHUNK,
         &[kinds::SHOWCASE_CAMERA, kinds::SHOWCASE_LIGHT, kinds::SHOWCASE_SETUP],
     )?)
 }

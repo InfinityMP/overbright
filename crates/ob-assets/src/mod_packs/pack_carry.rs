@@ -150,7 +150,7 @@ pub(super) fn movie_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
             let lower = n.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |x| x.1);
             if ext == "vp6" {
-                std::fs::read(p).ok().and_then(|b| crate::movie::Movie::parse(b).ok()).is_some_and(|m| !m.frames.is_empty())
+                std::fs::read(p).ok().and_then(|b| ob_formats::formats::movie::Movie::parse(b).ok()).is_some_and(|m| !m.frames.is_empty())
             } else if super::movies::is_av1_name(p) {
                 super::movies::open_file(p).is_ok()
             } else if crate::media::audio::EXTENSIONS.contains(&ext) {

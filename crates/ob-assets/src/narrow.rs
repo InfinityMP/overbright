@@ -49,7 +49,7 @@
 //! the cached dot +0x20 counts only within a call): not ported (the draw
 //! feeds nothing else here; it does shift the shared generator, open).
 
-use ob_formats::formats::collision::HullLinks;
+use ob_formats::formats::collision_data::HullLinks;
 use glam::Vec3;
 
 /// One side of a query: the world offset its fresh supports carry

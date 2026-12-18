@@ -271,6 +271,56 @@ pub fn open_textures(path: &std::path::Path, keep: Option<&(dyn Fn(u32) -> bool 
     open_packs(path, keep).map(|p| p.into_iter().flatten().collect())
 }
 
+fn pack_chunks(file: &[u8]) -> Vec<Chunk<'_>> {
+    let mut packs = Vec::new();
+    bundle::walk(bundle::chunks(file, 0), &mut |c| {
+        if c.id == bundle::id::TEXTURE_PACK {
+            packs.push(c);
+        }
+    });
+    packs
+}
+
+/// The textures of every texture pack in the bytes of a game file, one result per pack in the file's order.
+pub fn packs_of(file: &[u8]) -> Vec<Result<Vec<Texture>, String>> {
+    pack_chunks(file).into_iter().map(|p| engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))).collect()
+}
+
+/// [`packs_of`] with the packs at the file's top level only (the scene bundles are read so).
+pub fn top_packs_of(file: &[u8]) -> Vec<Result<Vec<Texture>, String>> {
+    let packs = bundle::chunks(file, 0).filter(|c| c.id == bundle::id::TEXTURE_PACK);
+    packs.map(|p| engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))).collect()
+}
+
+/// [`packs_of`] one pack after the other; the first pack that does not read is the error.
+pub fn textures_of(file: &[u8]) -> Result<Vec<Texture>, String> {
+    let mut out = Vec::new();
+    for p in pack_chunks(file) {
+        out.extend(engine::parse_texture_pack(p).map_err(|e| format!("{e:#}"))?);
+    }
+    Ok(out)
+}
+
+/// The textures of the game file at `path` whose hash is one of `hashes`: from the open items, else from the
+/// original, of which only the packs' headers and the images asked for are touched (the file stays mapped). A pack that
+/// does not read gives none; a file that is not there gives none.
+pub fn pick_textures(path: &std::path::Path, hashes: &[u32]) -> Vec<Texture> {
+    let want = |h: u32| hashes.contains(&h);
+    let mut found = match open_textures(path, Some(&want)) {
+        Some(t) => t,
+        None if hashes.is_empty() => Vec::new(),
+        None => match ob_core::cache::SourceBytes::open(path) {
+            Ok(data) => {
+                let packs = pack_chunks(&data).into_iter();
+                packs.filter_map(|p| engine::parse_texture_pack_where(p, &want).ok()).flatten().collect()
+            }
+            Err(_) => Vec::new(),
+        },
+    };
+    found.retain(|t| want(t.hash));
+    found
+}
+
 fn open_items(
     items: &[(String, ob_core::game_fs::Mapped)],
     keep: Option<&(dyn Fn(u32) -> bool + Sync)>,

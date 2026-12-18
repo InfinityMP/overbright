@@ -76,7 +76,7 @@ pub fn composite_wheel(
     mask: u32,
     paint: Option<[u8; 4]>,
 ) -> Option<Texture> {
-    use ob_formats::formats::texture::PixelFormat;
+    use ob_formats::formats::texture_data::PixelFormat;
     let (d, s, m) = (textures.get(&dummy)?, textures.get(&source)?, textures.get(&mask)?);
     let wide = |t: &Texture| matches!(t.format, PixelFormat::Bgra8 | PixelFormat::Rgba8);
     if !(wide(d) && wide(s) && wide(m))
@@ -153,7 +153,7 @@ pub fn composite_wheel_pack(d: &Texture, s: &Texture, m: &Texture, paint: [u8; 4
     let mips = levels.len() as u32;
     let data: Vec<u8> = levels.into_iter().flat_map(|l| l.2).collect();
     Some(Texture {
-        format: ob_formats::formats::texture::PixelFormat::Rgba8,
+        format: ob_formats::formats::texture_data::PixelFormat::Rgba8,
         width: sw,
         height: sh,
         mip_count: mips,

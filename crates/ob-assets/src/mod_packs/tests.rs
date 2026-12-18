@@ -1299,7 +1299,7 @@ fn parts_pack(id: &str, parts: &str) -> PathBuf {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn an_added_part_sits_last_beside_an_added_car() {
     use crate::car::{addon_parts, added};
-    use ob_formats::formats::parts::PartDb;
+    use ob_formats::formats::part_data::PartDb;
     let _serial = serial();
     let home = scratch("carparts-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
@@ -1346,7 +1346,7 @@ fn an_added_part_sits_last_beside_an_added_car() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn added_parts_sit_last_in_every_walk() {
     use crate::car::{addon_parts, added, parse_car_types};
-    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    use ob_formats::formats::part_data::{PartDb, SLOT_TYPES};
     let _serial = serial();
     let home = scratch("parts-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());
@@ -1419,7 +1419,7 @@ fn added_parts_sit_last_in_every_walk() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn added_cars_go_through_the_one_registry() {
     use crate::car::{NATIVE_CAR_TYPES, added, parse_car_types, parse_presets};
-    use ob_formats::formats::parts::{PartDb, SLOT_TYPES};
+    use ob_formats::formats::part_data::{PartDb, SLOT_TYPES};
     let _serial = serial();
     let home = scratch("registry-home");
     ob_core::platform::dirs::set_thread_data_home(home.clone());

@@ -295,7 +295,7 @@ pub fn open_movie(b: &[u8]) {
 /// The movie container (chunks), the audio header, and the EA-XA decode of
 /// the first block with the header's sample count.
 pub fn movie(b: &[u8]) {
-    if let Ok(m) = ob_assets::movie::Movie::parse(b.to_vec()) {
+    if let Ok(m) = ob_formats::formats::movie::Movie::parse(b.to_vec()) {
         black_box(m.header.width);
         for (_, c) in m.frames.iter().take(2) {
             black_box(m.payload(c).len());
@@ -306,7 +306,7 @@ pub fn movie(b: &[u8]) {
             }
         }
     }
-    black_box(ob_assets::movie::parse_audio_header(b));
+    black_box(ob_formats::formats::movie::parse_audio_header(b));
 }
 
 pub fn feng_package(b: &[u8]) {

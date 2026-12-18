@@ -672,7 +672,7 @@ fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
         }
         "vp6" => {
             if cfg!(ob_game) {
-                let m = ob_assets::movie::Movie::parse(read("MOVIES/blank.vp6").to_vec()).expect("blank.vp6");
+                let m = ob_formats::formats::movie::Movie::parse(read("MOVIES/blank.vp6").to_vec()).expect("blank.vp6");
                 m.frames.iter().take(4).map(|(_, c)| m.payload(c).to_vec()).collect()
             } else {
                 Vec::new()

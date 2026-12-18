@@ -11,7 +11,7 @@
 //! gear-ratio parameters 10–15 also need the gear: parameter − 8 below the
 //! car's forward gears + 2 (0x59B090, tuning block +0x1C8).
 
-use ob_formats::formats::bundle::{read_f32, read_u32};
+use ob_formats::formats::reader::{read_f32, read_u32};
 mod parse;
 mod settings;
 mod view_model;

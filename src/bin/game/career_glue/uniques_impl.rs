@@ -19,7 +19,7 @@ impl Game {
         let car = p.car.clone();
         let car_type = self.career_car_type();
         let (size, max) = car_type.map_or((0, 0), |c| (c.rim_size as i8 as i32, c.rim_max as i8 as i32));
-        let attr = |part: &ob_formats::formats::parts::Part, key: u32| {
+        let attr = |part: &ob_formats::formats::part_data::Part, key: u32| {
             self.game_data.parts.attribute(part, key).map_or(0, |v| v as u8 as i8 as i32)
         };
         let walk = |slot: usize| {
@@ -47,7 +47,7 @@ impl Game {
                     );
                 }
                 1 if n == 0xD => {
-                    let mut kept: Vec<&ob_formats::formats::parts::Part> = Vec::new();
+                    let mut kept: Vec<&ob_formats::formats::part_data::Part> = Vec::new();
                     for q in walk(0x1D).into_iter().filter(|q| q.level == 4) {
                         let name = self.game_data.parts.string(q.name as u32);
                         match kept.iter_mut().find(|k| self.game_data.parts.string(k.name as u32) == name) {

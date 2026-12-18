@@ -16,9 +16,7 @@ fn le(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
 
-pub use ob_formats::formats::movie::{
-    AudioHeader, Chunk, Header, Movie, parse_audio_header, read_headers,
-};
+use ob_formats::formats::movie::{AudioHeader, Movie};
 
 /// EA-XA (revision 2) as the SSE decoder 0x734AFF decodes it, in floats:
 /// per channel two history samples; a block is 28 samples from one byte
@@ -159,16 +157,7 @@ pub fn path(root: &Path, name: &str) -> Option<PathBuf> {
 /// at +0x1F (read under Wine: ealogo 40, THX_logo 69, FMVOpening 105, PSA,
 /// the scenes and the tutorials 127, the neighbourhood flybys 104).
 pub fn volume_table(globalb: &[u8]) -> Vec<(String, u8)> {
-    let mut out = Vec::new();
-    ob_formats::formats::bundle::walk(ob_formats::formats::bundle::chunks(globalb, 0), &mut |c| {
-        if c.id == 0x0003_9020 {
-            let p = c.payload();
-            if p.len() >= 0x20 {
-                out.push((ob_formats::formats::bundle::read_cstr(p, 0, 0x1F), p[0x1F]));
-            }
-        }
-    });
-    out
+    ob_asset_format::movies::volume_table(Some(globalb), None)
 }
 
 /// A movie's volume byte by name (0x51C580 compares without case; `None`

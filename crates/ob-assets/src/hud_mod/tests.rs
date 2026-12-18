@@ -272,7 +272,7 @@ fn what_is_chosen_is_named() {
 /// DXT5 ramp.
 #[test]
 fn dxt_decoding_rounds_as_the_reference() {
-    use ob_formats::formats::texture::PixelFormat;
+    use ob_formats::formats::texture_data::PixelFormat;
     // c0 = (1, 1, 1) in 565, c1 = 0: index 0, 1, 2, 3 in the first four texels.
     let c0: u16 = (1 << 11) | (1 << 5) | 1;
     let mut b = c0.to_le_bytes().to_vec();

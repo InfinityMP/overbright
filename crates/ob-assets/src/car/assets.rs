@@ -61,17 +61,7 @@ impl<T: Clone> SingleFlight<T> {
 
 /// The textures of every texture pack in `data`, in file order.
 pub fn texture_packs(data: &[u8]) -> Result<Vec<Texture>> {
-    let mut packs = Vec::new();
-    bundle::walk(bundle::chunks(data, 0), &mut |c| {
-        if c.id == id::TEXTURE_PACK {
-            packs.push(c);
-        }
-    });
-    let mut out = Vec::new();
-    for pack in packs {
-        out.extend(parse_texture_pack(pack)?);
-    }
-    Ok(out)
+    ob_asset_format::textures::textures_of(data).map_err(anyhow::Error::msg)
 }
 
 /// The textures of every texture pack of the game file at `path`: read from the open items of the mounted base set
@@ -123,7 +113,7 @@ pub fn wheel_composite_hashes(
     game_root: &Path,
 ) -> Result<(std::collections::HashSet<u32>, std::collections::HashSet<u32>)> {
     let globalb = shared_file(&ob_core::game_fs::path(game_root, "GLOBAL/GLOBALB.BUN")).context("reading GLOBALB.BUN")?;
-    let db = PartDb::load(&globalb)?;
+    let db = ob_asset_format::game_tables::part_db(&globalb)?;
     let (mut sources, mut masks) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     for p in &db.parts {
         if let Some(b) = db.attribute(p, 0x10C9_8090).filter(|&h| h != 0) {
@@ -179,29 +169,6 @@ pub fn shared_textures(path: &Path) -> Result<std::sync::Arc<Vec<Texture>>> {
     })
 }
 
-/// Each SOLID_LIST's solids that have a header, with their hashes.
-pub fn part_file_lists(data: &[u8]) -> Vec<Vec<(u32, bundle::Chunk<'_>)>> {
-    let mut lists = Vec::new();
-    bundle::walk(bundle::chunks(data, 0), &mut |c| {
-        if c.id == id::SOLID_LIST {
-            lists.push(c);
-        }
-    });
-    lists
-        .into_iter()
-        .map(|l| {
-            l.children()
-                .filter(|c| c.id == id::SOLID)
-                .filter_map(|c| {
-                    c.child(id::SOLID_HEADER)
-                        .filter(|h| h.aligned(16).len() >= 0x14)
-                        .map(|h| (read_u32(h.aligned(16), 0x10), c))
-                })
-                .collect()
-        })
-        .collect()
-}
-
 /// The solids of a shared part file `wanted` names that the car has not
 /// (by the solids before each list), added to `solids` in file order. A
 /// file that cannot be read adds none. The files hold 79 MB of models of
@@ -228,7 +195,7 @@ pub fn add_shared_part_solids(
     let lists = INDEX.get(file, || {
         let Ok(d) = ob_core::cache::SourceBytes::open(file) else { return std::sync::Arc::new(Vec::new()) };
         let lists = ob_core::cache::file_cached(crate::BUILD_ID, file, "solid-index", || {
-            Ok(part_file_lists(&d).iter().map(|l| l.iter().map(|e| e.0).collect()).collect())
+            Ok(PartFile::of(&d).hashes())
         });
         std::sync::Arc::new(lists.unwrap_or_default())
     });
@@ -236,12 +203,11 @@ pub fn add_shared_part_solids(
         return Ok(());
     }
     let data = ob_core::cache::SourceBytes::open(file).with_context(|| format!("reading {}", file.display()))?;
-    for (li, list) in part_file_lists(&data).into_iter().enumerate() {
+    let part_file = PartFile::of(&data);
+    for li in 0..part_file.lists() {
         let have: std::collections::HashSet<u32> = solids.iter().map(|s| s.hash).collect();
-        let pick: Vec<bundle::Chunk<'_>> =
-            list.iter().filter(|(h, _)| wanted.contains(h) && !have.contains(h)).map(|e| e.1).collect();
-        debug_assert_eq!(list.len(), lists[li].len());
-        solids.extend(ob_formats::formats::solid::parse_in_order(pick)?);
+        let want = |h: u32| wanted.contains(&h) && !have.contains(&h);
+        solids.extend(part_file.pick(li, &want).map_err(anyhow::Error::msg)?);
     }
     Ok(())
 }
@@ -291,18 +257,8 @@ pub fn reparse_for_cache(what: &str, path: &Path) -> Option<Result<Vec<u8>>> {
         let mut w = Writer::default();
         match what {
             "textures" => texture_packs(&data)?.put(&mut w),
-            "solids" => {
-                let mut solids = Vec::new();
-                for list in bundle::chunks(&data, 0).filter(|c| c.id == id::SOLID_LIST) {
-                    solids.extend(parse_solid_list(list)?);
-                }
-                solids.put(&mut w)
-            }
-            _ => {
-                let lists: Vec<Vec<u32>> =
-                    part_file_lists(&data).iter().map(|l| l.iter().map(|e| e.0).collect()).collect();
-                lists.put(&mut w)
-            }
+            "solids" => files::car_solids(&data).map_err(anyhow::Error::msg)?.put(&mut w),
+            _ => PartFile::of(&data).hashes().put(&mut w),
         }
         Ok(w)
     };

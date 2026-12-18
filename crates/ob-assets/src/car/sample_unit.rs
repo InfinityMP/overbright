@@ -8,10 +8,10 @@
 
 use std::path::Path;
 
-use ob_formats::formats::bundle::id;
+use ob_asset_format::meshes::doc as id;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::solid::{MESH_FLAG_CAR_SHADER, MESH_FLAG_NORMALS};
-use ob_formats::formats::texture::{Blend, PixelFormat, Texture};
+use ob_formats::formats::solid_data::{MESH_FLAG_CAR_SHADER, MESH_FLAG_NORMALS};
+use ob_formats::formats::texture_data::{Blend, PixelFormat, Texture};
 
 /// A chunk to lay out: a leaf whose data starts at a 16-byte file offset, a leaf read from its first byte (the hash
 /// tables), or a container.
@@ -110,7 +110,7 @@ fn solid(name: &str, faces: &[([[f32; 3]; 4], [f32; 3])], texture: u32) -> Node 
                 vec![
                     Node::Leaf(id::MESH_HEADER, mesh_header),
                     Node::Leaf(id::MESH_VERTICES, vertices),
-                    Node::Leaf(id::MESH_MATERIALS, material),
+                    Node::Leaf(id::MESH_RANGES, material),
                     Node::Leaf(id::MESH_INDICES, indices.iter().flat_map(|i| i.to_le_bytes()).collect()),
                 ],
             ),
@@ -149,7 +149,7 @@ pub fn geometry(name: &str) -> Vec<u8> {
     let skin = bin_hash(&texture_name(name));
     let [body, chassis] = solid_names(name);
     let list = Node::Box(
-        id::SOLID_LIST,
+        ob_asset_format::meshes::LIST,
         vec![
             // A car-sized box (car space: x forward, y left, z up, metres).
             solid(&body, &box_faces([-2.1, -0.9, 0.0], [2.1, 0.9, 1.3]), skin),

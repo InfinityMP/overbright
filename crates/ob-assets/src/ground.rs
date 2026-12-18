@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::{Vec2, Vec3};
 
 use crate::collision::BarrierSwitches;
-use ob_formats::formats::collision::{CollisionFace, CollisionGrid};
+use ob_formats::formats::collision_data::{CollisionFace, CollisionGrid};
 use ob_formats::formats::visibility_data::Visibility;
 
 /// A face as the game's polygon (0x5D7F20): corners, plane and flags.
@@ -310,7 +310,7 @@ impl TrackGround {
     pub fn edit_pack(&mut self, pack: usize, cut: &std::collections::HashSet<u16>, add: &[(CollisionFace, Vec<(usize, u16)>)]) -> bool {
         let Some(pk) = self.packs.get_mut(pack) else { return false };
         let g = &pk.grid;
-        let Some((refs, cells)) = ob_formats::formats::collision::edit_cells(&g.cells, &g.refs, pk.polygons.len(), cut, add) else {
+        let Some((refs, cells)) = ob_formats::formats::collision_data::edit_cells(&g.cells, &g.refs, pk.polygons.len(), cut, add) else {
             return false;
         };
         pk.grid.refs = refs;

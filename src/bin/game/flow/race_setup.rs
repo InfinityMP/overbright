@@ -934,7 +934,7 @@ pub(crate) mod map_test_tests {
         let got = &back.races[0];
         assert_eq!(got.ai_line, race.ai_line);
         for loops in [true, false] {
-            let (mut a, mut b) = (ob_formats::formats::ai_routes::RouteFile::default(), ob_formats::formats::ai_routes::RouteFile::default());
+            let (mut a, mut b) = (ob_formats::formats::route_data::RouteFile::default(), ob_formats::formats::route_data::RouteFile::default());
             ob_sim::ai::route::custom_line::apply(&mut a, &race.ai_line, loops);
             ob_sim::ai::route::custom_line::apply(&mut b, &got.ai_line, loops);
             assert!(!a.records.is_empty());

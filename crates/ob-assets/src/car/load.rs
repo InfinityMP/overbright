@@ -164,22 +164,9 @@ impl UnitFiles {
         // A graduated unit's solids come from its glTF files (docs/modding/asset-format/meshes.md §8); with none (no
         // base set, a car it did not graduate, an added car) the original's parser reads the file.
         let file = ob_core::game_fs::path(&car_dir, "GEOMETRY.BIN");
-        let open = ob_asset_format::meshes::open_lists(&file).and_then(|lists| {
-            let mut solids = Vec::new();
-            for l in lists {
-                solids.extend(l.solids(None).ok()?);
-            }
-            Some(solids)
-        });
-        let solids: Vec<Solid> = match open {
+        let solids: Vec<Solid> = match files::open_car_solids(&file) {
             Some(s) => s,
-            None => ob_core::cache::file_cached(crate::BUILD_ID, &file, "solids", || {
-                let mut solids = Vec::new();
-                for list in bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST) {
-                    solids.extend(parse_solid_list(list)?);
-                }
-                Ok(solids)
-            })?,
+            None => ob_core::cache::file_cached(crate::BUILD_ID, &file, "solids", || files::car_solids(&geometry).map_err(anyhow::Error::msg))?,
         };
         let mut textures = HashMap::new();
         let file = ob_core::game_fs::path(&car_dir, "TEXTURES.BIN");
@@ -292,7 +279,7 @@ pub struct CarBuild<'a> {
     /// Which slot models the part animations move (chunk 0x34608).
     anim_table: Vec<i8>,
     /// The part in each slot 0..0xAA.
-    fitted_slots: Vec<Option<&'a ob_formats::formats::parts::Part>>,
+    fitted_slots: Vec<Option<&'a ob_formats::formats::part_data::Part>>,
     solids: Vec<Solid>,
     /// The car's own solids (before the shared parts'); set by
     /// [`CarBuild::shared_parts`].
@@ -351,16 +338,13 @@ impl<'a> CarBuild<'a> {
         solids: Vec<Solid>,
     ) -> CarBuild<'a> {
         // Which slot models the part animations move (chunk 0x34608).
-        let anim_table: Vec<i8> = bundle::chunks(&globalb, 0)
-            .find(|c| c.id == ANIMATED)
-            .map(|c| c.body.iter().map(|&b| b as i8).collect())
-            .unwrap_or_default();
+        let anim_table: Vec<i8> = ob_asset_format::cars::animated_slots(globalb);
         // The stock car (0x637050) leaves the vinyl slots 0x40–0x43, the
         // decal slots 0x61–0x98 and slot 0x19 empty.
         let stocked = |slot: usize| !((0x40..=0x43).contains(&slot) || (0x61..=0x98).contains(&slot) || slot == 0x19);
         // Looked up once a slot (the database search is linear; no part
         // has a slot past 0xA9).
-        let fitted_slots: Vec<Option<&ob_formats::formats::parts::Part>> = (0..0xAA)
+        let fitted_slots: Vec<Option<&ob_formats::formats::part_data::Part>> = (0..0xAA)
             .map(|slot| match installed.get(&(slot as u8)) {
                 // Hash 0: a slot the ride empties (ride +0x590 + 4·slot =
                 // 0; a preset's 0, the AI looks' misses).
@@ -384,7 +368,7 @@ impl<'a> CarBuild<'a> {
         }
     }
 
-    fn fitted(&self, slot: usize) -> Option<&'a ob_formats::formats::parts::Part> {
+    fn fitted(&self, slot: usize) -> Option<&'a ob_formats::formats::part_data::Part> {
         self.fitted_slots.get(slot).copied().flatten()
     }
 
@@ -496,12 +480,7 @@ impl<'a> CarBuild<'a> {
         // mirror) → +0x2C10.
         let markers: Vec<(u32, [f32; 16])> = fitted(0)
             .and_then(|p| db.solids(p, name).first().and_then(|g| g.first().copied()))
-            .map(|base| {
-                bundle::chunks(&geometry, 0)
-                    .filter(|c| c.id == id::SOLID_LIST)
-                    .flat_map(|l| ob_formats::formats::solid::solid_markers(l, base))
-                    .collect()
-            })
+            .map(|base| files::markers(geometry, base))
             .unwrap_or_default();
         self.by_hash = by_hash;
         self.markers = markers;
@@ -531,15 +510,14 @@ impl<'a> CarBuild<'a> {
             (lo - Vec3::splat(0.1), hi + Vec3::splat(0.1))
         };
         let light_flares = {
-            let lists: Vec<_> = bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST).collect();
             let solid_of = |slot: usize| lod_a(slot).first().copied().flatten().map(|s| solids[s].hash);
             let offset = solid_of(BODY_SLOT)
-                .and_then(|h| lists.iter().find_map(|&l| ob_formats::formats::solid::solid_translation(l, h)))
+                .and_then(|h| files::translation(geometry, h))
                 .unwrap_or(Vec3::ZERO);
             light_flares(
                 (0..FLARE_SLOTS)
                     .filter_map(solid_of)
-                    .flat_map(|h| lists.iter().flat_map(move |&l| ob_formats::formats::solid::solid_markers(l, h))),
+                    .flat_map(|h| files::markers(geometry, h)),
                 offset,
             )
         };
@@ -596,15 +574,13 @@ impl<'a> CarBuild<'a> {
         // <prefix><i>_START / _END for i in 0..3 (0x488FA0 by bin hash),
         // each pair found kept in order.
         let neon_tubes = if fitted(0x9A).is_some() {
-            let lists: Vec<_> = bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST).collect();
             let wide = fitted(crate::shadow::NEON_TUBE_WIDEBODY_SLOT).is_some_and(|p| p.level > 0);
             let mut tubes = Vec::new();
             for (k, prefix) in crate::shadow::NEON_TUBE_PREFIXES.iter().enumerate() {
                 let slot =
                     if wide { crate::shadow::NEON_TUBE_WIDEBODY_SLOT } else { crate::shadow::NEON_TUBE_SLOTS[k] };
                 let Some(h) = lod_a(slot).first().copied().flatten().map(|s| solids[s].hash) else { continue };
-                let markers: Vec<(u32, [f32; 16])> =
-                    lists.iter().flat_map(|&l| ob_formats::formats::solid::solid_markers(l, h)).collect();
+                let markers: Vec<(u32, [f32; 16])> = files::markers(geometry, h);
                 let at = |name: String| {
                     markers.iter().find(|m| m.0 == bin_hash(&name)).map(|m| Vec3::new(m.1[12], m.1[13], m.1[14]))
                 };
@@ -622,11 +598,10 @@ impl<'a> CarBuild<'a> {
         // colours with the underglow's pulse gate (`lit`), and the marker
         // pairs found in the models' solids.
         let pairs = |models: Vec<usize>, start: &str, end: &str, count: usize| -> Vec<[Vec3; 2]> {
-            let lists: Vec<_> = bundle::chunks(&geometry, 0).filter(|c| c.id == id::SOLID_LIST).collect();
             let markers: Vec<(u32, [f32; 16])> = models
                 .into_iter()
                 .map(|s| solids[s].hash)
-                .flat_map(|h| lists.iter().flat_map(move |&l| ob_formats::formats::solid::solid_markers(l, h)))
+                .flat_map(|h| files::markers(geometry, h))
                 .collect();
             let at = |name: String| {
                 markers.iter().find(|m| m.0 == bin_hash(&name)).map(|m| Vec3::new(m.1[12], m.1[13], m.1[14]))
@@ -784,10 +759,7 @@ impl<'a> CarBuild<'a> {
                     // the engine gated on the hood, and the engine's and
                     // trunk audio's group 0 lit by their channel's value.
                     let origin = |solid: usize| {
-                        bundle::chunks(&geometry, 0)
-                            .filter(|l| l.id == id::SOLID_LIST)
-                            .find_map(|l| ob_formats::formats::solid::solid_translation(l, solids[solid].hash))
-                            .unwrap_or(Vec3::ZERO)
+                        files::translation(geometry, solids[solid].hash).unwrap_or(Vec3::ZERO)
                     };
                     let (channel, pose_group) = if own_draw(slot) {
                         (None, group as u8)
@@ -883,12 +855,7 @@ impl<'a> CarBuild<'a> {
             // (marker +0x40).
             let base: Vec<(u32, [f32; 16])> = fitted(0)
                 .and_then(|b| db.solids(b, name).first().and_then(|g| g.first().copied()))
-                .map(|h| {
-                    bundle::chunks(&geometry, 0)
-                        .filter(|c| c.id == id::SOLID_LIST)
-                        .flat_map(|l| ob_formats::formats::solid::solid_markers(l, h))
-                        .collect()
-                })
+                .map(|h| files::markers(geometry, h))
                 .unwrap_or_default();
             for (key, marker, mirror) in [("HOODLEFT", PURGE_HOOD_LEFT, false), ("HOODRIGHT", PURGE_HOOD_RIGHT, true)] {
                 if attr(key) != 0
@@ -939,10 +906,7 @@ impl<'a> CarBuild<'a> {
             .filter_map(|s| fitted(s))
             .filter_map(|p| db.solids(p, name).first().and_then(|g| g.first().copied()))
             .flat_map(|h| {
-                let raw = bundle::chunks(&geometry, 0)
-                    .filter(|c| c.id == id::SOLID_LIST)
-                    .flat_map(move |l| ob_formats::formats::solid::solid_markers(l, h))
-                    .collect::<Vec<_>>();
+                let raw = files::markers(geometry, h);
                 // Fix Original Model Errors: duplicated markers (off: `raw`).
                 crate::model_fixes::markers(by_hash.get(&h).map(|&i| solids[i].name.as_str()), raw)
             })
@@ -1013,12 +977,7 @@ impl<'a> CarBuild<'a> {
         // g)), whatever part is fitted.
         let audio_markers: Vec<(u32, [f32; 16])> = fitted(AUDIO)
             .and_then(|p| db.solids(p, name).first().and_then(|g| g.first().copied()))
-            .map(|h| {
-                bundle::chunks(&geometry, 0)
-                    .filter(|c| c.id == id::SOLID_LIST)
-                    .flat_map(|l| ob_formats::formats::solid::solid_markers(l, h))
-                    .collect()
-            })
+            .map(|h| files::markers(geometry, h))
             .unwrap_or_default();
         let paint_group = usize::from(audio_level > 1);
         for i in 0..AUDIO_COMP_MARKERS {

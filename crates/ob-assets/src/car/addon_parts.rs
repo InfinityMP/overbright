@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::parts::{Part, PartDb, SLOT_TYPES};
+use ob_formats::formats::part_data::{Part, PartDb, SLOT_TYPES};
 
 /// Where a pack declares its parts.
 pub const FILE: &str = "cars/parts.toml";

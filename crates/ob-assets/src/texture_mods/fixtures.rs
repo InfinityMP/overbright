@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ob_formats::formats::texture::{Blend, PixelFormat, Texture};
+use ob_formats::formats::texture_data::{Blend, PixelFormat, Texture};
 use ob_formats::formats::tpf;
 
 /// A fresh folder for one test.

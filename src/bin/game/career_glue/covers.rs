@@ -65,7 +65,7 @@ impl Game {
 #[derive(Default)]
 pub(crate) struct Showcase {
     /// MAGAZINES_SHOWCASE.BIN's camera set (0x499EC0 → 0x838574).
-    pub(crate) cameras: Option<ob_formats::formats::magazines::Showcase>,
+    pub(crate) cameras: Option<ob_formats::formats::magazine_data::Showcase>,
     /// The player car's hood, trunk and doors (0x61F830 on its render info
     /// +0x554), which Show Off moves.
     pub(crate) parts: ob_assets::part_anim::Channels,

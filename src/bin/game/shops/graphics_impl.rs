@@ -36,7 +36,7 @@ impl Game {
         let (part_slot, ..) = slots[slot.min(slots.len() - 1)];
         let finish =
             finish.unwrap_or(if vinyl.is_some() { graphics::VINYL_BRAND } else { screens::paint_finish(part_slot) });
-        let channel = |p: &ob_formats::formats::parts::Part, disp: &str, plain: &str| {
+        let channel = |p: &ob_formats::formats::part_data::Part, disp: &str, plain: &str| {
             self.game_data.parts
                 .attribute(p, bin_hash(disp))
                 .or_else(|| self.game_data.parts.attribute(p, bin_hash(plain)))
@@ -79,7 +79,7 @@ impl Game {
     }
 
     /// The career car's part in a slot by hash.
-    pub(crate) fn car_part(&self, slot: u8, hash: u32) -> Option<&ob_formats::formats::parts::Part> {
+    pub(crate) fn car_part(&self, slot: u8, hash: u32) -> Option<&ob_formats::formats::part_data::Part> {
         let car = &self.profile.as_ref()?.car;
         self.game_data.parts.find(car, slot as usize, Some(hash), None)
     }
@@ -174,13 +174,13 @@ impl Game {
     /// unlock-all byte 0x838464 (game mode 8's 0x534120 not ported). The
     /// list opens on the slot's decal when listed (0x51F7B0), else on No
     /// Decal.
-    pub(crate) fn decal_list(&self, slot: u8) -> Vec<&ob_formats::formats::parts::Part> {
+    pub(crate) fn decal_list(&self, slot: u8) -> Vec<&ob_formats::formats::part_data::Part> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         if !(0x61..0x99).contains(&slot) {
             return self.slot_parts(slot, false);
         }
         let name = ob_formats::formats::hash::bin_hash("NAME");
-        let same = |x: &ob_formats::formats::parts::Part| {
+        let same = |x: &ob_formats::formats::part_data::Part| {
             self.game_data.parts.attribute(x, name).unwrap_or(0) == self.game_data.parts.attribute(x, 0xEBB0_3E66).unwrap_or(0)
         };
         let on = match self.shop.setup.get(slot) {

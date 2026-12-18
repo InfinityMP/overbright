@@ -2,11 +2,8 @@
 //! full names, and the textures and light materials their materials use.
 use std::collections::HashMap;
 
-use ob_formats::formats::bundle;
-use ob_formats::formats::bundle::id;
+use ob_asset_format::meshes::files::FileLists;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::solid::parse_solid_list;
-use ob_formats::formats::texture::parse_texture_pack;
 
 fn main() -> anyhow::Result<()> {
     // A developer tool: the developer cache, never the player's (docs/developing/asset-cache.md).
@@ -16,18 +13,14 @@ fn main() -> anyhow::Result<()> {
     let mut names: HashMap<u32, String> = HashMap::new();
     for file in [ob_core::game_fs::path(&root, &format!("CARS/{car}/TEXTURES.BIN")), ob_core::game_fs::path(&root, "CARS/TEXTURES.BIN")] {
         let data = std::fs::read(&file)?;
-        bundle::walk(bundle::chunks(&data, 0), &mut |c| {
-            if c.id == id::TEXTURE_PACK {
-                for t in parse_texture_pack(c).unwrap_or_default() {
-                    names.insert(t.hash, t.name);
-                }
-            }
-        });
+        for t in ob_asset_format::textures::packs_of(&data).into_iter().flatten().flatten() {
+            names.insert(t.hash, t.name);
+        }
     }
     // Light materials from GLOBALB (name at +0x14 of each 0xA0 record).
     let globalb = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN")?;
-    for c in bundle::chunks(&globalb, 0).filter(|c| c.id == 0x0013_5200) {
-        let name = ob_formats::formats::bundle::read_cstr(c.body, 0x14, 0x1C);
+    for r in ob_asset_format::cars::light_material_records(&globalb) {
+        let name = ob_formats::formats::reader::read_cstr(r, 0x14, 0x1C);
         names.insert(bin_hash(&name), format!("LM:{name}"));
     }
     if std::env::args().any(|a| a == "--textures") {
@@ -36,16 +29,11 @@ fn main() -> anyhow::Result<()> {
         println!("{}", v.join(" "));
         return Ok(());
     }
-    let data = ob_core::game_fs::read(&root, &format!("CARS/{car}/GEOMETRY.BIN"))?;
-    let mut lists = Vec::new();
-    bundle::walk(bundle::chunks(&data, 0), &mut |c| {
-        if c.id == id::SOLID_LIST {
-            lists.push(c)
-        }
-    });
+    let file = ob_core::game_fs::path(&root, &format!("CARS/{car}/GEOMETRY.BIN"));
+    let data = ob_core::game_fs::read_file(&file)?;
     let n = |h: &u32| names.get(h).cloned().unwrap_or(format!("{h:08X}?"));
-    for list in lists {
-        for s in parse_solid_list(list)? {
+    for list in FileLists::of(&file, &data) {
+        for s in list.map_err(anyhow::Error::msg)? {
             if !(s.name.contains("KIT00") || s.name.contains("BASE")) || !s.name.ends_with("_A") {
                 continue;
             }

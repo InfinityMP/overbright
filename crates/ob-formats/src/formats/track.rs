@@ -14,14 +14,7 @@ use anyhow::{Context, Result};
 use super::bundle::{chunks, id};
 use super::reader::Reader;
 
-#[derive(Clone, Debug)]
-pub struct StreamingSection {
-    pub name: String,
-    pub number: u32,
-    /// Byte range in the STREAM file.
-    pub file_offset: u32,
-    pub size: u32,
-}
+pub use super::track_data::*;
 
 const SECTION_RECORD_SIZE: usize = 0x50;
 
@@ -41,5 +34,3 @@ pub fn parse_streaming_sections(track_bun: &[u8]) -> Result<Vec<StreamingSection
         })
         .collect()
 }
-
-ob_core::persist!(StreamingSection { name, number, file_offset, size });

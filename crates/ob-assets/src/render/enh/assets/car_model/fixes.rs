@@ -11,7 +11,7 @@
 //! close-ups of the clone and of SPEED2.EXE under Wine (main-menu
 //! Customize); see docs/notes/graphics/model-fixes.md for the evidence.
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::solid::Solid;
+use ob_formats::formats::solid_data::Solid;
 
 /// Whether the fixes are in force (the Enhancements row).
 pub fn enabled() -> bool {

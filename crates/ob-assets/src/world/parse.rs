@@ -6,20 +6,16 @@ use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 
 use crate::collision::{BarrierSwitches, Collision, Source};
-use ob_formats::formats::bundle;
-use ob_formats::formats::bundle::id;
-use ob_formats::formats::collision::{BARRIER_GROUPS, COLLISION_PACK, parse_barrier_groups, parse_collision_grid, parse_collision_pack};
 use ob_formats::formats::hash::bin_hash;
-use ob_asset_format::lighting::OpenPacks;
-use ob_asset_format::smackables::{OpenProps, track_props};
+use ob_asset_format::collision::{stream_packs, track_collision};
+use ob_asset_format::meshes::files::FileLists;
+use ob_asset_format::smackables::track_props;
+use ob_asset_format::stream_sections::{self, OPEN_STREAM_CHUNKS, SectionData, StreamFile};
+use ob_asset_format::textures;
 use ob_asset_format::world_effects;
-use ob_formats::formats::light_data::{FLARE_PACK, FlarePack, LIGHT_PACK, LightPack};
-use ob_formats::formats::scenery::parse_scenery_section;
-use ob_formats::formats::smackable_data::{OBJECT_INSTANCES, ObjectInstance};
-use ob_formats::formats::solid::{Solid, parse_solid_list};
-use ob_formats::formats::texture::{Texture, parse_texture_pack};
-use ob_formats::formats::texture_anim::{TEXTURE_ANIMATIONS, TextureAnimation, parse_texture_animations};
-use ob_formats::formats::track::{StreamingSection, parse_streaming_sections};
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
+use ob_formats::formats::track_data::StreamingSection;
 use ob_formats::formats::visibility_data::Visibility;
 
 use super::*;
@@ -64,7 +60,7 @@ pub fn render_collision(world: &World) -> Collision {
                 .textures
                 .get(m.texture_slot as usize)
                 .and_then(|h| world.textures.get(h))
-                .is_some_and(|t| t.alpha_test || t.blend != ob_formats::formats::texture::Blend::None);
+                .is_some_and(|t| t.alpha_test || t.blend != ob_formats::formats::texture_data::Blend::None);
             if see_through {
                 continue;
             }
@@ -81,40 +77,6 @@ pub fn render_collision(world: &World) -> Collision {
     let collision = Collision::new(&triangles);
     log::info!("collision: {} triangles", collision.triangle_count());
     collision
-}
-
-/// Every texture pack in a file, parsed in file order.
-pub fn texture_packs(file: &[u8]) -> Vec<Result<Vec<Texture>>> {
-    let mut packs = Vec::new();
-    bundle::walk(bundle::chunks(file, 0), &mut |c| {
-        if c.id == id::TEXTURE_PACK {
-            packs.push(c);
-        }
-    });
-    packs.into_iter().map(parse_texture_pack).collect()
-}
-
-/// The chunks of the stream file the reader takes from the open items: the scenery's and the solid lists' (`SOLID`
-/// runs; a list the set does not hold keeps its bytes).
-const OPEN_STREAM_CHUNKS: [u32; 4] = [
-    ob_asset_format::world::OPEN_SCENERY_CHUNKS[0],
-    ob_asset_format::world::OPEN_SCENERY_CHUNKS[1],
-    ob_asset_format::world::OPEN_SCENERY_CHUNKS[2],
-    0x8013_4010,
-];
-
-/// One streaming section's contents, as pass 1 of [`World::load`] reads
-/// them (each list in the section's chunk order).
-#[derive(Default)]
-pub struct SectionData {
-    solids: Vec<Solid>,
-    textures: Vec<Texture>,
-    texture_animations: Vec<TextureAnimation>,
-    light_packs: Vec<LightPack>,
-    flare_packs: Vec<FlarePack>,
-    placed_emitters: Vec<ob_formats::formats::effect_data::Placed>,
-    objects: Vec<ObjectInstance>,
-    scenery: Vec<(u32, ob_formats::formats::scenery::ScenerySection)>,
 }
 
 /// Whether the game loads a streaming section's range. Sections are loaded
@@ -144,62 +106,6 @@ impl TrackHead {
             parameter_maps: ob_asset_format::lighting::parameter_maps(path, bytes),
             horizon_fog: world_effects::horizon_sources(path, bytes),
         }
-    }
-}
-
-/// The stream file's solid lists as the base set's open files hold them: the lists by their number in the file, and
-/// where each list chunk's body lies (the file's top-level list chunks, in file order, are numbered as the importer
-/// numbered them).
-struct OpenLists {
-    lists: std::collections::BTreeMap<usize, ob_asset_format::meshes::OpenList>,
-    by_offset: std::collections::HashMap<usize, usize>,
-}
-
-impl OpenLists {
-    fn of(path: &Path, stream: &[u8]) -> Option<OpenLists> {
-        let lists = ob_asset_format::meshes::open_numbered(path)?;
-        let by_offset = bundle::chunks(stream, 0)
-            .filter(|c| c.id == id::SOLID_LIST)
-            .enumerate()
-            .map(|(n, c)| (c.offset, n))
-            .collect();
-        Some(OpenLists { lists, by_offset })
-    }
-}
-
-impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks, props: &OpenProps, emitters: &world_effects::OpenEmitters) -> Result<SectionData> {
-        let mut d = SectionData::default();
-        let start = section.file_offset as usize;
-        let end = (start + section.size as usize).min(stream.len());
-        for chunk in bundle::chunks(&stream[start..end], start) {
-            match chunk.id {
-                id::SOLID_LIST => {
-                    let open = lists.and_then(|l| l.by_offset.get(&chunk.offset).and_then(|n| l.lists.get(n)));
-                    let solids = match open {
-                        Some(l) => l.solids(None).map_err(anyhow::Error::msg),
-                        None => parse_solid_list(chunk),
-                    };
-                    d.solids.extend(solids.with_context(|| format!("section {}", section.name))?)
-                }
-                id::TEXTURE_PACK => {
-                    d.textures.extend(parse_texture_pack(chunk).with_context(|| format!("section {}", section.name))?)
-                }
-                TEXTURE_ANIMATIONS => d
-                    .texture_animations
-                    .extend(parse_texture_animations(chunk).with_context(|| format!("section {}", section.name))?),
-                LIGHT_PACK => d.light_packs.push(packs.light(chunk)),
-                FLARE_PACK => d.flare_packs.extend(packs.flare(chunk)),
-                id if world_effects::is_emitter_pack(id) => d.placed_emitters.extend(emitters.placed(chunk)),
-                OBJECT_INSTANCES => d.objects.extend(props.instances(chunk)),
-                id::SCENERY_SECTION if scenery => d.scenery.push((
-                    section.number,
-                    parse_scenery_section(chunk).with_context(|| format!("section {}", section.name))?,
-                )),
-                _ => {}
-            }
-        }
-        Ok(d)
     }
 }
 
@@ -300,7 +206,7 @@ impl World {
         let (track_bun, head) = track_bun.with_context(|| format!("reading {name}.BUN"))?;
         drop(t_read);
         let t_head = ob_core::prof::span("World::load: track bundle");
-        let sections = parse_streaming_sections(&track_bun)?;
+        let sections = stream_sections::table(&track_bun).map_err(anyhow::Error::msg)?;
         let mut world = World {
             visibility: head.visibility.map_err(anyhow::Error::msg)?,
             parameter_maps: head.parameter_maps.map_err(anyhow::Error::msg)?,
@@ -314,17 +220,14 @@ impl World {
         // file order with the same rules as one pass in that order: the
         // first solid and texture of a hash win, the last flip-book of a
         // hash wins, the rest are appended in order.
-        let open_lists = OpenLists::of(&stream_path, &stream);
-        let open_packs = OpenPacks::of(&stream_path, &stream);
-        let open_props = OpenProps::of(&stream_path, &stream);
-        let open_emitters = world_effects::OpenEmitters::of(&stream_path, &stream);
-        if let Some(l) = &open_lists {
-            log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
+        let stream_file = StreamFile::of(&stream_path, &stream);
+        if let Some(n) = stream_file.open_lists() {
+            log::info!("{name}: {n} solid lists read from the base set's open items");
         }
         let t_pass1 = ob_core::prof::span("World::load: sections");
-        let parsed: Vec<Result<SectionData>> = {
+        let parsed: Vec<Result<SectionData, String>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs, &open_props, &open_emitters)).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| stream_file.section(section, open_scenery.is_none())).collect()
         };
         let mut scenery = Vec::new();
         if let Some(open) = open_scenery {
@@ -333,7 +236,7 @@ impl World {
         }
         let mut objects = Vec::new();
         for data in parsed {
-            let data = data?;
+            let data = data.map_err(anyhow::Error::msg)?;
             for solid in data.solids {
                 world.add_solid(solid);
             }
@@ -359,41 +262,22 @@ impl World {
         // on. All are off once the track is in (0x5D8360); a race or free
         // roam switches its own on (`set_up_barriers`).
         // From the open files when the mounted base set holds them (collision.md §5), else from the original's chunk.
-        let open_shared = ob_asset_format::collision::open_shared(&ob_core::game_fs::path(game_root, &format!("TRACKS/{name}.BUN")))
-            .transpose()
+        let track_collision = track_collision(&track_path, &track_bun)
             .map_err(|r| anyhow::anyhow!("{name}: the base set's collision file is refused: {r}"))?;
-        fn open_chunk(id: u32, body: &[u8]) -> bundle::Chunk<'_> {
-            bundle::Chunk { id, body, offset: 8 }
-        }
-        world.barrier_groups = match open_shared.as_ref().and_then(|s| s.groups.as_deref()) {
-            Some(body) => parse_barrier_groups(open_chunk(BARRIER_GROUPS, body)),
-            None => bundle::chunks(&track_bun, 0).find(|c| c.id == BARRIER_GROUPS).map(parse_barrier_groups).unwrap_or_default(),
-        };
+        world.barrier_groups = track_collision.groups;
         world.barriers = Arc::new(BarrierSwitches::new(world.barrier_groups.len()));
 
         // Collision packs sit at the top level of the stream file (parsed
         // side by side, merged in file order).
         // The packs come from the open files when the mounted base set holds every one of them (in the original's
         // order, ascending sections), checked as at import.
-        let open_bodies = ob_asset_format::collision::open_packs(&ob_core::game_fs::path(game_root, &format!("TRACKS/STREAM{name}.BUN")))
-            .transpose()
+        let (parsed_packs, open) = stream_packs(&stream_path, &stream)
             .map_err(|r| anyhow::anyhow!("{name}: the base set's collision packs are refused: {r}"))?;
-        if let Some(b) = &open_bodies {
-            log::info!("{name}: {} collision packs read from the base set's open items", b.len());
+        if open {
+            log::info!("{name}: {} collision packs read from the base set's open items", parsed_packs.len());
         }
-        let pack_chunks: Vec<_> = match &open_bodies {
-            Some(bodies) => bodies.iter().map(|b| open_chunk(COLLISION_PACK, b)).collect(),
-            None => bundle::chunks(&stream, 0).filter(|c| c.id == COLLISION_PACK).collect(),
-        };
-        let parsed_packs: Vec<_> = {
-            use rayon::prelude::*;
-            pack_chunks
-                .into_par_iter()
-                .map(|chunk| (parse_collision_pack(chunk), parse_collision_grid(chunk)))
-                .collect()
-        };
         let mut packs = Vec::new();
-        for ((section, faces), grid) in parsed_packs {
+        for ob_asset_format::collision::EnginePack { section, faces, grid } in parsed_packs {
             for f in &faces {
                 let fans: &[[usize; 3]] = if f.corners == 4 { &[[0, 1, 2], [0, 2, 3]] } else { &[[0, 1, 2]] };
                 for t in fans {
@@ -426,7 +310,7 @@ impl World {
                     let bytes = bytes.as_ref().ok()?;
                     let emitters =
                         (*shared == "GLOBAL/GLOBALB.BUN").then(|| world_effects::file_descriptions(bytes));
-                    Some((emitters, texture_packs(bytes)))
+                    Some((emitters, textures::packs_of(bytes)))
                 })
                 .collect()
         };
@@ -506,20 +390,7 @@ impl World {
         let props = track_props(&track_path, &track_bun);
         let (infos, links) = (props.infos, props.links);
         world.scenery_groups = props.groups;
-        let mut volumes = Vec::new();
-        let open_volumes = open_shared.as_ref().and_then(|s| s.volumes.as_deref());
-        if let Some(body) = open_volumes {
-            volumes.extend(ob_formats::formats::collision::parse_collision_volumes(open_chunk(
-                ob_formats::formats::collision::COLLISION_VOLUMES,
-                body,
-            )));
-        }
-        bundle::walk(bundle::chunks(&track_bun, 0), &mut |c| match c.id {
-            ob_formats::formats::collision::COLLISION_VOLUMES if open_volumes.is_none() => {
-                volumes.extend(ob_formats::formats::collision::parse_collision_volumes(c))
-            }
-            _ => {}
-        });
+        let volumes = track_collision.volumes;
         let placement_of = |scenery: u16| {
             let link = links.get(scenery as usize)?;
             by_instance.get(&(link.section as u32, link.instance as usize)).map(|&p| (p, link.kind))
@@ -541,7 +412,7 @@ impl World {
         Ok(world)
     }
 
-    fn add_parsed_texture_packs(&mut self, packs: Vec<Result<Vec<Texture>>>, what: &str) {
+    fn add_parsed_texture_packs(&mut self, packs: Vec<Result<Vec<Texture>, String>>, what: &str) {
         for pack in packs {
             match pack {
                 Ok(textures) => {
@@ -549,7 +420,7 @@ impl World {
                         self.textures.entry(t.hash).or_insert(t);
                     }
                 }
-                Err(e) => log::warn!("{what}: texture pack skipped: {e:#}"),
+                Err(e) => log::warn!("{what}: texture pack skipped: {e}"),
             }
         }
     }
@@ -558,16 +429,9 @@ impl World {
     /// the always-drawn section and hidden.
     fn add_gps_aid(&mut self, game_root: &Path) {
         let Ok(bytes) = ob_core::game_fs::read(game_root, "GLOBAL/InGameCommon.bun") else { return };
-        let mut lists = Vec::new();
-        bundle::walk(bundle::chunks(&bytes, 0), &mut |c| {
-            if c.id == id::SOLID_LIST {
-                lists.push(c);
-            }
-        });
         let hash = bin_hash("MARKER_GPS_AID");
-        let mut open = crate::open_lists::Lists::of(&ob_core::game_fs::path(game_root, "GLOBAL/InGameCommon.bun"));
-        for list in lists {
-            let Ok(solids) = open.next(list) else { continue };
+        for solids in FileLists::of(&ob_core::game_fs::path(game_root, "GLOBAL/InGameCommon.bun"), &bytes) {
+            let Ok(solids) = solids else { continue };
             for solid in solids.into_iter().filter(|s| s.hash == hash) {
                 let radius = solid.vertices.iter().map(|v| Vec3::from(v.position).length()).fold(0.0f32, f32::max);
                 self.add_solid(solid);
@@ -663,7 +527,7 @@ mod unloaded_record_tests {
             let v = Visibility::parse(&bun).unwrap();
             assert!(!v.lists.is_empty(), "{region}");
             assert!(v.lists.iter().all(|l| !l.visible.contains(&0)), "{region}");
-            let first = parse_streaming_sections(&bun).unwrap().into_iter().next().unwrap();
+            let first = stream_sections::table(&bun).unwrap().into_iter().next().unwrap();
             assert_eq!((first.name.as_str(), first.number), ("--", 0), "{region}");
         }
     }

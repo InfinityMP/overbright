@@ -553,13 +553,13 @@ pub fn movies(root: &std::path::Path, language: &str) -> Vec<Item> {
 }
 
 /// A movie file's header and its sound's, read from the first chunks only.
-fn read_header(path: &std::path::Path) -> Option<(ob_assets::movie::Header, Option<ob_assets::movie::AudioHeader>)> {
+fn read_header(path: &std::path::Path) -> Option<(ob_formats::formats::movie::Header, Option<ob_formats::formats::movie::AudioHeader>)> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).ok()?;
     let mut head = Vec::new();
     // The header and the sound header come before the first frames.
     f.by_ref().take(64 * 1024).read_to_end(&mut head).ok()?;
-    ob_assets::movie::read_headers(&head)
+    ob_formats::formats::movie::read_headers(&head)
 }
 
 // ---- speech ----------------------------------------------------------------------------------------------------

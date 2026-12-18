@@ -295,7 +295,7 @@ fn flare_replacements_keep_their_black_edge_in_every_format() {
 /// original is still matched (`tpf_import::match_tone`).
 #[test]
 fn only_additive_originals_skip_the_tone_match() {
-    use ob_formats::formats::texture::Blend;
+    use ob_formats::formats::texture_data::Blend;
     let mut orig = flare_original();
     for (blend, toned) in [(Blend::Additive, false), (Blend::DestAlphaAdditive, false), (Blend::Alpha, true), (Blend::None, true)] {
         orig.blend = blend;

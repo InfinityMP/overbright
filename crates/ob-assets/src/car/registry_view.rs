@@ -7,7 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-use ob_formats::formats::parts::PartDb;
 
 use super::added::{FILE, preset_records_original, read_declarations};
 use super::registry::{NewCar, Registry, Tables, valid_name};
@@ -69,7 +68,7 @@ impl View {
         others: &[(String, PathBuf)],
     ) -> Result<View, String> {
         let base = super::car_type_records_original(globalb).map_err(|e| format!("{e:#}"))?;
-        let db = PartDb::load(globalb).map_err(|e| format!("{e:#}"))?;
+        let db = ob_asset_format::game_tables::part_db(globalb).map_err(|e| format!("{e:#}"))?;
         let mut reg = Registry::new(base, &db, preset_records_original(globalb));
         let mut declared = Vec::new();
         let mut dirs = Vec::new();

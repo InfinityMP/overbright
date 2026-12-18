@@ -6,7 +6,7 @@
 use super::*;
 use ob_formats::formats::bundle;
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::part_data::PartDb;
 
 /// Part kind (+5 & 0x1F) no Graphics Shop group lists (0x546040's 28 groups skip it): the contest
 /// and debug vinyls, reached only by cheat (0x579DB0, 0x579D70).
@@ -89,7 +89,7 @@ fn vinyl_images_are_512_square_p8() {
         if c.id == bundle::id::TEXTURE_PACK {
             for t in ob_formats::formats::texture::parse_texture_pack(c).unwrap() {
                 assert_eq!((t.width, t.height, t.mip_count), (512, 512, 7), "{}", t.name);
-                assert!(matches!(t.format, ob_formats::formats::texture::PixelFormat::P8), "{}", t.name);
+                assert!(matches!(t.format, ob_formats::formats::texture_data::PixelFormat::P8), "{}", t.name);
                 n += 1;
             }
         }

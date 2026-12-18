@@ -336,12 +336,9 @@ impl Car {
 /// The car's convex hull and its vertex links: the `<CAR>_CV` volume in
 /// its geometry, else the [`DEFAULT_HULL`] box (no links: a box shape's
 /// support is not the hull's climb).
-pub fn collision_hull(geometry: &[u8], name: &str) -> (Vec<Vec3>, ob_formats::formats::collision::HullLinks) {
+pub fn collision_hull(geometry: &[u8], name: &str) -> (Vec<Vec3>, ob_formats::formats::collision_data::HullLinks) {
     let cv = format!("{name}_CV");
-    let volume = bundle::chunks(geometry, 0)
-        .filter(|c| c.id == ob_formats::formats::collision::COLLISION_VOLUMES)
-        .flat_map(ob_formats::formats::collision::parse_collision_volumes)
-        .find(|v| v.name == cv && !v.vertices.is_empty());
+    let volume = ob_asset_format::collision::car_volume(geometry, &cv);
     if let Some(v) = volume {
         return (v.vertices, v.links);
     }

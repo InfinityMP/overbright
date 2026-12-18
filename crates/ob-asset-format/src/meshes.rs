@@ -8,6 +8,8 @@
 
 pub mod doc;
 pub mod gltf;
+pub mod files;
+pub mod skinned;
 mod read;
 mod lists;
 pub use lists::{MESH_LISTS, MESH_LISTS_GLOBALB, MeshLists};
@@ -26,7 +28,8 @@ use ob_formats::formats::solid as engine;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
-const LIST: u32 = 0x8013_4000;
+/// A solid list's chunk.
+pub const LIST: u32 = 0x8013_4000;
 
 pub struct Meshes;
 

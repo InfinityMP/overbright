@@ -47,7 +47,6 @@ pub mod cameras {
 }
 pub mod magazines;
 pub mod media;
-pub mod open_lists;
 pub mod world;
 pub mod car;
 pub mod part_anim;

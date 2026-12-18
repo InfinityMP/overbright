@@ -10,7 +10,7 @@
 //! `NFSU2_BASE=off` reads the game folder (the original's parser), a base set's folder reads that set. Run it once
 //! per set (the original's, the old uncompressed one, the compressed one) on a quiet machine.
 use super::*;
-use ob_formats::formats::parts::PartDb;
+use ob_formats::formats::part_data::PartDb;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -30,7 +30,7 @@ fn vinyl_load_times() {
     let mounted = crate::asset_layer::mount_from_env(&root);
     println!("bench base={mounted:?} NFSU2_BASE={:?}", std::env::var("NFSU2_BASE").ok());
     let globalb = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN").unwrap();
-    let db = PartDb::load(&globalb).unwrap();
+    let db = ob_asset_format::game_tables::part_db(&globalb).unwrap();
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
     let cars: Vec<String> = env("OB_BENCH_CARS", "240SX,GOLF,PEUGOT").split(',').map(str::to_string).collect();
     let runs: usize = env("OB_BENCH_RUNS", "5").parse().unwrap();

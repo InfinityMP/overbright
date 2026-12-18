@@ -614,8 +614,8 @@ fn rgb565_wide(c: u16) -> [u32; 3] {
 /// The top level of a DXT1/3/5 image as RGBA8: the palette in integer
 /// steps (2a+b)/3, (a+b)/2; DXT1's c0 <= c1 has transparent black; the
 /// DXT5 alpha ramp (6a+b)/7 or (4a+b)/5 with 0 and 255.
-pub fn decode_bc(format: ob_formats::formats::texture::PixelFormat, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
-    use ob_formats::formats::texture::PixelFormat;
+pub fn decode_bc(format: ob_formats::formats::texture_data::PixelFormat, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
+    use ob_formats::formats::texture_data::PixelFormat;
     let (w, h) = (w as usize, h as usize);
     let mut out = vec![0u8; w * h * 4];
     let size = if format == PixelFormat::Dxt1 { 8 } else { 16 };

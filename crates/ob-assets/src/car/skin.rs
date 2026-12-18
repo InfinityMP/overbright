@@ -112,7 +112,7 @@ pub fn vinyl_layers(
     db: &PartDb,
     installed: &std::collections::BTreeMap<u8, u32>,
 ) -> Vec<VinylLayer> {
-    let mut wanted: Vec<(u8, &ob_formats::formats::parts::Part, String)> = Vec::new();
+    let mut wanted: Vec<(u8, &ob_formats::formats::part_data::Part, String)> = Vec::new();
     for layer in 0x40u8..=0x43 {
         let Some(&hash) = installed.get(&layer) else { continue };
         if wanted.iter().any(|w| w.1.hash == hash) {
@@ -131,27 +131,11 @@ pub fn vinyl_layers(
         .flat_map(|w| [bin_hash(&format!("{car}_{}", w.2)), bin_hash(&format!("{car}_{}_MASK", w.2))])
         .collect();
     let file = ob_core::game_fs::path(car_dir, "VINYLS.BIN");
-    // From the base set's open items only the images asked for are read (the same textures the walk below finds).
-    let open = ob_asset_format::textures::open_textures(&file, Some(&|h| hashes.contains(&h)));
-    let mut found: HashMap<u32, Texture> = HashMap::new();
-    if let Some(ts) = open {
-        found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
-    } else {
-        // Mapped (the whole 17 MB file was read for each part change;
-        // the walk touches only the packs' headers and the vinyls asked for).
-        // A car without a VINYLS.BIN (an added one) still takes a pack's vinyls, which bring their own pictures.
-        if !hashes.is_empty()
-            && let Ok(data) = ob_core::cache::SourceBytes::open(&file)
-        {
-            bundle::walk(bundle::chunks(&data, 0), &mut |c| {
-                if c.id == id::TEXTURE_PACK
-                    && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack_where(c, &|h| hashes.contains(&h))
-                {
-                    found.extend(ts.into_iter().filter(|t| hashes.contains(&t.hash)).map(|t| (t.hash, t)));
-                }
-            });
-        }
-    }
+    // Only the images asked for are read, from the base set's open items or from the original, which stays mapped (the
+    // whole 17 MB file was read for each part change). A car without a VINYLS.BIN (an added one) still takes a pack's
+    // vinyls, which bring their own pictures.
+    let mut found: HashMap<u32, Texture> =
+        ob_asset_format::textures::pick_textures(&file, &hashes).into_iter().map(|t| (t.hash, t)).collect();
     let colour = |slot: u8, k: usize| -> [u8; 4] {
         let part = installed
             .get(&slot)
@@ -302,12 +286,12 @@ pub fn composite_skin(
         hash: 0,
         width,
         height,
-        format: ob_formats::formats::texture::PixelFormat::Rgba8,
+        format: ob_formats::formats::texture_data::PixelFormat::Rgba8,
         mip_count: 1,
         data: rgba.into(),
         palette: Vec::new(),
         alpha_test: false,
-        blend: ob_formats::formats::texture::Blend::None,
+        blend: ob_formats::formats::texture_data::Blend::None,
         rendering_order: 0,
         late_buckets: false,
         scroll: Default::default(),

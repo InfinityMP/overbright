@@ -104,7 +104,7 @@ pub(crate) struct GameData {
     pub(crate) assets: Assets,
     pub(crate) career: CareerData,
     /// The part database (GLOBALB 0x80034602).
-    pub(crate) parts: ob_formats::formats::parts::PartDb,
+    pub(crate) parts: ob_formats::formats::part_data::PartDb,
     /// The car types: GLOBALB's 46 in type-index order, then the added cars of the mounted packs (positions from
     /// `ob_assets::car::NATIVE_CAR_TYPES` on; each one's type index is its `handling.type_index`, from 47). Native
     /// tables and the native save read only the first 46.
@@ -116,7 +116,7 @@ pub(crate) struct GameData {
     /// The preset rides (GLOBALB 0x30220).
     pub(crate) presets: Vec<ob_assets::car::Preset>,
     /// MAGAZINES_FRONTEND.BIN's photo-shoot cameras and setups.
-    pub(crate) magazines: Option<ob_formats::formats::magazines::Magazines>,
+    pub(crate) magazines: Option<ob_formats::formats::magazine_data::Magazines>,
     /// G35: the run's caches of what the game files give.
     pub(crate) caches: std::sync::Arc<Caches>,
 }
@@ -190,7 +190,7 @@ impl Game {
         let (assets, mut data) = (assets?, data?);
         let route_triggers = career::RouteTriggers::load(&root);
         let globalb = ob_assets::car::shared_file(&ob_core::game_fs::path(&root, "GLOBAL/GLOBALB.BUN"))?;
-        let mut parts = ob_formats::formats::parts::PartDb::load(&globalb)?;
+        let mut parts = ob_asset_format::game_tables::part_db(&globalb)?;
         let mut car_types = ob_assets::car::parse_car_types(&globalb)?;
         // Opt-in (`enh.car_sound_tuner`): a Car Sound Tuner install's car sound records (scripts/CarSoundData), read
         // the way its plugin reads them; off, the executable's.

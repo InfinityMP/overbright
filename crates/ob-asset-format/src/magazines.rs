@@ -18,8 +18,12 @@ use crate::graduate::multi::{Chunks, Scope, Session, Taken};
 use crate::graduate::{InputFile, Item, ItemSet, Kind, Model, UnitInput};
 use crate::records::{Field, Ty};
 use crate::residual::{ChunkInfo, Claim, Node, Proof};
+use ob_formats::formats::hash::bin_hash;
+use ob_formats::formats::magazine_data::ENVMAP_FACES;
 use ob_formats::formats::magazines as engine;
+use ob_formats::formats::texture_data::Texture;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 pub const SCHEMA: &str = "ob.magazines/1.0";
 pub const FRONT_CHUNK: u32 = engine::CHUNK;
@@ -639,6 +643,52 @@ pub fn body_of(item: &str, text: &str) -> Result<(u32, Vec<u8>), String> {
 }
 
 // ---- the record kinds of the Data grid --------------------------------------------------------------------------
+
+/// The photo shoot's setups as the engine reads them from the chunk's body (the stored one, or with overlays applied).
+pub fn engine_front(body: &[u8]) -> Option<engine::Magazines> {
+    engine::Magazines::parse(body)
+}
+
+/// The showcase's setups as the engine reads them from the chunk's body.
+pub fn engine_show(body: &[u8]) -> Option<engine::Showcase> {
+    engine::Showcase::parse(body)
+}
+
+/// The six faces of `FRONTEND/ENVMAPS/<name>.BIN` (a texture pack `...\EnvironmentMaps\<name>.tpk`), in
+/// [`ENVMAP_FACES`] order; `None` unless all six are there.
+pub fn load_envmap(root: &Path, name: &str) -> Option<Vec<Texture>> {
+    // The game opens "%s.BIN"; the files are "<name>.bin" (Windows paths ignore case).
+    let file = ob_core::game_fs::find_in(root, "FRONTEND/ENVMAPS", &format!("{name}.bin"))?;
+    let hashes = ENVMAP_FACES.map(bin_hash);
+    let mut faces: [Option<Texture>; 6] = Default::default();
+    for t in crate::textures::pick_textures(&file, &hashes) {
+        if let Some(i) = hashes.iter().position(|&h| h == t.hash) {
+            faces[i].get_or_insert(t);
+        }
+    }
+    faces.into_iter().collect()
+}
+
+/// The cover layers' textures, by hash, from the streaming pack FRONTEND/MAGAZINES_STREAMING_HIGH.bin (0x523BD0 streams
+/// each non-zero pick by hash with 0x494D30 through the stream object 0x863780, whose pack is table 0x7FA294[+0]: HIGH,
+/// then LOW; its only constructor call, 0x565888, passes 0 — the LOW one, index 1, is 0x8364F4's, 0x499E6C).
+pub fn load_layers(root: &Path, hashes: &[u32]) -> Vec<Texture> {
+    load_layers_from(root, "MAGAZINES_STREAMING_HIGH.bin", hashes)
+}
+
+/// [`load_layers`] from one pack of table 0x7FA294: HIGH (index 0) or LOW (index 1, the in-game showcase's: 0x499E60 →
+/// 0x510940(1, 1) on the stream object 0x8364F4, whose mastheads only LOW holds). The first texture of each hash, in the
+/// file's order.
+pub fn load_layers_from(root: &Path, pack: &str, hashes: &[u32]) -> Vec<Texture> {
+    let wanted: Vec<u32> = hashes.iter().copied().filter(|&h| h != 0).collect();
+    let mut found: Vec<Texture> = Vec::new();
+    for t in crate::textures::pick_textures(&ob_core::game_fs::path(root, &format!("FRONTEND/{pack}")), &wanted) {
+        if !found.iter().any(|f| f.hash == t.hash) {
+            found.push(t);
+        }
+    }
+    found
+}
 
 pub const MAGAZINE_CAMERA: &str = "magazine-camera";
 pub const MAGAZINE_SETUP: &str = "magazine-setup";

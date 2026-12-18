@@ -194,6 +194,25 @@ for one kind its own).
   in-place patchers and other tools writing into it. When it notices that the folder changed (size, time, inode of
   its files), it says so once and offers to bring the change in as a mod or to ignore it.
 
+#### 4.3.1 Who reads the original's encodings
+
+The game's crates take typed data from `ob-asset-format`, which reads it from the open files of the mounted set and,
+where the set holds none, from the original's bytes. `scripts/checks/original_readers.py` checks this: its list
+(`original-readers.txt`) names the crates that still call a parser of the original's encodings, each with the reason.
+
+- **Data no kind holds as open files** (the stitch sounds' records, the light materials, the world's triggers, the
+  markers and the collision volume in a car's geometry) is read by the layer too, from the bytes
+  [`game_fs`](#reading-through-the-asset-layer) gives for the file, which a set gives back exactly.
+- **The control files of the speech and the music** (`.csi`, `.evt`, `.idx`, `.mpf`) are read from the residual's shadow
+  copy, not from `bank.toml` and `map.toml`: the import has proven that both hold the same values (Eq1), and the copy is
+  read without parsing text when the game starts.
+- **Decoding a stored bitstream is not reading an original container.** The open files keep the sounds, the speech, the
+  music and the movies' pictures in their original coding and are never encoded again, so the game needs the decoders
+  with a set mounted too. A decoder takes one block, frame or header as a slice and knows no file layout. They stay
+  beside the code that plays them: EA-XA, MicroTalk and EALayer3 in `ob_audio::audio::codec`, the movies' EA-XA in
+  `ob_assets::movie`. VP6 and the tags of EA's audio header, which more than one crate uses, are `ob_formats::codecs`.
+- **Mod files are not the game's files.** TexMod packages are read by `ob-assets`, the cars a player imports by Studio.
+
 ## 5. Steps
 
 | Step | Work | Reference desktop [guess] |
