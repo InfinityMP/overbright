@@ -691,3 +691,120 @@ fn the_places_panel_labels_risky_fields_and_names_the_rule_of_a_lock() {
     );
     assert!(drawn >= 6, "{drawn}");
 }
+
+/// Two districts a little ahead of the camera: an L-shaped one and a boxed one.
+pub(crate) fn sample_districts() -> Vec<ob_studio::districts::District> {
+    use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
+    use ob_formats::formats::hash::bin_hash;
+    let zone = |name: &str, pts: &[(f32, f32)], min: (f32, f32), max: (f32, f32)| {
+        let mut polygon = [glam::Vec2::ZERO; TRIGGER_POINTS];
+        for (i, p) in pts.iter().enumerate() {
+            polygon[i] = glam::Vec2::new(p.0, p.1);
+        }
+        Trigger {
+            name: bin_hash(name),
+            position: glam::Vec3::ZERO,
+            gps: glam::Vec3::ZERO,
+            min: glam::Vec2::new(min.0, min.1),
+            max: glam::Vec2::new(max.0, max.1),
+            polygon,
+            points: pts.len() as u8,
+        }
+    };
+    ob_studio::districts::from(&[
+        zone("EL_NORTE", &[(-12.0, 30.0), (-1.0, 30.0), (-1.0, 38.0), (-6.0, 38.0), (-6.0, 50.0), (-12.0, 50.0)], (-12.0, 30.0), (-1.0, 50.0)),
+        zone("AIRPORT", &[], (4.0, 34.0), (14.0, 48.0)),
+    ])
+}
+
+/// The districts layer over World (View ▸ Districts): both outlines' names show inside the view, the panel of the
+/// selected one gives its facts and says it is read only, at every review size.
+#[test]
+fn the_districts_layer_names_every_district_and_its_panel_says_read_only() {
+    let mut scratches = Vec::new();
+    let mut n = 0;
+    let drawn = matrix::page(
+        "World districts",
+        3,
+        |size, input| {
+            n += 1;
+            let sc = Scratch::new(&format!("studio-districts-{}-{input:?}-{n}", size.label()));
+            let mut s = studio(&sc);
+            scratches.push(sc);
+            s.nav.workspace = Workspace::World;
+            s
+        },
+        |s, l, size, _| {
+            let mut bad = vec![];
+            let scale = matrix::scale_of(size);
+            frames(s, (size.w, size.h), scale, 3);
+            s.nav.drawer_open = true;
+            let st = editor_state(s);
+            st.districts.feed(sample_districts());
+            st.districts.on = true;
+            st.districts.selected = Some(0);
+            st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+            let (out, _) = frames(s, (size.w, size.h), scale, 3);
+            // The name may also be a row of the tree (outside the view): one drawn inside the view is the layer's.
+            let named_in_view = |name: &str| {
+                fn walk(s: &egui::Shape, name: &str, view: egui::Rect, hit: &mut bool) {
+                    match s {
+                        egui::Shape::Text(t) if t.galley.text() == name => *hit |= view.contains(t.pos + t.galley.rect.center().to_vec2()),
+                        egui::Shape::Vec(list) => list.iter().for_each(|s| walk(s, name, view, hit)),
+                        _ => {}
+                    }
+                }
+                let mut hit = false;
+                out.shapes.iter().for_each(|c| walk(&c.shape, name, l.view, &mut hit));
+                hit
+            };
+            for name in ["EL NORTE", "AIRPORT"] {
+                if !named_in_view(name) {
+                    bad.push(format!("{name} is not named inside the view"));
+                }
+            }
+            let texts = every_text(&out);
+            if l.right.is_some() || l.drawer.is_some() {
+                for want in ["District: EL_NORTE", "6 corners", "Read only: a district is part of the region's route data"] {
+                    if !texts.iter().any(|t| t.contains(want)) {
+                        bad.push(format!("{want:?} is not drawn in the panel"));
+                    }
+                }
+            }
+            bad
+        },
+    );
+    assert!(drawn >= 6, "{drawn}");
+}
+
+/// A click on a district's name selects it; the layer off draws and takes nothing.
+#[test]
+fn a_click_on_a_districts_name_selects_it_and_the_layer_off_takes_nothing() {
+    let sc = Scratch::new("studio-districts-click");
+    let mut s = studio(&sc);
+    s.nav.workspace = Workspace::World;
+    let size = (1600, 900);
+    frames(&mut s, size, 1.0, 3);
+    let st = editor_state(&mut s);
+    st.districts.feed(sample_districts());
+    st.camera = ob_core::draw::camera::Camera::looking_at(glam::Vec3::new(2.0, 0.0, 6.0), glam::Vec3::new(2.0, 38.0, 0.0));
+    let (out, _) = frames(&mut s, size, 1.0, 3);
+    assert!(drawn_at(&out, "AIRPORT").is_none() && editor_state(&mut s).districts.selected.is_none(), "off: nothing drawn");
+    editor_state(&mut s).districts.on = true;
+    let (out, _) = frames(&mut s, size, 1.0, 3);
+    let (view, at) = {
+        let l = &s.editor.as_ref().unwrap().app.view_rect;
+        (*l, drawn_at(&out, "AIRPORT").expect("the name is drawn"))
+    };
+    assert!(view.contains(at), "{at:?} in {view:?}");
+    let click = |down: bool| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: down,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [vec![egui::Event::PointerMoved(at)], vec![click(true)], vec![click(false)]] {
+        press(&mut s, size, events);
+    }
+    assert_eq!(editor_state(&mut s).districts.selected, Some(1));
+}

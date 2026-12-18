@@ -149,6 +149,8 @@ fn action(a: &Action) -> Cli {
         Action::RaceBarriers => WindowOnly(VIEWING),
         // The places layer is a view of records Data already holds (events, cash pickups); the shops and tips have no editable fields.
         Action::Places => WindowOnly(VIEWING),
+        // The districts layer draws route data the game reads as it is; nothing in it can be edited yet.
+        Action::Districts => WindowOnly(VIEWING),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)
         }

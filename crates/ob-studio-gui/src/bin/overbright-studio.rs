@@ -9,7 +9,7 @@
 //!                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--find] [--address]
 //!                   [--run NAME] [--compare NAME] [--car ID] [--at SECONDS] [--dyno CAR]
 //!                   [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
-//!                   [--select N] [--preview N] [--collision off|invisible|all] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
+//!                   [--select N] [--preview N] [--collision off|invisible|all] [--districts] [--district N] [--search WORDS] [--kind models|textures|sounds|strings|engines (Browser) | career|placement|race|car|part|preset|event|stage|... (Data)] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS] [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view] [--open-row] [--new-mod NAME] [--import FILE] [--import FILE] [--add-language NAME | --add-string LABEL (with --kind strings)]
 //!                                   the whole window drawn off-screen into a PNG (no window)
 //! ```
 //! A `--shot` prints one line "studio layout: fits …" or "studio layout: clipped: …" (the clip and overlap check).
@@ -205,6 +205,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--hover" => c.editor_view.extend(["--hover".to_string(), val("--hover")?]),
             "--dialog" => c.editor_view.extend(["--dialog".to_string(), val("--dialog")?]),
             "--camera" => c.editor_view.extend(["--camera".to_string(), val("--camera")?]),
+            "--districts" => c.editor_view.push("--districts".to_string()),
+            "--district" => c.editor_view.extend(["--district".to_string(), val("--district")?]),
             "--editor-tab" => c.editor_tab = Some(val("--editor-tab")?),
             "--job" => c.job = Some(val("--job")?),
             "--right-tab" => {

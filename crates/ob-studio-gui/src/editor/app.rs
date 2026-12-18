@@ -295,6 +295,8 @@ pub struct Cli {
     pub run: Option<menu::Command>,
     /// The collision layer shown (`--collision off|invisible|all`).
     pub collision: Option<super::collision::Show>,
+    /// The districts layer shown, with district N selected (`--districts`, `--district N`).
+    pub districts: Option<Option<usize>>,
     /// The 3D camera placed (`--camera x,y,z[,yaw,pitch]`, metres and
     /// degrees; yaw 0 looks along +Y).
     pub camera: Option<[f32; 5]>,
@@ -322,12 +324,13 @@ impl Default for Cli {
             dialog: None,
             run: None,
             collision: None,
+            districts: None,
             camera: None,
         }
     }
 }
 
-pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--camera x,y,z[,yaw,pitch]]";
+pub const USAGE: &str = "usage: [--mod <folder>] [--region <code>] [--maps <dir>]\n       --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--region <code>] [--mode props|races] [--tool <name>] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--select N,M] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--run test-race|drive-here] [--collision off|invisible|all] [--districts] [--district N] [--camera x,y,z[,yaw,pitch]]";
 
 impl Cli {
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Cli> {
@@ -422,6 +425,8 @@ impl Cli {
                             .with_context(|| format!("--collision: `{v}` (off, invisible or all)"))?,
                     );
                 }
+                "--districts" => c.districts = Some(c.districts.flatten()),
+                "--district" => c.districts = Some(Some(val("--district")?.parse().context("--district: not a number")?)),
                 "--camera" => {
                     let v = val("--camera")?;
                     let n: Vec<f32> = v
@@ -554,11 +559,12 @@ impl Panels {
         props.borrow_mut().tool = super::props::Tool::Select;
         Panels {
             viewport: Box::new(super::viewport::Viewport::new()),
-            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps), Box::new(super::places::TreePlaces)],
+            tree: vec![Box::new(parts::TreeRaces(races.clone())), Box::new(parts::TreeProps), Box::new(super::places::TreePlaces), Box::new(super::districts::TreeDistricts)],
             properties: vec![
                 Box::new(parts::PropsPanel(props.clone())),
                 Box::new(parts::RacesPanel(races.clone())),
                 Box::new(super::places::PlacesPanel),
+                Box::new(super::districts::DistrictsPanel),
             ],
             tabs: vec![
                 ("browser", "Prop browser", Box::new(parts::BrowserTab(browser.clone()))),
@@ -578,6 +584,7 @@ impl Panels {
                 // Under the props' and races' marks.
                 Box::new(crate::studio::preview::GhostOverlay),
                 Box::new(super::collision::CollisionOverlay::default()),
+                Box::new(super::districts::DistrictsOverlay),
                 Box::new(super::places::PlacesOverlay),
                 Box::new(super::testplay::SpawnMarker),
                 Box::new(super::lamps::LampOverlay),
@@ -1702,6 +1709,11 @@ impl App {
             A::Places => {
                 if let Some(s) = self.state.as_mut() {
                     s.places.on = !s.places.on;
+                }
+            }
+            A::Districts => {
+                if let Some(s) = self.state.as_mut() {
+                    s.districts.on = !s.districts.on;
                 }
             }
             A::RaceBarriers => {
@@ -2856,6 +2868,10 @@ pub fn apply_cli_view(app: &mut App, cli: &Cli) {
         }
         if let Some(c) = cli.collision {
             s.collision = c;
+        }
+        if let Some(n) = cli.districts {
+            s.districts.on = true;
+            s.districts.selected = n;
         }
         if let Some([x, y, z, yaw, pitch]) = cli.camera {
             s.camera.position = glam::Vec3::new(x, y, z);

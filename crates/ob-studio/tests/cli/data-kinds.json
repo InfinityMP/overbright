@@ -2455,24 +2455,28 @@
       "columns": [
         {
           "editable": true,
+          "experimental": true,
           "field": "race.0.laps",
           "label": "Race 1 laps",
           "type": "int"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "race.1.laps",
           "label": "Race 2 laps",
           "type": "int"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "race.2.laps",
           "label": "Race 3 laps",
           "type": "int"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "race.3.laps",
           "label": "Race 4 laps",
           "type": "int"
@@ -2485,12 +2489,14 @@
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "traffic",
           "label": "Traffic level",
           "type": "int"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "throttle",
           "label": "AI throttle level",
           "type": "int"
@@ -2521,12 +2527,14 @@
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "skill.0",
           "label": "Opponent skill at no wins",
           "type": "float"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "skill.1",
           "label": "Opponent skill at all wins",
           "type": "float"
@@ -2749,12 +2757,14 @@
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "drag_fill_m.0",
           "label": "Drag fill step forward",
           "type": "float"
         },
         {
           "editable": true,
+          "experimental": true,
           "field": "drag_fill_m.1",
           "label": "Drag fill step backward",
           "type": "float"

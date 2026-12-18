@@ -44,6 +44,29 @@ value = 2500
 guard = 1500
 ```
 
+### Experimental values
+
+Every value above is read by the game; the readers are traced (docs/formats/career-1.md, career-2.md). For a few the trace
+covers only the range the game's own data uses, or the game reads a table of fixed size with the value, and what it does
+with an unusual value was not traced. Studio labels those **Experimental**, in the words and colour of the save editor and the Place panel,
+and does not label the others:
+
+| Value | Why it is experimental |
+|---|---|
+| Event `traffic` | The level picks a row of the traffic tables; levels 0 to 3 are the traced ones. |
+| Event `throttle` | The level picks one of four caps (0.93, 0.97, 1.0, 1.0 at 0x783A28); no bound on it was traced. |
+| Event `race.<k>.laps` | The standings and the lap chart are traced for up to 21 laps (10 or 11 rows in the chart); the field holds up to 99. |
+| Stage `skill.0`, `skill.1` | The opponents' skill is traced from 0 to 10; other values are not. |
+| Track `drag_fill_m.<k>` | The drag set-up fill's step is traced at 31 m; what 0x42E4A0 does with a very small or large step is not. |
+
+The list is `ob_asset_format::career::UNTRACED`; the Data grid, `data kinds`, `data show` and `data set` read it, so the labels
+cannot differ from it. It was drawn up from the traced ranges in the format notes, not from a probe of what the original does
+with each unusual value; a value moves off the list when a trace or an observation under Wine covers it.
+Experimental values are written as typed (the same checks of range and type apply) and change the mod only: nothing
+refuses them. In the Data grid the column header carries the label under its name, the table says what it means, and a hover on
+the header gives the reason; on the command line `data show` and `data kinds` mark the columns (`experimental`; the JSON has
+`"experimental": true` on the column) and `data set` prints an `experimental:` line with the reason (`"experimental"` in its JSON).
+
 The **Career board** (Ctrl+W) shows the same career as one column per stage, one card per event; the **Check** column
 (below) lists the events a player cannot reach.
 

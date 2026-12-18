@@ -73,6 +73,8 @@ pub enum Action {
     RaceBarriers,
     /// View ▸ Places (P): the places layer over the view.
     Places,
+    /// View ▸ Districts: the free roam's neighbourhoods as outlines.
+    Districts,
     /// Arm a drawing tool (Edit ▸ Draw wall / Draw ground).
     Draw(super::collision::Draw),
     /// A camera preset (View ▸ Top view / Isometric view).
@@ -793,6 +795,14 @@ pub fn view_items(app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
         .clicked()
     {
         out.push(Action::Places);
+    }
+    let districts = app.state.as_ref().is_some_and(|s| s.districts.on);
+    if ui
+        .add_enabled(open, egui::Button::selectable(districts, "Districts"))
+        .on_hover_text("The thirteen neighbourhoods of free roam as outlines with the game's names (read only)")
+        .clicked()
+    {
+        out.push(Action::Districts);
     }
     let none = if open { None } else { Some("Open a map mod first") };
     if item_why(ui, "Show nearest road", "", none) {

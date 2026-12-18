@@ -142,6 +142,8 @@ pub struct EditorState {
     pub race_barriers: bool,
     /// The places layer (View ▸ Places): shops, garage, car lots, event starts, cash pickups and tips, read only.
     pub places: super::places::Layer,
+    /// The districts layer (View ▸ Districts): the free roam's neighbourhoods as outlines, read only.
+    pub districts: super::districts::Layer,
     /// What the view leaves out (H, Shift+H, this mod's changes only): view state, never in the mod.
     pub filter: super::views::ViewFilter,
     /// Where the camera goes next (a preset, Go to, a saved view); the viewport takes it.
@@ -229,6 +231,7 @@ impl EditorState {
             collision_look: super::collision::Look::default(),
             race_barriers: false,
             places: Default::default(),
+            districts: Default::default(),
             filter: Default::default(),
             goal: None,
             views: Vec::new(),

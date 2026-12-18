@@ -151,6 +151,11 @@ impl RouteTriggers {
         &self.places
     }
 
+    /// The kind-0x11 records, the neighbourhoods, in the file's order (Studio's Districts layer).
+    pub fn zones(&self) -> &[Trigger] {
+        &self.zones
+    }
+
     /// The first kind-0x11 trigger holding a point (0x5D9C00(point, 0x11,
     /// 0)), by its place among them.
     pub fn zone_at(&self, at: Vec2) -> Option<usize> {
