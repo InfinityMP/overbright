@@ -525,6 +525,19 @@ if [ "$SET" = full ] || [ -n "${LAVAPIPE:-}" ]; then
     if [ "${LAVAPIPE:-}" = require ]; then fail "lavapipe (no driver, LAVAPIPE=require)"; else SKIPPED+=(lavapipe); fi
   elif [ $RC != 0 ]; then fail lavapipe; fi
 fi
+# The server's container image (server_image.sh, docs/developing/checks.md "The server image", issue #735): built, started
+# rootless with a read-only root, a test client signs in, a SIGTERM stops it cleanly. The full set, or SERVER_IMAGE=1;
+# SERVER_IMAGE=off leaves it out (recorded as skipped); no podman or no network for the base image: skipped (rc 77),
+# never a pass (inside a gate it fails).
+if [ "$SET" = full ] || [ -n "${SERVER_IMAGE:-}" ]; then
+  if [ "${SERVER_IMAGE:-}" = off ]; then say "server_image: SKIP (SERVER_IMAGE=off)"; SKIPPED+=(server_image)
+  else
+    run server_image 3600 "$HERE/server_image.sh" "$O/server_image" "$REPO"
+    say "server_image rc=$RC ${STEP_S[server_image]} s: $(grep -E '^SERVER_IMAGE: ' "$O/server_image.log" | tail -1 | cut -c14-260)"
+    if [ $RC = 77 ]; then SKIPPED+=(server_image)
+    elif [ $RC != 0 ]; then tail -5 "$O/server_image.log" | cut -c1-240 | tee -a "$OUT"; fail server_image; fi
+  fi
+fi
 # The Windows build under Wine (wine_smoke.sh, docs/developing/checks.md "Wine smoke"), report-only for now:
 # its line and time in the summary, never a failure — except when the Windows build itself does not
 # compile ("WINE_SMOKE: FAIL (build)"): that fails the set (wine_build), since no Windows game exists then.

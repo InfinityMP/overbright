@@ -139,6 +139,11 @@ With the rules off every one of these draws stays on the shared generator at the
 | `max_ticks` | 108,000 (30 min) | Every tick number in the file, so the re-simulation's work. |
 | `max_seconds` | 120 s | Wall-clock time of the re-simulation, checked every tick. |
 
+The budget (#727): a three-minute run (10,800 ticks) re-simulates in 20 s or less on the reference CPU named in the
+performance budget page. `scripts/checks/verify_budget.sh` measures it ([the time check](checks.md#the-re-simulation-time-verify_budgetsh-727-run-by-hand-on-a-quiet-machine)),
+on a quiet machine, as two numbers: the check's car on the flat world and a time trial of the game's own track on the
+operator's copy through the real worker.
+
 Memory is the file, one `Input` per tick (about 60 bytes) and the world; the comparison holds one line. A panic
 inside the world is caught and refused (`Stopped`), so a hostile file cannot take the verifier down; the server's
 worker runs it in a locked-down process of its own ([verify-worker.md](verify-worker.md)).

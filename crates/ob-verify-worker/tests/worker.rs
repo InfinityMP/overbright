@@ -572,6 +572,63 @@ fn a_real_time_trial_verifies_through_the_worker_on_the_operators_copy() {
     }
 }
 
+/// #727's budget on a real recorded run: a three-minute time trial of the game's own track on the operator's copy
+/// (`VERIFY_BUDGET_GAME`, else `NFSU2_ROOT`), recorded here and verified through the real worker program (its start, its
+/// lockdown, its data load and the re-simulation), `VERIFY_BUDGET_REPS` times (default 3). It is a timing, so it runs only
+/// with `VERIFY_BUDGET_REAL=1` (scripts/checks/verify_budget.sh sets it, on a quiet machine); without it, or without an
+/// operator copy, it prints a plain skip line. Prints `VERIFY_BUDGET_REAL:` lines; the median must keep
+/// `VERIFY_BUDGET_SECONDS` (default 20).
+fn a_three_minute_real_trial_verifies_within_the_budget() {
+    if std::env::var_os("VERIFY_BUDGET_REAL").is_none() {
+        println!("VERIFY_BUDGET_REAL: SKIPPED (a timing: set VERIFY_BUDGET_REAL=1, scripts/checks/verify_budget.sh does)");
+        return;
+    }
+    let Some(root) = std::env::var_os("VERIFY_BUDGET_GAME")
+        .or_else(|| std::env::var_os("NFSU2_ROOT"))
+        .filter(|r| Path::new(r).is_dir())
+    else {
+        println!("VERIFY_BUDGET_REAL: SKIPPED (no operator copy of the game: set VERIFY_BUDGET_GAME or NFSU2_ROOT)");
+        return;
+    };
+    let num = |name: &str, d: f64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (budget, reps) = (num("VERIFY_BUDGET_SECONDS", 20.0), num("VERIFY_BUDGET_REPS", 3.0) as usize);
+    let ticks = 3 * 60 * 60;
+    let t = Instant::now();
+    let data = ob_operator::OperatorData::load(ob_operator::OperatorCopy::open(Path::new(&root)).unwrap()).unwrap();
+    let run = record_trial(&data, 4705, "240SX", ticks);
+    drop(data);
+    let recorded = t.elapsed().as_secs_f64();
+    let cmd = WorkerCommand {
+        program: env!("CARGO_BIN_EXE_ob-verify-worker").into(),
+        args: ["--data".into(), root.clone(), "--require-sandbox".into()].into(),
+    };
+    let lim = WorkerLimits { wall: Duration::from_secs(300), cpu_seconds: 300, ..WorkerLimits::default() };
+    let mut times = Vec::new();
+    for _ in 0..reps.max(1) {
+        let t = Instant::now();
+        let v = run_one(&cmd, &lim, run.as_bytes());
+        times.push(t.elapsed().as_secs_f64());
+        assert_eq!(v.report.verdict, Verdict::Identical, "{} / {}", v.report.verdict.words(), v.log);
+        assert_eq!(v.report.ticks, ticks);
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = times[times.len() / 2];
+    println!(
+        "VERIFY_BUDGET_REAL: a time trial of the game's own track, {ticks} ticks ({} s), run file {} bytes, recorded in {recorded:.2} s",
+        ticks / 60,
+        run.len()
+    );
+    println!(
+        "VERIFY_BUDGET_REAL: through the real worker {} times: {:?} s; median {median:.2} s = {:.1} us a tick; budget {budget} s: {}{}",
+        times.len(),
+        times.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>(),
+        median / ticks as f64 * 1e6,
+        if median <= budget { "within" } else { "OVER" },
+        if cfg!(debug_assertions) { " (a debug build: not a measurement)" } else { "" }
+    );
+    assert!(median <= budget, "median {median:.2} s is over the budget of {budget} s");
+}
+
 fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "--worker-child") {
@@ -579,11 +636,15 @@ fn main() {
     }
     let filter: Vec<String> =
         args[1..].iter().filter_map(|a| a.to_str()).filter(|a| !a.starts_with('-')).map(String::from).collect();
-    let cases: [(&str, fn()); 11] = [
+    let cases: [(&str, fn()); 12] = [
         ("the_servers_settings_reach_the_verifier", the_servers_settings_reach_the_verifier),
         (
             "a_real_time_trial_verifies_through_the_worker_on_the_operators_copy",
             a_real_time_trial_verifies_through_the_worker_on_the_operators_copy,
+        ),
+        (
+            "a_three_minute_real_trial_verifies_within_the_budget",
+            a_three_minute_real_trial_verifies_within_the_budget,
         ),
         ("the_games_loaders_work_inside_the_worker", the_games_loaders_work_inside_the_worker),
         ("a_run_verifies_identically_through_the_worker", a_run_verifies_identically_through_the_worker),

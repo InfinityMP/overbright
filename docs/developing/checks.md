@@ -24,7 +24,9 @@ scripts/checks/crate_layers.sh [repo]            # the crate layers: no new upwa
 scripts/checks/layering.sh [repo]               # the render layers (core/native: no enhancement layer, QoL read or global state beyond layering-allow.txt; render code: no settings read beyond layering-settings-allow.txt), the game names the harness only behind its feature; in fast and full
 scripts/checks/detmath.sh [--selfcheck] [repo]     # the same-everywhere math lint: no standard sin/cos/tan/asin/acos/atan/atan2/hypot/exp/exp2/ln/log2/log10/cbrt/powf/mul_add/hyperbolic call and no `powi` (write the product) in the simulation crates (ob-sim, ob-core, ob-world, ob-net-proto, ob-net, ob-server), the handling code they step (crates/ob-assets/src/handling) and the game's src/bin/game/sim; the workspace's glam must have its `libm` feature; detmath-allow.txt stays empty (an entry fails); `--selfcheck` plants a call, a powi, an allow entry and glam without libm, and each must fail; in fast and full
 scripts/checks/detmath_windows.sh [outdir]      # the detmath bit-pattern vectors (crates/ob-core/tests/detmath.rs) built for x86_64-pc-windows-gnu in the release image and run under Wine: the digests must match the Linux ones (needs podman and wine; exit 77 = skipped; not in the gate, run on a change to detmath or `libm`)
-scripts/checks/public_check.sh [--linux-only] [outdir]   # the public determinism check (#705; no game files): the detmath vectors plus a synthetic car on a generated flat world, a hash per tick, on Linux with the game and home out of reach and, when podman, wine and the release image are here, the same two tests built for Windows and run under Wine, files compared; the tests run in the gate's test step too
+scripts/checks/server_image.sh OUTDIR [repo]           # the server's container image (#735): builds deploy/server/Containerfile, checks it (non-root, no game files), starts it rootless with a read-only root, a test client signs in, SIGTERM stops it with exit 0; SKIP (exit 77) without podman, never a pass
+scripts/checks/verify_budget.sh [outdir]               # the re-simulation time (#727): a three-minute run verified in a release build, numbers printed, 20 s budget; by hand on a quiet machine
+scripts/checks/public_check.sh [--linux-only] [outdir]   # the public determinism check (#705; no game files): the detmath vectors plus a synthetic car on a generated flat world and the generated test city's AI lap (#92), a hash per tick, on Linux with the game and home out of reach and, when podman, wine and the release image are here, the same two tests built for Windows and run under Wine, files compared; the tests run in the gate's test step too
 scripts/checks/reexports.sh [repo]                # no re-export at an old path of the crate split: no `use ob_*::…` at a crate root and no `pub use ob_*::…` anywhere (src/, crates/, build_support/) beyond reexports-allow.txt (each with its reason); a fixed one is taken off the list; in fast and full
 scripts/checks/snapshot.sh OUTDIR [repo]               # the snapshot gate (#697, state-file.md "The snapshot gate"): every world flow of the rate gate at 30/60/120/200 fps and a jittered schedule, a state file written in one process and restored in a new one runs on bit for bit (every tick's hash, the state at the end); step snapshot in fast (when ob-world is in scope) and full; last line SNAPSHOT: PASS / FAIL
 scripts/checks/crossbuild.sh OUTDIR [repo]             # the cross-build determinism gate (#704, "Cross-build determinism gate"): the world crate's runner built against glibc, musl and for Windows (run under Wine; Wine is not Windows), every world flow of the rate gate at every schedule and the recorded runs equal tick for tick in all three; no C library math call in the simulation (symbol check); step crossbuild in fast (scoped: part crossbuild) and full; last line CROSSBUILD: PASS / FAIL / SKIP
@@ -240,7 +242,7 @@ A change to a simulation file selects both game-file gates: the scope (below) ma
 ## The public determinism check (`public_check.sh`, #705)
 
 A check of the simulation that runs from a clean clone with no game files, so anyone can run it and a hosted runner can.
-It has two parts, each a test that pins its digests in its own source:
+It has three parts, each a test that pins its digests in its own source:
 
 * the `detmath` vectors (`crates/ob-core/tests/detmath.rs`): two million inputs per function of the same-everywhere math;
 * the synthetic car (`crates/ob-world/src/public_check.rs`, `crates/ob-world/tests/public_check.rs`): a car whose handling
@@ -252,20 +254,75 @@ It has two parts, each a test that pins its digests in its own source:
   `Car::bare` (a physics record and nothing drawn). The collision stamp counters are process-wide, so the check runs
   one world per process: the test binary holds this one test.
 
-`PUBLIC_CHECK_OUT=<file>` writes the hashes (`<tick>\t<hash>` lines and the digest); `DETMATH_PRINT=1` prints the
+* the generated test city (`crates/ob-world/tests/public_check_city.rs`, issue #92): the folder `cargo run -p ob-testcity --example gen -- DIR`
+  writes (or, without `PUBLIC_CHECK_CITY_DIR`, the one the test writes itself with the same function), the generated car and the
+  generated AI numbers, one lap on the AI driver from the grid to the player's finish, a tick every 1/60 s. One line per tick:
+  the tick counter, the car's state hash (as above) and the world's root hash (the one a run file's `H` records carry: the race,
+  the rival, the traffic and the rest); one digest of all of them. The test checks the lap really was raced (finish between 15 and
+  120 s, above 20 m/s). Again one world per process.
+
+`PUBLIC_CHECK_OUT=<file>` writes the hashes (`<tick>\t<hash>` lines and the digest); `PUBLIC_CHECK_CITY_OUT=<file>` writes the city
+lap's (`<frame>\t<tick>\t<state>\t<root>` lines and the digest) and `PUBLIC_CHECK_CITY_DIR=<dir>` names the generated city;
+`PUBLIC_CHECK_CITY_EXPECT=<hex>` compares the city's digest with that one instead of the pinned (the failing case that proves the
+check can fail: `PUBLIC_CHECK_CITY_EXPECT=0 scripts/checks/public_check.sh --linux-only OUT` must end in FAIL). `DETMATH_PRINT=1` prints the
 vectors' digests. After a deliberate change of the simulation or of `libm` the pinned digest is re-blessed with a
 reason, like any other output (`PUBLIC_CHECK_PRINT=1` prints it).
 
-`scripts/checks/public_check.sh [outdir]` builds both tests with `NFSU2_ROOT` unset, runs them with an empty home, a
-bare environment and, with bubblewrap, the real home hidden and no network, writes `linux-detmath.txt` and
-`linux-ticks.txt`, then (podman, wine and the release image here) builds the same tests for x86_64-pc-windows-gnu in the
-release image, runs them under Wine in a private prefix and compares the files byte for byte. The crates for the
+`scripts/checks/public_check.sh [outdir]` builds the three tests and the generator with `NFSU2_ROOT` unset, generates the city
+into `outdir/city`, runs the tests with an empty home, a bare environment and, with bubblewrap, the real home hidden and no
+network, writes `linux-detmath.txt`, `linux-ticks.txt` and `linux-city.txt`, then (podman, wine and the release image here) builds the same tests for x86_64-pc-windows-gnu in the
+release image, generates the city again under Wine (the two generated folders must be identical, byte for byte), runs the tests under Wine in a private prefix and compares the files byte for byte. The crates for the
 container come from `outdir/cargo-home` (first run: `FETCH_NETWORK=default`, or copy a release build's `cargo-home`).
 Last line `PUBLIC_CHECK: ok (...)` or `FAIL (...)`; `--linux-only` skips the Windows part. On the development machine the 1200
-tick hashes and the detmath digests are identical on Linux and under Wine.
+tick hashes, the city lap's tick hashes and the detmath digests are identical on Linux and under Wine.
 
-`.github/workflows/public-check.yml` runs the same two tests on a hosted Linux and a hosted Windows runner (by hand
+`.github/workflows/public-check.yml` runs the same three tests (the city's after the `gen` example has written it) on a hosted Linux and a hosted Windows runner (by hand
 only: hosted runners are not turned on, #691). The hosted Windows run is the real Windows proof; Wine is the stand-in.
+
+## The server image (`server_image.sh`; in full, #735)
+
+`scripts/checks/server_image.sh OUTDIR` builds the verified-play server's container image from `deploy/server/Containerfile`
+(the programs built inside the build from the source tree: needs the network for the base image and the crates the first time;
+`OB_IMAGE_PROGRAMS=DIR` takes a folder with `ob-server` and `ob-verify-worker` built for glibc 2.36 or older instead), then:
+the image's user is not root, `/game` is an empty folder and no original game file is anywhere in it; it starts the container
+the way `docs/running-a-server.md` says (rootless podman with `--network=pasta`, `--read-only` root, `--cap-drop=all`,
+`--security-opt no-new-privileges`, the state folder and an empty game folder as mounts); the log has the server's first-run text and its certificate fingerprint;
+the test client (`crates/ob-server/examples/test_client.rs`, built on the host with `CARGO_TARGET_DIR` set) connects with that
+fingerprint and signs in; `ob-server sandbox-check` runs inside the running container (so with its flags): the verify worker
+is started as the server starts it for a run and must report Landlock and the system-call allowlist, else the check fails
+(without game files this is a probe of the lockdown, not a verified run, and the PASS line says so); a client on the host's
+own address submits a run before signing in and the server's refusal line must show that address, or pasta's gateway
+(169.254.x.x: pasta hands traffic that starts on the host to the container from there, and keeps a remote client's address; one
+machine cannot test that half, and the PASS line says which case it saw). Any other address fails (rootlessport and slirp4netns
+show their own); `NETWORK=<mode>` tries another, the default and the guide's is `pasta`;
+`podman stop` ends the server with exit code 0 and its `stopping` line inside a few seconds;
+`ob-server players` in the image shows the player in the kept store; a second start on the same state has the same
+certificate and no first-run text. It runs in the full set (`SERVER_IMAGE=1` adds it to fast, `SERVER_IMAGE=off` leaves it out and records it as skipped). Last line `SERVER_IMAGE: PASS (...)`, `FAIL (...)` or `SKIP (...)`. A skip (exit 77: no
+podman, or no network for the base image) is recorded as skipped in the summary and is never a pass; inside a gate
+(`OB_IN_GATE=1`) it fails. `CONTAINERFILE=<file>` builds another definition: the proof that the check can fail is an image whose
+entrypoint does not exist (`SERVER_IMAGE: FAIL (the server did not start ...)`). The image stays between runs (tagged with the hash
+of the Containerfile and the source); the containers the script starts are removed by it. The two service unit files in `deploy/server/`
+(`ob-server.service`, `ob-server-container.service`) are plain text the guide installs; the check does not start systemd.
+
+## The re-simulation time (`verify_budget.sh`, #727; run by hand on a quiet machine)
+
+`scripts/checks/verify_budget.sh [OUTDIR]` prints two numbers, separately, each the median of three verifications of a
+three-minute run (10,800 ticks) in a release build, each against the budget of 20 s (`VERIFY_BUDGET_SECONDS`;
+`VERIFY_BUDGET_REPS`):
+
+* **synthetic**: the ignored test `a_three_minute_run_verifies_within_the_budget` (`crates/ob-verify/src/tests.rs`) records a
+  free-roam run of the check's car on the flat world (every channel, a hash per tick) and verifies it in process. It needs no
+  game files; the flat world costs less a tick than a race with rivals and traffic.
+* **real**: `a_three_minute_real_trial_verifies_within_the_budget` (`crates/ob-verify-worker/tests/worker.rs`) records a time trial of
+  the game's own track on the operator's copy (`VERIFY_BUDGET_GAME`, else `NFSU2_ROOT`) and verifies it through the real
+  `ob-verify-worker` program: its start, its lockdown, its data load and the re-simulation, as a server would. Without a copy it
+  prints `VERIFY_BUDGET_REAL: SKIPPED (...)` and only the synthetic number was measured; the case does nothing without
+  `VERIFY_BUDGET_REAL=1`, so the ordinary test runs never spend the time.
+
+It is a timing, so it measures only on a quiet machine: after its own builds it waits (up to `VERIFY_BUDGET_WAIT`, 900 s) for an
+idle CPU (under 10 % busy over 5 s) and for no compiler, game, container or Wine process, then refuses (exit 3) when that never
+happens; `VERIFY_BUDGET_FORCE=1` measures anyway and the numbers then prove nothing. Last line `VERIFY_BUDGET: PASS`, `FAIL` or
+`REFUSED`. It is not in `checks.sh`.
 
 ## Memory soak (`memsoak.sh`; in full)
 
@@ -1226,4 +1283,7 @@ the original's folder (when `NFSU2_ROOT` names one) replaced by an empty one in 
 player's finish at 30, 60, 120 and 200 drawn frames a second, one result line (ticks, finish time, the car's position bits, the state hashes of the
 player, the race, the rival and the traffic) that must be the same at all four, and three pictures (the grid, the first lap, the second lap) that
 must not be empty. `crates/ob-assets/tests/test_city.rs` also loads the set's front end and checks the folder check on it. The stray-opens and
-original-readers lints see no new direct open and no new reader. The public check on the set (the rest of the issue) comes after this slice.
+original-readers lints see no new direct open and no new reader. The public check runs on the set too (the rest of the issue): `crates/ob-world/tests/public_check_city.rs` has the AI drive one
+lap of the generated circuit to the finish with no window, no GPU, no game file and no maintainer-only file, and pins the digest of
+the state hash and the root hash after every tick; `public_check.sh` and `.github/workflows/public-check.yml` run it on the city the
+`gen` example wrote (the section "The public determinism check" below), so a contributor's clone proves a drivable race, not only the flat floor.

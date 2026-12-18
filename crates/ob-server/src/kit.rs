@@ -6,6 +6,29 @@ use std::path::{Path, PathBuf};
 
 pub const COMMANDS: &[&str] = &["players", "export", "delete", "ban", "unban", "bans", "prune", "backup"];
 
+/// The text a verified-play server prints the first time it starts on a new store file (#735): what it keeps, whose
+/// responsibility that is, and where the privacy notice template is. `retain_days` 0 is retention off.
+pub fn first_run_text(store: &Path, retain_days: u32) -> String {
+    let retention = match retain_days {
+        0 => "Retention is off: nothing is deleted unless you delete it.".to_string(),
+        n => format!("Retention: players not seen for {n} days are deleted with their runs."),
+    };
+    format!(
+        "== First start: this server made a new store ({store}) ==\n\
+         What it keeps, in that file: each player's public key and chosen display name, the run files they submit (their\n\
+         recorded driving), the times and verdicts, and your ban list. No e-mail, no account, no password, no game files.\n\
+         A player's IP address appears only in this program's log, on refusal lines; keep logs no longer than you tell\n\
+         your players (suggested: 7 days).\n\
+         {retention}\n\
+         You run this server, so you are responsible for this data. Tell your players what you keep, answer requests to\n\
+         export or delete it (`ob-server players`, `export`, `delete`; see --help) and keep the server up to date.\n\
+         Overbright runs no server and cannot see yours.\n\
+         A privacy notice template and the data map are in docs/server-privacy.md of the source; the operator guide is\n\
+         docs/running-a-server.md. This text is shown only on the first start.\n",
+        store = store.display()
+    )
+}
+
 struct Args {
     store: Option<PathBuf>,
     out: Option<PathBuf>,
@@ -218,6 +241,15 @@ fn write_export(dir: &Path, text: &str, runs: &[([u8; 32], Vec<u8>)]) -> Result<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_first_run_text_says_what_is_kept_whose_duty_it_is_and_where_the_template_is() {
+        let t = super::first_run_text(std::path::Path::new("/data/runs.sqlite"), 365);
+        for want in ["/data/runs.sqlite", "public key", "display name", "run files", "no e-mail", "IP address", "log", "7 days", "responsible", "export", "delete", "365 days", "docs/server-privacy.md"] {
+            assert!(t.to_lowercase().contains(&want.to_lowercase()), "missing {want:?} in {t}");
+        }
+        assert!(super::first_run_text(std::path::Path::new("s"), 0).contains("Retention is off"));
+    }
+
     #[test]
     fn dates_are_civil_utc() {
         assert_eq!(super::day(0), "1970-01-01");
