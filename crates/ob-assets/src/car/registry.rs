@@ -30,7 +30,7 @@
 //! Everything else is read-only.
 
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::parts::{Part, PartDb};
+use ob_formats::formats::part_data::{Part, PartDb};
 
 use super::{CAR_TYPE_SIZE, NATIVE_CAR_TYPES};
 

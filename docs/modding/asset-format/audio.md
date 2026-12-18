@@ -46,10 +46,10 @@ Not on this page:
 - `SOUND/EVT_SYS/*.csi` (8 files, 1,180 bytes): "MOIR" switch tables no engine code reads. The importer keeps
   them whole in the residual (`fate = "kept"`, reason "not read by the engine").
 - The collision-audio stitch records (chunk 0x8003B500 in front-end and in-game bundles): not yet owned by a kind
-  and kept in the residual ([README.md](README.md) §3, "Not yet owned by a kind").
+  and kept in the residual; `ob_asset_format::stitches` reads them for the game ([README.md](README.md) §3, "Not yet owned by a kind").
 - The BIG4 archive itself (header, directory, 64-byte alignment fill): a `viv` container in the residual map
   ([residual.md](residual.md) §3.1); its entries become the kinds above. The original's rule that a file in the
-  archive wins over a loose file of the same name (`crates/ob-formats/src/formats/viv.rs:24-30`) has no counterpart: a base set has
+  archive wins over a loose file of the same name (`ob_asset_format::sound_archive`, `SoundArchive::mount_game`) has no counterpart: a base set has
   one copy of each item, and packs override through layering.
 
 ## 2. Files and keys
@@ -817,8 +817,9 @@ Keys differing only in case are `CONV.13` (§2.3); a line or stream override wit
   it plays the folder's files in place of EA Trax songs and never changes the music map.
 - The engine reads the GIN files and mix-map / reverb files through direct opens today
   (`src/audio/engine.rs:36-43`, `src/bin/game/audio/engine.rs:135`, `src/audio/mixmap/parse.rs:182-196`,
-  `src/audio/reverb/graph.rs:200-207`), besides the archive's (`crates/ob-formats/src/formats/viv.rs:103,145`); all move behind the
-  asset layer.
+  `src/audio/reverb/graph.rs:200-207`), through `ob_core::game_fs`, so a mounted
+  set answers them. The archive, the banks' tables and the mix maps come from `ob_asset_format` (`sound_archive`,
+  `audio::bank_tables`, `audio::mix_map`); the recordings' headers are read by the player of the stored image (`Gin`).
 
 ## 11. Sizes and timing
 

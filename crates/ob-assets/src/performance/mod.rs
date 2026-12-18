@@ -28,7 +28,7 @@ pub use self::ratings::*;
 #[cfg(test)]
 mod unique_tests {
     use super::*;
-    use ob_formats::formats::bundle::read_f32;
+    use ob_formats::formats::reader::read_f32;
 
     fn put(r: &mut [u8], o: usize, v: f32) {
         r[0x110 + o..0x114 + o].copy_from_slice(&v.to_le_bytes());

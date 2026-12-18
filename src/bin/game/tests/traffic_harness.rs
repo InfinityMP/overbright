@@ -147,7 +147,7 @@ impl Table {
                 Some(l) => {
                     let lane = l
                         .current(&tr.routes)
-                        .map_or("-".into(), |(_, _, b, lane, _)| ob_formats::formats::ai_routes::lane(lane, b).to_string());
+                        .map_or("-".into(), |(_, _, b, lane, _)| ob_formats::formats::route_data::lane(lane, b).to_string());
                     let act = if l.avoiding() {
                         2
                     } else if l.obeying() {
@@ -389,8 +389,8 @@ impl Table {
 /// nearest `at` running along `heading`, control point to control point by
 /// the traffic's own road walk (junctions by a fixed seed), a point every 5
 /// m on the lane's line, `metres` long or to a dead end.
-pub(crate) fn bot_route(f: &ob_formats::formats::ai_routes::RouteFile, at: Vec2, heading: f32, metres: f32) -> Vec<Vec2> {
-    use ob_formats::formats::ai_routes::{lane, lane_offset};
+pub(crate) fn bot_route(f: &ob_formats::formats::route_data::RouteFile, at: Vec2, heading: f32, metres: f32) -> Vec<Vec2> {
+    use ob_formats::formats::route_data::{lane, lane_offset};
     let fw = Vec2::new(heading.cos(), heading.sin());
     let start = f
         .records

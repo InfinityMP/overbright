@@ -3,14 +3,13 @@
 Status: **draft 1 — design; the core library exists (`crates/ob-asset-format`) and Studio and the run files
 use it; the game reads the cars, car models, world sections and scenery, roads and AI routes, collision, textures, the menus with their fonts and the career from open files of a graduated base set, and the rest of its data from the original's files.**
 
-> **This is mostly a design.** The game still reads the original game folder directly, and its caches and mod
-> files are the ones described in the other docs ([asset-cache.md](../../developing/asset-cache.md),
-> [texture-packs.md](../texture-packs.md), [map-editor.md](../map-editor.md)). What uses the format today: the map
-> editor's run files ([runs.md](runs.md), `ob.run`), and Studio (preview) and its command-line tool
-> `overbright-studio-cli`, which use the core library for a mod's changes and checks
-> ([studio.md](../studio.md), [studio-cli.md](../studio-cli.md)). The other programs named here
-> (`overbright-import`, the web build) are planned, and so are the source paths, checks and tests the pages name
-> as the place a rule will live, where they do not exist yet. Rules, ids and
+> **What is built and what is planned.** `overbright-import` makes a base set from your own copy of the game and turns
+> its data into open files; the game reads them, and your original files where no open file exists
+> ([open-files.md](../open-files.md), [import.md](import.md) §4.3.1). Studio and its command-line tool
+> `overbright-studio-cli` use the same library for a mod's changes and checks ([studio.md](../studio.md),
+> [studio-cli.md](../studio-cli.md)), and the map editor for its run files ([runs.md](runs.md), `ob.run`). The web build
+> is planned, and so are the source paths, checks and tests the pages name as the place a rule will live, where they do
+> not exist yet. Rules, ids and
 > numbers may still change before the first implementation; numbers marked [guess] or [est] are estimates.
 > The format's core library exists (`crates/ob-asset-format`: exact floats, names and digests, bundles, the
 > manifest, `order.txt`, the layer stack and the merge engine, the rule registry). Of the game's data the kinds that

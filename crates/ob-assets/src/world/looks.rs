@@ -57,7 +57,7 @@ pub struct LookState {
 }
 
 /// What a texture must match for a swap to keep the model's edges and blending: the cut-out and the blend mode.
-fn edge_class(t: &Texture) -> (bool, ob_formats::formats::texture::Blend) {
+fn edge_class(t: &Texture) -> (bool, ob_formats::formats::texture_data::Blend) {
     (t.alpha_test, t.blend)
 }
 
@@ -347,8 +347,8 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::solid::{Material, Vertex};
-    use ob_formats::formats::texture::{Blend, PixelFormat, Scroll};
+    use ob_formats::formats::solid_data::{Material, Vertex};
+    use ob_formats::formats::texture_data::{Blend, PixelFormat, Scroll};
     use crate::tools::map::TextureSwap;
     use ob_map::tools::map::format::PropRef;
     use glam::{Mat4, Vec3};

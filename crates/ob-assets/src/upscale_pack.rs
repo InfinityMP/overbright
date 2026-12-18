@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::texture_data::Texture;
 use crate::upscale::{self as up, Category, Verdict};
 
 pub const ALL_TRACKS: &[&str] = &["L4RA", "L4RB", "L4RC", "L4RD", "L4RF", "L4RG", "L4RH", "L4RR"];
@@ -730,7 +730,7 @@ mod tests {
     }
 
     fn ui_tex(name: &str, hash: u32, w: u32, h: u32, rgba: Vec<u8>) -> Texture {
-        use ob_formats::formats::texture::{Blend, PixelFormat};
+        use ob_formats::formats::texture_data::{Blend, PixelFormat};
         Texture { name: name.into(), hash, width: w, height: h, format: PixelFormat::Rgba8, mip_count: 1, data: rgba.into(), palette: vec![], alpha_test: false, blend: Blend::Alpha, rendering_order: 0, late_buckets: false, scroll: Default::default() }
     }
 

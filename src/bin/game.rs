@@ -22,8 +22,7 @@ use anyhow::{Context, Result};
 #[cfg_attr(not(feature = "dev-harness"), allow(unused_imports))] // used by the dev harness only
 use glam::{Quat, Vec2, Vec3};
 #[cfg(test)]
-use ob_formats::formats::roads::Locator;
-use ob_formats::formats::bundle::chunks;
+use ob_formats::formats::road_data::Locator;
 use ob_formats::formats::camera_data::CameraGroup;
 use ob_audio::audio::fe;
 use ob_audio::audio::mixer::Mixer;

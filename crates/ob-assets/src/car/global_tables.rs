@@ -4,15 +4,11 @@
 //! ([`ob_map::frontend::career::Track::parse_table`]).
 use super::{CarType, parse_car_types, shared_file};
 use std::sync::Arc;
-use anyhow::{Context, Result};
-use ob_formats::formats::bundle::chunks;
-use ob_formats::formats::parts::PartDb;
+use anyhow::Result;
+use ob_asset_format::game_tables::{CareerFile, part_db};
+use ob_formats::formats::part_data::PartDb;
 use ob_map::frontend::career::Track;
 use std::path::Path;
-
-/// GLOBALB's career chunk and the track table's chunk id (as `CareerData::load` reads them).
-const CAREER: u32 = 0x8003_4A10;
-const TRACK_TABLE: u32 = 0x34201;
 
 /// What a time trial's world is built from, read from a game folder.
 pub struct GlobalTables {
@@ -31,16 +27,14 @@ impl GlobalTables {
     pub fn load(root: &Path) -> Result<GlobalTables> {
         // The region follows the CARS folder (the car lists and the world's shared textures).
         ob_core::region::init(root);
-        let lzc = ob_core::game_fs::read(root, "GLOBAL/GlobalB.lzc")?;
-        let data = ob_formats::formats::jdlz::decompress(&lzc)?;
-        let career = chunks(&data, 0).find(|c| c.id == CAREER).context("GlobalB.lzc has no career chunk")?;
-        let table = chunks(&data, 0).find(|c| c.id == TRACK_TABLE).context("GlobalB.lzc has no track table")?;
-        let packages = career.child(0x34A15).map(|c| crate::performance::parse(c.body)).unwrap_or_default();
-        let tuning = career.child(0x34A1A).map(|c| crate::tuning::parse(c.body)).unwrap_or_default();
+        let file = CareerFile::packed(root)?;
+        let career = file.tables(&|_, body, _| body.into())?;
+        let packages = career.package_records().map(crate::performance::parse).unwrap_or_default();
+        let tuning = career.tuning_records().map(crate::tuning::parse).unwrap_or_default();
         let globalb = shared_file(&ob_core::game_fs::path(root, "GLOBAL/GLOBALB.BUN"))?;
         Ok(GlobalTables {
-            tracks: Track::parse_table(table.body),
-            parts: PartDb::load(&globalb)?,
+            tracks: Track::parse_table(&career.track_table()?),
+            parts: part_db(&globalb)?,
             car_types: parse_car_types(&globalb)?,
             globalb: globalb.clone(),
             packages,

@@ -37,29 +37,6 @@ pub use crate::formats::magazine_data::*;
 
 pub const CHUNK: u32 = 0x30230;
 
-/// The six faces of FRONTEND\ENVMAPS\<name>.BIN (a texture pack
-/// `...\EnvironmentMaps\<name>.tpk`), in [`ENVMAP_FACES`] order; `None`
-/// unless all six are there.
-pub fn load_envmap(root: &std::path::Path, name: &str) -> Option<Vec<crate::formats::texture::Texture>> {
-    // The game opens "%s.BIN"; the files are "<name>.bin" (Windows paths
-    // ignore case).
-    let file = ob_core::game_fs::find_in(root, "FRONTEND/ENVMAPS", &format!("{name}.bin"))?;
-    let data = ob_core::game_fs::read_file(&file).ok()?;
-    let mut faces: [Option<crate::formats::texture::Texture>; 6] = Default::default();
-    crate::formats::bundle::walk(crate::formats::bundle::chunks(&data, 0), &mut |c| {
-        if c.id == 0xB330_0000
-            && let Ok(ts) = crate::formats::texture::parse_texture_pack(c)
-        {
-            for t in ts {
-                if let Some(i) = ENVMAP_FACES.iter().position(|f| crate::formats::hash::bin_hash(f) == t.hash) {
-                    faces[i].get_or_insert(t);
-                }
-            }
-        }
-    });
-    faces.into_iter().collect()
-}
-
 impl Magazines {
     /// Parses the chunk's data (after its 8-byte header).
     pub fn parse(data: &[u8]) -> Option<Magazines> {
@@ -199,37 +176,6 @@ impl Showcase {
     }
 }
 
-/// The cover layers' textures, by hash, from the streaming pack
-/// FRONTEND/MAGAZINES_STREAMING_HIGH.bin (0x523BD0 streams each non-zero
-/// pick by hash with 0x494D30 through the stream object 0x863780, whose
-/// pack is table 0x7FA294[+0]: HIGH, then LOW; its only constructor call,
-/// 0x565888, passes 0 — the LOW one, index 1, is 0x8364F4's, 0x499E6C).
-pub fn load_layers(root: &std::path::Path, hashes: &[u32]) -> Vec<crate::formats::texture::Texture> {
-    load_layers_from(root, "MAGAZINES_STREAMING_HIGH.bin", hashes)
-}
-
-/// [`load_layers`] from one pack of table 0x7FA294: HIGH (index 0) or LOW
-/// (index 1, the in-game showcase's: 0x499E60 → 0x510940(1, 1) on the
-/// stream object 0x8364F4, whose mastheads only LOW holds).
-pub fn load_layers_from(root: &std::path::Path, pack: &str, hashes: &[u32]) -> Vec<crate::formats::texture::Texture> {
-    let mut found = Vec::new();
-    for file in [pack] {
-        let Ok(data) = ob_core::game_fs::read(root, &format!("FRONTEND/{file}")) else { continue };
-        crate::formats::bundle::walk(crate::formats::bundle::chunks(&data, 0), &mut |c| {
-            if c.id == 0xB330_0000
-                && let Ok(ts) = crate::formats::texture::parse_texture_pack(c)
-            {
-                for t in ts {
-                    if t.hash != 0 && hashes.contains(&t.hash) && !found.iter().any(|f: &crate::formats::texture::Texture| f.hash == t.hash) {
-                        found.push(t);
-                    }
-                }
-            }
-        });
-    }
-    found
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,9 +201,6 @@ mod tests {
         for setup in &s.setups {
             assert!(setup.cameras.iter().all(|h| s.camera(*h).is_some()));
         }
-        // Their mastheads are in the LOW pack.
-        let t = load_layers_from(&ob_core::game_root(), "MAGAZINES_STREAMING_LOW.bin", &st.mastheads);
-        assert_eq!(t.len(), 2);
         // Cycle Cameras wraps.
         let mut p = ShowcasePicks { index: 2, ..Default::default() };
         s.next_camera(sc, &mut p);
@@ -283,21 +226,14 @@ mod tests {
         // backgrounds, two mastheads, three models, one extra).
         let cae = m.setups.iter().find(|s| s.hash == crate::formats::hash::bin_hash("MAGAZINE_SETUP_CAE")).unwrap();
         assert_eq!(cae.counts, [3, 2, 3, 3, 2, 1]);
-        // Three environment maps; every setup names one of them, and the
-        // files hold the six faces.
+        // Three environment maps; every setup names one of them.
         let names: Vec<&str> = m.envmaps.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Showroom", "ElaborareGT", "Showroom"]);
         assert!(m.setups.iter().all(|s| s.envmaps.len() == 1 && m.envmap(s.envmaps[0]).is_some()));
         assert_eq!(m.envmap(cae.envmaps[0]).map(|e| e.name.as_str()), Some("Showroom"));
-        for e in &m.envmaps {
-            let faces = load_envmap(&ob_core::game_root(), &e.name).expect("six faces");
-            assert!(faces.iter().all(|f| f.width == f.height && f.width == faces[0].width), "{}", e.name);
-        }
         assert_eq!(cae.layers[0][0], crate::formats::hash::bin_hash("CAE_BG_01"));
         assert_eq!(cae.layers[1][1], crate::formats::hash::bin_hash("CAE_MASTHEAD_02"));
         assert_eq!(cae.layers[3][0], crate::formats::hash::bin_hash("CAE_XT_01"));
-        let picked = load_layers(&ob_core::game_root(), &cae.layers[0]);
-        assert_eq!(picked.len(), 3);
         // An unknown cover falls back to the first setup.
         assert_eq!(m.setup(0).map(|s| s.hash), m.setups.first().map(|s| s.hash));
     }

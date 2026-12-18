@@ -19,7 +19,7 @@ impl Paint {
     /// A paint part's colour and material (0x61D7A0 packs its RED, GREEN,
     /// BLUE and GLOSS attributes; attribute 0x6BA02C05 names its light
     /// material, e.g. METPAINTSILVER).
-    pub fn from_part(db: &PartDb, part: &ob_formats::formats::parts::Part) -> Paint {
+    pub fn from_part(db: &PartDb, part: &ob_formats::formats::part_data::Part) -> Paint {
         let get = |k: &str| db.attribute(part, bin_hash(k)).unwrap_or(0) as u8;
         Paint {
             color: [get("RED"), get("GREEN"), get("BLUE")],

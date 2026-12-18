@@ -467,7 +467,7 @@ fn encounter_controller_full_fallback_and_reset_lifecycle() {
     let spot = Vec3::new(-220.79, -1577.06, 13.61);
     let heading = Vec2::new(0.9994, -0.0357);
     let player = Vec3::new(-197.13, -1579.65, 13.61);
-    let (pr, pc) = ob_formats::formats::ai_routes::PointGrid::new(&routes.file).nearest(&routes.file, player).unwrap();
+    let (pr, pc) = ob_formats::formats::route_data::PointGrid::new(&routes.file).nearest(&routes.file, player).unwrap();
     let target = routes.file.records[pr].points[pc].position;
     r.state = CarState::new(spot, heading.y.atan2(heading.x));
     r.state.velocity = heading.extend(0.0) * 33.4;

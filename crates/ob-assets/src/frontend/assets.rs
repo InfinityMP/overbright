@@ -5,9 +5,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use ob_formats::formats::bundle::{chunks, walk};
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::texture::{Texture, parse_texture_pack};
+use ob_formats::formats::texture_data::Texture;
 use ob_formats::formats::fe_font_data::Font;
 use ob_formats::formats::feng_data::Package;
 use crate::frontend::feng::strings::Strings;
@@ -34,7 +33,7 @@ pub struct Assets {
 
 pub fn read_bundle(path: &Path) -> Result<Vec<u8>> {
     let data = ob_core::game_fs::read_file(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(if data.starts_with(ob_formats::formats::jdlz::MAGIC) { ob_formats::formats::jdlz::decompress(&data)? } else { data })
+    ob_asset_format::packed::unpack(data).map_err(anyhow::Error::msg)
 }
 
 /// The files every language shares, in [`asset_files`]' order: the front
@@ -163,15 +162,9 @@ impl Assets {
                         return None;
                     }
                 };
-                walk(chunks(&data, 0), &mut |c| {
-                    if c.id == 0xB330_0000
-                        && let Ok(ts) = parse_texture_pack(c)
-                    {
-                        for t in ts {
-                            self.textures.entry(t.hash).or_insert(t);
-                        }
-                    }
-                });
+                for t in ob_asset_format::textures::packs_of(&data).into_iter().flatten().flatten() {
+                    self.textures.entry(t.hash).or_insert(t);
+                }
             }
             if self.textures.contains_key(&h) {
                 self.track_map_failed.forget();

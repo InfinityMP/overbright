@@ -5,7 +5,7 @@ use std::path::Path;
 
 use glam::{Vec2, Vec3};
 
-use ob_formats::formats::bundle::{chunks, read_f32, read_u16, read_u32};
+use ob_formats::formats::reader::{read_f32, read_u16, read_u32};
 use ob_formats::formats::hash::bin_hash;
 use crate::frontend::career::routes::load_markers;
 
@@ -324,25 +324,21 @@ pub fn world_triggers(root: &Path, region: &str) -> HashMap<u32, Trigger> {
     let Ok(data) = ob_core::game_fs::read(root, &format!("TRACKS/{region}.BUN")) else {
         return HashMap::new();
     };
-    chunks(&data, 0)
-        .filter(|c| c.id == 0x37090)
-        .filter_map(|c| {
-            let b = c.payload();
-            (b.len() >= 0xA0).then(|| {
-                let lo = Vec2::new(read_f32(b, 0x80), read_f32(b, 0x84));
-                let hi = Vec2::new(read_f32(b, 0x90), read_f32(b, 0x94));
-                let position = Vec3::new(read_f32(b, 0x70), read_f32(b, 0x74), read_f32(b, 0x78));
-                let t = Trigger {
-                    name: read_u32(b, 0x20),
-                    position,
-                    gps: position,
-                    min: lo.min(hi),
-                    max: lo.max(hi),
-                    polygon: [Vec2::ZERO; TRIGGER_POINTS],
-                    points: 0,
-                };
-                (t.name, t)
-            })
+    ob_asset_format::stream_sections::trigger_records(&data)
+        .map(|b| {
+            let lo = Vec2::new(read_f32(b, 0x80), read_f32(b, 0x84));
+            let hi = Vec2::new(read_f32(b, 0x90), read_f32(b, 0x94));
+            let position = Vec3::new(read_f32(b, 0x70), read_f32(b, 0x74), read_f32(b, 0x78));
+            let t = Trigger {
+                name: read_u32(b, 0x20),
+                position,
+                gps: position,
+                min: lo.min(hi),
+                max: lo.max(hi),
+                polygon: [Vec2::ZERO; TRIGGER_POINTS],
+                points: 0,
+            };
+            (t.name, t)
         })
         .collect()
 }

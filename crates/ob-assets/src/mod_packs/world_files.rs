@@ -49,13 +49,11 @@ pub fn original(root: &Path, region: &str) -> Result<Original, String> {
     let read = |p: &Path| ob_core::cache::SourceBytes::open(p).map_err(|e| format!("{}: {e}", p.display()));
     let (track, stream) = (path(&format!("TRACKS/{region}.BUN")), path(&format!("TRACKS/STREAM{region}.BUN")));
     let (t, s, globalb) = (read(&track)?, read(&stream)?, read(&path("GLOBAL/GLOBALB.BUN"))?);
-    let open = we::OpenEmitters::of(&stream, &s);
     let mut effects = we::file_descriptions(&globalb);
     effects.extend(we::descriptions(&track, &t));
-    let packs = ob_formats::formats::bundle::chunks(&s, 0).filter(|c| we::is_emitter_pack(c.id));
     Ok(Original {
         horizon: we::horizon_sources(&track, &t),
-        emitters: packs.flat_map(|c| open.placed(c)).collect(),
+        emitters: we::placed_emitters(&stream, &s),
         effects,
         visibility: track_visibility(&track, &t)?,
     })

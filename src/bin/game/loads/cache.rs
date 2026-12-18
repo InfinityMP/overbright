@@ -14,7 +14,7 @@ pub(crate) struct Memo<K, V>(pub(crate) std::sync::Mutex<Option<HashMap<K, MemoC
 #[derive(Default)]
 pub(crate) struct Caches {
     /// [`free_roam_routes`]'s networks, by the career's stage and the version of the mods' road edits.
-    pub(crate) free_roam: Memo<(PathBuf, u32, u64), ob_formats::formats::ai_routes::RouteFile>,
+    pub(crate) free_roam: Memo<(PathBuf, u32, u64), ob_formats::formats::route_data::RouteFile>,
     /// [`encounter_routes`]'s routes.
     pub(crate) encounter: Memo<(PathBuf, u32, Option<(usize, bool, usize)>, u64), ob_sim::ai::route::AiRoutes>,
     /// [`typed_cameras`]'s groups.
@@ -51,26 +51,20 @@ impl<K: std::hash::Hash + Eq, V> Memo<K, V> {
 }
 
 /// RoutesFreeRoam.bin pruned as free roam loads it for career `stage`
-/// (`RouteFile::finalize_free_roam_paths` with PathsFreeRoam.bin): the same
+/// (`route_files::free_roam_routes` with PathsFreeRoam.bin): the same
 /// files give the same network, so it is made once a run (it took ~17 ms
 /// at every free roam start, twice: the traffic's and the encounters').
 pub(crate) fn free_roam_routes(
     caches: &Caches,
     root: &std::path::Path,
     stage: u32,
-) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>> {
+) -> Result<std::sync::Arc<ob_formats::formats::route_data::RouteFile>> {
     caches.free_roam.get((root.to_path_buf(), stage, ob_map::tools::map::roads::version()), || {
         let path = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/RoutesFreeRoam.bin"));
-        let mut file = ob_formats::formats::ai_routes::RouteFile::parse(
-            &ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?,
-        );
+        let routes = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
         let paths = ob_core::game_fs::path(&root, &format!("TRACKS/ROUTES{EXPLORE_REGION}/PathsFreeRoam.bin"));
-        file.finalize_free_roam_paths(
-            &ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?,
-            4000,
-            stage,
-        );
-        Ok(file)
+        let paths = ob_core::game_fs::read_route(&paths).with_context(|| format!("reading {}", paths.display()))?;
+        Ok(ob_asset_format::route_files::free_roam_routes(&routes, &paths, 4000, stage))
     })
 }
 
@@ -121,7 +115,7 @@ pub(crate) struct GameRoutes {
 }
 
 impl ob_world::encounters::RouteCache for GameRoutes {
-    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::ai_routes::RouteFile>> {
+    fn free_roam(&self, stage: u32) -> Result<std::sync::Arc<ob_formats::formats::route_data::RouteFile>> {
         free_roam_routes(&self.caches, &self.root, stage)
     }
     fn encounter(

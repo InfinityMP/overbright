@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::*;
 use glam::{Vec2, Vec3};
-use ob_formats::formats::ai_routes::RouteFile;
+use ob_formats::formats::route_data::RouteFile;
 use ob_formats::formats::route_edit::{Lanes, NEW_WIDTH, RoadEdit, RoadKey, RoadPoint, nearest};
 use ob_map::tools::map::format::{CustomRace, MapMod, RaceKind};
 use ob_map::tools::map::roads::RoadChange;
@@ -42,7 +42,7 @@ fn routes(game: &Game, name: &str) -> PathBuf {
 
 /// The original road at `p`, and its first point.
 fn road_at(f: &RouteFile, p: Vec2) -> (u16, Vec2) {
-    let line = |r: &ob_formats::formats::ai_routes::RouteRecord| {
+    let line = |r: &ob_formats::formats::route_data::RouteRecord| {
         r.points.iter().map(|c| c.position.truncate()).collect::<Vec<_>>()
     };
     let far = |r| nearest(&line(r), p).map_or(f32::INFINITY, |n| n.2);

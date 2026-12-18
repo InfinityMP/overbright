@@ -26,7 +26,7 @@
 //!
 //! Off (the default) = the files as shipped: [`apply`] returns at once.
 //! The CPU pass runs once per car load (measured in docs/notes/graphics/assets-distance.md).
-use ob_formats::formats::solid::Solid;
+use ob_formats::formats::solid_data::Solid;
 use glam::Vec3;
 use std::collections::HashMap;
 
@@ -471,7 +471,7 @@ pub fn smooth_solid(s: &mut Solid, level: usize) -> Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::solid::{Material, Vertex};
+    use ob_formats::formats::solid_data::{Material, Vertex};
 
     fn solid(name: &str, verts: &[([f32; 3], [f32; 3])], tris: &[[u16; 3]]) -> Solid {
         Solid {

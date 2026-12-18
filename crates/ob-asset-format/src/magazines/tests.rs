@@ -189,3 +189,31 @@ fn the_real_magazine_files_graduate_verify_and_rebuild() {
         assert_eq!(&*m.get(&p.to_ascii_uppercase()).unwrap(), &bytes[..], "{p} rebuilds");
     }
 }
+
+/// The covers' layers and the environment maps: the picked textures are what a parse of the whole file gives, the first
+/// of each hash, in the file's order.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn layers_and_environment_maps_are_the_files_textures() {
+    let root = ob_core::game_root();
+    let front = engine::Magazines::load(&root).expect("the magazines");
+    let show = engine::Showcase::load(&root).expect("the showcase");
+    let hash = bin_hash("MAGAZINE_SETUP_SC");
+    let sc = &show.setups[show.setup(hash).unwrap()];
+    assert_eq!(load_layers_from(&root, "MAGAZINES_STREAMING_LOW.bin", &sc.mastheads).len(), 2);
+    let whole = crate::textures::textures_of(&ob_core::game_fs::read(&root, "FRONTEND/MAGAZINES_STREAMING_HIGH.bin").unwrap()).unwrap();
+    for s in &front.setups {
+        let wanted = s.layers.concat();
+        let mut want: Vec<&Texture> = Vec::new();
+        for t in &whole {
+            if t.hash != 0 && wanted.contains(&t.hash) && !want.iter().any(|w| w.hash == t.hash) {
+                want.push(t);
+            }
+        }
+        assert_eq!(format!("{:?}", load_layers(&root, &wanted).iter().collect::<Vec<_>>()), format!("{want:?}"));
+    }
+    for e in &front.envmaps {
+        let faces = load_envmap(&root, &e.name).expect("six faces");
+        assert!(faces.iter().all(|f| f.width == f.height && f.width == faces[0].width), "{}", e.name);
+    }
+}

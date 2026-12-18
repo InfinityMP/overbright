@@ -543,7 +543,7 @@ fn native_save() {
 }
 
 data_test!(vp6_frames, {
-    let m = ob_assets::movie::Movie::parse(read("MOVIES/blank.vp6")).expect("blank.vp6");
+    let m = ob_formats::formats::movie::Movie::parse(read("MOVIES/blank.vp6")).expect("blank.vp6");
     let frames: Vec<Vec<u8>> = m.frames.iter().map(|(_, c)| m.payload(c).to_vec()).collect();
     assert!(!frames.is_empty());
     // The key frame cut at every length, each on a fresh decoder, then

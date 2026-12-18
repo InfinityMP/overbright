@@ -12,7 +12,7 @@ fn cover_uses_selected_environment_light_hash() {
     let mut profile = Profile::new("COVER_LIGHT_TEST");
     profile.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
     game.profile = Some(profile);
-    let mut magazines = ob_formats::formats::magazines::Magazines::load(&game.game_data.root).unwrap();
+    let mut magazines = ob_formats::formats::magazine_data::Magazines::load(&game.game_data.root).unwrap();
     let envs = magazines.envmaps.clone();
     let milestone = game.game_data.career.milestones.iter().position(|m| m.kind == 3).unwrap();
     let raw = ob_core::game_fs::read(&game.game_data.root, "FRONTEND/FrontB.lzc").unwrap();

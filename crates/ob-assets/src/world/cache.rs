@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::collision::BarrierSwitches;
-use ob_formats::formats::solid::Solid;
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
 
 use super::*;
 
@@ -34,7 +34,7 @@ pub const CACHE_SPLIT: usize = 8;
 /// a 4-byte multiple, as buffer sizes must be).
 pub fn geometry(world: &World) -> (ob_core::cache::Bytes, ob_core::cache::Bytes) {
     let mut vertices: Vec<u8> = Vec::with_capacity(
-        world.solids.iter().map(|s| s.vertices.len() * std::mem::size_of::<ob_formats::formats::solid::Vertex>()).sum(),
+        world.solids.iter().map(|s| s.vertices.len() * std::mem::size_of::<ob_formats::formats::solid_data::Vertex>()).sum(),
     );
     let mut indices: Vec<u16> = Vec::with_capacity(world.solids.iter().map(|s| s.indices.len()).sum::<usize>() + 1);
     for solid in &world.solids {
@@ -133,7 +133,7 @@ impl World {
         // sections.
         fn solids_part(r: &mut ob_core::cache::Reader, vertices: &[u8], indices: &[u8]) -> ob_core::cache::Got<Vec<Solid>> {
             use ob_core::cache::Corrupt;
-            const V: usize = std::mem::size_of::<ob_formats::formats::solid::Vertex>();
+            const V: usize = std::mem::size_of::<ob_formats::formats::solid_data::Vertex>();
             let (mut v, mut i) = (Persist::get(r).map(|x: u64| x as usize)?, Persist::get(r).map(|x: u64| x as usize)?);
             let n = r.count(16)?;
             let mut out = Vec::with_capacity(n);

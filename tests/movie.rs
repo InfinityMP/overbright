@@ -2,7 +2,8 @@
 //! installed Scene01 (ignored without NFSU2_ROOT).
 mod common;
 
-use ob_assets::movie::{Movie, XaChannel, decode_block, path};
+use ob_assets::movie::{XaChannel, decode_block, path};
+use ob_formats::formats::movie::Movie;
 
 fn scene01() -> Movie {
     let root = common::game_root();

@@ -224,7 +224,7 @@ fn schl_block_sample_count_cannot_outgrow_the_stream_limit() {
 
 #[test]
 fn movie_audio_block_with_a_huge_sample_count_stays_small() {
-    let a = ob_assets::movie::AudioHeader { channels: 2, rate: 22050, samples: 0, codec: 10, big_endian: false };
+    let a = ob_formats::formats::movie::AudioHeader { channels: 2, rate: 22050, samples: 0, codec: 10, big_endian: false };
     let mut p = vec![0u8; 4 + 8 + 20];
     put32(&mut p, 0, 0x7FFF_FFFF);
     put32(&mut p, 4, 0);

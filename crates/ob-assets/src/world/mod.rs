@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::collision::{BarrierSwitches, Collision, Source};
-use ob_formats::formats::collision::BarrierGroup;
+use ob_formats::formats::collision_data::BarrierGroup;
 use ob_formats::formats::light_data::{FlarePack, LightPack, WorldLight};
 use ob_formats::formats::fog_data::ParameterMap;
-use ob_formats::formats::solid::Solid;
-use ob_formats::formats::texture::Texture;
-use ob_formats::formats::texture_anim::TextureAnimation;
-use ob_formats::formats::track::StreamingSection;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
+use ob_formats::formats::texture_anim_data::TextureAnimation;
+use ob_formats::formats::track_data::StreamingSection;
 use ob_formats::formats::visibility_data::Visibility;
 
 mod ambient;

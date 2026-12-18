@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 
-use ob_formats::formats::texture::{PixelFormat, Texture};
+use ob_formats::formats::texture_data::{PixelFormat, Texture};
 use ob_formats::formats::tpf;
 
 /// The loader's size limit per axis (`render::texture_pack`).
@@ -118,23 +118,9 @@ pub fn collect(root: &Path) -> Result<Vec<Source>> {
         .map(|path| {
             let rel = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
             let Ok(raw) = std::fs::read(path) else { return Vec::new() };
-            let data = if raw.starts_with(b"JDLZ") {
-                match ob_formats::formats::jdlz::decompress(&raw) {
-                    Ok(d) => d,
-                    Err(_) => return Vec::new(),
-                }
-            } else {
-                raw
-            };
-            let mut out = Vec::new();
-            ob_formats::formats::bundle::walk(ob_formats::formats::bundle::chunks(&data, 0), &mut |c| {
-                if c.id == 0xB330_0000
-                    && let Ok(ts) = ob_formats::formats::texture::parse_texture_pack(c)
-                {
-                    out.extend(ts.into_iter().map(|tex| Source { file: rel.clone(), domain: Domain::of(&rel), tex }));
-                }
-            });
-            out
+            let Ok(data) = ob_asset_format::packed::unpack(raw) else { return Vec::new() };
+            let source = |tex| Source { file: rel.clone(), domain: Domain::of(&rel), tex };
+            ob_asset_format::textures::packs_of(&data).into_iter().flatten().flatten().map(source).collect()
         })
         .collect();
     Ok(per_file.into_iter().flatten().collect())
@@ -180,7 +166,7 @@ fn bc_texture(format: PixelFormat, width: u32, height: u32, mips: u32, data: Vec
         data: data.into(),
         palette: Vec::new(),
         alpha_test: false,
-        blend: ob_formats::formats::texture::Blend::None,
+        blend: ob_formats::formats::texture_data::Blend::None,
         rendering_order: 0,
         late_buckets: false,
         scroll: Default::default(),
@@ -363,7 +349,7 @@ fn sample_low(low: &[[f32; 3]], gw: usize, gh: usize, x: usize, y: usize, w: usi
 /// replacement keeps it). A texel whose colour is black adds nothing,
 /// whatever its alpha.
 pub fn additive(t: &Texture) -> bool {
-    use ob_formats::formats::texture::Blend;
+    use ob_formats::formats::texture_data::Blend;
     matches!(t.blend, Blend::Additive | Blend::DestAlphaAdditive)
 }
 
@@ -395,7 +381,7 @@ pub fn match_tone(orig: &Texture, rgba: &mut [u8], w: u32, h: u32, alpha: bool) 
     let n = resample(rgba, w, h, orig.width, orig.height, use_ != crate::upscale::AlphaUse::Data);
     let weight = |a: u8| match use_ {
         crate::upscale::AlphaUse::Data => 1.0f64,
-        crate::upscale::AlphaUse::Test => if a > ob_formats::formats::texture::ALPHA_TEST_REF { 1.0 } else { 0.0 },
+        crate::upscale::AlphaUse::Test => if a > ob_formats::formats::texture_data::ALPHA_TEST_REF { 1.0 } else { 0.0 },
         crate::upscale::AlphaUse::Blend => a as f64 / 255.0,
     };
     let luma = |p: [f64; 3]| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
@@ -652,7 +638,7 @@ pub fn resample(rgba: &[u8], w: u32, h: u32, ow: u32, oh: u32, weighted: bool) -
 pub fn compare(orig: &Texture, new_rgba: &[u8], nw: u32, nh: u32) -> Compare {
     let o = orig.decode_rgba();
     let n = resample(new_rgba, nw, nh, orig.width, orig.height, crate::upscale::AlphaUse::of(orig) != crate::upscale::AlphaUse::Data);
-    let shown = |a: u8| !orig.alpha_test || a > ob_formats::formats::texture::ALPHA_TEST_REF;
+    let shown = |a: u8| !orig.alpha_test || a > ob_formats::formats::texture_data::ALPHA_TEST_REF;
     let luma = |p: &[u8]| (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) / 255.0;
     let (mut lo, mut ln, mut ao, mut an, mut cnt, mut cov) = (Vec::new(), Vec::new(), 0f32, 0f32, 0f32, 0f32);
     for (po, pn) in o.chunks_exact(4).zip(n.chunks_exact(4)) {

@@ -224,7 +224,7 @@ fn load_shot_car(name: &str) -> Result<Car> {
     let mut installed = std::collections::BTreeMap::new();
     if std::env::var_os("NFS_SPINNERS").is_some() {
         let globalb = ob_core::game_fs::read(&root, "GLOBAL/GLOBALB.BUN")?;
-        let db = ob_formats::formats::parts::PartDb::load(&globalb)?;
+        let db = ob_asset_format::game_tables::part_db(&globalb)?;
         for slot in [0x1Dusize, 0x1E] {
             let mut after = None;
             while let Some(p) = db.find_after(name, slot, after) {

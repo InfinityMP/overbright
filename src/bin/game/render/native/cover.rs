@@ -7,8 +7,8 @@ pub(crate) struct CoverShot {
     pub(crate) renderer: Option<CarRenderer>,
     /// The shot is drawn and bound (once per view).
     pub(crate) drawn: bool,
-    pub(crate) streamed: Vec<ob_formats::formats::texture::Texture>,
-    pub(crate) envmap: Option<Vec<ob_formats::formats::texture::Texture>>,
+    pub(crate) streamed: Vec<ob_formats::formats::texture_data::Texture>,
+    pub(crate) envmap: Option<Vec<ob_formats::formats::texture_data::Texture>>,
     pub(crate) rig: [ob_render::render::lighting::RigLight; 3],
     /// The shot read back (RGBA, top down, width, height) for the reward's
     /// save (`LotDeal::SaveCover`).

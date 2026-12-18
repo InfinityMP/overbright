@@ -32,7 +32,7 @@ fn png(w: u32, h: u32, c: [u8; 4]) -> Vec<u8> {
 
 /// The top level of `e` decoded.
 pub fn rgba_of(e: &crate::upscale::Encoded) -> Vec<u8> {
-    ob_formats::formats::texture::Texture {
+    ob_formats::formats::texture_data::Texture {
         name: String::new(),
         hash: 0,
         width: e.width,
@@ -42,7 +42,7 @@ pub fn rgba_of(e: &crate::upscale::Encoded) -> Vec<u8> {
         data: e.data.clone().into(),
         palette: Vec::new(),
         alpha_test: false,
-        blend: ob_formats::formats::texture::Blend::None,
+        blend: ob_formats::formats::texture_data::Blend::None,
         rendering_order: 0,
         late_buckets: false,
         scroll: Default::default(),
@@ -232,7 +232,7 @@ fn compile_bc7_png_dds_and_stamps() {
     assert!(r.failed[0].0.ends_with("0x00000014.png"));
     let w = compiled.join("hd/world");
     let bc7 = parse_any_dds(&std::fs::read(w.join("00000010.dds")).unwrap()).unwrap();
-    assert_eq!((bc7.format, bc7.width, bc7.height, bc7.mips), (ob_formats::formats::texture::PixelFormat::Bc7, 8, 8, 4));
+    assert_eq!((bc7.format, bc7.width, bc7.height, bc7.mips), (ob_formats::formats::texture_data::PixelFormat::Bc7, 8, 8, 4));
     // BC7 of the gradient (a plane in colour space: no single BC line holds
     // it exactly) is close to it.
     let back = rgba_of(&bc7);

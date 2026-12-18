@@ -1,4 +1,4 @@
-use ob_formats::formats::bundle::{read_f32, read_u32};
+use ob_formats::formats::reader::{read_f32, read_u32};
 
 #[derive(Clone, Debug)]
 pub struct PerfPart {

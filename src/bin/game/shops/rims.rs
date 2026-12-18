@@ -9,7 +9,7 @@ impl Game {
 
     /// A brand's rims (0x539B80): the stock brand's are the level-0 rims,
     /// the others their own of the car's rim size (car type +0xDC).
-    pub(crate) fn brand_rims(&self, brand: u32) -> Vec<&ob_formats::formats::parts::Part> {
+    pub(crate) fn brand_rims(&self, brand: u32) -> Vec<&ob_formats::formats::part_data::Part> {
         let size = self.career_car_type().map_or(0, |c| c.rim_size);
         self.slot_parts(0x1D, false)
             .into_iter()

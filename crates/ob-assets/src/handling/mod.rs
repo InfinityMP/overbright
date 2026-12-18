@@ -9,7 +9,7 @@
 //! (constructor 0x5AA5B0) and the gearbox record +0x2C0 (constructor
 //! 0x5AF9E0). Record offsets are used here.
 
-use ob_formats::formats::bundle::read_f32;
+use ob_formats::formats::reader::read_f32;
 mod drivetrain;
 mod record;
 

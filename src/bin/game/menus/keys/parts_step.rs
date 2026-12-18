@@ -315,7 +315,7 @@ impl Game {
             // checked first and floored at 0 — then fitted
             // (0x55C240).
             let level = if fit == 0xC8D3_13AC { 0 } else { 3 };
-            let price = self.game_data.career.costs.price(ob_formats::formats::parts::SLOT_CATEGORIES[slot as usize], level);
+            let price = self.game_data.career.costs.price(ob_formats::formats::part_data::SLOT_CATEGORIES[slot as usize], level);
             // In a career only (0x567055).
             if !p.scratch && !p.owned.contains(&(slot, fit)) {
                 p.cash = p.cash.saturating_sub(price.max(0) as u32);

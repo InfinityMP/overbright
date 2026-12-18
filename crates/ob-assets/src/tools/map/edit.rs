@@ -761,8 +761,8 @@ pub mod tests {
     const REGION: &str = "L4RA";
     const FOLDER: &str = "my-map";
 
-    fn solid(name: &str) -> ob_formats::formats::solid::Solid {
-        ob_formats::formats::solid::Solid {
+    fn solid(name: &str) -> ob_formats::formats::solid_data::Solid {
+        ob_formats::formats::solid_data::Solid {
             name: name.into(),
             hash: ob_formats::formats::hash::bin_hash(name),
             bbox_min: [-0.5, -0.5, 0.0],

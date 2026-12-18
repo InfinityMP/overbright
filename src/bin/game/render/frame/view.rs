@@ -45,7 +45,7 @@ pub(crate) struct RenderMut<'a> {
     pub(crate) state: &'a mut RenderState,
     pub(crate) window: &'a mut Option<WindowState>,
     pub(crate) rear_view_bound: &'a mut Option<wgpu::TextureView>,
-    pub(crate) ui_uploads: &'a mut Vec<ob_formats::formats::texture::Texture>,
+    pub(crate) ui_uploads: &'a mut Vec<ob_formats::formats::texture_data::Texture>,
     pub(crate) writes: DrawWrites<'a>,
 }
 

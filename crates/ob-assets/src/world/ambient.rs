@@ -25,7 +25,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 
 use super::*;
-use ob_formats::formats::texture::Blend;
+use ob_formats::formats::texture_data::Blend;
 
 /// The smallest neighbourhood (metres) the light is taken from: about a street's width around a prop.
 pub const MIN_RADIUS: f32 = 8.0;
@@ -433,7 +433,7 @@ pub(in crate::world) mod tests {
     use super::*;
     use glam::Mat3;
     use ob_formats::formats::hash::bin_hash;
-    use ob_formats::formats::solid::{Material, Vertex};
+    use ob_formats::formats::solid_data::{Material, Vertex};
     use ob_map::tools::map::format::{MapMod, PropEdit};
 
     pub(in crate::world) const REGION: &str = "L4RA";

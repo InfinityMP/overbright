@@ -14,9 +14,8 @@ pub(crate) fn frontend_rig_hash(
     hash: u32,
 ) -> [ob_render::render::lighting::RigLight; 3] {
     let setups = caches.rig_setups.get_or_init(|| {
-        ob_core::game_fs::read(&root, "FRONTEND/FrontB.lzc")
+        ob_asset_format::packed::read(root, "FRONTEND/FrontB.lzc")
             .ok()
-            .and_then(|raw| ob_formats::formats::jdlz::decompress(&raw).ok())
             .map(|data| ob_render::render::lighting::parse_light_setups(&data))
             .unwrap_or_default()
     });

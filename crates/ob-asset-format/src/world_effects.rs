@@ -871,6 +871,12 @@ impl OpenEmitters {
     }
 }
 
+/// Every placed emitter of the stream file at `stream` (`bytes`: the file as the game read it), in the file's order.
+pub fn placed_emitters(stream: &Path, bytes: &[u8]) -> Vec<Placed> {
+    let open = OpenEmitters::of(stream, bytes);
+    ob_formats::formats::bundle::chunks(bytes, 0).filter(|c| is_emitter_pack(c.id)).flat_map(|c| open.placed(c)).collect()
+}
+
 pub mod merge;
 #[cfg(test)]
 mod tests;

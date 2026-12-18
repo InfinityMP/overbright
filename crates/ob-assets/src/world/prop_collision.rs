@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec2, Mat4, Vec2, Vec3};
 
 use super::*;
-use ob_formats::formats::collision::{CollisionFace, CollisionPack, FLAG_QUAD, FLAG_TALL, FLAG_WALL};
+use ob_formats::formats::collision_data::{CollisionFace, CollisionPack, FLAG_QUAD, FLAG_TALL, FLAG_WALL};
 
 /// How far (metres, in the solid's space) a face's corner may stand outside
 /// the solid's box and still be the solid's own.
@@ -152,7 +152,7 @@ pub struct SceneryEdit {
 pub struct SavedCollision {
     edits: Vec<SceneryEdit>,
     drawn: DrawnCollision,
-    packs: Vec<(usize, (ob_formats::formats::collision::CollisionGrid, usize))>,
+    packs: Vec<(usize, (ob_formats::formats::collision_data::CollisionGrid, usize))>,
     faces: Option<Vec<crate::collision::Source>>,
     /// Shapes found on the original's collision, which no edit changes: an
     /// original placement's own faces (pack, face) and in its space, and a
@@ -410,7 +410,7 @@ impl World {
         &mut self,
         edits: &[SceneryEdit],
         drawn: &DrawnCollision,
-        mut save: Option<&mut Vec<(usize, (ob_formats::formats::collision::CollisionGrid, usize))>>,
+        mut save: Option<&mut Vec<(usize, (ob_formats::formats::collision_data::CollisionGrid, usize))>>,
         cache: &mut ShapeCache,
     ) -> PropCollision {
         let mut done = PropCollision::default();
@@ -644,7 +644,7 @@ pub fn write_edited_packs(
     for pi in touched {
         let Some(pack) = base.get(pi) else { continue };
         let a = per_pack.remove(&pi).unwrap_or_default();
-        let (refs, cells) = ob_formats::formats::collision::edit_cells(
+        let (refs, cells) = ob_formats::formats::collision_data::edit_cells(
             &pack.cells,
             &pack.refs,
             pack.faces.len(),
@@ -655,9 +655,9 @@ pub fn write_edited_packs(
         let mut edited = pack.clone();
         edited.refs = refs;
         edited.cells = cells;
-        edited.faces.extend(a.iter().map(|(f, _)| ob_formats::formats::collision::face_record(f)));
+        edited.faces.extend(a.iter().map(|(f, _)| ob_asset_format::collision::face_record(f)));
         let bytes = edited.write();
-        let back = ob_formats::formats::bundle::chunks(&bytes, 0).next().and_then(|c| CollisionPack::parse(c).ok());
+        let back = ob_asset_format::collision::read_back(&bytes);
         if back.as_ref() != Some(&edited) {
             return Err(WriteError::ReadBack(pack.section));
         }

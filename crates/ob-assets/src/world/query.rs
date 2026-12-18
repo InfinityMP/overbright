@@ -4,8 +4,8 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use crate::collision::{Collision, Source};
-use ob_formats::formats::solid::Solid;
-use ob_formats::formats::texture::Texture;
+use ob_formats::formats::solid_data::Solid;
+use ob_formats::formats::texture_data::Texture;
 
 use super::*;
 

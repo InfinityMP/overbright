@@ -2097,7 +2097,7 @@ fn shop_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         let cost = if p.owned.contains(&(c.slot, fit)) {
             0
         } else {
-            game.game_data.career.costs.price(ob_formats::formats::parts::SLOT_CATEGORIES[c.slot as usize], level)
+            game.game_data.career.costs.price(ob_formats::formats::part_data::SLOT_CATEGORIES[c.slot as usize], level)
         };
         if gain > 1e-4 && cost <= cash && best.is_none_or(|(_, _, g, _)| gain > g + 1e-4) {
             best = Some((ci, usize::MAX, gain, cost));

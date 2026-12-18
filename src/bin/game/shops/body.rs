@@ -4,7 +4,7 @@ impl Game {
     /// The parts a body slot lists (0x5449D0): in a shop the stock, owned
     /// and unlocked ones; in the garage the stock and owned ones (mode 2,
     /// 0x515500). Carbon fibre and the rim brands are not in yet.
-    pub(crate) fn slot_parts(&self, slot: u8, carbon: bool) -> Vec<&ob_formats::formats::parts::Part> {
+    pub(crate) fn slot_parts(&self, slot: u8, carbon: bool) -> Vec<&ob_formats::formats::part_data::Part> {
         let Some(p) = self.profile.as_ref() else { return Vec::new() };
         if slot == 0x5E {
             return Vec::new();
@@ -17,7 +17,7 @@ impl Game {
 
     /// A part as a browser lists it: hash, name, price, owned, installed. A mod pack's add-on part shows its own
     /// name: the attributes it shares with its source would name the source (docs/modding/add-on-parts.md).
-    pub(crate) fn browser_part(&self, slot: u8, part: &ob_formats::formats::parts::Part) -> screens::BrowserPart {
+    pub(crate) fn browser_part(&self, slot: u8, part: &ob_formats::formats::part_data::Part) -> screens::BrowserPart {
         let profile = self.profile.as_ref();
         let added = self.game_data.parts.in_added_walk(part);
         let name = (!added)

@@ -82,7 +82,7 @@ fn targets() -> Vec<Target> {
         Target { name: "lights::LightPack/FlarePack", ids: &[light_data::LIGHT_PACK, light_data::FLARE_PACK], run: |b| if let Some(c) = as_chunk(b) { if c.id == light_data::FLARE_PACK { let _ = light_data::FlarePack::parse(c); } else { let _ = light_data::LightPack::parse(c); } } },
         Target { name: "texture_anim::parse_texture_animations", ids: &[texture_anim::TEXTURE_ANIMATIONS], run: |b| if let Some(c) = as_chunk(b) { let _ = texture_anim::parse_texture_animations(c); } },
         Target { name: "camera_tracks::parse_camera_tracks", ids: &[camera_tracks::ROUTE_CAMERAS, camera_tracks::TYPED_CAMERAS], run: |b| if let Some(c) = as_chunk(b) { let _ = camera_tracks::parse_camera_tracks(c); } },
-        Target { name: "character::SkinnedModel::parse_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = ob_assets::character::SkinnedModel::parse_list(c); } },
+        Target { name: "meshes::skinned::SkinnedSolid::of_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = ob_asset_format::meshes::skinned::SkinnedSolid::of_list(c); } },
         Target { name: "track (sections, visibility, parameter maps, world animations)", ids: &[], run: |b| {
             let _ = track::parse_streaming_sections(b);
             let _ = visibility_data::Visibility::parse(b);
@@ -142,7 +142,7 @@ fn targets() -> Vec<Target> {
             let _ = ob_audio::audio::gin::Gin::parse(b);
             let _ = ob_audio::audio::schl::decode(b);
         } },
-        Target { name: "movie (VP6 container)", ids: &[], run: |b| { let _ = ob_assets::movie::Movie::parse(b.to_vec()); } },
+        Target { name: "movie (VP6 container)", ids: &[], run: |b| { let _ = ob_formats::formats::movie::Movie::parse(b.to_vec()); } },
         Target { name: "animation (EAGL bank, skeleton, scene characters, part animations)", ids: &[], run: |b| {
             let _ = eagl::parse_bank(b);
             let _ = ob_formats::formats::eagl::parse_skeleton(b);

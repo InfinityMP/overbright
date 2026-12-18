@@ -120,7 +120,7 @@ impl Game {
                 &|id| perf.contains(&id),
                 Some((&self.game_data.career.tuning, &settings)),
             ) {
-                let streamed = ob_formats::formats::magazines::load_layers(&self.game_data.root, &layers);
+                let streamed = ob_asset_format::magazines::load_layers(&self.game_data.root, &layers);
                 // 0x523D10: the picked environment map (0x510750) loaded
                 // from FRONTEND\ENVMAPS and copied into the static cube
                 // (0x5B9920).
@@ -129,7 +129,7 @@ impl Game {
                 // its cube; two Showroom records deliberately use different rigs.
                 let rig = environment
                     .map_or(*ob_render::render::lighting::DEFAULT_RIG, |e| frontend_rig_hash(&self.game_data.caches, &self.game_data.root, e.light));
-                let envmap = environment.and_then(|e| ob_formats::formats::magazines::load_envmap(&self.game_data.root, &e.name));
+                let envmap = environment.and_then(|e| ob_asset_format::magazines::load_envmap(&self.game_data.root, &e.name));
                 self.showcase.cover_car =
                     Some(CoverShot { car, renderer: None, drawn: false, streamed, envmap, rig, pixels: None });
             }
@@ -216,7 +216,7 @@ impl Game {
                 }
                 let hashes: Vec<u32> = [v.picks.masthead, v.picks.extra].into_iter().filter(|&h| h != 0).collect();
                 let streamed =
-                    ob_formats::formats::magazines::load_layers_from(&self.game_data.root, "MAGAZINES_STREAMING_LOW.bin", &hashes);
+                    ob_asset_format::magazines::load_layers_from(&self.game_data.root, "MAGAZINES_STREAMING_LOW.bin", &hashes);
                 v.streamed = !streamed.is_empty();
                 self.platform.ui_uploads.extend(streamed);
             }

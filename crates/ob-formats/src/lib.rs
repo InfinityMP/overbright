@@ -60,6 +60,7 @@ pub mod formats {
     pub mod route_edit;
     pub mod route_data;
     pub mod scenery;
+    pub mod scenery_data;
     pub mod skeleton_data;
     pub mod smackable;
     pub mod smackable_data;
@@ -72,7 +73,9 @@ pub mod formats {
     pub mod texwizard;
     pub mod tpf;
     pub mod texture_anim;
+    pub mod texture_anim_data;
     pub mod track;
+    pub mod track_data;
     pub mod visibility;
     pub mod visibility_data;
     pub mod viv;

@@ -34,8 +34,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ob_formats::formats::hash::bin_hash;
-use ob_formats::formats::parts::{Part, PartDb, SLOT_TYPES};
-use ob_formats::formats::texture::{Blend, PixelFormat, Texture};
+use ob_formats::formats::part_data::{Part, PartDb, SLOT_TYPES};
+use ob_formats::formats::texture_data::{Blend, PixelFormat, Texture};
 
 /// Where a pack declares its vinyls.
 pub const FILE: &str = "vinyls/vinyls.toml";

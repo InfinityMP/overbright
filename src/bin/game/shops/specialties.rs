@@ -51,7 +51,7 @@ impl Game {
                         text: None,
                     };
                 }
-                let listed: Vec<&ob_formats::formats::parts::Part> = match (kind, profile) {
+                let listed: Vec<&ob_formats::formats::part_data::Part> = match (kind, profile) {
                     (Some(k), Some(p)) => {
                         let mut out = Vec::new();
                         let mut after = None;

@@ -129,7 +129,7 @@ pub(crate) fn garage_car_job(
     gpu: &Gpu,
     format: wgpu::TextureFormat,
     env_rate: u8,
-    envmap: Option<Vec<ob_formats::formats::texture::Texture>>,
+    envmap: Option<Vec<ob_formats::formats::texture_data::Texture>>,
     thread: &str,
 ) -> GarageCarJob {
     let (root, packages, worker) = (root.to_path_buf(), packages.to_vec(), gpu.car_worker());
@@ -165,7 +165,7 @@ pub(crate) fn garage_car_renderer(
     car: &Car,
     format: wgpu::TextureFormat,
     env_rate: u8,
-    envmap: Option<&[ob_formats::formats::texture::Texture]>,
+    envmap: Option<&[ob_formats::formats::texture_data::Texture]>,
 ) -> CarRenderer {
     let mut r = CarRenderer::new(gpu, car, format, &ob_render::render::RenderOptions::in_force());
     if env_rate == 0 {
@@ -185,7 +185,7 @@ static FE_CUBE: std::sync::Mutex<Option<(u32, Vec<u8>)>> = std::sync::Mutex::new
 /// faces; without them the previous platform's cube with each face's first
 /// 1024 bytes zeroed (`envmap_without_faces`); None while no platform ever
 /// supplied faces (the renderer's start cube, black, stays).
-pub(crate) fn fe_cube_texels(faces: Option<&[ob_formats::formats::texture::Texture]>) -> Option<(u32, Vec<u8>)> {
+pub(crate) fn fe_cube_texels(faces: Option<&[ob_formats::formats::texture_data::Texture]>) -> Option<(u32, Vec<u8>)> {
     fe_cube_copy(&mut FE_CUBE.lock().unwrap_or_else(|e| e.into_inner()), faces.and_then(ob_render::render::car::envmap_texels))
 }
 

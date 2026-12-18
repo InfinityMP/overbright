@@ -104,14 +104,13 @@ pub fn glass_alpha(hash: u32) -> Option<(f32, f32)> {
 }
 
 pub fn parse_light_materials(globalb: &[u8]) -> HashMap<u32, LightMaterial> {
-    bundle::chunks(globalb, 0)
-        .filter(|c| c.id == LIGHT_MATERIAL && c.body.len() >= 0xA0)
-        .map(|c| {
-            let name = read_cstr(c.body, 0x14, 0x1C);
-            let mut values: [f32; 28] = std::array::from_fn(|i| read_f32(c.body, 0x30 + i * 4));
+    ob_asset_format::cars::light_material_records(globalb)
+        .map(|r| {
+            let name = read_cstr(r, 0x14, 0x1C);
+            let mut values: [f32; 28] = std::array::from_fn(|i| read_f32(r, 0x30 + i * 4));
             // 0x48E070 also scales +0x80 / +0x90 by 0x78D780, which is 1.0.
-            if read_u32(c.body, 0x10) == 3
-                && let Some((min, max)) = glass_alpha(read_u32(c.body, 0x0C))
+            if read_u32(r, 0x10) == 3
+                && let Some((min, max)) = glass_alpha(read_u32(r, 0x0C))
             {
                 values[(0x50 - 0x30) / 4] = min;
                 values[(0x54 - 0x30) / 4] = max;
