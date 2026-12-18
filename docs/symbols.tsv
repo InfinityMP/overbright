@@ -4110,3 +4110,14 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x78C198	vtable	vt_SpeechBankLoader	vtable of the 0x130-byte object 0x485C00 builds; slot 1 0x484250	verified	formats/audio.md (Speech bank by language)
 0x4A9E70	function	HUD_RegionName	shows Region_Message (ZoomIn) when the district entered (player +0x9B8) changes	verified	formats/front-end.md (Region name)
 0x4F4E70	function	HUD_RegionNameElement	ctor of the region-name element: mask 0x1, last hash +0x24	verified	formats/front-end.md (Region name)
+0x4A2E20	label	UIPCLAN_Notify	UI_PC_LAN (name box) handler: Back to the server list; name done → host starts the server (5 s dialog) or client → UI_OLMAIN	verified	notes/front-end/lan-online-flow.md
+0x4CFEE0	function	OLConnect_Step	advances the online state 0x8500D0 one step toward the target (LAN skips the persona step at state 10)	verified	notes/front-end/lan-online-flow.md
+0x4E37D0	function	OLConnect_Tick	connect helper tick: steps 0x4CFEE0, -1 on failure (reconnect dialog)	verified	notes/front-end/lan-online-flow.md
+0x591040	function	OLConnect_OpenNet	online state 4: opens the lobby network context (0x588D50, 0x590800, 0x591000)	verified	notes/front-end/lan-online-flow.md
+0x588D50	function	OLNet_CreateContext	builds the lobby context (REGN, CLST, NETV, SKU, VERS, MID...) after the ping module 0x74AE50	verified	notes/front-end/lan-online-flow.md
+0x74AE50	function	Ping_ModuleCreate	ping module singleton 0x8B7CAC; fails when the ICMP socket 0x7568F0 cannot be opened	verified	notes/front-end/lan-online-flow.md
+0x7568F0	function	Ping_OpenIcmpSocket	socket(AF_INET, SOCK_RAW, IPPROTO_ICMP) for lobby pings	verified	notes/front-end/lan-online-flow.md
+0x8500C7	global	g_LanIsHost	1 when the player hosts the LAN server (Host LAN Server), 0 when joining	verified	notes/front-end/lan-online-flow.md
+0x8500D0	global	g_OnlineState	online connect state (0x11 = in the lobby)	verified	notes/front-end/lan-online-flow.md
+0x7FBDDC	global	g_LobbyServerAddr	lobby server address string (LAN: the host's address)	verified	notes/front-end/lan-online-flow.md
+0x7FBE04	global	g_LobbyServerPort	lobby server port (LAN host: 9900)	verified	notes/front-end/lan-online-flow.md

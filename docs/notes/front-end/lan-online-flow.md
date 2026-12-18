@@ -1,0 +1,247 @@
+# LAN and online menu flow of the original
+
+Every screen of the original's LAN flow, from the main menu's **LAN** icon through the lobby, the game room
+and a race back to the lobby: what each screen is, how it is left, and how sure each fact is. The lobby
+screens of the LAN tab (#6) follow this flow where it can be known.
+
+Words used here (as in [evidence.md](../../developing/evidence.md)):
+
+- **observed**: seen in the running original, two copies under Wine on one machine, each in its own
+  network namespace joined by a virtual cable (a two-machine LAN). Frames are in
+  [evidence/lan-menus/](../../evidence/lan-menus/), 512 × 384 crops of 1280 × 960 shots.
+- **traced**: read in `SPEED2.EXE` at the named address.
+- **inferred**: reasoned from neighbouring code or the packages; may be wrong.
+- **open**: not known.
+
+## The flow at a glance
+
+```
+UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
+                    |  row: join              | Host LAN Server
+                    v                         v
+                  UI_PC_LAN (Enter name:)   UI_PC_LAN (Enter name:)
+                    |  client                 | host: "Starting LAN Server ..." 5 s
+                    v                         v
+                         UI_OLMAIN "LAN Main": Lobby | Select Car | Options
+                                  |  Lobby
+                                  v
+                    PC_OL_Lobby "LAN Lobby": Create Game | Join Game | Refresh | Filter
+                       | Create Game: Race Mode Select -> Track Select -> Race Mode Options
+                       | Join Game
+                       v
+                    Game room "Created Game Room" (host: Start Race / client: Ready)
+                       |  host Start Race (every client Ready)
+                       v
+                    loading screen -> race intro -> "Waiting" (UI_OLPreRaceStart) -> race
+                       |  finish, or "Waiting for final race results..."
+                       v
+                    Event Results (host: Restart, Continue / client: Continue)
+                       |  Continue
+                       v
+                    "Connecting to lobby..." -> LAN Lobby   (not the game room)
+```
+
+## Screens
+
+### 1. LAN Server Select (`UI_PC_LAN_ServerSelect.fng`)
+
+- **Entry** (traced, [career-2.md](../../formats/career-2.md) "LAN"): UI_Main's LAN option (0x4AEDE0) sets
+  game mode 0x850078 = 0x200 and pushes the package at 0x4AEE14. UI_PC_LAN's Back pushes it again (0x4A2EE0).
+- **Look** (observed, [01](../../evidence/lan-menus/01-server-select-search.jpg),
+  [02](../../evidence/lan-menus/02-server-select-list.jpg)): title "LAN", header "LAN Server Select",
+  columns NAME and Racers, fifteen rows, help bar **Host LAN Server**, **Back**, **Continue**, **Quit Game**.
+  "Looking for LAN servers ..." with **Cancel** covers the list while it searches. A found server reads
+  `<host name>` and its racer count (`NAME 0`).
+- **Search** (traced 0x4FB680, 0x4F3040; observed on the wire): the client broadcasts a 384-byte query
+  (`67 45 41 00`, ...) from an ephemeral UDP port to 255.255.255.255:9999; a hosting game broadcasts a
+  384-byte announcement (`67 45 41 03`, "NFSU2", server name) from port 9999 to 255.255.255.255:9999 about
+  every 3 s. The list re-reads every 3 s (`0x787ADC` = 3.0); the dialog closes on a list change or 5 s of
+  game time (`+0x900`). Cancel (0x7345710F) clears the dialog timer.
+- **Keys** (traced 0x4FB680): Up / Down move the row (0x54EB70 / 0x54EB90, only with rows); Accept
+  (0x0C407210) or a row click (0x406415E3) on a filled row **joins**: 0x8500C7 = 0 (client), the row's
+  server address string to 0x7FBDDC, its port to 0x7FBE04, push UI_PC_LAN.fng (0x4FB72B). PAD_BUTTON1
+  (0xC519BFC0, the **Host LAN Server** button) **hosts**: sound 4, 0x8500C7 = 1, push UI_PC_LAN.fng
+  (0x4FB7FF). PAD_BACK: online state reset (0x5031B0(0)), push UI_Main.fng, sound 5.
+- **Inferred**: a host's server does not answer a client in the same network stack (two copies on one
+  address saw no reply); the client cannot bind port 9999 there and listens on an ephemeral port. On two
+  machines this does not arise.
+
+### 2. Enter name (`UI_PC_LAN.fng`)
+
+- **Look** (observed, [03](../../evidence/lan-menus/03-enter-name.jpg)): "Enter name:" box with the profile
+  name; help bar Back, Continue, Quit Game. Accept starts editing (cursor), typing replaces the text,
+  Accept again confirms. The same screen serves host and client.
+- **Handler** 0x4A2E20 (traced; a label, no Ghidra function): PAD_BACK or 0xC9D30688 → sound 5, push
+  UI_PC_LAN_ServerSelect.fng. On 0xDA5B8712 (the name entry confirmed, inferred from the observed order):
+  sound 4, the name goes into three fields of the options block 0x850080 (0x503230 / 0x503260 / 0x503290).
+  - **Client** (0x8500C7 = 0): push UI_OLMAIN.fng at once (0x4A2FCF; observed: LAN Main with no dialog).
+  - **Host** (0x8500C7 = 1): start the server (0x5FA310 on 0x89CF48 with the name). On failure: dialog
+    OL_MSG_LAN_UNKNOWN_ERROR_STARTING_SERVER (0xA8CD6FD3) with OK. On success: dialog
+    "Starting LAN Server ..." (0xB13D6A9B, no button, [04](../../evidence/lan-menus/04-starting-server.jpg))
+    and a timer now + 5.0 s (`+0x54`); the tick (0xC98356BA) after it closes the dialog, sets the server
+    address 0x7FBDDC to the local address (0x866770 through 0x743140) and the port 0x7FBE04 to 9900, and
+    pushes UI_OLMAIN.fng (0x4A2EBB). Observed: the dialog stays about 5 s.
+- **Observed** server sockets: TCP 9900 on the local address the route chooses, UDP 9999 on all addresses.
+  `server.cfg` in the game folder sets the ping times and `LAN_THROTTLE=30`.
+
+### 3. LAN Main (`UI_OLMAIN.fng` in LAN mode)
+
+- **Look** (observed, [05](../../evidence/lan-menus/05-lan-main.jpg)): the icon menu of the main menu's kind,
+  title **LAN Main** (LAN_MAIN_TITLE 0x03F6F2BF, set when 0x850078 = 0x200, traced 0x4BC95B), three
+  options in this order: **Lobby**, **Select Car**, **Options**; the garage behind with the LAN car (an RX-8
+  in a fresh profile, both copies). Help bar Back, Continue, Quit Game.
+- **Options** (traced, handlers 0x4BC6B0…0x4BC79E on accept 0x0C407210): Lobby → push PC_OL_Lobby.fng;
+  Select Car → push UI_OLCarSelect.fng (game mode stays 0x200 in LAN, online sets 8); Options →
+  UI_OptionsMain.fng with UI_OLMAIN.fng as the return (0x83635C). The online-only items of the same
+  package (Rankings → UI_OLRankings.fng, the news / web offer) are not in the LAN menu (observed).
+- **Open**: LAN Main's Back. The "exit LAN mode" questions OL_MSG_LAN_CONFIRM_EXIT and, for a host,
+  OL_MSG_LAN_CONFIRM_EXIT_SERVER_MODE are pushed at 0x4F1ACA / 0x4F1A9F, in the lobby class's code range;
+  which Back asks them was not traced or observed.
+
+### 4. LAN Lobby (`PC_OL_Lobby.fng`, class UI_OLLobbyRoom)
+
+- **Entry** (traced): factory 0x4FA990 → constructor 0x4F1150; title LAN_LOBBY "LAN Lobby" when
+  0x850078 = 0x200 (0x4F12C6). Before the screen works the connect helper (0x4EFE40 / 0x4E37D0) walks the
+  online state 0x8500D0 up to 0x11 through 0x4CFEE0; in LAN mode state 10 skips the persona step (goes to
+  0xC). "Connecting to lobby..." (0x0023E142) with Cancel shows while it connects (observed after a race).
+- **Look** (observed, [06](../../evidence/lan-menus/06-lobby.jpg)): buttons **Create Game**, **Join Game**,
+  **Refresh**, **Filter** in a row; "Players Online: n" and "Games Created: n" at the top right; list
+  columns NAME, Type, Racers, Course, Connection (sortable arrows on NAME, Racers, Course, Connection; the
+  mouse handler 0x4FAA60 takes the sort headers). A game row reads `NAME  Circuit  1/4  Resort Loop  1ms`.
+  Help bar Back, Quit Game.
+- **Behaviour** (observed): the list did not show a new game until **Refresh**; the counters did update.
+  **Filter** opens Game Filters (`UI_OLFilters.fng`, [07](../../evidence/lan-menus/07-lobby-filter.jpg)):
+  Game Mode (default Circuit), Car Performance Restrictions (None), Race Breaker (Yes), Collision Detection
+  (Yes); the list shows only games of the filter's mode (a Drag game appeared only with the filter on
+  Drag). Join Game with a row selected goes to the room. Lobby exit (message 0xD15C04EC, traced 0x4FD282)
+  pushes UI_OLMain.fng.
+- **Open**: whether the list refreshes on a timer at all (a second Drag game stayed unlisted after two
+  Refresh presses, filter on Drag); the Back path from the lobby (not observed).
+
+### 5. Create Game
+
+- **Observed** ([08](../../evidence/lan-menus/08-create-mode.jpg),
+  [09](../../evidence/lan-menus/09-create-track.jpg), [10](../../evidence/lan-menus/10-create-options.jpg)):
+  three screens with Back / Continue: **Race Mode Select** (icon menu: Circuit, Sprint, Drag, Drift,
+  Street X, Underground Racing League, Outrun; the strip stops at the ends and remembers the last mode),
+  **Track Select** (icon menu of tracks with a map and Race Type, Distance, Best Lap / Best Time), and
+  **Race Mode Options**, a list: Password protected? (No / Yes), Enter password and Confirm password
+  (greyed "REQUIRED" while No), Track Direction (Forward), Laps (3 for Circuit; 4 in a second game whose mode was not
+  checked; no row for Drag), Maximum Players (4), Collision Detection (Yes), Car
+  Performance Restrictions (None), Race Breaker (Yes). Continue creates the room.
+- **Inferred**: these are the Quick Race packages run in online mode (`UI_OLCreateGame.fng` is in FrontB
+  and not traced). Race Breaker is 0x850099 (traced, [formats](../../formats/career-2.md), NetRace_Setup).
+- **Open**: the error path OL_MSG_GAMEROOM_ERROR_CREATING_GAME (0xAB13CAE4, pushed at 0x4E47C6).
+
+### 6. Game room, host and client (`PC_OL_GameRoom.fng` with `UI_OLGameRoom_host.fng` / `_client.fng`)
+
+- **Look** (observed, [11](../../evidence/lan-menus/11-room-host.jpg),
+  [12](../../evidence/lan-menus/12-room-client.jpg)): title **Created Game Room** on both sides. Left: the
+  top button (**Start Race** for the host, **Ready** for a client), "Player", one row per slot up to
+  Maximum Players (the player's name, then "OPEN SLOT"), a dot per player (green ready, red not ready; the
+  host is always green). Right: Track, Track Direction, Laps (N/A for Drag), Player Status (car icon grid),
+  Car, Challenge, Connection (three dots), Ranking Class (N/A). Bottom: "Chat Here", help bar Back.
+- **Ready** (observed, [13](../../evidence/lan-menus/13-room-client-ready.jpg)): the client's button reads
+  **Cancel Ready** once pressed and its dot turns green. The host's **Start Race** is greyed while a client
+  is not ready, and also with nobody else in the room.
+- **Rows** (observed, [14](../../evidence/lan-menus/14-room-client-options.jpg)): Accept on a player row
+  opens "Client Options": View Track Map, View Car, Send Private Message (the client's view of the host).
+- **Leave** (observed, [15](../../evidence/lan-menus/15-room-leave-question.jpg)): the host's Back asks
+  "Leaving this room now will end this game session. Are you sure you want to leave?" (OK / Cancel;
+  OL_EXITING_GAMEROOM_CONFIRM); OK goes back to the lobby.
+- **Traced**: the host and client sub-packages are loaded by 0x4D48AF / 0x4D48CF and picked per role at
+  0x4E5425 / 0x4E543C (flags +0x11BC host, +0x11BD client); handlers 0x49FAA0 (host) and 0x49FD20
+  (client). The room shows "Race Countdown: %d" (0x9B8C9D7A) in text object 0xA6F52EE0 with "Flash"
+  (0x4E59D0), seconds from 0x4BB6E0; "Could not start the game start countdown" (0x313F8CC5) is its error.
+- **Observed**: with two players the loading screen followed the host's Start within 1 s; no countdown was
+  seen at 1 s sampling. **Open**: the countdown's length and when it shows; chat (Chat Here) was not
+  exercised; the private room package `UI_OLGameRoom_private.fng`.
+
+### 7. Race start (`UI_OLPreRaceStart.fng`)
+
+- **Observed** ([16](../../evidence/lan-menus/16-prerace-waiting.jpg),
+  [16b](../../evidence/lan-menus/16b-prerace-waiting-client.jpg)): Start → the loading screen (about 2 s)
+  → the race intro scene (skippable) → a **Waiting** panel over the grid with columns NAME, Car, Status
+  (`NAME RX-8 Ready`, `JOIN RX-8 Ready`) → the race. The race HUD shows the place out of the human count
+  (`1st /2`), laps, the live order with gaps and the other player's name tag over the car
+  ([17](../../evidence/lan-menus/17-race-online-hud.jpg)).
+- **Traced**: a front-end tick pushes UI_OLPreRaceStart.fng when the network game state 0x89CF48 is 5
+  (0x4BC539); the package is also pushed from 0x5CFC29, 0x5F9500, 0x606812 and 0x606986 (in-race code,
+  not followed). **Open**: which bundle holds the package (it is in neither FrontB nor InGameCommon by
+  name) and how the Waiting panel is released.
+
+### 8. In the race: pause and leaving
+
+- **Observed** ([18](../../evidence/lan-menus/18-pause-online.jpg),
+  [19](../../evidence/lan-menus/19-quit-question.jpg)): Escape opens a **Pause** panel with one option,
+  **Quit to LAN Main Menu**; the race does not pause for the others. It asks "Are you sure you want to quit
+  to the LAN main menu?" (OK / Cancel, Cancel focused). OK goes to "Connecting to lobby..." and then the
+  **LAN Lobby**, not LAN Main.
+- **Observed** on the other side ([20](../../evidence/lan-menus/20-host-connection-lost.jpg),
+  [21](../../evidence/lan-menus/21-connecting-to-lobby.jpg)): "JOIN disconnected" top left and "The
+  connection has been lost" in the middle for about 2 s, then "Connecting to lobby..." and the LAN Lobby.
+  With two players the race ends there.
+
+### 9. Race end and the return path
+
+- **Observed** (a Drag race, both engines blown by holding the throttle,
+  [22](../../evidence/lan-menus/22-waiting-for-results.jpg), [23](../../evidence/lan-menus/23-results-host.jpg),
+  [24](../../evidence/lan-menus/24-results-client.jpg)): a player who is out sees the reason ("Blown
+  engine!") and "Waiting for final race results..."; then **Event Results** (UI_OLPostRaceResults in
+  InGameCommon, class UIOnlinePostRaceResults): columns Name, Car, Finish Time (`1 NAME RX-8 Blown
+  Engine`), the own row highlighted. The host has **Restart** and **Continue**, a client only
+  **Continue**. Continue (host or client, each on its own) → "Connecting to lobby..." → **LAN Lobby**. The
+  client stayed on its results while the host had already left.
+- **Traced**: "Waiting %d seconds for results" (0x90599828) at 0x4E9333 and "Aborted" (0xEA6EA8DA) at
+  0x4D292E belong to the result wait. **Open**: Restart (not pressed: a second game could not be listed
+  in time); the results timer's length; what a normal finish shows before the results (only the blown
+  engine path was seen).
+
+## How it was observed
+
+Two copies of the game ran on one machine, each on its own private display, in two network namespaces
+joined by a veth pair (10.99.1.1 host, 10.99.1.2 client, nothing reaching the real network). Two things
+were needed and are worth knowing for any repeat:
+
+- The lobby opens a raw ICMP socket for its ping (0x7568F0: `socket(AF_INET, SOCK_RAW, IPPROTO_ICMP)` in
+  0x74AE50, called by 0x588D50 from the connect step 0x591040). Without it (a namespace whose
+  `net.ipv4.ping_group_range` excludes the account) the connect state stops at 4 and the lobby shows "You have
+  lost your connection to the EA Server ... Would you like to reconnect?" with Retry greyed
+  ([25](../../evidence/lan-menus/25-lobby-no-ping-socket.jpg)); Cancel returns to the main menu. Wine maps
+  the raw socket to an unprivileged ping socket, so the range must include the account's group.
+- Both copies in one network stack cannot find each other (see screen 1).
+
+Copy B was renamed **JOIN** in the name box so the rows can be told apart. Keys and clicks went through
+xdotool, shots through the session's window; nothing was audible.
+
+## Open points
+
+1. LAN Main's Back and the exit-LAN questions (screen 3).
+2. The lobby's own refresh timer and why a second game stayed unlisted (screen 4).
+3. The room countdown: length, when it shows, and its abort path (screen 6).
+4. Chat in the room and Send Private Message (screen 6).
+5. The pre-race Waiting panel: its package source and release rule (screen 7).
+6. Restart on the host's results and the results timer (screen 9); a normal finish's screens.
+7. Three or four players; a client leaving the room; the host leaving the room with clients in it.
+8. The wire formats beyond the discovery packets' first bytes (not needed: Overbright's lobby uses its own
+   protocol, #743).
+
+## Facts for the lobby slices (#747–#752)
+
+- Packages: `UI_PC_LAN_ServerSelect.fng`, `UI_PC_LAN.fng`, `UI_OLMAIN.fng`, `PC_OL_Lobby.fng`,
+  `UI_OLFilters.fng`, `PC_OL_GameRoom.fng` + `UI_OLGameRoom_host.fng` / `UI_OLGameRoom_client.fng`,
+  `UI_OLPreRaceStart.fng`, `UI_OLPostRaceResults.fng` (InGameCommon). All but the pre-race package are in
+  FrontB or InGameCommon.
+- Titles (string labels): LAN Server Select, LAN_ENTER_NAME "Enter name:", OL_MSG_LAN_STARTING_SERVER,
+  LAN_MAIN_TITLE "LAN Main", LAN_LOBBY "LAN Lobby", "Created Game Room", "Waiting", "Event Results".
+- Button order: LAN Main = Lobby, Select Car, Options. Lobby = Create Game, Join Game, Refresh, Filter.
+  Lobby columns = NAME, Type, Racers, Course, Connection. Create Game = Race Mode Select → Track Select →
+  Race Mode Options. Room top button = Start Race (host) / Ready ↔ Cancel Ready (client).
+- Race Mode Options rows: Password protected?, Enter password, Confirm password, Track Direction, Laps
+  (lapped modes), Maximum Players (4), Collision Detection, Car Performance Restrictions, Race Breaker.
+- States: 0x850078 = 0x200 (LAN), 0x8500C7 host flag, 0x8500D0 online state (connected = 0x11),
+  0x89CF48 network game state (5 = pre-race). Ready dots green / red; Start Race greyed until all ready.
+- Timers: search dialog 5 s, list re-read 3 s, "Starting LAN Server ..." 5 s, the host's announcement
+  about every 3 s, the server ping 20 s / 30 s (`server.cfg`).
+- Return path: after results, after quitting a race and after a lost connection, every player lands in the
+  **LAN Lobby** through "Connecting to lobby...", never in the game room.
