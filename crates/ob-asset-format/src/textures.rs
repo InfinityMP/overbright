@@ -505,9 +505,24 @@ impl Session for TexSession {
     }
 }
 
+/// Growth by measurement (graduate::estimate, import.md §10). A car's vinyl pack decodes to the game's fixed set of
+/// 1,787 to 1,791 images of 512 x 512 palette pixels with 7 levels, 627 to 628 MB whatever the pack's size (12 to
+/// 17 MB, a larger one only keeps more of the original as its shadow); the shadow stays beside them.
+const VINYL_RATES: &[crate::graduate::estimate::Rate] = &[crate::graduate::estimate::Rate {
+    pattern: "CARS/*/VINYLS.BIN",
+    min_size: 8 << 20,
+    fixed: 628_000_000,
+    permille: 1_010,
+}];
+const TABLE: &[(&str, u32)] =
+    &[("CARS/TEXTURES.BIN", 7_500), ("CARS/*/TEXTURES.BIN", 15_500), ("FRONTEND/MAGAZINES_STREAMING_*", 13_500), ("GLOBAL/GLOBALB.LZC", 2_500)];
+
 impl Kind for Textures {
     fn name(&self) -> &'static str {
         "textures"
+    }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured_rates(file, VINYL_RATES, TABLE, crate::graduate::estimate::PLAIN)
     }
 
     fn since_epoch(&self) -> u32 {
@@ -592,6 +607,9 @@ pub static TEXTURES_GLOBALB: TexturesGlobalB = TexturesGlobalB;
 impl Kind for TexturesGlobalB {
     fn name(&self) -> &'static str {
         "textures-globalb"
+    }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
     }
 
     fn since_epoch(&self) -> u32 {

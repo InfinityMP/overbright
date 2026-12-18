@@ -346,6 +346,29 @@ need is the base set plus the staging overhead (none: staging is the final folde
 first cook. Per-kind sizes are on the kind pages; the totals are in [parity.md](parity.md) §4. The `base` location
 can be moved to another drive (`locations.txt`, docs/playing/platform-dirs.md).
 
+**Graduation needs more than the import.** The import alone is the original's size (the reference install: 1.80 GB of
+files become a base set of 1.80 GB). Graduating every kind makes a set of **about 20.5 GB** (measured on the reference
+install, the same game imported only and fully graduated), because the open files are bigger than the original's packed
+ones: **88.7 % of that (18.2 GB) is the 29 cars' vinyl images** (1,787 to 1,791 images of 512 × 512 palette pixels with
+7 levels per car, about 627 MB each, from a 14 to 17 MB pack), 5.1 % (1.0 GB) the original files kept beside the open
+ones, 2.9 % (0.6 GB) solids as glTF, 2.8 % (0.6 GB) the other texture images, and everything else under 0.5 %. A
+graduation therefore:
+
+1. **Estimates before it writes.** Every kind states how many bytes of the new bundle each of its files makes
+   (`Kind::estimate`, a required method: a kind without one does not compile). A kind that can work the size out from
+   the file answers *computed*; the others answer *measured*: a factor per file pattern measured on a fully graduated set
+   (the vinyl packs as a fixed part plus the kept shadow), with a margin of 10 % (3 % on a fixed part). The need is the
+   sum of the growth of the units to do plus the old bundles of the units in flight (a new bundle is written beside
+   the old one). `overbright-import plan` prints it per kind and in total, and `graduate` prints it before the first
+   unit; `overbright-import estimate --set <dir> --against <dir>` compares it with an existing set. The reference
+   set's estimate is 5 % above its real size.
+2. **Refuses what does not fit**, in the import's words ("graduating needs 20.5 GB, 9.8 GB free on /home"), before
+   anything is written (`IMP.2`).
+3. **Checks again while it runs**: before each unit starts (room for its estimate), before the record is rewritten
+   (room for a second copy of it) and after each commit (room for what is left). When it fails, or a write fails with
+   "no space", the run stops: units already committed stay graduated and usable, the unit being worked on is as it was,
+   no `.new` file stays, and the message says how many units are done. The next run continues with the rest.
+
 ## 11. Legal and privacy notes
 
 - The base set is a converted copy of the player's own installed game, for that player's use on their own machine.

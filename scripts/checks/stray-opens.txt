@@ -4,7 +4,7 @@ crates/ob-asset-format/src/bundle.rs	4	the base set's own bundles (open, open_sh
 crates/ob-asset-format/src/docs.rs	1	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/engine_sounds.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/engine_tables.rs	1	the player's packs, mods and importers (user-chosen paths)
-crates/ob-asset-format/src/graduate.rs	5	the import and the base set itself (the game folder is the import's source)
+crates/ob-asset-format/src/graduate.rs	6	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/import.rs	8	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/modpack.rs	4	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/modpack/items.rs	2	the player's packs, mods and importers (user-chosen paths)
@@ -108,3 +108,4 @@ crates/ob-net/src/portmap.rs	1	system files (/proc/net/route, the default route'
 crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state file (ob.state) the player or a tester names
 src/bin/game/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
 crates/ob-assets/src/mod_packs/gameplay.rs	1	the player's packs and mods (user-chosen paths): the gameplay files a run file's data hash covers (tests write their own scratch files)
+crates/ob-asset-format/src/graduate/estimate.rs	1	the size of a bundle of the base set (the estimate checked against a set)

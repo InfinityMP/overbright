@@ -772,6 +772,9 @@ impl Kind for RoutePaths {
     fn name(&self) -> &'static str {
         "route-paths"
     }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
+    }
 
     fn since_epoch(&self) -> u32 {
         4

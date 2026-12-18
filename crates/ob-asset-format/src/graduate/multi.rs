@@ -154,6 +154,11 @@ fn glob(pat: &str, text: &str, fold: bool) -> bool {
     go(&norm(pat, fold), &norm(text, fold))
 }
 
+/// [`glob`] for a file path, case ignored.
+pub fn glob_match(pat: &str, text: &str) -> bool {
+    glob(pat, text, true)
+}
+
 /// Whether some string matches both patterns.
 fn glob_meet(a: &[u8], b: &[u8]) -> bool {
     match (a.first(), b.first()) {
@@ -500,6 +505,11 @@ impl Kind for Composite {
 
     fn scope(&self) -> Scope {
         Scope::new(&[])
+    }
+
+    fn estimate(&self, unit: &str, file: &super::estimate::EstFile) -> super::estimate::Growth {
+        let (total, basis, _) = super::estimate::estimate_unit(&self.members, unit, std::slice::from_ref(file));
+        super::estimate::Growth { bytes: total - super::estimate::PER_BUNDLE, basis }
     }
 
     fn parts(&self) -> Vec<(&'static str, u32)> {

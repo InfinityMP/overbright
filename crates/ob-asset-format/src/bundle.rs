@@ -532,7 +532,13 @@ impl<'a> Writer<'a> {
             let manifest = self.entries.remove(i);
             self.entries.insert(0, manifest);
         }
-        let io = |e: std::io::Error| lay1(format!("write failed: {e}"));
+        let io = |e: std::io::Error| {
+            if crate::graduate::estimate::is_disk_full(&e) {
+                Refusal::new(crate::Rule::Imp2, format!("the disk ran full while writing a bundle: {e}"))
+            } else {
+                lay1(format!("write failed: {e}"))
+            }
+        };
         let mut pos: u64 = 0;
         // (path, central header) per entry.
         let mut central: Vec<(String, Vec<u8>)> = Vec::with_capacity(self.entries.len());

@@ -233,6 +233,9 @@ impl Kind for RegionKind {
     fn name(&self) -> &'static str {
         self.name
     }
+    fn estimate(&self, _unit: &str, file: &crate::graduate::estimate::EstFile) -> crate::graduate::estimate::Growth {
+        crate::graduate::estimate::measured(file, &[], crate::graduate::estimate::PLAIN)
+    }
 
     fn since_epoch(&self) -> u32 {
         self.epoch

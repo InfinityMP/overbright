@@ -729,7 +729,7 @@ fn for_units<T: Send>(
     }
 }
 
-fn mib(b: u64) -> String {
+pub(crate) fn mib(b: u64) -> String {
     if b >= 1 << 30 { format!("{:.1} GB", b as f64 / 1e9) } else { format!("{:.0} MB", (b as f64 / 1e6).ceil()) }
 }
 
