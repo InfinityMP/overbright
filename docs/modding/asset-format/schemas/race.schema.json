@@ -57,6 +57,13 @@
         "$ref": "#/$defs/xy"
       }
     },
+    "ai_line": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/xy"
+      }
+    },
     "grid": {
       "type": "array",
       "maxItems": 8,
