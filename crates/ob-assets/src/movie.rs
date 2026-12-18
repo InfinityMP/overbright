@@ -356,10 +356,28 @@ pub fn volume_byte(root: &Path, name: &str) -> Option<u8> {
     t.iter().find(|e| e.0.eq_ignore_ascii_case(name)).map(|e| e.1)
 }
 
-/// A movie playing: the frames decoded as the clock passes, the audio
-/// handed out ahead of it.
+/// A movie playing: the frames decoded as the clock passes, the audio handed out ahead of it. The movie is one of the
+/// original's (VP6 video, EA-XA sound) or a pack's replacement in AV1 ([`crate::media::player`]); the game plays both
+/// through the same calls.
 pub struct Player {
-    pub movie: Movie,
+    kind: Kind,
+    /// Seconds since the start.
+    pub clock: f32,
+    /// The last frame decoded, as RGBA (rows bottom-up as the movie texture takes them), and whether it changed.
+    pub rgba: Vec<u8>,
+    pub fresh: bool,
+    pub failed: bool,
+}
+
+enum Kind {
+    Ea(Box<Ea>),
+    #[cfg(feature = "av1")]
+    Open(Box<crate::media::player::Av1Movie>),
+}
+
+/// The original's movie format in playback.
+struct Ea {
+    movie: Movie,
     decoder: vp6::Decoder,
     /// The next frame to decode.
     next: usize,
@@ -368,46 +386,121 @@ pub struct Player {
     next_block: usize,
     audio_done: usize,
     xa: Vec<XaChannel>,
-    /// Seconds since the start.
-    pub clock: f32,
-    /// The last frame decoded, as RGBA, and whether it changed.
-    pub rgba: Vec<u8>,
-    pub fresh: bool,
-    pub failed: bool,
 }
 
 impl Player {
+    /// The original's movie at `path` (EA `.vp6`).
     pub fn open(path: &Path) -> Result<Player> {
         let movie = Movie::parse(ob_core::game_fs::read_file(path).with_context(|| format!("reading {}", path.display()))?)?;
         let ch = movie.audio.map_or(0, |a| a.channels as usize);
-        Ok(Player { movie, decoder: vp6::Decoder::new(), next: 0, next_block: 0, audio_done: 0, xa: vec![XaChannel::default(); ch], clock: 0.0, rgba: Vec::new(), fresh: false, failed: false })
+        Ok(Player::from_ea(movie, ch))
     }
 
+    fn from_ea(movie: Movie, ch: usize) -> Player {
+        let ea = Ea { movie, decoder: vp6::Decoder::new(), next: 0, next_block: 0, audio_done: 0, xa: vec![XaChannel::default(); ch] };
+        Player { kind: Kind::Ea(Box::new(ea)), clock: 0.0, rgba: Vec::new(), fresh: false, failed: false }
+    }
+
+    /// A pack's AV1 movie at `path` (IVF, WebM or Matroska), with the soundtrack file `sidecar` for a container without
+    /// sound. The first picture is decoded; an error is why the file cannot play.
+    #[cfg(feature = "av1")]
+    pub fn open_av1(path: &Path, sidecar: Option<&Path>) -> Result<Player, String> {
+        let m = crate::media::player::Av1Movie::open(path, sidecar, &crate::media::player::Options::default())?;
+        Ok(Player::from_av1(m))
+    }
+
+    /// [`Player::open_av1`] without waiting for the first picture (the game: its thread is never held up by a file).
+    #[cfg(feature = "av1")]
+    pub fn open_av1_lazy(path: &Path, sidecar: Option<&Path>) -> Result<Player, String> {
+        let m = crate::media::player::Av1Movie::open_lazy(path, sidecar, &crate::media::player::Options::default())?;
+        Ok(Player::from_av1(m))
+    }
+
+    #[cfg(feature = "av1")]
+    pub fn from_av1(m: crate::media::player::Av1Movie) -> Player {
+        Player { kind: Kind::Open(Box::new(m)), clock: 0.0, rgba: Vec::new(), fresh: false, failed: false }
+    }
+
+    /// The original-format movie, when this is one.
+    pub fn movie(&self) -> Option<&Movie> {
+        match &self.kind {
+            Kind::Ea(e) => Some(&e.movie),
+            #[cfg(feature = "av1")]
+            Kind::Open(_) => None,
+        }
+    }
+
+    /// The AV1 movie, when this is one.
+    #[cfg(feature = "av1")]
+    pub fn av1(&mut self) -> Option<&mut crate::media::player::Av1Movie> {
+        match &mut self.kind {
+            Kind::Open(m) => Some(m),
+            Kind::Ea(_) => None,
+        }
+    }
+
+    /// Waits for the decoder at every [`Player::advance`], so the picture shown is exactly the one due (the shots' and the
+    /// tests' mode; a movie of the original's format always is). Playing in the game never does.
+    pub fn set_lockstep(&mut self, on: bool) {
+        #[cfg(feature = "av1")]
+        if let Kind::Open(m) = &mut self.kind {
+            m.set_lockstep(on);
+        }
+        let _ = on;
+    }
+
+    /// Whether this movie is a pack's AV1 movie.
+    pub fn is_open_format(&self) -> bool {
+        match &self.kind {
+            Kind::Ea(_) => false,
+            #[cfg(feature = "av1")]
+            Kind::Open(_) => true,
+        }
+    }
+
+    /// Whether the movie holds video frames to play (a file that parsed but has none is not a movie).
+    pub fn playable(&self) -> bool {
+        match &self.kind {
+            Kind::Ea(e) => e.movie.header.frames > 0 && !e.movie.frames.is_empty(),
+            #[cfg(feature = "av1")]
+            Kind::Open(_) => true,
+        }
+    }
+
+    /// The picture's width in pixels (the frame shown last; the header's before the first).
     pub fn width(&self) -> usize {
-        self.decoder.width
+        match &self.kind {
+            Kind::Ea(e) => e.decoder.width,
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => m.width,
+        }
     }
 
     pub fn height(&self) -> usize {
-        self.decoder.height
+        match &self.kind {
+            Kind::Ea(e) => e.decoder.height,
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => m.height,
+        }
     }
 
     /// Whether every frame has been shown and its time has passed.
     pub fn finished(&self) -> bool {
-        self.failed || (self.next >= self.movie.frames.len() && self.clock * self.movie.header.fps() >= self.movie.frames.len() as f32)
+        match &self.kind {
+            Kind::Ea(e) => self.failed || (e.next >= e.movie.frames.len() && self.clock * e.movie.header.fps() >= e.movie.frames.len() as f32),
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => self.failed || m.finished(f64::from(self.clock)),
+        }
     }
 
-    /// Decode frame `i` (a chunk's payload; MV0K / MV0F carry the frame
-    /// directly, 0x700AFF passes +8 and size − 8).
-    fn decode(&mut self, i: usize) {
-        let (_, c) = self.movie.frames[i];
-        let p = &self.movie.data[c.at..c.at + c.len];
-        if let Err(e) = self.decoder.decode(p) {
-            log::warn!("movie frame {i}: {e}");
-            self.failed = true;
-            return;
+    /// Why this movie cannot go on and the original movie should play in its place (an open-format movie whose decoder hung
+    /// or failed inside, `media::player`); `None` for a movie that plays or ended on its own.
+    pub fn broken(&mut self) -> Option<String> {
+        match &mut self.kind {
+            Kind::Ea(_) => None,
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => m.broken(),
         }
-        vp6::to_rgba(self.decoder.frame(), &mut self.rgba);
-        self.fresh = true;
     }
 
     /// Advance the clock by `dt` seconds: decode up to the frame due. More
@@ -415,36 +508,63 @@ impl Player {
     /// (0x700AFF).
     pub fn advance(&mut self, dt: f32) {
         self.clock += dt;
-        let due = ((self.clock * self.movie.header.fps()) as usize + 1).min(self.movie.frames.len());
-        if due > self.next + 16 {
-            if let Some(k) = (self.next + 1..due).rev().find(|&k| self.movie.frames[k].0) {
-                self.next = k;
+        match &mut self.kind {
+            Kind::Ea(e) => {
+                let due = ((self.clock * e.movie.header.fps()) as usize + 1).min(e.movie.frames.len());
+                if due > e.next + 16 {
+                    if let Some(k) = (e.next + 1..due).rev().find(|&k| e.movie.frames[k].0) {
+                        e.next = k;
+                    }
+                }
+                while e.next < due && !self.failed {
+                    let i = e.next;
+                    let (_, c) = e.movie.frames[i];
+                    let p = &e.movie.data[c.at..c.at + c.len];
+                    // Decode frame `i` (a chunk's payload; MV0K / MV0F carry the frame directly, 0x700AFF passes +8
+                    // and size − 8).
+                    if let Err(err) = e.decoder.decode(p) {
+                        log::warn!("movie frame {i}: {err}");
+                        self.failed = true;
+                    } else {
+                        vp6::to_rgba(e.decoder.frame(), &mut self.rgba);
+                        self.fresh = true;
+                    }
+                    e.next += 1;
+                }
             }
-        }
-        while self.next < due && !self.failed {
-            self.decode(self.next);
-            self.next += 1;
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => {
+                if m.advance(f64::from(self.clock), &mut self.rgba) {
+                    self.fresh = true;
+                }
+            }
         }
     }
 
     /// The audio due before `ahead` seconds past the clock, interleaved,
     /// with its channel count and rate.
     pub fn audio(&mut self, ahead: f32) -> Option<(u8, u32, Vec<f32>)> {
-        let a = self.movie.audio?;
-        if a.codec != 10 {
-            return None;
+        match &mut self.kind {
+            Kind::Ea(e) => {
+                let a = e.movie.audio?;
+                if a.codec != 10 {
+                    return None;
+                }
+                let mut out = Vec::new();
+                let until = ((self.clock + ahead) * a.rate as f32) as usize;
+                while e.next_block < e.movie.blocks.len() && e.audio_done < until {
+                    let c = e.movie.blocks[e.next_block];
+                    let p = &e.movie.data[c.at..c.at + c.len];
+                    let s = decode_block(&a, &mut e.xa, p);
+                    e.audio_done += s.len() / a.channels.max(1) as usize;
+                    out.extend(s);
+                    e.next_block += 1;
+                }
+                Some((a.channels, a.rate, out))
+            }
+            #[cfg(feature = "av1")]
+            Kind::Open(m) => m.audio(f64::from(self.clock), f64::from(ahead)),
         }
-        let mut out = Vec::new();
-        let until = ((self.clock + ahead) * a.rate as f32) as usize;
-        while self.next_block < self.movie.blocks.len() && self.audio_done < until {
-            let c = self.movie.blocks[self.next_block];
-            let p = &self.movie.data[c.at..c.at + c.len];
-            let s = decode_block(&a, &mut self.xa, p);
-            self.audio_done += s.len() / a.channels.max(1) as usize;
-            out.extend(s);
-            self.next_block += 1;
-        }
-        Some((a.channels, a.rate, out))
     }
 }
 

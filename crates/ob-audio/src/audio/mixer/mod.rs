@@ -10,6 +10,8 @@
 //! changes for headless runs.
 
 mod checks;
+#[cfg(test)]
+mod pack_sounds;
 mod device;
 mod facade;
 mod gain;

@@ -17,7 +17,7 @@ license.workspace = true
 # -p devprobes` (scripts/checks/devprobes.sh) keeps the probes compiling.
 [workspace]
 members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-testkit", "crates/ob-testcity", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
-exclude = ["fuzz", "third_party/naga"]
+exclude = ["fuzz", "third_party/naga", "third_party/rav1d"]
 default-members = [".", "crates/ob-core", "crates/ob-formats", "crates/ob-asset-format", "crates/ob-map", "crates/ob-settings", "crates/ob-assets", "crates/ob-sim", "crates/ob-world", "crates/ob-verify", "crates/ob-verify-worker", "crates/ob-operator", "crates/ob-pad", "crates/ob-audio", "crates/ob-render", "crates/ob-menus", "crates/ob-launcher", "crates/ob-look", "crates/ob-presence", "crates/ob-studio", "crates/ob-studio-gui", "crates/ob-net-proto", "crates/ob-net", "crates/ob-server"]
 
 # The versions every package of the workspace takes (`dep.workspace = true` in its manifest), so the
@@ -72,7 +72,7 @@ ob-map = { path = "crates/ob-map" }
 # The settings layer (crates/ob-settings: the settings store `qol`, the extras' and pad options).
 ob-settings = { path = "crates/ob-settings" }
 # The asset layer (crates/ob-assets: the world, the cars and the records a car installs, the game data, the pack loader and the texture mods, the map tools' world side).
-ob-assets = { path = "crates/ob-assets" }
+ob-assets = { path = "crates/ob-assets", features = ["av1"] }
 # The simulation layer (crates/ob-sim: the driving physics, the AI, contacts, weather, opponents, the scenes' per-tick rules).
 ob-sim = { path = "crates/ob-sim" }
 # The world crate (crates/ob-world: the player's car and its world stepped with no window, graphics, audio or pad).
@@ -213,3 +213,6 @@ incremental = true
 # third_party/naga/OVERBRIGHT.md). Drop it once a wgpu release writes it so.
 [patch.crates-io]
 naga = { path = "third_party/naga" }
+# rav1d 1.1.0 with its panics caught and one error path fixed, so a damaged AV1 movie from a pack cannot abort the game (see
+# third_party/rav1d/OVERBRIGHT.md).
+rav1d = { path = "third_party/rav1d" }

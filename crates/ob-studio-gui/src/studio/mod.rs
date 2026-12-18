@@ -17,6 +17,7 @@
 //! * [`changes`]: the Changes page (what the open mod changes, value by value, and who wins).
 //! * [`mod_page`]: the Mod page (details, files, clashes, ready to share, export).
 //! * [`new_mod`]: the New mod dialog; [`import_dialog`]: the Import dialog.
+//! * [`media_form`]: the Browser's Add a sound or a movie dialog.
 //! * [`strings_form`]: the Strings tab's Add language and Add string dialogs.
 //! * [`guide`]: the tutorials, "Your first mod" and "Make your first race".
 //! * [`home`]: the mods as Home and the status bar show them (read through the mod's history).
@@ -66,6 +67,7 @@ pub mod settings;
 pub mod shell;
 pub mod shot;
 pub mod stack;
+pub mod media_form;
 pub mod strings_form;
 pub mod windows;
 pub mod words;

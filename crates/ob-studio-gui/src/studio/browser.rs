@@ -84,6 +84,14 @@ pub enum Act {
     UseEngine { name: String },
     /// Open Add a recording.
     AddEngine,
+    /// Open Add a file (a sound, a speech line or a movie of the mod).
+    AddMedia,
+    /// Take the mod's media file out (`media remove`): it waits under `.editor/media-removed`.
+    RemoveMedia { rel: String },
+    /// Put back what was last taken out (`media restore`).
+    RestoreMedia,
+    /// Write all the mod's media files into a folder (`media export`).
+    ExportMedia,
 }
 
 /// What the page drew where (the layout check).
@@ -251,6 +259,15 @@ impl Page {
         self.focus = self.focus.min(FIRST_RESULT + self.hits.len().saturating_sub(1));
     }
 
+    /// The mod's media files are read again on the next look (one was added, taken out or put back).
+    pub fn reload_media(&mut self) {
+        if let Some((_, ix)) = self.index.as_mut()
+            && ix.items.remove(&Kind::Media).is_some()
+        {
+            self.hits_for = None;
+        }
+    }
+
     /// The engine recordings are read again on the next look (the mod's engine sounds changed).
     pub fn reload_engines(&mut self) {
         if let Some((_, ix)) = self.index.as_mut()
@@ -262,6 +279,21 @@ impl Page {
 
     /// Read what the chosen kind looks at when it is not read yet: the sounds, or the language's lines.
     fn load_media(&mut self, game: Option<&std::path::Path>, kind: Kind) {
+        if kind == Kind::Media {
+            // The open mod's own files, not the game's: read from the mod folder (the places are looked up in the game).
+            let Some((_, ix)) = self.index.as_mut() else { return };
+            match self.mod_dir.as_deref() {
+                None => self.media_error = Some(words::t(words::MEDIA_NO_MOD).into()),
+                Some(d) => {
+                    self.media_error = None;
+                    if !ix.items.contains_key(&kind) {
+                        ix.items.insert(kind, ob_studio::browser::views::media(d, game));
+                        self.hits_for = None;
+                    }
+                }
+            }
+            return;
+        }
         let from_media = matches!(kind, Kind::Sounds | Kind::Strings)
             || (ob_studio::browser::views::is_view(kind) && kind != Kind::Animations);
         if !from_media {
@@ -387,6 +419,10 @@ impl Page {
 
     /// What Ctrl+E / X does: export the focused result when it is a model (a texture has no glTF).
     pub fn export_act(&self) -> Option<Act> {
+        // The Mod media chip exports all of the mod's files, whatever is focused.
+        if self.query.kind == Kind::Media {
+            return Some(Act::ExportMedia);
+        }
         match self.focused_hit()? {
             Hit::Model(i) => {
                 let m = self.index()?.models.get(i)?;
@@ -416,6 +452,20 @@ impl Page {
     pub fn engine_use_act(&self) -> Option<Act> {
         match self.export_act()? {
             Act::ExportEngine { name } => Some(Act::UseEngine { name }),
+            _ => None,
+        }
+    }
+
+    /// What Delete does on the Mod media chip: take the focused file out.
+    pub fn media_remove_act(&self) -> Option<Act> {
+        if self.query.kind != Kind::Media {
+            return None;
+        }
+        match &self.index()?.item(Kind::Media, match self.focused_hit()? {
+            Hit::Item(_, i) => i,
+            _ => return None,
+        })?.data {
+            ob_studio::browser::views::Data::Media(m) => Some(Act::RemoveMedia { rel: m.rel.clone() }),
             _ => None,
         }
     }
@@ -536,26 +586,48 @@ impl Page {
             }
             _ => String::new(),
         };
+        // The buttons of the title line, right to left: on the Mod media chip Add a file, Put back and Export all; else the
+        // area around the camera as one glTF reference (Ctrl+Shift+E; X on the pad's kind line).
+        let mut buttons_left = inner.right();
+        if src.is_some() && !self.compact {
+            if self.query.kind == Kind::Media {
+                for (label, what) in [
+                    (words::t(words::MEDIA_EXPORT), Act::ExportMedia),
+                    (words::t(words::MEDIA_UNDO), Act::RestoreMedia),
+                    (words::t(words::MEDIA_ADD), Act::AddMedia),
+                ] {
+                    let w = clip.layout_no_wrap(label.to_string(), draw::label_font(14.0), rgb(t.ink)).size().x + 28.0;
+                    let br = Rect::from_min_size(pos2(buttons_left - w, inner.top() + 2.0), vec2(w, 24.0));
+                    if ui.put(br, small_button(label, false)).clicked() {
+                        act = Some(what);
+                    }
+                    drawn.buttons.push(br);
+                    buttons_left = br.left() - 8.0;
+                }
+            } else {
+                let w = 110.0;
+                let br = Rect::from_min_size(pos2(inner.right() - w, inner.top() + 2.0), vec2(w, 24.0));
+                if ui.put(br, small_button(words::t(words::EXPORT_AREA), false)).clicked() {
+                    act = Some(Act::ExportArea);
+                }
+                drawn.area_button = Some(br);
+                buttons_left = br.left() - 8.0;
+            }
+        }
         if !self.compact {
             let tg = clip.layout_no_wrap(words::t(words::BROWSER).into(), font(TITLE, 24.0), rgb(t.lime));
             let tw = tg.size().x;
             clip.galley(pos2(inner.left(), inner.top() + 14.0 - tg.size().y / 2.0), tg, rgb(t.lime));
-            clip.text(
+            // The line of what is indexed stops short of the buttons.
+            let mut sub_clip = clip.clone();
+            sub_clip.set_clip_rect(Rect::from_min_max(inner.left_top(), pos2(buttons_left.max(inner.left()), inner.top() + 30.0)).intersect(inner));
+            sub_clip.text(
                 pos2(inner.left() + tw + 16.0, inner.top() + 14.0),
                 Align2::LEFT_CENTER,
                 sub,
                 font("body", 14.0),
                 rgb(t.dim),
             );
-        }
-        // The area around the camera, as one glTF reference (Ctrl+Shift+E; X on the pad's kind line).
-        if src.is_some() && !self.compact {
-            let w = 110.0;
-            let br = Rect::from_min_size(pos2(inner.right() - w, inner.top() + 2.0), vec2(w, 24.0));
-            if ui.put(br, small_button(words::t(words::EXPORT_AREA), false)).clicked() {
-                act = Some(Act::ExportArea);
-            }
-            drawn.area_button = Some(br);
         }
         let Some(mut src) = src.take() else {
             let g = clip.layout(
@@ -587,6 +659,7 @@ impl Page {
                     Kind::Movies => words::t(words::SEARCH_MOVIES),
                     Kind::Speech => words::t(words::SEARCH_SPEECH),
                     Kind::Engines => words::t(words::SEARCH_ENGINES),
+                    Kind::Media => words::t(words::MEDIA_SEARCH),
                     _ => words::t(words::SEARCH_MODELS_AND_TEXTURES_BY_NAME),
                 })
                 .font(font("body", 15.0))
@@ -715,7 +788,7 @@ impl Page {
                     );
                 }
             }
-            Kind::Sounds | Kind::All | Kind::Menus | Kind::Fonts | Kind::Animations | Kind::Magazines | Kind::Movies | Kind::Speech | Kind::Engines => {
+            Kind::Sounds | Kind::All | Kind::Menus | Kind::Fonts | Kind::Animations | Kind::Magazines | Kind::Movies | Kind::Speech | Kind::Engines | Kind::Media => {
                 let hint = match self.query.kind {
                     Kind::Sounds => words::t(words::ENTER_PLAYS_A_SOUND),
                     Kind::Menus => words::t(words::HINT_MENUS),
@@ -725,6 +798,7 @@ impl Page {
                     Kind::Movies => words::t(words::HINT_MOVIES),
                     Kind::Speech => words::t(words::HINT_SPEECH),
                     Kind::Engines => words::t(words::HINT_ENGINES),
+                    Kind::Media => words::t(words::MEDIA_HINT),
                     _ => words::t(words::CHOOSE_MODELS_OR_TEXTURES_TO_FILTER),
                 };
                 clip.text(
@@ -829,6 +903,7 @@ impl Page {
                 (_, Kind::Movies) => words::t(words::NO_MOVIES).into(),
                 (_, Kind::Speech) => words::t(words::NO_SPEECH).into(),
                 (_, Kind::Engines) => words::t(words::NO_ENGINES).into(),
+                (_, Kind::Media) => words::t(words::MEDIA_NONE).into(),
                 _ if self.query.text.trim().is_empty() => words::t(words::NOTHING_IN_THIS_REGION).into(),
                 _ => words::t(words::NO_MODEL_OR_TEXTURE_MATCHES).into(),
             };

@@ -49,6 +49,8 @@ pub struct Bank {
     pub modules: Vec<Module>,
     /// Event name → module index.
     pub events: Vec<(String, usize)>,
+    /// Sounds of mod packs laid over the bank's slots (`replace_slot`): the samples at the 16-bit scale, one channel.
+    pub replaced: std::collections::HashMap<usize, std::sync::Arc<[f32]>>,
 }
 
 /// A big-endian value of `n` bytes, sign-extended for 1–3 (0x72A195).
@@ -202,8 +204,28 @@ impl Bank {
             .collect()
     }
 
+    /// Puts a mod pack's sound in place of slot `slot` (docs/modding/pack-sounds.md): one channel at `rate`, samples at the
+    /// 16-bit scale. The voice that plays the slot is unchanged (its volume, positioning and envelope come from the
+    /// event); the slot loops whole when the original slot loops. False when the bank has no such sound.
+    pub fn replace_slot(&mut self, slot: usize, rate: u32, pcm: std::sync::Arc<[f32]>) -> bool {
+        let Some(Some(info)) = self.samples.get_mut(slot) else { return false };
+        let loops = info.loop_length.is_some();
+        let n = pcm.len().min(i32::MAX as usize);
+        info.rate = rate;
+        info.channels = 1;
+        info.codec = 10;
+        info.samples = n as u32;
+        info.data = 0;
+        (info.loop_start, info.loop_length) = if loops { (Some(0), Some(n as i32)) } else { (None, None) };
+        self.replaced.insert(slot, pcm);
+        true
+    }
+
     /// A sample decoded to floats at 16-bit scale.
     pub fn decode(&self, index: usize) -> Option<(SampleInfo, Vec<f32>)> {
+        if let Some(pcm) = self.replaced.get(&index) {
+            return Some((self.samples.get(index)?.clone()?, pcm.to_vec()));
+        }
         let s = self.samples.get(index)?.clone()?;
         if s.codec != 10 || s.channels != 1 {
             return None;

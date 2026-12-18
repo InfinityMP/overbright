@@ -16,6 +16,7 @@ glam = "0.32"
 
 [dependencies.ob-assets]
 path = "../crates/ob-assets"
+features = ["av1"]
 
 [dependencies.ob-audio]
 path = "../crates/ob-audio"
@@ -278,6 +279,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "media_audio"
+path = "fuzz_targets/media_audio.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media_movie"
+path = "fuzz_targets/media_movie.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "abk"
 path = "fuzz_targets/abk.rs"
 test = false
@@ -326,3 +341,7 @@ path = "fuzz_targets/obpack.rs"
 test = false
 doc = false
 bench = false
+
+# rav1d with its panics caught (third_party/rav1d/OVERBRIGHT.md), as in the workspace.
+[patch.crates-io]
+rav1d = { path = "../third_party/rav1d" }

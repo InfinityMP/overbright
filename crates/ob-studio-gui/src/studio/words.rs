@@ -243,6 +243,62 @@ pub const ENGINE_USE_BUTTON: &str = "Use";
 pub const ENGINE_TYPE_A_CAR: &str = "Type a car type, or step through them with the arrows";
 pub const ENGINE_TYPE_A_FILE: &str = "Type the path of a GIN file";
 pub const ENGINE_STEP_KEYS: &str = "← → change the car or the levels";
+pub const MEDIA_SEARCH: &str = "Search the mod's sound and movie files by place or file name";
+pub const MEDIA_HINT: &str = "Your sound and movie files: Ctrl+Shift+M adds, Ctrl+Shift+T takes out, Ctrl+Shift+R puts back, Ctrl+E exports";
+pub const MEDIA_NONE: &str = "This mod has no sound or movie files yet. Add one with Add a file (Ctrl+Shift+M).";
+pub const MEDIA_NO_MOD: &str = "Open a mod first: the sound and movie files are the mod's own";
+pub const MEDIA_CHOOSE_FILE: &str = "Choose one of the mod's files first (Ctrl+Shift+T takes the chosen one out)";
+pub const PREVIEW_MEDIA: &str = "A sound or movie file of this mod";
+pub const MEDIA_ADD: &str = "Add a file…";
+pub const MEDIA_ADD_TITLE: &str = "Add a sound or a movie";
+pub const MEDIA_ADD_LINE: &str = "Replaces one of the game's sounds, speech lines or movies. Nothing is written until Add.";
+pub const MEDIA_REMOVE: &str = "Take out";
+pub const MEDIA_UNDO: &str = "Put back";
+pub const MEDIA_EXPORT: &str = "Export all";
+pub const MEDIA_KIND: &str = "What it replaces";
+pub const MEDIA_SOUND: &str = "A sound";
+pub const MEDIA_SPEECH: &str = "A speech line";
+pub const MEDIA_MOVIE: &str = "A movie";
+pub const MEDIA_FILE: &str = FILE;
+pub const MEDIA_FILE_HINT: &str = "The path of a WAV, FLAC, Ogg, Opus or MP3 file, or an AV1 or VP6 movie file";
+pub const MEDIA_BANK: &str = LABEL_BANK;
+pub const MEDIA_BANK_SOUND_HINT: &str = "Below SOUND, as the Sounds chip shows it: IG_GLOBAL/FX_Rain_MB";
+pub const MEDIA_BANK_SPEECH_HINT: &str = "UG2_Speech or nisaudio";
+pub const MEDIA_SLOT: &str = "Sound number";
+pub const MEDIA_SLOT_HINT: &str = "The sound's number in the bank";
+pub const MEDIA_ENTRY: &str = LABEL_ENTRY;
+pub const MEDIA_ENTRY_HINT: &str = "0x4024 or a number";
+pub const MEDIA_RECORD: &str = LABEL_LINE;
+pub const MEDIA_RECORD_HINT: &str = "The line's number";
+pub const MEDIA_MOVIE_NAME: &str = PREVIEW_MOVIE;
+pub const MEDIA_MOVIE_HINT: &str = "The game's name for it: Scene01, ealogo";
+pub const MEDIA_SOUNDTRACK: &str = "Soundtrack (IVF only)";
+pub const MEDIA_SOUNDTRACK_HINT: &str = "A sound file for an IVF movie; empty for none";
+pub const MEDIA_TYPE_A_FILE: &str = "Type the path of the file";
+pub const MEDIA_CHECKING: &str = "Reading the file…";
+pub const MEDIA_STEP_KEYS: &str = "← → change what it replaces";
+pub const MEDIA_LABEL_REPLACES: &str = "Replaces";
+pub const MEDIA_LABEL_FILE: &str = FILE;
+pub const MEDIA_LABEL_SIZE: &str = SIZE;
+pub const MEDIA_LABEL_HOLDS: &str = "Holds";
+pub const MEDIA_LABEL_CHECK: &str = "Check";
+/// "FE/FE_MB #3 is added to this mod" after an Add.
+pub fn media_added(place: &str, replaced: &[String]) -> String {
+    if replaced.is_empty() {
+        format!("{place} is added to this mod")
+    } else {
+        format!("{place} is added to this mod; the mod also has {}, and only one file plays for a place: take it out", replaced.join(", "))
+    }
+}
+pub fn media_removed(place: &str) -> String {
+    format!("{place} is taken out of this mod; Put back (Ctrl+Shift+R) returns it")
+}
+pub fn media_restored(files: &[String]) -> String {
+    format!("Put back: {}", files.join(", "))
+}
+pub fn media_exported(n: usize, to: &str) -> String {
+    format!("{n} media file{} written to {to}", if n == 1 { "" } else { "s" })
+}
 /// The Browser's Engine sounds: "Level 2".
 pub fn engine_level(l: usize) -> String {
     format!("Level {l}")
@@ -1945,6 +2001,38 @@ pub const ALL: &[&str] = &[
     ENGINE_USE_BUTTON,
     ENGINE_TYPE_A_CAR,
     ENGINE_TYPE_A_FILE,
+    MEDIA_SEARCH,
+    MEDIA_HINT,
+    MEDIA_NONE,
+    MEDIA_NO_MOD,
+    MEDIA_CHOOSE_FILE,
+    PREVIEW_MEDIA,
+    MEDIA_ADD,
+    MEDIA_ADD_TITLE,
+    MEDIA_ADD_LINE,
+    MEDIA_REMOVE,
+    MEDIA_UNDO,
+    MEDIA_EXPORT,
+    MEDIA_KIND,
+    MEDIA_SOUND,
+    MEDIA_SPEECH,
+    MEDIA_MOVIE,
+    MEDIA_FILE_HINT,
+    MEDIA_BANK_SOUND_HINT,
+    MEDIA_BANK_SPEECH_HINT,
+    MEDIA_SLOT,
+    MEDIA_SLOT_HINT,
+    MEDIA_ENTRY_HINT,
+    MEDIA_RECORD_HINT,
+    MEDIA_MOVIE_HINT,
+    MEDIA_SOUNDTRACK,
+    MEDIA_SOUNDTRACK_HINT,
+    MEDIA_TYPE_A_FILE,
+    MEDIA_CHECKING,
+    MEDIA_STEP_KEYS,
+    MEDIA_LABEL_REPLACES,
+    MEDIA_LABEL_HOLDS,
+    MEDIA_LABEL_CHECK,
     ENGINE_STEP_KEYS,
     BENCH_CAR_FIRST,
     RPM_TABLE,

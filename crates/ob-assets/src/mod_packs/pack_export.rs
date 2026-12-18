@@ -213,7 +213,8 @@ pub fn export_dir(
     files.extend(builds);
     // The engine sounds the mod carries (Studio's Browser, Engine sounds): its recordings with their GINs and its
     // assignment, the format's own files, kept when they read (audio.md §3.3).
-    let audio = engine_sound_files(dir);
+    let mut audio = engine_sound_files(dir);
+    audio.extend(super::pack_carry::sound_files(dir));
     let has_audio = !audio.is_empty();
     files.extend(audio);
     // The added cars and record overlays the mod carries (Studio's Cars workspace and Data page).

@@ -50,8 +50,9 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
                 | "menus"
                 | "garage"
                 | "scenes"
+                | "movie"
         ),
-        "flows: newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes"
+        "flows: newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes, movie"
     );
     if let Some(r) = super::rate::name() {
         println!("rate run: schedule {r}");
@@ -61,6 +62,7 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
         "menus" => return rate_flows::flow_menus(game),
         "garage" => return rate_flows::flow_garage(game),
         "scenes" => return rate_flows::flow_scenes(game),
+        "movie" => return rate_flows::flow_movie(game),
         _ => {}
     }
     if what == "postrace" {

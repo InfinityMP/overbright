@@ -104,10 +104,12 @@ pub enum Kind {
     Speech,
     /// The engine recordings (`SOUND/ENGINE/*.gin`) with the cars that play them.
     Engines,
+    /// The sound and movie files in open formats the open mod brings (`audio/sounds`, `audio/speech`, `movies`).
+    Media,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::All,
         Kind::Models,
         Kind::Textures,
@@ -120,6 +122,7 @@ impl Kind {
         Kind::Movies,
         Kind::Speech,
         Kind::Engines,
+        Kind::Media,
     ];
 
     pub fn name(self) -> &'static str {
@@ -136,6 +139,7 @@ impl Kind {
             Kind::Movies => "Movies",
             Kind::Speech => "Speech",
             Kind::Engines => "Engine sounds",
+            Kind::Media => "Mod media",
         }
     }
 }

@@ -3733,6 +3733,125 @@
       "words": "browser speech"
     },
     {
+      "command": "media.list",
+      "flags": [
+        {
+          "flag": "--text",
+          "label": "Words of the place or file (all must be in it)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "List the sounds, speech lines and movies in open formats the mod brings (audio/sounds, audio/speech, movies), what each is, and whether the game would use it",
+      "words": "media list"
+    },
+    {
+      "command": "media.check",
+      "flags": [
+        {
+          "flag": "--text",
+          "label": "Words of the place or file (all must be in it)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "read",
+      "summary": "Check the mod's sound and movie files: each must play (format, size and length limits) and name a place the game has; the exit code says whether every file passes",
+      "words": "media check"
+    },
+    {
+      "command": "media.add",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file to add",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--kind",
+          "label": "sound (a sound of a sound bank), speech (a line of a speech bank) or movie",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--bank",
+          "label": "sound: the bank below SOUND as the Sounds chip shows it (IG_GLOBAL/FX_Rain_MB); speech: UG2_Speech or nisaudio",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--slot",
+          "label": "sound: the sound's number in the bank",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--entry",
+          "label": "speech: the entry's id (decimal or 0x…)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--record",
+          "label": "speech: the line's number in the entry",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--name",
+          "label": "movie: the game's name for it (Scene01, ealogo)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--audio",
+          "label": "movie in IVF: the soundtrack file (WAV, FLAC, Ogg, Opus, MP3)",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Add a sound (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3), a speech line or a movie (AV1 in IVF, WebM or Matroska, or the original's VP6) in place of one of the game's, after reading it and checking the place in the game",
+      "words": "media add"
+    },
+    {
+      "command": "media.remove",
+      "flags": [
+        {
+          "flag": "--file",
+          "label": "The file as media list names it (audio/sounds/FE/FE_MB/3.wav)",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Take one of the mod's sound or movie files out of the mod (an IVF movie's soundtrack file goes with it); it waits under .editor/media-removed and media restore puts it back",
+      "words": "media remove"
+    },
+    {
+      "command": "media.restore",
+      "flags": [],
+      "kind": "run",
+      "summary": "Put back the files the last media remove took out (refused while the mod has a file at one of their places)",
+      "words": "media restore"
+    },
+    {
+      "command": "media.export",
+      "flags": [
+        {
+          "flag": "--to",
+          "label": "The folder to write",
+          "needed": true,
+          "type": "text"
+        }
+      ],
+      "kind": "run",
+      "summary": "Copy the mod's own sound and movie files into a folder, keeping their names under audio/ and movies/",
+      "words": "media export"
+    },
+    {
       "command": "engine.list",
       "flags": [
         {

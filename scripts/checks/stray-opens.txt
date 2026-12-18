@@ -64,7 +64,7 @@ crates/ob-assets/src/mod_packs/convert.rs	3	the player's packs, mods and importe
 crates/ob-assets/src/mod_packs/credits.rs	1	the player's mod credits file (a user-chosen folder)
 crates/ob-assets/src/mod_packs/inside.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/pack_export.rs	13	the player's packs, mods and importers (user-chosen paths)
-crates/ob-assets/src/mod_packs/pack_carry.rs	3	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art, fonts, menu packages and replacement movies
+crates/ob-assets/src/mod_packs/pack_carry.rs	4	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art, fonts, menu packages and replacement movies
 crates/ob-assets/src/mod_packs/sidecar.rs	3	the program's own data: the save sidecar beside the profiles (Overbright's own small file, never a game file: its packs, its added cars' slots and its add-on parts)
 crates/ob-assets/src/mod_packs/strings.rs	3	the player's mod packs' strings and language files (user-chosen paths)
 crates/ob-assets/src/mod_packs/ui_art.rs	3	the player's mod packs' UI art files (user-chosen paths)
@@ -109,3 +109,7 @@ crates/ob-world/src/replay/state_file.rs	1	the program's own data: a world state
 src/bin/game/trials/flow.rs	1	the trial's own recording in the trials folder, read back once to upload it: the player's own run, not a game file
 crates/ob-assets/src/mod_packs/gameplay.rs	1	the player's packs and mods (user-chosen paths): the gameplay files a run file's data hash covers (tests write their own scratch files)
 crates/ob-asset-format/src/graduate/estimate.rs	1	the size of a bundle of the base set (the estimate checked against a set)
+crates/ob-assets/src/media/audio.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file

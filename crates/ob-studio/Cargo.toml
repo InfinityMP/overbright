@@ -12,7 +12,7 @@ build = "build.rs"
 # and the MCP adapter share. It reaches the lower layers through their own crates (scripts/checks/crate_layers.sh).
 [dependencies]
 ob-asset-format = { path = "../ob-asset-format" }
-ob-assets = { path = "../ob-assets" }
+ob-assets = { path = "../ob-assets", features = ["av1"] }
 ob-audio = { path = "../ob-audio" }
 # The atomic file write (temporary file, flush, rename) the history's files go through.
 ob-core = { path = "../ob-core" }
