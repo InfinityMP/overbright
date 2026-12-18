@@ -308,6 +308,7 @@ expect fail checks-shots-sink-opened checks checks-shots-sink-opened "sinkalways
 expect fail checks-shots-nondet checks checks-shots-nondet "nondet:race" shots explore race -- DET=1
 expect fail checks-shots-nopng-det checks checks-shots-nopng-det "noshot:race" shots explore race -- DET=1
 expect pass checks-fast-good checks checks-fast-good "" fast -- FAST_SHOTS_FILE="$O/two-shots.txt"
+expect fail checks-fast-testset-rates-differ checks checks-fast-testset-rates-differ "lapdiff" fast -- FAST_SHOTS_FILE="$O/two-shots.txt"
 expect fail checks-fast-empty-list checks checks-fast-empty-list "" fast -- FAST_SHOTS_FILE="$O/empty-shots.txt"
 expect fail checks-fast-no-list checks checks-fast-no-list "" fast -- FAST_SHOTS_FILE="$O/nonexistent.txt"
 expect fail checks-fast-flow-panic checks checks-fast-flow-panic "panic:firstdrag" fast -- FAST_SHOTS_FILE="$O/two-shots.txt"
