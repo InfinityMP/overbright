@@ -12,7 +12,7 @@ Faults: one per line in the file `faults` next to this script (absent: none), ea
   noshot:NAME       --shot NAME writes no PNG
   unknown:NAME      --shot NAME is no target of this binary: "unknown screen", exit 1, no PNG
   shotdiff:NAME     --shot NAME draws a different pixel
-  nondet:NAME       --shot NAME draws a random pixel (differs run to run)
+  nondet:NAME       --shot NAME draws another colour than the run before (a count kept next to the faults file)
   panic:NAME        a "panicked at" line in the log of shot / flow / bench NAME
   sink:NAME         shot / flow / bench NAME opens a sound output (a line in NFSU2_AUDIO_SINK_LOG, as the game's
                     device path writes it) unless NFSU2_AUDIO_HOST=none, as the game finds no host then
@@ -304,7 +304,11 @@ def main(a):
             if has('shotdiff', name):
                 px[0] += 1
             if has('nondet', name):
-                px[1] = random.randrange(256)
+                # Counted, not random: two runs in a row must never draw the same colour by chance.
+                count = os.path.join(HERE, f'nondet-{name}.count')
+                n = int(open(count).read()) if os.path.exists(count) else 0
+                open(count, 'w').write(str(n + 1))
+                px[1] = n % 256
             png(out, px)
             if name == 'testset':
                 # test_set.sh takes a small picture for an empty one.
