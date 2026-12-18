@@ -74,8 +74,10 @@
               },
               "codec": {
                 "enum": [
-                  "ea_xa"
-                ]
+                  "ea_xa",
+                  "other"
+                ],
+                "description": "`other`: a codec the original's banks do not use in the reference install; its `codec_id` is kept and the samples are open (not traced)"
               },
               "channels": {
                 "$ref": "common.schema.json#/$defs/u8"
@@ -97,6 +99,9 @@
               },
               "data_size": {
                 "$ref": "common.schema.json#/$defs/u32"
+              },
+              "codec_id": {
+                "$ref": "common.schema.json#/$defs/u8"
               }
             },
             "additionalProperties": false,

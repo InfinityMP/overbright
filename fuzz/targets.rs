@@ -261,6 +261,36 @@ pub fn vp6(b: &[u8]) {
     }
 }
 
+/// A base set's open audio and movie files: a sound bank's index, a mix map, a reverb preset (text and binary), a
+/// speech bank, a music map and an EA stream, each read as every form (`ob-asset-format`, the audio and movie kinds).
+pub fn open_audio(b: &[u8]) {
+    use ob_asset_format::{audio, streams};
+    black_box(audio::parse_bank_toml(b).is_ok());
+    black_box(audio::parse_mix_toml(b).is_ok());
+    black_box(audio::Fx::from_toml(b).is_ok());
+    if let Some(fx) = audio::Fx::parse(b) {
+        black_box(fx.encode().len());
+    }
+    black_box(audio::BankIndex::of_image(b));
+    black_box(ob_formats::formats::mixmap_data::Raw::parse(b));
+    black_box(ob_formats::formats::mpf::Tables::parse(b));
+    black_box(audio::parse_recording_toml("FUZZ", b, b).is_ok());
+    black_box(streams::parse_speech_toml(b).is_ok());
+    black_box(streams::parse_music_toml(b).is_ok());
+    black_box(streams::check_stream(b).is_ok());
+}
+
+/// A base set's movie: the text as `movie.toml` over the bytes as the IVF, then the bytes as the table.
+pub fn open_movie(b: &[u8]) {
+    use ob_asset_format::movies;
+    let cut = b.len().min(b.first().map_or(0, |&n| usize::from(n) * 4));
+    let (text, rest) = b.split_at(cut);
+    if let Ok(m) = movies::OpenMovie::parse(text, rest, None) {
+        black_box(m.rebuild().len());
+    }
+    black_box(movies::parse_table(b).is_ok());
+}
+
 /// The movie container (chunks), the audio header, and the EA-XA decode of
 /// the first block with the header's sample count.
 pub fn movie(b: &[u8]) {
@@ -521,6 +551,8 @@ pub const TARGETS: &[Target] = &[
     t!(globalb, Seed::File("GLOBAL/GLOBALB.BUN"), Seed::Top("GLOBAL/GLOBALB.BUN")),
     t!(dds, Seed::Text("dds")),
     t!(obpack, Seed::Text("obpack")),
+    t!(open_audio, Seed::Text("open_audio")),
+    t!(open_movie, Seed::Text("open_movie")),
     t!(media_audio, Seed::Text("media_audio")),
     t!(media_movie, Seed::Text("media_movie")),
     t!(abk, Seed::File("SOUND/NOS/Nitrous_00_MB.abk"), Seed::File("SOUND/FE/FE_MB.abk")),

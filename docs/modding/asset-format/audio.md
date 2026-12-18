@@ -1,9 +1,15 @@
 # Asset format: audio (sound banks, engine recordings, speech, music, mix maps, reverb presets)
 
-Status: **draft 1 — design.** Implemented: the engine recordings and the engine-sound assignment of mod packs
-(§3.3, `ob.engine-recording/1.0` with `format = "gin"` or `"flac"`, `ob.engine-assignment/1.0`; reader
-`crates/ob-asset-format/src/engine_sounds.rs`, the game's mount `crates/ob-assets/src/engine_sounds.rs`). The
-rest of the page is not implemented yet. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 2 — implemented for the original's files** (#97): the engine recordings and the engine-sound
+assignment of mod packs (§3.3, `ob.engine-recording/1.0` with `format = "gin"` or `"flac"`, `ob.engine-assignment/1.0`;
+reader `crates/ob-asset-format/src/engine_sounds.rs`, the game's mount `crates/ob-assets/src/engine_sounds.rs`), and the
+kinds `audio` (`crates/ob-asset-format/src/audio.rs`: banks §3.2, recordings, mix maps §3.6, reverb presets §3.7) and
+`audio-streams` (`.../streams.rs`: speech §3.4 and music §3.5). Deviations from this page, all kept deliberately: the
+archive `SDATA/sdat.viv` stays in unit `global` (units `audio-speech` and `audio-music` are not made; a unit name is
+part of every graduated base set), and its header and directory are kept bytes in the residual rather than rebuilt from
+an entry list; the music map's node link `next` is one byte (the traced reader), not the u16 §3.5 first said; the
+EVT_SYS tables stay kept whole. Not implemented: pack-side `sound-bank` and `music-stream` merges beyond
+[pack-sounds.md](../pack-sounds.md), and the FLAC and Opus forms of §9. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 The original's audio is three EA codecs (EA-XA, MicroTalk, EALayer3), a granular engine-recording format and a few

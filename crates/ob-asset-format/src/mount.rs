@@ -53,6 +53,9 @@ struct Rebuilt {
     cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
     /// The file as an open-file reader gets it ([`Rebuilt::get_open`]).
     open_cell: std::sync::OnceLock<Option<ob_core::game_fs::Mapped>>,
+    /// The file as parts, when it is made of stored items ([`crate::graduate::piece_specs`]): an archive of streams is
+    /// read in place, not rebuilt in one buffer.
+    pieces_cell: std::sync::OnceLock<Option<ob_core::game_fs::Pieces>>,
 }
 
 /// Whether the game file `key` (upper case) is a route file: `Routes*.BIN`, `Paths*.BIN` or `TrackPosMarkers*.BIN` of
@@ -121,6 +124,37 @@ impl Rebuilt {
                 m[..bytes.len()].copy_from_slice(&bytes);
                 let m = std::sync::Arc::new(m.make_read_only().ok()?);
                 ob_core::game_fs::Mapped::new(m, 0..bytes.len())
+            })
+            .clone()
+    }
+
+    /// The archive `original` as slices of the bundle's stored items, kept bytes and fills (no rebuild).
+    fn pieces(&self) -> Option<ob_core::game_fs::Pieces> {
+        if !self.original.to_ascii_lowercase().ends_with(".viv") || !self.kind.serves_original_file(&self.original) {
+            return None;
+        }
+        self.pieces_cell
+            .get_or_init(|| {
+                use crate::graduate::PieceSpec;
+                use ob_core::game_fs::{Mapped, Piece, Pieces};
+                let specs = crate::graduate::piece_specs(self.kind, &self.bundle, &self.original).ok()?;
+                let map = self.bundle.shared_map()?;
+                let mut parts = Vec::with_capacity(specs.len());
+                for s in specs {
+                    parts.push(match s {
+                        PieceSpec::Bytes(b) => Piece::Owned(b.into()),
+                        PieceSpec::Fill(n, b) => Piece::Fill(n, b),
+                        PieceSpec::Item(path) => {
+                            let e = self.bundle.get(&path).filter(|e| e.mapped())?;
+                            let start = e.data_offset as usize;
+                            Piece::Mapped(Mapped::new(map.clone(), start..start + e.size as usize)?)
+                        }
+                    });
+                }
+                let p = Pieces::new(parts);
+                // The map's size is the file's; a modded item of another size is the open file's truth, so only a
+                // size the record knows is not checked here.
+                Some(p)
             })
             .clone()
     }
@@ -252,6 +286,9 @@ static CHUNK_ITEMS: [ChunkItems; 5] = [
 /// A mounted base set: every game file by its upper-case game path.
 pub struct BaseSet {
     id: String,
+    /// A set of some of the game's files (a developer's proof set): a file it does not hold is read from the folder,
+    /// not answered as absent.
+    partial: bool,
     files: HashMap<String, Held>,
     /// The recorded SHA-256 of every kept file (the asset cache's source keys).
     digests: HashMap<String, [u8; 32]>,
@@ -595,6 +632,18 @@ impl BaseSet {
                         }
                     }
                 }
+                // A sound bank or engine recording is its stored item: the same bytes, mapped, not rebuilt.
+                if ur.has_kind(crate::graduate::Kind::name(&crate::audio::AUDIO))
+                    && let Some(item) = crate::audio::image_item(&unit, &f.path)
+                    && let Some(e) = b.get(&item).filter(|e| e.mapped() && e.size == f.size)
+                    && let Some(map) = b.shared_map()
+                {
+                    let start = e.data_offset as usize;
+                    if let Some(m) = ob_core::game_fs::Mapped::new(map, start..start + e.size as usize) {
+                        files.insert(key, Held::Kept(m));
+                        continue;
+                    }
+                }
                 // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
                 if let Some(m) = whole_kept(b, &f.path, f.size) {
                     files.insert(key, Held::Kept(m));
@@ -618,6 +667,7 @@ impl BaseSet {
                         size: f.size,
                         cell: std::sync::OnceLock::new(),
                         open_cell: std::sync::OnceLock::new(),
+                        pieces_cell: std::sync::OnceLock::new(),
                     })),
                 );
                 continue;
@@ -666,9 +716,15 @@ impl BaseSet {
             ui_files,
             world_files,
             hashed,
+            partial: false,
             added: Default::default(),
             added_dirs: Default::default(),
         })
+    }
+
+    /// Reads the files the set does not hold from the game folder (a developer's proof set of some kinds).
+    pub fn set_partial(&mut self) {
+        self.partial = true;
     }
 
     pub fn id(&self) -> &str {
@@ -872,6 +928,12 @@ impl ob_core::game_fs::Layer for BaseSet {
         let Held::Rebuilt(r) = self.files.get(key)? else { return None };
         r.parts()
     }
+    fn pieces(&self, key: &str) -> Option<ob_core::game_fs::Pieces> {
+        match self.files.get(key)? {
+            Held::Rebuilt(r) => r.pieces(),
+            Held::Kept(_) => None,
+        }
+    }
     fn has_item(&self, item: &str) -> bool {
         // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
         (self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN"))
@@ -976,6 +1038,9 @@ impl ob_core::game_fs::Layer for BaseSet {
     /// skip, and that the set does not hold: the install had no such file (the original asks for some, such as
     /// `NIS/SCENE_ENDINGNIS04_EVTTRK.TXT`, and goes on without them).
     fn absent(&self, key: &str) -> bool {
+        if self.partial {
+            return false;
+        }
         let top = key.split('/').next().unwrap_or_default();
         key.contains('/')
             && !self.added.contains(key)

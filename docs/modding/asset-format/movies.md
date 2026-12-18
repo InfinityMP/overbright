@@ -1,6 +1,6 @@
 # Asset format: movies (full-motion video)
 
-Status: **draft 1 — design, not implemented yet.** Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 2 — implemented for the original's movies** (#97: kinds `movies` and `movie-table`, `crates/ob-asset-format/src/movies.rs`). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 
 The original's movies are VP6 video and EA-XA sound interleaved in EA's chunked container. The format keeps both

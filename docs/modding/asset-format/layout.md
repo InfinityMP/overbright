@@ -130,7 +130,7 @@ The importer writes one bundle per load unit, so one load opens one file:
 | `scenes.obz` | `scenes/**` |
 | `text-<language>.obz` | `text/<language>/**` |
 | `audio-<sub-unit>.obz` | `audio/<sub-unit>/**` ([audio.md](audio.md)) |
-| `movies.obz` | `movies/**` |
+| `movies.obz` | `movies/**` (the movie table `movies/table.toml` is an item of `global.obz`, with the chunk it comes from) |
 | (each bundle above) | `residual/<ORIGINAL/PATH>.*` of the original files that unit loads: file maps and small kept bytes deflated; stage-0 kept files **stored and 256-aligned**, every one of them ([residual.md](residual.md) §2, §3.1.1). Originals that several units read go in `global.obz`. |
 
 - `import.toml` lists every bundle with its size and `xxh3-128` digest ([import.md](import.md) §6).
@@ -208,7 +208,7 @@ each file kind is defined on the page named at the right. Shortened with `…`.
       audio-engine.obz
         audio/engine/banks/ENGINE/CAR_00_ENG_MB_EE.toml, .bin   an engine sound bank (passthrough)   audio.md
         audio/engine/recordings/GIN_Eclipse_5Zigen.toml, .bin
-      audio-speech.obz, audio-music.obz, audio-ingame.obz, audio-frontend.obz, audio-common.obz
+      audio-ingame.obz, audio-frontend.obz, audio-common.obz   (speech and music, `audio/speech/`, `audio/music/`, are items of global.obz: SDATA/sdat.viv is a file of that unit)
       movies.obz
         movies/table.toml                        the movie table                                 movies.md
         movies/Scene01_en/movie.toml, video.ivf, audio.bin

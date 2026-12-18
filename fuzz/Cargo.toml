@@ -14,6 +14,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 glam = "0.32"
 
+[dependencies.ob-asset-format]
+path = "../crates/ob-asset-format"
+
 [dependencies.ob-assets]
 path = "../crates/ob-assets"
 features = ["av1"]
@@ -345,3 +348,17 @@ bench = false
 # rav1d with its panics caught (third_party/rav1d/OVERBRIGHT.md), as in the workspace.
 [patch.crates-io]
 rav1d = { path = "../third_party/rav1d" }
+
+[[bin]]
+name = "open_audio"
+path = "fuzz_targets/open_audio.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_movie"
+path = "fuzz_targets/open_movie.rs"
+test = false
+doc = false
+bench = false

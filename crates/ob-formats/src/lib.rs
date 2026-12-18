@@ -26,6 +26,7 @@ pub mod formats {
     pub mod collision;
     pub mod comp;
     pub mod eagl;
+    pub mod abk;
     pub mod effect_data;
     pub mod effects;
     pub mod fe_font;
@@ -39,6 +40,9 @@ pub mod formats {
     pub mod light_data;
     pub mod lights;
     pub mod magazines;
+    pub mod mixmap_data;
+    pub mod movie;
+    pub mod mpf;
     pub mod native_save;
     pub mod parameter_map;
     pub mod parts;
@@ -49,6 +53,7 @@ pub mod formats {
     pub mod smackable;
     pub mod smackable_data;
     pub mod speech_banks;
+    pub mod speech_data;
     pub mod solid;
     pub mod texture;
     pub mod texwizard;

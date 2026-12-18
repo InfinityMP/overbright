@@ -61,10 +61,6 @@ pub struct MixMap {
     pub sections: Vec<Section>,
 }
 
-pub(super) fn rd(d: &[u8], o: usize) -> Option<u32> {
-    d.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-}
-
 impl MixMap {
     /// The file (0x467610 / 0x477F80 / 0x477EB0 / 0x477DF0 / 0x480270 /
     /// 0x480320 / 0x479030): +4 the section count, +8 the offset of their
@@ -73,87 +69,43 @@ impl MixMap {
     /// +0x18 event controls (offsets from the section, −1 none); each
     /// block a count and 12 bytes before its entries.
     pub fn parse(d: &[u8]) -> Option<MixMap> {
-        let n = rd(d, 4)? as usize;
-        let tab = rd(d, 8)? as usize;
+        Some(MixMap::from_raw(&ob_formats::formats::mixmap_data::Raw::parse(d)?))
+    }
+
+    /// The levels and curves the engine derives from a file's words (`ob_formats::formats::mixmap_data`): the same
+    /// for the original's file and for the open-file form that holds the same words.
+    pub fn from_raw(raw: &ob_formats::formats::mixmap_data::Raw) -> MixMap {
         let mut sections = Vec::new();
-        for s in 0..n.min(32) {
-            let b = rd(d, tab + 4 * s)? as usize;
-            let off = |k: usize| rd(d, b + 4 * k).map(|v| v as i32).filter(|&v| v >= 0).map(|v| b + v as usize);
+        for r in &raw.sections {
             let mut sec = Section::default();
-            if let Some(o) = off(1) {
-                let mut p = o + 16;
-                for _ in 0..rd(d, o)? {
-                    let (id, w, input) = (rd(d, p)?, rd(d, p + 4)?, rd(d, p + 8)?);
-                    let (boost, k) = if w & 0x8000 == 0 {
-                        ((w & 0x7FFF) as i32, 0x7FFF - db_to_lin(-((w & 0x7FFF) as i32)))
-                    } else {
-                        (0, 0x7FFF - db_to_lin((w | 0xFFFF_0000) as i32))
-                    };
-                    sec.controls.push(Control { id, boost, k, input });
-                    p += 12;
-                }
+            for &[id, w, input] in &r.controls {
+                let (boost, k) = if w & 0x8000 == 0 {
+                    ((w & 0x7FFF) as i32, 0x7FFF - db_to_lin(-((w & 0x7FFF) as i32)))
+                } else {
+                    (0, 0x7FFF - db_to_lin((w | 0xFFFF_0000) as i32))
+                };
+                sec.controls.push(Control { id, boost, k, input });
             }
-            if let Some(o) = off(2) {
-                let mut p = o + 16;
-                for _ in 0..rd(d, o)? {
-                    let nv = (*d.get(p + 3)? & 0xF) as usize;
-                    let mut variants = Vec::new();
-                    for v in 0..nv {
-                        let q = p + 4 + 24 * v;
-                        let mut w = [0u32; 6];
-                        for (j, x) in w.iter_mut().enumerate() {
-                            *x = rd(d, q + 4 * j)?;
-                        }
-                        variants.push(w);
-                    }
-                    sec.threed.push(ThreeD { id: rd(d, p)?, variants });
-                    p += 4 + 24 * nv;
-                }
+            for (id, variants) in &r.threed {
+                sec.threed.push(ThreeD { id: *id, variants: variants.clone() });
             }
-            if let Some(o) = off(6) {
-                let mut p = o + 16;
-                for _ in 0..rd(d, o)? {
-                    let mut w = [0u32; 7];
-                    for (j, x) in w.iter_mut().enumerate() {
-                        *x = rd(d, p + 4 * j)?;
-                    }
-                    sec.evts.push(Evt { w });
-                    p += 28;
-                }
-            }
-            for (k, list) in [(3usize, 0usize), (4, 1)] {
-                let Some(o) = off(k) else { continue };
-                let mut p = o + 16;
-                for _ in 0..rd(d, o)? {
-                    let (id, w1) = (rd(d, p)?, rd(d, p + 4)?);
-                    let n = ((id >> 16) & 0xFF) as usize;
-                    let (base, max, min, out, start) = if id & 0x1000_0000 == 0 {
-                        let up = (w1 >> 16) as i16 as i32;
-                        (-up, (w1 >> 16) as i32, -up - 10000, rd(d, p + 8)?, p + 12)
-                    } else {
-                        (0, ((w1 >> 16) & 0x7FFF) as i32, (w1 | 0xFFFF_0000) as i32, 0, p + 8)
-                    };
-                    let words: Vec<u32> = (0..n).map(|i| rd(d, start + 4 * i)).collect::<Option<_>>()?;
-                    let (threed, inputs) = words.iter().partition(|&&w| w & 0xE000_0000 == 0x8000_0000);
-                    let c = Chan { base, max, min, out, threed, inputs, map: Vec::new() };
-                    if list == 0 {
-                        sec.subs.push(c)
-                    } else {
-                        sec.masters.push(c)
-                    }
-                    p = start + 4 * n;
-                }
-            }
-            if let Some(mut p) = off(5) {
-                for m in sec.masters.iter_mut() {
-                    let h = rd(d, p)?;
-                    m.map = (0..(h & 0xF) as usize).map(|i| rd(d, p + 4 + 4 * i)).collect::<Option<_>>()?;
-                    p += 4 + 4 * (h & 0xF) as usize;
-                }
-            }
+            sec.evts = r.events.iter().map(|&w| Evt { w }).collect();
+            let chan = |c: &ob_formats::formats::mixmap_data::Channel| {
+                let (id, w1) = (c.id, c.w1);
+                let (base, max, min) = if id & 0x1000_0000 == 0 {
+                    let up = (w1 >> 16) as i16 as i32;
+                    (-up, (w1 >> 16) as i32, -up - 10000)
+                } else {
+                    (0, ((w1 >> 16) & 0x7FFF) as i32, (w1 | 0xFFFF_0000) as i32)
+                };
+                let (threed, inputs) = c.words.iter().partition(|&&w| w & 0xE000_0000 == 0x8000_0000);
+                Chan { base, max, min, out: c.out.unwrap_or(0), threed, inputs, map: c.map.as_ref().map(|m| m.1.clone()).unwrap_or_default() }
+            };
+            sec.subs = r.subs.iter().map(chan).collect();
+            sec.masters = r.masters.iter().map(chan).collect();
             sections.push(sec);
         }
-        Some(MixMap { sections })
+        MixMap { sections }
     }
 
     /// The map 0x4869A0 loads: 0 MAPOUTPUT, 1 DFT (drift), 2 DRG (drag),

@@ -556,7 +556,7 @@ impl Kind for Textures {
                 "CARS/*/VINYLS.BIN",
             ])
             // `FrontB.lzc` is packed as a whole: `textures-frontb` writes the packs of its content.
-            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "FRONTEND/FrontB.lzc"])
+            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "FRONTEND/FrontB.lzc", "SDATA/sdat.viv"])
             .chunks(Chunks::Ids(&[set::TEXTURE_PACK]))
     }
 

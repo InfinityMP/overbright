@@ -611,6 +611,13 @@ fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
     };
     match kind {
         "media_audio" => media(&["tone.flac", "tone.ogg", "tone.opus", "tone.mp3"]),
+        "open_audio" => vec![
+            b"schema = \"ob.mix-map/1.0\"\nname = \"X\"\n\n[[section]]\nevent = [[1, 2, 3, 4, 5, 6, 7]]\n".to_vec(),
+            b"schema = \"ob.reverb-preset/1.0\"\nname = \"X\"\nversion = 0x0B00\n".to_vec(),
+            b"schema = \"ob.sound-bank/1.0\"\nbank = \"A/B\"\nimage = { file = \"B.bin\", offset = 0, count = 64, layout = \"abk_image\" }\nmodule_count = 1\n".to_vec(),
+            ob_asset_format::audio::Fx { version: 0x0B00, configs: vec![Default::default(); 6] }.encode(),
+        ],
+        "open_movie" => vec![b"\x20schema = \"ob.movie/1.0\"\nname = \"X\"\n".to_vec(), b"\x08DKIF\0\0\x20\0VP61".to_vec()],
         "media_movie" => media(&["bars.ivf", "bars.webm", "bars.mkv", "bars_flac.mkv"]),
         "tpf" => vec![zip(), b"0x12345678|SPEED2.EXE_0x12345678.dds\n0xABCDEF01|x.dds\n".to_vec()],
         "texwizard" => vec![
