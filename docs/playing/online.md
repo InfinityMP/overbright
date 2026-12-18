@@ -97,7 +97,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 5. If your group runs a meeting server, type its address into **Meeting server** (the same one the host used) and
    paste the host's **room code**. Press **Play**, then start free roam. You see the host and the other players there.
    When the host picks a race, your game loads it and the race starts on its own. If you are busy (in a career race,
-   a shop or a scene) when it is picked, you sit that one out and join the next from free roam.
+   a shop or a scene) when it is picked, you sit that one out and join the next from free roam. A note says why ("you
+   are in a career race, so you sit this one out"); your career race goes on exactly as it would offline.
 
 To play offline again, switch **Online play** off on the same page.
 

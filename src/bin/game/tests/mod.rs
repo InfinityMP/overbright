@@ -11,6 +11,9 @@ mod trials_e2e;
 
 #[cfg(test)]
 mod online_drift;
+// #767: a busy player stays in its career race while the room races.
+#[cfg(test)]
+mod online_busy;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;
