@@ -79,6 +79,7 @@ fn speech_lines_are_the_records_of_each_entry() {
         keys: 2,
         records: vec![(0, vec![1, 2]), (0x100, vec![3, 4])],
         end: 0x300,
+        unit: 0x100,
         base: 0x1000,
         history: 0,
         ring: (0, vec![]),
