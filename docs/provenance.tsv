@@ -173,7 +173,6 @@ game.native_menu_sound	inferred	docs/formats.md	(state 3 only hides the button s
 game.particle_effects	inferred	docs/formats.md,docs/notes/graphics/smoke.md#particles-high-and-ultra-gpu-particles-and-detailed-smoke	Inferred: her flares fire before the world's particle update
 game.particle_effects-2	inferred	docs/original/nis-audio-patterns.md	clone's Car<n> = grid slot n; inferred, 0x827BA8's slot → car
 game.perf_package_menu	inferred	docs/formats.md,docs/original/engine-volume-chain.md	Customize; inferred the rows' data comes from
-game.preview_ride	open	docs/formats.md	component slots (0x547480). Open: the vinyl colours' swatches.
 game.preview_ride_parts	inferred	docs/formats.md	(0x40–0x43, 0x4D–0x5C) again. Inferred: the third test's
 game.preview_ride_parts-2	inferred	docs/formats.md	level 0 that 0x52A020 passes (inferred: every level-0
 game.qr_cars	inferred	docs/formats.md	the My Cars records (bit 2) — garage order (inferred: the list's
