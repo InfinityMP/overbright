@@ -372,6 +372,8 @@ pub(crate) struct Net {
     pub(crate) room: Option<RoomState>,
     /// The players the feed was told about, with the car it was told.
     told: HashMap<u32, (String, u16)>,
+    /// The name of every player seen in the room, kept when one leaves: a race's results list them too.
+    names: HashMap<u32, String>,
     clocks: HashMap<u32, ClockUnwrap>,
     epoch: u8,
     last_sent: Option<([f32; 3], Activity)>,
@@ -638,6 +640,7 @@ impl Net {
             me: None,
             room: None,
             told: HashMap::new(),
+            names: HashMap::new(),
             clocks: HashMap::new(),
             epoch: 0,
             last_sent: None,
@@ -685,11 +688,9 @@ impl Net {
             .collect()
     }
 
+    /// The name of a player in the room, or of one that has left it.
     pub(crate) fn name_of(&self, id: u32) -> String {
-        self.room
-            .as_ref()
-            .and_then(|r| r.players.iter().find(|p| p.id == id))
-            .map_or_else(|| format!("Player {id}"), |p| p.profile.name.clone())
+        self.names.get(&id).cloned().unwrap_or_else(|| format!("Player {id}"))
     }
 
     /// The poses that came in since the last call, in the order they arrived.
@@ -1111,6 +1112,7 @@ impl Net {
                 self.out.push(NetEvent::Go { go_at_us });
             }
         }
+        self.names.extend(rs.players.iter().map(|p| (p.id, p.profile.name.clone())));
         self.room = Some(rs);
     }
 
