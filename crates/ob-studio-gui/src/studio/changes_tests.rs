@@ -761,3 +761,22 @@ fn a_car_edit_is_one_history_step_that_undo_takes_back() {
     assert!(std::fs::read_to_string(&file).unwrap_or_default().is_empty(), "undo takes the overlay back");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_races_ai_line_is_a_row_of_the_changes_page_and_only_a_race_with_one_has_it() {
+    let d = maps("ai-line");
+    let mut race = CustomRace::new("lined", 1, RaceKind::Sprint);
+    race.ai_line = vec![glam::Vec2::new(0.0, 0.0), glam::Vec2::new(40.0, 5.5), glam::Vec2::new(90.0, 6.0)];
+    let m = MapMod { name: "Lined".into(), races: vec![race], ..Default::default() };
+    put(&d, "lined", &m);
+    std::fs::write(d.join("enabled.txt"), "harbour-edits\nlined\n").unwrap();
+    let data = load(&d, "lined").unwrap();
+    let row = data.rows.iter().find(|r| r.kind == ob_studio::changes::map::RACE && r.key.ends_with("lined")).expect("the race row");
+    let v = row.values.iter().find(|v| v.field == "ai_line").expect("an AI line value");
+    assert_eq!(super::value_text("ai_line", v.yours.as_ref().unwrap()), "3 points");
+    assert_eq!(super::field_name("ai_line"), "AI line");
+    let other = load(&d, "harbour-edits").unwrap();
+    let plain = other.rows.iter().find(|r| r.kind == ob_studio::changes::map::RACE).unwrap();
+    assert!(plain.values.iter().all(|v| v.field != "ai_line"), "a race without a line shows no such row");
+    let _ = std::fs::remove_dir_all(&d);
+}

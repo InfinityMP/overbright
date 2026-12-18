@@ -473,6 +473,7 @@ pub const BASE_TRACK: &str = "Base track";
 pub const BACKWARD: &str = "Backward";
 pub const SWITCH_DIRECTION_TIP: &str = "Run the race the other way round on its base track, as one undo step; the simulation itself changes nothing";
 pub const CHECKPOINTS: &str = "Checkpoints";
+pub const AI_LINE: &str = "AI line";
 pub const START_GRID: &str = "Start grid";
 pub const RACE: &str = "Race";
 pub const IMAGE: &str = "Image";
@@ -2118,6 +2119,7 @@ pub const ALL: &[&str] = &[
     BACKWARD,
     SWITCH_DIRECTION_TIP,
     CHECKPOINTS,
+    AI_LINE,
     START_GRID,
     RACE,
     IMAGE,

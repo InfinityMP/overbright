@@ -87,6 +87,7 @@ and the career's own names ([career.md](career.md)).
 | `trigger` | array<table> | – | no | `[]` | Route triggers (chunk `0x3414A`) in original order, which is sorted by `kind` (RTE.4). |
 | `barrier` | array<table> | – | no | `[]` | Barriers (`0x3414D`) in original order. |
 | `checkpoints` | array<table> | – | no | `[]` | Checkpoint lists (`0x3414C`) in original order. |
+| `ai_line` | array<vec2> | m | no | `[]` | `ai` (repeated; since `ob.race/1.1`): the racing line the opponents drive, world x, y in driving order; at most 256 points. Fewer than 2: not used (the base track's racing line stays). A loop closes it from the last point back to the first. A file with this field declares `ob.race/1.1`; a writer keeps `1.0` for a race without one, so such a file is unchanged. |
 | `extras` | table | – | no | – | conventions §9. |
 
 **`trigger`** — one record of `0x3414A` (verified layout, `crates/ob-menus/src/frontend/career/triggers.rs:44`; record size
@@ -475,7 +476,7 @@ and markers are put on the ground at load, as the game does with its own markers
 **Race digest.** The *race digest* is the `xxh3-128` of this UTF-8 text, built from the fields that change how the
 race drives (the same set the map editor's fingerprint takes, `validate::fingerprint` in `crates/ob-studio-gui/src/editor/validate.rs`; the name is not part of
 it): a first line `ob.race-digest/1`, then `track=<n>`, `backward=<true|false>`, `mode=<mode>`, `laps=<n>`, one
-`checkpoint=<x> <y>` per checkpoint, one `grid=<x> <y> <z> <h>` per grid slot, `start=<x> <y> <z> <h>` and
+`checkpoint=<x> <y>` per checkpoint, one `ai=<x> <y>` per AI line point (after the checkpoints, none when there is no line), one `grid=<x> <y> <z> <h>` per grid slot, `start=<x> <y> <z> <h>` and
 `finish=<x> <y> <z> <h>` when present; each line ends in LF; floats in the shortest form that round-trips as binary32
 (conventions §3.4); defaults are applied (`laps`, `backward`) but the default grid, start and finish are not
 expanded. Studio's **tested** mark ([manifest.md](manifest.md) §3, `[[tested]]`) stores `race_digest`: this race
@@ -532,6 +533,9 @@ grid = [
   items go after the originals (layering §3.3), so original record ids, junction slots and trigger order keep their
   meaning. `ob.race` 1.1 may then add `close_groups` / `open_groups` (barrier groups switched for the race) and
   `network` (another track's network). Until then these names are reserved and a reader refuses them (CONV.4).
+  `ob.race/1.1`'s `ai_line` (a race's own racing line, §3.7) is the part of this that exists: it is a plain list on
+  the race, applied by the race set-up to the base track's route at load, so it needs no `routes/` file; the
+  `routes/` rule above still stands, and `ob.route-edits` (shared lines, records joined to original roads) is not implemented.
 - **Extension point (AI tuning).** A minor version may add named TOML fields for the known parts of `ai_tuning`
   (skill rows, block rows, catch-up scales, traffic spacing); a pack then merges those fields, and the `.bin`
   record stays the base. Until then the field names are reserved.

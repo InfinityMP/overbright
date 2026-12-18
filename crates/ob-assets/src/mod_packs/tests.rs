@@ -5,6 +5,7 @@ use glam::{Mat3, Vec3};
 use ob_asset_format::modpack::{self, BaseId};
 
 use super::*;
+use super::content::read_race;
 use crate::tools::map::{PropLook, TextureSwap};
 use ob_map::tools::map::format::{MapMod, PropEdit, PropRef};
 
@@ -1487,6 +1488,62 @@ fn added_cars_go_through_the_one_registry() {
     std::fs::remove_file(mods_dir().join(modpack::ORDER_FILE)).unwrap();
     mount(&[]);
     for d in [home, cache] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+fn line_race() -> MapMod {
+    use ob_map::tools::map::format::{CustomRace, RaceKind};
+    let mut m = full_mod();
+    let mut r = CustomRace::new("lined", 4001, RaceKind::Circuit);
+    r.checkpoints = vec![glam::Vec2::new(0.0, 0.0), glam::Vec2::new(50.0, 0.25)];
+    r.ai_line = vec![glam::Vec2::new(1.5, 2.0), glam::Vec2::new(-30.25, 4.125), glam::Vec2::new(10.0, 90.5)];
+    m.races.push(r);
+    m
+}
+
+#[test]
+fn an_ai_line_goes_through_a_pack_and_back_and_a_race_without_one_is_written_as_before() {
+    let _serial = serial();
+    let home = scratch("ai-home");
+    ob_core::platform::dirs::set_thread_data_home(home.clone());
+    let cache = scratch("ai-cache");
+    let _c = ob_core::cache::override_dir(cache.clone());
+    set_base(None);
+    let maps = scratch("ai-maps");
+    let m = line_race();
+    make(&maps, "lined", &m, false);
+    let out = scratch("ai-out");
+    let o = ExportOpts { derived_ok: true, ..opts() };
+    export_map_mod(&maps, "lined", &out, None, &o).unwrap();
+    modpack::import(&mods_dir(), &out.join("lined-1.0.0.obpk"), &engine()).unwrap();
+    modpack::set_enabled(&mods_dir(), "lined", true).unwrap();
+    let back = mount(&[]).mods.into_iter().find(|x| x.0 == "lined").unwrap().1;
+    let root = root_of("lined").unwrap();
+    // The race with a line is an ob.race/1.1 file with its `ai_line`; the race without one is the 1.0 file as always.
+    let with = std::fs::read_to_string(root.join("races/lined.toml")).unwrap();
+    assert!(with.starts_with("schema = \"ob.race/1.1\"\n") && with.contains("ai_line = [[1.5, 2.0], [-30.25, 4.125], [10.0, 90.5]]\n"), "{with}");
+    let without = std::fs::read_to_string(root.join("races/sprint.toml")).unwrap();
+    assert!(without.starts_with("schema = \"ob.race/1.0\"\n") && !without.contains("ai_line"), "{without}");
+    // The pack read back is the same race, line included; the others are unchanged.
+    for r in &m.races {
+        let b = back.races.iter().find(|b| b.id == r.id).unwrap();
+        assert_eq!(b.ai_line, r.ai_line, "{}", r.id);
+        assert_eq!(b.checkpoints, r.checkpoints);
+    }
+    // The Changes page's layer carries the line, and only for the race that has one.
+    let (_, _, races) = layers(&back, "lined");
+    let has = |id: &str| races.entries.iter().find(|e| e.key.ends_with(id)).unwrap().fields.contains_key("ai_line");
+    assert!(has(":lined") && !has(":sprint"));
+    // The race files are read by the format's own reader too: a 1.0 file with a line, or a 1.2 file, is refused.
+    assert!(read_race(&with.replace("ob.race/1.1", "ob.race/1.0"), "lined").unwrap_err().contains("ai_line"));
+    assert!(read_race(&with.replace("ob.race/1.1", "ob.race/1.2"), "lined").unwrap_err().contains("newer Overbright"));
+    assert!(read_race(&with.replace("[10.0, 90.5]", "[10.0]"), "lined").is_err());
+    // The same export twice is the same bytes.
+    let a = std::fs::read(out.join("lined-1.0.0.obpk")).unwrap();
+    export_map_mod(&maps, "lined", &out, None, &o).unwrap();
+    assert_eq!(a, std::fs::read(out.join("lined-1.0.0.obpk")).unwrap());
+    for d in [home, cache, maps, out] {
         let _ = std::fs::remove_dir_all(d);
     }
 }

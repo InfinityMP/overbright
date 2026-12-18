@@ -694,6 +694,11 @@ any race. Every other record, the traffic roads included, stays as the base trac
 road network itself and a line for a race on roads that the base track's route does not cover are not editable yet.
 The racers' start search uses the line's points as the start points, so the grid should be on or near the line.
 
+In a mod pack the line is the race file's `ai_line` (`ob.race/1.1`, [roads-ai.md](asset-format/roads-ai.md) 3.7): export and import carry it,
+and Studio's Changes page shows it as an "AI line" row of the race. A race without a line is written as `ob.race/1.0`,
+byte for byte as before, so an older Overbright still reads it; a pack with a line is refused by an Overbright that
+does not know `ob.race/1.1`, or (an Overbright from before that check) its race would run on the base line.
+
 ## Collision
 
 The Collision submenu of the View menu draws the game's collision over the 3D view, the top overview and the

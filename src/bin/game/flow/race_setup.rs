@@ -886,6 +886,53 @@ pub(crate) mod map_test_tests {
     use ob_map::tools::map::format::{CustomRace, MapMod, RaceKind};
     use ob_map::tools::map::store;
 
+    /// The mod `m` as the player gets it from a friend: exported to a pack, imported into the mods folder, switched on
+    /// and read back through the mounting the game uses (`mount_all`). The test thread's sandbox holds it all.
+    pub(crate) fn through_pack(m: &MapMod, id: &str) -> MapMod {
+        use ob_assets::mod_packs as packs;
+        let maps = store::maps_dir();
+        assert!(maps.starts_with(std::env::temp_dir()), "not the test's own maps folder: {}", maps.display());
+        // Saved as a folder that is not switched on (so the pack, not the folder, is what the game reads).
+        store::save(&maps, id, m).unwrap();
+        let out = maps.join("pack-out");
+        std::fs::create_dir_all(&out).unwrap();
+        let o = packs::ExportOpts { version: semver::Version::new(1, 0, 0), licence: None, derived_ok: true, build: "test".into() };
+        let e = packs::export_map_mod(&maps, id, &out, None, &o).unwrap();
+        packs::set_base(None);
+        ob_asset_format::modpack::import(&packs::mods_dir(), &e.to, &packs::engine()).unwrap();
+        ob_asset_format::modpack::set_enabled(&packs::mods_dir(), id, true).unwrap();
+        let got = packs::mount_all(&maps).into_iter().find(|x| x.0 == id).expect("the pack is mounted").1;
+        // Switched off again: the caller runs what it was given, once.
+        ob_asset_format::modpack::set_enabled(&packs::mods_dir(), id, false).unwrap();
+        got
+    }
+
+    /// A custom race's AI line goes through a pack and the opponents get the same route from it: the line as the pack
+    /// gives it is the line as it was drawn (bit for bit), so the route file the race set-up makes from it is the same.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod and a pack)"
+    )]
+    fn a_pack_gives_the_opponents_the_same_route_as_the_map_mod() {
+        use glam::Vec2;
+        let _game = Game::new().unwrap(); // puts this test thread into its own data folder
+        let mut race = CustomRace::new("lined", 4001, RaceKind::Circuit);
+        race.checkpoints = vec![Vec2::new(0.0, 0.0), Vec2::new(50.0, 0.1)];
+        race.ai_line = vec![Vec2::new(0.1, 0.2), Vec2::new(200.3, -0.7), Vec2::new(200.0, 199.9), Vec2::new(-0.25, 200.5)];
+        let m = MapMod { name: "Lined".into(), races: vec![race.clone()], ..Default::default() };
+        let back = through_pack(&m, "lined-pack");
+        let got = &back.races[0];
+        assert_eq!(got.ai_line, race.ai_line);
+        for loops in [true, false] {
+            let (mut a, mut b) = (ob_formats::formats::ai_routes::RouteFile::default(), ob_formats::formats::ai_routes::RouteFile::default());
+            ob_sim::ai::route::custom_line::apply(&mut a, &race.ai_line, loops);
+            ob_sim::ai::route::custom_line::apply(&mut b, &got.ai_line, loops);
+            assert!(!a.records.is_empty());
+            assert_eq!(format!("{a:?}"), format!("{b:?}"), "loops {loops}: the same route");
+        }
+    }
+
     /// A mod in this test's data folder holding a short sprint over the
     /// first three checkpoints of a career sprint's track. The data folder
     /// is the test thread's sandbox (`test_isolation`, only with
@@ -1094,8 +1141,12 @@ pub(crate) mod map_test_tests {
                 shifted.insert(0, shifted[0] - d * 40.0);
                 if with_line {
                     race.ai_line = shifted.clone();
+                    // The race reaches the game through an exported and imported pack, as a friend's copy would: the
+                    // map folder is then written from what the pack gave (the same race), not from the drawn one.
                     let m = MapMod { name: "Test".into(), races: vec![race.clone()], ..Default::default() };
-                    store::save(&store::maps_dir(), &folder, &m).unwrap();
+                    let given = through_pack(&m, &format!("pack-{folder}"));
+                    assert_eq!(given.races[0].ai_line, shifted, "the pack keeps the drawn line");
+                    store::save(&store::maps_dir(), &folder, &given).unwrap();
                     ob_assets::tools::map::reload_active();
                 }
                 game.profile = None;

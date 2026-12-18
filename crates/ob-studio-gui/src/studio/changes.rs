@@ -383,7 +383,7 @@ fn open_write(maps: &Path, folder: &str) -> Result<History> {
 
 /// Where a field sits among an item's rows: where it is, how it turns, what it is, then the rest.
 pub fn field_rank(field: &str) -> usize {
-    const ORDER: [&str; 11] = [
+    const ORDER: [&str; 12] = [
         "name",
         "type",
         "position",
@@ -394,6 +394,7 @@ pub fn field_rank(field: &str) -> usize {
         "laps",
         "backward",
         "checkpoints",
+        "ai_line",
         "grid",
     ];
     ORDER.iter().position(|f| *f == field).unwrap_or(ORDER.len())
@@ -413,6 +414,7 @@ pub fn field_name(field: &str) -> String {
         "backward" => words::t(words::BACKWARD).into(),
         "checkpoints" => words::t(words::CHECKPOINTS).into(),
         "grid" => words::t(words::START_GRID).into(),
+        "ai_line" => words::t(words::AI_LINE).into(),
         "race" => words::t(words::RACE).into(),
         "image" => words::t(words::IMAGE).into(),
         other => {
@@ -1402,6 +1404,9 @@ fn race_as_one(r: Row) -> Row {
     }
     if let Some(toml::Value::Array(a)) = get("checkpoints") {
         parts.push(home_plural(a.len(), "checkpoint", "checkpoints"));
+    }
+    if let Some(toml::Value::Array(a)) = get("ai_line") {
+        parts.push(format!("AI line of {}", home_plural(a.len(), "point", "points")));
     }
     if let Some(toml::Value::Integer(n)) = get("track") {
         parts.push(format!("base track {n}"));

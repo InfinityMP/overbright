@@ -23,6 +23,9 @@ use ob_map::tools::map::store;
 
 pub const PLACEMENTS_SCHEMA: &str = "ob.placements/1.0";
 pub const RACE_SCHEMA: &str = "ob.race/1.0";
+/// The schema of a race with an AI line (`ai_line` came with 1.1); a race without one keeps 1.0, so its file is the
+/// same bytes as before and an older Overbright reads it.
+pub const RACE_SCHEMA_AI_LINE: &str = "ob.race/1.1";
 /// Where the world's texture images are in a pack (every region).
 pub const WORLD_IMAGES: &str = "world/_any/textures/images";
 /// Where the cars' texture images are in a pack (every car).
@@ -125,7 +128,7 @@ fn spot(s: &Spot) -> String {
 fn race_text(r: &CustomRace) -> String {
     let mut t = format!(
         "schema = {}\nid = {}\nname = {}\ntrack = {}\nbackward = {}\nmode = {}\nlaps = {}\n",
-        q(RACE_SCHEMA),
+        q(if r.ai_line.is_empty() { RACE_SCHEMA } else { RACE_SCHEMA_AI_LINE }),
         q(&r.id),
         q(&r.name),
         r.track,
@@ -135,6 +138,10 @@ fn race_text(r: &CustomRace) -> String {
     );
     let pts: Vec<String> = r.checkpoints.iter().map(|p| format!("[{}, {}]", num(p.x), num(p.y))).collect();
     t += &format!("checkpoints = [{}]\n", pts.join(", "));
+    if !r.ai_line.is_empty() {
+        let ai: Vec<String> = r.ai_line.iter().map(|p| format!("[{}, {}]", num(p.x), num(p.y))).collect();
+        t += &format!("ai_line = [{}]\n", ai.join(", "));
+    }
     if let Some(s) = &r.start {
         t += &format!("start = {}\n", spot(s));
     }
@@ -242,6 +249,14 @@ pub fn read_placements(text: &str, region: &str) -> Result<Vec<PropEdit>, String
 pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
     let what = format!("races/{id}.toml");
     let t = table(text, &what, RACE_SCHEMA)?;
+    let minor = t.get("schema").and_then(toml::Value::as_str).and_then(|s| s.rsplit('.').next()).and_then(|m| m.parse::<u32>().ok());
+    match minor {
+        Some(0 | 1) => {}
+        _ => return Err(format!("{what}: made by a newer Overbright (its schema is {:?}); update Overbright to read it", t["schema"])),
+    }
+    if minor == Some(0) && t.contains_key("ai_line") {
+        return Err(format!("{what}: `ai_line` needs schema ob.race/1.1"));
+    }
     let bad = |k: &str| format!("{what}: `{k}` is missing or not right");
     let get = |k: &str| t.get(k);
     let have = get("id").and_then(toml::Value::as_str).unwrap_or_default();
@@ -260,6 +275,13 @@ pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
     for p in get("checkpoints").and_then(toml::Value::as_array).into_iter().flatten() {
         let a = floats(p, 2).ok_or_else(|| bad("checkpoints"))?;
         r.checkpoints.push(Vec2::new(a[0], a[1]));
+    }
+    for p in get("ai_line").and_then(toml::Value::as_array).into_iter().flatten() {
+        let a = floats(p, 2).ok_or_else(|| bad("ai_line"))?;
+        r.ai_line.push(Vec2::new(a[0], a[1]));
+    }
+    if r.ai_line.len() > ob_map::tools::map::format::MAX_AI_LINE {
+        return Err(format!("{what}: an AI line has at most {} points", ob_map::tools::map::format::MAX_AI_LINE));
     }
     r.grid.clear();
     for s in get("grid").and_then(toml::Value::as_array).into_iter().flatten() {
