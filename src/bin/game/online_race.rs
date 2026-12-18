@@ -81,6 +81,9 @@ pub(crate) struct OnlinePlay {
     car: Option<u16>,
     /// The drift score this game reported at its finish (score races only), for the HUD's line.
     pub(crate) reported_score: Option<u32>,
+    /// The race time this game reported at its finish (ms), kept for the harness's report: the results may arrive in
+    /// the frame after the report (the last finisher's, over a fast link), before a tick shows `Stage::Finished`.
+    pub(crate) reported_time_ms: Option<u32>,
 }
 
 impl OnlinePlay {
@@ -408,6 +411,7 @@ impl Game {
         self.online_play.racers = racers;
         self.online_play.order = RaceOrder::default();
         self.online_play.reported_score = None;
+        self.online_play.reported_time_ms = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
@@ -503,6 +507,7 @@ impl Game {
             _ => None,
         };
         self.online_play.reported_score = score;
+        self.online_play.reported_time_ms = Some(time_ms);
         if let Some(n) = self.online_play.net.as_ref() {
             match score {
                 Some(points) => n.finish_value(RaceValue::Score(points)),

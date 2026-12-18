@@ -1268,6 +1268,16 @@ impl Net {
         self.server.take().map(|(h, _)| h)
     }
 
+    /// Poses the current connection took in (a new connection after a takeover starts again from 0).
+    pub(crate) fn poses_received(&self) -> u64 {
+        self.client.stats().poses_received
+    }
+
+    /// Everybody holds the successor's key (#718): the host may go now without the room ending.
+    pub(crate) fn handover_ready(&self) -> bool {
+        self.client.handover_ready()
+    }
+
     /// Tests: the client's connection.
     #[cfg(test)]
     pub(crate) fn client(&self) -> &Client {
