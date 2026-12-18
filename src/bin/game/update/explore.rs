@@ -1,6 +1,8 @@
 use super::{Flow, TickControls, career_view};
-use crate::sim::session::{EncounterTick, SceneTick};
+use ob_world::session::{EncounterTick, SceneTick};
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::AiData;
 use ob_core::game_rng::GameRng;
 
 /// The career's side of free roam's tick on the world (`ob_world::RoamCareer`): the game's profile and data, its

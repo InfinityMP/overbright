@@ -208,7 +208,7 @@ const U16: Ty = Ty::Def("u16", &Ty::Int { min: 0, max: 65535 });
 const U32: Ty = Ty::Def("u32", &Ty::Int { min: 0, max: u32::MAX as i64 });
 const SOLID: Ty = Ty::Ref("solid", &TEXT);
 const RACE_KIND: Ty = Ty::Enum(&["circuit", "sprint", "streetx", "drift"]);
-const PART: Ty = Ty::Enum(&["checkpoint", "grid", "start", "finish"]);
+const PART: Ty = Ty::Enum(&["checkpoint", "grid", "start", "finish", "ai_line"]);
 /// A JSON value of the shape the command's summary names (a whole race, a list of edits).
 const JSON: Ty = Ty::Def("json", &Ty::Extras);
 const KEY: Field = f("key", TEXT, Req::Yes, "Object");
@@ -378,7 +378,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "race.point.add",
         kind: CommandKind::Edit,
-        summary: "Add a checkpoint or grid slot, or place the start or finish line",
+        summary: "Add a checkpoint, grid slot or AI line point, or place the start or finish line",
         args: &[RACE_ID, POINT_PART, POINT_INDEX, AT, HEADING],
     },
     Command {

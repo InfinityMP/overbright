@@ -284,7 +284,7 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
         // No car named: the car it was raced with, not the local profile's.
         t.garage = ob_map::tools::map::sim::portable::Garage::decode(&header.garage).ok();
     }
-    t.channels = crate::enh::sim_stream::Channels { drive: true, hash: true, inputs: true, ai: false };
+    t.channels = ob_world::stream::Channels { drive: true, hash: true, inputs: true, ai: false };
     let t = &t;
     game.rng = ob_core::game_rng::GameRng::boot(header.seed);
     game.boot_draws();

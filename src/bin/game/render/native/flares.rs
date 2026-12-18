@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::SceneCrowd;
 
 /// The flare pools for this frame: 0x48AC00 (the last frame's end:
 /// emptied; the blink, stepped by the frame time on the tick

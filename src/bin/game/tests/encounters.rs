@@ -1,4 +1,10 @@
 use crate::*;
+use ob_world::ai::mover::belt_car_position;
+use ob_world::ai::racer::{ThinkCtx, road_car};
+use ob_world::ai::rival::HOLD_TICKS;
+use ob_world::encounters::encounter_class;
+use ob_world::encounters::ai::{EncounterCar, EncounterThinkIn, encounter_mover_kind, encounter_mover_timers, encounter_racer_think, encounter_world_notice, reset_encounter};
+use ob_world::explore::{step_explore, step_explore_traced};
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

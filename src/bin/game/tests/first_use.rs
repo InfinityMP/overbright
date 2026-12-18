@@ -15,6 +15,7 @@
 //! drops' pass are made at the load whatever the weather, `WorldRenderer::warm_drive`,
 //! `PostFx::warm_frame`, but no frame here rains); the shops' garage scenes.
 use super::*;
+use ob_world::race::EXPLORE_REGION;
 
 const SIZE: (u32, u32) = (320, 240);
 

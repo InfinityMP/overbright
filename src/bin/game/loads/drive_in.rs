@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::progress::Progress;
 
 impl Game {
     /// Load `region` (keeping the current one when it matches) with the

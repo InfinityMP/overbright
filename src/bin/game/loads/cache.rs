@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 /// Values computed once a run for their key, by whichever thread asks
 /// first; a thread asking while one is being computed waits for it (the

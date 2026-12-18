@@ -4,6 +4,7 @@
 use crate::online_net::{Link, LocalCar, Net, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::Stage;
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 use ob_net::JoinCode;
 use ob_net_proto::{Activity, FinishStatus, RaceMode, RacePhase, RaceSetup, RaceValue};
 use ob_presence::RemotePlayers;

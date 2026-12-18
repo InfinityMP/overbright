@@ -48,6 +48,8 @@ pub const MAX_PROPS: usize = 50_000;
 pub const MAX_RACES: usize = 256;
 /// A race's checkpoints: at most this many (2 or more to be raced).
 pub const MAX_CHECKPOINTS: usize = 64;
+/// A race's AI line (the racing line the opponents drive, `ai` keys): at most this many points.
+pub const MAX_AI_LINE: usize = 256;
 /// A race's start grid holds at most 8 slots (two rows of four, as the
 /// game's markers).
 pub const MAX_GRID: usize = 8;
@@ -538,6 +540,11 @@ pub struct CustomRace {
     pub grid: Vec<Spot>,
     pub start: Option<Spot>,
     pub finish: Option<Spot>,
+    /// The racing line the opponents drive (world x, y, in driving order; a circuit closes it back to the first
+    /// point). Empty: the base track's own racing line (native). Two or more points make the line
+    /// ([`super::ai_line`]); left out of the JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "glam_json::vec2s")]
+    pub ai_line: Vec<Vec2>,
 }
 
 impl CustomRace {
@@ -553,6 +560,7 @@ impl CustomRace {
             grid: Vec::new(),
             start: None,
             finish: None,
+            ai_line: Vec::new(),
         }
     }
 }
@@ -1101,7 +1109,7 @@ impl MapMod {
     }
 
     fn parse_race(b: &Block, fixes: Option<&mut Vec<String>>) -> Result<CustomRace, FormatError> {
-        b.check_keys(&["id", "name", "track", "backward", "mode", "laps", "checkpoint", "grid", "start", "finish"])?;
+        b.check_keys(&["id", "name", "track", "backward", "mode", "laps", "checkpoint", "grid", "start", "finish", "ai"])?;
         let (id, il) = b.need("id")?;
         if !valid_id(id) {
             return err(il, format!("`{id}` is not a race id (a-z, 0-9, - and _, at most 40)"));
@@ -1145,6 +1153,12 @@ impl MapMod {
                 b.line,
                 format!("a race has at most {MAX_CHECKPOINTS} checkpoints, it has {}", r.checkpoints.len()),
             );
+        }
+        for (v, l) in b.all("ai") {
+            if r.ai_line.len() == MAX_AI_LINE {
+                return err(l, format!("an AI line has at most {MAX_AI_LINE} points"));
+            }
+            r.ai_line.push(Vec2::from_array(floats::<2>(v, l)?));
         }
         for (v, l) in b.all("grid") {
             if r.grid.len() == MAX_GRID {
@@ -1250,6 +1264,9 @@ impl MapMod {
             }
             if let Some(p) = &r.finish {
                 let _ = writeln!(s, "finish = {}", spot(p));
+            }
+            for a in &r.ai_line {
+                let _ = writeln!(s, "ai = {} {}", a.x, a.y);
             }
         }
         for e in &self.collision {

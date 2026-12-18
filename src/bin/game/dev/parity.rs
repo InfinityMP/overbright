@@ -9,6 +9,9 @@
 //! keys held as the plan says, recording each frame's state before its
 //! inputs and update, as the original's cave does (the maintainer's tool `cave.s`).
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::Race;
+use ob_world::traffic::TrafficCar;
 
 /// One recorded field: its scope (car or global), TSV name, clone accessor
 /// and whether only AI racers have it.
@@ -846,7 +849,7 @@ const ENC_HEADER: &str = "wall\tclock\tworld_n\trace_type\tslot\tcar\tname\tmove
 /// state and the action's speed; the player's centre of mass, velocity
 /// and forward.
 fn enc_rows(game: &Game, out: &mut String) {
-    use crate::belt_car_position;
+    use ob_world::ai::mover::belt_car_position;
     let (Some(e), Some(d)) = (game.sim.encounters.as_ref(), game.sim.drive.as_ref()) else { return };
     let f3 = |v: Vec3| format!("{:.3},{:.3},{:.3}", v.x, v.y, v.z);
     let player = (f3(belt_car_position(&d.car, &d.state)), f3(d.state.velocity), f3(d.state.forward()));
@@ -885,8 +888,8 @@ fn enc_rows(game: &Game, out: &mut String) {
     }
 }
 
-fn nfsu2_mover(c: &crate::sim::encounters::ai::EncounterCar) -> u32 {
-    crate::sim::encounters::ai::encounter_mover_kind(c)
+fn nfsu2_mover(c: &ob_world::encounters::ai::EncounterCar) -> u32 {
+    ob_world::encounters::ai::encounter_mover_kind(c)
 }
 
 /// The encounter approach: an encounter car out, both cars put on

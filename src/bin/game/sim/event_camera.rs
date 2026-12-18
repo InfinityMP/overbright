@@ -1,4 +1,6 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::ShopRun;
 
 /// The view leaves the player's own car out (bumper and driver always, the
 /// hood while looking back: `ChaseCamera::hides_car`, the chase mover's

@@ -268,6 +268,19 @@ if [ "$SET" != shots ]; then
   while IFS= read -r l; do say "  $l"; skip_private "selftest: ${l#SKIP: }"; done < <(grep -E '^SKIP: ' "$O/selftest.log")
 fi
 
+# ---- the game on a generated test set (test_set.sh, docs/developing/checks.md "The test city", issue #92) ----
+# The game starts on a folder `ob-testcity` generated alone (the original's folder masked by an empty one), races two
+# laps with the autopilot at 30, 60, 120 and 200 drawn frames a second with one result, and draws three pictures.
+if [ "$SET" != shots ]; then
+  run test_set_build 1800 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+  if [ $RC != 0 ]; then tail -5 "$O/test_set_build.log" | tee -a "$OUT"; fail test_set_build
+  else
+    run test_set 900 "$HERE/test_set.sh" "$BIN" "$CARGO_TARGET_DIR/$CK_PDIR/examples/gen" "$O/test_set"
+    say "test_set rc=$RC ${STEP_S[test_set]} s: $(grep -E '^TEST SET: ' "$O/test_set.log" | tail -1 | cut -c11-200)"
+    [ $RC = 0 ] || { tail -3 "$O/test_set.log" | cut -c1-240 | tee -a "$OUT"; fail test_set; }
+  fi
+fi
+
 # ---- prepare (docs/developing/prepare.md): game --prepare on empty folders, twice, a first load, a killed run ----
 if [ "$SET" != shots ]; then
   run prepare 900 "$HERE/prepare.sh" "$O/prepare" "$BIN"

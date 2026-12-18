@@ -1,6 +1,7 @@
 //! Outrun Road Gap (`enh.outrun_road_gap`, opt-in, not native; docs/notes/outrun/gap-measure.md): the outrun's
 //! gap along the leader's path instead of the original's straight car-to-car line.
 use crate::*;
+use ob_world::encounters::{Encounters, Outrun};
 
 /// The leader's U bend: 100 m north, 70 m east, 100 m south at 30 m/s, a chaser parked at its start. The
 /// gap the race reads each frame at display rate `fps` with the option `on`: every frame's gap, and the

@@ -86,6 +86,13 @@ pub fn tree(races: &mut Races, s: &mut EditorState, ui: &mut egui::Ui) {
                         if r.finish.is_some() {
                             row(ui, "Finish line".into(), RacePoint { part: RacePart::Finish, index: 0 }, None);
                         }
+                        // The racing line the opponents drive: its points are picked in the view.
+                        if r.ai_line.is_empty() {
+                            ui.label(egui::RichText::new("AI line: the base track's").small().color(rgb(t.dim)));
+                        } else {
+                            let note = if r.ai_line.len() == 1 { "1 point: add one more".into() } else { format!("{} points", r.ai_line.len()) };
+                            row(ui, "AI line".into(), RacePoint { part: RacePart::AiLine, index: 0 }, Some((note, rgb(t.dim))));
+                        }
                     });
             }
             if ui.button("New race…").clicked() {

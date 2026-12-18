@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::SceneCar;
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

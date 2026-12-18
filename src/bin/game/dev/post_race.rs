@@ -11,6 +11,8 @@
 //! of the display's vblanks (at the run's rate; 60 and 75 Hz for the
 //! uncapped runs) show no newer state than the one before.
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
+use ob_world::race::frame::reset_to_road;
 
 /// The most a drawn frame's world time may move off its real length (the
 /// 29/30/31 and 60/61-tick updates alone give ±3 %).

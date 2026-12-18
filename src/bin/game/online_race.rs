@@ -14,6 +14,7 @@ use crate::online_net::{LocalCar, Net, NetEvent, OnlineConfig, PoseSeen, ResultL
 use ob_net_proto::{RaceMode, RaceSetup, RaceValue, Scoring, race_options};
 use ob_server::{TrackRules, TrackTable};
 use crate::*;
+use ob_world::progress::Progress;
 use ob_net_proto::{Activity, FinishStatus};
 use ob_render::render::display::UiFrame;
 use std::collections::BTreeMap;
@@ -395,7 +396,7 @@ impl Game {
         }
         let lead = match &self.mode {
             Mode::Race(r) if r.timing.origin < 0.0 => -r.timing.origin,
-            _ => crate::sim::race::COUNTDOWN,
+            _ => ob_world::race::COUNTDOWN,
         };
         // The game's own grid slots: each racer on the slot its place in the server's list says (the humans in
         // racer order, as the original numbers them: 0x5264B0).

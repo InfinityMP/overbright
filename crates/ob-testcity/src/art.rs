@@ -51,8 +51,18 @@ fn grey(base: i32, noise: u32, spread: i32) -> u8 {
     (base + (noise & 0xFF) as i32 * spread / 256 - spread / 2).clamp(0, 255) as u8
 }
 
-/// The textures of the city, in a fixed order.
+/// The textures of the city, in a fixed order. The engine's world shader brightens its textures (the original's art is
+/// authored dark), so these are made half as bright as they are meant to look.
 pub fn textures() -> Vec<Texture> {
+    let mut v = raw_textures();
+    for t in &mut v {
+        let halved: Vec<u8> = t.data.chunks_exact(4).flat_map(|p| [p[0] / 2, p[1] / 2, p[2] / 2, p[3]]).collect();
+        t.data = halved.into();
+    }
+    v
+}
+
+fn raw_textures() -> Vec<Texture> {
     vec![
         // Dark grey asphalt with a dashed centre line.
         make(ASPHALT, 1, |x, y, h| {

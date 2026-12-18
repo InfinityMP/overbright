@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::explore::step_explore;
 
 impl Game {
     /// n of the cover's file: the milestones of the kind (1 / 3 magazines,

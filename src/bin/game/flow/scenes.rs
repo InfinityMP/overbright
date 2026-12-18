@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::{EXPLORE_REGION, Race, SceneCar, SceneCrowd, ShopRun};
 
 impl Game {
     /// 0x4995A0, the drive-in's end (or the entry with no scene): with
@@ -125,12 +126,12 @@ impl Game {
         // The scene's step is the simulation's (`Session::scene_frame`);
         // its end comes back for the flow (`shop_scene_end`).
         let camera = self.settings.players[0].camera;
-        if let Some(sim::session::SceneTick::Ended(run)) = self.sim_session().world.scene_frame(dt, camera) {
+        if let Some(ob_world::session::SceneTick::Ended(run)) = self.sim_session().world.scene_frame(dt, camera) {
             self.shop_scene_end(*run, dt);
         }
     }
 
-    /// A shop scene's end (`sim::session::SceneTick::Ended`, acted
+    /// A shop scene's end (`ob_world::session::SceneTick::Ended`, acted
     /// on where `shop_scene_frame` acted on it before): the flow it opens,
     /// then the run handed to the audio's tail on a stepping frame.
     pub(crate) fn shop_scene_end(&mut self, run: ShopRun, dt: f32) {

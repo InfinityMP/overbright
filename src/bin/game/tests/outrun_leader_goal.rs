@@ -2,6 +2,7 @@
 //! leader.
 
 use crate::*;
+use ob_world::encounters::Outrun;
 use ob_sim::ai::encounter_controller::EncounterGoal::{Chase, Lead, RoadRace};
 
 /// Native (0x42EDF0 state 4 while race type 7, 0x42EF04..0x42EF36 →

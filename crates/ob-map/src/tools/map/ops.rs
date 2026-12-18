@@ -36,10 +36,12 @@ pub enum RacePart {
     Grid,
     Start,
     Finish,
+    /// A point of the race's AI line (`ai_line`): the racing line its opponents drive.
+    AiLine,
 }
 
 impl RacePart {
-    pub const ALL: [RacePart; 4] = [RacePart::Checkpoint, RacePart::Grid, RacePart::Start, RacePart::Finish];
+    pub const ALL: [RacePart; 5] = [RacePart::Checkpoint, RacePart::Grid, RacePart::Start, RacePart::Finish, RacePart::AiLine];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -47,6 +49,7 @@ impl RacePart {
             RacePart::Grid => "Start grid",
             RacePart::Start => "Start line",
             RacePart::Finish => "Finish line",
+            RacePart::AiLine => "AI line",
         }
     }
 }
@@ -428,6 +431,13 @@ impl Op {
                 }
                 RacePart::Start => "Place start line".into(),
                 RacePart::Finish => "Place finish line".into(),
+                RacePart::AiLine => {
+                    let n = map.races.iter().find(|r| r.id == *race).map_or(0, |r| r.ai_line.len());
+                    match index {
+                        Some(i) if *i < n => format!("Insert AI line point {}", i + 1),
+                        _ => format!("Add AI line point {}", n + 1),
+                    }
+                }
             },
             Op::MovePoint { point, .. } => format!("Move {}", point_name(*point)),
             Op::DeletePoint { point, .. } => format!("Delete {}", point_name(*point)),
@@ -482,6 +492,17 @@ pub fn point_name(p: RacePoint) -> String {
         RacePart::Grid => format!("grid slot {}", p.index + 1),
         RacePart::Start => "start line".into(),
         RacePart::Finish => "finish line".into(),
+        RacePart::AiLine => format!("AI line point {}", p.index + 1),
+    }
+}
+
+/// `text` with its first letter lower case, as a label goes after a verb ("Move checkpoint 3"); a name in capitals
+/// ("AI line point 2") keeps them.
+pub fn lower_first(text: &str) -> String {
+    let mut c = text.chars();
+    match c.next() {
+        Some(f) if !c.clone().next().is_some_and(char::is_uppercase) => f.to_lowercase().chain(c).collect(),
+        _ => text.to_string(),
     }
 }
 
@@ -502,6 +523,7 @@ pub fn max_points(part: RacePart) -> usize {
         RacePart::Checkpoint => MAX_CHECKPOINTS,
         RacePart::Grid => MAX_GRID,
         RacePart::Start | RacePart::Finish => 1,
+        RacePart::AiLine => super::format::MAX_AI_LINE,
     }
 }
 

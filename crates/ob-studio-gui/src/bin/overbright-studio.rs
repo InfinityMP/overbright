@@ -718,6 +718,8 @@ fn run_shot(cli: &Cli) -> Result<()> {
         // Frames so the board is drawn, then N columns right.
         shot::frames(&mut s, size, scale, 2);
         s.career.horizontal(i as i32);
+        // `--row N` (Career): N cards down, so a card with links can be the one shown.
+        s.career.vertical(cli.row.unwrap_or(0) as i32);
         if cli.open_row {
             let _ = s.career.activate();
         }

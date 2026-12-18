@@ -1,4 +1,8 @@
 use crate::*;
+use ob_world::race::RivalKey;
+use ob_world::ai::racer::Field;
+use ob_world::encounters::Encounters;
+use ob_world::race::{AiData, Race};
 
 impl Game {
     /// Load `track`'s route and region and put the player's car on grid
@@ -258,6 +262,14 @@ impl Game {
         race.racers.ai_routes = ob_sim::ai::route::AiRoutes::load(&self.game_data.root, &track, variant & 1 != 0)
             .ok()
             .map(|r| ob_sim::ai::route::AiRoutes { race_coords: true, ..r });
+        // A custom race with an AI line of its own: its opponents drive that line, not the base track's
+        // (docs/modding/map-editor.md, "AI line"). No line, no map race: the original's file as loaded.
+        if let (Some(routes), Some(custom)) = (race.racers.ai_routes.as_mut(), self.sim.map_race.as_ref())
+            && custom.track == track.number
+            && custom.ai_line.len() >= 2
+        {
+            ob_sim::ai::route::custom_line::apply(&mut routes.file, &custom.ai_line, custom.kind.loops());
+        }
         drop(t_routes);
         // The grid order (0x5264B0's argument): a Quick Race's set-up's
         // (0x53FC30's switch: Circuit / Sprint 0x53F160 3 — 2 only with
@@ -382,7 +394,7 @@ impl Game {
         let plan = race.racers.traffic.as_ref().map(|t| {
             let racers: Vec<(Vec2, Vec2)> =
                 race.racers.rivals.iter().map(|r| (r.state.position.truncate(), r.state.velocity.truncate())).collect();
-            let place = crate::sim::traffic::place::DragPlace {
+            let place = ob_world::traffic::place::DragPlace {
                 coord: race.racers.me.along,
                 lane: None,
                 clock: race.timing.clock.min(-1e-3),
@@ -390,7 +402,7 @@ impl Game {
                 start_gap: race.start_gap,
             };
             let me = self.sim.drive.as_ref().map_or(Vec2::ZERO, |d| d.state.position.truncate());
-            crate::sim::traffic::place::traffic_fill_plan(
+            ob_world::traffic::place::traffic_fill_plan(
                 t,
                 t.pool_len(),
                 me,
@@ -411,7 +423,7 @@ impl Game {
         }
         self.traffic_models_draws(placed);
         if let (Some(t), Some(plan), Some(d)) = (race.racers.traffic.as_mut(), plan, self.sim.drive.as_ref()) {
-            crate::sim::traffic::place::traffic_fill_apply(&d.world, t, plan, true, Some(&race.route.road));
+            ob_world::traffic::place::traffic_fill_apply(&d.world, t, plan, true, Some(&race.route.road));
         }
         self.placed_traffic_renderers(race.racers.traffic.iter().flat_map(|t| t.cars.iter().map(|c| (&c.id, &*c.car))));
     }
@@ -762,6 +774,17 @@ impl Game {
         self.start_map_target(t)
     }
 
+    /// A generated test set (`ob_assets::qol::setup::is_test_set`, issue #92) has no menus: the game starts on the grid of
+    /// the set's one event with its first car, as a Quick Race (no save, nothing written).
+    pub(crate) fn start_test_set(&mut self) -> Result<()> {
+        self.profile = None;
+        self.quick.parts = None;
+        self.quick.car = Some(self.game_data.car_types.first().map(|c| c.name.clone()).context("the set has no car")?);
+        let event = self.game_data.career.events.first().map(|e| e.index).context("the set has no event")?;
+        log::info!("test set: racing event {event} with {}", self.quick.car.as_deref().unwrap_or("?"));
+        self.start_race(event, true, false)
+    }
+
     /// The focus of the run `t`: its car by name (`--map-car`; else the
     /// run's own) and the world clock a drive starts at (`--map-clock`).
     /// Refused when the car is not one of the game's.
@@ -1023,6 +1046,110 @@ pub(crate) mod map_test_tests {
         cars.extend(r.racers.rivals.iter().map(|x| (x.slot, off(x.state.heading()))));
         cars.sort_by_key(|x| x.0);
         cars
+    }
+
+    /// The distance from `p` to the nearest point of a polyline.
+    fn off_line(line: &[glam::Vec2], p: glam::Vec2) -> f32 {
+        ob_map::tools::map::race::polyline_distance(line, p).0
+    }
+
+    /// The opponents of a custom race with an AI line drive that line, not the base track's racing line, and do so
+    /// the same at any frame rate: the line is the track's own road shifted 3 m to the left of the way of travel
+    /// (a line the base track does not have, still on the road), and with it the rivals' paths stay within a
+    /// couple of metres of it at 30, 60, 120 and 200 fps while the same race without the line drives the base
+    /// track's own line (more than that off the shifted one), and the rivals' places at one time agree between the
+    /// frame rates.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod)"
+    )]
+    fn the_opponents_drive_the_drawn_ai_line() {
+        use glam::Vec2;
+        // The rivals' places 10 s after the green light, with and without a line, at each frame rate.
+        let mut places: Vec<(f32, bool, Vec<Vec2>)> = Vec::new();
+        for with_line in [false, true] {
+            for fps in [30.0f32, 60.0, 120.0, 200.0] {
+                let mut game = Game::new().unwrap();
+                let folder = format!("test-ai-line-{with_line}-{fps}");
+                let (mut race, native) = sprint_mod(&game, &folder);
+                // The road's first 450 m, in steps of 30 m, 3 m to the left of the way of travel; the road the
+                // race is built on runs through the first checkpoints, so the line is on it.
+                let road = &native.road.points;
+                let mut shifted: Vec<Vec2> = Vec::new();
+                let mut gone = 0.0;
+                for w in road.windows(2) {
+                    let d = (w[1] - w[0]).normalize_or_zero();
+                    if gone == 0.0 || gone >= 30.0 {
+                        shifted.push(w[0] + d.perp() * 3.0);
+                        gone = 0.0;
+                    }
+                    gone += w[0].distance(w[1]);
+                    if shifted.len() > 15 {
+                        break;
+                    }
+                }
+                // Behind the grid too, so the cars are on the line before the start.
+                let d = (shifted[1] - shifted[0]).normalize();
+                shifted.insert(0, shifted[0] - d * 40.0);
+                if with_line {
+                    race.ai_line = shifted.clone();
+                    let m = MapMod { name: "Test".into(), races: vec![race.clone()], ..Default::default() };
+                    store::save(&store::maps_dir(), &folder, &m).unwrap();
+                    ob_assets::tools::map::reload_active();
+                }
+                game.profile = None;
+                let t = crate::shell::cli::MapTest { folder, race: Some("short".into()), ..Default::default() };
+                game.start_map_test(&t).unwrap();
+                let heading = native.grid[0].1.to_degrees();
+                at_green(&mut game, heading, fps);
+                let edited = ob_map::tools::map::ai_line::curve(&shifted, false);
+                {
+                    let Mode::Race(r) = &game.mode else { panic!("racing") };
+                    let routes = r.racers.ai_routes.as_ref().expect("routes");
+                    let has = routes.file.records.iter().any(|r| r.name == "ObAiLine");
+                    assert_eq!(has, with_line, "the line is in the route file exactly when the race has one");
+                }
+                let mut seen: Vec<f32> = Vec::new();
+                let frames = (10.0 * fps) as usize;
+                for k in 0..frames {
+                    game.advance(1.0 / fps).unwrap();
+                    if k % (fps as usize / 2) == 0 {
+                        let Mode::Race(r) = &game.mode else { panic!("racing") };
+                        for rival in &r.racers.rivals {
+                            let p = rival.state.position.truncate();
+                            // Past the start line only (the grid is off the line's first stretch).
+                            if p.distance(road[0]) > 60.0 {
+                                seen.push(off_line(&edited, p));
+                            }
+                        }
+                    }
+                }
+                let Mode::Race(r) = &game.mode else { panic!("racing") };
+                let at: Vec<Vec2> = r.racers.rivals.iter().map(|x| x.state.position.truncate()).collect();
+                assert!(at.len() > 1, "opponents");
+                assert!(seen.len() > 8, "{fps} fps: the rivals got going ({})", seen.len());
+                seen.sort_by(f32::total_cmp);
+                let median = seen[seen.len() / 2];
+                eprintln!("ai line {with_line} {fps} fps: {} samples, median {median:.2} m off the drawn line", seen.len());
+                if with_line {
+                    assert!(median < 1.5, "{fps} fps: the rivals drive the drawn line ({median:.2} m off)");
+                } else {
+                    assert!(median > 2.0, "{fps} fps: without a line the base line is not the drawn one ({median:.2} m off)");
+                }
+                places.push((fps, with_line, at));
+            }
+        }
+        for with_line in [false, true] {
+            let runs: Vec<&(f32, bool, Vec<Vec2>)> = places.iter().filter(|p| p.1 == with_line).collect();
+            for run in &runs[1..] {
+                for (a, b) in runs[0].2.iter().zip(&run.2) {
+                    let gap = a.distance(*b);
+                    eprintln!("line {with_line}: a rival {gap:.2} m apart at {} fps and {} fps after 10 s", runs[0].0, run.0);
+                    assert!(gap < 1.5, "line {with_line}: a rival is {gap:.1} m apart at {} fps and {} fps", runs[0].0, run.0);
+                }
+            }
+        }
     }
 
     /// The heading a start line is given in the editor (degrees around +z

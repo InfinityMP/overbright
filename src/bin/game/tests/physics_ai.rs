@@ -1,4 +1,12 @@
 use crate::*;
+use ob_world::ai::racer::road_car;
+use ob_world::ai::rival::whole_ticks;
+use ob_world::encounters::ai::reset_encounter;
+use ob_world::explore::{step_explore, step_explore_traced};
+use ob_world::player::Drive;
+use ob_world::race::EXPLORE_REGION;
+use ob_world::race::frame::RESET_SPEED;
+use ob_world::traffic::place::place_on_road;
 // The test kit (tests/common/mod.rs, docs/developing/testing.md).
 #[path = "../../../../tests/common/mod.rs"]
 mod testkit;

@@ -1,4 +1,5 @@
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 /// `game --bench transitions`: how long each kind of track load takes
 /// with free roam loaded (the call, then its first frame drawn and the GPU

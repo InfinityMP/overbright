@@ -8,6 +8,8 @@
 //! (a later logic change removes the shots' ones).
 
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::race::SceneCrowd;
 
 /// One pass of the world's scene, in [`WORLD_PASSES`] order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

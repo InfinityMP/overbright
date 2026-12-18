@@ -309,3 +309,22 @@ fn the_games_career_has_a_clean_check_column_and_no_locked_card() {
     assert!(b.stages.iter().flat_map(|s| &s.cards).any(|c| c.links.iter().any(|l| l.text.contains("is reached when"))));
     assert_eq!(g.report().errors(), 0);
 }
+
+/// The game's own goal places read by name: the intro's car lot and garage, no hash left on any card.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_games_goal_places_are_named_not_hashed() {
+    use ob_studio::career_board::{CareerSource, GameCareer};
+    let b = GameCareer::load(&crate::testkit::game_root()).unwrap().board();
+    let goals: Vec<&str> = b
+        .stages
+        .iter()
+        .flat_map(|s| &s.cards)
+        .flat_map(|c| &c.links)
+        .filter(|l| l.kind == LinkKind::Goal)
+        .map(|l| l.text.as_str())
+        .collect();
+    assert!(goals.iter().any(|t| t.contains("CC_CAR_LOT_1")), "{goals:?}");
+    assert!(goals.iter().any(|t| t.contains("CRIB_1")), "{goals:?}");
+    assert!(goals.iter().all(|t| !t.contains("0x")), "{goals:?}");
+}

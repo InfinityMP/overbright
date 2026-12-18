@@ -1,4 +1,8 @@
 use crate::*;
+use ob_world::player::Drive;
+use ob_world::encounters::Encounters;
+use ob_world::race::Race;
+use ob_world::traffic::Traffic;
 
 /// The drawn cars' motion inputs for the temporal pass: each car's
 /// drawn pose, box and wheels, keyed by its slot (the player 0, the

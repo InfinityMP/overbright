@@ -6,6 +6,7 @@ use super::online_e2e::{Bot, SERIAL, host_with_bot, play_until};
 use crate::online_net::{NetEvent, ResultLine};
 use crate::online_race::Stage;
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 use ob_net_proto::{FinishStatus, RaceMode, RaceSetup, RaceValue};
 
 #[test]

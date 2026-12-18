@@ -37,6 +37,7 @@
 //! shots) is drawn without a tick: [`still_step`] steps it as a frame
 //! did before.
 use crate::*;
+use ob_world::player::Drive;
 use ob_assets::fog::FogSample;
 use ob_assets::glow::FlareBlink;
 use ob_assets::horizon_fog::HorizonFog;

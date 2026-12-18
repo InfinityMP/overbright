@@ -2,6 +2,7 @@
 //! scene (docs/formats/session-log.md, "The countdown's start").
 
 use crate::*;
+use ob_world::race::Race;
 
 /// A Quick Race circuit with its start scene, just loaded.
 fn quick_circuit() -> Game {

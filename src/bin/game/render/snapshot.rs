@@ -37,6 +37,9 @@
 //! (`render::streak`: a probe draw where no drawn frame stands on a tick).
 //! The shaders' clocks (`render::clocks`, [`TickSnapshot::clocks`], [`FramePoses::clocks`]).
 use crate::*;
+use ob_world::draw_id::DrawId;
+use ob_world::player::Drive;
+use ob_world::race::SceneCrowd;
 use ob_sim::interpolate::{camera_at, pose_at, CarPose};
 
 /// What the draw takes from one tick (S_n).

@@ -633,6 +633,16 @@ impl Editor {
                 r.finish = Some(Spot { position: at, heading });
                 "Finish line set".to_string()
             }
+            RacePart::AiLine => {
+                if r.ai_line.len() >= super::format::MAX_AI_LINE {
+                    "Too many AI line points".to_string()
+                } else {
+                    let k = if r.ai_line.is_empty() { 0 } else { (point + 1).min(r.ai_line.len()) };
+                    r.ai_line.insert(k, at.truncate());
+                    self.point = k;
+                    format!("AI line point {}", k + 1)
+                }
+            }
         };
         self.dirty = true;
         self.say(msg, false);
@@ -649,6 +659,9 @@ impl Editor {
             }
             RacePart::Grid if point < r.grid.len() => {
                 r.grid.remove(point);
+            }
+            RacePart::AiLine if point < r.ai_line.len() => {
+                r.ai_line.remove(point);
             }
             RacePart::Start => r.start = None,
             RacePart::Finish => r.finish = None,
@@ -683,6 +696,11 @@ impl Editor {
                     s.position += by.extend(0.0);
                 }
             }
+            RacePart::AiLine => {
+                if let Some(c) = r.ai_line.get_mut(point) {
+                    *c += by;
+                }
+            }
         }
         self.dirty = true;
     }
@@ -697,6 +715,7 @@ impl Editor {
             RacePart::Grid => r.grid.get(self.point).map(|g| g.position),
             RacePart::Start => r.start.map(|s| s.position),
             RacePart::Finish => r.finish.map(|s| s.position),
+            RacePart::AiLine => r.ai_line.get(self.point).map(|c| c.extend(r.start.map_or(0.0, |s| s.position.z))),
         }
     }
 

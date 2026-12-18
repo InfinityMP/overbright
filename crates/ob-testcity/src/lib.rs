@@ -19,7 +19,9 @@ pub mod ai;
 pub mod art;
 pub mod car;
 pub mod chunks;
+pub mod hud;
 pub mod routes;
+pub mod shared;
 pub mod world;
 
 use std::path::Path;

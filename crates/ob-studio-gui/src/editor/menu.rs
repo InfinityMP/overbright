@@ -288,12 +288,14 @@ pub enum Tool {
     Start,
     Finish,
     Grid,
+    /// Draws the AI line, the racing line the opponents drive.
+    AiLine,
 }
 
 impl Tool {
     /// Every tool, in toolbar order.
-    pub const ALL: [Tool; 7] =
-        [Tool::Select, Tool::Move, Tool::Rotate, Tool::Checkpoint, Tool::Start, Tool::Finish, Tool::Grid];
+    pub const ALL: [Tool; 8] =
+        [Tool::Select, Tool::Move, Tool::Rotate, Tool::Checkpoint, Tool::Start, Tool::Finish, Tool::Grid, Tool::AiLine];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -304,6 +306,7 @@ impl Tool {
             Tool::Start => "Start",
             Tool::Finish => "Finish",
             Tool::Grid => "Grid",
+            Tool::AiLine => "AI line",
         }
     }
 
@@ -317,6 +320,7 @@ impl Tool {
             Tool::Start => "Start tool",
             Tool::Finish => "Finish tool",
             Tool::Grid => "Grid tool",
+            Tool::AiLine => "AI line tool",
         }
     }
 
@@ -330,6 +334,7 @@ impl Tool {
             Tool::Start => "editor.tool.start",
             Tool::Finish => "editor.tool.finish",
             Tool::Grid => "editor.tool.grid",
+            Tool::AiLine => "editor.tool.ai_line",
         }
     }
 
@@ -348,6 +353,7 @@ impl Tool {
             Tool::Start => Key::S,
             Tool::Finish => Key::X,
             Tool::Grid => Key::G,
+            Tool::AiLine => Key::A,
         }
     }
 
@@ -361,6 +367,7 @@ impl Tool {
             Tool::Start => "Start tool: a click on the road puts the start line",
             Tool::Finish => "Finish tool: a click on the road puts the finish line",
             Tool::Grid => "Grid tool: a click on the road adds a grid slot",
+            Tool::AiLine => "AI line tool: a click adds a point to the racing line the opponents drive",
         }
     }
 
@@ -371,6 +378,7 @@ impl Tool {
             Tool::Start => Some(races::Tool::Start),
             Tool::Finish => Some(races::Tool::Finish),
             Tool::Grid => Some(races::Tool::Grid),
+            Tool::AiLine => Some(races::Tool::AiLine),
             _ => None,
         }
     }
@@ -396,6 +404,7 @@ pub fn current_tool(s: &EditorState, p: &Props, r: &Races) -> Tool {
             races::Tool::Start => return Tool::Start,
             races::Tool::Finish => return Tool::Finish,
             races::Tool::Grid => return Tool::Grid,
+            races::Tool::AiLine => return Tool::AiLine,
             races::Tool::Select => {}
         }
     }
@@ -941,9 +950,9 @@ pub fn help_items(_app: &App, ui: &mut egui::Ui, out: &mut Vec<Action>) {
 /// How much the toolbar spells out. The first tier that fits the window's
 /// width is used: 0 every label with its key and the snap steps; 1 no key
 /// hints or snap steps; 2 also no "Race" over the race tools, "Drive" for
-/// Drive here and tighter spacing. The buttons and their order are the
+/// Drive here and tighter spacing; 3 the tightest spacing and "AI" for the AI line tool. The buttons and their order are the
 /// same in every tier.
-pub const TIERS: usize = 3;
+pub const TIERS: usize = 4;
 
 /// The gap between the left group and the right one (Simulate, Drive
 /// here, Test race).
@@ -1044,7 +1053,7 @@ enum Part {
     Save,
 }
 
-const LEFT: [Part; 15] = [
+const LEFT: [Part; 16] = [
     Part::Tool(Tool::Select),
     Part::Tool(Tool::Move),
     Part::Tool(Tool::Rotate),
@@ -1055,6 +1064,7 @@ const LEFT: [Part; 15] = [
     Part::Tool(Tool::Start),
     Part::Tool(Tool::Finish),
     Part::Tool(Tool::Grid),
+    Part::Tool(Tool::AiLine),
     Part::SlotEnd,
     Part::Sep,
     Part::Undo,
@@ -1091,13 +1101,13 @@ fn part_job(
     if s.focus == Focus::World
         && matches!(
             part,
-            Part::SlotStart | Part::SlotEnd | Part::Tool(Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid)
+            Part::SlotStart | Part::SlotEnd | Part::Tool(Tool::Checkpoint | Tool::Start | Tool::Finish | Tool::Grid | Tool::AiLine)
         )
     {
         return None;
     }
     Some(match part {
-        Part::Tool(t) => label_job(t.name(), key(t), tool == t, t.unavailable(s).is_none()),
+        Part::Tool(t) => label_job(if tier >= 3 && t == Tool::AiLine { "AI" } else { t.name() }, key(t), tool == t, t.unavailable(s).is_none()),
         Part::Snap => snap_job(p, s.snap_mode, tool, tier),
         Part::Undo => label_job(words::t(words::UNDO), None, false, true),
         Part::Redo => label_job(words::t(words::REDO), None, false, true),
@@ -1113,7 +1123,11 @@ fn part_job(
 
 /// (pad, item spacing) of a tier.
 fn spacing(tier: usize) -> (f32, f32) {
-    if tier >= 2 { (6.0, 5.0) } else { (10.0, 8.0) }
+    match tier {
+        0 | 1 => (10.0, 8.0),
+        2 => (6.0, 5.0),
+        _ => (4.0, 3.0),
+    }
 }
 
 /// The right group's words: Drive here, Test race.

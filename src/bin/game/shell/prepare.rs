@@ -26,6 +26,7 @@
 //! leaves whole cache files (they are renamed into place) and no stamp,
 //! and the next run makes only what is missing.
 use crate::*;
+use ob_world::race::EXPLORE_REGION;
 
 /// The steps, in order.
 const STEPS: [&str; 6] =

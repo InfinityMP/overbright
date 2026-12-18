@@ -23,6 +23,7 @@ use ob_assets::frontend::career::triggers::{TRIGGER_POINTS, Trigger};
 use crate::opponents::Bounds;
 use ob_core::game_rng::GameRng;
 
+pub mod custom_line;
 mod human;
 mod lane_speeds;
 mod path;
