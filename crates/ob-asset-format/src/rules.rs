@@ -55,7 +55,7 @@ pub const RESERVED: &[&str] = &["WLD.16", "WLD.17"];
 rules! {
     Ani1 "ANI.1" "animation.md" r#"An `.eagl` file that is not an ELF32 little-endian relocatable object, lacks the `__AnimationBank` (banks) or `__Skeleton:::` (skeletons) symbol, or whose digest differs from `digest`."#;
     Ani2 "ANI.2" "animation.md" r#"A bank index that differs from its object: channel count, names or order; a skeleton name or bone count."#;
-    Ani3 "ANI.3" "animation.md" r#"A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 64, whose `slots` length differs from `width`, or whose `frames` is 0."#;
+    Ani3 "ANI.3" "animation.md" r#"A `keys` channel whose `values` count is not a positive multiple of `width`, whose `width` is 0 or over 1,024, whose `slots` length differs from `width`, or whose `frames` is 0."#;
     Ani4 "ANI.4" "animation.md" r#"A bank over the decode limit (4,194,304 values, `crates/ob-formats/src/formats/reader.rs:94`), or a channel name outside §2.3."#;
     Ani5 "ANI.5" "animation.md" r#"Camera tracks over the limits: more groups than the kind allows (3,000 / 256 / 100), more than 255 entries in a track, a name over 13 characters; a group a pack adds with a `key` the merged file already has."#;
     Ani6 "ANI.6" "animation.md" r#"A scene whose `name` differs from its unit's `<NAME>`, is over 15 characters or outside `[A-Za-z0-9_]`, or whose `hash` is not `bin_hash(name)`; a description over 200 characters or outside printable ASCII."#;

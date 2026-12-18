@@ -124,7 +124,7 @@ fn popup_points_over_zero_count_print_zero() {
 /// 0x80 gives '_' and otherwise indexes entry v·128 + d − 0x80.
 #[test]
 fn language_map_double_byte_pairs() {
-    use ob_assets::frontend::feng::strings::decode;
+    use ob_asset_format::string_tables::decode;
     let mut map = vec![0u8; 4 + 2 * 0x300];
     map[..4].copy_from_slice(&256u32.to_le_bytes());
     let mut set = |k: usize, v: u16| map[4 + 2 * k..6 + 2 * k].copy_from_slice(&v.to_le_bytes());

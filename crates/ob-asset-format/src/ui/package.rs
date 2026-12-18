@@ -616,7 +616,7 @@ pub(super) fn read(doc: &Doc) -> Result<Pkg, Refusal> {
 }
 
 /// The `schema` key: kind `ob.<kind>`, major 1, up to `minor`.
-pub(super) fn check_schema(r: &mut Rd, kind: &'static str, minor: u32) -> Result<(), Refusal> {
+pub(crate) fn check_schema(r: &mut Rd, kind: &'static str, minor: u32) -> Result<(), Refusal> {
     let mut t = toml::Table::new();
     if let Some(s) = r.str("schema")? {
         t.insert("schema".into(), toml::Value::String(s.into()));

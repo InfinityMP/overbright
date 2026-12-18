@@ -519,6 +519,17 @@ pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     Some(v)
 }
 
+/// Bytes as the `hex:` text [`unhex`] reads.
+pub(crate) fn hex(b: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut s = String::with_capacity(4 + 2 * b.len());
+    s.push_str("hex:");
+    for x in b {
+        let _ = write!(s, "{x:02x}");
+    }
+    s
+}
+
 fn record_of(l: &RecLayout, kvs: &Kvs, schema: &str) -> Result<Vec<u8>, String> {
     let mut rec = vec![0u8; l.size];
     let mut seen = vec![false; l.cells.len()];

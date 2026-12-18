@@ -8,13 +8,13 @@ use crate::{Refusal, Rule, names, text};
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Num {
+pub(crate) enum Num {
     Int(i64),
     Float(f64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum V<'a> {
+pub(crate) enum V<'a> {
     Num(Num),
     Bool(bool),
     Str(Cow<'a, str>),
@@ -27,14 +27,14 @@ pub(super) enum V<'a> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Table<'a> {
+pub(crate) struct Table<'a> {
     entries: Vec<(Cow<'a, str>, V<'a>)>,
     /// Written inline: no header may reach into it.
     inline: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Doc<'a> {
+pub(crate) struct Doc<'a> {
     pub root: Table<'a>,
     pub nums: Vec<Num>,
 }
@@ -47,7 +47,7 @@ impl<'a> Table<'a> {
 }
 
 /// The tree of `src`.
-pub(super) fn parse(src: &str) -> Result<Doc<'_>, Refusal> {
+pub(crate) fn parse(src: &str) -> Result<Doc<'_>, Refusal> {
     match fast(src) {
         Some(d) => Ok(d),
         None => general(src),
@@ -55,7 +55,7 @@ pub(super) fn parse(src: &str) -> Result<Doc<'_>, Refusal> {
 }
 
 /// The tree of `src` by the general TOML parser.
-pub(super) fn general<'a>(src: &str) -> Result<Doc<'a>, Refusal> {
+pub(crate) fn general<'a>(src: &str) -> Result<Doc<'a>, Refusal> {
     fn value<'a>(v: toml::Value, nums: &mut Vec<Num>) -> V<'a> {
         match v {
             toml::Value::Integer(i) => V::Num(Num::Int(i)),
@@ -98,7 +98,7 @@ struct P<'a> {
 }
 
 /// The tree of a text in the writers' subset of TOML; None for anything else.
-pub(super) fn fast(src: &str) -> Option<Doc<'_>> {
+pub(crate) fn fast(src: &str) -> Option<Doc<'_>> {
     let mut p = P { src, b: src.as_bytes(), at: 0, nums: Vec::with_capacity(src.len() / 12) };
     let mut root = Table::default();
     p.body(&mut root)?;
@@ -454,7 +454,7 @@ const POW10: [f64; 16] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10
 // ---- reading a table --------------------------------------------------------------------------------------------
 
 /// The reader of one table: every key taken is marked, [`Rd::finish`] refuses the rest (CONV.4).
-pub(super) struct Rd<'d, 'a> {
+pub(crate) struct Rd<'d, 'a> {
     t: &'d Table<'a>,
     nums: &'d [Num],
     used: u64,
@@ -465,7 +465,7 @@ fn no(rule: Rule, key: &str, msg: impl Into<String>) -> Refusal {
     Refusal::new(rule, msg).in_field(key)
 }
 
-pub(super) fn missing(key: &str) -> Refusal {
+pub(crate) fn missing(key: &str) -> Refusal {
     no(Rule::Conv5, key, "required field missing")
 }
 
@@ -645,7 +645,7 @@ fn numbers_of<'d>(v: &V, nums: &'d [Num]) -> Option<Cow<'d, [Num]>> {
 }
 
 /// A number as an `f32` field takes it (conventions.md §3.4).
-pub(super) fn to_f32(n: Num) -> Result<f32, &'static str> {
+pub(crate) fn to_f32(n: Num) -> Result<f32, &'static str> {
     match n {
         Num::Int(i) => Ok(i as f64 as f32),
         Num::Float(f) => {

@@ -19,25 +19,6 @@ pub mod mc_text {
     pub const DELETE_FAILED: usize = 13;
 }
 
-pub fn parse_loc(data: &[u8]) -> Vec<String> {
-    let Some(at) = data.windows(4).position(|w| w == b"LOCL") else { return Vec::new() };
-    let u = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
-    let n = u(at + 0xC).unwrap_or(0).min(256);
-    (0..n)
-        .map(|i| {
-            let start = at + u(at + 0x10 + 4 * i).unwrap_or(usize::MAX / 2);
-            let units: Vec<u16> = data
-                .get(start..)
-                .unwrap_or(&[])
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .take_while(|&c| c != 0)
-                .collect();
-            String::from_utf16_lossy(&units).replace('\u{a0}', " ")
-        })
-        .collect()
-}
-
 /// The save library's text file of a text language (`LOCALE_<LANGUAGE>.loc`,
 /// docs/modding/asset-format/text.md §2).
 pub fn locale_file(language: &str) -> String {
@@ -64,9 +45,8 @@ pub fn text(root: &Path, i: usize, arg: &str) -> String {
         "Save game deleted.",
         "Unable to delete %1.",
     ];
-    let loaded = ob_core::game_fs::read(root, &locale_file(ob_assets::game_assets::text_language()))
-        .map(|d| parse_loc(&d))
-        .unwrap_or_default();
+    let file = locale_file(ob_assets::game_assets::text_language());
+    let loaded = ob_assets::mod_packs::text_files::memcard(root, &file);
     let t = loaded.get(i).cloned().unwrap_or_else(|| fallback.get(i).unwrap_or(&"").to_string());
     t.replace("%1", arg)
 }

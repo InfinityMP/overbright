@@ -1369,7 +1369,7 @@ impl<'a> CarBuild<'a> {
             doorline,
             shadow_box,
             light_flares,
-            animations: ob_formats::formats::zam::PartAnimations::load(game_root, name),
+            animations: crate::mod_packs::anims::part_animations(game_root, name),
             part_styles,
             exhausts,
             wheel_shift,

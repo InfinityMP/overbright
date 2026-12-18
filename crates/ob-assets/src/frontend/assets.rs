@@ -86,7 +86,7 @@ impl Assets {
             packages: Default::default(),
             textures: Default::default(),
             fonts: HashMap::new(),
-            strings: Strings::parse(&ob_core::game_fs::read(root, &ob_settings::qol::language::text_file_of(&source))?)?,
+            strings: Strings::load(root, &ob_settings::qol::language::text_file_of(&source))?,
             track_map_failed: ob_core::failed_load::FailedLoads::new(TRACK_MAPS_FAILED),
         };
         let files = asset_files(&source);

@@ -493,7 +493,7 @@ pub fn movies(root: &std::path::Path, language: &str) -> Vec<Item> {
     use ob_assets::game_assets::{how_words, resolve_movie_for};
     let sub = |name: &str| -> Option<usize> {
         let dir = ob_core::game_fs::find(root, &format!("SUBTITLES/{name}"))?;
-        std::fs::read(&dir).ok().map(|d| d.len() / 8)
+        ob_asset_format::text_files::cue_count(&dir)
     };
     ob_assets::game_assets::wanted_movies()
         .into_iter()

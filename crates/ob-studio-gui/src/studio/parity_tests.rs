@@ -240,6 +240,10 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("lamps.remove", "takes a placed lamp away from the command line; the window's lamp tool comes with the preview panel (issue 250)"),
     ("world.files", "writes one fog source, emitter, effect or visible list as the text file a pack author edits by hand; a test run from the window takes the saved file"),
     ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
+    ("strings.files", "writes the credits and save texts as files a mod is written from by hand; the window edits the strings table"),
+    ("anim.list", "names what the game animates for a mod's animation files, which are written by hand or by a script"),
+    ("anim.export", "writes one animation as the file a mod is written from by hand or by a script"),
+    ("anim.check", "says what the game takes of animation files written by hand or by a script"),
 ];
 
 /// Every command of the registry is reached from the window (it is in a workspace's list above) or is listed

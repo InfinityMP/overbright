@@ -33,6 +33,7 @@
 #![allow(clippy::result_large_err)]
 
 pub mod ai_tuning;
+pub mod anim;
 pub mod audio;
 pub mod bundle;
 pub mod cameras;
@@ -71,6 +72,7 @@ mod refusal;
 pub mod rules;
 pub mod smackables;
 pub mod streams;
+pub mod string_tables;
 pub mod strings;
 pub mod layer_ops;
 pub mod visibility;
@@ -78,6 +80,7 @@ pub mod world;
 pub mod world_anims;
 pub mod world_effects;
 pub mod text;
+pub mod text_files;
 pub mod textures;
 pub mod track_markers;
 pub mod ui;

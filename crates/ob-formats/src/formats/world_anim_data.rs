@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use glam::Mat4;
 
-use super::eagl::Channel;
+use super::channel_data::Channel;
 
 pub const ENTITY: u32 = 0x0003_7080;
 pub const INSTANCE: u32 = 0x0003_7090;
@@ -124,6 +124,22 @@ pub struct WorldAnimations {
 }
 
 impl WorldAnimations {
+    /// A bank's channels: the last one of a name counts.
+    pub fn add_channels(&mut self, channels: Vec<(String, Channel)>) {
+        for (name, channel) in channels {
+            let (base, kind) = match name.rsplit_once('_') {
+                Some((base, k @ ("q" | "t" | "s"))) => (base, k),
+                _ => continue,
+            };
+            let a = self.animations.entry(super::hash::bin_hash(base)).or_default();
+            match kind {
+                "q" => a.rotation = Some(channel),
+                "t" => a.translation = Some(channel),
+                _ => a.scale = Some(channel),
+            }
+        }
+    }
+
     /// The entities of a tree.
     pub fn tree(&self, tree: u32) -> impl Iterator<Item = &Entity> {
         self.entities.iter().filter(move |e| e.tree == tree)

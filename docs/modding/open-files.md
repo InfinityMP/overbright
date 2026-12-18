@@ -48,6 +48,8 @@ kinds you need (`--kind`) to keep the set small.
 | `world-anims` | the world animations: the animated objects and where they stand (`anims.toml`, only in the regions that have any) | [world.md](asset-format/world.md) |
 | `textures` | the game's texture packs as a TOML record and a KTX 2.0 image per texture; the game and Studio's Looks read them when a base set holds them | [textures.md](asset-format/textures.md) |
 | `ui` (with `ui-globalb`, `textures-frontb`) | the menus, the HUD and the fonts: every menu package and font of the game's menu files as text (`ui/<file>/packages/`, `ui/<file>/fonts/`), and the menu textures of `FrontB.lzc`; the game reads its whole front end from them. A mod pack changes single objects and glyphs with or without a base set ([Menus and fonts](menus.md)) | [ui.md](asset-format/ui.md) |
+| `strings` (with `text-files`) | every language's string table with its character map (`text/<language>/strings.toml`, `charmap.bin`), the credits, the save messages, the licence texts and the subtitle cues | [text.md](asset-format/text.md) |
+| `anim-banks` (with `anim-parts`, `anim-globalb`, `scenes`, `scene-table`) | the animation data: the world's, the cars' opening parts' and the in-engine scenes' channels (kept as the original's objects with a readable list), the cars' hinges, each scene's characters and event track, and the table that says which scene a race may start or end with. A mod pack changes single channels and entries with or without a base set ([Animation](animation.md)) | [animation.md](asset-format/animation.md) |
 | `career` | events, stages, sponsors, milestones, shops, messages, challenges, cash pickups, car unlocks, style tricks and track records and the magazines as text files (`global/career/`); the game reads the career from them | [career.md](asset-format/career.md) |
 
 Every other kind stays in the encoding of the game folder inside the base set (stage 0). Each kind's page says what is
@@ -58,6 +60,7 @@ implemented and what is design only.
 - **Edit values** in Studio's Data page or with `data set`; the result is an overlay file in the mod, so the base set
   is never touched ([Studio command line](studio-cli.md)).
 - **Change the menus and the HUD**, one object at a time ([Menus and fonts](menus.md)).
+- **Change an animation**, one channel, event or character at a time ([Animation](animation.md)).
 - **Add a car** with its own unit and a record copied from a car the game has ([Add-on cars](add-on-cars.md)); the
   [example pack](example-pack.md) does this end to end.
 - **Bring in a car or a model** from your own 3D program: the Browser exports a model as glTF and watches the file, one

@@ -225,7 +225,11 @@ pub fn export_dir(
     let has_text = !text.is_empty();
     files.extend(text);
     let fonts = super::pack_carry::language_font_files(dir);
-    let has_text = has_text || !fonts.is_empty();
+    // The animation files and the credits and save texts.
+    let anim = super::pack_carry::anim_and_text_files(dir);
+    let has_anim = anim.iter().any(|f| !f.0.starts_with("text/"));
+    let has_text = has_text || !fonts.is_empty() || anim.iter().any(|f| f.0.starts_with("text/"));
+    files.extend(anim);
     files.extend(fonts);
     // The engine table overrides (`tables/<name>.toml`) and the UI art (texture images, shared fonts) of the mod.
     let tables = super::pack_carry::table_files(dir);
@@ -268,6 +272,9 @@ pub fn export_dir(
     }
     if has_text {
         contents.push("text");
+    }
+    if has_anim {
+        contents.push("anim");
     }
     if has_tables {
         contents.push("tables");

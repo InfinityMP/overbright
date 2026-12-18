@@ -135,7 +135,7 @@ fn targets() -> Vec<Target> {
             let _ = ob_formats::formats::fe_font::parse(b);
             let _ = ob_formats::formats::feng::parse(b);
             let _ = ob_formats::formats::feng::parse_responses(b);
-            let _ = ob_menus::frontend::profiles::parse_loc(b);
+            let _ = ob_asset_format::text_files::save_texts(b);
         } },
         Target { name: "audio (ABK, GIN, SCHL)", ids: &[], run: |b| {
             let _ = ob_audio::audio::abk::Bank::parse(b.to_vec());
@@ -145,9 +145,9 @@ fn targets() -> Vec<Target> {
         Target { name: "movie (VP6 container)", ids: &[], run: |b| { let _ = ob_assets::movie::Movie::parse(b.to_vec()); } },
         Target { name: "animation (EAGL bank, skeleton, scene characters, part animations)", ids: &[], run: |b| {
             let _ = eagl::parse_bank(b);
-            let _ = ob_assets::character::Skeleton::parse(b);
+            let _ = ob_formats::formats::eagl::parse_skeleton(b);
             let _ = ob_assets::character::SceneCharacters::parse(b);
-            let _ = zam::PartAnimations::parse(b, "COROLLA");
+            let _ = part_anim_data::PartAnimations::parse(b, "COROLLA");
         } },
         Target { name: "VIV header, DDS (texture packs)", ids: &[], run: |b| {
             let _ = viv::Viv::parse_header(PathBuf::from("x.viv"), b);

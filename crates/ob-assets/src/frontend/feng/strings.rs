@@ -1,55 +1,27 @@
 //! The language string table (LANGUAGES/<language>.bin, chunk 0x39000).
 //!
-//! ```text
-//! u32 header size (16)   u32 count   u32 table offset   u32 text offset
-//! u32 256, then 256 × u16: the character map (a non-zero entry is the
-//!   code point a byte shows as: English maps 0x81 ’, 0x82 ™, 0x83 –,
-//!   0x84 ”, 0x86 …, 0x87 “, 0x88 „; zero keeps the byte; 1..0x7F
-//!   starts a double-byte pair, see [`decode`]; bytes under 0x80 are
-//!   never mapped)
-//! table: count × { u32 hash, u32 offset into the text }, sorted by hash
-//! text:  NUL-terminated Latin-1 strings
-//! ```
+//! The table's layout and the character map are in `ob_asset_format::string_tables`, which reads the open file where the
+//! mounted base set holds it.
 //!
 //! The hash is `bin_hash` of the label (e.g. "DEFAULT_STRING").
 
 use std::collections::HashMap;
 
-use anyhow::{Context, Result};
-
-use ob_formats::formats::bundle::chunks;
-
-/// A little-endian u32 of the table, 0 past its end (fuzz: counts and
-/// offsets come from the file).
-fn read_u32(b: &[u8], at: usize) -> u32 {
-    b.get(at..at + 4).map_or(0, |w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-}
+use anyhow::{Error, Result};
 
 pub struct Strings {
     pub map: HashMap<u32, String>,
 }
 
 impl Strings {
+    /// The table of a language file's bytes.
     pub fn parse(file: &[u8]) -> Result<Strings> {
-        let chunk = chunks(file, 0).find(|c| c.id == 0x39000).context("no string table")?;
-        let b = chunk.body;
-        // At most as many entries as the table has room for.
-        let count = (read_u32(b, 4) as usize).min(b.len().saturating_sub(read_u32(b, 8) as usize) / 8);
-        let table = read_u32(b, 8) as usize;
-        let text = read_u32(b, 12) as usize;
-        // The character map after the header (Wine, menus15: Options' "EA
-        // GAMES\x82 TRAX" shows "EA GAMES™ TRAX"). The chunk handler 0x5125B0
-        // keeps it at 0x8383DC (the u32 256, then the u16 entries) and the
-        // FE texts convert through 0x50D3C0 ([`decode`]).
-        let hdr = read_u32(b, 0) as usize;
-        let map = (b.len() >= hdr + 4 + 512 && read_u32(b, hdr) == 256).then(|| &b[hdr..]);
-        let mut out = HashMap::with_capacity(count);
-        for i in 0..count {
-            let hash = read_u32(b, table + i * 8);
-            let at = text + read_u32(b, table + i * 8 + 4) as usize;
-            out.insert(hash, decode(map, &b[at.min(b.len())..]));
-        }
-        let map = out;
+        ob_asset_format::string_tables::parse_original(file).map(|map| Strings { map }).map_err(Error::msg)
+    }
+
+    /// The table of the game file `file` (`LANGUAGES/English.bin`).
+    pub fn load(root: &std::path::Path, file: &str) -> Result<Strings> {
+        let map = ob_asset_format::string_tables::load(&ob_core::game_fs::path(root, file)).map_err(Error::msg)?;
         Ok(Strings { map })
     }
 
@@ -61,51 +33,6 @@ impl Strings {
     pub fn label(&self, name: &str) -> String {
         self.get(ob_formats::formats::hash::bin_hash(name)).map_or_else(|| name.to_string(), str::to_string)
     }
-}
-
-/// 0x50D3C0, the language text converter (ECX = the map: u32 256, then
-/// u16 entries). Per byte `c`: under 0x80 it is itself; else `v =
-/// entry[c]`: 0 keeps the byte, ≥ 0x80 is the character, and 1..0x7F is a
-/// double-byte lead: the next byte `d` is always taken, and under 0x80
-/// gives '_' (the error flag), else the u16 at map + 2·((v << 7) + d) −
-/// 0xFC (entry v·128 + d − 0x80), '_' when that is 0. The text ends at the
-/// first character 0 written — a '_' from a lead before the NUL runs on.
-/// Without a map (0x43E000) every byte is itself. The global 0x838530 that
-/// makes every byte itself is taken as clear (its writer is not traced).
-pub fn decode(map: Option<&[u8]>, text: &[u8]) -> String {
-    let entry = |m: &[u8], k: usize| m.get(4 + 2 * k..6 + 2 * k).map_or(0, |w| u16::from_le_bytes([w[0], w[1]]));
-    let mut out = String::new();
-    let mut i = 0;
-    while let Some(&c) = text.get(i) {
-        i += 1;
-        let ch: u32 = match map {
-            Some(m) if c >= 0x80 => {
-                let v = entry(m, usize::from(c));
-                if v == 0 {
-                    u32::from(c)
-                } else if v >= 0x80 {
-                    u32::from(v)
-                } else {
-                    let d = text.get(i).copied().unwrap_or(0);
-                    i += 1;
-                    if d < 0x80 {
-                        u32::from(b'_')
-                    } else {
-                        match entry(m, (usize::from(v) << 7) + usize::from(d) - 0x80) {
-                            0 => u32::from(b'_'),
-                            w => u32::from(w),
-                        }
-                    }
-                }
-            }
-            _ => u32::from(c),
-        };
-        if ch == 0 {
-            break;
-        }
-        out.push(char::from_u32(ch).unwrap_or('_'));
-    }
-    out
 }
 
 #[cfg(test)]

@@ -69,24 +69,50 @@ pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
     regions.sort();
     let world = regions.iter().flat_map(|r| ob_assets::mod_packs::world_files::region_files(&root, r)).collect::<Vec<_>>();
     let values = names.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b)));
-    values.chain(world).chain(ob_assets::mod_packs::ui_art::ui_files(&root, ob_assets::game_assets::text_language())).collect()
+    let language = ob_assets::game_assets::text_language().to_ascii_lowercase();
+    let mut texts = vec!["text/english/strings.toml".to_string()];
+    if language != "english" {
+        texts.push(format!("text/{language}/strings.toml"));
+    }
+    let texts = texts.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b)));
+    values
+        .chain(world)
+        .chain(ob_assets::mod_packs::ui_art::ui_files(&root, ob_assets::game_assets::text_language()))
+        .chain(texts)
+        .chain(ob_assets::mod_packs::anims::world_files(&root))
+        .collect()
 }
 
-/// Whether a file of [`record_files`] is one of the menus and the HUD.
-fn is_ui(file: &(String, Vec<u8>)) -> bool {
-    file.0.starts_with("frontend/") || file.0.starts_with("text/")
+/// What of the run a file of [`record_files`] belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    /// The menus, the HUD and the strings.
+    Ui,
+    /// The world animations (`world/<REGION>/anim/`).
+    World,
+    /// The regions' other files: fog, emitters, effects, visible lists.
+    WorldFiles,
+    /// The cars' and engine tables' values.
+    Values,
 }
 
-/// Whether a file of [`record_files`] is one of a region's world files.
-fn is_world(file: &(String, Vec<u8>)) -> bool {
-    file.0.starts_with("world/")
+fn part_of(file: &(String, Vec<u8>)) -> Part {
+    match file.0.split('/').next() {
+        Some("frontend" | "text") => Part::Ui,
+        Some("world") if file.0.split('/').nth(2) == Some("anim") => Part::World,
+        Some("world") => Part::WorldFiles,
+        _ => Part::Values,
+    }
 }
 
 /// Why the record and table files `files` cannot be used (None: they read). A file that does not read would be
 /// left out of the run as if the mod had no such values, so the run keeps what it has instead.
 fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
-    for (name, bytes) in files {
-        if name.starts_with("world/") && let Some(why) = ob_assets::mod_packs::world_files::refused(name, bytes) {
+    for file in files {
+        let (name, bytes) = file;
+        if part_of(file) == Part::WorldFiles
+            && let Some(why) = ob_assets::mod_packs::world_files::refused(name, bytes)
+        {
             return Some(why);
         }
         if let Some(kind) = name.strip_prefix("records/").and_then(|n| n.strip_suffix(".toml"))
@@ -99,19 +125,46 @@ fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
         {
             return Some(e);
         }
+        if name.ends_with("/strings.toml")
+            && let Err(e) = ob_asset_format::strings::parse(&String::from_utf8_lossy(bytes))
+        {
+            return Some(format!("{name}: {e}"));
+        }
     }
     let root = ob_assets::mod_packs::test_mod()?;
+    for (name, _) in files.iter().filter(|f| part_of(f) == Part::World && f.0.ends_with(".toml")) {
+        match ob_assets::mod_packs::anims::read_changes(&root.1.join(name)) {
+            Err(e) => return Some(format!("{name}: {e}")),
+            Ok((_, bad)) if !bad.is_empty() => return Some(format!("{name}: {}", bad[0])),
+            Ok(_) => {}
+        }
+    }
     let (_, refused) = ob_asset_format::engine_tables::load(&[root]);
     refused.first().map(|r| r.to_string())
 }
 
 impl Game {
-    /// The menu packages, the fonts and the HUD layout read again with the packs and the test mod over them. The
+    /// The menu packages, the fonts, the strings and the HUD layout read again with the packs and the test mod over them. The
     /// screens look a package up by name every frame, so the next frame has them; nothing else of the run changes.
     fn reload_ui(&mut self) -> Result<(), String> {
         let fresh = Assets::load(&self.game_data.root).map_err(|e| format!("the menus: {e:#}"))?;
         ob_assets::mod_packs::remount_hud_layout();
         (self.game_data.assets.packages, self.game_data.assets.fonts) = (fresh.packages, fresh.fonts);
+        self.game_data.assets.strings = fresh.strings;
+        Ok(())
+    }
+
+    /// The running world's animations read again with the packs and the test mod over them. The doors stay as far open
+    /// as they are; the pieces that play by themselves start again.
+    fn reload_world_animations(&mut self) -> Result<(), String> {
+        let Some(d) = self.sim.drive.as_mut() else { return Ok(()) };
+        ob_assets::mod_packs::anims::reload_world(&mut d.world, &self.game_data.root, &d.region)?;
+        if let (Some(r), Some(w)) = (self.render.world.as_mut(), self.platform.window.as_ref()) {
+            for (p, t) in d.world.animation_poses() {
+                let flags = d.world.placements[p].flags;
+                r.update_placement(&w.gpu, p, t, flags);
+            }
+        }
         Ok(())
     }
 
@@ -130,7 +183,7 @@ impl Game {
     }
 
     /// The test mod's car, part, preset and engine table values (`records/*.toml`, `tables/*.toml`) and its menu
-    /// files ([`Game::reload_ui`]) taken into the running game when they differ from `seen` (what the run has): the
+    /// files and strings ([`Game::reload_ui`]) and world animations ([`Game::reload_world_animations`]) taken into the running game when they differ from `seen` (what the run has): the
     /// overlays are read again, the game's car types, car records, preset rides and performance packages follow, the engine tables are put in use, and the
     /// drive's own car takes its new values at the tick after (its position, speed and state stay). Ok(true): the
     /// values changed and are in use; Ok(false): nothing differs; Err: a file does not read, and nothing changed.
@@ -142,17 +195,20 @@ impl Game {
         if let Some(why) = record_files_refused(&now) {
             return Err(why);
         }
-        let of = |files: &[(String, Vec<u8>)], keep: &dyn Fn(&(String, Vec<u8>)) -> bool| -> Vec<(String, Vec<u8>)> {
-            files.iter().filter(|f| keep(f)).cloned().collect()
+        let differs = |part: Part| {
+            let of = |f: &&(String, Vec<u8>)| part_of(f) == part;
+            !now.iter().filter(of).eq(seen.iter().filter(of))
         };
-        let values = |f: &(String, Vec<u8>)| !is_ui(f) && !is_world(f);
-        if of(&now, &is_ui) != of(seen, &is_ui) {
+        if differs(Part::Ui) {
             self.reload_ui()?;
         }
-        if of(&now, &is_world) != of(seen, &is_world) {
+        if differs(Part::World) {
+            self.reload_world_animations()?;
+        }
+        if differs(Part::WorldFiles) {
             self.reload_world_files();
         }
-        if of(&now, &values) == of(seen, &values) {
+        if !differs(Part::Values) {
             *seen = now;
             return Ok(true);
         }
@@ -667,6 +723,70 @@ mod tests {
         assert!(game.apply_records_live(&mut seen).unwrap());
         assert!(game.game_data.assets.packages["HUD_SingleRace"] == native);
         ob_assets::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&mod_dir);
+    }
+
+    /// A text and a world animation edited in the test mod's folder are in the running game without a start over, and
+    /// taking the files away brings the originals back. A file that does not read is refused and changes nothing.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod)"
+    )]
+    fn a_text_and_an_animation_edit_reach_the_running_game() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let _packs = crate::tests::test_isolation::exclusive_with_packs();
+        ob_assets::tools::map::set_live(true);
+        let mut game = Game::new().unwrap();
+        let (_, route) = sprint_mod(&game, FOLDER);
+        game.profile = None;
+        let at = route.grid.first().map(|g| g.0).unwrap_or(route.checkpoints[0].extend(0.0));
+        let t = crate::shell::cli::MapTest { folder: FOLDER.into(), at: Some((at, 90.0)), ..Default::default() };
+        game.start_map_test(&t).unwrap();
+        let mod_dir = std::env::temp_dir().join(format!("ob-live-texts-{}", std::process::id()));
+        ob_assets::mod_packs::set_test_mod(Some((FOLDER.into(), mod_dir.clone())));
+        let (region, door) = {
+            let d = game.sim.drive.as_ref().unwrap();
+            (d.region.clone(), d.world.doors.iter().find_map(|d| d.pieces.first().copied()).expect("a door"))
+        };
+        let put = |rel: &str, text: &str| {
+            std::fs::create_dir_all(mod_dir.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(mod_dir.join(rel), text).unwrap();
+        };
+        let label = ob_formats::formats::hash::bin_hash("DEFAULT_STRING");
+        let text = |g: &Game| g.game_data.assets.strings.get(label).map(str::to_string);
+        let place = |g: &Game| g.sim.drive.as_ref().unwrap().world.placements[door.0].transform;
+        let (was_text, was_place, car) = (text(&game), place(&game), game.sim.drive.as_ref().unwrap().state.position);
+        let mut seen = record_files();
+        assert!(!game.apply_records_live(&mut seen).unwrap(), "no file, nothing to do");
+
+        let o = ob_assets::mod_packs::anims::original(&game.game_data.root, &format!("world/{region}")).unwrap();
+        let named = |n: &str| n.strip_suffix("_t").is_some_and(|b| ob_formats::formats::hash::bin_hash(b) == door.1);
+        let (name, mut keys) = o.channels.into_iter().find(|c| named(&c.0)).expect("the door's path");
+        keys.values.chunks_exact_mut(keys.width).for_each(|r| r[2] += 3.0);
+        let bank = format!("world/{region}/anim/mine.banks.toml");
+        let strings = "text/english/strings.toml";
+        put(&bank, &ob_asset_format::anim::keys::write(&[(name, keys)]));
+        put(strings, "schema = \"ob.strings/1.0\"\n[[string]]\nlabel = \"DEFAULT_STRING\"\ntext = \"Edited\"\n");
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        assert_eq!(text(&game).as_deref(), Some("Edited"));
+        let moved = (place(&game).w_axis - was_place.w_axis).length();
+        assert!((moved - 3.0).abs() < 1e-2, "the door's slat moved {moved} m");
+        assert_eq!(game.sim.drive.as_ref().unwrap().state.position, car, "the car stays where it is");
+        for (file, bad) in [(&bank[..], "not toml ["), (strings, "not toml [")] {
+            let good = std::fs::read_to_string(mod_dir.join(file)).unwrap();
+            put(file, bad);
+            assert!(game.apply_records_live(&mut seen).is_err(), "{file}");
+            assert_eq!(text(&game).as_deref(), Some("Edited"));
+            assert_ne!(place(&game), was_place);
+            put(file, &good);
+        }
+        std::fs::remove_file(mod_dir.join(&bank)).unwrap();
+        std::fs::remove_file(mod_dir.join(strings)).unwrap();
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        assert_eq!((text(&game), place(&game)), (was_text, was_place));
+        ob_assets::mod_packs::set_test_mod(None);
+        ob_assets::tools::map::set_live(false);
         let _ = std::fs::remove_dir_all(&mod_dir);
     }
 

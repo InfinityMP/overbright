@@ -20,7 +20,7 @@
 pub mod font;
 pub mod merge;
 pub mod package;
-mod tree;
+pub(crate) mod tree;
 
 use crate::graduate::multi::{Chunks, Scope, Session, Taken};
 use crate::graduate::{InputFile, Item, ItemSet, Kind, Model, UnitInput};

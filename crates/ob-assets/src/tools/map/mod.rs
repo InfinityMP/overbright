@@ -235,6 +235,10 @@ pub fn load_world(root: &std::path::Path, region: &str) -> anyhow::Result<crate:
     let mut world = crate::world::World::load(root, region)?;
     crate::mod_packs::world_files::apply(&mut world, region);
     let mods = active();
+    // The packs' channels of the world animations; they are part of the world a race starts from again.
+    if crate::mod_packs::anims::apply_world(&mut world, region) {
+        world.retake_loaded();
+    }
     if live() && let [(folder, map)] = &mods[..] {
         // Studio's link: the same world, made so that its original data
         // stays at hand for the next edit.

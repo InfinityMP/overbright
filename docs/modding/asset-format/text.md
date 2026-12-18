@@ -1,6 +1,6 @@
 # Asset format: strings, languages, credits, subtitles, legal texts
 
-Status: **draft 1.** Implemented: `text/<language>/strings.toml` in the text form (§3.2, §3.3 rule 1), `language.toml` for a language a pack adds (§3.1), the lookup and fallback (§3.8: merged tables, English for an added language and for keys a pack adds, `ob_assets::mod_packs::strings`), the tool words (§3.10) and the CSV and PO tables ([translations.md](../translations.md); `ob_asset_format::strings`). Not implemented: the importer's units and the byte form `bytes` (a string in it is left out and logged), credits, licence texts, save texts and subtitle cues as pack kinds, `charmap.bin`. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **draft 1.** Implemented: `text/<language>/strings.toml` in the text form (§3.2, §3.3 rule 1), `language.toml` for a language a pack adds (§3.1), the lookup and fallback (§3.8: merged tables, English for an added language and for keys a pack adds, `ob_assets::mod_packs::strings`), the tool words (§3.10) and the CSV and PO tables ([translations.md](../translations.md); `ob_asset_format::strings`). the importer's units of everything on this page but the fonts' glyph pages (kinds `strings` and `text-files`, import epoch 10, `ob_asset_format::{string_tables, text_files}`), read by the game from a base set; a pack's credits and save texts (`ob_assets::mod_packs::text_files`; the strongest pack's file takes the original's place whole). Not implemented: the byte form `bytes` in a pack's strings (left out and logged), added or changed subtitle cues (no engine reader), the label names beside an imported string (`label`; the tools take them from `text/labels/`). Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Rule prefix: `TXT`.
 
@@ -424,11 +424,8 @@ the fallback covers them).
 
 | Kind | Original (reference install) | Base set (source form) |
 |---|---|---|
-| string tables | 14 chunks, 2,766,340 bytes (in 14 files of 3,142,288 bytes with their fonts) | 14 `strings.toml` ≈ 6.2 MB [estimate: ≈ 0.48–0.54 MB per language with labels, ≈ 0.27 MB for an empty one] + 14 × 6,148 bytes of `charmap.bin` |
-| credits | 12 files, 465,556 bytes | ≈ 0.28 MB [estimate] |
-| licence texts | 11 files, 522,076 bytes | ≈ 0.6 MB [estimate] |
-| save texts | 17 files, 12,308 bytes | ≈ 15 KB [guess] |
-| subtitle cues | 22 files, 1,456 bytes | ≈ 8 KB [guess] |
+| string tables | 14 chunks, 2,766,340 bytes (in 14 files of 3,142,288 bytes with their fonts) | 14 `strings.toml`, 4,677,389 bytes |
+| credits, licence texts, save texts, subtitle cues | 12, 11, 17 and 22 files; 465,556, 522,076, 12,308 and 1,456 bytes | 75 items beside the string tables, 982,554 bytes |
 
 Import of everything on this page: < 0.3 s [guess] (a Python prototype decodes and rebuilds all of it in about a
 second). Loading the active language's strings from source ≈ 10–20 ms [guess]; from the cooked unit, a map read.

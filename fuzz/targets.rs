@@ -228,7 +228,7 @@ pub fn eagl(b: &[u8]) {
 }
 
 pub fn zam(b: &[u8]) {
-    black_box(zam::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
+    black_box(part_anim_data::PartAnimations::parse(b, "COROLLA").map(|a| a.pivots.len()).ok());
 }
 
 pub fn magazines(b: &[u8]) {
@@ -346,7 +346,7 @@ pub fn profile_text(b: &[u8]) {
         inbox.load_line(l.strip_prefix("sms ").unwrap_or(l));
     }
     black_box(inbox.unread());
-    black_box(ob_menus::frontend::profiles::parse_loc(b).len());
+    black_box(ob_asset_format::text_files::save_texts(b).len());
 }
 
 pub fn globalb(b: &[u8]) {

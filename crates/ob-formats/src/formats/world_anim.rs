@@ -87,18 +87,7 @@ impl WorldAnimations {
             INSTANCE if b.len() >= 0x80 => self.instances.extend(instance().ok()),
             BANK => {
                 let Ok(channels) = eagl::parse_bank(b.data()) else { return };
-                for (name, channel) in channels {
-                    let (base, kind) = match name.rsplit_once('_') {
-                        Some((base, k @ ("q" | "t" | "s"))) => (base, k),
-                        _ => continue,
-                    };
-                    let a = self.animations.entry(super::hash::bin_hash(base)).or_default();
-                    match kind {
-                        "q" => a.rotation = Some(channel),
-                        "t" => a.translation = Some(channel),
-                        _ => a.scale = Some(channel),
-                    }
-                }
+                self.add_channels(channels);
             }
             _ => {}
         }
