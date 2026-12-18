@@ -53,7 +53,7 @@ fn position(row: &Row) -> Option<Vec2> {
 
 /// What `row` touches; `vis` is the city's section lists when they are loaded.
 pub fn touches(row: &Row, vis: Option<&Visibility>) -> Touches {
-    let mut t = Touches { affects_play: row.kind == PLACEMENT || row.kind == RACE, ..Default::default() };
+    let mut t = Touches { affects_play: row.kind == PLACEMENT || row.kind == RACE || crate::records::is_world(row.kind), ..Default::default() };
     if row.kind == TEXTURE {
         return t;
     }

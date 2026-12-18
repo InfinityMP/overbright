@@ -2121,6 +2121,300 @@
       ]
     },
     {
+      "name": "places.show",
+      "kind": "read",
+      "summary": "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",
+      "args": [
+        {
+          "key": "place",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only places whose name has these letters"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "places.move",
+      "kind": "edit",
+      "summary": "Move a shop, the garage, a car lot or a race start of free roam (as one undo step); its trigger, marker, glow, map icon and GPS point go with it",
+      "args": [
+        {
+          "key": "place",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)"
+        },
+        {
+          "key": "x",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Position east, in metres"
+        },
+        {
+          "key": "y",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Position north, in metres"
+        },
+        {
+          "key": "z",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Height, in metres (experimental)"
+        },
+        {
+          "key": "heading",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Heading of the car's scene, 0 to 360 degrees (experimental; not for race starts)"
+        },
+        {
+          "key": "gps-x",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "GPS point east of the place, in metres (experimental)"
+        },
+        {
+          "key": "gps-y",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "GPS point north of the place, in metres (experimental)"
+        },
+        {
+          "key": "gps-z",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "GPS point above the place, in metres (experimental)"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "places.reset",
+      "kind": "edit",
+      "summary": "Put a moved place back where the game has it (as one undo step)",
+      "args": [
+        {
+          "key": "place",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The place, as `places show` names it (CRIB_1, EV_12)"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.show",
+      "kind": "read",
+      "summary": "The districts of free roam, each with the name it shows, its size and its corners, with the mod's edits on them",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only this district, with every corner"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.name",
+      "kind": "edit",
+      "summary": "Give a district another of the game's thirteen names (as one undo step)",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The district, as `districts show` names it (AIRPORT)"
+        },
+        {
+          "key": "name",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The name (EL_NORTE), or none: it then shows and says nothing"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.move",
+      "kind": "edit",
+      "summary": "Move one corner of a district's outline (as one undo step)",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The district, as `districts show` names it (AIRPORT)"
+        },
+        {
+          "key": "corner",
+          "type": "u32",
+          "required": "yes",
+          "merge": false,
+          "label": "The corner, counted from 1 as `districts show` lists them"
+        },
+        {
+          "key": "x",
+          "type": "f32",
+          "required": "yes",
+          "merge": false,
+          "label": "Position east, in metres"
+        },
+        {
+          "key": "y",
+          "type": "f32",
+          "required": "yes",
+          "merge": false,
+          "label": "Position north, in metres"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.insert",
+      "kind": "edit",
+      "summary": "Add a corner to a district's outline after another one (as one undo step; at most 16 corners)",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The district, as `districts show` names it (AIRPORT)"
+        },
+        {
+          "key": "corner",
+          "type": "u32",
+          "required": "yes",
+          "merge": false,
+          "label": "The corner, counted from 1 as `districts show` lists them"
+        },
+        {
+          "key": "x",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Position east, in metres (default: halfway to the next corner)"
+        },
+        {
+          "key": "y",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Position north, in metres"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.delete",
+      "kind": "edit",
+      "summary": "Take a corner out of a district's outline (as one undo step; at least 3 stay)",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The district, as `districts show` names it (AIRPORT)"
+        },
+        {
+          "key": "corner",
+          "type": "u32",
+          "required": "yes",
+          "merge": false,
+          "label": "The corner, counted from 1 as `districts show` lists them"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
+      "name": "districts.reset",
+      "kind": "edit",
+      "summary": "Make a district the game's own again, its name and its outline (as one undo step)",
+      "args": [
+        {
+          "key": "district",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The district, as `districts show` names it (AIRPORT)"
+        },
+        {
+          "key": "game",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The game folder (default: the one Overbright uses)"
+        }
+      ]
+    },
+    {
       "name": "hud.export",
       "kind": "read",
       "summary": "The native HUD as a starting layout file for a mod pack (every object, nothing changed)",

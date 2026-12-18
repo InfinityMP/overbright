@@ -1110,6 +1110,10 @@ The menus are FEng packages: FRONTEND/FrontB.lzc (137), GLOBAL/GlobalB.lzc
   0x4F4E70 (0x1), cash reward 0x4F5060 (0, 0x80) and bank 0x4F4F10
   (0, 0x80000); the outrun meter 0x4F87E0 (0, 0x40, HUD_FEATURE_GETAWAY_METER,
   update 0x4DABD0, see Outrun) is built in every HUD.
+  - **Region name** (**traced**; ctor 0x4F4E70, built by 0x4F90EA in career free roam, updated from 0x4EC6B4): 0x4A9E70
+    takes the player's +0x9B8 (the `NEIGHBOURHOOD_<name>` hash of the district last entered, 0x5EB050, docs/formats/audio.md);
+    when it is not 0 and differs from the last one shown (+0x24), `Region_Message` gets that text and runs `ZoomIn`. The
+    original was seen showing "Coal Harbor West" (docs/notes/parity/playthrough-stage5.md). `hud/region.rs`.
   - **Hide all at build** (**verified** 2026-10-31, run wrongway, in the
     disassembly and in the original's memory under Wine): outside a drag
     race (0x89E7D8 / 0x890108) and with 0x89E7E5 and 0x836474 clear (**not

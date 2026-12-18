@@ -33,6 +33,7 @@ pub mod preview;
 mod prompt_queue;
 mod prompts;
 mod race_info;
+mod region;
 mod style;
 
 use bars::*;
@@ -75,6 +76,9 @@ pub struct Hud {
     bank_pending: u32,
     /// Cash_Bank's text since a pickup was last shown.
     bank_text: Option<String>,
+    /// The region-name element (HUD +0x74): the neighbourhood hash it last showed (+0x24) and its text.
+    region_last: u32,
+    region_text: Option<String>,
     /// The engage prompt's queue ([`Prompts`]).
     prompt: Prompts,
     /// The group scripts 0x4CA090 last ran, by object.
@@ -168,6 +172,7 @@ impl Hud {
                 (self.drag_gear, self.shift_message, self.redline_blink),
                 (self.needle_color, self.meter_last, self.meter_frames, self.outrun_message, self.sms_last),
                 (&self.popups, self.features),
+                (self.region_last, self.region_text.as_ref()),
             )
         );
         (&self.state, text)
@@ -300,6 +305,7 @@ impl Hud {
         self.lap_box_groups(&f);
         self.race_position(&f);
         self.leader_board(&f);
+        self.region_name(&f);
         self.bank_and_cash_reward(&f);
         self.challenge_timer(&f);
         self.drag_gauges(&f);

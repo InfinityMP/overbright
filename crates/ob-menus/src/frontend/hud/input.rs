@@ -211,6 +211,9 @@ pub struct Input {
     /// it; 0x4A9FF0 shows it after four updates): the milestone's kind
     /// and the cash paid (+0x26 plus the rating's share).
     pub cash_reward: Option<(u8, i32)>,
+    /// The player's neighbourhood in career free roam (player +0x9B8): the `NEIGHBOURHOOD_` string's hash, 0 for
+    /// none.
+    pub region: u32,
     /// The tricks the player's style manager reported this frame
     /// (0x56FD20 → 0x4DA6F0 → 0x4C88E0), see [`ob_sim::drift::TrickReport`].
     pub tricks: Vec<ob_sim::drift::TrickReport>,

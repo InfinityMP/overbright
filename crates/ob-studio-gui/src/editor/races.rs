@@ -78,7 +78,7 @@ pub struct Races {
     tracks: Option<(String, Vec<TrackInfo>)>,
     tested: Option<Tested>,
     /// What the checks and previews were made from.
-    seen: Option<(MapMod, Vec<u16>)>,
+    seen: Option<(MapMod, Vec<u16>, Option<String>)>,
     pub checks: Vec<Check>,
     /// The quick checks alone, and the placement run (a few objects a frame; None before the first and after a
     /// change of the mod starts it again).
@@ -401,10 +401,13 @@ impl Races {
             self.then_checkpoints = false;
         }
         let tracks: Vec<u16> = self.tracks(s).iter().map(|t| t.number).collect();
-        if self.seen.as_ref().is_some_and(|(m, t)| *m == s.session.map && *t == tracks) {
+        // The districts are a file of their own beside the map, with checks in the same list.
+        let districts = s.session.history.as_ref().and_then(|h| h.doc(ob_studio::districts::FILE));
+        if self.seen.as_ref().is_some_and(|(m, t, d)| *m == s.session.map && *t == tracks && d.as_deref() == districts) {
             self.tick(s);
             return;
         }
+        let districts = districts.map(String::from);
         if self.tested.is_none() {
             self.tested = Some(Tested::load(&ob_map::tools::map::store::editor_dir(&s.maps, &s.session.folder)));
         }
@@ -434,7 +437,7 @@ impl Races {
             .iter()
             .map(|r| preview(s.nets.get(&r.track).and_then(|n| n.as_ref()), r, &ground))
             .collect();
-        self.seen = Some((s.session.map.clone(), tracks));
+        self.seen = Some((s.session.map.clone(), tracks, districts));
     }
 
     /// Start the placement and collision checks over the mod as it is now (the old run is dropped). The roads the

@@ -12,6 +12,7 @@ use anyhow::{Context as _, Result, bail};
 use egui::{Align2, Color32, CornerRadius, Painter, Pos2, Rect, RichText, Stroke, StrokeKind, pos2, vec2};
 use ob_studio::changes::looks::{self as tex, Textures};
 use ob_studio::changes::map::{self, Game};
+use ob_studio::changes::world;
 use ob_studio::changes::{self as model, Clash, From, Row, Show};
 use ob_studio::looks::{Looks, Origin};
 
@@ -141,20 +142,26 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
     let mut paints: Vec<(String, Looks)> = Vec::new();
     let mut names = Vec::new();
     let mine = looks_of(&h);
+    // The moved places and edited districts of every enabled mod (one file a kind).
+    let world_of = |h: &History| world::files(|d| h.doc(d).map(str::to_string));
+    let mut worlds: Vec<(String, Vec<ob_asset_format::records::File>)> = Vec::new();
     for f in &enabled {
         if f == folder {
             mods.push((f.clone(), m.clone()));
             paints.push((f.clone(), mine.clone()));
+            worlds.push((f.clone(), world_of(&h)));
             names.push((f.clone(), mod_name(&m, f)));
         } else if let Ok((o, oh)) = read_doc(maps, f) {
             names.push((f.clone(), mod_name(&o, f)));
             mods.push((f.clone(), o));
             paints.push((f.clone(), looks_of(&oh)));
+            worlds.push((f.clone(), world_of(&oh)));
         }
     }
     if !in_game {
         mods.push((folder.into(), m.clone()));
         paints.push((folder.into(), mine.clone()));
+        worlds.push((folder.into(), world_of(&h)));
         names.push((folder.into(), mod_name(&m, folder)));
     }
     let game = Game::new(&mods);
@@ -204,6 +211,11 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
         note(&paint(&v.docs));
     }
     let cars_in = |s: &history::doc::State| ob_studio::cars::read(s.get(ob_studio::cars::FILE).map(String::as_str)).unwrap_or_default();
+    let world_in = |s: &history::doc::State| world::files(|d| s.get(d).cloned());
+    let world_files = |a: &[ob_asset_format::records::File], b: &[ob_asset_format::records::File]| -> Vec<Row> {
+        a.iter().zip(b).flat_map(|(a, b)| world::compare(a, b)).collect()
+    };
+    let world_steps = |a: &history::doc::State, b: &history::doc::State| world_files(&world_in(a), &world_in(b));
     let steps = h
         .steps()
         .iter()
@@ -211,6 +223,7 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
             let mut rows = map::compare_maps(&parse(&s.before), &parse(&s.after), folder);
             rows.extend(tex::compare_looks(&paint(&s.before), &paint(&s.after)));
             rows.extend(ob_studio::cars::compare(&cars_in(&s.before), &cars_in(&s.after)));
+            rows.extend(world_steps(&s.before, &s.after));
             let rows = order(rows);
             StepInfo {
                 seq: s.seq,
@@ -228,6 +241,7 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
             let mut rows = map::compare_maps(&parse(&v.docs), &m, folder);
             rows.extend(tex::compare_looks(&paint(&v.docs), &mine));
             rows.extend(ob_studio::cars::compare(&cars_in(&v.docs), &ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).unwrap_or_default()));
+            rows.extend(world_files(&world_in(&v.docs), &world_of(&h)));
             (v.name.clone(), order(rows))
         })
         .collect();
@@ -240,6 +254,12 @@ pub fn load(maps: &Path, folder: &str) -> Result<Data> {
     rows.extend(ob_studio::cars::rows(&ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).unwrap_or_default()));
     let mut clashes = game.clashes(folder);
     clashes.extend(painted.clashes(folder));
+    for (i, kind) in world_of(&h).iter().enumerate() {
+        let layers: Vec<_> = worlds.iter().map(|(p, f)| (p.clone(), f[i].clone())).collect();
+        let at = layers.iter().position(|l| l.0 == folder).map_or(layers.len(), |i| i + 1);
+        rows.extend(world::rows(kind, &layers[at..]));
+        clashes.extend(world::clashes(&layers, folder));
+    }
     Ok(Data {
         folder: folder.into(),
         name: mod_name(&m, folder),
@@ -273,8 +293,20 @@ fn reset_docs(
     picks: &[(String, String, String)],
 ) -> Result<BTreeMap<String, Option<String>>> {
     let (cars_picked, picks): (Vec<_>, Vec<_>) = picks.iter().cloned().partition(|(k, _, _)| k == ob_studio::cars::KIND);
+    let (worlds, picks): (Vec<_>, Vec<_>) = picks.into_iter().partition(|(k, _, _)| world::is(k));
     let (paints, edits): (Vec<_>, Vec<_>) = picks.iter().cloned().partition(|(k, _, _)| k == tex::TEXTURE);
     let mut docs = BTreeMap::new();
+    for kind in world::KINDS {
+        let of: Vec<(String, String)> =
+            worlds.iter().filter(|p| p.0 == kind).map(|(_, k, f)| (k.clone(), f.clone())).collect();
+        if of.is_empty() {
+            continue;
+        }
+        let name = ob_studio::records::file_of(kind);
+        let file = ob_studio::records::read(kind, h.doc(name).unwrap_or_default()).map_err(anyhow::Error::msg)?;
+        let Some(left) = world::reset(&file, &of) else { bail!("nothing to reset: the mod no longer gives it") };
+        docs.insert(name.to_string(), Some(ob_studio::records::write(&left)));
+    }
     if !cars_picked.is_empty() {
         let mut list = ob_studio::cars::read(h.doc(ob_studio::cars::FILE)).map_err(anyhow::Error::msg)?;
         for (_, key, _) in &cars_picked {
@@ -335,8 +367,8 @@ fn reset_in(
     picks: &[(String, String, String)],
     label: &str,
 ) -> Result<String> {
-    if picks.iter().any(|(k, _, _)| k == tex::TEXTURE || k == ob_studio::cars::KIND) {
-        // A texture is not the session's map: the step goes into the history it keeps, then the session follows.
+    if picks.iter().any(|(k, _, _)| k == tex::TEXTURE || k == ob_studio::cars::KIND || world::is(k)) {
+        // A texture, a car, a place or a district is not the session's map: the step goes into the history it keeps, then the session follows.
         let Some(h) = s.history.as_mut() else { bail!("not reset: the mod has no history") };
         let docs = reset_docs(&s.map, h, folder, picks)?;
         let done = commit_docs(h, maps, folder, label, docs)?;
@@ -467,6 +499,14 @@ pub fn item_words(d: &Data, r: &Row) -> (String, String) {
         }
         if r.loses() {
             what.push("loses".into());
+        }
+        return (name, what.join(" · "));
+    }
+    if world::is(r.kind) {
+        let name = r.key.split_once(':').map_or(r.key.as_str(), |k| k.1).to_string();
+        let mut what = vec![if r.kind == world::KINDS[0] { words::t(words::WORLD_PLACE) } else { words::t(words::WORLD_DISTRICT) }];
+        if r.loses() {
+            what.push("loses");
         }
         return (name, what.join(" · "));
     }
@@ -1436,6 +1476,9 @@ pub fn jump(d: &Data, r: &Row, field: Option<&str>) -> Option<String> {
     if r.kind == ob_studio::cars::KIND {
         return Some(format!("ob://{}/@cars", d.folder));
     }
+    if world::is(r.kind) {
+        return Some(format!("ob://{}/@data?kind={}&row={}", d.folder, r.kind, r.key));
+    }
     Some(item_address(&d.folder, r, field))
 }
 
@@ -1445,6 +1488,7 @@ pub fn jump_word(r: &Row) -> &'static str {
         map::RACE => words::t(words::SHOW_IN_RACES),
         tex::TEXTURE => words::t(words::SHOW_IN_HISTORY),
         ob_studio::cars::KIND => words::t(words::SHOW_IN_CARS),
+        k if world::is(k) => words::t(words::SHOW_IN_DATA),
         _ => super::words::t(words::SHOW_IN_WORLD),
     }
 }

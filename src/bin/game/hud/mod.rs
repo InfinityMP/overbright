@@ -152,6 +152,8 @@ impl Game {
             // The style element's +0x79: a tank and the Race Breaker flag.
             style_points: d.state.nitrous.as_ref().is_some_and(|t| t.size > 0) && race_breaker,
             tricks,
+            // The neighbourhood driven into (player +0x9B8), which the region-name element reads (0x4A9E70).
+            region: if matches!(self.mode, Mode::Explore) { self.sim.zone.2 } else { 0 },
             ..Default::default()
         };
         if let Some(reward) = self.hud_state.cash_popup_update(input.career && matches!(self.mode, Mode::Explore)) {

@@ -4108,3 +4108,5 @@ CarDriver_t+0x1D9	struct-field	CarDriver_t.keep_path	0x420D40 keeps the path's f
 0x57CAD0	function	File_SizePlusOne	file layer lookup (0x57CA20): size + 1 when the file exists (archive or loose), else 0	verified	formats/audio.md (Speech bank by language)
 0x468F30	function	Speech_SetLanguage	stores the language id at speech object +0xC (read by 0x484250) and calls 0x459D90 when +0x9C is set	verified	formats/audio.md (Speech bank by language)
 0x78C198	vtable	vt_SpeechBankLoader	vtable of the 0x130-byte object 0x485C00 builds; slot 1 0x484250	verified	formats/audio.md (Speech bank by language)
+0x4A9E70	function	HUD_RegionName	shows Region_Message (ZoomIn) when the district entered (player +0x9B8) changes	verified	formats/front-end.md (Region name)
+0x4F4E70	function	HUD_RegionNameElement	ctor of the region-name element: mask 0x1, last hash +0x24	verified	formats/front-end.md (Region name)

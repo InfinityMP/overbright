@@ -1052,6 +1052,9 @@ pub struct App {
     pub layout: Layout,
     /// The view's rectangle in the last frame (points).
     pub view_rect: egui::Rect,
+    /// What lies over the view this frame (the inspector's drawer in a narrow window): the overlays neither draw nor
+    /// take the pointer there.
+    pub covered: Option<egui::Rect>,
     /// The tree was a rail in the last frame.
     pub tree_rail: bool,
     /// A fixed clock (`--shot`): no frame time in the status bar, the
@@ -1160,6 +1163,7 @@ impl App {
             untaken: Vec::new(),
             layout: Layout::default(),
             view_rect: egui::Rect::NOTHING,
+            covered: None,
             tree_rail: false,
             fixed_clock: false,
             shot_hover: None,
@@ -2120,18 +2124,27 @@ impl App {
             u.ui(s, ui);
         }
         let rest = ui.available_rect_before_wrap();
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| Self::view_rest(s, p, &mut self.view_rect, ui));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
+            Self::view_rest(s, p, &mut self.view_rect, self.covered, ui)
+        });
     }
 
     /// The view in the centre's rectangle left by the strips under it.
-    fn view_rest(s: &mut EditorState, p: &mut Panels, view_rect: &mut egui::Rect, ui: &mut egui::Ui) {
+    fn view_rest(
+        s: &mut EditorState,
+        p: &mut Panels,
+        view_rect: &mut egui::Rect,
+        covered: Option<egui::Rect>,
+        ui: &mut egui::Ui,
+    ) {
         // The overlays first (their own layer above the viewport's image),
         // so the viewport knows whether they took the pointer; each sees
         // whether one before it did.
         let rect = ui.max_rect();
         *view_rect = rect;
         let layer = egui::LayerId::new(OVERLAY_ORDER, egui::Id::unique("editor.viewport.overlay"));
-        let painter = ui.ctx().layer_painter(layer).with_clip_rect(rect);
+        let open = covered.map_or(rect, |c| rect.with_max_x(rect.max.x.min(c.min.x)));
+        let painter = ui.ctx().layer_painter(layer).with_clip_rect(open);
         let mut taken = false;
         ui.ctx().data_mut(|d| d.insert_temp(pointer_taken_id(), false));
         for o in p.overlays.iter_mut() {

@@ -528,6 +528,12 @@ pub const MAG_SETUPS: &str = "Cover setups";
 pub const SHOW_CAMERAS: &str = "Showcase cameras";
 pub const SHOW_LIGHTS: &str = "Showcase lights";
 pub const SHOW_SETUPS: &str = "Showcase setups";
+/// The Data page's free-roam tabs (under [`WORLD_2`]), and the Changes page's words for their rows.
+pub const WORLD_PLACES: &str = "Places";
+pub const WORLD_DISTRICTS: &str = "Districts";
+pub const WORLD_PLACE: &str = "Place";
+pub const WORLD_DISTRICT: &str = "District";
+pub const SHOW_IN_DATA: &str = "Show in Data";
 pub const DATA: &str = "Data";
 pub const SEARCH: &str = "Search";
 pub const NO_MOD_OPEN_OPEN_ONE_ON_3: &str = "No mod open: open one on Home to see its data";
@@ -2221,6 +2227,11 @@ pub const ALL: &[&str] = &[
     CAREER_TRICKS,
     CAREER_TRACKS,
     MAGAZINES_TAB,
+    WORLD_PLACES,
+    WORLD_DISTRICTS,
+    WORLD_PLACE,
+    WORLD_DISTRICT,
+    SHOW_IN_DATA,
     MAG_CAMERAS,
     MAG_SETUPS,
     SHOW_CAMERAS,

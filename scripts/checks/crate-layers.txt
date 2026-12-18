@@ -139,6 +139,7 @@ frontend::feng::parse ob-assets
 frontend::feng::state ob-assets
 frontend::feng::strings ob-assets
 frontend::career::events ob-assets
+frontend::career::districts ob-assets
 frontend::career::places ob-assets
 frontend::career::triggers ob-assets
 
