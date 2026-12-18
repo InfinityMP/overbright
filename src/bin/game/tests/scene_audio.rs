@@ -913,7 +913,9 @@ fn a_race_song_plays_on_through_the_results() {
     assert_eq!(game.music_context(), MusicContext::Game);
     let song = game.audio.as_ref().unwrap().streams.song();
     assert!(song.is_some(), "a song in the race");
-    let _ = game.finish_race(crate::flow::race_end::RaceEnd { time: 60.0 });
+    let Mode::Race(race) = &mut game.mode else { panic!("a race") };
+    let outcome = race.finish(60.0);
+    let _ = game.finish_race(outcome);
     assert!(
         game.sim.scene.as_ref().is_some_and(|r| matches!(r.scene.kind, ob_sim::shop_scene::SceneKind::Ending(_))),
         "the ending scene behind the results"

@@ -4,15 +4,16 @@
 //! starts the same test run (the header's race or spot, car, clock and seed) and, tick for tick, puts those inputs
 //! back in place of the keys, pads and wheel; the world does the rest. Nothing else of the run is read back.
 //!
-//! `--replay <run> --replay-fps <n> --stream <file>` replays it headless at `n` frames a second (its frames drawn
-//! nowhere, but cut as a window of that rate cuts them) and writes the replay's own run file, which a cross-rate
+//! `--replay <run> --replay-fps <n> --stream <file>` replays it headless on the world alone
+//! (`ob_world::world_loop::replay`) at `n` frames a second (its frames drawn nowhere, but cut as a window of that rate
+//! cuts them) and writes the replay's own run file, which a cross-rate
 //! check compares with the run's state hashes tick for tick (Studio's Replay check, `studio runs replay-check`).
 //! `--replay <run> --take-over <tick>` starts the window's test run with the run's first `tick` ticks replayed
 //! before the window opens; from there the player drives (Studio's Take over here). Without `--replay` there is no
 //! feed and the game reads its devices as always.
 use crate::*;
 
-use ob_map::tools::map::sim::format::{ACT_CAMERA, ACT_RESET, ACT_SHIFT_DOWN, ACT_SHIFT_UP, Input, Line};
+use ob_map::tools::map::sim::format::{ACT_RESET, Input, Line};
 
 /// The problem mark key of a recorded test run (F6: no other key of a test run's; the Mark Spot Key offers
 /// F9..F12): a `mark` event in the run file at the tick, where the car is.
@@ -23,8 +24,6 @@ pub(crate) struct Feed {
     inputs: Vec<Input>,
     /// The first tick the player drives (the feed ends there): the take-over tick, or the run's length.
     until: u64,
-    /// A headless replay: the recording ends with the run, with the run's own end word.
-    pub(crate) end: Option<String>,
 }
 
 impl Feed {
@@ -59,7 +58,7 @@ impl Feed {
             Some(t) => t,
             None => len,
         };
-        Ok((Feed { inputs, until, end: None }, info.header))
+        Ok((Feed { inputs, until }, info.header))
     }
 
     /// The inputs of tick `tick`, while the feed drives.
@@ -86,23 +85,9 @@ impl Game {
     pub(crate) fn feed_controls(&mut self) -> Option<(Controls, u64)> {
         let i = *self.fed()?;
         if i.acts != 0 {
-            self.replay_acts(
-                i.acts & ACT_CAMERA != 0,
-                i.acts & ACT_RESET != 0,
-                i.acts & ACT_SHIFT_UP != 0,
-                i.acts & ACT_SHIFT_DOWN != 0,
-            );
+            self.replay_acts(i.acts);
         }
-        let c = Controls {
-            throttle: i.throttle,
-            brake: i.brake,
-            handbrake: i.handbrake,
-            steer: i.steer,
-            nitrous: i.nitrous,
-            wheel: i.wheel,
-            ..Default::default()
-        };
-        Some((c, i.held))
+        Some((ob_world::world_loop::RecordedTick::from(&i).controls, i.held))
     }
 
     /// The actions held for the tick's hydraulics: the recorded ones while a feed drives.
@@ -147,17 +132,14 @@ impl Game {
         true
     }
 
-    /// After a recorded tick: the feed ends at its last tick (the player takes over, or a headless replay ends).
+    /// After a recorded tick: the feed ends at its last tick (the player takes over).
     pub(crate) fn feed_after_tick(&mut self) {
         let (Some(f), Some(r)) = (self.feed.as_ref(), self.recorder.as_ref()) else { return };
         if r.out.tick() < f.until {
             return;
         }
-        let f = self.feed.take().expect("a feed");
-        match f.end {
-            Some(why) => self.end_recording(&why),
-            None => log::info!("replay: the player takes over at tick {}", f.until),
-        }
+        log::info!("replay: the player takes over at tick {}", f.until);
+        self.feed = None;
     }
 
     /// Why the run at `path` is not re-simulated here, in words (None: it is, or the file does not read: the replay
@@ -200,26 +182,17 @@ impl Game {
         })
     }
 
-    /// `--replay <run>`: the feed of the run (`take_over`: the window's run; none: a headless replay), and the
-    /// run's seed, which the run is started with.
+    /// `--replay <run> --take-over <tick>`: the feed of the run up to the tick, and the run's header (its seed, which
+    /// the test is started with).
     pub(crate) fn start_feed(
         &mut self,
         path: &std::path::Path,
-        take_over: Option<u64>,
+        take_over: u64,
     ) -> Result<ob_map::tools::map::sim::format::Header> {
         let text = std::fs::read_to_string(path).with_context(|| format!("--replay {}", path.display()))?;
-        let (mut feed, header) =
-            Feed::read(&text, take_over).map_err(|e| anyhow::anyhow!("--replay {}: {e}", path.display()))?;
-        if take_over.is_none() {
-            let end = text.lines().rev().find_map(|l| l.strip_prefix("END ")).unwrap_or("quit");
-            feed.end = Some(end.to_string());
-        }
-        log::info!(
-            "replay: {} ticks of {}{}",
-            feed.until,
-            path.display(),
-            take_over.map_or(String::new(), |t| format!(", the player from tick {t}"))
-        );
+        let (feed, header) =
+            Feed::read(&text, Some(take_over)).map_err(|e| anyhow::anyhow!("--replay {}: {e}", path.display()))?;
+        log::info!("replay: {} ticks of {}, the player from tick {take_over}", feed.until, path.display());
         self.feed = Some(feed);
         Ok(header)
     }
@@ -259,7 +232,7 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
         anyhow::bail!("--replay-fps needs --replay <run> and --stream <file>");
     };
     let text = std::fs::read_to_string(path).with_context(|| format!("--replay {}", path.display()))?;
-    let (_, header) = Feed::read(&text, None).map_err(|e| anyhow::anyhow!("--replay {}: {e}", path.display()))?;
+    let (feed, header) = Feed::read(&text, None).map_err(|e| anyhow::anyhow!("--replay {}: {e}", path.display()))?;
     // A run re-simulates only where the simulation reads what it was recorded with (portable.rs).
     if let Err(why) = ob_map::tools::map::sim::portable::check(&header, &crate::enh::sim_stream::portable_here(game.settings.enh.pad.kb_steer)) {
         anyhow::bail!(
@@ -290,19 +263,37 @@ pub(crate) fn run(game: &mut Game, t: &crate::shell::cli::MapTest) -> Result<()>
     game.boot_draws();
     game.start_map_test(t)?;
     game.start_recording(t, std::path::Path::new(&out), header.seed)?;
-    game.replay_sound(&header);
-    game.start_feed(path, None)?;
-    let frame_ns = (1e9 / f64::from(fps)).round() as u64;
-    // A frame of the rate at a time, until the run's last tick was replayed (or the run ended by itself).
-    let mut frames = 0u64;
-    while game.recorder.is_some() {
-        game.advance_ns(frame_ns)?;
-        frames += 1;
-        if frames > 50_000_000 {
-            anyhow::bail!("replay: no end after {frames} frames");
-        }
+    let Some(mut rec) = game.recorder.take() else { anyhow::bail!("--replay: the race did not start") };
+    anyhow::ensure!(game.sim.drive.is_some(), "--replay: the run has no car on the road");
+    // The sound's draws are the shared generator's natively, its own under a verified session's rules.
+    let sound = header.sound == Some(true) && !header.rules;
+    if sound {
+        game.replay_sound(&header);
     }
-    game.feed = None;
+    let run = ob_world::world_loop::Replay {
+        inputs: &feed.inputs,
+        end: text.lines().rev().find_map(|l| l.strip_prefix("END ")).unwrap_or("quit"),
+        sound: header.sound == Some(true),
+        kb_steer: game.settings.enh.pad.kb_steer_times(),
+        hydraulics: game.hydraulics_level(),
+    };
+    let resets = feed
+        .inputs
+        .iter()
+        .any(|i| i.acts & ACT_RESET != 0)
+        .then(|| crate::input::reset_roads(&game.game_data, 0))
+        .unwrap_or_default();
+    let frame_ns = (1e9 / f64::from(fps)).round() as u64;
+    let rules = game.session_rules;
+    let mut verdict = std::mem::take(&mut game.session_verdict);
+    let frames = game.on_world(|game, world, clock| {
+        if let Some(r) = world.roam.as_mut() {
+            r.env.resets = resets;
+        }
+        let side = &mut crate::enh::side::GameSide { game, sound };
+        ob_world::world_loop::replay(world, clock, &run, &mut rec.out, frame_ns, &rules, &mut verdict, side)
+    })?;
+    game.session_verdict = verdict;
     log::info!("replay: {} at {fps} fps in {frames} frames", path.display());
     Ok(())
 }

@@ -5,10 +5,10 @@ A tick of the world's simulation is one call:
     Session::step(&mut self, input: &TickInput) -> TickEvents
 
 (`crates/ob-world/src/session/`: races, replays and scenes in `Session`, free roam's encounter and traffic phases in
-`RoamSession`, which wraps it; `src/bin/game/sim/session/` only names them for the game). `Game::update_world` (src/bin/game/update/mod.rs)
-is the glue around it: it runs the tick's input phase, builds the
-`TickInput` and lends the `Session`, calls `step`, and hands the
-`TickEvents` to the audio and the flow at the place their consumers acted
+`RoamSession`, which wraps it). Only `ob_world::World` builds a session. `Game::update_world` (src/bin/game/update/mod.rs)
+is the glue around it: it runs the tick's input phase, lends the game's state to a `World` for the tick
+(`Game::world_tick`, src/bin/game/update/lend.rs: `World::lend`, `World::step_lent`, `World::into_lent_parts`), and
+hands the `TickEvents` to the audio and the flow at the place their consumers acted
 before. Nothing in `Game::step` moved: update → overlay_update →
 preload_frame → fe_tick_before_sounds → audio_frame → particle_effects →
 fe_tick, then `advance_tick`'s snapshot capture. The Phase 4 tick hooks sit
@@ -37,14 +37,14 @@ looks (`Roster`, `plan_field`), their cars seated on the grid (`seat_rivals`), t
 the race order. The game's `flow/race_setup.rs` runs them in the original's order with the audio load, the world build and
 the render infos between the phases (`start_round`); a test runs them with none (`crates/ob-world/src/setup_tests.rs`: a
 Quick Race of every type with opponents, a tournament's rounds). The shop, start and ending scenes are in
-`SimSession::scene` and `SimSession::crowd`, the race is still the game's `Mode::Race`.
+`SimSession::scene` and `SimSession::crowd`, the race in `Mode::Race`; the world has them for the tick.
 
 A race's start and end on the world's side are the crate's too. The start scene is picked (its draw on the shared
 generator), loaded and placed by `ob_world::setup::start_scene`, after `clear_scene_slots`; `Game::race_start_scene`
 keeps the game's part around it (the Crowds option and the test run's refusal before the draw, the racers' sound
 contexts, the scene's start line on the audio). The race's end is `Race::finish` (`crates/ob-world/src/race/finish.rs`):
 the racers still running ended (`end_unfinished`), the finishing order (a drift race's by its board) and each racer's
-place, as a `RaceOutcome`; `Game::finish_race` reads it for the screens, the standings, the career and the ending scene.
+place, as a `RaceOutcome`; the world runs it on the tick that ends the race and `Game::finish_race` reads the outcome for the screens, the standings, the career and the ending scene.
 The countdown and the green light already ran in the session (`session/race_scene.rs`, `session/countdown.rs`).
 
 **A race on the world alone** (`crates/ob-world/src/world_loop.rs`): `World::from_parts` takes a set-up race (its drive,
@@ -54,37 +54,44 @@ the cars), runs each tick's input phase with no one at the controls (`LoopInput`
 then the Keyboard Steering ramp and the hydraulics on the drive, `Drive::steer_ramp_controls` /
 `Drive::hydraulics_controls`, which the game's `tick_input` calls too) and `World::step`, which ends a finished race with
 `Race::finish` and then stands at the results. The run file's writer takes a frame after each drawn frame. The map
-editor's `--simulate` of a race is a caller of it (`Game::simulate_world`): the game sets the race up, hands it over and
-takes it back. A headless race draws nothing on the shared generator outside the session (measured: every tick that
+editor's `--simulate` of a race is a caller of it (`Game::simulate`): the game sets the race up, hands it over and
+takes it back (`Game::on_world`). A headless race draws nothing on the shared generator outside the session (measured: every tick that
 moved the generator moved it inside `Session::step`; with no audio device the audio's draws do not run, and the HUD,
 the particles and the draw phases draw none), so the world's run is the game update's byte for byte
 (`a_whole_simulated_race_on_the_world_loop_is_the_game_updates_run_byte_for_byte`, a state hash every tick, to the
 results). `crates/ob-world/src/setup_tests.rs` runs a whole race with its start scene on the world alone at 30, 60, 120
 and 200 fps to the same outcome and state.
 
-`--simulate-world` is a caller of it too (`Game::simulate_roam`: the map test has no career; the opt-in Outrun Variety
-with street racers keeps the game's update, whose loads are the game's), byte for byte the game update's run
-(`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). The game's own free roam
-(career and Quick Race free roam, the map test's drive) runs on the world too (`Game::update_roam`,
-src/bin/game/update/explore.rs): each tick its state (the drive, the traffic, the encounters, the style manager, the
-event cameras, a shop scene, the shared generator and what the ticks read) is lent to a `World`
-(`World::lend_roam`), stepped with the career's side as a `RoamCareer` (`GameCareer`: the profile's outrun timer,
-inbox, Rachel's lines, the bank and the opt-in Outrun Variety through `RoamCareer::encounter_racers`) by
-`World::step_lent_roam`, and given back; the game's update lends the collision stamps around the whole tick, so that
-step numbers from the lend in force. The career's per-tick rules after the cars' step stay the game's
-(`update_explore`).
+`--simulate-world` is the same caller (`Game::simulate`: the map test has no career), byte for byte the game update's run
+(`a_simulated_free_roam_on_the_world_loop_is_the_game_updates_run_byte_for_byte`). What of the game goes on beside the
+world's ticks is a `world_loop::TickSide` (`GameSide`, src/bin/game/enh/side.rs): the opt-in Outrun Variety through
+`RoamCareer::encounter_racers`, its loads counted on the game's tick clock.
 
-Still the game's: `--replay` (its
-feed's presses — the camera, the shifts, the reset — and the dt of each recorded tick, and a run recorded with sound,
-whose replay needs the audio's draws on the shared generator each tick: the world loop has no audio), and the race's
-ending scene behind the results (`play_race_ending`, with its pick on the shared generator: the results end a
-simulation first).
+**The game's own ticks** run on the world in every mode: each tick `Game::take_world` moves the state into a `World`
+(the drive, the scene and its characters, the shared generator; in a race the race and what it reads; in free roam the
+traffic, the encounters, the style manager and the event cameras), `World::step_lent` steps it, with the game's profile
+as free roam's `RoamCareer` (the outrun timer, inbox, Rachel's lines, the bank, Outrun Variety), and `Game::give_world`
+puts it back; behind the post-race screens the same step plays the race's ending scene. The game's update lends the
+collision stamps around the whole tick, so that step numbers from the lend in force. The career's per-tick rules after
+the cars' step stay the game's (`update_explore`).
+
+**A recorded run put back** (`world_loop::replay`, the game's `--replay`): drawn frames of the rate asked for cut into
+ticks, each tick the run's recorded input (`RecordedTick`: the presses, then the controls, the tick as long as it was
+recorded) through `World::replay_tick`, which `ob-verify` uses too. The camera, shift and reset keys are one
+implementation for the game's keys and a run's presses, in races and free roam (`world_loop::Presses`). Free roam's
+reset takes its angle functions from the caller (`explore::ResetAngles`): the game gives the system's maths, which
+recorded free-roam runs were made with; `ob_core::detmath` gives other last bits there. A run recorded
+with sound under the native rules has the sound's part of each tick beside it (`GameSide` with a mixer that has no
+device): natively the sound draws on the shared generator, which the root hash covers. The window's take-over
+(`--take-over`) replays its ticks on the game's update, since the window goes on from them.
+
+Still the game's: the pick of the race's ending scene behind the results (`play_race_ending`, a draw on the shared
+generator after the run's end).
 
 ## The types
 
 `Session<'a>`: the state the simulation owns, lent for one tick (a view:
-the race lives in `Mode::Race`, which the front end's flow switches; moving
-it into an owned session is a separate state split).
+the world's fields; the game's race lives in `Mode::Race`, which the front end's flow switches).
 
 | field | what |
 |---|---|
@@ -125,8 +132,8 @@ menus the race's ending scene behind the post-race screens
 (`ending_scene`).
 
 **Free roam is a two-phase tick.** `step` runs the encounter
-frame and returns its `EncounterTick`; the career's side (`RoamCareer::encounter_tick`; the game's
-`GameCareer`, `update::explore`) then
+frame and returns its `EncounterTick`; the career's side (`RoamCareer::encounter_tick`; the game's in
+`update::explore`) then
 runs the outrun's career consequences in their old order (the profile's
 outrun timer, the SMS_OUTRUN_INTRO inbox messages, Rachel's start line
 with its hint draw on the shared generator, the outrun result with its draw on it, Rachel's
@@ -169,7 +176,7 @@ comes back as `SceneTick::Ended(run)`; `Game::shop_scene_end` acts on it
 where `shop_scene_frame` did (Enter opens the shop, DynoEnter seats the
 car and opens the dyno menu, DynoExit starts the test run, a type-4 scene
 aims the GPS; the run then goes to the audio's tail on a stepping frame).
-`Game::shop_scene_frame` stays as the glue wrapper (lend the session,
+`Game::shop_scene_frame` stays as the glue wrapper (lend the world, `World::scene_frame`,
 step, act on the end). Its calls outside the tick are flow calls at a
 scene's start, a dt-0 placement frame: `start_shop_scene`,
 `start_career_scene`, `play_race_ending` (flow/scenes.rs),
@@ -206,7 +213,7 @@ unchanged); "left" means not converted (reason below the table).
 |---|---|---|---|---|
 | 1 | live race: the crash camera starts (`events.crash`) | `audio.soundfx.crash_camera = true` written from the update | `stream_sounds` → `SoundFx::Collision` | event `sounds: SimSound::CrashCamera`, set on the audio by the glue right after `step` (nothing between read it) |
 | 2 | replay: a skip asks to leave | `self.end_replay()` called at the end of the replay's frame | flow (`Game::end_replay`) | event `race: ReplayLeft`, acted on by the glue right after `step` |
-| 3 | race over: all finished, hold run | `self.finish_race(RaceEnd { time })` at the end of the race's update | flow (`Game::finish_race`, its `Flow`) | event `race: Finished { time }`, acted on by the glue right after `step` |
+| 3 | race over: all finished, hold run | `self.finish_race(outcome)` at the end of the race's update | flow (`Game::finish_race`, its `Flow`) | event `race: Finished { time }`, acted on by the glue right after `step` |
 | 4 | race update's end (`Flow::Go` / `Stop`) | return value of `update_race` | the camera's velocity at the update's end (`tick_camera_motion`) | event `race: Go / Stop` |
 | 5 | race start scene ends at the green, ending scene dropped outside the menus | `self.sim.scene = None`, `sim.crowd = None` | the flow's scene state | inside the session (the scene is lent: `scene`, `crowd`) |
 | 6 | the camera director's draw | `nfsu2::rng_sites::director(&mut self.rng)` | the shared generator | inside the session (`rng` lent) |

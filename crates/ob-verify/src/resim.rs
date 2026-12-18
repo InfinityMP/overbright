@@ -6,10 +6,9 @@ use crate::read::RunFile;
 use crate::{Limits, Refusal, Report, Verdict};
 use ob_core::frame_clock::{FrameClock, Rate};
 use ob_map::tools::map::sim::format::{Frame, Line, ResultRow};
-use ob_sim::drive::Controls;
 use ob_world::World;
 use ob_world::stream::{Channels, Streamer};
-use ob_world::world_loop::{Presses, RecordedTick};
+use ob_world::world_loop::RecordedTick;
 
 /// The world a run starts in, as a [`WorldSource`] builds it.
 pub struct Start {
@@ -306,20 +305,7 @@ fn run_world(run: &RunFile, source: &mut dyn WorldSource, limits: &Limits) -> Re
             let what = format!("the tick's length: run {} s, the game's clock does not make it here", input.dt);
             return Report { verdict: Verdict::Differs { tick: input.tick, what }, ticks, outcome: None, root: None };
         }
-        let t = RecordedTick {
-            dt: input.dt,
-            controls: Controls {
-                throttle: input.throttle,
-                brake: input.brake,
-                handbrake: input.handbrake,
-                steer: input.steer,
-                nitrous: input.nitrous,
-                wheel: input.wheel,
-                ..Default::default()
-            },
-            held: input.held,
-            presses: Presses::of_acts(input.acts),
-        };
+        let t = RecordedTick::from(input);
         world.replay_tick(&t, kb_steer, hydraulics);
         ticks += 1;
         out.input = Some(*input);

@@ -72,7 +72,7 @@ pub use replay::snapshot::{
 pub use replay::state_diff::FieldDifference;
 pub use replay::state_file::StateFile;
 pub use sim_world::{
-    DriveSlot, RaceEnv, RaceSettings, Roam, RoamCareer, RoamEnv, TickInputs, TickReport, World, WorldSetup, step_drive,
+    DriveSlot, LentParts, RaceEnv, RaceSettings, Roam, RoamCareer, RoamEnv, TickInputs, TickReport, World, WorldSetup, step_drive,
 };
 
 // The test kit (crates/ob-testkit, docs/developing/testing.md) for this crate's unit tests, bound to this crate.

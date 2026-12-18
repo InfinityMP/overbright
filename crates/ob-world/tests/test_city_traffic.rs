@@ -75,6 +75,7 @@ fn roam_world(root: &std::path::Path) -> (World, usize) {
             challenge: false,
             outrun_road_gap: false,
             career: None,
+            resets: Default::default(),
         },
     };
     let stamps = w.stamps;

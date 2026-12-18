@@ -57,6 +57,8 @@ pub struct TickReport {
     pub race: Option<RaceTick>,
     /// In a race: the rest of what the tick produced (the sounds asked for, the scene's frame).
     pub events: Option<TickEvents>,
+    /// A recorded tick's presses that took effect ([`World::replay_tick`], the run file's `ACT_*` bits).
+    pub acts: u8,
 }
 
 /// What the AI racers and the route's triggers a race reads (`TickInput::ai`, `TickInput::route_triggers`).
@@ -99,6 +101,8 @@ pub struct RoamEnv {
     pub outrun_road_gap: bool,
     /// The career's side; None: no career (the encounters see none, an outrun's end changes nothing outside).
     pub career: Option<Box<dyn RoamCareer + Send>>,
+    /// Where the reset key puts the car ([`World::press`]); empty: the last saved place.
+    pub resets: crate::explore::ResetRoads,
 }
 
 /// The career's side of free roam, between the encounter frame and the cars' step (the game's profile; a test's own).
@@ -147,8 +151,7 @@ pub struct World {
     pub race_env: Option<RaceEnv>,
     pub scene: Option<ShopRun>,
     pub crowd: Option<SceneCrowd>,
-    /// The generator [`World::step`] draws on (the rain's gusts and lens drops). The game steps with its shared
-    /// generator ([`step_drive`]) until the races move into the crate.
+    /// The generator [`World::step`] draws on (the game lends its shared one, 0x7EA624).
     pub rng: GameRng,
     /// The options a race's tick reads.
     pub settings: RaceSettings,
@@ -160,6 +163,21 @@ pub struct World {
     pub stamps: CollisionStamps,
     /// Free roam's traffic, encounters and their state ([`World::from_roam`]); None: the player's car alone.
     pub roam: Option<Roam>,
+}
+
+/// A world taken apart ([`World::into_lent_parts`]).
+pub struct LentParts {
+    pub drive: Option<Drive>,
+    pub race: Option<Race>,
+    pub race_env: Option<RaceEnv>,
+    pub roam: Option<Roam>,
+    pub scene: Option<ShopRun>,
+    pub crowd: Option<SceneCrowd>,
+    pub rng: GameRng,
+    pub settings: RaceSettings,
+    /// The race is over: how it ended (its tick was `RaceTick::Finished`).
+    pub outcome: Option<crate::race::RaceOutcome>,
+    pub stamps: CollisionStamps,
 }
 
 /// The options a race's tick reads (`TickInput`'s), constant over a run.
@@ -283,34 +301,46 @@ impl World {
         }
     }
 
-    /// A world lent free roam's state for one of the game's ticks ([`World::step_lent_roam`]): [`World::from_roam`]
-    /// with the drive slot as the game holds it (a free roam with no drive yet steps only what needs none), and the
-    /// collision stamps left to the caller's lend.
-    pub fn lend_roam(
+    /// A world lent the game's state for one of its ticks ([`World::step_lent`]): the drive slot as the game holds it
+    /// (a menu or a free roam with no drive yet steps only what needs none), in a race or the menus what their ticks
+    /// read (`env`, the race in [`World::race`]), in free roam its state (`roam`), and the collision stamps left to
+    /// the caller's lend. [`World::into_lent_parts`] hands everything back.
+    pub fn lend(
         drive: Option<Drive>,
-        roam: Roam,
-        scene: Option<ShopRun>,
-        crowd: Option<SceneCrowd>,
+        (race, env): (Option<Race>, Option<RaceEnv>),
+        roam: Option<Roam>,
+        (scene, crowd): (Option<ShopRun>, Option<SceneCrowd>),
         rng: GameRng,
         settings: RaceSettings,
     ) -> World {
         World {
             drive: DriveSlot(drive),
-            race: None,
-            race_env: None,
+            race,
+            race_env: env,
             scene,
             crowd,
             rng,
             settings,
             outcome: None,
             stamps: CollisionStamps::default(),
-            roam: Some(roam),
+            roam,
         }
     }
 
-    /// The parts [`World::lend_roam`] took, handed back.
-    pub fn into_roam_parts(self) -> (Option<Drive>, Roam, Option<ShopRun>, Option<SceneCrowd>, GameRng) {
-        (self.drive.0, self.roam.expect("free roam"), self.scene, self.crowd, self.rng)
+    /// The world's parts handed back, the drive slot as it is ([`World::lend`]'s).
+    pub fn into_lent_parts(self) -> LentParts {
+        LentParts {
+            drive: self.drive.0,
+            race: self.race,
+            race_env: self.race_env,
+            roam: self.roam,
+            scene: self.scene,
+            crowd: self.crowd,
+            rng: self.rng,
+            settings: self.settings,
+            outcome: self.outcome,
+            stamps: self.stamps,
+        }
     }
 
     /// The world's parts handed back ([`World::from_parts`]'s, the outcome last).
@@ -414,13 +444,19 @@ impl World {
     /// One tick of the player's car on its own: the step, the world clock and the saved places. The tick's
     /// collisions number their pairs and records from the world's own counters ([`World::stamps`]).
     pub fn step(&mut self, input: &TickInputs) -> TickReport {
+        self.step_with(input, None)
+    }
+
+    /// [`World::step`] with the career's side of free roam lent for the tick (`career`, in place of
+    /// [`RoamEnv::career`]).
+    pub fn step_with(&mut self, input: &TickInputs, career: Option<&mut dyn RoamCareer>) -> TickReport {
         let mut stamps = self.stamps;
         let report = ob_sim::drive::with_collision_stamps(&mut stamps, || {
             if self.race.is_some() {
                 return self.step_race(input);
             }
             if self.roam.is_some() {
-                return self.step_roam(input, None);
+                return self.step_roam(input, career);
             }
             let mut report = TickReport::default();
             step_drive(&mut self.drive, input, &mut self.rng, &mut report.contacts);
@@ -432,18 +468,20 @@ impl World {
 }
 
 impl World {
-    /// One tick of a race (the session's, as the game's update runs it); at its end the race's end on the world's
-    /// side ([`Race::finish`], the game's `finish_race` before its screens). A race over stands: its ticks run the
-    /// results' world (the menus' tick: no race update).
+    /// One tick of a race; at its end the race's end on the world's side ([`Race::finish`], the outcome the game's
+    /// post-race screens read). With no race, or a race over, the menus' tick: no race update, the race's ending
+    /// scene if one plays.
     fn step_race(&mut self, input: &TickInputs) -> TickReport {
         let env = self.race_env.as_ref().expect("a race with its environment");
+        let racing = self.race.is_some() && self.outcome.is_none();
+        let own_fov = || self.drive.0.as_ref().map_or(0.0, |d| d.fov_offset);
         let tick = TickInput {
             dt: input.dt,
-            world: if self.outcome.is_some() { WorldMode::Menus } else { WorldMode::Race },
+            world: if racing { WorldMode::Race } else { WorldMode::Menus },
             controls: input.controls,
             lap_info: self.settings.lap_info,
             camera: self.settings.camera,
-            fov_offset: self.settings.fov_offset.unwrap_or(self.drive.fov_offset),
+            fov_offset: self.settings.fov_offset.unwrap_or_else(own_fov),
             free_purge: self.settings.free_purge,
             ai: env.ai.as_ref(),
             route_triggers: &env.route_triggers,
@@ -451,7 +489,7 @@ impl World {
         };
         let mut s = Session {
             drive: &mut self.drive.0,
-            race: if self.outcome.is_some() { None } else { self.race.as_mut() },
+            race: if racing { self.race.as_mut() } else { None },
             scene: &mut self.scene,
             crowd: &mut self.crowd,
             rng: &mut self.rng,
@@ -461,17 +499,30 @@ impl World {
         if let (Some(RaceTick::Finished { time }), Some(race)) = (events.race, self.race.as_mut()) {
             self.outcome = Some(race.finish(time));
         }
-        TickReport { contacts, race: events.race, events: Some(events) }
+        TickReport { contacts, race: events.race, events: Some(events), acts: 0 }
     }
 }
 
 impl World {
-    /// One tick of the game's own free roam ([`World::lend_roam`]): [`World::step`]'s free-roam tick with the career's
-    /// side `career` (the game's profile, in place of [`RoamEnv::career`]). Its collisions number from the stamps the
-    /// caller has lent ([`ob_sim::drive::with_collision_stamps`]: the game's update lends its session's around the
-    /// whole tick), not from [`World::stamps`].
-    pub fn step_lent_roam(&mut self, input: &TickInputs, career: &mut dyn RoamCareer) -> TickReport {
-        self.step_roam(input, Some(career))
+    /// One tick of the game's own ([`World::lend`]): [`World::step`]'s tick of a race or of free roam (with the
+    /// career's side `career`, the game's profile), and the menus' when the world was lent neither. Its collisions
+    /// number from the stamps the caller has lent ([`ob_sim::drive::with_collision_stamps`]: the game's update lends
+    /// its session's around the whole tick), not from [`World::stamps`].
+    pub fn step_lent(&mut self, input: &TickInputs, career: &mut dyn RoamCareer) -> TickReport {
+        if self.roam.is_some() { self.step_roam(input, Some(career)) } else { self.step_race(input) }
+    }
+
+    /// A frame of the scene holding the cars outside a tick (a scene's start, its skip): `Session::scene_frame`.
+    pub fn scene_frame(&mut self, dt: f32) -> Option<crate::session::SceneTick> {
+        let camera = self.settings.camera;
+        let mut s = Session {
+            drive: &mut self.drive.0,
+            race: self.race.as_mut(),
+            scene: &mut self.scene,
+            crowd: &mut self.crowd,
+            rng: &mut self.rng,
+        };
+        s.scene_frame(dt, camera)
     }
 
     /// One tick of free roam, as the game's update runs it: the session's first phase (the world's animations, the
@@ -480,10 +531,11 @@ impl World {
     /// encounter racers, the traffic and the style manager) on the tick's dt under the slow motion. A shop scene's
     /// frame runs in place of both phases; its end is the caller's ([`TickReport::events`]).
     fn step_roam(&mut self, input: &TickInputs, lent: Option<&mut dyn RoamCareer>) -> TickReport {
-        let fov_offset = self.settings.fov_offset.unwrap_or_else(|| self.drive.fov_offset);
+        let own_fov = || self.drive.0.as_ref().map_or(0.0, |d| d.fov_offset);
+        let fov_offset = self.settings.fov_offset.unwrap_or_else(own_fov);
         let settings = self.settings;
         let Roam { traffic, encounters, style, camera, env } = self.roam.as_mut().expect("free roam");
-        let RoamEnv { ai, route_triggers, tricks, metric, challenge, outrun_road_gap, career } = env;
+        let RoamEnv { ai, route_triggers, tricks, metric, challenge, outrun_road_gap, career, resets: _ } = env;
         let mut career: Option<&mut dyn RoamCareer> = match lent {
             Some(c) => Some(c),
             None => career.as_deref_mut().map(|c| c as &mut dyn RoamCareer),
@@ -547,7 +599,7 @@ impl World {
             contacts.append(later.contacts);
             events.sounds.extend(later.sounds);
         }
-        TickReport { contacts, race: None, events: Some(events) }
+        TickReport { contacts, race: None, events: Some(events), acts: 0 }
     }
 }
 
