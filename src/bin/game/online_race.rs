@@ -244,7 +244,10 @@ impl Game {
                 .career
                 .tracks
                 .values()
-                .map(|t| (u32::from(t.number), TrackRules { length_m: t.length, reversible: t.reversible }))
+                .map(|t| {
+                    let modes = TrackRules::modes_of(t.hidden, |rt| t.runs_race_type(rt));
+                    (u32::from(t.number), TrackRules { length_m: t.length, reversible: t.reversible, modes })
+                })
                 .collect(),
         )
     }

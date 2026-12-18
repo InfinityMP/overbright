@@ -609,7 +609,7 @@ fn before_the_confirmations_no_room_state_or_position_reaches_the_joiner() {
             if let Ok((mut cs, _)) = conn.open_bi().await {
                 for m in [
                     ClientMsg::Hello { version: PROTOCOL_VERSION, build: "x".into() },
-                    ClientMsg::Join { room: "lobby".into(), profile: profile("eve"), resume: None },
+                    ClientMsg::Join { room: "lobby".into(), profile: profile("eve"), resume: None, features: 0 },
                 ] {
                     let _ = cs.write_all(&ob_net_proto::codec::encode_control(&m).unwrap()).await;
                 }
@@ -717,7 +717,7 @@ async fn attack(code: JoinCode, kind: Attack, name: &str) -> bool {
     let Ok((_ep, conn)) = ob_net::connect_raw(&code, None, Duration::from_secs(5)).await else { return false };
     let Ok((mut send, _recv)) = conn.open_bi().await else { return false };
     let hello = encode_control(&ClientMsg::Hello { version: PROTOCOL_VERSION, build: "evil".into() }).unwrap();
-    let join = encode_control(&ClientMsg::Join { room: "lobby".into(), profile: profile(name), resume: None }).unwrap();
+    let join = encode_control(&ClientMsg::Join { room: "lobby".into(), profile: profile(name), resume: None, features: 0 }).unwrap();
     let _ = send.write_all(&hello).await;
     let _ = send.write_all(&join).await;
     let mut rng = XorShift(0x1234_5678_9ABC_DEF1);

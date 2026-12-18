@@ -69,6 +69,26 @@ impl Track {
     pub fn title(&self) -> &str {
         self.name.split_once(") ").map_or(&self.name, |(_, t)| t)
     }
+
+    /// Whether the +0x94 flags give the track to a race type (g_RaceOptions +0x00: 0 Circuit, 1 Sprint, 2 Drag, 3
+    /// Drift, 4 URL, 5, 8 / 9 Free Run, 10 Street X, 12): 0x4987C0's bit test, without its +0x88 (hidden) check —
+    /// 0 bit 0, 1 bit 2, 2 bit 1, 3 bit 3, 4 bit 13, 5 bit 12, 8 / 9 bit 4, 10 bit 11, 12 bits 0 or 2.
+    pub fn runs_race_type(&self, race_type: usize) -> bool {
+        let f = self.flags;
+        let bit = |b: u32| f >> b & 1 != 0;
+        match race_type {
+            0 => bit(0),
+            1 => bit(2),
+            2 => bit(1),
+            3 => bit(3),
+            4 => bit(13),
+            5 => bit(12),
+            8 | 9 => bit(4),
+            10 => bit(11),
+            12 => f & 5 != 0,
+            _ => false,
+        }
+    }
 }
 
 impl Track {

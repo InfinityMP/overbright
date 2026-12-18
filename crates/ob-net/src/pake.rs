@@ -349,6 +349,17 @@ impl AttemptGuard {
         }
     }
 
+    /// How long `ip` has to wait before it may try again (`None`: it may try now). The wait runs from its last wrong
+    /// try, so a guesser that keeps knocking does not shorten it.
+    pub fn locked_for(&self, ip: IpAddr) -> Option<Duration> {
+        let g = self.state();
+        let (n, last) = *g.by_address.get(&ip)?;
+        if n < self.limits.failures_per_address {
+            return None;
+        }
+        self.limits.address_memory.checked_sub(Instant::now().duration_since(last)).filter(|d| !d.is_zero())
+    }
+
     /// Starts a try from `ip` on the current code; Err when the address has used up its tries, or when the code's
     /// remaining tries are all under way.
     pub fn begin(&self, ip: IpAddr) -> Result<Try<'_>, AuthFailure> {
@@ -513,14 +524,11 @@ async fn authenticate_joiner_as(
         1 => {
             let v = read_exact(&mut recv, 2, wait).await.ok_or_else(no_answer)?;
             let theirs = u16::from_le_bytes([v[0], v[1]]);
-            return Err(fail(&format!(
-                "the host runs another Overbright version (online protocol {theirs}, this game {version}): both need the same version"
-            )));
+            return Err(fail(&version_refusal(theirs, version)));
         }
         2 => {
-            return Err(fail(
-                "the host is not taking tries from here right now (too many wrong codes): wait a few minutes and ask the host for the current code",
-            ));
+            let wait = read_exact(&mut recv, 2, wait).await.map(|b| u16::from_le_bytes([b[0], b[1]]));
+            return Err(fail(&locked_words(wait)));
         }
         3 => return Err(fail("the host is busy with other joiners: try again in a moment")),
         _ => return Err(no_answer()),
@@ -542,6 +550,26 @@ async fn authenticate_joiner_as(
         }
         _ => Err(fail("the host did not accept the code")),
     }
+}
+
+/// The words for a host that speaks protocol `theirs` to a joiner speaking `ours`: which side is older.
+fn version_refusal(theirs: u16, ours: u16) -> String {
+    if ours == PROTOCOL_VERSION {
+        ob_net_proto::version_words("the host", theirs)
+    } else {
+        // A test speaking another version than this build's.
+        format!("the host runs another Overbright version (online protocol {theirs}, this game {ours}): both need the same version")
+    }
+}
+
+/// The words for a joiner the host locked out after wrong codes, with the wait when the host said it.
+pub fn locked_words(wait_s: Option<u16>) -> String {
+    let wait = match wait_s {
+        Some(s) if s > 90 => format!("try again in {} minutes", u32::from(s).div_ceil(60)),
+        Some(s) => format!("try again in {s} seconds"),
+        None => "wait a few minutes".to_string(),
+    };
+    format!("the host is not taking tries from here right now (too many wrong codes): {wait} and ask the host for the current code")
 }
 
 /// The host's side: waits for the joiner's proof on the first stream of `conn`. A try is counted when the joiner's
@@ -571,7 +599,18 @@ pub async fn authenticate_host(
     let attempt = match guard.begin(conn.remote_address().ip()) {
         Ok(t) => t,
         Err(why) => {
-            let _ = send.write_all(&[if why == AuthFailure::Busy { 3 } else { 2 }]).await;
+            // Locked: the status, then the seconds to wait (u16 little-endian), so the joiner's dialog can say how long.
+            let reply = match why {
+                AuthFailure::Busy => vec![3],
+                _ => {
+                    let wait = guard.locked_for(conn.remote_address().ip()).unwrap_or_default();
+                    let secs = u16::try_from(wait.as_secs().saturating_add(1)).unwrap_or(u16::MAX);
+                    let mut r = vec![2];
+                    r.extend_from_slice(&secs.to_le_bytes());
+                    r
+                }
+            };
+            let _ = send.write_all(&reply).await;
             let _ = send.finish();
             let _ = tokio::time::timeout(Duration::from_millis(500), send.stopped()).await;
             return Err(why);
@@ -663,6 +702,11 @@ mod tests {
             drop(g.begin(ip(1)).unwrap());
         }
         assert_eq!(g.begin(ip(1)).unwrap_err(), AuthFailure::Locked, "this address is out");
+        let wait = g.locked_for(ip(1)).expect("it has to wait");
+        assert!(wait > Duration::from_secs(590) && wait <= Limits::default().address_memory, "{wait:?}");
+        assert_eq!(g.locked_for(ip(2)), None);
+        assert_eq!(locked_words(Some(600)), locked_words(Some(599)), "rounded up to whole minutes");
+        assert!(locked_words(Some(45)).contains("try again in 45 seconds"));
         assert_eq!(g.code(), code(1), "three wrong tries do not renew the code");
         g.begin(ip(2)).unwrap().succeeded();
     }
@@ -794,6 +838,7 @@ mod tests {
             let (addr, done, _ep) = host(guard.clone());
             let e = connect_raw(&JoinCode::with_secret(addr, code(42).secret), None, WAIT).await.err().unwrap();
             assert!(e.to_string().contains("not taking tries from here"), "{e}");
+            assert!(e.to_string().contains("try again in 10 minutes"), "the host says how long: {e}");
             assert_eq!(done.await.unwrap(), Err(AuthFailure::Locked));
             assert_eq!(guard.status().failed_tries, 3);
         });
@@ -810,6 +855,9 @@ mod tests {
             let e = authenticate_joiner_as(&conn, code(7).secret, PROTOCOL_VERSION - 1, WAIT).await.unwrap_err();
             assert!(e.to_string().contains("another Overbright version"), "{e}");
             assert_eq!(done.await.unwrap(), Err(AuthFailure::Version(PROTOCOL_VERSION - 1)));
+            // This build's own words say which side is older.
+            assert!(version_refusal(PROTOCOL_VERSION + 1, PROTOCOL_VERSION).starts_with("This game is older than the host"));
+            assert!(version_refusal(PROTOCOL_VERSION - 1, PROTOCOL_VERSION).starts_with("The host is older than this game"));
             assert_eq!(guard.status().failed_tries, 0);
         });
     }

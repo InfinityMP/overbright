@@ -1006,9 +1006,7 @@ impl Net {
             }
             ServerMsg::Refused(r) => {
                 let why = match r {
-                    RefuseReason::VersionMismatch { server } => {
-                        format!("the server speaks online version {server}; this game speaks {}: update the older one", ob_net_proto::PROTOCOL_VERSION)
-                    }
+                    RefuseReason::VersionMismatch { server } => ob_net_proto::version_words("the server", server),
                     RefuseReason::ServerFull => "the server is full".to_string(),
                     RefuseReason::RoomFull => format!("the room is full ({} players at most)", ob_net_proto::limits::MAX_ROOM_PLAYERS),
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
@@ -1071,6 +1069,14 @@ impl Net {
                     E::NameTaken => "That name is taken",
                     E::BadRace => "The server cannot run that race",
                     E::NotSuccessor => return,
+                    E::NoLobby => "No game is set up in this room",
+                    E::NotAllReady => "Not everybody is ready",
+                    E::CountdownRunning => "The countdown is already running",
+                    E::TrackNotInstalled => "That track is not in the host's game",
+                    E::TrackNotForMode => "That track does not run this mode",
+                    E::BadLaps => "That many laps are not possible in this mode",
+                    E::TooManyPlayers => "More players are in the room than that",
+                    E::TooFast => "Too fast",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }

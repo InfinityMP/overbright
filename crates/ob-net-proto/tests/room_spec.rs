@@ -1,0 +1,823 @@
+//! The room protocol's spec check (docs/developing/room-protocol.md, #743), as `verified_spec.rs` is verified play's.
+//!
+//! - Every message of [`ClientMsg`], [`ServerMsg`], [`DatagramUp`] and [`DatagramDown`], every refusal, kick reason,
+//!   error code, race event and lobby state has a golden vector. The `index` functions match without a wildcard, so a
+//!   new variant does not compile until it has a vector.
+//! - A second encoder (`W`, below) writes each vector from the spec's rules alone and must give the same bytes as
+//!   `postcard`; the decoder must read every vector back.
+//! - The digest of all vectors is written in the spec's version table: a message that changes without a
+//!   `PROTOCOL_VERSION` bump fails `the_spec_names_this_versions_digest`.
+//! - The spec's limits table equals the constants, and no message has a blob, URL or path field (the schema check).
+//!
+//! `PRINT_VECTORS=1 cargo test -p ob-net-proto --test room_spec -- --nocapture` prints the vectors and the digest.
+
+use ob_net_proto::codec::{decode_control, decode_datagram};
+use ob_net_proto::*;
+use sha2::{Digest, Sha256};
+use std::net::SocketAddr;
+
+/// The second encoder: the spec's wire rules and nothing of the crate's types.
+#[derive(Default)]
+struct W(Vec<u8>);
+impl W {
+    fn u(mut self, mut n: u64) -> Self {
+        loop {
+            let b = (n & 0x7f) as u8;
+            n >>= 7;
+            if n == 0 {
+                self.0.push(b);
+                return self;
+            }
+            self.0.push(b | 0x80);
+        }
+    }
+    fn byte(mut self, v: u8) -> Self {
+        self.0.push(v);
+        self
+    }
+    fn b(self, v: bool) -> Self {
+        self.byte(v as u8)
+    }
+    fn f(self, v: f32) -> Self {
+        self.raw(&v.to_le_bytes())
+    }
+    fn raw(mut self, v: &[u8]) -> Self {
+        self.0.extend_from_slice(v);
+        self
+    }
+    fn s(self, t: &str) -> Self {
+        self.u(t.len() as u64).raw(t.as_bytes())
+    }
+    fn done(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+enum M {
+    Up(ClientMsg),
+    Down(ServerMsg),
+    DgUp(DatagramUp),
+    DgDown(DatagramDown),
+}
+
+struct V {
+    name: &'static str,
+    msg: M,
+    hand: Vec<u8>,
+    bytes: Vec<u8>,
+}
+
+fn up(name: &'static str, m: ClientMsg, hand: W) -> V {
+    V { name, bytes: postcard::to_stdvec(&m).unwrap(), msg: M::Up(m), hand: hand.done() }
+}
+fn down(name: &'static str, m: ServerMsg, hand: W) -> V {
+    V { name, bytes: postcard::to_stdvec(&m).unwrap(), msg: M::Down(m), hand: hand.done() }
+}
+fn refused(name: &'static str, r: RefuseReason, hand: W) -> V {
+    down(name, ServerMsg::Refused(r), W::default().u(2).raw(&hand.done()))
+}
+fn kicked(name: &'static str, r: KickReason, hand: W) -> V {
+    down(name, ServerMsg::Kicked(r), W::default().u(7).raw(&hand.done()))
+}
+fn error(name: &'static str, e: ErrorCode, idx: u64) -> V {
+    down(name, ServerMsg::Error(e), W::default().u(6).u(idx))
+}
+
+fn profile() -> Profile {
+    Profile { name: "Zoë".into(), car: 7, color: 0x00FF_8800 }
+}
+fn profile_hand(w: W) -> W {
+    w.s("Zoë").u(7).u(0x00FF_8800)
+}
+fn setup() -> RaceSetup {
+    RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: race_options::REVERSE }
+}
+fn setup_hand(w: W) -> W {
+    w.u(1).u(4021).byte(3).u(1)
+}
+fn lobby_setup() -> LobbySetup {
+    LobbySetup { name: "Jo's game".into(), race: setup(), max_players: 4, access: Access::Code }
+}
+fn lobby_setup_hand(w: W) -> W {
+    setup_hand(w.s("Jo's game")).byte(4).u(1)
+}
+fn pose() -> Pose {
+    Pose {
+        seq: 300,
+        sent_us: 1_000_000,
+        epoch: 1,
+        activity: Activity::Racing,
+        position: [1.0, 2.0, 3.0],
+        velocity: [0.5, 0.0, -0.5],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+        spin: [0.0; 3],
+        steer: -0.5,
+        throttle: 1.0,
+        brake: 0.0,
+        rpm: 5000.0,
+        speed: 12.0,
+        gear: -1,
+        lights: lights::HEADLIGHTS | lights::BRAKE,
+    }
+}
+fn pose_hand(w: W) -> W {
+    let p = pose();
+    let mut w = w.u(300).u(1_000_000).byte(1).u(1);
+    for v in p.position.iter().chain(&p.velocity).chain(&p.orientation).chain(&p.spin) {
+        w = w.f(*v);
+    }
+    w.f(-0.5).f(1.0).f(0.0).f(5000.0).f(12.0).byte(0xFF).byte(3)
+}
+fn addr() -> SocketAddr {
+    "203.0.113.9:27020".parse().unwrap()
+}
+/// A `SocketAddr`: 0 for IPv4 then the 4 bytes, 1 for IPv6 then the 16; then the port.
+fn addr_hand(w: W) -> W {
+    w.u(0).raw(&[203, 0, 113, 9]).u(27020)
+}
+
+fn vectors() -> Vec<V> {
+    let carry = RaceCarry {
+        setup: setup(),
+        stage: CarryStage::Running { go_at_us: 20_000_000, first_finish_us: Some(70_000_000) },
+        host: 1,
+        server_us: 71_000_000,
+        racers: vec![CarryRacer {
+            player: 2,
+            ready: true,
+            outcome: Some(CarryOutcome::Finished { value: RaceValue::Time(50_123), at_us: 70_100_000 }),
+            flagged: false,
+            flags: 0,
+            watch: Some(CarryWatch {
+                anchor: [1.0, 2.0, 3.0],
+                anchor_us: 70_000_000,
+                path_m: 1234.5,
+                resets: 1,
+                epoch: 3,
+            }),
+        }],
+    };
+    let carry_hand = setup_hand(W::default().u(15).u(1))
+        .u(2)
+        .u(20_000_000)
+        .u(1)
+        .u(70_000_000)
+        .u(1)
+        .u(71_000_000)
+        .u(1)
+        .u(2)
+        .b(true)
+        .u(1)
+        .u(0)
+        .u(0)
+        .u(50_123)
+        .u(70_100_000)
+        .b(false)
+        .u(0)
+        .u(1)
+        .f(1.0)
+        .f(2.0)
+        .f(3.0)
+        .u(70_000_000)
+        .f(1234.5)
+        .u(1)
+        .byte(3);
+    let state = |s: LobbyState, i: u64| {
+        let room = RoomState {
+            room: "r".into(),
+            host: 1,
+            players: vec![PlayerInfo { id: 1, profile: profile(), slot: 2, state: s }],
+            race: RacePhase::Idle,
+            lobby: None,
+        };
+        (room, profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(2).u(i).u(0).u(0))
+    };
+    let mut v = vec![
+        // Client to server.
+        up("up-hello", ClientMsg::Hello { version: 4, build: "ob".into() }, W::default().u(0).u(4).s("ob")),
+        up(
+            "up-join",
+            ClientMsg::Join {
+                room: "r".into(),
+                profile: profile(),
+                resume: Some(Resume { player: 4, token: [9; 16] }),
+                features: features::CHAT,
+            },
+            profile_hand(W::default().u(1).s("r")).u(1).u(4).raw(&[9; 16]).u(2),
+        ),
+        up("up-set-profile", ClientMsg::SetProfile(profile()), profile_hand(W::default().u(2))),
+        up("up-say", ClientMsg::Say { phrase: 300 }, W::default().u(3).u(300)),
+        up("up-pick-race", ClientMsg::PickRace(setup()), setup_hand(W::default().u(4))),
+        up("up-race-ready", ClientMsg::RaceReady, W::default().u(5)),
+        up("up-finish-time", ClientMsg::FinishReport(RaceValue::Time(61_234)), W::default().u(6).u(0).u(61_234)),
+        up("up-finish-score", ClientMsg::FinishReport(RaceValue::Score(4_500)), W::default().u(6).u(1).u(4_500)),
+        up("up-abort-race", ClientMsg::AbortRace, W::default().u(7)),
+        up("up-leave", ClientMsg::Leave, W::default().u(8)),
+        up("up-let-rejoin", ClientMsg::LetRejoin { name: "cy".into() }, W::default().u(9).s("cy")),
+        up("up-did-not-finish", ClientMsg::DidNotFinish, W::default().u(10)),
+        up(
+            "up-reach",
+            ClientMsg::Reach(Reach { kind: ReachKind::Lan, addrs: vec![addr()] }),
+            addr_hand(W::default().u(11).u(4).u(1)),
+        ),
+        up("up-successor-key", ClientMsg::SuccessorKey { fingerprint: [7; 16] }, W::default().u(12).raw(&[7; 16])),
+        up("up-successor-ack", ClientMsg::SuccessorAck { fingerprint: [7; 16] }, W::default().u(13).raw(&[7; 16])),
+        up("up-stage-setup", ClientMsg::StageSetup(lobby_setup()), lobby_setup_hand(W::default().u(14))),
+        up("up-set-ready", ClientMsg::SetReady(true), W::default().u(15).b(true)),
+        up("up-set-not-ready", ClientMsg::SetReady(false), W::default().u(15).b(false)),
+        up("up-start", ClientMsg::Start, W::default().u(16)),
+        // Server to client.
+        down(
+            "down-hello",
+            ServerMsg::Hello { version: 4, server_time_us: 5_000_000, pose_hz: 30, features: features::SERVER_QUERY },
+            W::default().u(0).u(4).u(5_000_000).byte(30).u(1),
+        ),
+        down("down-joined", ServerMsg::Joined { player: 3, token: [1; 16] }, W::default().u(1).u(3).raw(&[1; 16])),
+        refused("refused-version", RefuseReason::VersionMismatch { server: 4 }, W::default().u(0).u(4)),
+        refused("refused-server-full", RefuseReason::ServerFull, W::default().u(1)),
+        refused("refused-room-full", RefuseReason::RoomFull, W::default().u(2)),
+        refused("refused-name-taken", RefuseReason::NameTaken, W::default().u(3)),
+        refused("refused-bad-name", RefuseReason::BadName, W::default().u(4)),
+        refused("refused-protocol", RefuseReason::Protocol, W::default().u(5)),
+        refused("refused-other", RefuseReason::Other("closed".into()), W::default().u(6).s("closed")),
+        refused("refused-removed", RefuseReason::Removed, W::default().u(7)),
+        down(
+            "down-room-lobby",
+            ServerMsg::Room(RoomState {
+                room: "r".into(),
+                host: 1,
+                players: vec![
+                    PlayerInfo { id: 1, profile: profile(), slot: 0, state: LobbyState::Ready },
+                    PlayerInfo {
+                        id: 2,
+                        profile: Profile { name: "Bo".into(), car: 3, color: 1 },
+                        slot: 1,
+                        state: LobbyState::NotReady,
+                    },
+                ],
+                race: RacePhase::Idle,
+                lobby: Some(Lobby {
+                    setup: lobby_setup(),
+                    countdown: Some(Countdown { number: 2, from_us: 9_000_000, ticks: 300 }),
+                }),
+            }),
+            lobby_setup_hand(
+                profile_hand(W::default().u(3).s("r").u(1).u(2).u(1))
+                    .byte(0)
+                    .u(1)
+                    .u(2)
+                    .s("Bo")
+                    .u(3)
+                    .u(1)
+                    .byte(1)
+                    .u(0)
+                    .u(0)
+                    .u(1),
+            )
+            .u(1)
+            .u(2)
+            .u(9_000_000)
+            .u(300),
+        ),
+        down(
+            "down-room-race",
+            ServerMsg::Room(RoomState {
+                room: "r".into(),
+                host: 1,
+                players: vec![PlayerInfo { id: 1, profile: profile(), slot: 0, state: LobbyState::Racing }],
+                race: RacePhase::Countdown { setup: setup(), go_at_us: 9_000_000 },
+                lobby: None,
+            }),
+            setup_hand(profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(0).u(3).u(2)).u(9_000_000).u(0),
+        ),
+        down(
+            "down-room-loading",
+            ServerMsg::Room(RoomState {
+                room: String::new(),
+                host: 0,
+                players: vec![],
+                race: RacePhase::Loading { setup: setup() },
+                lobby: None,
+            }),
+            setup_hand(W::default().u(3).s("").u(0).u(0).u(1)).u(0),
+        ),
+        down(
+            "down-room-running",
+            ServerMsg::Room(RoomState {
+                room: String::new(),
+                host: 0,
+                players: vec![],
+                race: RacePhase::Running { setup: setup(), go_at_us: 1 },
+                lobby: None,
+            }),
+            setup_hand(W::default().u(3).s("").u(0).u(0).u(3)).u(1).u(0),
+        ),
+        down("down-said", ServerMsg::Said { player: 2, phrase: 14 }, W::default().u(4).u(2).u(14)),
+        down(
+            "down-race-load",
+            ServerMsg::Race(RaceEvent::Load { setup: setup(), racers: vec![1, 2] }),
+            setup_hand(W::default().u(5).u(0)).u(2).u(1).u(2),
+        ),
+        down(
+            "down-race-countdown",
+            ServerMsg::Race(RaceEvent::Countdown { go_at_us: 9_000_000 }),
+            W::default().u(5).u(1).u(9_000_000),
+        ),
+        down(
+            "down-race-results",
+            ServerMsg::Race(RaceEvent::Results {
+                setup: setup(),
+                entries: vec![
+                    ResultEntry {
+                        player: 1,
+                        place: 1,
+                        status: FinishStatus::Finished,
+                        value: Some(RaceValue::Time(1000)),
+                        flagged: false,
+                    },
+                    ResultEntry { player: 2, place: 2, status: FinishStatus::TimedOut, value: None, flagged: true },
+                    ResultEntry { player: 3, place: 3, status: FinishStatus::Left, value: None, flagged: false },
+                    ResultEntry {
+                        player: 4,
+                        place: 4,
+                        status: FinishStatus::DidNotFinish,
+                        value: None,
+                        flagged: false,
+                    },
+                ],
+            }),
+            setup_hand(W::default().u(5).u(2))
+                .u(4)
+                .u(1)
+                .byte(1)
+                .u(0)
+                .u(1)
+                .u(0)
+                .u(1000)
+                .b(false)
+                .u(2)
+                .byte(2)
+                .u(1)
+                .u(0)
+                .b(true)
+                .u(3)
+                .byte(3)
+                .u(2)
+                .u(0)
+                .b(false)
+                .u(4)
+                .byte(4)
+                .u(3)
+                .u(0)
+                .b(false),
+        ),
+        down("down-race-aborted", ServerMsg::Race(RaceEvent::Aborted), W::default().u(5).u(3)),
+        kicked("kicked-malformed", KickReason::Malformed, W::default().u(0)),
+        kicked("kicked-rate-limit", KickReason::RateLimit, W::default().u(1)),
+        kicked("kicked-timeout", KickReason::Timeout, W::default().u(2)),
+        kicked("kicked-replaced", KickReason::Replaced, W::default().u(3)),
+        kicked("kicked-server-closing", KickReason::ServerClosing, W::default().u(4)),
+        kicked("kicked-other", KickReason::Other("bye".into()), W::default().u(5).s("bye")),
+        down("down-removed", ServerMsg::Removed(RemovedReason::Flagged), W::default().u(8).u(0)),
+        down("down-barred", ServerMsg::Barred { names: vec!["cy".into()] }, W::default().u(9).u(1).s("cy")),
+        down("down-be-successor", ServerMsg::BeSuccessor, W::default().u(10)),
+        down(
+            "down-successor",
+            ServerMsg::Successor(Some(SuccessorInfo {
+                player: 3,
+                fingerprint: [7; 16],
+                kind: ReachKind::Public,
+                addrs: vec![addr()],
+            })),
+            addr_hand(W::default().u(11).u(1).u(3).raw(&[7; 16]).u(2).u(1)),
+        ),
+        down("down-successor-none", ServerMsg::Successor(None), W::default().u(11).u(0)),
+        down(
+            "down-handover-token",
+            ServerMsg::HandoverToken { room: 0xABCD, token: [9; 16] },
+            W::default().u(12).u(0xABCD).raw(&[9; 16]),
+        ),
+        down("down-handover-ready", ServerMsg::HandoverReady { successor: 3 }, W::default().u(13).u(3)),
+        down(
+            "down-roster",
+            ServerMsg::Roster(HandoverRoster {
+                room: "lobby".into(),
+                code: Some((0x1234, 0x56789)),
+                next_player: 5,
+                players: vec![RosterEntry { player: 2, profile: profile(), digest: [4; 16] }],
+                barred: vec!["cy".into()],
+            }),
+            profile_hand(W::default().u(14).s("lobby").u(1).u(0x1234).u(0x56789).u(5).u(1).u(2))
+                .raw(&[4; 16])
+                .u(1)
+                .s("cy"),
+        ),
+        down("down-race-carry", ServerMsg::RaceCarry(Some(carry)), carry_hand),
+        down("down-race-carry-none", ServerMsg::RaceCarry(None), W::default().u(15).u(0)),
+        // Datagrams.
+        V {
+            name: "dg-up-pose",
+            bytes: postcard::to_stdvec(&DatagramUp::Pose(pose())).unwrap(),
+            msg: M::DgUp(DatagramUp::Pose(pose())),
+            hand: pose_hand(W::default().u(0)).done(),
+        },
+        V {
+            name: "dg-up-ping",
+            bytes: postcard::to_stdvec(&DatagramUp::ClockPing { id: 9, client_us: 100 }).unwrap(),
+            msg: M::DgUp(DatagramUp::ClockPing { id: 9, client_us: 100 }),
+            hand: W::default().u(1).u(9).u(100).done(),
+        },
+        V {
+            name: "dg-down-pose",
+            bytes: postcard::to_stdvec(&DatagramDown::Pose { player: 2, pose: pose() }).unwrap(),
+            msg: M::DgDown(DatagramDown::Pose { player: 2, pose: pose() }),
+            hand: pose_hand(W::default().u(0).u(2)).done(),
+        },
+        V {
+            name: "dg-down-pong",
+            bytes: postcard::to_stdvec(&DatagramDown::ClockPong { id: 9, client_us: 100, server_us: 200 }).unwrap(),
+            msg: M::DgDown(DatagramDown::ClockPong { id: 9, client_us: 100, server_us: 200 }),
+            hand: W::default().u(1).u(9).u(100).u(200).done(),
+        },
+    ];
+    for (i, e) in ALL_ERRORS.iter().enumerate() {
+        v.push(error(ERROR_NAMES[i], *e, i as u64));
+    }
+    for (i, s) in ALL_STATES.iter().enumerate() {
+        let (room, hand) = state(*s, i as u64);
+        v.push(down(STATE_NAMES[i], ServerMsg::Room(room), hand));
+    }
+    v
+}
+
+const ALL_ERRORS: [ErrorCode; 17] = [
+    ErrorCode::NotInRoom,
+    ErrorCode::NotHost,
+    ErrorCode::RaceBusy,
+    ErrorCode::NoRace,
+    ErrorCode::BadFinish,
+    ErrorCode::SayTooFast,
+    ErrorCode::NameTaken,
+    ErrorCode::BadRace,
+    ErrorCode::NotSuccessor,
+    ErrorCode::NoLobby,
+    ErrorCode::NotAllReady,
+    ErrorCode::CountdownRunning,
+    ErrorCode::TrackNotInstalled,
+    ErrorCode::TrackNotForMode,
+    ErrorCode::BadLaps,
+    ErrorCode::TooManyPlayers,
+    ErrorCode::TooFast,
+];
+const ERROR_NAMES: [&str; 17] = [
+    "error-not-in-room",
+    "error-not-host",
+    "error-race-busy",
+    "error-no-race",
+    "error-bad-finish",
+    "error-say-too-fast",
+    "error-name-taken",
+    "error-bad-race",
+    "error-not-successor",
+    "error-no-lobby",
+    "error-not-all-ready",
+    "error-countdown-running",
+    "error-track-not-installed",
+    "error-track-not-for-mode",
+    "error-bad-laps",
+    "error-too-many-players",
+    "error-too-fast",
+];
+const ALL_STATES: [LobbyState; 5] =
+    [LobbyState::NotReady, LobbyState::Ready, LobbyState::Loading, LobbyState::Racing, LobbyState::Results];
+const STATE_NAMES: [&str; 5] = ["state-not-ready", "state-ready", "state-loading", "state-racing", "state-results"];
+
+fn up_index(m: &ClientMsg) -> usize {
+    match m {
+        ClientMsg::Hello { .. } => 0,
+        ClientMsg::Join { .. } => 1,
+        ClientMsg::SetProfile(_) => 2,
+        ClientMsg::Say { .. } => 3,
+        ClientMsg::PickRace(_) => 4,
+        ClientMsg::RaceReady => 5,
+        ClientMsg::FinishReport(_) => 6,
+        ClientMsg::AbortRace => 7,
+        ClientMsg::Leave => 8,
+        ClientMsg::LetRejoin { .. } => 9,
+        ClientMsg::DidNotFinish => 10,
+        ClientMsg::Reach(_) => 11,
+        ClientMsg::SuccessorKey { .. } => 12,
+        ClientMsg::SuccessorAck { .. } => 13,
+        ClientMsg::StageSetup(_) => 14,
+        ClientMsg::SetReady(_) => 15,
+        ClientMsg::Start => 16,
+    }
+}
+const UP_VARIANTS: usize = 17;
+
+fn down_index(m: &ServerMsg) -> usize {
+    match m {
+        ServerMsg::Hello { .. } => 0,
+        ServerMsg::Joined { .. } => 1,
+        ServerMsg::Refused(_) => 2,
+        ServerMsg::Room(_) => 3,
+        ServerMsg::Said { .. } => 4,
+        ServerMsg::Race(_) => 5,
+        ServerMsg::Error(_) => 6,
+        ServerMsg::Kicked(_) => 7,
+        ServerMsg::Removed(_) => 8,
+        ServerMsg::Barred { .. } => 9,
+        ServerMsg::BeSuccessor => 10,
+        ServerMsg::Successor(_) => 11,
+        ServerMsg::HandoverToken { .. } => 12,
+        ServerMsg::HandoverReady { .. } => 13,
+        ServerMsg::Roster(_) => 14,
+        ServerMsg::RaceCarry(_) => 15,
+    }
+}
+const DOWN_VARIANTS: usize = 16;
+
+fn refusal_index(r: &RefuseReason) -> usize {
+    match r {
+        RefuseReason::VersionMismatch { .. } => 0,
+        RefuseReason::ServerFull => 1,
+        RefuseReason::RoomFull => 2,
+        RefuseReason::NameTaken => 3,
+        RefuseReason::BadName => 4,
+        RefuseReason::Protocol => 5,
+        RefuseReason::Other(_) => 6,
+        RefuseReason::Removed => 7,
+    }
+}
+fn kick_index(k: &KickReason) -> usize {
+    match k {
+        KickReason::Malformed => 0,
+        KickReason::RateLimit => 1,
+        KickReason::Timeout => 2,
+        KickReason::Replaced => 3,
+        KickReason::ServerClosing => 4,
+        KickReason::Other(_) => 5,
+    }
+}
+fn error_index(e: &ErrorCode) -> usize {
+    match e {
+        ErrorCode::NotInRoom => 0,
+        ErrorCode::NotHost => 1,
+        ErrorCode::RaceBusy => 2,
+        ErrorCode::NoRace => 3,
+        ErrorCode::BadFinish => 4,
+        ErrorCode::SayTooFast => 5,
+        ErrorCode::NameTaken => 6,
+        ErrorCode::BadRace => 7,
+        ErrorCode::NotSuccessor => 8,
+        ErrorCode::NoLobby => 9,
+        ErrorCode::NotAllReady => 10,
+        ErrorCode::CountdownRunning => 11,
+        ErrorCode::TrackNotInstalled => 12,
+        ErrorCode::TrackNotForMode => 13,
+        ErrorCode::BadLaps => 14,
+        ErrorCode::TooManyPlayers => 15,
+        ErrorCode::TooFast => 16,
+    }
+}
+fn event_index(e: &RaceEvent) -> usize {
+    match e {
+        RaceEvent::Load { .. } => 0,
+        RaceEvent::Countdown { .. } => 1,
+        RaceEvent::Results { .. } => 2,
+        RaceEvent::Aborted => 3,
+    }
+}
+fn state_index(s: &LobbyState) -> usize {
+    match s {
+        LobbyState::NotReady => 0,
+        LobbyState::Ready => 1,
+        LobbyState::Loading => 2,
+        LobbyState::Racing => 3,
+        LobbyState::Results => 4,
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn digest(v: &[V]) -> String {
+    let mut h = Sha256::new();
+    for x in v {
+        h.update(x.name.as_bytes());
+        h.update([0]);
+        h.update((x.bytes.len() as u32).to_le_bytes());
+        h.update(&x.bytes);
+    }
+    hex(&h.finalize())
+}
+
+#[test]
+fn every_message_has_a_vector() {
+    let v = vectors();
+    let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 4], [0; 5]);
+    let (mut dg_up, mut dg_down) = ([0; 2], [0; 2]);
+    for x in &v {
+        match &x.msg {
+            M::Up(m) => up[up_index(m)] += 1,
+            M::Down(m) => {
+                down[down_index(m)] += 1;
+                match m {
+                    ServerMsg::Refused(r) => refs[refusal_index(r)] += 1,
+                    ServerMsg::Kicked(k) => kicks[kick_index(k)] += 1,
+                    ServerMsg::Error(e) => errs[error_index(e)] += 1,
+                    ServerMsg::Race(e) => events[event_index(e)] += 1,
+                    ServerMsg::Room(r) => r.players.iter().for_each(|p| states[state_index(&p.state)] += 1),
+                    _ => {}
+                }
+            }
+            M::DgUp(DatagramUp::Pose(_)) => dg_up[0] += 1,
+            M::DgUp(DatagramUp::ClockPing { .. }) => dg_up[1] += 1,
+            M::DgDown(DatagramDown::Pose { .. }) => dg_down[0] += 1,
+            M::DgDown(DatagramDown::ClockPong { .. }) => dg_down[1] += 1,
+        }
+    }
+    for (what, counts) in [
+        ("ClientMsg", &up[..]),
+        ("ServerMsg", &down[..]),
+        ("RefuseReason", &refs[..]),
+        ("KickReason", &kicks[..]),
+        ("ErrorCode", &errs[..]),
+        ("RaceEvent", &events[..]),
+        ("LobbyState", &states[..]),
+        ("DatagramUp", &dg_up[..]),
+        ("DatagramDown", &dg_down[..]),
+    ] {
+        assert!(counts.iter().all(|n| *n >= 1), "a {what} variant has no vector: {counts:?}");
+    }
+}
+
+#[test]
+fn the_second_encoder_writes_the_same_bytes_and_the_decoder_reads_them_back() {
+    for x in vectors() {
+        assert_eq!(hex(&x.hand), hex(&x.bytes), "{}: the spec's rules and postcard disagree", x.name);
+        match &x.msg {
+            M::Up(m) => assert_eq!(&decode_control::<ClientMsg>(&x.hand).unwrap(), m, "{}", x.name),
+            M::Down(m) => assert_eq!(&decode_control::<ServerMsg>(&x.hand).unwrap(), m, "{}", x.name),
+            M::DgUp(m) => assert_eq!(&decode_datagram::<DatagramUp>(&x.hand).unwrap(), m, "{}", x.name),
+            M::DgDown(m) => assert_eq!(&decode_datagram::<DatagramDown>(&x.hand).unwrap(), m, "{}", x.name),
+        }
+    }
+}
+
+/// The two messages every version keeps, byte for byte: the client's hello and the version refusal. An older or a
+/// newer build reaches the version check through them and is told which side is older.
+#[test]
+fn the_hello_and_the_version_refusal_never_change() {
+    let hello = postcard::to_stdvec(&ClientMsg::Hello { version: 3, build: "ob 0.12.0".into() }).unwrap();
+    assert_eq!(hex(&hello), "0003096f6220302e31322e30");
+    let refusal = postcard::to_stdvec(&ServerMsg::Refused(RefuseReason::VersionMismatch { server: 3 })).unwrap();
+    assert_eq!(hex(&refusal), "020003");
+    // A version 3 build's hello decodes here (to be refused with words), and so does a later version's.
+    for v in [1u16, 3, 5, u16::MAX] {
+        let b = postcard::to_stdvec(&ClientMsg::Hello { version: v, build: "ob".into() }).unwrap();
+        assert!(matches!(decode_control::<ClientMsg>(&b), Ok(ClientMsg::Hello { version, .. }) if version == v));
+    }
+    // The words say which side is older.
+    assert_eq!(older_side(PROTOCOL_VERSION - 1), Some(OlderSide::Other));
+    assert_eq!(older_side(PROTOCOL_VERSION + 1), Some(OlderSide::ThisGame));
+    assert_eq!(older_side(PROTOCOL_VERSION), None);
+    let w = version_words("the server", PROTOCOL_VERSION - 1);
+    assert!(w.starts_with("The server is older than this game"), "{w}");
+    let w = version_words("the host", PROTOCOL_VERSION + 1);
+    assert!(w.starts_with("This game is older than the host"), "{w}");
+}
+
+#[test]
+fn wire_format_is_unchanged() {
+    assert_eq!(PROTOCOL_VERSION, 4, "a new version needs its own vectors and a row in the spec's table");
+    assert_eq!(ALPN, b"overbright/1");
+    let v = vectors();
+    if std::env::var("PRINT_VECTORS").is_ok() {
+        for x in &v {
+            println!("{} ({} bytes): {}", x.name, x.bytes.len(), hex(&x.bytes));
+        }
+        println!("digest {}", digest(&v));
+    }
+}
+
+fn spec() -> String {
+    let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developing/room-protocol.md");
+    std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p}: {e}"))
+}
+
+#[test]
+fn the_spec_names_this_versions_digest() {
+    let want = format!("| {} |", PROTOCOL_VERSION);
+    let d = digest(&vectors());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with(&want) && l.contains("sha256:")).unwrap_or_else(|| {
+        panic!("the spec's version table has no row for version {PROTOCOL_VERSION}: add `{want} ... | sha256:{d} |`")
+    });
+    assert!(
+        row.contains(&format!("sha256:{d}")),
+        "a room-protocol message changed but PROTOCOL_VERSION is still {PROTOCOL_VERSION}: bump it, add a row to the \
+         version table of docs/developing/room-protocol.md (digest {d}) and keep the old row. Row now: {row}"
+    );
+    // Every vector is listed in the spec's message table with its size.
+    for x in vectors() {
+        let cell = format!("`{}` | {} |", x.name, x.bytes.len());
+        assert!(spec.contains(&cell), "the spec's vector table lacks `{cell}`");
+    }
+}
+
+#[test]
+fn the_spec_limits_table_equals_the_constants() {
+    let spec = spec();
+    use limits::*;
+    let rows: &[(&str, u64)] = &[
+        ("MAX_CONTROL", MAX_CONTROL as u64),
+        ("MAX_DATAGRAM", MAX_DATAGRAM as u64),
+        ("NAME_CHARS", NAME_CHARS as u64),
+        ("ROOM_CHARS", ROOM_CHARS as u64),
+        ("GAME_NAME_CHARS", GAME_NAME_CHARS as u64),
+        ("TEXT_CHARS", TEXT_CHARS as u64),
+        ("MAX_ROOM_PLAYERS", MAX_ROOM_PLAYERS as u64),
+        ("MAX_PLAYERS", MAX_PLAYERS as u64),
+        ("MAX_REACH_ADDRS", MAX_REACH_ADDRS as u64),
+        ("MAX_PHRASE", u64::from(MAX_PHRASE)),
+        ("MAX_LAPS", u64::from(MAX_LAPS)),
+        ("LOBBY_MAX_LAPS", u64::from(LOBBY_MAX_LAPS)),
+        ("MAX_COUNTDOWN_TICKS", u64::from(MAX_COUNTDOWN_TICKS)),
+        ("MAX_RACE_MS", u64::from(MAX_RACE_MS)),
+        ("MAX_SCORE", u64::from(MAX_SCORE)),
+    ];
+    for (n, val) in rows {
+        let want = format!("| `{n}` | {val} |");
+        assert!(spec.contains(&want), "the spec's limits table lacks `{want}`");
+    }
+    for (n, bit) in [("SERVER_QUERY", features::SERVER_QUERY), ("CHAT", features::CHAT)] {
+        let want = format!("| `{n}` | {bit} |");
+        assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
+    }
+}
+
+/// The schema check: no message of the room protocol carries game data or a pointer to it. The message source is read
+/// and every field's type and name are held against the rules: no byte blob (`Vec<u8>`, `Box<[u8]>`, `Bytes`), no
+/// path, no URL, no file; fixed-size byte arrays (keys, tokens, fingerprints) are fine. Every text field must be one
+/// of the known ones (each capped by the validators); a new one fails here until it is added with its cap.
+#[test]
+fn no_message_carries_a_blob_url_or_path() {
+    let src = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/msg.rs"));
+    let code: Vec<&str> = src.lines().map(str::trim).filter(|l| !l.starts_with("//") && !l.starts_with("#[")).collect();
+    let code = code.join("\n");
+    // Every `name: Type` of a struct or a variant, and every tuple variant's `(Type)`.
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for l in code.lines().filter(|l| !l.starts_with("impl") && !l.contains("fn ") && !l.contains(" => ")) {
+        for part in l.split([',', '{', '}']) {
+            let p = part.trim().trim_start_matches("pub ").trim();
+            if let Some((n, t)) = p.split_once(": ").filter(|(n, _)| !n.contains("::") && !n.contains(' ')) {
+                fields.push((n.to_string(), t.to_string()));
+            } else if let Some((v, t)) = p.split_once('(').filter(|(v, _)| v.chars().all(char::is_alphanumeric)) {
+                fields.push((v.to_string(), t.trim_end_matches(')').to_string()));
+            }
+        }
+    }
+    assert!(fields.len() > 80, "the schema check read too few fields: {}", fields.len());
+    for (n, t) in &fields {
+        for banned in ["Vec<u8>", "[u8]", "Bytes", "PathBuf", "Path", "Url", "Uri", "OsString", "serde_bytes"] {
+            assert!(!t.contains(banned), "the field `{n}: {t}` is a blob, path or URL");
+        }
+        // A field that can hold text or bytes must not be named like game data or a pointer to it (a number such as
+        // `path_m`, metres driven, cannot hold either).
+        if t.contains("String") || t.contains("Vec<") || t.starts_with('[') {
+            let lower = n.to_lowercase();
+            for word in ["url", "uri", "path", "file", "blob", "texture", "data", "image", "mesh", "asset"] {
+                assert!(
+                    !lower.split('_').any(|w| w.starts_with(word)),
+                    "the field `{n}: {t}` is named like game data or a pointer to it ({word})"
+                );
+            }
+        }
+        // Fixed byte arrays are keys, tokens and fingerprints, at most 32 bytes.
+        if let Some(len) = t.strip_prefix("[u8; ").and_then(|r| r.strip_suffix(']')) {
+            assert!(len.parse::<usize>().unwrap() <= 32, "`{n}: {t}`: a byte array past 32 bytes");
+        }
+    }
+    // Text fields: `name: String` style and tuple variants holding a String.
+    let known =
+        ["name: String", "room: String", "build: String", "Other(String)", "names: Vec<String>", "barred: Vec<String>"];
+    let mut seen = Vec::new();
+    for l in code.lines() {
+        if l.contains("String") && !l.starts_with("impl") && !l.contains("fn ") {
+            for part in l.split([',', '{', '}']) {
+                let p = part.trim().trim_start_matches("pub ").trim();
+                if p.contains("String") {
+                    assert!(
+                        known.contains(&p),
+                        "a new text field `{p}`: cap it in validate.rs and add it to the schema check"
+                    );
+                    seen.push(p.to_string());
+                }
+            }
+        }
+    }
+    assert!(seen.len() >= known.len(), "the schema check read no text fields: {seen:?}");
+}

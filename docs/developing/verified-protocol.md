@@ -8,8 +8,8 @@ holds a golden vector for every message, a second encoder written from the rules
 bytes, and a check that fails when a message changes without a version bump. Running the server:
 [Running a server](../running-a-server.md); what trials are: [trials.md](trials.md).
 
-The room protocol (`PROTOCOL_VERSION`, ALPN `overbright/1`) is a different protocol with its own version; this page
-is about verified play only.
+The room protocol (`PROTOCOL_VERSION`, ALPN `overbright/1`) is a different protocol with its own version, spec and
+version table: [room-protocol.md](room-protocol.md). This page is about verified play only.
 
 ## Version rules
 

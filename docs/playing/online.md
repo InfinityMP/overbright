@@ -189,7 +189,7 @@ connection only to give a dropped player its slot back: knowing the fingerprint 
 fingerprint is no secret (every game that connects sees the certificate).
 
 **Other versions.** The exchange starts with the protocol version. A game of another version is refused with words
-that say both players need the same version, and that costs no try.
+that say which side is older (this game, or the host), and that costs no try.
 
 **On the same network.** A joiner who has only the room code asks the local network who hosts that room (a UDP
 broadcast on port 27021 with the room part). Only the host of that room answers, with its port and nothing else; the
@@ -371,8 +371,8 @@ next one from free roam.
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol; a game with another one is refused with a message
-  that names the server's version.
+- All players need a release with the same online protocol (0.13 speaks version 4; 0.12 spoke 3); a game with
+  another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
   the meeting server's relay, still encrypted end to end; with **Relay as a last resort** off they cannot join.
@@ -425,9 +425,10 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
 - **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
   or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
-- **"the host is not taking tries from here right now"**: three wrong codes came from your address; wait ten minutes
-  and use the host's current code.
-- **"the host runs another Overbright version"**: both players need the same release.
+- **"the host is not taking tries from here right now"**: three wrong codes came from your address; the message says
+  how long to wait (ten minutes after the last wrong try). Then use the host's current code.
+- **"This game is older than the host"** or **"The host is older than this game"** (from 0.13 on; older releases
+  say "the host runs another Overbright version"): both players need the same release; the older side updates.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
