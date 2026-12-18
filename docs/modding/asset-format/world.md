@@ -3,22 +3,22 @@
 Status: **draft 1 — implemented: the region table (§3.2), the detail limit and the scenery sections with their
 placements (§3.4.1, the `world` kind of `crates/ob-asset-format/src/world.rs`, graduated by `overbright-import graduate
 --kind world`); the rest is design.** What the kind writes today: `region.toml` and `sections/<n>.toml` + `<n>.bin`
-with the scenery only (no `emitters`; the lights, flares and fog maps are written by the `world-lighting` kind, §3.4.3 and §3.7, the knock-over props by `smackables`, §3.4.5 and §3.5, the world animations by `world-anims`, §3.6); every other chunk of both track files stays
-residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
+with the scenery only (no `emitters`; the lights, flares and fog maps are written by the `world-lighting` kind, §3.4.3 and §3.7, the knock-over props by `smackables`, §3.4.5 and §3.5, the world animations by `world-anims`, §3.6, the outlines and visible lists by `world-visibility`, §3.3, and the horizon fog, the effects and the placed emitters by `world-effects`, §3.4.6, §3.7, §3.8); every other chunk of both track files stays
+residual (kept). The kind takes the five chunk ids of its two track files; the route
 files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
 texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
 bytes (rebuilt from the items), and the rebuild of a first load is made cheap: the file map is read by a reader for the
 writer's own text (the general TOML reader remains the fallback), once per file, and the three chunks of a scenery section
 are rebuilt from one read of its file (L4RA's stream file, 118 MB: about 2.1 s before, about 0.4 s of CPU after, on the
-reference machine under load; docs/developing/checks.md "Load-speed gate"); the loader of the remaining open files
-(visibility, horizon fog, placed emitters) is the next slices (#97). Exact round trip checked for all eight
+reference machine under load; docs/developing/checks.md "Load-speed gate"). Exact round trip checked for all eight
 regions (122,178 placements, every key `placement:<REGION>/<scenery>/<index>` the original's). Differences from the draft
 below: the rest of `0x34151` after the detail limit (804 bytes, open meaning) is kept in `region.toml` as the bytes
 field `u_0x04` instead of the residual, so the chunk is rebuilt whole; the node of a scenery chunk names its section
 as a last entry `#<scenery number>` in the node's `items`. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: `schemas/region.schema.json`, `visibility.schema.json`, `section.schema.json`, `smackables.schema.json`,
-`props.schema.json`, `world-anims.schema.json`, `fog.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
+`props.schema.json`, `world-anims.schema.json`, `fog.schema.json`, `horizon.schema.json`, `effects.schema.json`,
+`emitters.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
 
 This page defines the `world/<REGION>/` unit apart from its meshes, textures, animation banks, routes and collision:
 the stream-section table, the scenery placements and the data that hangs off them. Its central rule is **placement
@@ -42,7 +42,8 @@ still different items.
 ## 1. Scope
 
 Every chunk of the two track files maps to exactly one place. "Residual" means the chunk is kept as found
-([residual.md](residual.md)) because no engine code reads it today.
+([residual.md](residual.md)) because Overbright does not read it. "Not read by Overbright" is not "not read by the original":
+where the original's loader was seen to take a chunk, the row says so.
 
 **Track bundle `TRACKS/<REGION>.BUN`** (top-level chunks):
 
@@ -51,18 +52,18 @@ Every chunk of the two track files maps to exactly one place. "Residual" means t
 | `0x00034110` | stream-section table, 0x50-byte records (393 in L4RA) | `region.toml` (§3.2) |
 | `0x80034150` / `0x34151` | detail limit (first u32); the 804 bytes after it | `region.toml` `detail_limit`; the rest residual |
 | `0x80034150` / `0x34152`, `0x34153` | drivable outlines, visible lists | `visibility.toml` (§3.3) |
-| `0x80034150` / `0x34154`, `0x34155` | not read | residual |
+| `0x80034150` / `0x34154`, `0x34155` | the sections a track always loads, the named loading groups: read by the original's section loader (0x5E5120), not by Overbright, which holds the whole region | `visibility.toml` (§3.3) |
 | `0x00034026`, `0x00034107`, `0x00034108` | knock-over prop kinds, scenery links, scenery groups | `smackables.toml` (§3.5) |
 | `0x80034020` | the props' collision volumes | [collision.md](collision.md) |
 | `0x0003412F` | barrier groups | [collision.md](collision.md) |
 | `0x00037080`, `0x00037090` | world-animation entities and instances | `anims.toml` (§3.6) |
-| `0x00037110`, `0x00037150` | not read | residual |
+| `0x00037110`, `0x00037150` | not read by Overbright (as below) | residual |
 | `0x00E34010` | animation banks | [animation.md](animation.md) |
 | `0x8003B200` | camera tracks | [animation.md](animation.md) |
 | `0x8003B600` | parameter maps (fog and other values by position) | `fog.toml` (§3.7) |
-| `0x00034250` | horizon fog sources | `fog.toml` (§3.7) |
-| `0x00035021` | the region's particle effect descriptions (the records placed emitters name) | `effects.bin`, carried opaque: no kind owns them ([README.md](README.md) §3; §3.8) |
-| `0x00034111`, `0x00034112`, `0x00034113`, `0x8003B000` | not read | residual |
+| `0x00034250` | horizon fog sources | `horizon.toml` (§3.7) |
+| `0x00035021` | the region's particle effect descriptions (the records placed emitters name) | `effects.toml` (§3.8) |
+| `0x00034111`, `0x00034112`, `0x00034113`, `0x8003B000` | not read by Overbright (the original compares their ids; what it does with them is not traced) | residual |
 | id 0 | alignment padding | residual `fill` nodes |
 
 **Stream file `TRACKS/STREAM<REGION>.BUN`**: every top-level chunk lies inside a stream section's range (checked in
@@ -71,11 +72,11 @@ all eight regions). Per stream section:
 | Chunk | What | At most per stream section | Where |
 |---|---|---|---|
 | `0x80034100` / `0x34101`, `0x34102`, `0x34103` | scenery section: header, infos, instances | 2 | `sections/<n>.toml` + `sections/<n>.bin` (§3.4) |
-| `0x80034100` / `0x34104`, `0x34105`, `0x34106` | not read (L4RA: 5.8 MB, mostly `0x34106`) | 1 each | residual |
+| `0x80034100` / `0x34104`, `0x34105`, `0x34106` | not read by Overbright; the original's loader takes all three (L4RA: 5.8 MB, mostly `0x34106`; use not traced) | 1 each | residual |
 | `0x80135000` | light pack | 1 | stream-section file (§3.4.3) |
 | `0x80135100` | flare pack (lamp glows) | 1 | stream-section file (§3.4.4) |
 | `0x00034027` | knock-over prop instances | 1 | stream-section file (§3.4.5) |
-| `0x00035020` | placed particle emitters | 1 | stream-section file (§3.4.6) |
+| `0x00035020` | placed particle emitters | 1 | `emitters.toml` (§3.4.6) |
 | `0x80034130` | collision pack | 1 | [collision.md](collision.md) |
 | `0x80134000` | solid lists | 18 | [meshes.md](meshes.md) |
 | `0xB3300000`, `0xB0300100` | texture packs, texture animation | 2, 1 | [textures.md](textures.md) |
@@ -102,9 +103,8 @@ textures live in `LOC4DYNTEX.BIN`. The original never draws that placement throu
 the SKYDOME's hash); its drawing, cycle and texture pairs are engine behaviour (docs/formats/world.md "Sky").
 
 **Effects.** Placed emitters (`0x35020`) are decoded by this page (§3.4.6). The particle effect descriptions they
-name (`0x35021`) are not owned by any kind yet ([README.md](README.md) §3): a region's own records are carried opaque
-in `world/<REGION>/effects.bin` (§3.8); those of `GLOBALB.BUN` and `FRONTEND/PLATFORMS/Showroom.BIN` stay in the
-residual until an effects kind exists.
+name (`0x35021`) are `world/<REGION>/effects.toml` (§3.8) for a region's own; those of `GLOBALB.BUN` and
+`FRONTEND/PLATFORMS/Showroom.BIN` (with their own `0x35020` chunks) stay in the residual until a kind takes them.
 
 **Not on this page:** solids, textures, routes, collision, animation banks; light materials (`0x135200` in
 `GLOBALB.BUN`, not owned by a kind yet, README §3); the engine's own placements (world-animation pieces, the GPS aid
@@ -115,22 +115,24 @@ marker, the dyno rollers), which the engine makes at load from this data (§7).
 ```text
 world/<REGION>/
   region.toml            ob.region/1.0       the stream-section table, the detail limit
-  visibility.toml        ob.visibility/1.0   drivable outlines, visible lists
-  sections/<n>.toml      ob.section/1.0      one per stream section with scenery, lights, flares, props or emitters
+  visibility.toml        ob.visibility/1.0   drivable outlines, visible lists, loading lists
+  sections/<n>.toml      ob.section/1.0      one per stream section with scenery
   sections/<n>.bin                           that stream section's external arrays (§3.4)
   smackables.toml        ob.smackables/1.0   knock-over prop kinds, scenery links, scenery groups
   props.toml             ob.props/1.0        knock-over prop instances (§3.4.5)
   anims.toml             ob.world-anims/1.0  world-animation entities and instances
-  fog.toml               ob.fog/1.0          parameter maps, horizon fog sources
-  effects.bin                                particle effect descriptions, opaque (§3.8)
+  fog.toml               ob.fog/1.0          parameter maps
+  horizon.toml           ob.horizon/1.0      horizon fog sources (§3.7)
+  effects.toml           ob.effects/1.0      particle effect descriptions (§3.8)
+  emitters.toml          ob.emitters/1.0     placed particle emitters (§3.4.6)
   placements.toml        ob.placements/1.0   mod packs only: moved, disabled, added placements (§3.9)
   collision/…                                collision.md
   meshes/…, textures/…, anim/…, routes/…     meshes.md, textures.md, animation.md, roads-ai.md
 ```
 
 `<n>` is the stream section's number in decimal without leading zeros (`sections/1427.toml`). A base set has one
-`region.toml`, `visibility.toml`, `smackables.toml` and `fog.toml` per region (empty tables allowed); `props.toml`,
-`anims.toml` and `effects.bin` are absent when they would be empty.
+`region.toml`, `visibility.toml`, `smackables.toml`, `fog.toml`, `horizon.toml` and `effects.toml` per region (empty
+tables allowed); `props.toml`, `anims.toml` and `emitters.toml` are absent when the region has no such chunk.
 
 **Item keys** (conventions §6.5; references §6.6):
 
@@ -148,6 +150,8 @@ world/<REGION>/
 | world-animation entity, instance | index in file order | `anim-entity:<REGION>/<i>`, `anim-instance:<REGION>/<i>` | `anim-instance:L4RA/0` |
 | parameter map | its name hash | `fog-map:<REGION>/0x<HASH>` | `fog-map:L4RA/0x1A2B3C4D` |
 | horizon fog source | index | `horizon-fog:<REGION>/<i>` | `horizon-fog:L4RA/2` |
+| particle effect description | its name | `effect:<REGION>/<NAME>` | `effect:L4RA/XES_SmokeA` |
+| outline, visible list | stream section | `outline:<REGION>/<n>`, `visible-list:<REGION>/<n>` | `visible-list:L4RA/1407` |
 
 `index` always counts from 0 in the original's order, **including** entries the engine skips (an instance whose
 solid is missing or empty keeps its index). Keys never change once a base set is made.
@@ -166,7 +170,9 @@ world/L4RA/smackables.toml
 world/L4RA/props.toml
 world/L4RA/anims.toml
 world/L4RA/fog.toml
-world/L4RA/effects.bin
+world/L4RA/horizon.toml
+world/L4RA/effects.toml
+world/L4RA/emitters.toml
 ```
 
 ## 3. Source form
@@ -227,7 +233,6 @@ world/L4RA/effects.bin
 | `detail_limit` | u32 | – | yes | – | `0x34151` +0x00 (verified, 0x800DFC). |
 | `u_0x04` | bytes | – | no | none | The bytes of `0x34151` after the detail limit (804 in the reference install; **open**), kept as found. Written by the importer so the chunk is rebuilt whole. |
 | `section` | array of tables | – | yes | – | The stream-section table in original order; each entry is a `stream_section` record. |
-| `effects` | array descriptor, layout `emitter_description` | – | no | none | The region's particle effect descriptions, opaque (§3.8); absent when its `0x35021` chunk holds none. |
 | `extras` | table | – | no | – | conventions §9. |
 
 Layout `stream_section` (0x50 bytes, alignment 4; the engine reads `name`, `number` and, in the original files,
@@ -275,14 +280,22 @@ u_0x30 = 0x12345678
 
 ### 3.3 `visibility.toml` (`ob.visibility/1.0`)
 
+**Implemented (kind `world-visibility`).** `world/<R>/visibility.toml` holds the four chunks `0x34152`–`0x34155` of the
+container `0x80034150`. Reference install: 802 outlines, 599 visible lists, 74 track records and 193 loading groups in
+eight files, every chunk rebuilt byte for byte. A file in which a byte of the four chunks is not a field of the text, or
+that lacks one of them, keeps all four whole. A mod pack's file of the same name changes single entries (§4.5).
+
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
 | `schema` | string | – | yes | – | `ob.visibility/1.0` |
 | `outline` | array of `outline` tables | – | yes | – | `0x34152`: the drivable stream sections' outlines, in file order (the engine lists the drivable stream sections in this order, 0x5E9C62). |
 | `list` | array of `visible_list` tables | – | yes | – | `0x34153`: the visible lists, in file order. |
+| `track` | array of `track_sections` tables | – | yes | – | `0x34154`: the sections one track always loads, in file order. |
+| `group` | array of `loading_group` tables | – | yes | – | `0x34155`: the named loading groups, in file order. |
 | `extras` | table | – | no | – | conventions §9. |
 
-Both arrays may be empty; their entries are always inline (no external form).
+The arrays may be empty; their entries are always inline (no external form). What the original left behind the end of a
+fixed-size list is kept as `u_after` (left out when it is all zero).
 
 Layout `outline` (variable size, 0x24 + 8·n bytes, alignment 4):
 
@@ -305,8 +318,30 @@ Layout `visible_list` (0xA4 bytes, alignment 4):
 | 0x10 | 4 | `u32` | `count` | – | *derived*; ≤ 72 (`WLD.8`). |
 | 0x14 | 144 | `u16[72]` | `sections` | – | What to load and draw, in order (TOML: only the first `count`; the rest are zero on disk). Each number is a stream section's or a scenery section's. |
 
+Layout `track_sections` (0x20 bytes; read by 0x5E5120, which adds the record of the current track to the sections that are
+always loaded, 2500, 2400 and 2600):
+
+| Offset | Size | Type | Field | Unit | Notes |
+|---|---|---|---|---|---|
+| 0x00 | 8 | `u32[2]` | `const` | – | 11, 11 in all 74 records: list links. |
+| 0x08 | 4 | `u32` | `number` | – | The track's number. |
+| 0x0C | 4 | `u32` | `count` | – | *derived*; 1 in every record. |
+| 0x10 | 16 | `u16[8]` | `sections` | – | The section numbers (26xx in every record). |
+
+Layout `loading_group` (0x4C bytes; read by 0x5E5120: the group whose list holds the player's section stands in for the
+visible list in the two-player loading slots. **Open**: the exact part of 0x5DFF60 in it):
+
+| Offset | Size | Type | Field | Unit | Notes |
+|---|---|---|---|---|---|
+| 0x00 | 8 | `u32[2]` | `const` | – | 11, 11 in all 193 records: list links. |
+| 0x08 | 16 | `char[16]` | `name` | – | `CC1`, …; zero-filled. |
+| 0x18 | 2 | `u16` | `count` | – | *derived*; ≤ 25. |
+| 0x1A | 50 | `u16[25]` | `sections` | – | The section numbers. |
+
 ```toml
 schema = "ob.visibility/1.0"
+track = []
+group = []
 
 [[outline]]
 section = 1407
@@ -599,12 +634,12 @@ Layout `prop_instance` (0x70 bytes, alignment 4; 0x5B0E40):
 
 #### 3.4.6 Placed emitters (`0x35020`)
 
-The `emitters` table:
-
-| Field | Type | Req. | Default | Meaning |
-|---|---|---|---|---|
-| `records` / `emitter` | array descriptor, layout `emitter` / array of `emitter` tables | one of | – | The emitters, in order. |
-| `extras` | table | no | – | |
+**Implemented (kind `world-effects`).** `world/<R>/emitters.toml` (`ob.emitters/1.0`) holds every pack of the stream file,
+in file order: `[[pack]]` with its `section` and its `[[pack.emitter]]` entries, each with its `index` in the pack (its
+key with the section; it must be the entry's place), `name`, `effect` (the description's hash, or its name), `state`
+(left out when 1), `switch` (left out when 0), `u_0x28` (left out when 0) and `transform`. Reference install: 148
+emitters in 36 packs (L4RA 116, L4RD 32), every pack rebuilt byte for byte. A file in which a byte is not a field of the
+text keeps all its packs whole. A mod pack's file of the same name changes single emitters (§4.5).
 
 Layout `emitter_pack_header` (the first 0x10 bytes of chunk `0x35020`, after 8 bytes of fill; alignment 16; the
 records follow from +0x10; 0x491C70):
@@ -616,22 +651,21 @@ records follow from +0x10; 0x491C70):
 | 0x08 | 4 | `u32` | `const` | – | 6: the version. 0x491C70 reads nothing else, so the importer keeps a chunk of another version in the residual and writes no `emitters` table. |
 | 0x0C | 4 | `u32` | `emitter_count` | – | *derived*: the number of emitters (the chunk holds exactly that many in all 36). |
 
-Layout `emitter` (0xD0 bytes, alignment 4; `src/particles/mod.rs:280`):
+Layout `emitter` (0xD0 bytes, alignment 4; `crates/ob-formats/src/formats/effects.rs`):
 
 | Offset | Size | Type | Field | Unit | Notes |
 |---|---|---|---|---|---|
 | 0x00 | 8 | `u32[2]` | `const` | – | 11, 11 in all 148 emitters: list links. |
-| 0x08 | 4 | `u32` | `u_0x08` | – | **open**. |
-| 0x0C | 4 | `hash32` | `description` | – | Bare hash of a particle effect description's name (the description's +0x08); no kind owns descriptions (§1 "Effects"). Scope: the resident description list in load order, `GLOBALB.BUN`'s first, then this region's (`effects.bin`); the first match wins (0x48BC00). |
+| 0x08 | 4 | `hash32` | `name_hash` | – | *derived*: the hash of the name at +0x90 (equal in all 148; 0x43DB50 makes it when 0x48B830 clones an emitter). |
+| 0x0C | 4 | `hash32` | `effect` | – | The hash of a particle effect description's name (the description's +0x08). Scope: the resident description list in load order, `GLOBALB.BUN`'s first, then this region's (§3.8); the first match wins (0x48BC00). |
 | 0x10 | 4 | `u32` | `state` | – | Default 1 (every emitter): 1 emitting, 0 waiting; any other value never runs. |
-| 0x14 | 20 | `u8[20]` | `pad` | – | |
-| 0x28 | 4 | `u32` | `u_0x28` | – | **open**. |
+| 0x14 | 20 | `u8[20]` | `pad` | – | Zero on disk: the timer (+0x14, +0x18), the description's address (+0x1C) and the random seed (+0x24) at run time. |
+| 0x28 | 4 | `u32` | `u_0x28` | – | **open**: no reader found in the emitter module. |
 | 0x2C | 4 | `hash32` | `switch` | – | `bin_hash` of a switch name (`FREE_ROAM`, `BARRIERS_<race>`, `PLAYER_BARRIERS_<race>`): the emitter runs only while that name is switched on (0x492E10 → 0x5D7450; names are switched by 0x571170). Compared with switched names, never resolved to an item. `0x00000000` = always runs. |
 | 0x30 | 16 | `u8[16]` | `pad` | – | |
 | 0x40 | 64 | `f32[16]` | `transform` | – | 4×4, row vectors. |
 | 0x80 | 16 | `u8[16]` | `pad` | – | |
-| 0x90 | 32 | `u32[8]` | `u_0x90` | – | **open**; holds the emitter's name as text in the reference install (`XEE_Event_BODYSHOP_IconA_01`; docs/formats/cars-1.md "Particle effects"). |
-| 0xB0 | 32 | `u8[32]` | `pad` | – | |
+| 0x90 | 64 | `char[64]` | `name` | – | The emitter's name, zero-filled (0x48B830 copies 0x3F bytes and ends it at +0xCF); `XEE_Event_BODYSHOP_IconA_01`. |
 
 ### 3.5 `smackables.toml` (`ob.smackables/1.0`)
 
@@ -771,15 +805,13 @@ Layout `anim_instance` (0xA0 bytes, alignment 16; 0x43A460 → 0x43A040, 0x43A4A
 `0x8003B600` container: per `[[map]]` the `name`, `min`, `max`, `types`, the `rows` (floats for type 0, signed integers
 for type 1, which the engine reads as the float with the same bits) and the `tree` (`tree_bytes = true` for the byte form
 `0x3B607`). The node count, row count, stride, field count and the offsets table are derived. Reference install: 104 maps
-in eight files, every one rebuilt byte for byte. The `horizon` sources (`0x34250`) are not in the file: the chunk stays
-residual, and the `horizon` key is optional in the schema until a kind takes it.
-
+in eight files, every one rebuilt byte for byte. The horizon fog sources (`0x34250`) are a file of their own,
+`horizon.toml`, below.
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
 | `schema` | string | – | yes | – | `ob.fog/1.0` |
 | `map` | array of tables (below) | – | yes | – | The parameter maps of `0x8003B600`, in file order (may be empty). |
-| `horizon` | array of `horizon_source` tables | – | yes | – | The horizon fog sources of `0x34250`, in file order (may be empty). |
 | `extras` | table | – | no | – | conventions §9. |
 
 `map`: one entry per `0x8003B601` (docs/formats/world.md "Parameter maps and fog", verified;
@@ -794,8 +826,14 @@ engine reads; the chunks' exact bytes are a shadow in the residual.
 | `rows` | array<array<f32>> | – | yes | – | The value rows, one float per field in field order (≥ 1 row, each `len(types)` long; `WLD.18`). |
 | `tree` | array<array<u16>> | – | no | `[]` | The quadtree nodes (`0x3B608`, or `0x3B607` widened from u8), each an array of exactly 4: a leaf is `[0, row, ·, ·]`, any other node the child indices for (x < mid, y < mid), (x < mid, y ≥ mid), (x ≥ mid, y < mid), (x ≥ mid, y ≥ mid) (0x5F0A40, 0x5F0940). Empty = one value everywhere. |
 
-`horizon`: chunk `0x34250`, read by 0x5E01A0; all records kept, the engine uses those of type 6. Six regions have the
-chunk with no records; the encoder writes their header from the empty `horizon` list.
+#### `horizon.toml` (`ob.horizon/1.0`)
+
+**Implemented (kind `world-effects`).** `world/<R>/horizon.toml` holds the horizon fog sources of chunk `0x34250`, read by
+0x5E01A0: one `[[source]]` per record, with its `index` (its key; it must be the entry's place) and the fields below.
+`type`, `u_0x30`, `u_0x44` and `u_0x58` are left out at their usual value (6, 0.2 and zeros). All records are kept, the
+engine uses those of type 6. Reference install: 8 sources in L4RA and 8 in L4RD; the other six regions have the chunk
+with no records (`source = []`); every chunk rebuilt byte for byte. A mod pack's file of the same name changes single
+sources (§4.5).
 
 Layout `horizon_header` (the first 0x10 bytes of chunk `0x34250`, after 8 bytes of fill; alignment 16; the records
 follow from +0x10):
@@ -806,7 +844,7 @@ follow from +0x10):
 | 0x08 | 4 | `u32` | `const` | – | 2: the version. 0x5E01A0 reads nothing else, so the importer keeps a chunk of another version in the residual and writes no sources. |
 | 0x0C | 4 | `u32` | `source_count` | – | *derived*: the number of sources. |
 
-Layout `horizon_source` (0x64 bytes, alignment 4; `crates/ob-render/src/render/native/fx/horizon_fog.rs:66`):
+Layout `horizon_source` (0x64 bytes, alignment 4; `crates/ob-formats/src/formats/effects.rs`):
 
 | Offset | Size | Type | Field | Unit | Notes |
 |---|---|---|---|---|---|
@@ -816,7 +854,7 @@ Layout `horizon_source` (0x64 bytes, alignment 4; `crates/ob-render/src/render/n
 | 0x18 | 8 | `u8[8]` | `pad` | – | |
 | 0x20 | 12 | `f32[3]` | `position` | m | |
 | 0x2C | 4 | `f32` | `full_m` | m | From here on the weight is 1. |
-| 0x30 | 4 | `f32` | `u_0x30` | – | **open**; 0.2 in 12 records, 0.4 in 4 (0x5E01A0 files a type-0 record with 0 here as type 5). |
+| 0x30 | 4 | `f32` | `u_0x30` | – | **open**: the horizon fog (0x5DB910, 0x5DBB10) does not read it; 0.2 in 12 records, 0.4 in 4 (0x5E01A0 files a type-0 record with 0 here as type 5). |
 | 0x34 | 4 | `f32` | `start_m` | m | Nearer than this the weight is 0. |
 | 0x38 | 4 | `f32` | `const` | – | 0.5 in every record; meaning open. |
 | 0x3C | 4 | `u32` | `pad` | – | |
@@ -825,26 +863,44 @@ Layout `horizon_source` (0x64 bytes, alignment 4; `crates/ob-render/src/render/n
 | 0x54 | 4 | `f32` | `const` | – | 1.0 in every record; the weight the engine writes each frame (0x5DB910). |
 | 0x58 | 12 | `f32[3]` | `u_0x58` | – | **open** on disk: +0x60 is the visibility the engine writes each frame; left-over text as above. |
 
-### 3.8 `effects.bin` (stopgap)
+### 3.8 `effects.toml` (`ob.effects/1.0`)
 
-The region's particle effect descriptions (`0x35021`, 0x220-byte records; L4RA 37, L4RD 25; the other six regions
-have the chunk with no records) are read by the engine (`src/particles/mod.rs:204`), but no kind owns them
-([README.md](README.md) §3). Until one does, `region.toml` MAY carry `effects = { file = "effects.bin", offset,
-count, layout = "emitter_description" }`, layout `emitter_description` = one row `u8[0x220] record`, the record
-exactly as found, decoded by the engine's existing parser. Without `effects` the region has no descriptions of its
-own; the encoder then writes the chunk's header with count 0.
+**Implemented (kind `world-effects`).** `world/<R>/effects.toml` holds the region's particle effect descriptions
+(`0x35021`, 0x220-byte records): one `[[effect]]` per record in file order, keyed by its `name`. Reference install: 62
+effects (L4RA 37, L4RD 25; the other six regions have the chunk with no records, `effect = []`), every chunk rebuilt byte
+for byte. A mod pack's file of the same name changes single effects (§4.5).
 
-Layout `emitter_description_header` (the first 0x10 bytes of chunk `0x35021`, after 8 bytes of fill; alignment 16;
-the records follow from +0x10):
+Layout `effect_header` (the first 0x10 bytes of chunk `0x35021`, after 8 bytes of fill; alignment 16; the records follow
+from +0x10): 7, 7 (`const`, meaning open), 4 (the version; the engine reads no other), the number of effects (*derived*).
+
+Layout `effect` (0x220 bytes, alignment 4; `crates/ob-formats/src/formats/effects.rs`; behaviour: docs/formats/cars-1.md
+"Particle effects"):
 
 | Offset | Size | Type | Field | Unit | Notes |
 |---|---|---|---|---|---|
-| 0x00 | 8 | `u32[2]` | `const` | – | 7, 7 in all eight regions; meaning open. |
-| 0x08 | 4 | `u32` | `const` | – | 4: the version. The engine reads no other (`src/particles/mod.rs:204`), so the importer keeps a chunk of another version in the residual and writes no `effects`. |
-| 0x0C | 4 | `u32` | `description_count` | – | *derived*: `effects.count`, or 0 without `effects`. |
-
-Eq2 by construction: the header from this table, the records copied. This stopgap is replaced, not extended, by the
-effects kind.
+| 0x00 | 8 | `u32[2]` | `const` | – | 11, 11: list links. |
+| 0x08 | 12 | `hash32[3]` | – | – | *derived*: the hashes of `name`, `texture` and `group` (equal in all 62). |
+| 0x14 | 4 | `u32` | `pad` | – | The texture's address at run time. |
+| 0x18 | 1 | `u8` | `cone_spread` | – | 0: the direction is the emitter's z axis turned by up to half of `cone_deg` about each axis; else a cone of half angle `cone_deg`. |
+| 0x19 | 2 | `u8[2]` | `columns_log2`, `rows_log2` | – | The flip-book's columns and rows as powers of two. |
+| 0x1B | 1 | `u8` | `fps` | 1/s | The flip-book's speed; 0: it stands still. |
+| 0x1C | 3 | `u8[3]` | `random_frame`, `random_flip`, `carried` | – | 0 or 1: each particle starts on a random frame; half of them spin the other way; they move with the emitter's owner instead of taking its speed at birth. |
+| 0x1F | 1 | `u8` | `aspect` | – | 0 to 3: 1 × 1, 1 × ½, ½ × 1, 1 × 1. |
+| 0x20 | 2 | `u8[2]` | `orientation`, `low_detail` | – | 0: the quad faces the camera, 1 to 3: it lies in the world's XY, XZ or YZ plane; `low_detail`: it is made at low detail too. |
+| 0x22 | 2 | `u8[2]` | `pad` | – | |
+| 0x24 | 40 | `f32[2][5]` | `on_time_s`, `off_time_s`, `rate`, `life_s`, `speed` | s, –, s, m/s | Each a value and its spread; `rate` counts particles per unit of emission. |
+| 0x4C | 8 | `f32[2]` | `spin_range_deg`, `cone_deg` | ° | The range of the start angle; the cone above. |
+| 0x54 | 8 | `f32[2]` | `inherit` | – | The share of the emitter's own speed, and its spread. |
+| 0x5C | 4 | `u32` | `marker_group` | – | For a car's effects: the group of the car's points it starts at. |
+| 0x60 | 12 | `f32[3]` | `offset` | m | The middle of the box they start in, in the emitter's space; `pad` at +0x6C. |
+| 0x70 | 12 | `f32[3]` | `extent` | m | The size of that box; `pad` at +0x7C. |
+| 0x80 | 16 | `f32[4]` | `range_m`, `gravity`, `drag`, `max_pixels` | m, m/s², –, px | No particle starts farther than `range_m` from the view; gravity points down; `drag` is quadratic; `max_pixels` bounds the size on screen (0: 512). |
+| 0x90 | 16 | `f32[4]` | `key_times` | – | The four keys the curves below were made from, at 0 to 3 thirds of a particle's life. |
+| 0xA0 | 64 | `f32[4][4]` | `key_colours` | – | The colour at each key. |
+| 0xE0 | 32 | `f32[4][2]` | `key_sizes`, `key_spins` | – | The size at each key (*checked*: the curve of `size` at a third of each key time gives it in every record); the spin at each key (**inferred** from its place: it gives the spin curve in some records only). 0x48B920, which reads the colour keys, does not read +0xE0..+0xFF. |
+| 0x100 | 64 | `f32[4][4]` | `colour` | – | The colour over a particle's life: r, g, b, a columns; rows for x³, x², x, 1. **What is drawn.** |
+| 0x140 | 64 | `f32[4][4]` | `size` | – | The size in metres (column 1) and the spin (column 2, 65,536 a turn) likewise; columns 3 and 4 are zero. |
+| 0x180 | 160 | `char[64]`, `char[48]`, `char[48]` | `name`, `texture`, `group` | – | Zero-filled. |
 
 ### 3.9 `placements.toml` (`ob.placements/1.0`, mod packs only)
 
@@ -920,9 +976,12 @@ position = [-212.0, -1035.0, 146.0]
 | placement (original) | `position`, `rotation` | – | `MRG.3` | yes | (region, scenery, index) |
 | placement (added by a pack) | `position`, `rotation`, from a pack that depends on the adding pack | yes, in `placements.toml` (by the adding pack only) | `MRG.3` | yes | (region, pack, id) |
 | region, stream section, scenery section, info | `MRG.3` | `MRG.3` | `MRG.3` | – | |
-| visibility, lights, flares, prop instances, emitters, prop kinds, links, scenery groups, world animations, fog, effects | `MRG.3` | `MRG.3` | `MRG.3` | `MRG.3` | |
+| outline, visible list (§4.5) | yes | yes | yes | `MRG.3` | (region, section) |
+| horizon fog source, placed emitter (§4.5) | yes | yes, without `index` | yes | yes | (region, index), (region, section, index) |
+| effect (§4.5) | yes | yes | yes | `MRG.3` | (region, name) |
+| lights, flares, prop instances, prop kinds, links, scenery groups, world animations, fog maps | `MRG.3` | `MRG.3` | `MRG.3` | `MRG.3` | |
 
-A mod pack holding any file of this page but `placements.toml` is refused (`WLD.10`); a base set holding
+A mod pack holding any file of this page but `placements.toml` and the four files of §4.5 is refused (`WLD.10`); a base set holding
 `placements.toml` is refused likewise. No wildcard units (`world/_any/`) for this page. Everything marked `MRG.3`
 is refused for now and is the subject of later minor versions (§9).
 
@@ -1039,21 +1098,43 @@ groups (213 pairs, 6 triples, 9 quadruples, 1 quintuple). Without `nth`, exactly
 members of those groups) resolve to another placement; every other placement resolves to itself. (An earlier count on the
 loaded world gave 1,375 and 296 [to verify which placements it included].)
 
+### 4.5 Single entries of `visibility.toml`, `horizon.toml`, `emitters.toml` and `effects.toml`
+
+**Implemented** (`world_effects::merge`, `visibility::merge`, `mod_packs::world_files`). A pack's file
+`world/<REGION>/<file>` has the base file's `schema` and tables and holds only the entries and fields it changes. The
+layers apply on the engine's own model after the region is loaded, so a pack works the same with and without a base set.
+
+- `op` and `disabled` as in [layering.md](layering.md) §3. An entry's `index` counts the **original's** entries: an
+  entry a lower pack hid or added shifts nothing. An added source or emitter has no `index`, and no later pack changes it.
+- `emitters.toml`: `position = [x, y, z]` may stand in for the last row of `transform`; an added emitter with a
+  `position` and no `transform` stands upright. `name` in a merge is a guard: another name than the original's leaves the
+  entry out (`WLD.11`).
+- `effects.toml`: the list is the one the region's emitters look in: the effects every region has (`GLOBALB.BUN`) and the
+  region's own. A change counts in this region only. `rate = [0.0, 0.0]` makes an effect do nothing.
+- `visibility.toml`: `add_sections` and `remove_sections` change a visible list without repeating it; an outline's `bbox`
+  follows from its `points` when it is left out. `track` and `group` have no effect in Overbright (`MRG.3`).
+- An entry that is wrong is **left out alone**, with a line in the log that names the pack, the file and the entry; a file
+  that is wrong as a whole (not TOML, another schema, an unknown key at the top) is not used. This is the rule of the menu
+  files ([ui.md](ui.md)), not that of `placements.toml`.
+- `visibility.toml` is gameplay data (the outline a car is in decides which section's collision it stands on) and is part
+  of a run's data hash; the other three are looks.
+
 ## 5. Import
 
 | Original | Decoder (existing) | Writes |
 |---|---|---|
 | `0x34110` | `formats::track::parse_streaming_sections` + record copy | `region.toml` `section` |
-| `0x34151` +0, `0x34152`, `0x34153` | `formats::visibility::Visibility::parse` + record copy | `region.toml` `detail_limit`, `visibility.toml` |
+| `0x34151` | `world` kind | `region.toml` `detail_limit`, `u_0x04` |
+| `0x34152`–`0x34155` | `formats::visibility::parse_tables`, the kind's own records | `visibility.toml` |
 | `0x80034100` (`0x34101`–`0x34103`) | `formats::scenery::parse_scenery_section` + record copy | `sections/<n>.toml` `scenery` (infos inline, instances external) |
 | `0x80135000`, `0x80135100` | `formats::lights::{LightPack, FlarePack}::parse` + record copy | `lights`, `flares` (nodes, lights, flares external) |
 | `0x34027` | `formats::smackable::parse_instances` + record copy | `props.toml` |
-| `0x35020` | `particles::parse_placed` + record copy | `emitters` (external) |
+| `0x35020` | `formats::effects::parse_placed`, the kind's own records | `emitters.toml` |
 | `0x34026`, `0x34107`, `0x34108` | `formats::smackable::{parse_infos, parse_scenery_links, parse_scenery_groups}` + record copy | `smackables.toml` |
 | `0x37080`, `0x37090` | `formats::world_anim::WorldAnimations::parse` + record copy | `anims.toml` |
 | `0x8003B600` | `formats::parameter_map::parse_parameter_maps` | `fog.toml` `map` (values) |
-| `0x34250` | `horizon_fog::parse_sources` + record copy | `fog.toml` `horizon` |
-| `0x35021` | record copy (the engine's parser, `particles::parse_descriptions`, for Eq1) | `effects.bin`, `region.toml` `effects` |
+| `0x34250` | `formats::effects::parse_sources`, the kind's own records | `horizon.toml` |
+| `0x35021` | `formats::effects::parse_descriptions`, the kind's own records | `effects.toml` |
 
 - The importer walks the stream-section table in order and, inside each range, the chunks in file order, skipping the
   `--` record (number 0) as `World::parse` does (§1): every chunk is then in exactly one loaded record's range, and
@@ -1063,8 +1144,8 @@ loaded world gave 1,375 and 296 [to verify which placements it included].)
   so the encoder rebuilds the chunk whole: id and size, fill, header (fields, `const` values, *derived* counts and
   stream-section numbers) and records. In particular the headers of `0x34027`, `0x35020`, `0x35021` and `0x34250`
   (their `const` words included) are rebuilt from §3's tables, not kept.
-- **Residual** (`fate = "kept"`): `0x34104`–`0x34106`, `0x80036000`, `0x34111`–`0x34113`, `0x34154`, `0x34155`,
-  `0x34151` after its first u32, `0x37110`, `0x37150`, `0x8003B000`; any light, flare, emitter, description or
+- **Residual** (`fate = "kept"`): `0x34104`–`0x34106`, `0x80036000`, `0x34111`–`0x34113`,
+  `0x37110`, `0x37150`, `0x8003B000`; any light, flare, emitter, description or
   horizon chunk of a version the original drops (§3.1 `const`); padding chunks and alignment runs between chunks as
   `fill`. `0x8003B600` is decoded with proof `values` and kept as a shadow (residual.md §3.2).
 - Container chunks are rebuilt from their children (`fate = "container"`).
@@ -1092,14 +1173,14 @@ other tracks"; the importer cannot call the loader), so a first load of any trac
 | Kind | Level | Encoder (Eq2) | Shadow |
 |---|---|---|---|
 | stream-section table | Eq2 bytes | records from `region.toml` (incl. `stream_offset`/`stream_size`) | none |
-| visibility (outlines, lists) | Eq2 bytes | records from `visibility.toml` | none |
+| visibility (outlines, lists, loading lists) | Eq2 bytes | records from `visibility.toml` | none |
 | scenery sections | Eq2 bytes | header from `number`; infos from TOML; instances copied | none |
 | lights, flares, prop instances, emitters | Eq2 bytes | headers from §3's tables (TOML fields, `const`, *derived*), records copied | none |
 | prop kinds, links, scenery groups | Eq2 bytes | records from TOML / copied | none |
 | world-animation entities, instances | Eq2 bytes | records from TOML | none |
 | horizon fog | Eq2 bytes | header from §3.7's table, records from TOML | none |
 | parameter maps | Eq1 values | none yet (the values chunk's stride and field offsets are not kept) | the whole `0x8003B600` (L4RA 36,916 B; all regions 104,892 B) |
-| particle effect descriptions | Eq2 bytes | header from §3.8's table, records copied | none |
+| particle effect descriptions | Eq2 bytes | header from §3.8's table, records from TOML | none |
 
 ### 6.2 Proofs (per region, at import; repeated by `overbright-studio-cli base verify`)
 
@@ -1165,7 +1246,7 @@ other tracks"; the importer cannot call the loader), so a first load of any trac
 | WLD.7 | A rotation or position that is not finite. |
 | WLD.8 | A visible list longer than 72, or an outline with fewer than 3 points. |
 | WLD.9 | A scenery link (or a prop instance's `link`) naming no original placement. |
-| WLD.10 | A mod pack holding a file of this page other than `placements.toml`, or a base set holding `placements.toml`. |
+| WLD.10 | A mod pack holding a file of this page other than `placements.toml` and the files of §4.5, or a base set holding `placements.toml`. |
 | WLD.11 | A guard that does not match the base set's placement (solid differs or position more than 0.05 m off). Refuses the whole pack (§4.3). |
 | WLD.12 | In `placements.toml`: a rotation whose rows are not unit within 0.01 or whose \|det\| < 0.9; a coordinate beyond ±100,000 m. |
 | WLD.13 | In `placements.toml`: two entries with the same key; an entry with neither `key` nor `id`; `merge` of an original without `guard`; `add` without `id`, `scenery`, `solid` or `position`, or with `key`; an invalid `id`. |
@@ -1185,13 +1266,13 @@ same rules found in a base set (`WLD.1`…`WLD.9`, `WLD.18`) make it damaged (co
 
 Minor versions MAY add, with defaults that keep today's behaviour:
 
-- merges and disables of lights, flares, placed emitters and prop kinds (keyed `light:<REGION>/<n>/<i>`, …), each
+- merges and disables of lights, flares and prop kinds (keyed `light:<REGION>/<n>/<i>`, …), each
   in a pack file `world/<REGION>/lights.toml`-style next to `placements.toml`;
 - additions of lights with the light tree rebuilt by the reader (needs the tree's build rule traced);
-- visibility edits (adding a stream section or scenery section to visible lists), additions of whole stream
+- additions of whole stream
   sections (new areas), and added placements that belong to several scenery sections (an addition drawn from every
   scenery section that can see it);
-- fog edits: merges of parameter-map rows by (map, row) and of horizon fog sources;
+- fog edits: merges of parameter-map rows by (map, row);
 - names for the `u_` fields once traced (a rename keeps the key's position and the stored value), and a
   `const` row found to be read as a value becomes a field whose default is that constant (no stored file
   changes).
@@ -1204,8 +1285,8 @@ placement keys is reserved in [collision.md](collision.md) §9.
 - **Open fields** (carried losslessly as `u_` fields): `stream_section` +0x10, +0x1C, +0x20, +0x24, +0x30;
   `scenery_info` +0x2C, +0x40; `scenery_instance` +0x1C and whether the original reads the instance box;
   `light_tree_header` +0x06, +0x0A; `light_node` +0x0C; `light` +0x00 (the name's hash) and +0x3C..+0x5B (a u16 and
-  the light's name); `flare` +0x2E; `emitter` +0x08, +0x28, +0x90..+0xAF (the emitter's
-  name); `prop_kind` +0x84, +0x8C, +0xC0, +0xD4, +0xF0; `anim_entity` +0x28; `anim_instance` +0x08;
+  the light's name); `flare` +0x2E; `emitter` +0x28;
+  `prop_kind` +0x84, +0x8C, +0xC0, +0xD4, +0xF0; `anim_entity` +0x28; `anim_instance` +0x08;
   `horizon_source` +0x30, +0x44..+0x53, +0x58..+0x63.
 - **Constants of open meaning** (`const` rows, rebuilt from the values in §3): `light` +0x06, +0x0F, +0x38; `flare`
   +0x0C; `prop_kind` +0x24; `scenery_link` +0x07; `anim_entity` +0x00; `anim_instance` +0x3E; `horizon_source`

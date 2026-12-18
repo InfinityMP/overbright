@@ -660,6 +660,16 @@ pub const COMMANDS: &[Command] = &[
         ],
     },
     Command {
+        name: "world.files",
+        kind: CommandKind::Read,
+        summary: "The region's horizon fog, placed emitters, effects and visible lists, or one entry as the file a mod changes it with (world/<REGION>/<file>)",
+        args: &[
+            f("file", TEXT, Req::No, "horizon, emitters, effects or visibility (default: how many each has)"),
+            f("item", TEXT, Req::No, "Only this entry, as the list names it (a source's number, 226/0, an effect's name, a section)"),
+            f("to", TEXT, Req::No, "Write to this file (default: list the entries, or print the one of --item); never over an existing file"),
+        ],
+    },
+    Command {
         name: "places.show",
         kind: CommandKind::Read,
         summary: "Where the shops, the garage, the car lots and the race starts of free roam stand, with the mod's moves on them",

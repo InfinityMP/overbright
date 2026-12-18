@@ -49,7 +49,7 @@ impl Detail {
         encoder: &mut wgpu::CommandEncoder,
         tier: u8,
         library: &Library,
-        palettes: &[ob_assets::particles::Cubic],
+        palettes: &[ob_formats::formats::effect_data::Cubic],
         textures: &std::collections::HashMap<u32, ob_formats::formats::texture::Texture>,
         view: &View,
     ) -> bool {

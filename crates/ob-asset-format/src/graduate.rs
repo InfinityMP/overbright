@@ -260,6 +260,8 @@ pub fn builtin() -> Vec<&'static dyn Kind> {
         &crate::lighting::LIGHTING,
         &crate::smackables::SMACKABLES,
         &crate::world_anims::WORLD_ANIMS,
+        &crate::visibility::VISIBILITY,
+        &crate::world_effects::WORLD_EFFECTS,
         &crate::collision::COLLISION,
         &crate::ai_tuning::AI_TUNING,
         &crate::magazines::MAGAZINES,

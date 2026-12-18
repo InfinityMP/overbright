@@ -25,6 +25,45 @@ pub(super) fn run(name: &str, line: &args::Line, env: &Env, m: &Mod) -> Done {
     }
 }
 
+/// `world files`: what a region has of the files `mod_packs::world_files` reads, or one entry as the file a mod changes
+/// it with.
+pub(super) fn files(line: &args::Line, env: &Env) -> Result<Done, Done> {
+    use ob_assets::mod_packs::world_files;
+    let root = super::game_root(line, env)?;
+    let region = line.flag("region").unwrap_or("L4RA").trim().to_ascii_uppercase();
+    let found = world_files::original(&root, &region).map_err(|e| fail(super::NO_GAME, format!("the region {region}: {e}")))?;
+    let (file, item, to) = (text(line, "file").trim_end_matches(".toml"), text(line, "item"), text(line, "to"));
+    if file.is_empty() {
+        if !item.is_empty() || !to.is_empty() {
+            return Err(fail(USAGE, "--item and --to need --file"));
+        }
+        let of = |f: &str| (f.trim_end_matches(".toml").to_string(), found.list(f).len());
+        let counts: Vec<(String, usize)> = world_files::FILES.iter().map(|f| of(f)).collect();
+        let lines = counts.iter().map(|(f, n)| format!("{f:<11} {n}")).collect();
+        let doc: serde_json::Map<String, Value> = counts.into_iter().map(|(f, n)| (f, json!(n))).collect();
+        return Ok(Done { code: super::OK, text: lines, doc: json!({ "region": region, "files": doc }) });
+    }
+    let name = format!("{file}.toml");
+    if !world_files::FILES.contains(&name.as_str()) {
+        return Err(fail(USAGE, format!("--file: {file:?} is not horizon, emitters, effects or visibility")));
+    }
+    if item.is_empty() && to.is_empty() {
+        let list = found.list(&name);
+        let lines = list.iter().map(|(k, t)| format!("{k:<8} {t}")).collect();
+        let items: Vec<Value> = list.iter().map(|(k, t)| json!({ "item": k, "text": t })).collect();
+        return Ok(Done { code: super::OK, text: lines, doc: json!({ "region": region, "file": file, "items": items }) });
+    }
+    let out = found
+        .file(&name, Some(item).filter(|i| !i.is_empty()))
+        .ok_or_else(|| fail(USAGE, format!("--item: {region} has no {item} in {name} (leave --item out for the list)")))?;
+    if to.is_empty() {
+        let lines = out.lines().map(str::to_string).collect();
+        return Ok(Done { code: super::OK, text: lines, doc: json!({ "region": region, "file": out }) });
+    }
+    super::write_new(to, &out)?;
+    Ok(Done { code: super::OK, text: vec![format!("{to}: {region} {file}")], doc: json!({ "region": region, "to": to }) })
+}
+
 fn text<'a>(line: &'a args::Line, key: &str) -> &'a str {
     line.args.get(key).and_then(Value::as_str).unwrap_or_default()
 }

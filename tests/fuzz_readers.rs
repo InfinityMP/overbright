@@ -85,7 +85,7 @@ fn targets() -> Vec<Target> {
         Target { name: "character::SkinnedModel::parse_list", ids: &[id::SOLID_LIST], run: |b| if let Some(c) = as_chunk(b) { let _ = ob_assets::character::SkinnedModel::parse_list(c); } },
         Target { name: "track (sections, visibility, parameter maps, world animations)", ids: &[], run: |b| {
             let _ = track::parse_streaming_sections(b);
-            let _ = visibility::Visibility::parse(b);
+            let _ = visibility_data::Visibility::parse(b);
             let _ = parameter_map::parse_parameter_maps(b);
             let _ = world_anim_data::WorldAnimations::parse(b);
         } },
@@ -102,7 +102,7 @@ fn targets() -> Vec<Target> {
             let _ = ob_sim::drift::parse_tricks(b);
             let _ = ob_sim::opponents::Bounds::parse(b);
             let _ = parts::PartDb::load(b);
-            let _ = ob_assets::particles::parse_descriptions(b);
+            let _ = effects::parse_descriptions(b);
         } },
         Target { name: "career tables (costs, tuning)", ids: &[], run: |b| {
             let _ = parts::CostTable::parse(b);

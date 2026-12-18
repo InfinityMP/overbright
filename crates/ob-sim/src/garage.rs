@@ -798,12 +798,7 @@ impl Platform {
             }
         }
         emitters.add(&data);
-        let mut placed_emitters = Vec::new();
-        walk(chunks(&data, 0), &mut |c| {
-            if c.id == ob_assets::particles::PLACED_EMITTERS {
-                placed_emitters.extend(ob_assets::particles::parse_placed(c.aligned(16)));
-            }
-        });
+        let placed_emitters = ob_asset_format::world_effects::file_emitters(&data);
         // Also the car effects' (GLOBALB's emitter records, cloned by
         // 0x48B8B0 for the FE car's purge test: SFX_SMOKE_B_CS).
         let wanted: Vec<u32> = placed_emitters

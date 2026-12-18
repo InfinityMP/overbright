@@ -134,7 +134,7 @@ pub fn collision(b: &[u8]) {
 }
 
 pub fn visibility(b: &[u8]) {
-    black_box(visibility::Visibility::parse(b).map(|v| v.lists.len()).ok());
+    black_box(visibility_data::Visibility::parse(b).map(|v| v.lists.len()).ok());
 }
 
 pub fn lights(b: &[u8]) {
@@ -325,7 +325,7 @@ pub fn globalb(b: &[u8]) {
     black_box(ob_assets::car::parse_light_materials(b).len());
     black_box(ob_sim::drift::parse_tricks(b).len());
     black_box(ob_sim::opponents::Bounds::parse(b).is_some());
-    black_box(ob_assets::particles::parse_descriptions(b).len());
+    black_box(effects::parse_descriptions(b).len());
     black_box(ob_assets::tuning::parse(b).len());
 }
 

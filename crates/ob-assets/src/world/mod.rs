@@ -17,7 +17,7 @@ use ob_formats::formats::solid::Solid;
 use ob_formats::formats::texture::Texture;
 use ob_formats::formats::texture_anim::TextureAnimation;
 use ob_formats::formats::track::StreamingSection;
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 mod ambient;
 mod anims;
@@ -88,7 +88,7 @@ pub struct World {
     /// Position-dependent settings (fog, …) by name hash.
     pub parameter_maps: HashMap<u32, ParameterMap>,
     /// The horizon fog's sources (chunk 0x34250, type 6).
-    pub horizon_fog: Vec<crate::horizon_fog::Source>,
+    pub horizon_fog: Vec<ob_formats::formats::effect_data::HorizonSource>,
     /// Scenery instances whose solid could not be found.
     pub missing_solids: usize,
     /// Floors and walls for driving, built on first use (see
@@ -155,14 +155,16 @@ pub struct World {
     /// The emitter descriptions (`0x35021`): GLOBALB's, then the track's.
     pub emitters: crate::particles::Library,
     /// The sections' placed emitters (chunk 0x35020, see
-    /// [`crate::particles::Placed`]).
-    pub placed_emitters: Vec<crate::particles::Placed>,
+    /// `Placed`).
+    pub placed_emitters: Vec<ob_formats::formats::effect_data::Placed>,
     /// The switches held (the list of 8 at 0x88A28C): the hashes of the
     /// names 0x571170 switched on, in the first free slots (0x5D7480);
     /// emptied when a race or free roam ends (0x5711E0) and by the
     /// collision manager's constructor (0x5E6489). A placed emitter with a
     /// switch runs only while it is here (0x5D7450).
     pub switches: [u32; 8],
+    /// What the packs' world files changed, as it was loaded (`mod_packs::world_files`); None: no file changed it.
+    pub files_original: Option<Arc<crate::mod_packs::world_files::Original>>,
     /// The track bundle's world animations (`formats::world_anim`).
     pub world_anims: ob_formats::formats::world_anim_data::WorldAnimations,
     /// The shop doors among them, each slat a placement.
@@ -242,7 +244,7 @@ mod tests {
             let far = world.lookahead_sections(section, centre, ob_settings::qol::FAR_RING);
             Some(far.iter().copied().filter(|s| !drawn.contains(s)).collect())
         };
-        let outlines: Vec<&ob_formats::formats::visibility::DrivableBoundary> =
+        let outlines: Vec<&ob_formats::formats::visibility_data::DrivableBoundary> =
             world.visibility.drivable().map(|(_, b)| b).step_by(7).take(40).collect();
         let mut checked = 0;
         for (k, b) in outlines.iter().enumerate() {

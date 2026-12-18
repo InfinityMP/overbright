@@ -650,7 +650,7 @@ pub struct Page {
     acts: Vec<Act>,
     undone: Vec<Act>,
     /// The city's section lists, for what an item touches (from the region World has loaded).
-    vis: Option<std::sync::Arc<ob_formats::formats::visibility::Visibility>>,
+    vis: Option<std::sync::Arc<ob_formats::formats::visibility_data::Visibility>>,
 }
 
 /// Thumbnails by name (`<image hash>` for a painted image, `game:<texture id>` for the game's own): None when
@@ -767,7 +767,7 @@ impl Page {
     }
 
     /// The city's section lists (kept once): the neighbours that draw an item's sections.
-    pub fn feed_visibility(&mut self, v: &ob_formats::formats::visibility::Visibility) {
+    pub fn feed_visibility(&mut self, v: &ob_formats::formats::visibility_data::Visibility) {
         if self.vis.is_none() && !v.lists.is_empty() {
             self.vis = Some(std::sync::Arc::new(v.clone()));
         }

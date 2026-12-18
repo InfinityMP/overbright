@@ -238,6 +238,7 @@ const CLI_ONLY: &[(&str, &str)] = &[
     ("pack.put", "replaces the whole map from a file for a script; the window opens and saves mods"),
     ("lamps.put", "places or changes a lamp from the command line; the window's lamp tool and sliders come with the preview panel (issue 250)"),
     ("lamps.remove", "takes a placed lamp away from the command line; the window's lamp tool comes with the preview panel (issue 250)"),
+    ("world.files", "writes one fog source, emitter, effect or visible list as the text file a pack author edits by hand; a test run from the window takes the saved file"),
     ("race.put", "puts a whole race in place from JSON for a script; the window builds a race with its points"),
 ];
 

@@ -1,6 +1,14 @@
 # world/L4RA/visibility.toml (made-up values).
 schema = "ob.visibility/1.0"
 
+[[track]]
+number = 4001
+sections = [2601]
+
+[[group]]
+name = "CC1"
+sections = [1407, 1408]
+
 [[outline]]
 section = 1407
 bbox = [-240.0, -1080.0, -170.0, -1000.0]

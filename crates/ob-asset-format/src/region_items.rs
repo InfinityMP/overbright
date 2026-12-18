@@ -62,8 +62,12 @@ pub(crate) fn put_chunk(id: u32, body: &[u8], out: &mut Vec<u8>) {
 
 /// The top-level chunks of `file` whose id is in `ids`, in file order.
 pub(crate) fn chunks_of<'a>(file: &'a [u8], ids: &[u32]) -> Vec<Raw<'a>> {
-    let (mut v, mut at) = (Vec::new(), 0usize);
-    for (id, body) in rt::top_level(file) {
+    chunks_at(file, 0, ids)
+}
+
+fn chunks_at<'a>(bytes: &'a [u8], from: usize, ids: &[u32]) -> Vec<Raw<'a>> {
+    let (mut v, mut at) = (Vec::new(), from);
+    for (id, body) in rt::top_level(bytes) {
         if ids.contains(&id) {
             v.push(Raw { id, at: at as u64, body });
         }
@@ -81,6 +85,8 @@ pub(crate) struct Part {
     /// The chunks are the stream file's (`TRACKS/STREAM<R>.BUN`), else the track file's.
     pub stream: bool,
     pub ids: &'static [u32],
+    /// The top-level container the chunks stand in; 0: they are top-level chunks themselves.
+    pub container: u32,
     /// The text of the file's chunks of the part (never empty); None when a byte of any of them has no field.
     pub text: fn(&[Raw]) -> Option<String>,
     /// Chunk number `k` of id `id`, whole (header included), for the file offset `at`.
@@ -91,6 +97,15 @@ pub(crate) struct Part {
 }
 
 impl Part {
+    /// The part's chunks of `file`, in file order, with their offsets in the file.
+    pub fn chunks<'a>(&self, file: &'a [u8]) -> Vec<Raw<'a>> {
+        if self.container == 0 {
+            return chunks_of(file, self.ids);
+        }
+        let inside = |c: Raw<'a>| chunks_at(c.body, c.at as usize + 8, self.ids);
+        chunks_of(file, &[self.container]).into_iter().flat_map(inside).collect()
+    }
+
     fn item(&self, region: &str) -> String {
         format!("world/{region}/{}", self.file)
     }
@@ -154,7 +169,7 @@ impl RegionKind {
             .iter()
             .filter(|p| p.stream == stream)
             .filter_map(|part| {
-                let chunks = chunks_of(&file.bytes, part.ids);
+                let chunks = part.chunks(&file.bytes);
                 let text = part.plan(&chunks)?;
                 Some(Plan { part, text: text.into_bytes(), at: chunks.iter().map(|c| (c.id, c.at)).collect() })
             })
@@ -181,8 +196,10 @@ impl Session for Sess<'_> {
     }
 
     fn claim(&mut self, file: &InputFile, c: &ChunkInfo) -> Option<Taken> {
-        // Top-level chunks only (a repeated id's path ends in `#n`).
-        if c.path.contains('/') {
+        // A chunk at the part's place only: at the top level, or directly in the part's container (a repeated id's
+        // path ends in `#n`).
+        let depth = usize::from(self.kind.part(c.id)?.container != 0);
+        if c.path.matches('/').count() != depth {
             return None;
         }
         let (region, stream) = region_file(file.path).filter(|(r, _)| *r == self.region)?;
@@ -256,7 +273,7 @@ impl Kind for RegionKind {
         for f in &input.files {
             let Some((region, stream)) = region_file(f.path) else { continue };
             for p in self.plans(f, stream) {
-                m.insert(p.part.item(region), (p.part.original_model)(&chunks_of(&f.bytes, p.part.ids)).into_bytes());
+                m.insert(p.part.item(region), (p.part.original_model)(&p.part.chunks(&f.bytes)).into_bytes());
             }
         }
         Ok(Box::new(BytesModel(m)))

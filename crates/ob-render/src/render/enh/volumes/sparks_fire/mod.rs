@@ -28,7 +28,8 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use ob_assets::particles::{Description, Library, Particle};
+use ob_assets::particles::{Library, Particle};
+use ob_formats::formats::effect_data::Description;
 
 use crate::render::Gpu;
 

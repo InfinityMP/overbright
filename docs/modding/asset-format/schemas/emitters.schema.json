@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "emitters.schema.json",
+  "title": "world/<REGION>/emitters.toml (ob.emitters)",
+  "description": "world.md 3.4.6: the packs of placed particle emitters (0x35020) of the stream file, in file order. A base set's file has every field; a mod pack's file holds only the entries and fields it changes (world.md 4.5).",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "string",
+      "pattern": "^ob\\.emitters/1\\.[0-9]+$"
+    },
+    "pack": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pack"
+      }
+    },
+    "extras": {
+      "$ref": "common.schema.json#/$defs/extras"
+    },
+    "ext": {
+      "$ref": "common.schema.json#/$defs/ext"
+    }
+  },
+  "required": [
+    "schema",
+    "pack"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "pack": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "emitter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/emitter"
+          }
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [
+        "section",
+        "emitter"
+      ],
+      "additionalProperties": false
+    },
+    "emitter": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "op": {
+          "enum": [
+            "merge",
+            "add",
+            "replace"
+          ],
+          "description": "mod packs only"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "mod packs only"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[!-~]+$"
+        },
+        "effect": {
+          "type": "string",
+          "minLength": 1,
+          "description": "an effect's name or its hash"
+        },
+        "state": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "switch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "a switch's name or its hash"
+        },
+        "u_0x28": {
+          "$ref": "common.schema.json#/$defs/u32"
+        },
+        "transform": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": {
+            "$ref": "common.schema.json#/$defs/f32"
+          }
+        },
+        "position": {
+          "$ref": "common.schema.json#/$defs/vec3",
+          "description": "mod packs only: in place of the last row of transform"
+        },
+        "extras": {
+          "$ref": "common.schema.json#/$defs/extras"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

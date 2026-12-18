@@ -4,7 +4,7 @@ use crate::ground::{GroundQuery, TrackGround};
 use glam::Vec2;
 use ob_asset_format::graduate::MemItems;
 use ob_formats::formats::collision::{COLLISION_PACK, parse_collision_grid, parse_collision_pack};
-use ob_formats::formats::visibility::{DrivableBoundary, Visibility};
+use ob_formats::formats::visibility_data::{DrivableBoundary, Visibility};
 use std::sync::Arc;
 
 /// A closed box of `w × d × h` metres with its foot at z = 0, outward winding.

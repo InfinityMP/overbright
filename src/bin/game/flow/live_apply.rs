@@ -64,8 +64,12 @@ pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
         tables.sort();
         names.extend(tables.into_iter().map(|n| format!("tables/{n}")));
     }
+    let regions = ob_core::dir_order::read_dir(root.join("world")).into_iter().flatten().flatten();
+    let mut regions: Vec<String> = regions.filter_map(|e| e.file_name().into_string().ok()).collect();
+    regions.sort();
+    let world = regions.iter().flat_map(|r| ob_assets::mod_packs::world_files::region_files(&root, r)).collect::<Vec<_>>();
     let values = names.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b)));
-    values.chain(ob_assets::mod_packs::ui_art::ui_files(&root, ob_assets::game_assets::text_language())).collect()
+    values.chain(world).chain(ob_assets::mod_packs::ui_art::ui_files(&root, ob_assets::game_assets::text_language())).collect()
 }
 
 /// Whether a file of [`record_files`] is one of the menus and the HUD.
@@ -73,10 +77,18 @@ fn is_ui(file: &(String, Vec<u8>)) -> bool {
     file.0.starts_with("frontend/") || file.0.starts_with("text/")
 }
 
+/// Whether a file of [`record_files`] is one of a region's world files.
+fn is_world(file: &(String, Vec<u8>)) -> bool {
+    file.0.starts_with("world/")
+}
+
 /// Why the record and table files `files` cannot be used (None: they read). A file that does not read would be
 /// left out of the run as if the mod had no such values, so the run keeps what it has instead.
 fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
     for (name, bytes) in files {
+        if name.starts_with("world/") && let Some(why) = ob_assets::mod_packs::world_files::refused(name, bytes) {
+            return Some(why);
+        }
         if let Some(kind) = name.strip_prefix("records/").and_then(|n| n.strip_suffix(".toml"))
             && let Err(r) = ob_asset_format::records::parse(kind, bytes)
         {
@@ -103,6 +115,20 @@ impl Game {
         Ok(())
     }
 
+    /// The region's world files (`mod_packs::world_files`) applied again over the region as it was loaded: the horizon
+    /// fog, the placed emitters, the effects and the visible lists. The emitters start again in their stored state;
+    /// the car and everything else of the run stay.
+    fn reload_world_files(&mut self) {
+        let Some(d) = self.sim.drive.as_mut() else { return };
+        if !ob_assets::mod_packs::world_files::apply(&mut d.world, &d.region) {
+            return;
+        }
+        if let Some(v) = self.sim.view.as_mut() {
+            v.effects.restart_placed();
+        }
+        ob_render::render::modern_light_bold::load_emitters(&d.world);
+    }
+
     /// The test mod's car, part, preset and engine table values (`records/*.toml`, `tables/*.toml`) and its menu
     /// files ([`Game::reload_ui`]) taken into the running game when they differ from `seen` (what the run has): the
     /// overlays are read again, the game's car types, car records, preset rides and performance packages follow, the engine tables are put in use, and the
@@ -116,13 +142,17 @@ impl Game {
         if let Some(why) = record_files_refused(&now) {
             return Err(why);
         }
-        let of = |files: &[(String, Vec<u8>)], ui: bool| -> Vec<(String, Vec<u8>)> {
-            files.iter().filter(|f| is_ui(f) == ui).cloned().collect()
+        let of = |files: &[(String, Vec<u8>)], keep: &dyn Fn(&(String, Vec<u8>)) -> bool| -> Vec<(String, Vec<u8>)> {
+            files.iter().filter(|f| keep(f)).cloned().collect()
         };
-        if of(&now, true) != of(seen, true) {
+        let values = |f: &(String, Vec<u8>)| !is_ui(f) && !is_world(f);
+        if of(&now, &is_ui) != of(seen, &is_ui) {
             self.reload_ui()?;
         }
-        if of(&now, false) == of(seen, false) {
+        if of(&now, &is_world) != of(seen, &is_world) {
+            self.reload_world_files();
+        }
+        if of(&now, &values) == of(seen, &values) {
             *seen = now;
             return Ok(true);
         }
@@ -637,6 +667,56 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert!(game.apply_records_live(&mut seen).unwrap());
         assert!(game.game_data.assets.packages["HUD_SingleRace"] == native);
+        ob_assets::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&mod_dir);
+    }
+
+    /// A region's world file edited in the test mod's folder is in the running drive without a start over: the one fog
+    /// source changes and the car stays; taking the file away brings the region's own back.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox (it writes a map mod)"
+    )]
+    fn a_fog_and_emitter_edit_reaches_the_running_drive() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tests::test_isolation::exclusive();
+        let _packs = ob_assets::mod_packs::test_lock();
+        let mut game = Game::new().unwrap();
+        let (race, _) = sprint_mod(&game, FOLDER);
+        game.profile = None;
+        save(&MapMod { name: "Test".into(), races: vec![race.clone()], ..Default::default() });
+        let t = crate::shell::cli::MapTest { folder: FOLDER.into(), race: Some(race.id.clone()), ..Default::default() };
+        game.start_map_test(&t).unwrap();
+        let now = |g: &Game| {
+            let d = g.sim.drive.as_ref().unwrap();
+            (d.region.clone(), d.world.horizon_fog.clone(), d.world.placed_emitters.clone(), d.state.position)
+        };
+        let (region, fog, emitters, at) = now(&game);
+        assert!(!fog.is_empty() && !emitters.is_empty(), "{region}");
+        let mod_dir = std::env::temp_dir().join(format!("ob-live-world-{}", std::process::id()));
+        let dir = mod_dir.join("world").join(&region);
+        std::fs::create_dir_all(&dir).unwrap();
+        ob_assets::mod_packs::set_test_mod(Some((FOLDER.into(), mod_dir.clone())));
+        let mut seen = record_files();
+        assert!(!game.apply_records_live(&mut seen).unwrap(), "no file, nothing to do");
+        let e = &emitters[0];
+        let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+        write("horizon.toml", "schema = \"ob.horizon/1.0\"\n[[source]]\nindex = 0\ncolour = [255.0, 0.0, 0.0]\n".into());
+        let (section, index) = (e.section, e.index);
+        write("emitters.toml", format!("schema = \"ob.emitters/1.0\"\n[[pack]]\nsection = {section}\nemitter = [{{ index = {index}, disabled = true }}]\n"));
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        let (_, f, p, a) = now(&game);
+        assert_eq!((f[0].colour, &f[1..], a), ([255.0, 0.0, 0.0], &fog[1..], at));
+        assert_eq!(p, emitters[1..]);
+        write("horizon.toml", "not toml [".into());
+        assert!(game.apply_records_live(&mut seen).is_err());
+        assert_eq!(now(&game).1[0].colour, [255.0, 0.0, 0.0], "the run keeps what it has");
+        for f in ["horizon.toml", "emitters.toml"] {
+            std::fs::remove_file(dir.join(f)).unwrap();
+        }
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        assert_eq!((now(&game).1, now(&game).2), (fog, emitters));
         ob_assets::mod_packs::set_test_mod(None);
         let _ = std::fs::remove_dir_all(&mod_dir);
     }

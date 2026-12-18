@@ -257,7 +257,7 @@ impl Region {
             return Err(format!("WLD.1 region.toml names {name}, the unit is {unit_region}"));
         }
         let mut allowed =
-            HashSet::from(["schema", "region", "detail_limit", "u_0x04", "section", "extras", "ext", "effects"]);
+            HashSet::from(["schema", "region", "detail_limit", "u_0x04", "section", "extras", "ext"]);
         if let Some(k) = doc.keys().find(|k| !allowed.remove(k.as_str()) && !allowed.contains(k.as_str())) {
             return Err(format!("region.toml: unknown field {k}"));
         }

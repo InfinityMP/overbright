@@ -236,9 +236,12 @@ pub fn export_dir(
     let movies = super::pack_carry::movie_files(dir);
     let has_movies = !movies.is_empty();
     files.extend(movies);
+    let world = super::pack_carry::world_files(dir);
+    let has_world = !world.is_empty();
+    files.extend(world);
     let textures = files.iter().filter(|f| f.0.contains("/textures/images/")).count();
     let mut contents = Vec::new();
-    if !map.props.is_empty() || !map.collision.is_empty() || !map.lamps.is_empty() {
+    if !map.props.is_empty() || !map.collision.is_empty() || !map.lamps.is_empty() || has_world {
         contents.push("world");
     }
     if !map.roads.is_empty() {

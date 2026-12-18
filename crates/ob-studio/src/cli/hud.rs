@@ -134,14 +134,7 @@ fn packages_of(line: &args::Line, env: &Env) -> Result<Done, Done> {
         let lines = text.lines().map(str::to_string).collect();
         return Ok(Done { code: OK, doc: json!({ "package": name, "file": text }), text: lines });
     };
-    let path = std::path::Path::new(to);
-    if path.exists() {
-        return Err(fail(FAILED, format!("{to} exists already; the export never writes over a file")));
-    }
-    if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(d).map_err(|e| fail(FAILED, format!("{}: {e}", d.display())))?;
-    }
-    std::fs::write(path, &text).map_err(|e| fail(FAILED, format!("{to}: {e}")))?;
+    super::write_new(to, &text)?;
     Ok(Done { code: OK, doc: json!({ "package": name, "to": to }), text: vec![format!("{to}: {name}")] })
 }
 

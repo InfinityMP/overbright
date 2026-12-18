@@ -295,6 +295,13 @@ impl Effects {
         self.feed_births(world, cars, &contacts, detail, cinematic, sparks_fire, dt);
     }
 
+    /// The world's emitters or effects changed under the run: the particles in the air name effects of the old list
+    /// and go, and the placed emitters start again from the new one.
+    pub(crate) fn restart_placed(&mut self) {
+        self.placed = None;
+        self.system.particles.clear();
+    }
+
     /// The placed emitters: bound to their descriptions by name hash
     /// (0x48BC00) and started in their stored state (0x48BC50; states
     /// other than 0 and 1 never run), once.

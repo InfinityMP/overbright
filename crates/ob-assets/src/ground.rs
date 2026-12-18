@@ -11,7 +11,7 @@ use glam::{Vec2, Vec3};
 
 use crate::collision::BarrierSwitches;
 use ob_formats::formats::collision::{CollisionFace, CollisionGrid};
-use ob_formats::formats::visibility::Visibility;
+use ob_formats::formats::visibility_data::Visibility;
 
 /// A face as the game's polygon (0x5D7F20): corners, plane and flags.
 #[derive(Clone, Debug)]
@@ -617,7 +617,7 @@ impl TrackGround {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::visibility::DrivableBoundary;
+    use ob_formats::formats::visibility_data::DrivableBoundary;
 
     /// One 32 m pack (section 101) with two floors over its cell, both
     /// four-cornered and ordinary: face 0 in barrier group 1 at 5 m, face

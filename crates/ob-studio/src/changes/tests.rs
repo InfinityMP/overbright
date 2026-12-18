@@ -346,7 +346,7 @@ fn an_object_goes_back_whole_and_only_edited_leaves_out_what_is_restated() {
 
 #[test]
 fn touches_names_regions_sections_and_the_neighbours_that_draw_them() {
-    use ob_formats::formats::visibility::{VisibleSections, Visibility};
+    use ob_formats::formats::visibility_data::{VisibleSections, Visibility};
     use super::touches::touches;
     let m = mapmod(vec![mv(1.0, 5.0)], vec![CustomRace::new("sprint", 1, RaceKind::Sprint)]);
     let rows = Game::new(&[("harbour".into(), m)]).this_mod("harbour");

@@ -179,6 +179,8 @@ fn values_signature(editor_dir: &Path) -> Vec<ValueFile> {
     let mut subs: Vec<String> = ["records", "tables", "frontend/ui", "frontend/ui/packages", "frontend/ui/fonts"].map(String::from).to_vec();
     let languages = std::fs::read_dir(root.join("text")).into_iter().flatten().flatten();
     subs.extend(languages.map(|e| format!("text/{}/fonts", e.file_name().to_string_lossy())));
+    let regions = std::fs::read_dir(root.join("world")).into_iter().flatten().flatten();
+    subs.extend(regions.map(|e| format!("world/{}", e.file_name().to_string_lossy())));
     for sub in subs {
         let Ok(rd) = std::fs::read_dir(root.join(&sub)) else { continue };
         for e in rd.flatten() {
@@ -1221,6 +1223,7 @@ mod tests {
             "text/german/fonts/a.bin",
             "frontend/ui/hud-layout.toml",
             "records/cars.toml",
+            "world/L4RA/horizon.toml",
         ] {
             let p = root.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();

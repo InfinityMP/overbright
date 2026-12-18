@@ -385,7 +385,7 @@ data_test!(visibility, {
     let data = read("TRACKS/L4RA.BUN");
     let s = first_of(&data, &[visibility::SECTION_INFO, visibility::DRIVABLE_BOUNDARIES, visibility::VISIBLE_SECTIONS]);
     truncations("visibility::Visibility::parse", &s, |b| {
-        black_box(visibility::Visibility::parse(b).map(|v| v.lists.len()).ok());
+        black_box(visibility_data::Visibility::parse(b).map(|v| v.lists.len()).ok());
     });
 });
 
