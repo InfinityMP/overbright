@@ -55,8 +55,7 @@ fn wav(path: &std::path::Path, pcm: &[f32]) {
 fn an_added_car_drives_with_its_own_engine_and_times() {
     crate::tests::testkit::game();
     // The mounted packs are process-wide: this test runs alone, then holds the packs' lock.
-    crate::tests::test_isolation::exclusive();
-    let _packs = ob_assets::mod_packs::test_lock();
+    let _packs = crate::tests::test_isolation::exclusive_with_packs();
     let native: Vec<_> = ["PEUGOT", "RX7"].iter().map(|c| drive(c, 60)).collect();
     let mods = ob_assets::mod_packs::mods_dir();
     let dir = mods.join("obtest-engine");

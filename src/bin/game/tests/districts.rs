@@ -94,7 +94,7 @@ fn square(name: &'static str, at: Vec2, half: f32) -> Vec<(&'static str, &'stati
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn an_edited_district_is_announced_at_every_frame_rate() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     let pack = Pack::new("title");
     let (at, name) = spot(&roam());
     for hz in [30.0f32, 60.0, 120.0, 200.0] {
@@ -123,7 +123,7 @@ fn an_edited_district_is_announced_at_every_frame_rate() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_running_test_drive_takes_an_edited_district() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     let pack = Pack::new("live");
     let mut game = roam();
     let (at, name) = spot(&game);
@@ -144,7 +144,7 @@ fn a_running_test_drive_takes_an_edited_district() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_new_city_start_announces_the_same_district_again() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     let mut game = roam();
     let (at, name) = spot(&game);
     let shown = Some(words(&game, &name));
@@ -161,7 +161,7 @@ fn a_new_city_start_announces_the_same_district_again() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn rachels_line_follows_a_district_and_the_career_does_not() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     let pack = Pack::new("line");
     pack.mount(false);
     let career = |game: &mut Game| {
@@ -202,7 +202,7 @@ fn rachels_line_follows_a_district_and_the_career_does_not() {
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_career_save_is_the_same_with_the_pack_without_it_and_after_it() {
     testkit::game();
-    let _l = ob_assets::mod_packs::test_lock();
+    let _l = crate::tests::test_isolation::exclusive_with_packs();
     let pack = Pack::new("save");
     let save = NativeSave::parse(&testkit::private("tests/fixtures/native_saves/stage5_start.sav")).unwrap();
     let drive = |save: &NativeSave| {

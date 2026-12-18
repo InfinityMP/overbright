@@ -645,8 +645,7 @@ mod tests {
     )]
     fn a_menu_edit_reaches_the_running_game() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        crate::tests::test_isolation::exclusive();
-        let _packs = ob_assets::mod_packs::test_lock();
+        let _packs = crate::tests::test_isolation::exclusive_with_packs();
         let mut game = Game::new().unwrap();
         let native = game.game_data.assets.packages["HUD_SingleRace"].clone();
         let mod_dir = std::env::temp_dir().join(format!("ob-live-menus-{}", std::process::id()));
@@ -680,8 +679,7 @@ mod tests {
     )]
     fn a_fog_and_emitter_edit_reaches_the_running_drive() {
         let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        crate::tests::test_isolation::exclusive();
-        let _packs = ob_assets::mod_packs::test_lock();
+        let _packs = crate::tests::test_isolation::exclusive_with_packs();
         let mut game = Game::new().unwrap();
         let (race, _) = sprint_mod(&game, FOLDER);
         game.profile = None;
@@ -734,8 +732,7 @@ mod tests {
         // The test mod's record overlays are process-wide: every car type read while it is set (any test's
         // `Game::new`, any car load) takes the edited mass. So this test runs alone: after the turn (the other
         // tests here take it before their game), before the packs' lock.
-        crate::tests::test_isolation::exclusive();
-        let _packs = ob_assets::mod_packs::test_lock();
+        let _packs = crate::tests::test_isolation::exclusive_with_packs();
         ob_assets::tools::map::set_live(true);
         let mut game = Game::new().unwrap();
         let (_, route) = sprint_mod(&game, FOLDER);
