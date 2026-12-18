@@ -835,13 +835,14 @@ fn the_live_order_follows_the_others_poses() {
     let bot_id = game.online_play.net.as_ref().unwrap().others()[0].0;
     // The bot drives two laps from the start line, the host stands still. It moves a fixed way per step, not by the
     // clock: a stall of the machine would otherwise make it jump along the route, past parts the laps are counted on.
-    const STEP_M: f32 = 2.5;
+    const STEP_M: f32 = 5.0;
     let total = 2.0 * len;
     let driven = std::cell::Cell::new(0.0f32);
     let done = play_until_with(
         &mut game,
         &mut bot,
-        240.0,
+        // About a thousand steps; a fully loaded machine was seen to take a quarter of a second for one.
+        900.0,
         |_, b| {
             let along = (driven.get() + STEP_M).min(total + 50.0);
             driven.set(along);

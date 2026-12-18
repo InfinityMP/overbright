@@ -42,6 +42,7 @@ pub mod formats {
     pub mod parts;
     pub mod reader;
     pub mod roads;
+    pub mod route_edit;
     pub mod scenery;
     pub mod smackable;
     pub mod smackable_data;

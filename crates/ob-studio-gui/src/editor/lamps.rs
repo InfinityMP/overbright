@@ -109,7 +109,7 @@ fn marker_colour(l: &PlacedLamp) -> Color32 {
 
 /// The world point under the pointer at `at` in the view `rect` (the overview reads the ground's height from the
 /// world).
-fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2) -> Option<Vec3> {
+pub(super) fn ground_at(s: &EditorState, ctx: &egui::Context, rect: Rect, at: Pos2) -> Option<Vec3> {
     match super::viewport::top_view(ctx) {
         Some((top, shown)) => {
             let xy = top.to_world(shown, at);
@@ -204,16 +204,16 @@ impl Overlay for LampOverlay {
 }
 
 /// Did a value field finish its edit this frame (released, Enter, focus lost, or a click on the track)?
-fn finished(r: &egui::Response) -> bool {
+pub(super) fn finished(r: &egui::Response) -> bool {
     r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(6.0);
     ui.label(RichText::new(text).strong().italics().color(super::props::colour(THEME_A.lime)));
 }
 
-fn dim(ui: &mut Ui, text: &str) {
+pub(super) fn dim(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).small().color(super::props::colour(THEME_A.dim)));
 }
 

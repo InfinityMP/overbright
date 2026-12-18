@@ -11,11 +11,28 @@ use ob_formats::formats::roads::{RoadNet, RoadRoute};
 use crate::frontend::career::routes::{Route, route_path};
 use crate::frontend::career::tracks::Track;
 
-/// The base track's road network with its race barriers closed.
+/// The base track's road network with its race barriers closed, and the
+/// roads of the mods in use in it ([`super::roads`]).
 pub fn road_net(root: &std::path::Path, track: &Track) -> Result<RoadNet> {
     let path = route_path(root, track);
     let data = ob_core::game_fs::read_route(&path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(net_from(&data, track.number))
+    let mut net = net_from(&data, track.number);
+    if let (Some(roads), Some(folder)) = (super::roads::in_use(), path.parent()) {
+        roads.extend(&track.region, folder, &mut net, &ob_core::game_fs::read_original_route);
+    }
+    Ok(net)
+}
+
+/// [`road_net`] with the roads of `roads` instead of the mods in use: the
+/// editor's own edits on the original's files.
+pub fn road_net_with(root: &std::path::Path, track: &Track, roads: Option<&super::roads::RoadNetwork>) -> Result<RoadNet> {
+    let path = route_path(root, track);
+    let read = &ob_core::game_fs::read_original_route;
+    let data = read(&path).with_context(|| format!("reading {}", path.display()))?;
+    let Some(roads) = roads else { return Ok(net_from(&data, track.number)) };
+    let mut net = net_from(&roads.file(&path, &data, read).unwrap_or(data), track.number);
+    roads.extend(&track.region, path.parent().unwrap_or(root), &mut net, read);
+    Ok(net)
 }
 
 /// [`road_net`] from the file's bytes.
@@ -125,6 +142,57 @@ pub fn route(net: &RoadNet, race: &CustomRace, ground: &dyn Fn(Vec2) -> Option<f
 /// again) are placed by it.
 pub fn line_heading(spot: Spot) -> f32 {
     (spot.heading - 90.0).to_radians()
+}
+
+/// A race that stays this near the base track's own course, metres, is
+/// driven on its racing line: the race graph's streets lie up to 22 m off
+/// the racing line's middle.
+const COURSE: f32 = 25.0;
+
+/// The line the opponents of a race without a drawn AI line drive when its
+/// course leaves the base track's own (`base`: that track's route the same
+/// way round): the middle of the race's own road. None when the race stays
+/// on the base track's course, whose racing line is better than any
+/// middle line.
+pub fn own_line(route: &Route, base: &Route) -> Option<Vec<Vec2>> {
+    let road = &route.road;
+    if road.points.len() < 2 || base.road.points.len() < 2 {
+        return None;
+    }
+    let raced = |at: f32| route.loops || (at >= route.start_at - 60.0 && at <= route.finish_at + 10.0);
+    let mut leaves = false;
+    for (w, at) in road.points.windows(2).zip(road.at.windows(2)) {
+        let pieces = (w[0].distance(w[1]) / 10.0).ceil().max(1.0) as usize;
+        for k in 0..pieces {
+            let t = k as f32 / pieces as f32;
+            if !raced(at[0] + (at[1] - at[0]) * t) {
+                continue;
+            }
+            let (d, i) = polyline_distance(&base.road.points, w[0].lerp(w[1], t));
+            let way = base.road.points[i + 1] - base.road.points[i];
+            leaves |= d > COURSE || (w[1] - w[0]).dot(way) < -0.5 * (w[1] - w[0]).length() * way.length();
+        }
+    }
+    if !leaves {
+        return None;
+    }
+    // Points about as far apart as an AI road's; the line is smoothed through them.
+    const APART: f32 = 12.0;
+    let mut line: Vec<Vec2> = Vec::new();
+    for &p in &road.points {
+        if line.last().is_none_or(|l| l.distance(p) >= APART) {
+            line.push(p);
+        }
+    }
+    let last = road.points[road.points.len() - 1];
+    if route.loops {
+        while line.len() > 2 && line[line.len() - 1].distance(line[0]) < APART {
+            line.pop();
+        }
+    } else if line[line.len() - 1] != last {
+        line.push(last);
+    }
+    Some(line)
 }
 
 /// A point on the road network: the nearest point of an open segment's

@@ -38,7 +38,8 @@ uses ob-menus ai_routes bundle jdlz magazines parts roads texture viv
 uses ob-render ai_routes bundle solid texture
 uses ob-sim ai_routes bundle eagl jdlz parts roads texture
 # ob-studio collision: the car importer checks an imported car folder for its collision volume (an importer reads the original encoding by design).
-uses ob-studio bundle collision jdlz magazines parts roads solid texture visibility viv
+# ob-studio ai_routes: the road editor draws and checks the region's route file with the mod's edits applied, the network as the game will read it (ob_studio::roads).
+uses ob-studio ai_routes bundle collision jdlz magazines parts roads solid texture visibility viv
 uses ob-studio-gui roads visibility
 # ob-world carries the simulation code moved out of the game, which reads the road, AI-route and camera-track data directly until those kinds graduate
 uses ob-world ai_routes bundle parts roads

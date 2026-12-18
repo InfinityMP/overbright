@@ -487,7 +487,7 @@ impl Studio {
             Target::Item { kind, .. } => {
                 // The items' own places come with their workspaces (World, Races); until then show the workspace.
                 let w = match kind.as_str() {
-                    "placement" | "prop" => Workspace::World,
+                    "placement" | "prop" | "road" => Workspace::World,
                     "race" => Workspace::Races,
                     _ => return Err(format!("Studio cannot show a {kind} yet")),
                 };

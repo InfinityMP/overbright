@@ -13,7 +13,7 @@ overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--ma
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
                   [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial N] [--race-tutorial N]
-                  [--collision off|invisible|all] [--districts] [--district N]
+                  [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
                   [--run FILE] [--compare FILE] [--car N] [--at FRAME] [--dyno CAR] [--bench-view turntable|launch|dyno|compare|runs|find] [--bench-car CAR] [--bench-with CAR] [--bench-go prove|find]
@@ -23,7 +23,7 @@ overbright-studio --version
 `--shot` draws the whole window off-screen into a PNG (no window opens) and prints `studio layout: fits …` or
 `studio layout: clipped: …`; in World and Races it also prints `editor layout: toolbar fits …` or `editor layout: toolbar clipped: …` for the map editor's toolbar. The mods are the map editor's (`--maps`, default the map mods folder); `--mod` takes a
 mod's folder name there or the path of any mod's folder ([Getting started](studio-start.md#starting-it)). `--region <code>` opens the mod on that region (the one on the map mod's own settings when it is left out). `--select N`
-selects placement N in World (on Changes: focuses value row N); `--preview N` shows Changes row N in World or Races with its
+selects placement N in World (on Changes: focuses value row N); `--roads` shows the roads to edit, `--road KEY` with one selected (its number or an added road's id); `--preview N` shows Changes row N in World or Races with its
 change drawn against the original; `--import FILE` shows the Import dialog with FILE typed; `--new-mod NAME` shows the New mod dialog with NAME
 typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed; `--engine-use RECORDING` (with `--engine-car CAR` typed) and `--engine-add FILE` show the Engine sounds dialogs. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
 `--tutorial N` shows *Your first mod* at step N (1 to 5; 6 is the last card), `--race-tutorial N` *Make your first
@@ -575,6 +575,7 @@ changed"). Nothing happens without the link: a game started without the flag nev
 |---|---|---|
 | Props (moved, deleted, added) | Applied live: the world's placements are derived again from original and mod; the renderer, the knock-over props and the lamps' emitters follow. An added or removed prop makes the world renderer again (no load). | "Game: applied live" |
 | Collision (removed faces, drawn walls and ground) | Applied live, by the writer a load uses. | "Game: applied live" |
+| Roads and lanes | Reload: the cars' ways and the GPS are made at the start. | "Game: reloaded: the roads changed" |
 | Races: a race that is not the run's own, or any race in a free-roam run | Applied live: the other races are not part of the world. | "Game: applied live" |
 | Races: the run's own race (start, route, grid) | Reload: the run starts over with the edited race. | "Game: reloaded: the race under test changed" |
 | Textures (`looks.toml`, `textures/world`, `textures/car`) | Applied live by the pack watcher a Studio test run always has (`--looks-live`): a new, changed or removed file shows within a second, no reload ([limits](pack-hot-reload.md#limits-open)). | none (the pictures change) |

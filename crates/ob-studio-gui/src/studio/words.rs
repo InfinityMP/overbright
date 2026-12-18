@@ -773,6 +773,17 @@ pub const TELEMETRY: &str = "Telemetry";
 pub const THE_MOD_IS_NOT_OPEN_IN: &str = "The mod is not open in the map editor";
 pub const A_PROP_S_ADDRESS_IS_REGION: &str = "A prop's address is region/section/index";
 pub const NO_SUCH_PROP_IN_THIS_REGION: &str = "No such prop in this region";
+pub const NO_SUCH_ROAD: &str = "No such road in this region";
+pub const ROAD_POINT: &str = "Point";
+pub const ROAD_WIDTH: &str = "Width at";
+pub const ROAD_SPLIT: &str = "Split at";
+pub const FORWARD_LANES: &str = "Forward lanes";
+pub const BACKWARD_LANES: &str = "Backward lanes";
+pub const TRAFFIC_SPEED: &str = "Traffic speed";
+pub const RACERS_ENTER: &str = "Racers enter";
+pub const ROAD_JOINS: &str = "Joins";
+pub const ROAD_START_JOINS: &str = "Start joins";
+pub const ROAD_END_JOINS: &str = "End joins";
 pub const NO_SUCH_RACE_IN_THIS_MOD: &str = "No such race in this mod";
 pub const ROW_SAVED: &str = "Saved";
 pub const ROW_OPEN_FOR: &str = "Open for";
@@ -2471,6 +2482,17 @@ pub const ALL: &[&str] = &[
     THE_MOD_IS_NOT_OPEN_IN,
     A_PROP_S_ADDRESS_IS_REGION,
     NO_SUCH_PROP_IN_THIS_REGION,
+    NO_SUCH_ROAD,
+    ROAD_POINT,
+    ROAD_WIDTH,
+    ROAD_SPLIT,
+    FORWARD_LANES,
+    BACKWARD_LANES,
+    TRAFFIC_SPEED,
+    RACERS_ENTER,
+    ROAD_JOINS,
+    ROAD_START_JOINS,
+    ROAD_END_JOINS,
     NO_SUCH_RACE_IN_THIS_MOD,
     ROW_SAVED,
     ROW_OPEN_FOR,

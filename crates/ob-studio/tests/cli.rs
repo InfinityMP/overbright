@@ -25,6 +25,9 @@ use ob_studio::history::{self, History, disk};
 use ob_studio::registry;
 use ob_testkit::Scratch;
 
+#[path = "../../ob-formats/src/formats/route_edit/town.rs"]
+mod town;
+
 /// A straight road along +x, 0..400 m, in two segments.
 fn straight() -> RoadNet {
     let xs = [0.0, 100.0, 200.0, 200.0, 300.0, 400.0];
@@ -85,6 +88,7 @@ fn env() -> Env {
                 free_roam: Vec::new(),
                 places: Vec::new(),
                 routes: HashMap::new(),
+                roads: Vec::new(),
             })
         }),
         poll: Duration::from_millis(5),
@@ -2023,6 +2027,43 @@ fn saves_compare_takes_any_two_profiles_or_copies_and_locked_fields_say_why() {
     let (code, _, err) = run(&["saves", "set", "--name", "RACER", "--field", "visits.reached", "--value", "1", "--folder", &w], &dir, &e);
     assert_eq!(code, cli::USAGE);
     assert!(err.contains("read only (the game's own record)"), "{err}");
+}
+
+#[test]
+fn roads_are_edited_and_shown_from_the_command_line() {
+    let (s, dir) = fixture("cli-roads", false);
+    let e = Env { assets: Box::new(|_| Box::new(GivenAssets { roads: town::town(), nets: HashMap::from([(4001, straight())]), ..Default::default() })), ..env() };
+    let ok = |words: &[&str]| {
+        let (code, out, err) = run(words, &dir, &e);
+        assert_eq!(code, cli::OK, "{words:?}: {out}{err}");
+        out
+    };
+    let points = "[[100,0,0],[110,50,0],[150,90,0],[200,100,0]]";
+    ok(&["roads", "put", "--mod", "<mod>", "--id", "by-pass", "--points", points, "--width", "6", "--start", "1", "--end", "2", "--forward", "3", "--backward=-3"]);
+    ok(&["roads", "point", "move", "--mod", "<mod>", "--road", "1", "--point", "3", "--position", "60,8,0", "--width", "5,6"]);
+    ok(&["roads", "point", "add", "--mod", "<mod>", "--road", "1", "--after", "5"]);
+    ok(&["roads", "split", "--mod", "<mod>", "--road", "by-pass", "--point", "2", "--id", "east"]);
+    ok(&["roads", "lanes", "--mod", "<mod>", "--road", "2", "--forward", "2,5", "--backward", "[]"]);
+    ok(&["roads", "join", "--mod", "<mod>", "--a", "1", "--b", "2", "--at", "200,0"]);
+    assert_eq!(golden("roads-show", &["roads", "show", "--mod", "<mod>"], &s, &dir, &e), cli::OK);
+    assert_eq!(golden("roads-show-one", &["roads", "show", "--mod", "<mod>", "--road", "by-pass"], &s, &dir, &e), cli::OK);
+    assert_eq!(golden("roads-show-near", &["roads", "show", "--mod", "<mod>", "--near", "150,85", "--reach", "20"], &s, &dir, &e), cli::OK);
+    let before = text(&dir);
+    for (words, why) in [
+        (&["roads", "lanes", "--mod", "<mod>", "--road", "99", "--forward", "2", "--backward", "[]"][..], "no such road"),
+        (&["roads", "join", "--mod", "<mod>", "--a", "1", "--b", "2", "--at", "20,0"], "do not meet"),
+        (&["roads", "separate", "--mod", "<mod>", "--road", "by-pass"], "--end"),
+        (&["roads", "show", "--mod", "<mod>", "--road", "99"], "no road"),
+    ] {
+        let (code, out, err) = run(words, &dir, &e);
+        assert_ne!(code, cli::OK, "{words:?}: {out}");
+        assert!(err.contains(why), "{words:?}: {err}");
+    }
+    assert_eq!(text(&dir), before);
+    ok(&["roads", "delete", "--mod", "<mod>", "--road", "by-pass"]);
+    ok(&["roads", "reset", "--mod", "<mod>", "--road", "1"]);
+    let out = ok(&["roads", "show", "--mod", "<mod>"]);
+    assert!(out.contains("dead end"), "the split-off part starts nowhere now: {out}");
 }
 
 /// Two districts side by side and one place, as the game builds their records.

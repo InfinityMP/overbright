@@ -69,6 +69,12 @@ data, not traced; **open** = not known.
   region graph (the 60 L4RA graphs overlap: 3,284 of their 3,923 distinct node spots are in two or more
   files, so a merged graph is plausible but not checked for consistent connections).
 
+- **Edited networks** (docs/modding/map-editor.md "Roads and lanes"): the clone applies a mod's edits to the route files
+  and, for custom races, to the `Paths` graph as they are read. Added roads are records after the original's with free
+  ids, joined by junctions with the types decided (2 where the road goes on only there, 4 for a branch, 7 where
+  traffic has no lane). That the original's walk takes such records is **inferred** from the rules above; only the
+  clone was run on them.
+
 ## What is open
 
 - The exact pruning the race branch performs (0x5E41B0's race half, 0x5E23E0, 0x5E1E90, 0x5E2760, the bit-9

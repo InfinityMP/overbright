@@ -1,9 +1,10 @@
 //! The field tables of the layered kinds Studio edits first: `ob.placements` (world.md §3.9, §4) and `ob.race`
 //! (roads-ai.md §3.7). One table per kind gives the file check ([`check_placements`], [`check_race`]), the JSON
 //! Schema (`schemas/placements.schema.json`, `schemas/race.schema.json`, written by [`crate::docs`]) and Studio's
-//! inspector rows (each field's `label` and `merge`). [`run`]: the run file (`ob.run`), a kind of line records
+//! inspector rows (each field's `label` and `merge`). [`route_edits`]: `ob.route-edits` (§3.8) the same way. [`run`]: the run file (`ob.run`), a kind of line records
 //! whose one table of records does the same.
 
+pub mod route_edits;
 pub mod run;
 
 use crate::fields::{self, Field, Only, Pattern, Req, Ty};

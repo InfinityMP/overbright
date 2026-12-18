@@ -3,9 +3,10 @@
 //!
 //! - placements: `world/<REGION>/placements.toml` (`ob.placements/1.0`), one file per region;
 //! - races: `races/<id>.toml` (`ob.race/1.0`), one per race;
+//! - road edits: `world/<REGION>/routes/edits.toml` (`ob.route-edits/1.0`, roads-ai.md §3.8), one file per region;
 //! - textures: image-only entries, `world/_any/textures/images/0x<HASH>.png` (what the world draws) and
 //!   `cars/_any/textures/images/0x<HASH>.png` (cars);
-//! - static collision edits have no kind file yet: they stay in a `map.obmap` that holds nothing else.
+//! - static collision edits, looks and placed lamps have no kind file yet: they stay in a `map.obmap` that holds nothing else.
 //!
 //! A pack made before this (its map in `map.obmap`, textures in `textures/world|car/`) still reads: [`read`] takes the
 //! map file first and adds what the kind files give. A placement the pack names by `<scenery>/<index>` needs the base
@@ -19,7 +20,8 @@ use std::path::{Path, PathBuf};
 use glam::{Mat3, Vec2, Vec3};
 use ob_map::tools::map::format::{CustomRace, MapMod, PropEdit, PropRef, RaceKind, Spot};
 
-use ob_map::tools::map::store;
+use ob_asset_format::kinds::route_edits;
+use ob_map::tools::map::{roads, store};
 
 pub const PLACEMENTS_SCHEMA: &str = "ob.placements/1.0";
 pub const RACE_SCHEMA: &str = "ob.race/1.0";
@@ -93,14 +95,19 @@ pub fn write(map: &MapMod) -> Vec<(String, Vec<u8>)> {
     for r in &map.races {
         out.push((format!("races/{}.toml", r.id), race_text(r).into_bytes()));
     }
-    // The static collision edits and the props' looks have no kind file yet: they stay in a `map.obmap` that holds nothing else.
-    if !map.collision.is_empty() || !map.looks.is_empty() {
+    for region in roads::regions(&map.roads) {
+        out.push((route_edits::path(&region), route_edits::write(&roads::of_region(&map.roads, &region)).into_bytes()));
+    }
+    // The static collision edits, the props' looks and the placed lamps have no kind file yet: they stay in a `map.obmap`
+    // that holds nothing else.
+    if !map.collision.is_empty() || !map.looks.is_empty() || !map.lamps.is_empty() {
         let only = MapMod {
             name: map.name.clone(),
             author: map.author.clone(),
             description: map.description.clone(),
             collision: map.collision.clone(),
             looks: map.looks.clone(),
+            lamps: map.lamps.clone(),
             ..Default::default()
         };
         out.push((store::FILE.to_string(), only.write().into_bytes()));
@@ -298,6 +305,14 @@ pub fn read_race(text: &str, id: &str) -> Result<CustomRace, String> {
     Ok(r)
 }
 
+/// The road edits of the region `region` from the text of its `routes/edits.toml`.
+pub fn read_roads(text: &str, region: &str) -> Result<Vec<roads::RoadChange>, String> {
+    let what = route_edits::path(region);
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{what}: {}", e.message()))?;
+    let edits = route_edits::read(&t).map_err(|e| format!("{what}: {e}"))?;
+    Ok(edits.into_iter().map(|edit| roads::RoadChange { region: region.to_string(), edit }).collect())
+}
+
 fn read_text(p: &Path) -> Result<String, String> {
     let len = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?.len();
     if len > ob_map::tools::map::format::MAX_FILE_BYTES {
@@ -307,7 +322,7 @@ fn read_text(p: &Path) -> Result<String, String> {
 }
 
 /// The map mod a pack's files in `root` make: the old `map.obmap` first (an older pack, or the collision edits), then
-/// the region files' placements and the races. None: nothing of the three is there.
+/// the region files' placements and road edits and the races. None: nothing of the three is there.
 pub fn read(root: &Path) -> Result<Option<MapMod>, String> {
     let mut m = None;
     let file = root.join(store::FILE);
@@ -321,12 +336,19 @@ pub fn read(root: &Path) -> Result<Option<MapMod>, String> {
     };
     for d in sorted(&root.join("world")) {
         let Some(region) = d.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
-        let p = d.join("placements.toml");
-        if region == "_any" || !p.is_file() {
+        if region == "_any" {
             continue;
         }
-        let edits = read_placements(&read_text(&p)?, &region)?;
-        m.get_or_insert_with(MapMod::default).props.extend(edits);
+        let p = d.join("placements.toml");
+        if p.is_file() {
+            let edits = read_placements(&read_text(&p)?, &region)?;
+            m.get_or_insert_with(MapMod::default).props.extend(edits);
+        }
+        let p = d.join("routes").join("edits.toml");
+        if p.is_file() {
+            let edits = read_roads(&read_text(&p)?, &region)?;
+            m.get_or_insert_with(MapMod::default).roads.extend(edits);
+        }
     }
     for p in sorted(&root.join("races")) {
         let Some(id) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".toml")) else { continue };

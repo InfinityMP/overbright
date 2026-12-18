@@ -151,6 +151,12 @@ fn action(a: &Action) -> Cli {
         Action::Places => WindowOnly(VIEWING),
         // The layer is a view; its edits are `districts.name|move|insert|delete|reset`.
         Action::Districts => WindowOnly(VIEWING),
+        // What a click on the layer leads to: every edit of a road, and the roads as they are.
+        Action::EditRoads => Has(&[
+            "roads show", "roads lanes", "roads point add", "roads point move", "roads point delete", "roads split", "roads join",
+            "roads separate", "roads delete", "roads reset",
+        ]),
+        Action::AddRoad => Has(&["roads put"]),
         Action::Goal(_) | Action::GoTo | Action::SaveView | Action::RecallView(_) | Action::DeleteView(_) => {
             WindowOnly(VIEWING)
         }
@@ -207,6 +213,8 @@ fn every_window_command_has_a_command_line_counterpart_or_a_reason() {
         Action::Roads,
         Action::Snap(SnapMode::Surface),
         Action::ShowNearestRoad,
+        Action::EditRoads,
+        Action::AddRoad,
         Action::Tab(""),
         Action::Controls,
         Action::HowToTest,
@@ -249,6 +257,7 @@ fn every_registry_command_is_in_the_window_or_is_script_only() {
     }
     for a in [Action::Draw(Draw::Wall { first: None }), Action::Draw(Draw::Ground { points: Vec::new() })]
         .into_iter()
+        .chain([Action::EditRoads, Action::AddRoad])
         .chain(Tool::ALL.map(Action::Tool))
     {
         more.push(action(&a));

@@ -5,6 +5,7 @@ use glam::{Mat3, Vec2, Vec3};
 
 use super::*;
 use ob_assets::world::Placement;
+use ob_formats::formats::route_edit::{Lanes, PointKey, RoadKey, RoadPoint};
 use ob_map::tools::map::format::{CollisionEdit, PropRef, RaceKind};
 use ob_map::tools::map::ops::{Change, CollisionKey};
 
@@ -73,6 +74,16 @@ fn tag(op: &Op) -> &'static str {
         Op::RevertLook { .. } => "revert_look",
         Op::PutLamp { .. } => "put_lamp",
         Op::RemoveLamp { .. } => "remove_lamp",
+        Op::PutRoad { .. } => "put_road",
+        Op::EditRoadPoint { .. } => "edit_road_point",
+        Op::InsertRoadPoint { .. } => "insert_road_point",
+        Op::DeleteRoadPoint { .. } => "delete_road_point",
+        Op::SetRoadLanes { .. } => "set_road_lanes",
+        Op::SplitRoad { .. } => "split_road",
+        Op::JoinRoads { .. } => "join_roads",
+        Op::SeparateRoads { .. } => "separate_roads",
+        Op::DeleteRoad { .. } => "delete_road",
+        Op::ResetRoad { .. } => "reset_road",
         Op::RemoveCollision { .. } => "remove_collision",
         Op::DrawWall { .. } => "draw_wall",
         Op::DrawGround { .. } => "draw_ground",
@@ -95,7 +106,7 @@ fn tag(op: &Op) -> &'static str {
         Op::Group { .. } => "group",
     }
 }
-const VARIANTS: usize = 32;
+const VARIANTS: usize = 42;
 
 fn odd_rotation() -> Mat3 {
     Mat3::from_euler(glam::EulerRot::ZYX, 0.3, -0.1, 1.0e-7)
@@ -144,7 +155,7 @@ fn every_op() -> Vec<Op> {
         ],
         races: vec![race.clone()],
         collision: vec![],
-        looks: vec![], lamps: vec![],
+        looks: vec![], lamps: vec![], roads: vec![],
     };
     let pt = |part, index| RacePoint { part, index };
     vec![
@@ -168,6 +179,25 @@ fn every_op() -> Vec<Op> {
         Op::RevertLook { key: first.clone() },
         Op::PutLamp { id: "corner".into(), position: Some([1.5, -2.25, 6.0]), colour: Some([255, 190, 110]), radius: Some(30.0), inner: Some(10.0), intensity: Some(1.5) },
         Op::PutLamp { id: "corner".into(), position: None, colour: None, radius: None, inner: None, intensity: None },
+        Op::PutRoad {
+            id: Some("by-pass".into()),
+            points: Some(vec![RoadPoint { position: [0.1, -2.5, 1.0e-7], width: [7.0, 6.5] }; 2]),
+            lanes: Some(Lanes::two_way()),
+            start: Some(RoadKey::Original(469)),
+            end: Some(RoadKey::Added("east".into())),
+        },
+        Op::PutRoad { id: None, points: None, lanes: None, start: None, end: None },
+        Op::EditRoadPoint { road: RoadKey::Original(469), point: PointKey::Index(3), position: Some([1.0, 2.0, 3.0]), width: None },
+        Op::EditRoadPoint { road: RoadKey::Original(469), point: PointKey::Added("point-1".into()), position: None, width: Some([4.0, 5.0]) },
+        Op::InsertRoadPoint { road: RoadKey::Original(469), after: PointKey::Index(3), position: None },
+        Op::DeleteRoadPoint { road: RoadKey::Added("east".into()), point: PointKey::Index(0) },
+        Op::SetRoadLanes { road: RoadKey::Original(469), lanes: Lanes::default() },
+        Op::SplitRoad { road: RoadKey::Original(469), point: PointKey::Index(8), id: None },
+        Op::JoinRoads { a: RoadKey::Original(469), b: RoadKey::Added("east".into()), at: [1.5, -2.0] },
+        Op::SeparateRoads { join: Some("join-1".into()), road: None, end: None },
+        Op::SeparateRoads { join: None, road: Some(RoadKey::Added("east".into())), end: Some(ob_map::tools::map::ops::RoadEnd::End) },
+        Op::DeleteRoad { road: RoadKey::Original(469) },
+        Op::ResetRoad { road: RoadKey::Original(469), point: Some(PointKey::Index(3)) },
         Op::RemoveLamp { id: "corner".into() },
         Op::RemoveCollision { target: CollisionKey::Original(vec![Vec3::new(0.125, -3.5, 2.0e-3); 3]) },
         Op::RemoveCollision { target: CollisionKey::Drawn("wall-1".into()) },
@@ -278,6 +308,7 @@ fn json_shapes_are_plain() {
         notes: Vec::new(),
         race: None,
         point: None,
+        road: None,
     };
     let json = serde_json::to_string(&change).unwrap();
     assert_eq!(json, r#"{"label":"Add X","changed":true,"added":[{"added":"a1"}]}"#);

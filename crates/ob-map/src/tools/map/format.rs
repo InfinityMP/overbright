@@ -80,6 +80,9 @@ pub struct MapMod {
     /// Lamps the mod places ([`PlacedLamp`]); left out of the JSON when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lamps: Vec<PlacedLamp>,
+    /// The road network's edits ([`super::roads`]); left out of the JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roads: Vec<super::roads::RoadChange>,
 }
 
 /// At most this many placed lamps in one mod.
@@ -584,19 +587,19 @@ impl std::fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
-fn err<T>(line: usize, message: impl Into<String>) -> Result<T, FormatError> {
+pub(super) fn err<T>(line: usize, message: impl Into<String>) -> Result<T, FormatError> {
     Err(FormatError { line, message: message.into() })
 }
 
 /// One `[section]` being read: its keys in file order.
-struct Block {
-    kind: String,
-    line: usize,
+pub(super) struct Block {
+    pub(super) kind: String,
+    pub(super) line: usize,
     keys: Vec<(String, String, usize)>,
 }
 
 impl Block {
-    fn one(&self, key: &str) -> Result<Option<(&str, usize)>, FormatError> {
+    pub(super) fn one(&self, key: &str) -> Result<Option<(&str, usize)>, FormatError> {
         let mut found = self.keys.iter().filter(|(k, ..)| k == key);
         let first = found.next();
         if let Some((_, _, line)) = found.next() {
@@ -605,15 +608,15 @@ impl Block {
         Ok(first.map(|(_, v, l)| (v.as_str(), *l)))
     }
 
-    fn need(&self, key: &str) -> Result<(&str, usize), FormatError> {
+    pub(super) fn need(&self, key: &str) -> Result<(&str, usize), FormatError> {
         self.one(key)?.ok_or_else(|| FormatError { line: self.line, message: format!("[{}] needs `{key}`", self.kind) })
     }
 
-    fn all(&self, key: &str) -> impl Iterator<Item = (&str, usize)> {
+    pub(super) fn all(&self, key: &str) -> impl Iterator<Item = (&str, usize)> {
         self.keys.iter().filter(move |(k, ..)| k == key).map(|(_, v, l)| (v.as_str(), *l))
     }
 
-    fn check_keys(&self, allowed: &[&str]) -> Result<(), FormatError> {
+    pub(super) fn check_keys(&self, allowed: &[&str]) -> Result<(), FormatError> {
         match self.keys.iter().find(|(k, ..)| !allowed.contains(&k.as_str())) {
             Some((k, _, line)) => err(*line, format!("unknown key `{k}` in [{}]", self.kind)),
             None => Ok(()),
@@ -621,7 +624,7 @@ impl Block {
     }
 }
 
-fn floats<const N: usize>(v: &str, line: usize) -> Result<[f32; N], FormatError> {
+pub(super) fn floats<const N: usize>(v: &str, line: usize) -> Result<[f32; N], FormatError> {
     let parts: Vec<&str> = v.split_whitespace().collect();
     if parts.len() != N {
         return err(line, format!("expected {N} numbers, found {}", parts.len()));
@@ -683,7 +686,7 @@ fn spot(v: &str, line: usize) -> Result<Spot, FormatError> {
     Ok(Spot { position: Vec3::new(x, y, z), heading: h })
 }
 
-fn yes_no(v: &str, line: usize) -> Result<bool, FormatError> {
+pub(super) fn yes_no(v: &str, line: usize) -> Result<bool, FormatError> {
     match v {
         "yes" | "true" => Ok(true),
         "no" | "false" => Ok(false),
@@ -714,7 +717,7 @@ pub fn valid_id(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn region(v: &str, line: usize) -> Result<String, FormatError> {
+pub(super) fn region(v: &str, line: usize) -> Result<String, FormatError> {
     if !valid_region(v) {
         return err(line, format!("`{v}` is not a region name"));
     }
@@ -823,6 +826,7 @@ impl MapMod {
                 let Some(kind) = kind.strip_suffix(']') else { return err(n, "a section name must end with `]`") };
                 if !["prop.move", "prop.delete", "prop.add", "look", "race", "collision.remove", "collision.wall", "collision.ground", "collision.mesh", "lamp"]
                     .contains(&kind)
+                    && !super::roads::SECTIONS.contains(&kind)
                 {
                     return err(n, format!("unknown section [{kind}]"));
                 }
@@ -897,6 +901,7 @@ impl MapMod {
                         return err(b.line, format!("more than {MAX_LAMPS} lamps"));
                     }
                 }
+                k if k.starts_with("road.") => m.roads.push(super::roads::parse(b)?),
                 k if k.starts_with("collision.") => {
                     let e = Self::parse_collision(b)?;
                     e.check().or_else(|e| err(b.line, e))?;
@@ -960,6 +965,10 @@ impl MapMod {
             if !ids.insert(r.id.clone()) {
                 return err(b.line, format!("race id `{}` used twice", r.id));
             }
+        }
+        if let Err((k, why)) = super::roads::check(&m.roads) {
+            let line = blocks.iter().filter(|b| b.kind.starts_with("road.")).nth(k).map_or(0, |b| b.line);
+            return err(line, why);
         }
         let mut drawn = std::collections::HashSet::new();
         for (b, e) in blocks.iter().filter(|b| b.kind.starts_with("collision.")).zip(&m.collision) {
@@ -1319,6 +1328,7 @@ impl MapMod {
                 l.intensity
             );
         }
+        super::roads::write(&self.roads, &mut s);
         s
     }
 }

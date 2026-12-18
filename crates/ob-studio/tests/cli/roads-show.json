@@ -1,0 +1,74 @@
+{
+  "command": "roads.show",
+  "exit": 0,
+  "format": 1,
+  "ok": true,
+  "problems": [],
+  "region": "L4RA",
+  "removed": [],
+  "roads": [
+    {
+      "edited": true,
+      "lanes": {
+        "backward": [
+          -3.0
+        ],
+        "forward": [
+          3.0
+        ],
+        "racers": true,
+        "speed": 20.0
+      },
+      "length": 403.0,
+      "reached": true,
+      "road": "1"
+    },
+    {
+      "edited": true,
+      "lanes": {
+        "backward": [],
+        "forward": [
+          2.0,
+          5.0
+        ],
+        "racers": true,
+        "speed": 20.0
+      },
+      "length": 400.0,
+      "reached": true,
+      "road": "2"
+    },
+    {
+      "edited": true,
+      "lanes": {
+        "backward": [
+          -3.0
+        ],
+        "forward": [
+          3.0
+        ],
+        "racers": true,
+        "speed": 18.0
+      },
+      "length": 108.0,
+      "reached": true,
+      "road": "by-pass"
+    },
+    {
+      "edited": true,
+      "lanes": {
+        "backward": [
+          -3.0
+        ],
+        "forward": [
+          3.0
+        ],
+        "racers": true,
+        "speed": 18.0
+      },
+      "length": 51.0,
+      "reached": true,
+      "road": "east"
+    }
+  ]
+}

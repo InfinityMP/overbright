@@ -1284,6 +1284,353 @@
       ]
     },
     {
+      "name": "roads.put",
+      "kind": "edit",
+      "summary": "Add a road through points (JSON [[x, y, z], ...], with the half widths behind them when they differ) or change the added one with this id; its ends join the roads named; what is left out keeps its value",
+      "args": [
+        {
+          "key": "id",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Road id (road-<n> when left out)"
+        },
+        {
+          "key": "points",
+          "type": "json",
+          "required": "no",
+          "merge": false,
+          "label": "Points"
+        },
+        {
+          "key": "width",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Half width on each side in metres, of points given without (7 when left out)"
+        },
+        {
+          "key": "start",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The road its start joins"
+        },
+        {
+          "key": "end",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The road its end joins"
+        },
+        {
+          "key": "forward",
+          "type": "list of f32",
+          "required": "no",
+          "merge": false,
+          "label": "Lanes the way the points run: each one's middle, metres right of the road's middle"
+        },
+        {
+          "key": "backward",
+          "type": "list of f32",
+          "required": "no",
+          "merge": false,
+          "label": "Lanes the other way, metres right of the road's middle (negative: left)"
+        },
+        {
+          "key": "speed",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Traffic speed, metres a second"
+        },
+        {
+          "key": "racers",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Opponents on their own way may turn in"
+        }
+      ]
+    },
+    {
+      "name": "roads.lanes",
+      "kind": "edit",
+      "summary": "Give a road other lanes: both lists, an empty one as [] (no lane that way)",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "forward",
+          "type": "list of f32",
+          "required": "yes",
+          "merge": false,
+          "label": "Lanes the way the points run: each one's middle, metres right of the road's middle"
+        },
+        {
+          "key": "backward",
+          "type": "list of f32",
+          "required": "yes",
+          "merge": false,
+          "label": "Lanes the other way, metres right of the road's middle (negative: left)"
+        },
+        {
+          "key": "speed",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "Traffic speed, metres a second"
+        },
+        {
+          "key": "racers",
+          "type": "bool",
+          "required": "no",
+          "merge": false,
+          "label": "Opponents on their own way may turn in"
+        }
+      ]
+    },
+    {
+      "name": "roads.point.add",
+      "kind": "edit",
+      "summary": "Put a point into a road after one of its points",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "after",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "After this point"
+        },
+        {
+          "key": "position",
+          "type": "vec3",
+          "required": "no",
+          "merge": false,
+          "label": "Position (the middle of the piece when left out)"
+        }
+      ]
+    },
+    {
+      "name": "roads.point.move",
+      "kind": "edit",
+      "summary": "Move a road's point and/or give it other half widths",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "point",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Point (its number in the road from 0, or an inserted point's id)"
+        },
+        {
+          "key": "position",
+          "type": "vec3",
+          "required": "no",
+          "merge": false,
+          "label": "Position"
+        },
+        {
+          "key": "width",
+          "type": "vec2",
+          "required": "no",
+          "merge": false,
+          "label": "Half widths left and right in metres"
+        }
+      ]
+    },
+    {
+      "name": "roads.point.delete",
+      "kind": "edit",
+      "summary": "Take a point out of a road",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "point",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Point (its number in the road from 0, or an inserted point's id)"
+        }
+      ]
+    },
+    {
+      "name": "roads.split",
+      "kind": "edit",
+      "summary": "Cut a road in two at one of its points; the parts stay joined",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "point",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Point (its number in the road from 0, or an inserted point's id)"
+        },
+        {
+          "key": "id",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "The later part's id (road-<n> when left out)"
+        }
+      ]
+    },
+    {
+      "name": "roads.join",
+      "kind": "edit",
+      "summary": "Join two roads where they meet or cross near a place",
+      "args": [
+        {
+          "key": "a",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road"
+        },
+        {
+          "key": "b",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Other road"
+        },
+        {
+          "key": "at",
+          "type": "vec2",
+          "required": "yes",
+          "merge": false,
+          "label": "Near this place (x, y)"
+        }
+      ]
+    },
+    {
+      "name": "roads.separate",
+      "kind": "edit",
+      "summary": "Take a join away: by its id, or an added road's end",
+      "args": [
+        {
+          "key": "join",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Join id"
+        },
+        {
+          "key": "road",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Added road"
+        },
+        {
+          "key": "end",
+          "type": "enum",
+          "required": "no",
+          "merge": false,
+          "label": "Which end of it",
+          "enum": [
+            "start",
+            "end"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "roads.delete",
+      "kind": "edit",
+      "summary": "Take a road out: an added one leaves the mod, an original one carries no traffic and no way leads over it",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        }
+      ]
+    },
+    {
+      "name": "roads.reset",
+      "kind": "edit",
+      "summary": "Put an original road, or one of its points, back as the original has it",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "Road (its number, or an added road's id)"
+        },
+        {
+          "key": "point",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only this point"
+        }
+      ]
+    },
+    {
+      "name": "roads.show",
+      "kind": "read",
+      "summary": "The roads with the mod's edits: those the mod changes and what is wrong with them, those near a place, or one with its points and lanes",
+      "args": [
+        {
+          "key": "road",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only this road, with its points"
+        },
+        {
+          "key": "near",
+          "type": "vec2",
+          "required": "no",
+          "merge": false,
+          "label": "The roads near this place (x, y), nearest first"
+        },
+        {
+          "key": "reach",
+          "type": "f32",
+          "required": "no",
+          "merge": false,
+          "label": "How near, in metres (60 when left out)"
+        }
+      ]
+    },
+    {
       "name": "collision.remove",
       "kind": "edit",
       "summary": "Take out a wall of the original's collision, or a drawn wall or ground",

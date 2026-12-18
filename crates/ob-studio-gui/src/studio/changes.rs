@@ -432,6 +432,10 @@ pub fn field_rank(field: &str) -> usize {
     ORDER.iter().position(|f| *f == field).unwrap_or(ORDER.len())
 }
 
+/// Where a row's field name and its source mark start, from the list's left edge: a name has the room between them.
+pub(super) const NAME_X: f32 = 22.0;
+pub(super) const SOURCE_X: f32 = 130.0;
+
 /// A field's name on a row.
 pub fn field_name(field: &str) -> String {
     match field {
@@ -449,7 +453,19 @@ pub fn field_name(field: &str) -> String {
         "ai_line" => words::t(words::AI_LINE).into(),
         "race" => words::t(words::RACE).into(),
         "image" => words::t(words::IMAGE).into(),
+        "lanes_forward" => words::t(words::FORWARD_LANES).into(),
+        "lanes_backward" => words::t(words::BACKWARD_LANES).into(),
+        "speed" => words::t(words::TRAFFIC_SPEED).into(),
+        "racers" => words::t(words::RACERS_ENTER).into(),
+        "joins" => words::t(words::ROAD_JOINS).into(),
+        "start" => words::t(words::ROAD_START_JOINS).into(),
+        "end" => words::t(words::ROAD_END_JOINS).into(),
         other => {
+            // A road's points by number, from 1 as the panels and the undo list name them.
+            let road = [("point_", words::ROAD_POINT), ("width_", words::ROAD_WIDTH), ("split_", words::ROAD_SPLIT)];
+            if let Some((name, n)) = road.iter().find_map(|(p, w)| Some((words::t(w), other.strip_prefix(p)?.parse::<u32>().ok()?))) {
+                return format!("{name} {}", n + 1);
+            }
             let mut c = other.chars();
             c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
         }
@@ -501,6 +517,19 @@ pub fn item_words(d: &Data, r: &Row) -> (String, String) {
             what.push("loses".into());
         }
         return (name, what.join(" · "));
+    }
+    if r.kind == map::ROAD {
+        let (region, road) = r.key.split_once('/').unwrap_or(("", &r.key));
+        let what = if r.added {
+            "added"
+        } else if field("disabled").is_some_and(|v| v.yours.is_some()) {
+            "taken out"
+        } else {
+            "changed"
+        };
+        let name = road.split_once(':').map_or(road, |(_, id)| id);
+        let loses = if r.loses() { ", loses" } else { "" };
+        return (format!("Road {name}"), format!("Road · {region} · {what}{loses}"));
     }
     if world::is(r.kind) {
         let name = r.key.split_once(':').map_or(r.key.as_str(), |k| k.1).to_string();
@@ -1755,7 +1784,7 @@ impl Page {
         let mut y = body.top() - self.scroll;
         let mut li = 0;
         let value_x = list.left() + (list.width() * 0.3).clamp(220.0, 260.0);
-        let src_x = list.left() + 130.0;
+        let src_x = list.left() + SOURCE_X;
         for (gi, vi, h) in heights {
             let r = &rows[gi];
             let rr = Rect::from_min_size(pos2(list.left(), y), vec2(list.width(), h));
@@ -1817,7 +1846,7 @@ impl Page {
                             drawn.focus = Some(line);
                         }
                         clip.text(
-                            pos2(line.left() + 22.0, line.center().y),
+                            pos2(line.left() + NAME_X, line.center().y),
                             Align2::LEFT_CENTER,
                             field_name(&v.field),
                             font("body", 15.0),

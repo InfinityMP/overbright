@@ -72,17 +72,21 @@ pub fn roots_hash(roots: &[(String, std::path::PathBuf)]) -> u64 {
     if any { h } else { 0 }
 }
 
-/// The hash of the gameplay edits of the map mods in force (props, collision, races: not looks or lamps).
+/// The hash of the gameplay edits of the map mods in force (props, collision, races, roads: not looks or lamps).
 pub fn mods_hash(mods: &[(String, ob_map::tools::map::format::MapMod)]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut any = false;
     for (_, m) in mods {
-        if m.props.is_empty() && m.races.is_empty() && m.collision.is_empty() {
+        if m.props.is_empty() && m.races.is_empty() && m.collision.is_empty() && m.roads.is_empty() {
             continue;
         }
         any = true;
         for part in [serde_json::to_vec(&m.props), serde_json::to_vec(&m.races), serde_json::to_vec(&m.collision)] {
             field(&mut h, &part.unwrap_or_default());
+        }
+        // Only a mod with road edits has the part, so the others keep the hashes their recordings name.
+        if !m.roads.is_empty() {
+            field(&mut h, &serde_json::to_vec(&m.roads).unwrap_or_default());
         }
     }
     if any { h } else { 0 }

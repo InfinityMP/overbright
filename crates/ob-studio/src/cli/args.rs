@@ -190,6 +190,8 @@ fn value_of(field: &Field, text: Option<&str>) -> Result<Value, String> {
         "f32" => num(t.parse::<f64>().map_err(|_| format!("{name}: expected a number, got `{t}`"))?),
         "vec3" if t.trim_start().starts_with('[') => json()?,
         "vec3" => Value::Array(numbers(t, 3, &name)?.into_iter().map(num).collect()),
+        "vec2" if t.trim_start().starts_with('[') => json()?,
+        "vec2" => Value::Array(numbers(t, 2, &name)?.into_iter().map(num).collect()),
         "mat3" if t.trim_start().starts_with('[') => json()?,
         "mat3" => {
             let v = numbers(t, 9, &name)?;

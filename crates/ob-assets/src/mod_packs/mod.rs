@@ -21,6 +21,7 @@ mod convert;
 mod inside;
 mod layers;
 pub mod movies;
+mod road_layers;
 mod pack_export;
 mod report;
 pub mod strings;
@@ -31,6 +32,7 @@ pub mod ui_art;
 pub use inside::{Inside, inside};
 pub use stack::{Layer, LayerKind, hud_layer, texture_layers, texture_stack_dirs};
 
+pub use road_layers::{ROAD, reset_road, road_layer};
 pub use layers::{added_key, heading, layers, placement_key, race_key};
 pub use credits::Credit;
 pub use report::{of_id as report_of_id, of_path as report_of_path, text as report_text};
@@ -368,7 +370,7 @@ pub fn clash_pairs_with(base: Option<&BaseId>, extra: Option<&str>) -> Vec<(Stri
     pairs
 }
 
-/// What the packs `mods` (weakest first) both change: placements and races as the layering tables, the stronger
+/// What the packs `mods` (weakest first) both change: placements, races and roads as the layering tables, the stronger
 /// layer winning (layering.md §4).
 pub fn clashes(mods: &[(String, MapMod)]) -> Vec<Clash> {
     let (mut base, mut places, mut races) = (Vec::new(), Vec::new(), Vec::new());
@@ -382,9 +384,27 @@ pub fn clashes(mods: &[(String, MapMod)]) -> Vec<Clash> {
         places.push(p);
         races.push(r);
     }
+    let (mut road_base, mut roads) = (Vec::new(), Vec::new());
+    for (id, m) in mods.iter().filter(|m| !m.1.roads.is_empty()) {
+        let (b, l) = road_layer(m, id);
+        for (k, t) in b {
+            join_base(&mut road_base, k, t);
+        }
+        roads.push(l);
+    }
     let mut v = layering::merge(base, &places, &KindRules::ALL).clashes;
     v.extend(layering::merge(Vec::new(), &races, &KindRules::ALL).clashes);
+    // A road two mods cut at one point is cut once: no clash.
+    v.extend(layering::merge(road_base, &roads, &KindRules::ALL).clashes.into_iter().filter(|c| !c.field.as_deref().is_some_and(|f| f.starts_with("split_"))));
     v
+}
+
+/// What another mod knows of original item `key` added to what is known of it.
+pub fn join_base(base: &mut Vec<(String, toml::Table)>, key: String, known: toml::Table) {
+    match base.iter_mut().find(|b| b.0 == key) {
+        Some(b) => b.1.extend(known),
+        None => base.push((key, known)),
+    }
 }
 
 /// The packs `dir`'s `order.txt` switches on, checked as the game checks them, with the map mods they hold, weakest

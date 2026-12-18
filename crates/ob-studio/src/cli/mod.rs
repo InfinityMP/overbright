@@ -32,6 +32,7 @@ pub mod career;
 pub mod hud;
 pub mod looks;
 pub mod ops;
+pub mod roads;
 pub mod runs;
 pub mod strings;
 mod vcs;
@@ -283,6 +284,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "dyno.set" | "dyno.beyond" => with_mod(line, |m| data::edit_records(line, env, m)),
         "data.export" => with_mod(line, |m| data::export(line, env, m)),
         "collision.show" => collision::show(line, env),
+        "roads.show" => with_mod(line, |m| roads::show(line, env, m)),
         "browser.search" | "browser.used" | "browser.export" | "browser.sounds" | "browser.strings" | "browser.wav"
         | "browser.mesh" | "browser.area" | "browser.menus" | "browser.fonts" | "browser.animations"
         | "browser.magazines" | "browser.movies" | "browser.speech" => browser::run(cmd.name, line, env),
@@ -461,6 +463,14 @@ fn wants_floor(op: &Op) -> bool {
     }
 }
 
+/// Whether `op` edits a road, which needs the region's roads from the game.
+fn wants_roads(op: &Op) -> bool {
+    match op {
+        Op::Group { ops, .. } => ops.iter().any(wants_roads),
+        _ => crate::registry::command_of(op).starts_with("roads."),
+    }
+}
+
 /// `NoPlacement` → `no_placement`.
 fn snake(debug: &str) -> String {
     let mut s = String::new();
@@ -536,7 +546,9 @@ fn try_edit(line: &args::Line, cmd: &Command, env: &Env, m: &Mod) -> Result<Done
     } else {
         World::default()
     };
+    let roads = if wants_roads(&op) { (env.assets)(&game_root(line, env)?).roads_file(&region) } else { Vec::new() };
     let mut session = MapSession::new(&region, &m.folder, map, world);
+    session.set_roads(roads);
     // `props move --heading`: the prop's own rotation turned to the heading, its tilt kept (the Properties panel's
     // Heading); an upright one when the world does not have the prop (the session then refuses the move).
     let op = match (op, line.args.get("heading").and_then(Value::as_f64)) {
@@ -992,6 +1004,7 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
             Err(d) => return d,
         };
         let assets = (env.assets)(&root);
+        assets.set_roads(crate::roads::network(&map));
         tracks = assets.tracks(region).iter().map(|t| t.number).collect();
         for t in tracks.iter().copied().chain(map.races.iter().map(|r| r.track)) {
             nets.entry(t).or_insert_with(|| assets.road_net(t));
@@ -1002,6 +1015,20 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
     }
     let tested = validate::Tested::load(&m.edir);
     let mut found = validate::checks(&map, &nets, &tracks, &tested);
+    // The mod's roads, against the region's network and the world's ground.
+    let mut roads_view = None;
+    if !map.roads.is_empty() {
+        let root = match game_root(line, env) {
+            Ok(r) => r,
+            Err(d) => return d,
+        };
+        let roads = crate::roads::Roads::new((env.assets)(&root).roads_file(region));
+        if !roads.known() {
+            return fail(NO_GAME, format!("the roads of {region} do not read from {}", root.display()));
+        }
+        roads_view = Some(roads.view(&map, region));
+    }
+    let ground = |w: &World, p| w.grid_ground(p);
     // The floor under the start, finish and grid and the mod's drawn and removed collision, from the region's
     // world with the mod on it (its drawn ground is a floor), read when the game is at hand.
     let spots = map.races.iter().any(|r| r.start.is_some() || r.finish.is_some() || !r.grid.is_empty());
@@ -1009,13 +1036,16 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
     // run to the end here (a window runs them a few objects a frame and can cancel).
     let mut placement = json!({ "ran": false });
     let mut status: Option<String> = None;
-    if (spots || !map.collision.is_empty() || !map.props.is_empty())
+    if (spots || !map.collision.is_empty() || !map.props.is_empty() || roads_view.is_some())
         && let Ok(root) = game_root(line, env)
         && let Ok(mut world) = (env.world)(&root, region)
         && world.has_floors()
     {
         if !map.collision.is_empty() || !map.props.is_empty() {
             world.apply_map_mods(region, &[(m.folder.clone(), map.clone())]);
+        }
+        if let Some(v) = roads_view.take() {
+            found.extend(crate::roads::checks(&v, Some(&|p| ground(&world, p))));
         }
         let under = |p| world.road_height_below(p);
         found.extend(validate::floor_checks(&map, &under));
@@ -1025,6 +1055,7 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
         let mut road_nets = nets.clone();
         if !placement_checks::walls_of(&map, region).is_empty() {
             let assets = (env.assets)(&root);
+            assets.set_roads(crate::roads::network(&map));
             for t in assets.tracks(region).iter().map(|t| t.number) {
                 road_nets.entry(t).or_insert_with(|| assets.road_net(t));
             }
@@ -1042,6 +1073,9 @@ fn checks(line: &args::Line, env: &Env, m: &Mod) -> Done {
         status = Some(report.status());
         found.extend(report.findings);
         found.sort_by_key(|c| (std::cmp::Reverse(c.level), c.ok));
+    }
+    if let Some(v) = roads_view {
+        found.extend(crate::roads::checks(&v, None));
     }
     // The districts the mod edits, next to the game's own.
     let edited = history.doc(crate::districts::FILE).filter(|t| !t.trim().is_empty());

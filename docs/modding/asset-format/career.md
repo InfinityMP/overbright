@@ -503,7 +503,7 @@ treated as absent would change the order and the counts a native save follows (�
 **Extension point (career events).** Once the career's evaluation of events is traced (§10, open point 1), a minor
 version may allow `add` of `event` items keyed
 `event:<pack>:<id>` (their hash `bin_hash("<pack>:<id>")` checked against the stack, CONV.15), with a reserved
-`marker` route trigger added by the same pack ([roads-ai.md](roads-ai.md) §4, `ob.route-edits`), a reserved field
+`marker` route trigger added by the same pack ([roads-ai.md](roads-ai.md) §4, a later minor of `ob.route-edits`), a reserved field
 `races[].race` naming a custom race (`race:<pack>:<id>`) instead of a base track, and progress kept only in the save
 sidecar (§1.2). Such packs run in a career profile of their own. Added events go after the originals
 (layering §3.3), so the open-event picker's order over the original table stays as it is. Until then `add` is

@@ -9,9 +9,9 @@ use glam::Vec2;
 use ob_formats::formats::ai_routes::{ControlPoint, Junction, PointGrid, RouteFile, RouteRecord};
 use ob_map::tools::map::ai_line::{HALF_WIDTH, LINK_FLAGS, POINT_FLAGS, RECORD_FLAGS, RUN_ON, curve};
 
-/// The control points of a drawn line: positions on `curve`, heights from `z`, tangents along the curve, segment
+/// The control points of a drawn line: positions on `curve`, heights from `z`, half widths from `wide`, tangents along the curve, segment
 /// lengths to the next point (a closed line's last to the first; an open line's last 0).
-fn control_points(curve: &[Vec2], closed: bool, id: u16, z: &dyn Fn(Vec2) -> f32) -> Vec<ControlPoint> {
+fn control_points(curve: &[Vec2], closed: bool, id: u16, z: &dyn Fn(Vec2) -> f32, wide: &dyn Fn(Vec2) -> f32) -> Vec<ControlPoint> {
     let n = curve.len();
     let next = |i: usize| if i + 1 < n { Some(curve[i + 1]) } else { closed.then(|| curve[0]) };
     let prev = |i: usize| if i > 0 { Some(curve[i - 1]) } else { closed.then(|| curve[n - 1]) };
@@ -30,7 +30,7 @@ fn control_points(curve: &[Vec2], closed: bool, id: u16, z: &dyn Fn(Vec2) -> f32
                 coord,
                 flags: u32::from(id) | POINT_FLAGS,
                 length,
-                half_width: [HALF_WIDTH; 2],
+                half_width: [wide(p); 2],
                 tangent,
                 junctions: [0xFFFF; 2],
                 bank: 0.0,
@@ -53,6 +53,21 @@ fn free_id(f: &RouteFile) -> u16 {
 /// file as it is). `loops`: the race is a circuit, the line closes and a race link joins its end to its start.
 /// The heights come from the file's own roads (the nearest control point's), read before its race records go.
 pub fn apply(file: &mut RouteFile, line: &[Vec2], loops: bool) {
+    put(file, line, loops, false);
+}
+
+/// [`apply`] for the middle of a road instead of a drawn line: the racers have the road's own width there, as far as a
+/// drawn line's where it is wider and no narrower than a car needs.
+pub fn follow(file: &mut RouteFile, line: &[Vec2], loops: bool) {
+    put(file, line, loops, true);
+}
+
+/// Half of the narrowest road a racer is given, metres.
+const NARROWEST: f32 = 2.5;
+/// A control point this near a place is of its road, metres.
+const ON_ROAD: f32 = 12.0;
+
+fn put(file: &mut RouteFile, line: &[Vec2], loops: bool, road: bool) {
     if line.len() < 2 {
         return;
     }
@@ -67,7 +82,12 @@ pub fn apply(file: &mut RouteFile, line: &[Vec2], loops: bool) {
     let id = free_id(file);
     let grid = PointGrid::new(file);
     let z = |p: Vec2| grid.nearest(file, p.extend(0.0)).map_or(0.0, |(r, c)| file.records[r].points[c].position.z);
-    let mut cps = control_points(&curve, loops, id, &z);
+    let wide = |p: Vec2| {
+        let near = grid.nearest(file, p.extend(0.0)).filter(|_| road).map(|(r, c)| &file.records[r].points[c]);
+        near.filter(|c| c.position.truncate().distance(p) <= ON_ROAD)
+            .map_or(HALF_WIDTH, |c| c.half_width[0].min(c.half_width[1]).clamp(NARROWEST, HALF_WIDTH))
+    };
+    let mut cps = control_points(&curve, loops, id, &z, &wide);
     let slot = file.junctions.len();
     if loops && slot < 0xFFFE {
         let last = cps.len() - 1;
@@ -129,7 +149,7 @@ mod tests {
             flags: RECORD_FLAGS,
             fade: [false; 2],
             lanes: [true; 10],
-            points: control_points(&[Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0)], false, 7, &|_| 4.0),
+            points: control_points(&[Vec2::new(0.0, 0.0), Vec2::new(5.0, 0.0)], false, 7, &|_| 4.0, &|_| 3.0),
         };
         file.by_id.insert(7, 0);
         file.records.push(base);
@@ -152,6 +172,11 @@ mod tests {
         assert!(sprint.junctions.is_empty());
         let last = sprint.records[0].points.last().unwrap();
         assert!(last.position.truncate().distance(Vec2::new(0.0, 200.0)) > RUN_ON - 1.0, "runs on past the last point");
+        // Along a road of the file the racers have its width, off it a drawn line's.
+        let mut on_road = RouteFile { records: vec![file.records[0].clone()], record_tracks: vec![[0; 4]], ..Default::default() };
+        follow(&mut on_road, &[Vec2::ZERO, Vec2::new(5.0, 0.0), Vec2::new(90.0, 0.0)], false);
+        let p = &on_road.records[1].points;
+        assert_eq!((p[0].half_width, p.last().unwrap().half_width), ([3.0; 2], [HALF_WIDTH; 2]));
         // Fewer than two points: the file is as it was.
         let mut same = RouteFile::default();
         apply(&mut same, &square()[..1], false);

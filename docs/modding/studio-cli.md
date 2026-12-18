@@ -49,6 +49,17 @@ and its schema export (`crates/ob-studio/schema/studio.json`) use, so `help` is 
 | `props look reset` | edit | Take every swapped texture and the tint off a prop |
 | `lamps put` | edit | Place a lamp (`--id`, `--position x,y,z`, `--colour r,g,b` 0 to 255, `--radius` m, `--inner` m, `--intensity` 0 to 4) or change the one with that id; what is left out keeps its value (a new lamp needs `--position`; a new lamp is orange at strength 0.5) |
 | `lamps remove` | edit | Take a placed lamp away (`--id`) |
+| `roads put` | edit | Add a road through `--points` (`[[x, y, z], ...]`, or `[x, y, z, left, right]` with half widths; `--width` for all), or change the added road `--id`; `--start` and `--end` name the roads its ends join; `--forward`, `--backward`, `--speed`, `--racers` its lanes |
+| `roads lanes` | edit | Give a road other lanes (`--road`, both lists `--forward` and `--backward`, `[]` for none; optional `--speed`, `--racers`) |
+| `roads point add` | edit | Put a point into a road (`--road`, `--after`, optional `--position`) |
+| `roads point move` | edit | Move a road's point (`--road`, `--point`, `--position`) or give it other half widths (`--width`) |
+| `roads point delete` | edit | Take a road's point out (`--road`, `--point`) |
+| `roads split` | edit | Cut a road in two at `--point`; `--id` names the later part |
+| `roads join` | edit | Join the roads `--a` and `--b` where they meet near `--at x,y` |
+| `roads separate` | edit | Take a join away: by its id (`--join`), or an added road's (`--road` with `--end start` or `end`) |
+| `roads delete` | edit | Take a road out (`--road`) |
+| `roads reset` | edit | Put an original road, or its `--point`, back as it was |
+| `roads show` | read | The roads the mod changes and what is wrong with them; those near a place (`--near x,y`, `--reach` m); or one road (`--road`) with its points and lanes |
 | `collision remove` | edit | Take out a wall of the original's static collision (`--target '{"original": [[x, y, z], ...]}'`, its corners as the collision view's Inspector shows them) or a drawn wall or ground (`--target '{"drawn": "wall-1"}'`) |
 | `collision wall` | edit | Draw a wall from `--from` to `--to` (each `[x, y, z]` on the road), `--height` metres tall, with surface id `--surface` (optional `--id`) |
 | `collision mesh` | edit | Build (or rebuild) the walls and floors of a prop this mod added (`--key`, `{"added": "id"}`) from its model's mesh; optional `--surface` (default the last build's, else 16), `--levels`, `--flip`. A second build changes nothing; a build after a move replaces the old faces. Warnings about thin or open meshes are in the result's `notes` |

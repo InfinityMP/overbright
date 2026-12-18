@@ -236,15 +236,49 @@ pub const ROUTE_CACHE: &str = "open-route";
 /// The route file at `path` as the engine's route parsers read it: the open items' data when the mounted base set
 /// holds them (made once, then read from the asset cache), else the game file ([`read_file`]). The same bytes the
 /// parsers see either way.
+///
+/// With a filter added ([`add_route_filter`]: a mod that edits the road network is on) the bytes are the filter's.
 pub fn read_route(path: &Path) -> std::io::Result<Vec<u8>> {
+    let data = read_original_route(path)?;
+    Ok(filtered(path, &data).unwrap_or(data))
+}
+
+/// The route file at `path` as the original has it, whatever filters there are.
+pub fn read_original_route(path: &Path) -> std::io::Result<Vec<u8>> {
     match route_cached(path) {
         Some(b) => Ok(b.to_vec()),
         None => read_file(path),
     }
 }
 
+/// What a mod makes of a route file: the path and the bytes read so far in, its bytes out; None leaves them as they are.
+type RouteFilter = Box<dyn Fn(&Path, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+static ROUTE_FILTERS: RwLock<Vec<RouteFilter>> = RwLock::new(Vec::new());
+
+/// Adds a filter to every later [`read_route`] and [`open_route_file`], after the ones already there. Without one
+/// both give the original's bytes untouched.
+pub fn add_route_filter(filter: impl Fn(&Path, &[u8]) -> Option<Vec<u8>> + Send + Sync + 'static) {
+    ROUTE_FILTERS.write().unwrap_or_else(std::sync::PoisonError::into_inner).push(Box::new(filter));
+}
+
+fn filtered(path: &Path, data: &[u8]) -> Option<Vec<u8>> {
+    let filters = ROUTE_FILTERS.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut out: Option<Vec<u8>> = None;
+    for f in filters.iter() {
+        if let Some(b) = f(path, out.as_deref().unwrap_or(data)) {
+            out = Some(b);
+        }
+    }
+    out
+}
+
 /// [`read_route`] as [`open_file`] gives a file.
 pub fn open_route_file(path: &Path) -> std::io::Result<FileBytes> {
+    let file = open_original_route(path)?;
+    Ok(filtered(path, &file).map_or(file, FileBytes::Read))
+}
+
+fn open_original_route(path: &Path) -> std::io::Result<FileBytes> {
     match route_cached(path) {
         Some(b) => Ok(FileBytes::Read(b.to_vec())),
         None => open_file(path),

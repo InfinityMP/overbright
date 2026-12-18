@@ -178,6 +178,8 @@ impl Game {
         let early = early();
         let root = ob_core::game_root();
         let _t = ob_core::prof::span("Game::new");
+        // The map mods' road edits are in every route file read from here on (none without such a mod).
+        ob_assets::tools::map::road_source::use_mods();
         // The front end's packages and the career's data load side by side.
         let (assets, data, beside) = std::thread::scope(|s| {
             let assets = s.spawn(|| Assets::load(&root));
