@@ -1,8 +1,9 @@
 //! Issue #682 (and #155): AMD's own Vulkan driver (amdvlk64.dll, LLPC)
 //! crashes building a pipeline whose fragment shader writes
-//! `@builtin(sample_mask)` (naga writes it as a scalar, invalid Vulkan
-//! SPIR-V). The reporter's setup: native Anti-Aliasing at 2x (custom 14 =
-//! 1) with LOD Fade on; changing an Enhancements option made the game
+//! `@builtin(sample_mask)` as naga wrote it then, a scalar, which is invalid
+//! Vulkan SPIR-V (third_party/naga writes the array now, #865; untried on
+//! AMD's driver, which is still given none). The reporter's setup: native
+//! Anti-Aliasing at 2x (custom 14 = 1) with LOD Fade on; changing an Enhancements option made the game
 //! build LOD Fade's MSAA forms (`fs_*_fade_ms`, world and car) and the
 //! driver crashed in two threads at once. On such a driver the renderer
 //! builds no sample-mask form (`backend::sample_mask_writes_ok`): every

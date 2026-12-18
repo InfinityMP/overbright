@@ -22,6 +22,9 @@ pub enum State {
     },
     Done,
     Failed(String),
+    /// The run crashed (its crash line, or how it ended): most likely the
+    /// graphics driver on one of the shaders.
+    Crashed(String),
 }
 
 impl State {
@@ -39,9 +42,11 @@ impl State {
     pub fn after(self, line: Line) -> State {
         match (self, line) {
             (State::Failed(e), _) => State::Failed(e),
+            (State::Crashed(e), _) => State::Crashed(e),
             (_, Line::Step { n, of, what }) => State::Running { n, of, what },
             (_, Line::Done) => State::Done,
             (_, Line::Failed(e)) => State::Failed(e),
+            (_, Line::Crashed(e)) => State::Crashed(e),
         }
     }
 
@@ -88,8 +93,38 @@ impl State {
             State::Running { n, of, what } => format!("Step {n} of {of}: {what}…"),
             State::Done => "Done. The first drive will start without a loading screen.".into(),
             State::Failed(e) => format!("Preparing did not finish: {e}. The game works without it."),
+            State::Crashed(line) => crash_words(line),
         }
     }
+}
+
+/// The driver a crash line names (`native_crash::driver_hint`).
+fn crashed_driver(line: &str) -> Option<&str> {
+    line.split_once("; inside ")?.1.split_once(':').map(|(d, _)| d)
+}
+
+/// What a crashed run is told: who crashed, what it means for the game,
+/// what to do.
+pub fn crash_words(line: &str) -> String {
+    let who = match crashed_driver(line) {
+        Some(d) => format!("{}{} crashed", d[..1].to_uppercase(), &d[1..]),
+        None => "Something crashed, most likely the graphics driver,".into(),
+    };
+    format!(
+        "{who} while it prepared the shaders for your graphics settings. The game may crash the same way. Update the \
+         graphics driver. Until that helps, start with safe settings: the original graphics, in a window, without \
+         mods. Nothing is changed unless you choose that."
+    )
+}
+
+/// How a run that ended without a last word ended: a crash (a Windows
+/// exception, a signal of the program's own), else stopped or an exit code.
+fn ended_as(code: Option<i32>, signal: Option<i32>) -> State {
+    let crash = code.is_some_and(|c| c as u32 >= 0xC000_0000) || matches!(signal, Some(4 | 6 | 7 | 8 | 11));
+    if crash {
+        return State::Crashed(super::crash_report::reason(code, signal, false));
+    }
+    State::Failed(code.map_or("it was stopped".to_string(), |c| format!("it ended with code {c}")))
 }
 
 /// A prepare run in progress: the child and its lines as they arrive.
@@ -148,9 +183,12 @@ impl Job {
                 while let Ok(l) = self.lines.recv_timeout(std::time::Duration::from_millis(200)) {
                     state = state.after(l);
                 }
-                if !matches!(state, State::Done | State::Failed(_)) {
-                    let how = status.code().map_or("it was stopped".to_string(), |c| format!("it ended with code {c}"));
-                    state = State::Failed(how);
+                if !matches!(state, State::Done | State::Failed(_) | State::Crashed(_)) {
+                    #[cfg(unix)]
+                    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
+                    #[cfg(not(unix))]
+                    let signal = None;
+                    state = ended_as(status.code(), signal);
                 }
                 (state, true)
             }
@@ -186,5 +224,26 @@ mod tests {
         let f = State::default().after(Line::Failed("x".into())).after(Line::Done);
         assert_eq!(f, State::Failed("x".into()));
         assert!(f.words().contains("works without it"));
+    }
+
+    /// A driver that crashed on a shader (#865) is said so, by name when the
+    /// run's crash line has it, and never as a bare exit code.
+    #[test]
+    fn a_crashed_run_names_the_driver() {
+        let line = format!(
+            "crash=native crash: exception 0xc0000005 (access violation) at igvk64.dll+0x1234{}",
+            ob_core::diag::native_crash::driver_hint("igvk64.dll").unwrap()
+        );
+        let s = State::default().after(parse_line(&line).unwrap()).after(Line::Failed("x".into()));
+        assert!(matches!(s, State::Crashed(_)));
+        assert!(s.words().starts_with("The Intel Vulkan driver crashed while"), "{}", s.words());
+        // The report's exit code without a line (-1073741819), and Linux's signal.
+        for s in [ended_as(Some(-1073741819), None), ended_as(None, Some(11))] {
+            assert!(matches!(&s, State::Crashed(_)), "{s:?}");
+            assert!(s.words().contains("most likely the graphics driver"), "{}", s.words());
+            assert!(!s.words().contains("1073741819"));
+        }
+        assert_eq!(ended_as(Some(1), None), State::Failed("it ended with code 1".into()));
+        assert_eq!(ended_as(None, Some(15)), State::Failed("it was stopped".into()));
     }
 }

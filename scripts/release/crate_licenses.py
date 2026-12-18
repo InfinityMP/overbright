@@ -134,6 +134,14 @@ def closure(meta, root_names):
     return pkgs, roots, every, linked
 
 
+def changed_copy(p):
+    """The folder of a crate Overbright carries a changed copy of (third_party/<name>, `[patch.crates-io]`),
+    with its note on the change (OVERBRIGHT.md); None for any other crate."""
+    d = Path(__file__).resolve().parents[2] / "third_party" / p["name"]
+    here = p["source"] is None and p["manifest_path"].replace("\\", "/").endswith(f"/third_party/{p['name']}/Cargo.toml")
+    return d if here and (d / "OVERBRIGHT.md").is_file() else None
+
+
 def licence_files(crate_dir, license_file):
     files = []
     if license_file:
@@ -200,9 +208,10 @@ def main():
             ok, _ = satisfiable(lic)
             if not ok:
                 problems.append(f"{name}: licence '{lic}' is not GPL-3.0-or-later compatible")
-        if p["source"] is None or not p["source"].startswith("registry+"):
+        changed = changed_copy(p)
+        if changed is None and (p["source"] is None or not p["source"].startswith("registry+")):
             problems.append(f"{name}: not from crates.io ({p['source']})")
-        crate_dir = local(p["manifest_path"]).parent
+        crate_dir = changed or local(p["manifest_path"]).parent
         if not crate_dir.is_dir():
             problems.append(f"{name}: sources not found at {crate_dir}")
             per_crate[cid] = []
@@ -262,7 +271,9 @@ def main():
     out.append("\"linked\" crates are compiled into the programs; \"build time\" crates (procedural macros and what")
     out.append("only they use) generate code while compiling and are not linked. Other third-party material (fonts,")
     out.append("shaders, algorithms) is listed in THIRD-PARTY-NOTICES.md. All crates come from")
-    out.append("https://crates.io/crates/<name>/<version>.")
+    out.append("https://crates.io/crates/<name>/<version>" + "".join(
+        f"; {pkgs[c]['name']} {pkgs[c]['version']} with the change described in third_party/{pkgs[c]['name']}/OVERBRIGHT.md of the source"
+        for c in crates if changed_copy(pkgs[c])) + ".")
     out.append("After the crates' licence texts: the Rust standard library's notices and, for Windows, the")
     out.append("runtime libraries of the compiler toolchain that are linked into the programs.\n")
     w = max(len(f"{pkgs[c]['name']} {pkgs[c]['version']}") for c in crates)

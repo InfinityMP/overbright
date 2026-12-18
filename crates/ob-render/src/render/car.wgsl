@@ -235,8 +235,8 @@ fn car_lamps(in: VertexOut) -> vec3<f32> {
 // car LOD switch cross-faded with a screen-door dither: at 1 sample per
 // pixel, the dropped pixels discarded (`fs_*_fade`); with MSAA per sample,
 // as a sample mask (`fs_*_fade_ms`, chosen by the pipeline's sample count).
-// naga writes `sample_mask` as a scalar, which Vulkan rejects and some
-// drivers crash compiling, so the 1-sample forms do not write it.
+// The 1-sample forms write no mask: the discard does the same, and a driver
+// given no mask form (`backend::sample_mask_writes_ok`) uses them with MSAA.
 // powers.z: the draw's fade — f in (0, 1) keeps the pixels (samples) whose
 // threshold is below f, −g keeps those at or above 1 − g (the complement of
 // the new LOD's); powers.w: the sample count.

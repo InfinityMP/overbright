@@ -161,6 +161,11 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+## naga (changed copy)
+
+`third_party/naga` is naga 30.0.1 (https://github.com/gfx-rs/wgpu, MIT or Apache-2.0; its licence texts are in that
+folder) with one change to its SPIR-V writer, described in `third_party/naga/OVERBRIGHT.md`.
+
 ## SDL (PlayStation pad output reports)
 
 `crates/ob-pad/src/pad/hid_rumble.rs` writes the DualShock 4 and DualSense rumble output reports. The report layouts (ids,

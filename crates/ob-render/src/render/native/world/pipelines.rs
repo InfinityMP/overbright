@@ -1140,8 +1140,8 @@ fn make_pipeline_with(
     // fade (location 7) and the `_fade` entry points: at 1 sample the dither
     // discards per pixel; with MSAA it is a per-sample mask (`_ms`; with
     // alpha-to-coverage, `fs_*_coverage_fade`: both sample masks ANDed).
-    // The sample-mask forms are invalid Vulkan SPIR-V as naga writes them
-    // (a scalar `SampleMask`), so the 1-sample forms do not write it.
+    // The 1-sample forms write no sample mask: a discard does the same, and
+    // AMD's own driver is given no mask form (`backend::sample_mask_writes_ok`).
     let fade_attributes = wgpu::vertex_attr_array![7 => Float32];
     let vertex_entry = if key.effect == Effect::Reflect { "vs_reflect" } else { "vs_main" };
     let vertex_entry = if fade > 0 { format!("{vertex_entry}_fade") } else { vertex_entry.to_string() };

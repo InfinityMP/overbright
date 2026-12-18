@@ -2092,12 +2092,35 @@ fn the_prepare_step_is_offered_once_skippable_and_can_be_asked_for() {
             State::Running { n: 3, of: 5, what: "the city".into() },
             State::Done,
             State::Failed("it ended with code 1".into()),
+            State::Crashed("it crashed".into()),
         ] {
             let mut a = app(&env, &fonts, Screen::Prepare, w, h, 1.0);
             a.model.prepare.state = state.clone();
             a.rebuild(&fonts);
             check_layout(&a.ui, &fonts, &format!("prepare {state:?} {w}x{h}"));
         }
+    }
+}
+
+/// A prepare run that crashed (#865): the screen and the main screen say so
+/// and offer the safe start; the settings change only when it is chosen.
+#[test]
+fn a_crashed_prepare_run_offers_the_safe_start() {
+    use super::model::Graphics;
+    use super::prepare::State;
+    let fonts = Fonts::new();
+    let env = FakeEnv;
+    for screen in [Screen::Prepare, Screen::Main] {
+        let mut a = app(&env, &fonts, screen, 960, 720, 1.0);
+        a.model.choices.graphics = Graphics::Enhanced;
+        a.model.saved = a.model.choices.clone();
+        a.model.prepare.state = State::Crashed("it crashed".into());
+        a.rebuild(&fonts);
+        assert!(a.ui.focus_order().contains(&"safe"), "{screen:?}: {:?}", a.ui.focus_order());
+        assert_eq!(a.model.choices.graphics, Graphics::Enhanced, "nothing changed by itself");
+        a.st.focus = Some("safe");
+        key(&mut a, &fonts, Key::Enter);
+        assert_eq!(a.model.choices.graphics, Graphics::Original, "{screen:?}");
     }
 }
 

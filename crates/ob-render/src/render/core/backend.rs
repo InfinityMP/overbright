@@ -199,17 +199,22 @@ pub fn dx12_for_this_exe() -> Dx12Choice {
 /// Whether the driver is given the shaders that write
 /// `@builtin(sample_mask)`: the MSAA forms of LOD Fade's dither
 /// (`*_fade_ms`, `*_fade_mrt_ms`) and alpha-to-coverage (`*coverage*`).
-/// naga writes that built-in as a scalar, which Vulkan rejects
-/// (VUID-SampleMask-SampleMask-04359, gfx-rs/wgpu#7311). Most drivers take it
-/// anyway; AMD's own Vulkan driver (amdvlk64.dll on Windows, the LLPC
-/// compiler, "AMD proprietary driver" / "AMD open-source driver") reads a
-/// null pointer while it builds such a pipeline (issues #155, #682: an
-/// access violation at amdvlk64.dll+0x2b1e2e8 in `vkCreateGraphicsPipelines`
-/// for `fs_*_fade_ms`). There the forms are not built: LOD Fade dithers per
-/// pixel with MSAA as it does at 1 sample (a discard, valid SPIR-V), and the
-/// alpha-tested draws keep the native alpha test under the MSAA override.
-/// `NFSU2_SAMPLE_MASK=0` avoids the forms on any driver, `=1` builds them
-/// on any (A/B and checks). Other backends (DX12, Metal) are unaffected.
+/// naga as published writes that built-in as a scalar, which Vulkan does not
+/// allow (VUID-SampleMask-SampleMask-04359, gfx-rs/wgpu#7311); the workspace's
+/// copy (third_party/naga) writes the array Vulkan asks for, so every driver
+/// is given valid modules (#865: Intel's on Windows among them).
+///
+/// AMD's own Vulkan driver (amdvlk64.dll on Windows, the LLPC compiler, "AMD
+/// proprietary driver" / "AMD open-source driver") read a null pointer while
+/// it built a pipeline with the scalar (issues #155, #682: an access
+/// violation at amdvlk64.dll+0x2b1e2e8 in `vkCreateGraphicsPipelines` for
+/// `fs_*_fade_ms`); its public source takes element 0 of the output. The
+/// array should be right there too, but that is **not tried on that driver**,
+/// so the forms stay away from it: LOD Fade dithers per pixel with MSAA as it
+/// does at 1 sample (a discard), and the alpha-tested draws keep the native
+/// alpha test under the MSAA override. `NFSU2_SAMPLE_MASK=0` avoids the forms
+/// on any driver, `=1` builds them on any (A/B and checks). Other backends
+/// (DX12, Metal) are unaffected.
 pub fn sample_mask_writes_ok(backend: wgpu::Backend, driver: &str, driver_info: &str, env: Option<&str>) -> bool {
     match env.map(str::trim) {
         Some("0") => return false,
@@ -249,6 +254,9 @@ mod tests {
         assert!(ok(Vulkan, "radv", "Mesa 25.3.1", None));
         assert!(ok(Vulkan, "NVIDIA", "621.47", None));
         assert!(ok(Vulkan, "Intel open-source Mesa driver", "Mesa 25.3.1", None));
+        // Intel's own driver on Windows (#865, an Iris Xe's strings): it is given the forms, which are valid
+        // modules now (`sample_mask_is_written_as_an_array`).
+        assert!(ok(Vulkan, "Intel Corporation", "101.5542", None));
         assert!(ok(Dx12, "", "32.0.32029.2010", None));
         assert!(ok(Vulkan, "AMD proprietary driver", "26.11.2 (LLPC)", Some("1")));
         assert!(!ok(Vulkan, "radv", "Mesa 25.3.1", Some("0")));
