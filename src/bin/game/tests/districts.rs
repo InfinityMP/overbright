@@ -138,6 +138,23 @@ fn a_running_test_drive_takes_an_edited_district() {
     assert_eq!(title(&mut game, at, 60.0), Some(words(&game, other)), "announced again without a restart");
 }
 
+/// Every city start builds the player and its HUD anew: back from a shop or a race in the same neighbourhood, its name
+/// is shown again (seen in the original under Wine).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_new_city_start_announces_the_same_district_again() {
+    testkit::game();
+    let _l = ob_assets::mod_packs::test_lock();
+    let mut game = roam();
+    let (at, name) = spot(&game);
+    let shown = Some(words(&game, &name));
+    assert_eq!(title(&mut game, at, 60.0), shown);
+    assert_ne!(game.sim.zone.2, 0);
+    game.explore(Some((at, 0.0))).unwrap();
+    assert_eq!(game.sim.zone, (None, None, 0), "no zone until the first look");
+    assert_eq!(title(&mut game, at, 60.0), shown);
+}
+
 /// Rachel's line names the district an open event's marker stands in: it follows the pack. Nothing else of the
 /// career does: the open events, the stage and every place are the same with the pack.
 #[test]

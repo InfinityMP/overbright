@@ -33,6 +33,9 @@ impl Game {
             self.mode = self.icon_menu(MenuKind::CustomizeCategory);
             return Ok(());
         }
+        // The player and its HUD are built anew: no zone yet (+0x9B0 … +0x9B8), no neighbourhood's name shown.
+        self.sim.zone = (None, None, 0);
+        self.hud_state.hud.new_city();
         // Back in the city no shop is being visited: 0x541B22 and 0x500B40
         // prov: inferred game.explore
         // zero 0x863444 / 0x86344C (**inferred**: on the way out, after

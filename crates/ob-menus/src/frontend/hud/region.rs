@@ -6,6 +6,15 @@ use super::*;
 const MESSAGE: &str = "Region_Message";
 
 impl Hud {
+    /// A city start builds the player and its HUD anew (the element's +0x24 is 0 again, its object hidden until the next
+    /// name): the neighbourhood the player starts in is shown again, also when it is the one shown last (**verified** in
+    /// the original under Wine: after a shop, after a race and on Resume Career).
+    pub fn new_city(&mut self) {
+        self.region_last = 0;
+        self.region_text = None;
+        self.state.scripts.remove(&fe_hash(MESSAGE));
+    }
+
     /// 0x4A9E70, the region-name element's update: with its feature on (low 0x1), a neighbourhood hash (player
     /// +0x9B8, [`Input::region`]) that is not 0 and not the last one shown (element +0x24) prints its string "%s"
     /// (0x4FFA80, 0x537BF0), shows the object (0x50CA50), runs ZoomIn (0x51CF80) and is remembered. With the
@@ -61,6 +70,12 @@ mod tests {
         assert_eq!(start(&hud), Some(500.0));
         hud.step(&assets, &input(a), 700.0);
         assert_eq!(start(&hud), Some(700.0));
+        // Another city start: the same neighbourhood is shown again.
+        hud.new_city();
+        hud.step(&assets, &input(0), 800.0);
+        assert_eq!((hud.text_of(MESSAGE), start(&hud)), (None, None), "nothing shows before the zone is found");
+        hud.step(&assets, &input(a), 900.0);
+        assert_eq!((hud.text_of(MESSAGE), start(&hud)), (Some(words(a).as_str()), Some(900.0)));
         // A race and Quick Race's free run have no such element.
         for other in [Input { racing: true, clock: 5.0, ..input(a) }, Input { career: false, ..input(a) }] {
             let mut hud = Hud::default();
