@@ -6,6 +6,7 @@
 //! [[added]]
 //! name = "OBTEST"          # the new car type
 //! copy_of = "PEUGOT"       # the car whose record, parts and slot overrides it starts from
+//! unlock = "S2_CIRCUIT_3"  # optional: the career event whose win offers it in the car lot (default: from the start)
 //!
 //! [[added.preset]]         # optional: preset rides of the new car, each a copy of a preset ride
 //! name = "OBTEST_STREET"
@@ -49,7 +50,14 @@ pub fn read_declarations(text: &str, source: &str) -> Result<Vec<NewCar>, String
                 presets.push(NewPreset { name: pn, copy_of: pc });
             }
         }
-        out.push(NewCar { name, copy_of, source: source.to_string(), record: None, presets });
+        let unlock = match e.get("unlock") {
+            None => None,
+            Some(v) => match v.as_str().map(str::trim) {
+                Some(u) if !u.is_empty() => Some(u.to_string()),
+                _ => return Err(format!("added car {name}: `unlock` is not a career event's name")),
+            },
+        };
+        out.push(NewCar { name, copy_of, source: source.to_string(), record: None, presets, unlock });
     }
     Ok(out)
 }

@@ -167,7 +167,7 @@ fn a_build_goes_into_a_slot_through_the_draft() {
 
     // An added car's build is put in as its stand-in (the car it copies), with the added car noted in the draft.
     let mut mine = StubRegistry::new(vec!["PEUGOT".into(), "240SX".into()], Added::default());
-    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-car".into()) });
+    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-car".into()), unlock: None });
     let mut added = b.clone();
     added.car = "OBTEST".into();
     added.pack = Some("obtest-car".into());
@@ -205,7 +205,7 @@ fn a_build_of_an_added_car_is_written_as_stand_in_and_sidecar() {
     use ob_assets::mod_packs::sidecar;
     let cat = Catalogue::load(&crate::testkit::game_root()).unwrap();
     let mut mine = StubRegistry::new(vec!["PEUGOT".into(), "240SX".into()], Added::default());
-    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-car".into()) });
+    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-car".into()), unlock: None });
     let base = scratch("sidecar");
     let (profiles, studio) = (base.join("profiles"), base.join("studio"));
     let save = career_save(&cat, "240SX");
@@ -314,7 +314,7 @@ fn an_added_cars_build_comes_back_when_the_game_loads_the_copy() {
     // Studio: a working copy, the build of the added car (the COBRA hood, level 2), applied in its two steps.
     let cat = Catalogue::load(&root).unwrap();
     let mut mine = StubRegistry::new(vec!["PEUGOT".into(), "FOCUS".into()], Added::default());
-    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-career".into()) });
+    mine.others.push(AddedCar { name: "OBTEST".into(), copy_of: "PEUGOT".into(), pack: Some("obtest-career".into()), unlock: None });
     let work = copy::make(&base.join("studio"), &theirs, &Origin { name: "RACER".into(), file: file.clone() }).unwrap();
     let mut b = stock(&cat, &mine, "OBTEST", "Cobra test").unwrap();
     b.parts.retain(|p| p.0 != 9);

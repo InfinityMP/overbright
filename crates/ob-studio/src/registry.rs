@@ -488,6 +488,16 @@ pub const COMMANDS: &[Command] = &[
         args: &[
             f("name", TEXT, Req::Yes, "The new car's name: capital letters, digits and _, up to 31 characters"),
             f("from", TEXT, Req::Yes, "The car to copy"),
+            f("unlock", TEXT, Req::No, "The career event whose win offers the car in the car lot (default: offered from the start)"),
+        ],
+    },
+    Command {
+        name: "cars.unlock",
+        kind: CommandKind::Edit,
+        summary: "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("event", TEXT, Req::No, "The career event (a name from `career show`); leave out for from the start"),
         ],
     },
     Command {

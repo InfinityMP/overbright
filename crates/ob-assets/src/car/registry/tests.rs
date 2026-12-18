@@ -35,7 +35,7 @@ fn base() -> (Vec<(String, Vec<u8>)>, PartDb, Vec<Vec<u8>>) {
 }
 
 fn car(name: &str, copy_of: &str, source: &str) -> NewCar {
-    NewCar { name: name.into(), copy_of: copy_of.into(), source: source.into(), record: None, presets: vec![] }
+    NewCar { name: name.into(), copy_of: copy_of.into(), source: source.into(), record: None, presets: vec![], unlock: None }
 }
 
 #[test]

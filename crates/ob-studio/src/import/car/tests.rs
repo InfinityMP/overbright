@@ -50,7 +50,7 @@ fn a_car_folder_is_read_checked_and_brought_in_unchanged() {
         assert_eq!(std::fs::read(m.join("cars/OBFIX").join(f)).unwrap(), std::fs::read(car.join(f)).unwrap());
     }
     let added = cars::read(std::fs::read_to_string(m.join(cars::FILE)).ok().as_deref()).unwrap();
-    assert_eq!(added.cars, [AddedCar { name: "OBFIX".into(), copy_of: DEFAULT_COPY.into(), pack: None }]);
+    assert_eq!(added.cars, [AddedCar { name: "OBFIX".into(), copy_of: DEFAULT_COPY.into(), pack: None, unlock: None }]);
     // The second time: refused, and nothing it had is touched.
     let again = c.verdicts(&car, &m);
     assert!(!importable(&again), "{}", texts(&again));

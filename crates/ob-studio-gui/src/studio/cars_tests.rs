@@ -113,7 +113,7 @@ fn removing_a_car_is_a_step_and_the_list_goes_when_empty() {
     make(&mut s, "A_CAR", "TAXI");
     s.cars_asks();
     s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
-    s.cars.cars.activate(Id::Car(0), 3);
+    s.cars.cars.activate(Id::Car(0), 4);
     s.cars_asks();
     assert_eq!(doc(&d), None);
     assert_eq!(labels(&d).last().map(String::as_str), Some("Remove car A_CAR"));
@@ -345,5 +345,43 @@ fn the_part_form_draws_at_the_review_sizes() {
         frames(&mut s, size, 1.0, 2);
         assert!(s.cars.last.body.width() > 100.0, "{size:?}");
     }
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn a_cars_unlock_is_typed_written_with_it_and_changed_as_a_step() {
+    let d = maps("unlock");
+    let mut s = page(&d);
+    s.cars.cars.set_events(vec!["S2_CIRCUIT_3".into(), "S3_SPRINT_1".into()]);
+    // A typed event is matched without regard to case; one the career lacks is refused and keeps the form as it was.
+    assert!(s.cars.cars.commit_text(Id::Unlock, "nope").is_some());
+    assert!(s.cars.cars.commit_text(Id::Unlock, "s2_circuit_3").is_none());
+    make(&mut s, "A_CAR", "TAXI");
+    s.cars_asks();
+    let text = doc(&d).unwrap();
+    assert!(text.contains("unlock = \"S2_CIRCUIT_3\""), "{text}");
+    // The list says when the car is offered.
+    s.cars.cars.feed(bases(), doc(&d).as_deref(), true);
+    let shown: String = s
+        .cars
+        .cars
+        .items()
+        .iter()
+        .map(|i| match i {
+            super::lists::Item::Row { name, value, .. } => format!("{name} {value}\n"),
+            super::lists::Item::Text { text, .. } | super::lists::Item::Head(text) => format!("{text}\n"),
+            super::lists::Item::Chips(_) => String::new(),
+        })
+        .collect();
+    assert!(shown.contains("unlocked by S2_CIRCUIT_3"), "{shown}");
+    // The same event again changes nothing; an empty form puts the car back to the start, as one step.
+    s.cars.cars.activate(Id::Car(0), 3);
+    assert!(s.cars.cars.ask.is_none());
+    s.cars.cars.commit_text(Id::Unlock, "");
+    s.cars.cars.activate(Id::Car(0), 3);
+    assert!(matches!(&s.cars.cars.ask, Some(Ask::Commit { label, .. }) if label == "Set the unlock of car A_CAR"));
+    s.cars_asks();
+    assert!(!doc(&d).unwrap().contains("unlock"));
+    assert_eq!(labels(&d).last().map(String::as_str), Some("Set the unlock of car A_CAR"));
     let _ = std::fs::remove_dir_all(d);
 }

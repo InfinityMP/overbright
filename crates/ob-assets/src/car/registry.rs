@@ -57,6 +57,9 @@ pub struct NewCar {
     /// Preset rides of the new car: each a copy of a preset ride (`copy_of`, any car's) under a new name, with the
     /// new car as its car.
     pub presets: Vec<NewPreset>,
+    /// The career event whose win unlocks the car in the car lot (its name, as the career's event table spells it);
+    /// None: offered from the start. Read by the career's lists, not by the registry.
+    pub unlock: Option<String>,
 }
 
 /// One preset ride an added car brings.
@@ -83,6 +86,8 @@ pub struct AddedType {
     pub parts: usize,
     /// The names of its preset rides.
     pub presets: Vec<String>,
+    /// The career event whose win unlocks it in the car lot (None: offered from the start).
+    pub unlock: Option<String>,
 }
 
 /// A name two or more sources add: the car of the first is kept.
@@ -267,6 +272,7 @@ impl Registry {
             base,
             parts: source_parts.len(),
             presets: car.presets.iter().map(|p| p.name.clone()).collect(),
+            unlock: car.unlock.clone(),
         });
         self.presets.extend(presets);
         Ok(slot)

@@ -846,11 +846,37 @@
           "label": "The car to copy",
           "needed": true,
           "type": "text"
+        },
+        {
+          "flag": "--unlock",
+          "label": "The career event whose win offers the car in the car lot (default: offered from the start)",
+          "needed": false,
+          "type": "text"
         }
       ],
       "kind": "edit",
       "summary": "Make a new car from a copy of one the game has (or one the mod added), as one undo step",
       "words": "cars add"
+    },
+    {
+      "command": "cars.unlock",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--event",
+          "label": "The career event (a name from `career show`); leave out for from the start",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
+      "words": "cars unlock"
     },
     {
       "command": "cars.remove",

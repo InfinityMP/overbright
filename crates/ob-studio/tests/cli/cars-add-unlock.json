@@ -1,0 +1,9 @@
+{
+  "command": "cars.add",
+  "copy_of": "ALPHA",
+  "exit": 0,
+  "format": 1,
+  "name": "OB_CAR",
+  "ok": true,
+  "unlock": "S2_CIRCUIT_3"
+}

@@ -1,0 +1,22 @@
+{
+  "cars": [
+    {
+      "copy_of": "ALPHA",
+      "name": "OB_CAR",
+      "unlock": "S2_CIRCUIT_3"
+    }
+  ],
+  "checks": [
+    {
+      "car": "OB_CAR",
+      "level": "info",
+      "text": "Uses ALPHA's model, textures and values until the add-on loader gives it its own"
+    }
+  ],
+  "command": "cars.show",
+  "count": 1,
+  "exit": 0,
+  "format": 1,
+  "ok": true,
+  "parts": []
+}

@@ -1363,6 +1363,9 @@ pub const CARS_NO_MOD: &str = "Open a mod to add cars to it.";
 pub const CARS_MAKE: &str = "Make a car";
 pub const CARS_COPY_OF: &str = "Copy of";
 pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
+pub const CARS_UNLOCK: &str = "Unlocked by";
+pub const CARS_UNLOCK_HINT: &str = "From the start; Enter, then type a career event (S2_CIRCUIT_3)";
+pub const CARS_SET_UNLOCK: &str = "Use the unlock";
 pub const CARS_MAKE_COPY: &str = "Make the copy";
 pub const CARS_TYPE_A_NAME: &str = "Type a name for the new car first";
 pub const CARS_THIS_MODS: &str = "This mod's cars";
@@ -1443,9 +1446,27 @@ pub fn build_kept(name: &str) -> String {
 pub fn cars_in_game(n: usize) -> String {
     format!("{n} cars in the game")
 }
+/// "Offered once S2_CIRCUIT_3 is won" (the car lot).
+pub fn cars_unlock_value(event: &str) -> String {
+    format!("{event} (car lot)")
+}
+/// "OBTEST is offered in the car lot once S2_CIRCUIT_3 is won".
+pub fn cars_unlock_set(name: &str, event: Option<&str>) -> String {
+    match event {
+        Some(e) => format!("{name} is offered in the car lot once {e} is won"),
+        None => format!("{name} is offered in the car lot from the start"),
+    }
+}
+pub fn cars_step_unlock(name: &str) -> String {
+    format!("Set the unlock of car {name}")
+}
 /// "copy of TAXI".
 pub fn cars_copy_of(src: &str) -> String {
     format!("copy of {src}")
+}
+/// "copy of TAXI · unlocked by S2_CIRCUIT_3".
+pub fn cars_copy_of_unlock(src: &str, event: &str) -> String {
+    format!("copy of {src} · unlocked by {event}")
 }
 /// "Made HARBOUR_TAXI as a copy of TAXI".
 pub fn cars_made(name: &str, src: &str) -> String {
@@ -1539,6 +1560,9 @@ pub const ALL: &[&str] = &[
     CARS_MAKE,
     CARS_COPY_OF,
     CARS_NAME_HINT,
+    CARS_UNLOCK,
+    CARS_UNLOCK_HINT,
+    CARS_SET_UNLOCK,
     CARS_MAKE_COPY,
     CARS_TYPE_A_NAME,
     CARS_THIS_MODS,

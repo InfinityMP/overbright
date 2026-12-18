@@ -36,21 +36,45 @@ impl Profile {
     /// [`Profile::lot_cars`] in `region` (its exclusions, [`lot_excluded`]).
     ///
     /// Then the added cars of the mounted packs (none in the original), after the original's, under the same rules:
-    /// a stock car, offered once the event its unlock record names is won (a pack's car has none: offered from the
-    /// start). One bought goes into a career slot; the profile file holds its stand-in and the save sidecar the car
+    /// a stock car, offered once the event its unlock record names is won (a pack's car has none unless its
+    /// declaration names one with `unlock`: offered from the start otherwise, [`Profile::added_car_open`]). One bought goes into a career slot; the profile file holds its stand-in and the save sidecar the car
     /// (`added`, docs/modding/add-on-cars.md).
     pub fn lot_cars_in(&self, region: u32, data: &CareerData, types: &[ob_assets::car::CarType]) -> Vec<usize> {
         let excluded = lot_excluded(region);
         let native = types.len().min(ob_assets::car::NATIVE_CAR_TYPES);
         (0..types.len())
             .filter(|&i| types[i].stock_car && !(i < native && excluded.contains(&i)))
+            .filter(|&i| i < native || self.added_car_open(data, &types[i].name))
             .filter(|&i| {
+                if i >= native {
+                    return true;
+                }
                 let hash = bin_hash(&types[i].name);
                 data.unlocks.iter().filter(|(car, _)| *car == hash).all(|&(_, trigger)| {
                     trigger == 0 || !data.events.iter().any(|e| e.unlock == trigger) || self.won(data, trigger)
                 })
             })
             .collect()
+    }
+
+    /// Whether the added car `name` is open to this profile: it names no unlock event (`unlock` in the pack's
+    /// `cars/added.toml`), or the career's event of that name has been won. An event the career does not have keeps
+    /// the car locked (Studio's checks say so; the log names it once).
+    pub fn added_car_open(&self, data: &CareerData, name: &str) -> bool {
+        let reg = ob_assets::car::added::registry();
+        let Some(event) = reg.get(name).and_then(|a| a.unlock.as_deref()) else { return true };
+        match data.events.iter().find(|e| e.name.eq_ignore_ascii_case(event)) {
+            Some(e) => self.completed.contains(&e.index),
+            None => {
+                static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+                let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+                if !told.iter().any(|t| t == name) {
+                    told.push(name.to_string());
+                    log::warn!("added car {name}: the career has no event {event}, so the car stays locked");
+                }
+                false
+            }
+        }
     }
 
     /// The stock cars UI_QRCarSelect lists (0x4E22E0 → 0x534190 with the
@@ -78,9 +102,10 @@ impl Profile {
         (0..native)
             .filter(|&i| types[i].stock_car && !excluded.contains(&i))
             .filter(|i| lot.contains(i) || always.contains(i) || crate::frontend::cheats::car_type(*i))
-            // Then the added cars of the mounted packs (none in the original), always offered, after the
-            // original's: a Quick Race car is not saved.
-            .chain((native..types.len()).filter(|&i| types[i].stock_car))
+            // Then the added cars of the mounted packs (none in the original), after the original's: offered from
+            // the start, or once the career event their pack names is won (as the lot offers them). A Quick Race
+            // car is not saved.
+            .chain((native..types.len()).filter(|&i| types[i].stock_car && self.added_car_open(data, &types[i].name)))
             .collect()
     }
 }
