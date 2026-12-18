@@ -214,7 +214,7 @@ mod tests {
     fn l4ra_finds_the_free_roam_planes() {
         let root = crate::testkit::game_root();
         let bun = std::fs::read(root.join("TRACKS/L4RA.BUN")).expect("TRACKS/L4RA.BUN");
-        let wa = ob_formats::formats::world_anim::WorldAnimations::parse(&bun);
+        let wa = ob_formats::formats::world_anim_data::WorldAnimations::parse(&bun);
         let has =
             |id: u32, hash: u32| wa.instances.iter().any(|i| i.id == id && wa.tree(i.tree).any(|e| e.hash == hash));
         assert!(PLANES.iter().all(|&(id, h)| has(id, h)));

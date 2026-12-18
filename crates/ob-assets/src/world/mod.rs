@@ -121,7 +121,7 @@ pub struct World {
     /// Knock-over props, each standing in for one placement.
     pub smackables: Vec<Prop>,
     /// The track bundle's scenery groups (`0x34108`).
-    pub scenery_groups: Vec<ob_formats::formats::smackable::SceneryGroup>,
+    pub scenery_groups: Vec<ob_formats::formats::smackable_data::SceneryGroup>,
     /// The track bundle's barrier groups (`0x3412F`), by face group byte.
     pub barrier_groups: Vec<BarrierGroup>,
     /// Their switches, shared with the ground lookup and the collision
@@ -130,7 +130,7 @@ pub struct World {
     /// The scenery-instance table (`0x34107`) as the game keeps it: an
     /// entry's flags change when a scenery group listing it is switched,
     /// and go to its instance (0x5DB0F0).
-    links: Vec<ob_formats::formats::smackable::SceneryLink>,
+    links: Vec<ob_formats::formats::smackable_data::SceneryLink>,
     /// The placement each entry stands for.
     pub link_placements: Vec<Option<usize>>,
     /// The original placements' keys (docs/modding/asset-format/world.md
@@ -164,7 +164,7 @@ pub struct World {
     /// switch runs only while it is here (0x5D7450).
     pub switches: [u32; 8],
     /// The track bundle's world animations (`formats::world_anim`).
-    pub world_anims: ob_formats::formats::world_anim::WorldAnimations,
+    pub world_anims: ob_formats::formats::world_anim_data::WorldAnimations,
     /// The shop doors among them, each slat a placement.
     pub doors: Vec<WorldDoor>,
     /// The other world animations (searchlights, planes, cranes, graffiti

@@ -158,7 +158,7 @@ pub(super) fn lift(world: &World, prop: &Prop, b: &mut Body) {
     }
 }
 
-/// The props' material index of WATER_DRUM (`formats::smackable::MATERIALS`).
+/// The props' material index of WATER_DRUM (`formats::smackable_data::MATERIALS`).
 pub(super) const WATER_DRUM: usize = 5;
 
 /// 0x5ADFA0.

@@ -104,7 +104,7 @@ references (by name or hash) resolve in the referencing unit by the engine's ori
 | `section` | `ob.section/1.0` | `section:L4RA/1427` (stream section, the load unit) | [world.md](world.md) |
 | `scenery` | inside `ob.section` | `scenery:L4RA/1407` (scenery section) | [world.md](world.md) |
 | `placement` | inside `ob.section` (base), `ob.placements/1.0` (packs) | `placement:L4RA/1407/12` (region, scenery section, index); added `placement:L4RA/docks-remix:a12` | [world.md](world.md) |
-| – | `ob.visibility/1.0`, `ob.smackables/1.0`, `ob.world-anims/1.0`, `ob.fog/1.0` | `light:L4RA/1427/3`, `prop-kind:L4RA/<NAME>`, `scenery-group:…`, `scenery-link:…`, `fog-map:L4RA/0xHASH` | [world.md](world.md) |
+| – | `ob.visibility/1.0`, `ob.smackables/1.0`, `ob.props/1.0`, `ob.world-anims/1.0`, `ob.fog/1.0` | `light:L4RA/1427/3`, `prop-kind:L4RA/<NAME>`, `scenery-group:…`, `scenery-link:…`, `fog-map:L4RA/0xHASH` | [world.md](world.md) |
 | `collision` | `ob.collision/1.0`, `ob.collision-shared/1.0`; `ob.collision-delta/1.0` reserved | `collision:L4RA/1427`; `barrier:L4RA/<NAME>`, `volume:L4RA/<NAME>` | [collision.md](collision.md) |
 | `road`, `route`, `marker` | `ob.road-net/1.0`, `ob.route-paths/1.0`, `ob.ai-routes/1.0`, `ob.track-markers/1.0` | `road:<R>/<trk>`, `route:<R>/<4001F\|FreeRoam\|…>`, `marker:<R>/<All\|FreeRoam>/<i>`, `route-trigger:<R>/<i>` | [roads-ai.md](roads-ai.md) |
 | `ai-tuning` | `ob.ai-tuning/1.0` | `ai-tuning:global` | [roads-ai.md](roads-ai.md) |

@@ -190,7 +190,7 @@ pub fn parts(b: &[u8]) {
 }
 
 pub fn world_anim(b: &[u8]) {
-    black_box(world_anim::WorldAnimations::parse(b).animations.len());
+    black_box(world_anim_data::WorldAnimations::parse(b).animations.len());
 }
 
 pub fn texture_anim(b: &[u8]) {
@@ -462,16 +462,16 @@ pub const TARGETS: &[Target] = &[
         Seed::Concat("GLOBAL/GLOBALB.BUN", &[0x8003_4602, 0x34607]),
         Seed::Concat("GLOBAL/GLOBALB.BUN", &[0x34A1C])
     ),
-    t!(world_anim, Seed::Concat(BUN_TRACK, &[world_anim::ENTITY, world_anim::INSTANCE, world_anim::BANK])),
+    t!(world_anim, Seed::Concat(BUN_TRACK, &[world_anim_data::ENTITY, world_anim_data::INSTANCE, world_anim_data::BANK])),
     t!(texture_anim, Seed::Chunks(BUN_STREAM, &[texture_anim::TEXTURE_ANIMATIONS])),
     t!(camera_tracks, Seed::Chunks(BUN_TRACK, &[camera_tracks::TYPED_CAMERAS, camera_tracks::ROUTE_CAMERAS])),
     t!(parameter_map, Seed::Concat(BUN_TRACK, &[parameter_map::PARAMETER_MAPS])),
     t!(
         smackable,
-        Seed::Chunks(BUN_TRACK, &[smackable::SCENERY_GROUPS, smackable::SCENERY_LINKS, smackable::OBJECT_INFOS]),
-        Seed::Chunks(BUN_STREAM, &[smackable::OBJECT_INSTANCES])
+        Seed::Chunks(BUN_TRACK, &[smackable_data::SCENERY_GROUPS, smackable_data::SCENERY_LINKS, smackable_data::OBJECT_INFOS]),
+        Seed::Chunks(BUN_STREAM, &[smackable_data::OBJECT_INSTANCES])
     ),
-    t!(eagl, Seed::Chunks(BUN_TRACK, &[world_anim::BANK])),
+    t!(eagl, Seed::Chunks(BUN_TRACK, &[world_anim_data::BANK])),
     t!(zam, Seed::File("CARS/COROLLA/PARTS_ANIMATIONS.bin")),
     t!(magazines, Seed::File("FRONTEND/MAGAZINES_FRONTEND.BIN"), Seed::File("FRONTEND/MAGAZINES_SHOWCASE.BIN")),
     t!(native_save, Seed::Text("save")),

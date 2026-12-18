@@ -40,6 +40,7 @@ pub mod formats {
     pub mod roads;
     pub mod scenery;
     pub mod smackable;
+    pub mod smackable_data;
     pub mod speech_banks;
     pub mod solid;
     pub mod texture;
@@ -51,6 +52,7 @@ pub mod formats {
     pub mod viv;
     pub mod vp6;
     pub mod world_anim;
+    pub mod world_anim_data;
     pub mod zam;
     pub mod zip;
 }

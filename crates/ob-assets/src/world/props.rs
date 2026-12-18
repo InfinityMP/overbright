@@ -4,7 +4,7 @@
 use glam::{Mat3, Mat4, Vec3};
 
 use ob_formats::formats::collision::CollisionVolume;
-use ob_formats::formats::smackable::{ObjectInfo, ObjectInstance, SceneryGroup};
+use ob_formats::formats::smackable_data::{ObjectInfo, ObjectInstance, SceneryGroup};
 
 use super::World;
 
