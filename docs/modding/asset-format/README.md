@@ -8,7 +8,7 @@ use it; the game reads the cars, car models, world sections and scenery, roads a
 > ([open-files.md](../open-files.md), [import.md](import.md) §4.3.1). Studio and its command-line tool
 > `overbright-studio-cli` use the same library for a mod's changes and checks ([studio.md](../studio.md),
 > [studio-cli.md](../studio-cli.md)), and the map editor for its run files ([runs.md](runs.md), `ob.run`). The web build
-> is planned, and so are the source paths, checks and tests the pages name as the place a rule will live, where they do
+> is planned ([#99](https://github.com/j0braun/overbright/issues/99)), and so are the source paths, checks and tests the pages name as the place a rule will live, where they do
 > not exist yet. Rules, ids and
 > numbers may still change before the first implementation; numbers marked [guess] or [est] are estimates.
 > The format's core library exists (`crates/ob-asset-format`: exact floats, names and digests, bundles, the
