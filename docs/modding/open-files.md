@@ -4,6 +4,8 @@ The original keeps its data in packed binary files. Overbright's asset format ke
 read and edit: text for numbers and tables, glTF for car models. This page says what is available now and how a mod
 uses it. The format itself is on [asset-format/](asset-format/README.md).
 
+Sounds and movies in open formats (WAV, FLAC, Ogg, Opus, MP3; AV1 in IVF, WebM, Matroska) are plain files a mod puts in `audio/` and `movies/`: [Sounds in a mod pack](pack-sounds.md) and [Replacement movies](replacement-movies.md).
+
 ## Two ways a mod reaches the data
 
 1. **Overlays, for every player.** A mod pack changes single values of the game's own records without carrying the

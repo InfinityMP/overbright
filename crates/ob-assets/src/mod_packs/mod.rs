@@ -23,6 +23,7 @@ mod layers;
 pub mod movies;
 mod road_layers;
 mod pack_export;
+pub mod sounds;
 mod report;
 pub mod strings;
 pub mod sidecar;

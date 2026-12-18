@@ -168,6 +168,20 @@ option off (no tone) and with the music folder gone (byte-identical to the optio
 (it needs the game files and a GPU); run it after a change to the movie screens, the pack movies or the own-music
 path.
 
+### Mod AV1 movies end to end (`pack_av1_e2e.sh OUTDIR [GAME]`, #96)
+
+The same mask, mixer and data folder, for a pack's AV1 movie. The movies are made from synthetic pictures
+(`crates/ob-assets/tests/media/make_big.py`: ffmpeg with SVT-AV1 and Opus, numpy), each frame showing its own number as 16
+black/white blocks. `--shot boot_intro` with `BOOT_AT` shows the boot's FMVOpening at that moment, the shot waiting for the decoder
+(`Player::set_lockstep`), and `av1_shot_check.py` reads the screenshot: the frame number, the movie's shape and its four
+coloured corners. It runs 1280x720 in 1280x720, 2560x1080 in 2560x1080, 5120x1440 in 5120x1440, and other shapes
+(16:9 in 21:9, 4:3, 1:1, 16:9 in 5:4) in other windows; `--flow movie` with `NFSU2_RATE=30|60|120|200` captures the movie's
+soundtrack on the offline mixer (identical at every rate); a cut file falls back to the original (the log line, the
+original's frame to the byte); the no-pack intro is the same on two runs. Not in the gate (game files and a GPU).
+The crate's own tests (`cargo test -p ob-assets --features av1 --lib media::`) cover the container, decoder, colour and
+player on synthetic files, with mutation tests for damaged files; `OB_AV1_BENCH=<file> cargo test --release -p ob-assets --features av1 --lib -- --ignored av1_decode_time`
+measures decode time. A decoder that stops (`NFSU2_DEV_MOVIE_FAULT=hang:N` or `die:N` after N packets, `NFSU2_DEV_MOVIE_STALL_MS` for a short limit; dev-harness builds only) is run with `--flow movie` (`NFSU2_FLOW_MOVIE_LOCKSTEP=0`, `NFSU2_FLOW_MOVIE_UNTIL_FALLBACK=1`, or `NFSU2_FLOW_MOVIE_SKIP=1` for Enter on a movie that never shows a picture): the script checks the log line and that the original plays. `studio_media_shots.sh OUTDIR` takes the Studio pictures of the Mod media chip and its dialog at 960x600, 1280x720 and 2560x1080. The pack sounds with the game files: `cargo test -p ob-audio --lib pack_sounds` (needs `NFSU2_ROOT`).
+
 ## Renamed shot targets
 
 The parity compares shots by name: a base binary draws a target under the name it knows. A renamed target is

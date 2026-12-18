@@ -211,6 +211,7 @@ pub struct Studio {
     pub strings_form: Option<super::strings_form::Dialog>,
     /// The Engine sounds dialogs (Use for a car, Add a recording).
     pub engine_form: Option<super::engine_form::Dialog>,
+    pub media_form: Option<super::media_form::Dialog>,
     /// Home's focused control (keyboard and pad): an index into [`Studio::home_targets`].
     pub home_focus: usize,
     /// How many of Home's mod rows the last frame had room for.
@@ -333,6 +334,7 @@ impl Studio {
             find_first: 0,
             strings_form: None,
             engine_form: None,
+            media_form: None,
             home_focus: 0,
             home_rows: 6,
             home_more: false,
@@ -757,6 +759,19 @@ impl Studio {
             }
             return;
         }
+        if self.media_form.is_some() {
+            self.nav.input = kind;
+            match b {
+                Pad::Up => self.media_form_key(egui::Key::ArrowUp, false),
+                Pad::Down => self.media_form_key(egui::Key::ArrowDown, false),
+                Pad::Left => self.media_form_key(egui::Key::ArrowLeft, false),
+                Pad::Right => self.media_form_key(egui::Key::ArrowRight, false),
+                Pad::A => self.media_form_key(egui::Key::Enter, false),
+                Pad::B => self.media_form_key(egui::Key::Escape, false),
+                _ => {}
+            }
+            return;
+        }
         if self.engine_form.is_some() {
             self.nav.input = kind;
             match b {
@@ -1154,6 +1169,12 @@ impl Studio {
                 None => self.verdict = Some(words::t(words::CHOOSE_AN_ENGINE_RECORDING).into()),
             },
             "browser.engine_add" => self.browser_act(browser::Act::AddEngine),
+            "browser.media_add" => self.browser_act(browser::Act::AddMedia),
+            "browser.media_remove" => match self.browser.media_remove_act() {
+                Some(a) => self.browser_act(a),
+                None => self.verdict = Some(words::t(words::MEDIA_CHOOSE_FILE).into()),
+            },
+            "browser.media_undo" => self.browser_act(browser::Act::RestoreMedia),
             "browser.watch" => match self.browser.watch_act() {
                 Some(a) => self.browser_act(a),
                 None => self.verdict = Some(words::t(words::CHOOSE_A_MODEL_TO_WATCH).into()),
@@ -1191,7 +1212,7 @@ impl Studio {
 
     /// Whether a dialog of the shell's own is up (it has the keys and the pad).
     pub fn dialog_up(&self) -> bool {
-        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.engine_form.is_some()
+        self.new_mod.is_some() || self.import.is_some() || self.strings_form.is_some() || self.engine_form.is_some() || self.media_form.is_some()
     }
 
     /// Open the Import dialog (the Mod page's Import row, File ▸ Import…, Ctrl+Shift+I): a file goes into the open
@@ -1306,6 +1327,76 @@ impl Studio {
             return;
         }
         self.engine_form = Some(super::engine_form::Dialog::add_recording());
+    }
+
+    /// Add a file: a sound, a speech line or a movie into the open mod.
+    pub fn media_form_open(&mut self) {
+        self.verdict = None;
+        if self.open_mod().is_none() {
+            self.verdict = Some(words::t(words::IMPORT_OPEN_A_MOD_FIRST).to_string());
+            return;
+        }
+        let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
+        self.media_form = Some(super::media_form::Dialog::new(game));
+    }
+
+    fn media_form_key(&mut self, key: egui::Key, shift: bool) {
+        use super::media_form::Ask;
+        let Some(d) = self.media_form.as_mut() else { return };
+        let ask = match key {
+            egui::Key::Tab => {
+                d.step(if shift { -1 } else { 1 });
+                None
+            }
+            egui::Key::ArrowDown => {
+                d.step(1);
+                None
+            }
+            egui::Key::ArrowUp => {
+                d.step(-1);
+                None
+            }
+            egui::Key::ArrowLeft => {
+                d.pick(-1);
+                None
+            }
+            egui::Key::ArrowRight => {
+                d.pick(1);
+                None
+            }
+            egui::Key::Enter => d.activate(),
+            egui::Key::Escape => Some(Ask::Cancel),
+            _ => None,
+        };
+        if let Some(a) = ask {
+            self.media_form_ask(a);
+        }
+    }
+
+    fn media_form_ask(&mut self, a: super::media_form::Ask) {
+        use super::media_form::Ask;
+        let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else {
+            self.media_form = None;
+            return;
+        };
+        let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
+        match a {
+            Ask::Cancel => self.media_form = None,
+            Ask::Add { file, audio, place } => match ob_studio::media_files::add(&dir, game.as_deref(), &file, audio.as_deref(), &place) {
+                Ok(done) => {
+                    self.media_form = None;
+                    self.browser.reload_media();
+                    self.mod_page.load(Some(&folder));
+                    self.verdict = Some(words::media_added(&done.place.describe(), &done.replaced));
+                }
+                Err(e) => {
+                    if let Some(d) = self.media_form.as_mut() {
+                        d.forget();
+                        d.failed = Some(e.why);
+                    }
+                }
+            },
+        }
     }
 
     fn engine_form_key(&mut self, key: egui::Key, shift: bool) {
@@ -2196,6 +2287,44 @@ impl Studio {
             }
             browser::Act::UseEngine { name } => self.engine_form_use(name),
             browser::Act::AddEngine => self.engine_form_add(),
+            browser::Act::AddMedia => self.media_form_open(),
+            browser::Act::RemoveMedia { rel } => {
+                let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else { return };
+                self.verdict = Some(match ob_studio::media_files::remove(&dir, &rel) {
+                    Ok(m) => {
+                        self.browser.reload_media();
+                        self.mod_page.load(Some(&folder));
+                        words::media_removed(&m.place)
+                    }
+                    Err(e) => e.why,
+                });
+            }
+            browser::Act::RestoreMedia => {
+                let Some((dir, folder)) = self.open_mod().map(|m| (m.dir.clone(), m.folder.clone())) else {
+                    self.verdict = Some(words::t(words::MEDIA_NO_MOD).into());
+                    return;
+                };
+                self.verdict = Some(match ob_studio::media_files::restore(&dir) {
+                    Ok(m) => {
+                        self.browser.reload_media();
+                        self.mod_page.load(Some(&folder));
+                        words::media_restored(&m.files)
+                    }
+                    Err(e) => e.why,
+                });
+            }
+            browser::Act::ExportMedia => {
+                let Some(dir) = self.open_mod().map(|m| m.dir.clone()) else {
+                    self.verdict = Some(words::t(words::MEDIA_NO_MOD).into());
+                    return;
+                };
+                let game = self.game.get_or_insert_with(ob_assets::qol::setup::game_root).clone();
+                let to = dir.join(".editor").join("reference").join("media");
+                self.verdict = Some(match ob_studio::media_files::export(&dir, game.as_deref(), &to) {
+                    Ok(f) => words::media_exported(f.len(), &to.display().to_string()),
+                    Err(e) => e,
+                });
+            }
             browser::Act::ExportArea => {
                 let Some(folder) = self.open_mod().map(|m| m.folder.clone()) else { return };
                 let Some(st) = self.editor.as_ref().and_then(|h| h.app.state.as_ref()) else { return };
@@ -3064,6 +3193,39 @@ impl Studio {
             }
             return;
         }
+        if self.media_form.is_some() {
+            // The dialog has the keys: Tab, the arrows up and down (left and right on the kind), Enter and Esc are its own;
+            // the rest types.
+            let on_kind = self.media_form.as_ref().is_some_and(|d| d.part() == super::media_form::Part::Kind);
+            let mut keys = vec![];
+            raw.events.retain(|e| match e {
+                egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if !modifiers.command
+                        && !modifiers.alt
+                        && (matches!(key, egui::Key::Tab | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::Enter | egui::Key::Escape)
+                            || on_kind && matches!(key, egui::Key::ArrowLeft | egui::Key::ArrowRight)) =>
+                {
+                    keys.push((*key, modifiers.shift));
+                    false
+                }
+                egui::Event::Key { modifiers, key, .. }
+                    if modifiers.command
+                        && !matches!(key, egui::Key::A | egui::Key::C | egui::Key::V | egui::Key::X | egui::Key::Z | egui::Key::Y) =>
+                {
+                    false
+                }
+                egui::Event::PointerButton { pressed: true, .. } => {
+                    self.nav.mouse();
+                    true
+                }
+                _ => true,
+            });
+            for (key, shift) in keys {
+                self.nav.input = InputKind::Keyboard;
+                self.media_form_key(key, shift);
+            }
+            return;
+        }
         if self.engine_form.is_some() {
             // The dialog has the keys: Tab, the arrows up and down (left and right on the levels), Enter and Esc
             // are its own; the rest types.
@@ -3235,6 +3397,9 @@ impl Studio {
         let mut watch_key = false;
         let mut engine_use_key = false;
         let mut engine_add_key = false;
+        let mut media_add_key = false;
+        let mut media_remove_key = false;
+        let mut media_undo_key = false;
         let looks_rows = self.on_looks_rows();
         let pick_armed = self.pick_armed();
         let mut pick_cancel = false;
@@ -3406,6 +3571,21 @@ impl Studio {
                 engine_add_key = true;
                 false
             }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.media_add", *key, modifiers) =>
+            {
+                media_add_key = true;
+                false
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.media_remove", *key, modifiers) =>
+            {
+                media_remove_key = true;
+                false
+            }
+            egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.media_undo", *key, modifiers) =>
+            {
+                media_undo_key = true;
+                false
+            }
             egui::Event::Key { key, pressed: true, modifiers, .. } if browser_rows && bindings::hit("browser.import", *key, modifiers) =>
             {
                 import_key = true;
@@ -3551,6 +3731,9 @@ impl Studio {
             (watch_key, "browser.watch"),
             (engine_use_key, "browser.engine_use"),
             (engine_add_key, "browser.engine_add"),
+            (media_add_key, "browser.media_add"),
+            (media_remove_key, "browser.media_remove"),
+            (media_undo_key, "browser.media_undo"),
         ] {
             if on {
                 self.nav.input = InputKind::Keyboard;
@@ -4038,6 +4221,13 @@ impl Studio {
                 self.engine_form_ask(a);
             }
         }
+        if self.media_form.is_some() {
+            let focused = self.nav.legend();
+            let ask = self.media_form.as_mut().and_then(|d| d.draw(ui, screen, focused));
+            if let Some(a) = ask {
+                self.media_form_ask(a);
+            }
+        }
         if self.import.is_some() {
             let dir = self.open_mod().map(|m| m.dir.clone()).unwrap_or_default();
             let focused = self.nav.legend();
@@ -4118,6 +4308,19 @@ impl Studio {
                             .clicked()
                         {
                             self.run_local("browser.engine_add");
+                        }
+                        ui.separator();
+                    }
+                    if (self.nav.workspace == Workspace::Browser || self.in_browser_dock()) && self.browser.query.kind == ob_studio::browser::Kind::Media {
+                        ui.separator();
+                        for (label, id) in [
+                            (words::MEDIA_ADD, "browser.media_add"),
+                            (words::MEDIA_REMOVE, "browser.media_remove"),
+                            (words::MEDIA_UNDO, "browser.media_undo"),
+                        ] {
+                            if ui.add(egui::Button::new(words::t(label)).shortcut_text(bindings::label(id))).clicked() {
+                                self.run_local(id);
+                            }
                         }
                         ui.separator();
                     }
@@ -5847,6 +6050,7 @@ impl Studio {
         let mut pick_stack: Option<super::stack::Key> = None;
         let mut pick_form: Option<super::strings_form::Mode> = None;
         let mut pick_engine: Option<bool> = None;
+        let mut pick_media: Option<&'static str> = None;
         egui::Area::new(egui::Id::unique("focus-menu"))
             .fixed_pos(at)
             .fade_in(false)
@@ -5924,6 +6128,19 @@ impl Studio {
                         }
                         ui.separator();
                     }
+                    if (self.nav.workspace == Workspace::Browser || self.in_browser_dock()) && self.browser.query.kind == ob_studio::browser::Kind::Media {
+                        ui.separator();
+                        for (label, id) in [
+                            (words::MEDIA_ADD, "browser.media_add"),
+                            (words::MEDIA_REMOVE, "browser.media_remove"),
+                            (words::MEDIA_UNDO, "browser.media_undo"),
+                        ] {
+                            if ui.add(egui::Button::new(words::t(label)).shortcut_text(bindings::label(id))).clicked() {
+                                pick_media = Some(id);
+                            }
+                        }
+                        ui.separator();
+                    }
                     if self.nav.workspace == Workspace::Data && self.data.kind == ob_studio::strings::KIND {
                         ui.separator();
                         if ui
@@ -5949,6 +6166,10 @@ impl Studio {
         if let Some(c) = pick {
             self.command(c, None);
             self.nav.level = Level::Row;
+        }
+        if let Some(id) = pick_media {
+            self.nav.level = Level::Row;
+            self.run_local(id);
         }
         if let Some(use_it) = pick_engine {
             self.nav.level = Level::Row;

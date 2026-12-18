@@ -246,7 +246,15 @@ impl Game {
             let k = h / (p.height().max(2).next_power_of_two() as f32);
             state.uv.insert(object, [0.0, (k - 0.001) / k, 1.0, 0.001 / k]);
         }
-        ob_menus::frontend::layout(&self.game_data.assets, package, &state, now)
+        let mut quads = ob_menus::frontend::layout(&self.game_data.assets, package, &state, now);
+        // A pack's movie in another shape than the screen's rectangle (16:9, 21:9, 1:1) keeps its own shape: the
+        // picture is fitted inside the rectangle with bars (the original's own movies fill it, as they always did).
+        if let Some(p) = m.player.as_ref().filter(|p| p.is_open_format() && !p.rgba.is_empty()) {
+            // The whole screen, in canvas units, when the window's size is known.
+            let screen = self.ui_frame().map(|f| (f.edges(ob_core::draw::ui_frame::Place::CENTRE), f.reach.0 / f.scale.0));
+            fit_movie(&mut quads, p.width(), p.height(), screen);
+        }
+        quads
     }
 
     /// The car lot's three rating bars (acceleration, top speed,
@@ -456,5 +464,41 @@ impl Game {
             ));
         }
         quads
+    }
+}
+
+/// Fits the movie's quad (the one that shows [`MOVIE_TEXTURE`]) to a picture of `w` x `h` pixels: as large as it goes inside
+/// the rectangle with the picture's own shape, centred. The rectangle is the quad's own, or, with the `screen` (the whole
+/// window in canvas units), the whole window: a 16:9 movie fills a 16:9 window, and the part beyond the 4:3 picture area is
+/// reached the way the front end's side strips are (`Place::stretch`: the ends move out by the front end's reach, `screen`'s
+/// second value, and the quad is not clipped to the canvas).
+fn fit_movie(quads: &mut [Quad], w: usize, h: usize, screen: Option<((glam::Vec2, glam::Vec2), f32)>) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    for q in quads.iter_mut().filter(|q| q.texture == Some(MOVIE_TEXTURE)) {
+        let (mut lo, mut hi) = (q.rect[0].min(q.rect[1]), q.rect[0].max(q.rect[1]));
+        // How far the window's edge is beyond the canvas's, on each side (canvas units).
+        let mut reach = 0.0;
+        if let Some(((a, b), moved)) = screen {
+            (lo, hi) = (a, b);
+            reach = moved.max(0.0);
+        }
+        let (rw, rh) = (hi.x - lo.x, hi.y - lo.y);
+        if rw <= 0.0 || rh <= 0.0 || q.angle != 0.0 {
+            continue;
+        }
+        let picture = w as f32 / h as f32;
+        let (nw, nh) = if picture > rw / rh { (rw, rw / picture) } else { (rh * picture, rh) };
+        let c = (lo + hi) * 0.5;
+        let half = glam::Vec2::new(nw, nh) * 0.5;
+        let (mut a, mut b) = (c - half, c + half);
+        if reach > 0.0 {
+            // The ends are moved out by `reach` again when drawn: ask for them that much in.
+            a.x += reach;
+            b.x -= reach;
+            q.place.stretch = true;
+        }
+        q.rect = if q.rect[0].x <= q.rect[1].x && q.rect[0].y <= q.rect[1].y { [a, b] } else { [b, a] };
     }
 }

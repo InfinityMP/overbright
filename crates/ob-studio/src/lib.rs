@@ -31,6 +31,7 @@ pub mod data;
 pub mod extensions;
 pub mod dyno;
 pub mod engine_sounds;
+pub mod media_files;
 pub mod history;
 pub mod import;
 pub mod keys;

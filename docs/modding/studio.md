@@ -12,7 +12,7 @@ overbright-studio --shot out.png [--size WxH] [--scale F] [--mod <folder>] [--ma
                   [--workspace home|world|races|looks|browser|runs|hud|bench|cars|career|mod|settings|changes|data|agents|automation|conflicts|extensions|saves] [--input mouse|keyboard|xbox|playstation|deck]
                   [--focus rail|address|toolbar|left|view|right|bottom] [--drawer] [--access high-contrast,reduced-motion,perf,ui=150] [--files] [--warning] [--open-row]
                   [--find] [--address] [--select N] [--preview N] [--row N] [--places] [--keys N [--keys-clash]] [--job WORDS]
-                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--tutorial N] [--race-tutorial N]
+                  [--right-tab inspector|history|help|browser|agents] [--bottom-tab agents] [--install-from PATH] [--saves-profiles DIR] [--saves-work DIR] [--saves-open NAME] [--saves-section career|cars|unlocks|stats|settings|compare] [--saves-edit FIELD=VALUE] [--saves-against profile|backup|NAME] [--saves-apply] [--saves-last] [--editor-tab telemetry|performance|difference] [--tool select|move|rotate|checkpoint|start|finish|grid] [--view 3d|street|whole|top] [--light work|game] [--tab browser|validation|race|simulate|log] [--lamp ID] [--added ID] [--sim stream.txt[,more.txt…][@seconds[:car[:chase]]]] [--hover simulate|drive-here|test-race] [--dialog how-to-test|controls] [--camera x,y,z[,yaw,pitch]] [--new-mod NAME] [--import FILE] [--add-language NAME] [--add-string LABEL] [--engine-use RECORDING [--engine-car CAR]] [--engine-add FILE] [--media-add FILE [--media-kind sound|speech|movie] [--media-place PARTS]] [--tutorial N] [--race-tutorial N]
                   [--collision off|invisible|all] [--districts] [--district N] [--roads] [--road KEY]
                   [--shading game|textured|unlit|vertex|wire] [--popout runs|log|browser|view]
                   [--search WORDS] [--kind models|textures|sounds|strings|menus|fonts|animations|magazines|movies|speech]
@@ -25,7 +25,7 @@ overbright-studio --version
 mod's folder name there or the path of any mod's folder ([Getting started](studio-start.md#starting-it)). `--region <code>` opens the mod on that region (the one on the map mod's own settings when it is left out). `--select N`
 selects placement N in World (on Changes: focuses value row N); `--roads` shows the roads to edit, `--road KEY` with one selected (its number or an added road's id); `--preview N` shows Changes row N in World or Races with its
 change drawn against the original; `--import FILE` shows the Import dialog with FILE typed; `--new-mod NAME` shows the New mod dialog with NAME
-typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed; `--engine-use RECORDING` (with `--engine-car CAR` typed) and `--engine-add FILE` show the Engine sounds dialogs. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
+typed; `--add-language NAME` and `--add-string LABEL` show the Strings tab's Add language and Add string dialogs with it typed; `--engine-use RECORDING` (with `--engine-car CAR` typed) and `--engine-add FILE` show the Engine sounds dialogs, `--media-add FILE` the Mod media one. `--files` folds the Mod page's Files open, `--warning` shows its "Made from the original game" question.
 `--tutorial N` shows *Your first mod* at step N (1 to 5; 6 is the last card), `--race-tutorial N` *Make your first
 race* at step N (1 to 6; 7 is the last card). `--row N` focuses the focused
 area's N-th control, `--places` opens the places under ← (after World and Mod), `--job WORDS` shows a running
@@ -332,7 +332,7 @@ search.
 Ctrl+4 (MAKE ▸ Browser, `ob://<mod id>/@browser`) searches the game's assets of the region the open mod is edited
 on: its models (the solids the region draws) and its textures, by name across both kinds. Type words of a name (all
 must be in it), a hash (`0x1A2B3C4D`) or `section:1407` (what is placed or seen in that streaming section). The chips
-under the field pick the kind (All, Models, Textures, Sounds, Strings, Menus, Fonts, Animations, Magazines, Movies, Speech, Engine sounds, each with how many the words find; the chips run on to a second line when they do not fit one) and that kind's filter:
+under the field pick the kind (All, Models, Textures, Sounds, Strings, Menus, Fonts, Animations, Magazines, Movies, Speech, Engine sounds, Mod media, each with how many the words find; the chips run on to a second line when they do not fit one) and that kind's filter:
 models by category (the prop browser's), textures by use (In use, Unused, Animated, Large).
 
 Every result says where it is used, worked out once from the loaded region and kept while it stays the same: a
@@ -434,6 +434,28 @@ granular player reads at each rpm, the curve the bench sweeps along.
   its file (`AUD.5`). A FLAC recording (16-bit mono, with its tables in the TOML file, audio.md §3.3) written by
   hand is listed and swept the same way. A pack exported from the mod carries the recordings and the assignment.
 - `engine list` prints the list with the same words.
+
+### Mod media
+
+The Mod media chip lists the open mod's own sound and movie files in open formats (`audio/sounds`, `audio/speech`,
+`movies`; [Sounds in a mod pack](pack-sounds.md), [Replacement movies](replacement-movies.md)): each file's place (the
+bank and sound, the speech line, the movie), what it holds (format, rate, length; an AV1 movie's size, frame rate and
+sound) and a check. The check reads the file the way the game reads it and looks the place up in the game's own files,
+so a file the game would ignore says why (a broken file, a bank the game does not have, a number past the bank's last
+sound). Search by place or file name.
+
+- **Add a file….** (Ctrl+Shift+M, the buttons, the pad's X menu) opens a dialog: what it replaces (a sound, a speech line
+  or a movie; ← → or the chips), the file, and the place (bank and sound number; bank, entry and line; the movie's name
+  and, for an IVF, its soundtrack file). The line under the fields reads the file as you type and says what it is or why
+  it is refused; Add is `media add`, and nothing is written before it.
+- **Take out / Put back.** Take out (Ctrl+Shift+T on a file, or the button) moves the file, and an IVF movie's soundtrack file
+  with it, to `.editor/media-removed/`; Put back (Ctrl+Shift+R) returns the last removal, and again for the one before.
+  They are `media remove --file …` and `media restore`. Nothing is deleted.
+- **Export all.** (Ctrl+E) writes every media file of the mod, with its folders, to `.editor/reference/media/`; it is
+  `media export --to <folder>`.
+- `media list` and `media check` print the list and the checks with the same words; `--shot` shows the dialog with
+  `--media-add FILE` (and `--media-kind`, `--media-place`).
+
 
 ↑ ↓ and Tab move over the chips and results, ← → change a chip (in the results they move in the search field), Esc
 (B) goes back. Cars and regions the mod is not edited on are not indexed yet.

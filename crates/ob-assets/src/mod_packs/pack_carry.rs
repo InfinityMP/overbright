@@ -105,8 +105,8 @@ pub(super) fn world_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The replacement movies of the mod (`movies/<name>.vp6`, kept when they read as a movie with video frames), see
-/// [`super::movies`].
+/// The replacement movies of the mod (`movies/<name>.vp6`, `.ivf`, `.webm`, `.mkv`, kept when they read as a movie that
+/// plays, and the sound file beside an IVF), see [`super::movies`].
 pub(super) fn movie_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     walk(
@@ -114,10 +114,40 @@ pub(super) fn movie_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
         super::movies::DIR,
         0,
         &|n, p| {
-            n.to_ascii_lowercase().ends_with(".vp6")
-                && std::fs::read(p).ok().and_then(|b| crate::movie::Movie::parse(b).ok()).is_some_and(|m| !m.frames.is_empty())
+            let lower = n.to_ascii_lowercase();
+            let ext = lower.rsplit_once('.').map_or("", |x| x.1);
+            if ext == "vp6" {
+                std::fs::read(p).ok().and_then(|b| crate::movie::Movie::parse(b).ok()).is_some_and(|m| !m.frames.is_empty())
+            } else if super::movies::is_av1_name(p) {
+                super::movies::open_file(p).is_ok()
+            } else if crate::media::audio::EXTENSIONS.contains(&ext) {
+                // A soundtrack: beside an IVF of the same name, and a sound that plays.
+                let stem = &n[..n.len() - ext.len() - 1];
+                p.parent().and_then(|d| ob_core::dir_order::find_ci(d, &format!("{stem}.ivf"), ob_core::dir_order::Kind::File)).is_some()
+                    && crate::media::audio::probe(p, &crate::media::Limits::SOUND).is_ok()
+            } else {
+                false
+            }
         },
         &mut out,
     );
+    out
+}
+
+/// The sounds of the mod in open formats (`audio/sounds/<folder>/<bank>/<n>.<ext>`, `audio/speech/<bank>/<entry>_<n>.<ext>`)
+/// that play, see [`super::sounds`].
+pub(super) fn sound_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for it in super::sounds::list_dir(dir, "") {
+        let Ok(rel) = it.path.strip_prefix(dir) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if ob_asset_format::names::logical_path(&rel, false).is_ok()
+            && crate::media::audio::probe(&it.path, &super::sounds::LIMITS).is_ok()
+            && it.path.metadata().is_ok_and(|m| m.len() <= ob_map::tools::map::share::MAX_BYTES)
+            && let Ok(b) = std::fs::read(&it.path)
+        {
+            out.push((rel, b));
+        }
+    }
     out
 }

@@ -1,5 +1,5 @@
 //! The rate gate's flows (docs/developing/checks.md "Rate gate"): `--flow menus`,
-//! `--flow garage`, `--flow scenes`. Each is a fixed script of keys at
+//! `--flow garage`, `--flow scenes`, `--flow movie`. Each is a fixed script of keys at
 //! world-update (tick) indices, driven tick by tick (`ticks::Frames`) in
 //! drawn frames on the rate run's schedule (`NFSU2_RATE`; without it 1/60 s
 //! frames), every frame's draw-side state updates included
@@ -19,6 +19,8 @@ enum Op {
     Tap(KeyCode),
     Set(fn(&mut Game) -> Result<()>),
     TapWhile(KeyCode, fn(&Game) -> bool, u32),
+    /// Ticks, a little wall time apart, until the test holds or `max` ticks went by (a check of something that takes real time).
+    Until(fn(&Game) -> bool, u64),
 }
 
 /// Runs `script` (ticks to wait before each step, the step), then `tail`
@@ -40,6 +42,14 @@ fn run(game: &mut Game, name: &str, script: &[(u64, Op)], tail: u64) -> Result<(
         match op {
             Op::Tap(k) => tap(game, *k),
             Op::Set(f) => f(game)?,
+            Op::Until(test, max) => {
+                let mut n = 0;
+                while !test(game) && n < *max {
+                    wait(game, 1)?;
+                    std::thread::sleep(std::time::Duration::from_millis(4));
+                    n += 1;
+                }
+            }
             Op::TapWhile(k, test, max) => {
                 let mut n = 0;
                 while test(game) && n < *max {
@@ -190,4 +200,48 @@ pub(crate) fn flow_scenes(game: &mut Game) -> Result<()> {
     };
     let script = [(0, Op::Set(career)), (480, Op::Set(dyno)), (360, Op::Set(race)), (420, Op::Set(gas))];
     run(game, "scenes", &script, 300)
+}
+
+/// `--flow movie`: the boot's FMVOpening on the movie screen (a mod pack's movie when `NFSU2_TRY_PACK` mounts one), played
+/// through the movie tick for `NFSU2_FLOW_MOVIE_TICKS` ticks (default 120, of 1/60 s) on the rate run's schedule, with the
+/// decoder waited for at every tick (the picture and the sound are then a function of the clock alone, so the same at 30, 60,
+/// 120 and 200 frames a second). `NFSU2_AUDIO_WAV` captures the movie's sound.
+pub(crate) fn flow_movie(game: &mut Game) -> Result<()> {
+    // `NFSU2_FLOW_MOVIE_LOCKSTEP=0`: the game's own mode (the decoder is not waited for), as a player has it.
+    let movie: fn(&mut Game) -> Result<()> = |g| {
+        let mut m = crate::flow::movies::MovieScreen::new(&g.game_data.root, 0, &["FMVOpening"]);
+        if let Some(p) = m.player.as_mut() {
+            p.set_lockstep(std::env::var("NFSU2_FLOW_MOVIE_LOCKSTEP").as_deref() != Ok("0"));
+        }
+        println!("movie: {}", m.player.as_ref().map_or("none".to_string(), |p| format!("{}x{} {}", p.width(), p.height(), if p.is_open_format() { "AV1" } else { "EA" })));
+        g.mode = Mode::Menu(Menu::Movie(m));
+        Ok(())
+    };
+    // What the screen has now: which kind of movie plays and whether it fell back (a decoder that stopped).
+    fn state(g: &Game) -> String {
+        match &g.mode {
+            Mode::Menu(Menu::Movie(m)) => format!(
+                "{}, fell back {}, finished {}",
+                m.player.as_ref().map_or("no player", |p| if p.is_open_format() { "AV1" } else { "EA" }),
+                m.fell_back,
+                m.done
+            ),
+            other => format!("left the movie screen for {}", flow_mode(other)),
+        }
+    }
+    let report: fn(&mut Game) -> Result<()> = |g| {
+        println!("movie-end: {}", state(g));
+        Ok(())
+    };
+    let fell: fn(&Game) -> bool = |g| matches!(&g.mode, Mode::Menu(Menu::Movie(m)) if m.fell_back);
+    let ticks = std::env::var("NFSU2_FLOW_MOVIE_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
+    if std::env::var("NFSU2_FLOW_MOVIE_SKIP").as_deref() == Ok("1") {
+        // A movie that never shows a picture (NFSU2_DEV_MOVIE_FAULT=hang:0): Enter skips it long before the stall limit.
+        return run(game, "movie", &[(0, Op::Set(movie)), (60, Op::Tap(KeyCode::Enter)), (60, Op::Set(report))], 0);
+    }
+    if std::env::var("NFSU2_FLOW_MOVIE_UNTIL_FALLBACK").as_deref() == Ok("1") {
+        // Played until the pack's movie stops and the original takes over (at most `ticks` ticks), then 120 ticks of the original.
+        return run(game, "movie", &[(0, Op::Set(movie)), (0, Op::Until(fell, ticks)), (120, Op::Set(report))], 0);
+    }
+    run(game, "movie", &[(0, Op::Set(movie)), (ticks, Op::Set(report))], 0)
 }

@@ -8,6 +8,8 @@ bitstreams as they are (codec passthrough): the video in an IVF file, the sound 
 interleave recorded, so the original file can be rebuilt byte for byte. Re-encoding would lose quality (VP6 is
 lossy, and no VP6 encoder is freely available), and decoding to lossless video grows the data 7–12× (§5).
 
+Mod packs can also bring AV1 movies in IVF, WebM or Matroska files, played beside the VP6 ones (see [replacement-movies.md](../replacement-movies.md)); this page is about the original's format.
+
 Schemas: [`movie`](schemas/movie.schema.json), [`movie-table`](schemas/movie-table.schema.json). Examples:
 [`examples/movies/`](examples/movies/).
 

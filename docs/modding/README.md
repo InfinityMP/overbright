@@ -27,6 +27,7 @@ art; every pack is one you add yourself.
 | Page | What it covers |
 |---|---|
 | [Sound packs](sound-packs.md) | Engine and car sound packs in the game folder, the Car Sound Tuner setting, and what to check when a pack is not heard. |
+| [Sounds in a mod pack](pack-sounds.md) | A mod pack's own speech, ambience, menu and effect sounds in WAV, FLAC, Ogg or MP3 in place of the game's, with the original's volume, looping and place. |
 | [Replacement movies](replacement-movies.md) | A mod pack's own video in place of one of the game's movies (intro, scenes, tutorials), and what happens when the file does not play. |
 
 ## Race mods

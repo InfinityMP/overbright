@@ -108,7 +108,11 @@ pub struct FeSounds {
 
 impl FeSounds {
     pub fn load(root: &Path) -> Option<FeSounds> {
-        let read = |p: &str| Bank::parse(ob_core::game_fs::read(root, p).ok()?);
+        let read = |p: &str| {
+            let mut b = Bank::parse(ob_core::game_fs::read(root, p).ok()?)?;
+            super::banks::cache::apply_pack_sounds(&mut b, p);
+            Some(b)
+        };
         Some(FeSounds { common: read("SOUND/GLOBAL/FE_COMMON_MB.abk")?, fe: read("SOUND/FE/FE_MB.abk")?, cache: HashMap::new() })
     }
 

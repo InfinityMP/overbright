@@ -462,9 +462,47 @@ impl Bank {
         (!r.is_empty()).then_some((key, r))
     }
 
+    /// The bank's name (`UG2_Speech`): the stem of its `.big`.
+    pub fn name(&self) -> &str {
+        let n = self.big.rsplit('/').next().unwrap_or(&self.big);
+        n.rsplit_once('.').map_or(n, |x| x.0)
+    }
+
+    /// A mod pack's replacement for record `record` of the entry `id` (`audio/speech/<bank>/<id>_<record>.<ext>`,
+    /// docs/modding/pack-sounds.md): the file's samples in −1..1, mono or stereo, at its rate. The line is picked as
+    /// the original picks it (selection runs on the original's records); only what is played changes. None with no pack
+    /// that has the line, or a file that does not decode (logged once).
+    fn pack_line(&self, id: u16, record: usize) -> Option<crate::audio::schl::Pcm> {
+        use ob_assets::mod_packs::sounds;
+        let roots = ob_assets::mod_packs::overlay_roots();
+        if roots.is_empty() {
+            return None;
+        }
+        let name = self.name();
+        let (pack, file) = sounds::speech_files(&roots, name).remove(&(u32::from(id), record as u32))?;
+        match sounds::load(&file) {
+            Ok(l) => {
+                static SAID: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+                let mut said = SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                if !said.contains(&file) {
+                    said.push(file.clone());
+                    log::info!("speech {name} {id:#x}/{record}: replaced by {} from mod pack {pack}", file.display());
+                }
+                Some(crate::audio::schl::Pcm { rate: l.rate, channels: l.channels as u8, samples: l.samples.to_vec() })
+            }
+            Err(e) => {
+                log::warn!("speech {name} {id:#x}/{record}: {} of mod pack {pack} cannot be played ({e}); the original line plays", file.display());
+                None
+            }
+        }
+    }
+
     /// Read and decode record `r` of entry `entry`.
     pub fn decode(&self, viv: &Viv, entry: u32, r: usize) -> Option<crate::audio::schl::Pcm> {
         let e = self.entry(entry)?;
+        if let Some(p) = self.pack_line(e.id, r) {
+            return Some(p);
+        }
         let (off, size) = e.range(r)?;
         let ve = viv.find(&self.big)?;
         let data = viv.read_range(ve, off as u64, size as usize)?;

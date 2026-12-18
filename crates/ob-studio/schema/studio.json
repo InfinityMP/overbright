@@ -4953,6 +4953,131 @@
       ]
     },
     {
+      "name": "media.list",
+      "kind": "read",
+      "summary": "List the sounds, speech lines and movies in open formats the mod brings (audio/sounds, audio/speech, movies), what each is, and whether the game would use it",
+      "args": [
+        {
+          "key": "text",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Words of the place or file (all must be in it)"
+        }
+      ]
+    },
+    {
+      "name": "media.check",
+      "kind": "read",
+      "summary": "Check the mod's sound and movie files: each must play (format, size and length limits) and name a place the game has; the exit code says whether every file passes",
+      "args": [
+        {
+          "key": "text",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Words of the place or file (all must be in it)"
+        }
+      ]
+    },
+    {
+      "name": "media.add",
+      "kind": "run",
+      "summary": "Add a sound (WAV, FLAC, Ogg Vorbis, Ogg Opus, MP3), a speech line or a movie (AV1 in IVF, WebM or Matroska, or the original's VP6) in place of one of the game's, after reading it and checking the place in the game",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The file to add"
+        },
+        {
+          "key": "kind",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "sound (a sound of a sound bank), speech (a line of a speech bank) or movie"
+        },
+        {
+          "key": "bank",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "sound: the bank below SOUND as the Sounds chip shows it (IG_GLOBAL/FX_Rain_MB); speech: UG2_Speech or nisaudio"
+        },
+        {
+          "key": "slot",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "sound: the sound's number in the bank"
+        },
+        {
+          "key": "entry",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "speech: the entry's id (decimal or 0x…)"
+        },
+        {
+          "key": "record",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "speech: the line's number in the entry"
+        },
+        {
+          "key": "name",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "movie: the game's name for it (Scene01, ealogo)"
+        },
+        {
+          "key": "audio",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "movie in IVF: the soundtrack file (WAV, FLAC, Ogg, Opus, MP3)"
+        }
+      ]
+    },
+    {
+      "name": "media.remove",
+      "kind": "run",
+      "summary": "Take one of the mod's sound or movie files out of the mod (an IVF movie's soundtrack file goes with it); it waits under .editor/media-removed and media restore puts it back",
+      "args": [
+        {
+          "key": "file",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The file as media list names it (audio/sounds/FE/FE_MB/3.wav)"
+        }
+      ]
+    },
+    {
+      "name": "media.restore",
+      "kind": "run",
+      "summary": "Put back the files the last media remove took out (refused while the mod has a file at one of their places)",
+      "args": []
+    },
+    {
+      "name": "media.export",
+      "kind": "run",
+      "summary": "Copy the mod's own sound and movie files into a folder, keeping their names under audio/ and movies/",
+      "args": [
+        {
+          "key": "to",
+          "type": "text",
+          "required": "yes",
+          "merge": false,
+          "label": "The folder to write"
+        }
+      ]
+    },
+    {
       "name": "engine.list",
       "kind": "read",
       "summary": "List the engine recordings, the game's and the mod's, with their rpm range and the cars that play them, as the Browser's Engine sounds chip does",

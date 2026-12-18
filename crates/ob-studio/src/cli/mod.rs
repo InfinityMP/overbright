@@ -26,6 +26,7 @@ pub mod bench;
 pub mod dyno;
 pub mod saves;
 pub mod engine;
+pub mod media;
 pub mod find;
 pub mod cars;
 pub mod career;
@@ -293,6 +294,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "browser.import" => with_mod(line, |m| browser::import(line, env, &m.dir)),
         "engine.list" | "engine.sweep" => engine::run(cmd.name, line, env, line.flag("mod").filter(|d| !d.is_empty()).map(PathBuf::from)),
         "engine.add" | "engine.assign" => with_mod(line, |m| engine::run(cmd.name, line, env, Some(m.dir.clone()))),
+        "media.list" | "media.check" | "media.add" | "media.remove" | "media.restore" | "media.export" => with_mod(line, |m| media::run(cmd.name, line, env, &m.dir)),
         "looks.open" | "looks.import" | "looks.watch" | "looks.list" => {
             with_mod(line, |m| crate::cli::looks::run(cmd.name, line, env, m))
         }

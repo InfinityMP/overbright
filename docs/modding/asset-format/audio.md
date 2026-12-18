@@ -250,6 +250,14 @@ image. A reader MUST check it against the image (`AUD.2`).
 
 #### 3.2.3 `sound` (override; mod packs)
 
+> **Shipped in 0.12 (#96): the file form.** Overbright 0.12 reads a pack's replacement sounds as plain audio files in the
+> places [pack-sounds.md](../pack-sounds.md) names (`audio/sounds/<folder>/<bank>/<slot>.<ext>`,
+> `audio/speech/<bank>/<entry>_<record>.<ext>`), with no TOML beside them. It reads WAV, FLAC, Ogg Vorbis, Ogg Opus and MP3
+> (not only the FLAC profile of §3.8), 1–2 channels, 8,000–192,000 Hz. A bank sound is mixed down to one channel and loops the whole
+> file when the original slot loops (`replace` with `loop` as the slot's own); a speech line keeps its channels. `disabled` and
+> `merge` are not read yet. The TOML form below stays the target of the tooling that comes with the layered format.
+
+
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
 | `slot` | u16 | – | yes | – | The slot overridden (the list's key). |
@@ -652,7 +660,7 @@ New audio in packs and community base sets is FLAC as RFC 9639 defines it, withi
 | Size | ≤ 1 GiB per file; ≤ 2³¹ frames |
 | Recommended | the streamable subset (RFC 9639 §7), blocks ≤ 4,608 samples, no tag blocks or other non-FLAC data |
 
-Lossy formats (Ogg Vorbis, Opus) are reserved for a later minor version (§9).
+Lossy formats (Ogg Vorbis, Opus, MP3) are read by Overbright 0.12 from the file form of §3.2.3 and are still reserved for the layered format (§9).
 
 ## 4. Layering
 

@@ -605,7 +605,13 @@ fn zip() -> Vec<u8> {
 }
 
 fn text_seeds(kind: &str) -> Vec<Vec<u8>> {
+    // The synthetic media of crates/ob-assets/tests/media (made by make_fixtures.py; no game file).
+    let media = |names: &[&str]| -> Vec<Vec<u8>> {
+        names.iter().map(|n| std::fs::read(format!("{}/crates/ob-assets/tests/media/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap()).collect()
+    };
     match kind {
+        "media_audio" => media(&["tone.flac", "tone.ogg", "tone.opus", "tone.mp3"]),
+        "media_movie" => media(&["bars.ivf", "bars.webm", "bars.mkv", "bars_flac.mkv"]),
         "tpf" => vec![zip(), b"0x12345678|SPEED2.EXE_0x12345678.dds\n0xABCDEF01|x.dds\n".to_vec()],
         "texwizard" => vec![
             br#"{ "textures": [ [ "ROAD", "_ROAD" ], [ "0x1234ABCD", "0xBEEF" ], ], // a comment

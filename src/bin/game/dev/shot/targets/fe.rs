@@ -234,6 +234,8 @@ pub(super) fn boot_ealogo(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     if let Mode::Menu(Menu::Movie(m)) = &mut mode
         && let Some(p) = m.player.as_mut()
     {
+        // A pack's AV1 movie waits for its decoder, so the picture is the one due at that moment.
+        p.set_lockstep(true);
         p.advance(at);
     }
     Ok(mode)

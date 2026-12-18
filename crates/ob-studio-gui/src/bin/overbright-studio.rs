@@ -89,6 +89,10 @@ struct Cli {
     engine_use: Option<String>,
     engine_car: Option<String>,
     engine_add: Option<String>,
+    /// The Mod media chip's Add a file dialog open (a `--shot`), with this file typed; `--media-kind sound|speech|movie` and `--media-place` (bank, entry, record or name, separated by commas) fill the rest.
+    media_add: Option<String>,
+    media_kind: Option<String>,
+    media_place: Option<String>,
     /// The first tutorial ("Your first mod") at this step (1 … 5, 6: the last card) on the open mod (a `--shot`).
     tutorial: Option<usize>,
     /// The race tutorial at this step (1 … 6, 7: the last card) on the open mod (a `--shot`).
@@ -269,6 +273,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Cli> {
             "--engine-use" => c.engine_use = Some(val("--engine-use")?),
             "--engine-car" => c.engine_car = Some(val("--engine-car")?),
             "--engine-add" => c.engine_add = Some(val("--engine-add")?),
+            "--media-add" => c.media_add = Some(val("--media-add")?),
+            "--media-kind" => c.media_kind = Some(val("--media-kind")?),
+            "--media-place" => c.media_place = Some(val("--media-place")?),
             "--race-tutorial" => {
                 let n: usize = val("--race-tutorial")?.parse()?;
                 if !(1..=7).contains(&n) {
@@ -704,6 +711,7 @@ fn run_shot(cli: &Cli) -> Result<()> {
             Some("movies") => s.browser.query.kind = Kind::Movies,
             Some("speech") => s.browser.query.kind = Kind::Speech,
             Some("engines") => s.browser.query.kind = Kind::Engines,
+            Some("media") => s.browser.query.kind = Kind::Media,
             _ => {}
         }
         shot::frames(&mut s, size, scale, 2);
@@ -803,6 +811,13 @@ fn run_shot(cli: &Cli) -> Result<()> {
         s.engine_form_add();
         if let Some(d) = s.engine_form.as_mut() {
             d.first = file.clone();
+        }
+    }
+    if let Some(file) = &cli.media_add {
+        s.media_form_open();
+        if let Some(d) = s.media_form.as_mut() {
+            d.file = file.clone();
+            d.set_place(cli.media_kind.as_deref().unwrap_or("sound"), cli.media_place.as_deref().unwrap_or_default());
         }
     }
     let gpu = pollster::block_on(Gpu::new(None, Gpu::new_instance()))?;

@@ -424,6 +424,28 @@ pub fn speech_bank(d: &[u8]) {
     black_box(bank.fit(&speech::lines::outrun(8, 1)));
 }
 
+/// A pack's sound file (any of the formats of `ob_assets::media::audio`): decoded whole under the limits.
+pub fn media_audio(b: &[u8]) {
+    let l = ob_assets::media::Limits::SOUND;
+    black_box(ob_assets::media::audio::decode_bytes(b.to_vec(), &l).map(|p| p.samples.len()));
+}
+
+/// A pack's movie file (IVF, WebM, Matroska): the container read to its end, and the AV1 pictures of its first packets decoded.
+pub fn media_movie(b: &[u8]) {
+    let l = ob_assets::media::Limits::MOVIE;
+    let opts = ob_assets::media::player::Options { threads: 1, frame_delay: 1, limits: l, stall: ob_assets::media::player::STALL_LIMIT };
+    if let Ok(mut m) = ob_assets::media::player::Av1Movie::open_bytes(b.to_vec(), None, &opts) {
+        m.set_lockstep(true);
+        let mut rgba = Vec::new();
+        let mut t = 0.0;
+        while !m.finished(t) && t < 1.0 {
+            m.advance(t, &mut rgba);
+            black_box(m.audio(t, 0.5).map(|a| a.2.len()));
+            t += 0.04;
+        }
+    }
+}
+
 macro_rules! t {
     ($n:ident, $($s:expr),*) => { Target { name: stringify!($n), seeds: &[$($s),*], run: $n } };
 }
@@ -499,6 +521,8 @@ pub const TARGETS: &[Target] = &[
     t!(globalb, Seed::File("GLOBAL/GLOBALB.BUN"), Seed::Top("GLOBAL/GLOBALB.BUN")),
     t!(dds, Seed::Text("dds")),
     t!(obpack, Seed::Text("obpack")),
+    t!(media_audio, Seed::Text("media_audio")),
+    t!(media_movie, Seed::Text("media_movie")),
     t!(abk, Seed::File("SOUND/NOS/Nitrous_00_MB.abk"), Seed::File("SOUND/FE/FE_MB.abk")),
     t!(schl, Seed::Viv("SDATA/sdat.viv", b"SCHl")),
     t!(ealayer3, Seed::Viv("SDATA/sdat.viv", b"SCHl")),

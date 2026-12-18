@@ -47,6 +47,7 @@ pub enum Data {
     Movie(Movie),
     Speech(Speech),
     Engine(Engine),
+    Media(MediaFile),
 }
 
 /// A menu's preview: its quads on the 640 × 480 canvas, back to front.
@@ -172,6 +173,51 @@ pub struct Engine {
     pub frames: u32,
 }
 
+/// One sound or movie file of the open mod.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaFile {
+    /// Relative to the mod folder (what `media remove --file` takes).
+    pub rel: String,
+    /// `sound`, `speech` or `movie`.
+    pub kind: &'static str,
+    /// The file plays and names a place the game has.
+    pub plays: bool,
+}
+
+/// The open mod's sound and movie files ([`crate::media_files::list`]), checked against the game folder when there is one.
+pub fn media(mod_dir: &std::path::Path, game: Option<&std::path::Path>) -> Vec<Item> {
+    crate::media_files::list(mod_dir, game).iter().map(media_item).collect()
+}
+
+/// One file as a viewer item.
+pub fn media_item(f: &crate::media_files::Item) -> Item {
+    // The row says what the file holds, or that the game would not use it; its file name is in the facts (and searched).
+    let line = match &f.problem {
+        None => f.what.clone(),
+        Some(_) => "the game would not use it".to_string(),
+    };
+    let mut facts = vec![
+        ("Replaces", f.place.describe()),
+        ("File", f.rel.clone()),
+        ("Size", format!("{} bytes", f.bytes)),
+        ("Holds", if f.what.is_empty() { "nothing that plays".into() } else { f.what.clone() }),
+    ];
+    facts.push(("Check", f.problem.clone().map_or_else(|| "plays; the game uses it".to_string(), |p| format!("the game would not use it: {p}"))));
+    // A short name for the row (the facts and the commands say the long one).
+    let name = match &f.place {
+        crate::media_files::Place::Sound(ob_assets::mod_packs::sounds::Target::Bank(key, slot)) => format!("{key} #{slot}"),
+        crate::media_files::Place::Sound(ob_assets::mod_packs::sounds::Target::Line(bank, e, r)) => format!("{bank} {e:#x} line {r}"),
+        crate::media_files::Place::Movie(n) => format!("movie {n}"),
+    };
+    Item {
+        kind: Kind::Media,
+        name,
+        line,
+        facts,
+        data: Data::Media(MediaFile { rel: f.rel.clone(), kind: f.place.kind(), plays: f.problem.is_none() }),
+    }
+}
+
 /// The engine recordings of the game folder with the cars that play them ([`crate::engine_sounds::list`]).
 pub fn engines(root: &std::path::Path) -> Vec<Item> {
     crate::engine_sounds::list(Some(root), None).into_iter().map(engine_item).collect()
@@ -207,7 +253,7 @@ pub fn find(all: &[Item], text: &str) -> Vec<usize> {
         .enumerate()
         .filter(|(_, it)| {
             // An engine recording is also found by the cars that play it (its facts).
-            let cars = if it.kind == Kind::Engines { it.facts.iter().map(|f| f.1.as_str()).collect::<Vec<_>>().join(" ") } else { String::new() };
+            let cars = if matches!(it.kind, Kind::Engines | Kind::Media) { it.facts.iter().map(|f| f.1.as_str()).collect::<Vec<_>>().join(" ") } else { String::new() };
             let hay = format!("{} {} {cars}", it.name, it.line).to_ascii_lowercase();
             w.iter().all(|x| hay.contains(x.as_str()))
         })
@@ -217,7 +263,7 @@ pub fn find(all: &[Item], text: &str) -> Vec<usize> {
 
 /// Whether `kind` is one of these viewers.
 pub fn is_view(kind: Kind) -> bool {
-    matches!(kind, Kind::Menus | Kind::Fonts | Kind::Animations | Kind::Magazines | Kind::Movies | Kind::Speech | Kind::Engines)
+    matches!(kind, Kind::Menus | Kind::Fonts | Kind::Animations | Kind::Magazines | Kind::Movies | Kind::Speech | Kind::Engines | Kind::Media)
 }
 
 // ---- menus -----------------------------------------------------------------------------------------------------
@@ -634,6 +680,26 @@ pub fn sample(kind: Kind) -> Vec<Item> {
                 data: Data::Speech(Speech { bank: "UG2_Speech".into(), entry: 0x1234, selector: 2, record: r, keys: vec![r as u8, 4], bytes: 2048 + r as u32 * 512 }),
             })
             .collect(),
+        Kind::Media => [
+            ("audio/sounds/FE/FE_MB/3.wav", "sound FE/FE_MB #3", "WAV, 22050 Hz, 1 channel, 0.3 s", None),
+            ("movies/ealogo.webm", "movie ealogo", "AV1 1280x720, 25.00 fps, 2.0 s, sound opus 48000 Hz", None),
+            ("audio/speech/nisaudio/0x4024_9.ogg", "speech nisaudio 0x4024 line 9", "", Some("the game has no speech bank `nisaudio` line 9")),
+        ]
+        .into_iter()
+        .map(|(rel, place, what, bad)| {
+            let f = crate::media_files::Item {
+                place: crate::media_files::Place::Movie(place.into()),
+                rel: rel.into(),
+                path: rel.into(),
+                bytes: 4096,
+                what: what.into(),
+                problem: bad.map(String::from),
+            };
+            let mut it = media_item(&f);
+            it.name = place.into();
+            it
+        })
+        .collect(),
         Kind::Engines => [("GIN_Mazda_RX7", 1597.0, 7239.0, "RX7, RX8"), ("GIN_Hummer", 900.0, 5600.0, "HUMMER")]
             .into_iter()
             .map(|(name, lo, hi, cars)| Item {
