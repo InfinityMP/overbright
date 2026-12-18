@@ -826,37 +826,48 @@ fn the_live_order_follows_the_others_poses() {
     game.online_play.net.as_ref().unwrap().pick_race(setup);
     assert!(play_until(&mut game, &mut bot, 60.0, |g, b| matches!(g.mode, Mode::Race(_))
         && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
-    bot.net.race_ready();
-    assert!(play_until(&mut game, &mut bot, 30.0, |g, _| g.online_play.stage == Stage::Running));
     let (road, z, start_at, len) = {
         let Mode::Race(r) = &game.mode else { unreachable!() };
         (r.route.road.clone(), r.route.grid[0].0.z, r.route.start_at, r.route.road.length)
     };
     let bot_id = game.online_play.net.as_ref().unwrap().others()[0].0;
-    // The bot drives two laps from the start line, the host stands still. It moves a fixed way per step, not by the
-    // clock: a stall of the machine would otherwise make it jump along the route, past parts the laps are counted on.
+    // The bot waits a little before the start line until the green (laps count from there), then drives two laps and
+    // stops behind the finish; the host stands still. Its speed is one the server believes: it takes a racer out of
+    // the room that is too fast (150 m/s) or jumps too often. A step is short as well, so a stall of the machine does
+    // not make it jump.
+    const GRID_M: f32 = 20.0;
+    const SPEED: f32 = 120.0;
     const STEP_M: f32 = 5.0;
-    let total = 2.0 * len;
+    let way = GRID_M + 2.0 * len + 50.0;
     let driven = std::cell::Cell::new(0.0f32);
+    let pump = |b: &mut Bot, speed: f32| {
+        let p = road.point_at((start_at + len - GRID_M + driven.get()) % len);
+        let mut car = car_at(0.0);
+        car.position = [p.x, p.y, z];
+        (car.speed, car.velocity) = (speed, [speed, 0.0, 0.0]);
+        b.pump(Some(&car));
+        let out = b.events.iter().find(|e| matches!(e, NetEvent::Notice(n) if n.contains("Removed")));
+        assert!(out.is_none(), "the server took the bot out after {} m: {out:?}", driven.get());
+    };
+    bot.net.race_ready();
+    let green = |g: &Game| {
+        g.online_play.stage == Stage::Running
+            && g.online_play.go_at_us.is_some_and(|t| g.online_play.net.as_ref().unwrap().server_time_us() >= t)
+    };
+    assert!(play_until_with(&mut game, &mut bot, 60.0, |_, b| pump(b, 0.0), |g| green(g)), "the race went green");
+    let mut last = Instant::now();
     let done = play_until_with(
         &mut game,
         &mut bot,
-        // About a thousand steps; a fully loaded machine was seen to take a quarter of a second for one.
-        60.0,
+        // 50 s of driving; a fully loaded machine was seen to take a quarter of a second for a step.
+        900.0,
         |_, b| {
-            let along = (driven.get() + STEP_M).min(total + 50.0);
-            driven.set(along);
-            let p = road.point_at((start_at + along) % len);
-            let mut car = car_at(0.0);
-            car.position = [p.x, p.y, z];
-            car.speed = 300.0;
-            b.pump(Some(&car));
+            let dt = std::mem::replace(&mut last, Instant::now()).elapsed().as_secs_f32();
+            driven.set((driven.get() + (SPEED * dt).min(STEP_M)).min(way));
+            pump(b, if driven.get() < way { SPEED } else { 0.0 });
         },
-        // Ready once the bot has been driven past its two laps and the game has it in front.
-        |g| driven.get() >= total + 50.0 && g.online_play.order.order == [bot_id, ME],
+        |g| driven.get() >= way && g.online_play.order.runs.get(&bot_id).is_some_and(|r| r.finished.is_some()),
     );
-    eprintln!("DIAG driven {} of {total}, len {len}, order {:?}, notices {:?}, in room {}", driven.get(), game.online_play.order.order,
-        bot.events.iter().filter_map(|e| if let NetEvent::Notice(n) = e { Some(n.clone()) } else { None }).collect::<Vec<_>>(), game.online_play.net.as_ref().unwrap().player_count());
     assert!(done, "the bot's two laps were seen");
     let o = &game.online_play.order;
     assert_eq!(o.order, vec![bot_id, ME], "the bot is ahead, the host second");
