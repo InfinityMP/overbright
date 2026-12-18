@@ -347,21 +347,27 @@ first cook. Per-kind sizes are on the kind pages; the totals are in [parity.md](
 can be moved to another drive (`locations.txt`, docs/playing/platform-dirs.md).
 
 **Graduation needs more than the import.** The import alone is the original's size (the reference install: 1.80 GB of
-files become a base set of 1.80 GB). Graduating every kind makes a set of **about 20.5 GB** (measured on the reference
-install, the same game imported only and fully graduated), because the open files are bigger than the original's packed
-ones: **88.7 % of that (18.2 GB) is the 29 cars' vinyl images** (1,787 to 1,791 images of 512 × 512 palette pixels with
-7 levels per car, about 627 MB each, from a 14 to 17 MB pack), 5.1 % (1.0 GB) the original files kept beside the open
-ones, 2.9 % (0.6 GB) solids as glTF, 2.8 % (0.6 GB) the other texture images, and everything else under 0.5 %. A
-graduation therefore:
+files become a base set of 1.80 GB). Graduating every kind makes a set of **about 2.7 GB** (measured on the reference
+install, fully graduated; 2.70 GB with the audio and the movies, which are not graduated and stay as they are, 0.28 GB):
+39 % (1.05 GB) is the original files kept beside the open ones (the compressed packs have no encoder), 24 % (0.64 GB)
+the 29 cars' vinyl images, 22 % (0.60 GB) solids as glTF, 10 % (0.26 GB) the images of the plain packs, and everything
+else under 5 %. The vinyl images are the reason the set is not 20 GB: each car has 1,787 to 1,791 of them, 512 × 512
+palette pixels with 7 levels (627 MB per car), and they are stored as **KTX 2.0 files with Zstandard levels**
+(textures.md §3.3), 22 MB per car; stored whole (version 2 of the textures kind) they made a set of 20.5 GB. The images of
+the other block-compressed packs (car textures, magazines) of 64 KiB or more are stored the same way; the plain packs'
+images and the small ones stay uncompressed and mapped. A set graduated before that (textures version 2) stays readable
+as it is; `overbright-import plan` lists its units as `Regraduate` with a note, and `graduate` re-derives them from the
+set's own files, one unit at a time (the new bundle is written beside the old one: the estimate's peak counts the old
+copies in flight, not the 20 GB the old bundles hold). A graduation therefore:
 
 1. **Estimates before it writes.** Every kind states how many bytes of the new bundle each of its files makes
    (`Kind::estimate`, a required method: a kind without one does not compile). A kind that can work the size out from
    the file answers *computed*; the others answer *measured*: a factor per file pattern measured on a fully graduated set
-   (the vinyl packs as a fixed part plus the kept shadow), with a margin of 10 % (3 % on a fixed part). The need is the
+   (a car's vinyl pack as a fixed part, 23 MB, plus the kept shadow), with a margin of 10 % (3 % on a fixed part). The need is the
    sum of the growth of the units to do plus the old bundles of the units in flight (a new bundle is written beside
    the old one). `overbright-import plan` prints it per kind and in total, and `graduate` prints it before the first
    unit; `overbright-import estimate --set <dir> --against <dir>` compares it with an existing set. The reference
-   set's estimate is 5 % above its real size.
+   set's estimate is 11 % above its real size (2.69 GB for 2.42 GB), and no unit is below.
 2. **Refuses what does not fit**, in the import's words ("graduating needs 20.5 GB, 9.8 GB free on /home"), before
    anything is written (`IMP.2`).
 3. **Checks again while it runs**: before each unit starts (room for its estimate), before the record is rewritten

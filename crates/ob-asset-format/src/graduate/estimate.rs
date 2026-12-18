@@ -1,7 +1,7 @@
 //! What a graduation will write, said before it writes anything (docs/modding/asset-format/import.md §10).
 //!
 //! Graduated bundles are bigger than the kept ones: a block-compressed car vinyl pack of 14 MB becomes 1,787
-//! mip-mapped images of 640 MB. Every [`Kind`](super::Kind) therefore **has to say** how many bytes of the new
+//! mip-mapped images of 640 MB when stored whole (22 MB as KTX 2.0 with Zstandard levels). Every [`Kind`](super::Kind) therefore **has to say** how many bytes of the new
 //! bundle one of its files makes ([`Kind::estimate`](super::Kind::estimate), a required method: a kind without one
 //! does not compile, and `every_kind_states_its_growth` fails for one whose answer is empty). A kind that can
 //! compute the size from what it already reads cheaply answers [`Basis::Computed`]; the others use [`measured`]: a
@@ -82,8 +82,8 @@ pub fn measured_rates(f: &EstFile, rates: &[Rate], table: &[(&str, u32)], defaul
 pub const FIXED_MARGIN_PERMILLE: u64 = 1030;
 
 /// A file the kind takes and reads nearly as it is (the new copy holds it again with its map): the factor measured
-/// over the plain kinds of the reference set, 1.0 to 1.15.
-pub const PLAIN: u32 = 1200;
+/// over the plain kinds of the reference set, 1.0 to 1.15 (world-L4RD 1.15, global 1.05).
+pub const PLAIN: u32 = 1100;
 
 /// One unit's estimate.
 #[derive(Clone, Debug)]
@@ -214,15 +214,33 @@ pub fn write_err(path: &Path, e: std::io::Error) -> Refusal {
     }
 }
 
-/// The estimate for what [`super::plan`] says is to do in `set` (units to graduate or re-derive, every kind).
-pub fn plan_estimate(set: &Path, kinds: &[&'static dyn Kind], threads: usize) -> Result<Estimate, Refusal> {
+/// Whether a unit of kind `name` (a composite's name joins its kinds with `+`) is in the run the filters ask for:
+/// the same test [`super::graduate`] applies. Empty filters take everything.
+pub fn selected(unit: &str, name: &str, only_kinds: &[String], only_units: &[String]) -> bool {
+    (only_kinds.is_empty() || name.split('+').any(|n| only_kinds.iter().any(|k| k == n)))
+        && (only_units.is_empty() || only_units.iter().any(|u| u == unit))
+}
+
+/// The estimate for what [`super::plan`] says is to do in `set` (units to graduate or re-derive), limited to the
+/// kinds and units the filters name, as `graduate` limits its run.
+pub fn plan_estimate(
+    set: &Path,
+    kinds: &[&'static dyn Kind],
+    threads: usize,
+    only_kinds: &[String],
+    only_units: &[String],
+) -> Result<Estimate, Refusal> {
     let rec = import::read_record(set)?;
     let todo: Vec<(String, Vec<&'static dyn Kind>)> = super::plan(set, kinds)?
         .into_iter()
-        .filter(|(_, s)| matches!(s, super::Step::Graduate { .. } | super::Step::Regraduate { .. }))
-        .map(|(u, _)| {
-            let m = multi::members(kinds, &u);
-            (u, m)
+        .filter_map(|(u, s)| match s {
+            super::Step::Graduate { kind } | super::Step::Regraduate { kind, .. }
+                if selected(&u, kind, only_kinds, only_units) =>
+            {
+                let m = multi::members(kinds, &u);
+                Some((u, m))
+            }
+            _ => None,
         })
         .collect();
     estimate_units(&rec, &todo, threads)

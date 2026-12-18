@@ -24,6 +24,7 @@
 //! `textures-globalb`, a plug-in of the cars kind for the packs inside `GLOBAL/GLOBALB.BUN`.
 
 pub mod image;
+pub mod ktx2;
 pub mod set;
 
 use crate::digest::Digest;
@@ -137,7 +138,7 @@ fn make_set(p: &Parsed, dir: &str) -> Set {
     let mut textures = Vec::with_capacity(imgs.len());
     for ((t, rec), img) in p.textures.iter().zip(&imgs) {
         let mut rec = rec.clone();
-        rec.image = format!("{n}/{:08X}.{}", t.hash, image::extension(img.format, img.mips));
+        rec.image = format!("{n}/{:08X}.{}", t.hash, image::extension_in(!p.plain, img));
         textures.push(rec);
     }
     Set { info: p.info.clone(), textures }
@@ -176,7 +177,7 @@ fn build(pack: Chunk<'_>, at: usize, whole: &[u8], dir: &str, p: Parsed) -> Opti
     for (rec, img) in set.textures.iter().zip(&imgs) {
         items.push(Item {
             path: format!("{}/{}", dir.rsplit_once('/')?.0, rec.image),
-            bytes: image::write(img).ok()?,
+            bytes: image::write_in(!p.plain, img).ok()?,
             stored: true,
         });
     }
@@ -377,8 +378,13 @@ fn texture_of_item(r: &Rec, name: &str, item: ob_core::cache::Bytes) -> Result<T
         let v = image::view_dds(&item).map_err(|m| format!("{name}: {m}"))?;
         let data = item.slice(v.data.clone()).ok_or_else(|| format!("TEX.11 {name}: the levels lie outside the item"))?;
         ((v.format, v.width, v.height, v.mips), data, item[v.palette.clone()].to_vec())
+    } else if name.ends_with(".ktx2") {
+        // Zstandard levels are inflated here, each to the size its image says (bounded, ktx2.rs).
+        let v = ktx2::view(&item).map_err(|m| format!("{name}: {m}"))?;
+        let data = v.data(&item).map_err(|m| format!("{name}: {m}"))?;
+        ((v.format, v.width, v.height, v.mips), data.into(), v.palette)
     } else {
-        return Err(format!("TEX.12 {name}: an image that is neither PNG nor DDS"));
+        return Err(format!("TEX.12 {name}: an image that is neither PNG, DDS nor KTX 2.0"));
     };
     if shape.1 != u32::from(r.width) || shape.2 != u32::from(r.height) {
         return Err(format!(
@@ -505,17 +511,24 @@ impl Session for TexSession {
     }
 }
 
-/// Growth by measurement (graduate::estimate, import.md §10). A car's vinyl pack decodes to the game's fixed set of
-/// 1,787 to 1,791 images of 512 x 512 palette pixels with 7 levels, 627 to 628 MB whatever the pack's size (12 to
-/// 17 MB, a larger one only keeps more of the original as its shadow); the shadow stays beside them.
+/// Growth by measurement (graduate::estimate, import.md §10), on a fully graduated reference set. A car's vinyl pack
+/// decodes to the game's fixed set of 1,787 to 1,791 images of 512 x 512 palette pixels; as KTX 2.0 with Zstandard
+/// levels they are 21.6 to 22.4 MB, whatever the pack's size (12 to 17 MB, a larger one only keeps more of the
+/// original as its shadow), plus the set's 0.27 MB of records; the shadow stays beside them.
 const VINYL_RATES: &[crate::graduate::estimate::Rate] = &[crate::graduate::estimate::Rate {
     pattern: "CARS/*/VINYLS.BIN",
     min_size: 8 << 20,
-    fixed: 628_000_000,
+    fixed: 23_000_000,
     permille: 1_010,
 }];
-const TABLE: &[(&str, u32)] =
-    &[("CARS/TEXTURES.BIN", 7_500), ("CARS/*/TEXTURES.BIN", 15_500), ("FRONTEND/MAGAZINES_STREAMING_*", 13_500), ("GLOBAL/GLOBALB.LZC", 2_500)];
+const TABLE: &[(&str, u32)] = &[
+    ("CARS/TEXTURES.BIN", 4_900),
+    ("CARS/WHEELS/TEXTURES.BIN", 2_800),
+    ("CARS/*/TEXTURES.BIN", 3_000),
+    ("FRONTEND/MAGAZINES_STREAMING_*", 2_100),
+    ("FRONTEND/*", 1_650),
+    ("GLOBAL/GLOBALB.LZC", 2_500),
+];
 
 impl Kind for Textures {
     fn name(&self) -> &'static str {
@@ -532,7 +545,9 @@ impl Kind for Textures {
 
     fn version(&self) -> u32 {
         // 2: set files are stored (read in place); a file is graduated with all its packs or none.
-        2
+        // 3: the images of block-compressed packs (vinyls, car textures, magazines) are KTX 2.0 files with
+        // Zstandard levels (ktx2.rs); a set of version 2 reads as it is and is re-derived by `plan`.
+        3
     }
 
     fn scope(&self) -> Scope {
@@ -618,7 +633,9 @@ impl Kind for TexturesGlobalB {
 
     fn version(&self) -> u32 {
         // 2: set files are stored (read in place); a file is graduated with all its packs or none.
-        2
+        // 3: the images of block-compressed packs (vinyls, car textures, magazines) are KTX 2.0 files with
+        // Zstandard levels (ktx2.rs); a set of version 2 reads as it is and is re-derived by `plan`.
+        3
     }
 
     fn scope(&self) -> Scope {

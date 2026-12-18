@@ -318,6 +318,18 @@ with these restrictions. Readers MUST refuse anything else (TEX.6).
   (conventions §4.6 rule 2; rule 3 is for media bitstreams); it also costs less than the original's own
   compression: Zstandard of the decoded levels is 0.73× (vinyls) and 0.82× (car textures) of the original
   JDLZ/HUFF streams (§11).
+- **What the importer writes today** (textures kind version 3, `crates/ob-asset-format/src/textures/ktx2.rs`): a KTX 2.0
+  file with supercompression 2 for each image of a **block-compressed pack** that holds 64 KiB or more of pixels (the
+  cars' 1,787 vinyl images each, the larger car textures, the magazines): `R8_UINT` + `OBpalette`, `B8G8R8A8_UNORM`,
+  `BC1`, `BC2` and `BC3`, every level compressed on its own with the pure-Rust encoder's fastest level (about 33× on
+  vinyls; the reference encoder's level 3 reaches about 60×, but is C code). Images of **plain packs** and images
+  under 64 KiB stay DDS (several levels) or PNG (one level), stored and mapped as before; this page's wider profile
+  (supercompression 0 files, BC7, RGBA8, the sRGB twins) is what a reader of authored sets is to accept and is **open**
+  in the reader, which today takes exactly what the writer makes. The reader works the size of every level out from the
+  image's size and format, refuses a file whose level index says another size (`TEX.6`) before it inflates, inflates
+  into a buffer of exactly that size with the frame's window bounded by it, and refuses a level that holds more or less,
+  a truncated file and a descriptor that does not match; an eight-image read (four vinyls, image and mask) takes about
+  1 ms, the whole 1,786 images of a car 24 ms on 16 threads.
 - **Data format descriptor**: the basic descriptor Khronos's `vk2dfd` gives for the vkFormat; colour primaries
   BT.709, transfer function linear for `_UNORM` formats. The game samples its textures without sRGB decoding;
   the bytes are what it samples.
@@ -800,11 +812,13 @@ Reference install (measured with read-only scripts over every content file):
 | Duplicated hashes | 2,166 (2,106 identical, 27 same pixels, 33 different; §2.3) |
 | Zstandard level 3 per level vs. the original codec | vinyls 0.73× (1,804 sampled blocks), car textures 0.82× (all 2,700); on a 460-block vinyl sample of whole textures: level 19 0.58×, zlib 9 0.83× |
 
-**Base size** [guess, ±15 %]: plain-pack images stored raw ≈ 240 MB; block-compressed images under Zstandard ≈ 345 MB
-(vinyls ≈ 316 MB, cars ≈ 23 MB, the rest ≈ 7 MB) plus the vinyl palettes in `OBpalette` 53 MB (stored); KTX headers
-≈ 15 MB; set records ≈ 20 MB of TOML, deflated in the bundle as text entries are ([layout.md](layout.md) §4) to
-about 3 MB; ZIP headers and 64-byte alignment ≈ 6 MB [estimate]: **≈ 675 MB against 717 MB**. The palettes stay stored: they
-are inside KTX 2.0 files, which are payload entries (layout.md §4).
+**Base size** (measured on the reference install, fully graduated): the images of the plain packs stored raw 258 MB (DDS, with
+their records); the images of the block-compressed packs as KTX 2.0 with Zstandard levels: the 29 cars' vinyls 640 MB
+(22 MB per car, 1.8 MB of it the palettes in `OBpalette`, which are stored), the other compressed images 36 MB; set
+records 8 MB for the vinyls (deflated); the kept originals of the compressed packs stay beside them (the game's streams
+have no encoder; about 0.45 GB of the set's 1.05 GB kept bytes). Stored whole as DDS (version 2) the vinyls were 18.2 GB;
+the 52,533 images of the install's compressed packs that take this form (51,822 of them vinyls) read back as the same
+bytes (`every_vinyl_of_every_car_is_the_same_pixels_through_ktx2`).
 
 **Residual**: ≈ 0.1 MB for plain packs (the padding chunks, §5.3); for block-compressed packs only the `0x33310003`
 block records, 54,916 × 0x18 bytes ≈ 1.3 MB (§5.6). No shadow copies: every decoded node has a byte proof.

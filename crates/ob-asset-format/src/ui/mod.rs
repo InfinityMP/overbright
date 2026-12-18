@@ -379,7 +379,8 @@ impl Kind for TexturesFrontB {
     }
 
     fn version(&self) -> u32 {
-        1
+        // 2: images of block-compressed packs are KTX 2.0 with Zstandard levels (textures/ktx2.rs).
+        2
     }
 
     fn scope(&self) -> Scope {

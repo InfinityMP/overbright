@@ -38,6 +38,8 @@ pub mod sample_unit;
 mod names;
 mod skin;
 #[cfg(test)]
+mod vinyl_bench;
+#[cfg(test)]
 mod vinyl_data_tests;
 mod wheels;
 
