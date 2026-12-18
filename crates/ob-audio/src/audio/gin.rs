@@ -147,9 +147,10 @@ impl Gin {
         let f = (rpm - self.min_rpm) * n as f32 / (self.max_rpm - self.min_rpm);
         let i = (f.floor() as usize).min(n as usize - 1);
         let a = self.rpm_pos[i];
-        round((f - i as f32) * (self.rpm_pos[i + 1] - a) as f32 + a as f32)
+        round((f - i as f32) * self.rpm_pos[i + 1].wrapping_sub(a) as f32 + a as f32)
     }
 
+    // The tables' differences below wrap like the original's 32-bit subtractions: a damaged file can hold any numbers.
     fn cycle_count(&self) -> i32 {
         self.cycles.len() as i32 - 1
     }
@@ -169,7 +170,7 @@ impl Gin {
         // (clamped: a file's cycle table need not be sorted)
         let i = self.cycles.partition_point(|&c| c <= pos).saturating_sub(1).min(m as usize - 1);
         let (c, next) = (self.cycles[i], self.cycles[i + 1]);
-        (pos - c) as f32 / (next - c) as f32 + i as f32
+        pos.wrapping_sub(c) as f32 / next.wrapping_sub(c) as f32 + i as f32
     }
 
     /// The length of the cycle at a fractional cycle (0x4669D0): the
@@ -188,20 +189,20 @@ impl Gin {
                 c = 0.0;
                 i = 0;
             }
-            a = (t[1] - t[0]) as f32;
-            b = (t.get(2).copied().unwrap_or(t[1]) - t[0]) as f32 * 0.5;
+            a = t[1].wrapping_sub(t[0]) as f32;
+            b = t.get(2).copied().unwrap_or(t[1]).wrapping_sub(t[0]) as f32 * 0.5;
         } else if i < m - 1 {
             let i = i as usize;
-            a = (t[i + 1] - t[i - 1]) as f32 * 0.5;
-            b = (t[i + 2] - t[i]) as f32 * 0.5;
+            a = t[i + 1].wrapping_sub(t[i - 1]) as f32 * 0.5;
+            b = t[i + 2].wrapping_sub(t[i]) as f32 * 0.5;
         } else {
             if m <= i {
                 c = m as f32;
                 i = m - 1;
             }
             let mm = m as usize;
-            a = (t[mm] - t[mm.saturating_sub(2)]) as f32 * 0.5;
-            b = (t[mm] - t[mm - 1]) as f32;
+            a = t[mm].wrapping_sub(t[mm.saturating_sub(2)]) as f32 * 0.5;
+            b = t[mm].wrapping_sub(t[mm - 1]) as f32;
         }
         (b - a) * (c - i as f32) + a
     }
@@ -220,7 +221,7 @@ impl Gin {
         }
         let i = (c.floor() as usize).min(m as usize - 1);
         let a = self.cycles[i];
-        round((c - i as f32) * (self.cycles[i + 1] - a) as f32 + a as f32)
+        round((c - i as f32) * self.cycles[i + 1].wrapping_sub(a) as f32 + a as f32)
     }
 }
 
