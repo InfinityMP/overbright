@@ -1178,6 +1178,8 @@ pub const SAVES_STATS: &str = "Statistics";
 pub const SAVES_DRAFT: &str = "Draft";
 pub const SAVES_DISCARD: &str = "Discard";
 pub const SAVES_APPLY_BACKUP: &str = "Applied to the copy; its earlier state is kept as a backup";
+pub const SAVES_RISK_HEAD: &str = "This could break the career";
+pub const SAVES_RISK_AGAIN: &str = "This edit could break the career (see the Draft lines). Apply again to write it anyway; Undo brings the copy back";
 pub const SAVES_UNDO_APPLY: &str = "Undo the last apply";
 pub const SAVES_LAST_APPLY: &str = "Last apply";
 pub const SAVES_UNDONE: &str = "The copy is back to its earlier state";
@@ -1675,6 +1677,8 @@ pub const ALL: &[&str] = &[
     SAVES_DRAFT,
     SAVES_DISCARD,
     SAVES_APPLY_BACKUP,
+    SAVES_RISK_HEAD,
+    SAVES_RISK_AGAIN,
     SAVES_UNDO_APPLY,
     SAVES_LAST_APPLY,
     SAVES_UNDONE,

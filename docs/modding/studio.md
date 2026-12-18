@@ -779,6 +779,11 @@ chips as Conflicts and Extensions, so keys, pad and scrolling are the same.
   writes the draft into the copy after keeping the copy's earlier bytes as a backup (`backups/0001-NAME`, `0002-NAME` ...)
   and reading the written copy back; **Discard** drops it; **Undo the last apply** (the Last apply row) puts the
   copy back. Esc with a draft asks once, Esc again closes the copy and drops the draft.
+- **Career warnings.** When a draft could break the career (a jump ahead over stages that are not completed, a stage
+  taken back, a completed stage reopened while the career is past it, every career slot locked, a car swap that clears
+  what the old car owned, or anything the check on open would newly flag) the lines appear under the draft in red; the
+  first **Apply** writes nothing and says so, the second writes, and Undo brings the copy back. `saves set` prints the
+  same lines as warnings.
 - **Names.** Cars shows each car as the game names it (make and model from the language table, "Peugeot 206"), its
   paint, vinyls and parts by the game's part names under each slot's name ("Hood: COBRA"). **Parts shown** picks
   what is listed: **Changed from stock** (the default; the rest counted), **All parts**, or **Raw values** (the

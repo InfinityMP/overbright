@@ -9,6 +9,7 @@ pub mod sets;
 pub mod edit;
 pub mod locked;
 pub mod parts;
+pub mod risk;
 pub mod view;
 
 #[cfg(test)]
