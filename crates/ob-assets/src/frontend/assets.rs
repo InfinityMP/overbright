@@ -5,13 +5,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use ob_formats::formats::bundle::{Chunk, chunks, walk};
+use ob_formats::formats::bundle::{chunks, walk};
 use ob_formats::formats::hash::bin_hash;
 use ob_formats::formats::texture::{Texture, parse_texture_pack};
-use crate::frontend::feng::model;
-use crate::frontend::feng::parse;
-use crate::frontend::feng::model::Package;
-use crate::frontend::feng::font::Font;
+use ob_formats::formats::fe_font_data::Font;
+use ob_formats::formats::feng_data::Package;
 use crate::frontend::feng::strings::Strings;
 
 /// The key the in-game copy of a texture takes in [`Assets::textures`]
@@ -37,24 +35,6 @@ pub struct Assets {
 pub fn read_bundle(path: &Path) -> Result<Vec<u8>> {
     let data = ob_core::game_fs::read_file(path).with_context(|| format!("reading {}", path.display()))?;
     Ok(if data.starts_with(ob_formats::formats::jdlz::MAGIC) { ob_formats::formats::jdlz::decompress(&data)? } else { data })
-}
-
-/// A package chunk's FEng file: 0x30203 plain, 0x30210 a name hash then a
-/// JDLZ or HUFF block.
-pub fn package_bytes(c: &Chunk) -> Option<Vec<u8>> {
-    match c.id {
-        0x30203 => Some(c.body.to_vec()),
-        0x30210 => {
-            let at = c.body.windows(4).take(32).position(|w| w == b"JDLZ" || w == b"HUFF")?;
-            let p = &c.body[at..];
-            if p.starts_with(b"JDLZ") {
-                ob_formats::formats::jdlz::decompress(p).ok()
-            } else {
-                ob_formats::formats::huff::decompress(p).ok()
-            }
-        }
-        _ => None,
-    }
 }
 
 /// The files every language shares, in [`asset_files`]' order: the front
@@ -110,80 +90,46 @@ impl Assets {
             track_map_failed: ob_core::failed_load::FailedLoads::new(TRACK_MAPS_FAILED),
         };
         let files = asset_files(&source);
-        // Each file read, unpacked and parsed on its own thread; merged in
-        // the list's order (the first of a name wins).
-        enum Item {
-            Package(model::Package),
-            Textures(Vec<ob_formats::formats::texture::Texture>),
-            Font(Font),
-        }
-        use rayon::prelude::*;
-        let parsed: Vec<Result<Vec<Item>>> = files
-            .par_iter()
-            .map(|file| {
-                let data = read_bundle(&ob_core::game_fs::path(root, file))?;
-                let mut items = Vec::new();
-                walk(chunks(&data, 0), &mut |c| {
-                    if let Some(bytes) = package_bytes(&c) {
-                        match parse::parse(&bytes) {
-                            Ok(p) => items.push(Item::Package(p)),
-                            Err(e) => log::warn!("{file}: package: {e}"),
-                        }
-                    } else if c.id == 0xB330_0000 {
-                        match parse_texture_pack(c) {
-                            Ok(ts) => items.push(Item::Textures(ts)),
-                            Err(e) => log::warn!("{file}: texture pack: {e}"),
-                        }
-                    } else if c.id == 0x30201 {
-                        match Font::parse(c.body) {
-                            Ok(f) => items.push(Item::Font(f)),
-                            Err(e) => log::warn!("{file}: font: {e}"),
-                        }
-                    }
-                });
-                Ok(items)
-            })
-            .collect();
-        for (file, items) in files.iter().zip(parsed) {
+        // The files in parallel, from the base set's open items or the original files; merged in the list's order (the
+        // first of a name wins).
+        let parsed = ob_asset_format::ui::load_files(root, &files);
+        for (file, menu) in files.iter().zip(parsed) {
             // The in-game bundles (the game loads them for a race or free
             // roam, with FrontB.lzc unloaded).
             let in_game = file.starts_with("GLOBAL/InGame") && !file.contains("PerformanceTuning");
-            for item in items? {
-                match item {
-                    Item::Package(p) => {
-                        let key = p.name.trim_end_matches(".fng").to_string();
-                        assets.packages.entry(key).or_insert(p);
-                    }
-                    Item::Textures(ts) => {
-                        for t in ts {
-                            // A name the front end's bundles also hold, in a
-                            // different form (e.g. 3RDPERSON_TURBORED_1 and
-                            // 3RDPERSON_REDLINE_<rpm>: alpha in FrontB.lzc,
-                            // additive in InGameCommon / InGameRace /
-                            // InGameFreeRoam / InGameDrift): the in-game copy
-                            // is kept under an alias for the HUD.
-                            if in_game
-                                && !assets.in_game.contains_key(&t.hash)
-                                && let Some(old) = assets.textures.get(&t.hash)
-                                && (old.blend != t.blend
-                                    || old.width != t.width
-                                    || old.height != t.height
-                                    || old.data[..] != t.data[..])
-                            {
-                                let alias = in_game_alias(t.hash);
-                                assets.in_game.insert(t.hash, alias);
-                                assets.textures.insert(alias, t);
-                                continue;
-                            }
-                            assets.textures.entry(t.hash).or_insert(t);
-                        }
-                    }
-                    Item::Font(f) => {
-                        assets.fonts.insert(bin_hash(&f.name.to_uppercase()), f);
-                    }
+            let menu = menu.map_err(anyhow::Error::msg)?;
+            for p in menu.packages {
+                let key = p.name.trim_end_matches(".fng").to_string();
+                assets.packages.entry(key).or_insert(p);
+            }
+            for t in menu.textures.into_iter().flatten() {
+                // A name the front end's bundles also hold, in a
+                // different form (e.g. 3RDPERSON_TURBORED_1 and
+                // 3RDPERSON_REDLINE_<rpm>: alpha in FrontB.lzc,
+                // additive in InGameCommon / InGameRace /
+                // InGameFreeRoam / InGameDrift): the in-game copy
+                // is kept under an alias for the HUD.
+                if in_game
+                    && !assets.in_game.contains_key(&t.hash)
+                    && let Some(old) = assets.textures.get(&t.hash)
+                    && (old.blend != t.blend
+                        || old.width != t.width
+                        || old.height != t.height
+                        || old.data[..] != t.data[..])
+                {
+                    let alias = in_game_alias(t.hash);
+                    assets.in_game.insert(t.hash, alias);
+                    assets.textures.insert(alias, t);
+                    continue;
                 }
+                assets.textures.entry(t.hash).or_insert(t);
+            }
+            for f in menu.fonts {
+                assets.fonts.insert(bin_hash(&f.name.to_uppercase()), f);
             }
         }
+        // What the mod packs change of the menus and the HUD (docs/modding/menus.md).
+        crate::mod_packs::ui_art::apply_packages(&mut assets.packages);
         // The mod packs' fonts over the original's (docs/modding/hud-layout.md, "UI art").
         crate::mod_packs::ui_art::apply_fonts(&mut assets.fonts, language);
         // And their strings (docs/modding/translations.md); no pack: nothing.
@@ -298,7 +244,7 @@ mod failed_track_map_tests {
 #[cfg(test)]
 mod font_lookup_tests {
     use super::*;
-    use crate::frontend::feng::model::Kind;
+    use ob_formats::formats::feng_data::Kind;
 
     /// Only the four `FONT_IMPACTHUD` labels name a font no bundle ships;
     /// they get no font (0x51BD70 returns NULL, 0x536F70 draws nothing),

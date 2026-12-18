@@ -253,6 +253,7 @@ fn dispatch(line: &args::Line, env: &Env) -> Done {
         "career.check" => career::check(line, env),
         "hud.export" => hud_export(line, env),
         "hud.fonts" => hud_fonts(line, env),
+        "hud.packages" => hud::packages(line, env),
         "hud.show" | "hud.art" | "hud.start" | "hud.set" => with_mod(line, |m| crate::cli::hud::run(cmd.name, line, env, m)),
         "places.show" | "places.move" | "places.reset" | "districts.show" | "districts.name" | "districts.move"
         | "districts.insert" | "districts.delete" | "districts.reset" => {
@@ -937,6 +938,11 @@ fn hud_fonts(line: &args::Line, env: &Env) -> Done {
         Err(e) => return fail(NO_GAME, format!("the game's fonts do not load: {e:#}")),
     };
     let names: Vec<&str> = fonts.iter().map(|f| f.0.as_str()).collect();
+    let open = match line.args.get("format").and_then(Value::as_str).unwrap_or("bin") {
+        "toml" => true,
+        "bin" | "" => false,
+        o => return fail(USAGE, format!("--format: {o:?} is not bin or toml")),
+    };
     let Some(to) = line.args.get("to").and_then(Value::as_str).filter(|t| !t.is_empty()) else {
         return Done { code: OK, doc: json!({ "fonts": names }), text: names.iter().map(|s| s.to_string()).collect() };
     };
@@ -944,12 +950,17 @@ fn hud_fonts(line: &args::Line, env: &Env) -> Done {
         return fail(FAILED, format!("{to}: {e}"));
     }
     let mut written = 0;
-    for (name, bytes) in &fonts {
-        let path = Path::new(to).join(format!("{name}.bin"));
+    for (name, text) in &fonts {
+        let path = Path::new(to).join(format!("{name}.{}", if open { "toml" } else { "bin" }));
+        let bytes = if open { Ok(text.clone().into_bytes()) } else { ob_asset_format::ui::font_chunk(text) };
+        let bytes = match bytes {
+            Ok(b) => b,
+            Err(e) => return fail(FAILED, format!("{name}: {e}")),
+        };
         if path.exists() {
             return fail(FAILED, format!("{} exists already; the export never writes over a file", path.display()));
         }
-        if let Err(e) = std::fs::write(&path, bytes) {
+        if let Err(e) = std::fs::write(&path, &bytes) {
             return fail(FAILED, format!("{}: {e}", path.display()));
         }
         written += 1;

@@ -97,7 +97,7 @@ fn speech_lines_are_the_records_of_each_entry() {
 
 #[test]
 fn a_font_sample_sets_the_pen_by_advance_and_kerning() {
-    use ob_assets::frontend::feng::font::Glyph;
+    use ob_formats::formats::fe_font_data::Glyph;
     let glyph = |advance: f32, kerning: Vec<(u16, f32)>| Glyph { width: 5.0, height: 8.0, x: 0.0, y: 0.0, x_offset: 0.0, y_offset: 0.0, advance, kerning };
     let mut glyphs = ob_core::fxhash::FxHashMap::default();
     glyphs.insert('A' as u32, glyph(10.0, vec![]));

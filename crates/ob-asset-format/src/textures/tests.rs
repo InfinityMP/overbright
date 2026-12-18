@@ -470,8 +470,9 @@ fn every_pack_of_the_install_round_trips() {
         if !filter.is_empty() && !rel.to_ascii_uppercase().contains(&filter) {
             continue;
         }
-        // The cars kind's compressed copy of GLOBALB.BUN, which the kinds do not take (its packs are the BUN's).
-        if rel.eq_ignore_ascii_case("GLOBAL/GlobalB.lzc") {
+        // The cars kind's compressed copy of GLOBALB.BUN, which the kinds do not take (its packs are the BUN's), and
+        // FrontB.lzc, whose packs a kind of its own takes (`ui::tests`).
+        if rel.eq_ignore_ascii_case("GLOBAL/GlobalB.lzc") || rel.eq_ignore_ascii_case("FRONTEND/FrontB.lzc") {
             continue;
         }
         let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();

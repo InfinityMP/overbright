@@ -64,10 +64,10 @@ crates/ob-assets/src/mod_packs/convert.rs	3	the player's packs, mods and importe
 crates/ob-assets/src/mod_packs/credits.rs	1	the player's mod credits file (a user-chosen folder)
 crates/ob-assets/src/mod_packs/inside.rs	3	the player's packs, mods and importers (user-chosen paths)
 crates/ob-assets/src/mod_packs/pack_export.rs	13	the player's packs, mods and importers (user-chosen paths)
-crates/ob-assets/src/mod_packs/pack_carry.rs	2	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art, fonts and replacement movies
+crates/ob-assets/src/mod_packs/pack_carry.rs	3	the player's packs, mods and importers (user-chosen paths): a mod folder's tables, UI art, fonts, menu packages and replacement movies
 crates/ob-assets/src/mod_packs/sidecar.rs	3	the program's own data: the save sidecar beside the profiles (Overbright's own small file, never a game file: its packs, its added cars' slots and its add-on parts)
 crates/ob-assets/src/mod_packs/strings.rs	3	the player's mod packs' strings and language files (user-chosen paths)
-crates/ob-assets/src/mod_packs/ui_art.rs	2	the player's mod packs' UI art files (user-chosen paths)
+crates/ob-assets/src/mod_packs/ui_art.rs	3	the player's mod packs' UI art files (user-chosen paths)
 crates/ob-menus/src/overlay/system/sources.rs	13	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-pad/src/pad/ff_out.rs	2	system files (/proc, /sys, /dev, /etc) and the program's own files
 crates/ob-pad/src/pad/host.rs	1	a developer tool or an override folder from the environment

@@ -201,6 +201,11 @@ pub fn remount_tables() {
     crate::engine_tables::mount(&overlay_roots());
 }
 
+/// Reads the HUD layout again from the mounted packs and the test run's mod (an edit during a Studio test run).
+pub fn remount_hud_layout() {
+    crate::hud_layout::mount(&overlay_roots());
+}
+
 /// The texture folders of the mounted packs (the world's, or the cars' with `car`), the strongest pack first. None
 /// mounted: empty.
 pub fn texture_dirs(car: bool) -> Vec<PathBuf> {
@@ -282,7 +287,7 @@ pub fn mount(taken: &[String]) -> Mounted {
     if extra.is_none() && !mods_dir().join(modpack::ORDER_FILE).is_file() {
         // Nothing is on: what an earlier mount left in force (packs, folders, HUD layout, engine tables) is not any
         // more (the engine tables' mount is a no-op unless an earlier one installed other tables).
-        crate::hud_layout::mount(&[]);
+        crate::hud_layout::mount(&with_test_mod(Vec::new()));
         ui_art::mount(&[]);
         strings::mount(&[]);
         crate::engine_tables::mount(&with_test_mod(Vec::new()));
@@ -323,7 +328,7 @@ pub fn mount(taken: &[String]) -> Mounted {
             log::warn!("mod packs clash: {} more not listed", clashes.len() - 20);
         }
     }
-    crate::hud_layout::mount(&roots);
+    crate::hud_layout::mount(&with_test_mod(roots.clone()));
     ui_art::mount(&roots);
     strings::mount(&roots);
     crate::engine_tables::mount(&with_test_mod(roots.clone()));

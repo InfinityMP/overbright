@@ -2431,7 +2431,7 @@
     {
       "name": "hud.fonts",
       "kind": "read",
-      "summary": "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin); never over a file",
+      "summary": "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin or .toml); never over a file",
       "args": [
         {
           "key": "to",
@@ -2439,6 +2439,41 @@
           "required": "no",
           "merge": false,
           "label": "Write the font files into this folder (default: list the names)"
+        },
+        {
+          "key": "format",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "bin (default): the game's own format; toml: open files, of which a mod keeps the glyphs it changes"
+        }
+      ]
+    },
+    {
+      "name": "hud.packages",
+      "kind": "read",
+      "summary": "The game's menu and HUD packages, or one of them as the open file a mod changes it with (frontend/ui/packages/<NAME>.toml)",
+      "args": [
+        {
+          "key": "package",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "This package (default: list the names)"
+        },
+        {
+          "key": "object",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Only the object of this id: the file to start from for one element"
+        },
+        {
+          "key": "to",
+          "type": "text",
+          "required": "no",
+          "merge": false,
+          "label": "Write to this file (default: print it); never over an existing file"
         }
       ]
     },
@@ -2451,7 +2486,7 @@
     {
       "name": "hud.art",
       "kind": "read",
-      "summary": "The UI textures and fonts the mod replaces (frontend/textures/images, frontend/ui/fonts), each with what it does",
+      "summary": "The UI textures, fonts and menu packages the mod changes (frontend/textures/images, frontend/ui/fonts, frontend/ui/packages), each with what it does",
       "args": []
     },
     {

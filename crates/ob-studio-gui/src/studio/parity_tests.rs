@@ -38,7 +38,7 @@ fn workspace(w: Workspace) -> Cli {
         Workspace::Bench => Has(&["bench launch", "bench compare", "bench runs", "bench find", "dyno show", "dyno set", "dyno beyond"]),
         Workspace::Cars => Has(&["cars show", "cars add", "cars unlock", "cars engine", "cars times", "cars remove", "cars part add", "cars part remove"]),
         Workspace::Career => Has(&["career show", "career check"]),
-        Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud set", "hud start", "hud export"]),
+        Workspace::Hud => Has(&["hud show", "hud art", "hud fonts", "hud packages", "hud set", "hud start", "hud export"]),
         Workspace::Runs => Has(&["runs list", "runs show", "runs findings", "runs telemetry", "runs ai", "runs perf", "runs profile", "runs compare", "runs diff", "runs diffstates", "runs check", "runs replay", "runs note", "runs race", "runs rename", "runs delete"]),
         Workspace::Mod => Has(&["pack details", "pack repair", "pack export", "modpack export", "modpack convert", "modpack report", "hud export", "history show", "vcs init", "vcs status", "import check", "import run"]),
         Workspace::Automation => Has(&["tools list", "tools run", "templates list", "templates show", "templates apply", "forms list", "forms show", "forms check", "forms apply", "rules list", "checks run", "history show", "script run"]),

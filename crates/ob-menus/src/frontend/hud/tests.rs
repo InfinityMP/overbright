@@ -406,8 +406,8 @@ fn minimap_package(markers: &[&str]) -> crate::frontend::feng::Package {
             leading: 0,
             max_width: 0,
             scripts: Vec::new(),
-            responses: Vec::new(),
             messages: Vec::new(),
+            disabled: false,
         }
     };
     let mut objects = vec![object(fe_hash("Track2000_map"), 100.0)];

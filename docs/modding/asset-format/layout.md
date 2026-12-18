@@ -172,12 +172,14 @@ each file kind is defined on the page named at the right. Shortened with `…`.
         global/textures/GlobalB.toml             one set's records
         global/textures/GlobalB/66994F4A.ktx2    one texture (DEFAULTALPHA), original blocks
         global/meshes/InGameCommon.bun.0.gltf    shared solids                                  meshes.md
+        ui/global_ingamerace/packages/HUD_SingleRace.toml   a HUD package                       ui.md
+        ui/global_globala/fonts/conduitmditc_tt21i.toml     a font
         global/anim/InGameCommon.bun.cameras.toml  typed cameras                                animation.md
         residual/GLOBAL/GlobalB.lzc.map.toml     the fate of every byte of that file            residual.md
         residual/GLOBAL/GlobalB.lzc.kept.bin     bytes no decoder reads
       frontend.obz
-        frontend/ui/packages/UI_Main.toml        one menu package                               ui.md
-        frontend/ui/fonts/<name>.toml            a shared font
+        ui/frontend_frontb_lzc/index.toml        what the menu file FrontB.lzc holds            ui.md
+        ui/frontend_frontb_lzc/packages/UI_Main.toml   one menu package
         frontend/textures/FrontB.toml, FrontB/…  menu textures                                   textures.md
         frontend/platforms/CarLot01/meshes/CarLot01.BIN.0.gltf   a garage platform (sub-unit)   meshes.md, ui.md
         frontend/magazines/magazines.toml        photo-shoot cameras, cover setups              career.md

@@ -15,8 +15,9 @@
 //!   a damaged pack) is kept whole, byte for byte.
 //!
 //! `<file>` is the original file's path in lower case with every character outside `[a-z0-9-]` as `_` and no
-//! extension; `<n>` counts the packs of the file in the file's order. A whole-file JDLZ file (`FrontB.lzc`) is kept as
-//! it is: it cannot be served again from its decoded content.
+//! extension; `<n>` counts the packs of the file in the file's order. A whole-file JDLZ file is kept as it is: it cannot
+//! be served again from its decoded content. `FrontB.lzc`'s packs are items all the same, beside the kept file (the
+//! kind `textures-frontb`, [`crate::ui::TEXTURES_FRONTB`]).
 //!
 //! The kind holds the model of the engine's parser (`ob_formats::formats::texture::Texture`) for Eq1; the loader that
 //! the game uses is the next slice's. Two kinds share the code: `textures` (every unit with packs) and
@@ -397,8 +398,40 @@ fn is_globalb_item(p: &str) -> bool {
     p.starts_with("textures/global_globalb/")
 }
 
+/// The items of the packs inside `FRONTEND/FrontB.lzc`: the kind `textures-frontb`'s ([`crate::ui::TEXTURES_FRONTB`]).
+pub(crate) fn is_frontb_item(p: &str) -> bool {
+    p.starts_with("textures/frontend_frontb/")
+}
+
+/// The items of every pack of `content`, what the packed file `path` unpacks to; None when a pack is not representable
+/// (a file is written with all its packs or none).
+pub(crate) fn items_of_content(path: &str, content: &[u8]) -> Option<Vec<Item>> {
+    let mut out = Vec::new();
+    for (n, pack) in packs(content).into_iter().enumerate() {
+        let at = pack.offset - 8;
+        let whole = content.get(at..pack.offset + pack.body.len())?;
+        let dir = set_path(path, n);
+        out.extend(build(pack, at, whole, dir.trim_end_matches(".toml"), classify(pack)?)?.items);
+    }
+    Some(out)
+}
+
+/// The engine's textures of the packs of files given as (path, content).
+pub(crate) fn content_model(files: &[(&str, std::borrow::Cow<[u8]>)]) -> Packs {
+    let mut m: Vec<(String, Vec<Texture>)> = Vec::new();
+    for (path, content) in files {
+        let packs: Option<Vec<Parsed>> = packs(content).into_iter().map(classify).collect();
+        for (n, p) in packs.into_iter().flatten().enumerate() {
+            let key = set_path(path, n).trim_end_matches(".toml").to_string();
+            m.push((key, p.textures.into_iter().map(|(t, _)| t).collect()));
+        }
+    }
+    m.sort_by(|a, b| a.0.cmp(&b.0));
+    Packs(m)
+}
+
 /// The model of the open files: the textures of every set item `keep` names.
-fn open_model(items: &dyn ItemSet, keep: impl Fn(&str) -> bool) -> Result<Box<dyn Model>, String> {
+pub(crate) fn open_model(items: &dyn ItemSet, keep: impl Fn(&str) -> bool) -> Result<Box<dyn Model>, String> {
     let mut m: Vec<(String, Vec<Texture>)> = Vec::new();
     for path in items.paths().into_iter().filter(|p| is_set_item(p) && keep(p)) {
         let textures = read_set_textures(items, &path)?;
@@ -507,7 +540,8 @@ impl Kind for Textures {
                 "CARS/*/TEXTURES.BIN",
                 "CARS/*/VINYLS.BIN",
             ])
-            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc"])
+            // `FrontB.lzc` is packed as a whole: `textures-frontb` writes the packs of its content.
+            .files_except(&["GLOBAL/GLOBALB.BUN", "GLOBAL/GlobalB.lzc", "FRONTEND/FrontB.lzc"])
             .chunks(Chunks::Ids(&[set::TEXTURE_PACK]))
     }
 
@@ -545,7 +579,7 @@ impl Kind for Textures {
     }
 
     fn load_open(&self, _unit: &str, items: &dyn ItemSet) -> Result<Box<dyn Model>, String> {
-        open_model(items, |p| !is_globalb_item(p))
+        open_model(items, |p| !is_globalb_item(p) && !is_frontb_item(p))
     }
 }
 

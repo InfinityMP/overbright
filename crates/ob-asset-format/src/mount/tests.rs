@@ -629,3 +629,95 @@ fn graduated_props_and_world_animations_are_read_from_items_and_equal_the_origin
     ob_core::game_fs::unmount();
     assert!(original == open, "the items read as the original's chunks");
 }
+
+/// The menu files of the game, from a mounted set's open items and from the originals: the same packages, fonts and
+/// textures file by file, with no original menu file read; a file replaced in the game folder is read from there.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_menus_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::ui;
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-ui-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    std::fs::remove_dir_all(game.join("Frontend")).unwrap();
+    // GlobalB.lzc and GLOBALB.BUN are not among them: their chunks come with the cars kind (`ui::tests` has both).
+    let files: Vec<String> = [
+        "FRONTEND/FrontB.lzc",
+        "GLOBAL/GLOBALA.BUN",
+        "GLOBAL/InGameCommon.lzc",
+        "GLOBAL/InGameRace.bun",
+        "GLOBAL/InGameFreeRoam.bun",
+        "GLOBAL/InGameDrag.bun",
+        "GLOBAL/InGameDrift.bun",
+        "GLOBAL/InGamePerformanceTuning.bun",
+        "GLOBAL/HUD_CustomTextures_ALL.bin",
+        "LANGUAGES/LanguageTextures.bin",
+        "LANGUAGES/English.bin",
+    ]
+    .map(String::from)
+    .to_vec();
+    for p in files.iter().map(String::as_str).chain(["GLOBAL/InGameCommon.bun"]) {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(ob_core::game_fs::path(&root, p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: ["ui", "textures", "textures-frontb"].map(String::from).to_vec(),
+        only_units: ["frontend", "global", "text-english"].map(String::from).to_vec(),
+        threads: 4,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let read = || ui::load_files(&root, &files);
+    let front = ob_core::game_fs::path(&root, "FRONTEND/FrontB.lzc");
+    let splash = |h: u32| h == ob_formats::formats::hash::bin_hash("LS_SPLASH");
+    let all = |what| ui::texts(&root, &files, what, None).unwrap();
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let original = read();
+    let (texts, fonts) = (all(ui::What::Packages), all(ui::What::Fonts));
+    let picture = ui::textures_where(&front, &splash).unwrap();
+    assert_eq!(picture.len(), 1);
+    let layer = std::sync::Arc::new(BaseSet::open(&set, None).unwrap());
+    ob_core::game_fs::mount(&root, layer);
+    for f in &files {
+        let p = ob_core::game_fs::path(&root, f);
+        assert!(!ob_core::game_fs::items_of(&p, ui::FOLDER).is_empty(), "{f} has no open items");
+    }
+    let open = read();
+    let mut taken = std::collections::HashSet::new();
+    let mut bytes = 0;
+    for ((f, o), n) in files.iter().zip(&original).zip(&open) {
+        let (o, n) = (o.as_ref().unwrap(), n.as_ref().unwrap());
+        // A package an earlier file gave is not read again from the items.
+        let first: Vec<_> = o.packages.iter().filter(|p| taken.insert(p.name.clone())).collect();
+        assert!(first == n.packages.iter().collect::<Vec<_>>(), "{f}: packages");
+        assert!(o.fonts == n.fonts, "{f}: fonts");
+        assert_eq!(o.textures.iter().map(Vec::len).collect::<Vec<_>>(), n.textures.iter().map(Vec::len).collect::<Vec<_>>(), "{f}");
+        for (a, b) in o.textures.iter().flatten().zip(n.textures.iter().flatten()) {
+            let rest = |t: &ob_formats::formats::texture::Texture| {
+                format!("{:?}", ob_formats::formats::texture::Texture { data: Vec::new().into(), ..t.clone() })
+            };
+            assert_eq!(rest(a), rest(b), "{f} {}", a.name);
+            assert!(a.data[..] == b.data[..], "{f} {}", a.name);
+            bytes += a.data.len();
+        }
+    }
+    assert!(bytes > 4 << 20);
+    assert_eq!(all(ui::What::Packages), texts);
+    assert_eq!(all(ui::What::Fonts), fonts);
+    let again = ui::textures_where(&front, &splash).unwrap();
+    assert!(again.len() == 1 && again[0].data[..] == picture[0].data[..]);
+    ob_core::game_fs::unmount();
+    // Replaced in the game folder after the import: that file alone is read as it is.
+    let mut changed = BaseSet::open(&set, None).unwrap();
+    changed.mark_added_for_test("GLOBAL/INGAMERACE.BUN");
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(changed));
+    assert!(ob_core::game_fs::items_of(&root.join("GLOBAL/InGameRace.bun"), ui::FOLDER).is_empty());
+    assert!(!ob_core::game_fs::items_of(&root.join("GLOBAL/InGameDrag.bun"), ui::FOLDER).is_empty());
+    ob_core::game_fs::unmount();
+}

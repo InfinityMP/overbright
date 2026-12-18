@@ -2945,6 +2945,7 @@ dependencies = [
  "glam",
  "libc",
  "log",
+ "ob-asset-format",
  "ob-assets",
  "ob-core",
  "ob-formats",

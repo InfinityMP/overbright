@@ -26,6 +26,10 @@ pub mod formats {
     pub mod collision;
     pub mod comp;
     pub mod eagl;
+    pub mod fe_font;
+    pub mod fe_font_data;
+    pub mod feng;
+    pub mod feng_data;
     pub mod fog_data;
     pub mod hash;
     pub mod huff;

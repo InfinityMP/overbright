@@ -46,8 +46,8 @@ pub(crate) fn needs_restart(old: &MapMod, new: &MapMod, race: Option<&str>) -> O
     (old.races != new.races && of(old) != of(new)).then_some("the race under test changed")
 }
 
-/// The test mod's files that hold record values and engine tables, by name, with their bytes as they are now. A
-/// file that is not there is not listed, so a removed file differs from a present one.
+/// The test mod's files that hold record values, engine tables, menu packages, fonts and the HUD layout, by name, with
+/// their bytes as they are now. A file that is not there is not listed, so a removed file differs from a present one.
 pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
     let Some((_, root)) = ob_assets::mod_packs::test_mod() else { return Vec::new() };
     let mut names: Vec<String> = ob_asset_format::records::KINDS
@@ -60,7 +60,13 @@ pub(crate) fn record_files() -> Vec<(String, Vec<u8>)> {
         tables.sort();
         names.extend(tables.into_iter().map(|n| format!("tables/{n}")));
     }
-    names.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b))).collect()
+    let values = names.into_iter().filter_map(|n| std::fs::read(root.join(&n)).ok().map(|b| (n, b)));
+    values.chain(ob_assets::mod_packs::ui_art::ui_files(&root, ob_assets::game_assets::text_language())).collect()
+}
+
+/// Whether a file of [`record_files`] is one of the menus and the HUD.
+fn is_ui(file: &(String, Vec<u8>)) -> bool {
+    file.0.starts_with("frontend/") || file.0.starts_with("text/")
 }
 
 /// Why the record and table files `files` cannot be used (None: they read). A file that does not read would be
@@ -72,6 +78,11 @@ fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
         {
             return Some(format!("{name}: {r}"));
         }
+        if name.ends_with(".toml") && name.contains("/ui/") | name.contains("/fonts/")
+            && let Err(e) = ob_asset_format::ui::readable(name, &String::from_utf8_lossy(bytes))
+        {
+            return Some(e);
+        }
     }
     let root = ob_assets::mod_packs::test_mod()?;
     let (_, refused) = ob_asset_format::engine_tables::load(&[root]);
@@ -79,9 +90,18 @@ fn record_files_refused(files: &[(String, Vec<u8>)]) -> Option<String> {
 }
 
 impl Game {
-    /// The test mod's car, part, preset and engine table values (`records/*.toml`, `tables/*.toml`) taken into the
-    /// running game when they differ from `seen` (what the run has): the overlays are read again, the game's car
-    /// types, car records, preset rides and performance packages follow, the engine tables are put in use, and the
+    /// The menu packages, the fonts and the HUD layout read again with the packs and the test mod over them. The
+    /// screens look a package up by name every frame, so the next frame has them; nothing else of the run changes.
+    fn reload_ui(&mut self) -> Result<(), String> {
+        let fresh = Assets::load(&self.game_data.root).map_err(|e| format!("the menus: {e:#}"))?;
+        ob_assets::mod_packs::remount_hud_layout();
+        (self.game_data.assets.packages, self.game_data.assets.fonts) = (fresh.packages, fresh.fonts);
+        Ok(())
+    }
+
+    /// The test mod's car, part, preset and engine table values (`records/*.toml`, `tables/*.toml`) and its menu
+    /// files ([`Game::reload_ui`]) taken into the running game when they differ from `seen` (what the run has): the
+    /// overlays are read again, the game's car types, car records, preset rides and performance packages follow, the engine tables are put in use, and the
     /// drive's own car takes its new values at the tick after (its position, speed and state stay). Ok(true): the
     /// values changed and are in use; Ok(false): nothing differs; Err: a file does not read, and nothing changed.
     pub(crate) fn apply_records_live(&mut self, seen: &mut Vec<(String, Vec<u8>)>) -> Result<bool, String> {
@@ -91,6 +111,16 @@ impl Game {
         }
         if let Some(why) = record_files_refused(&now) {
             return Err(why);
+        }
+        let of = |files: &[(String, Vec<u8>)], ui: bool| -> Vec<(String, Vec<u8>)> {
+            files.iter().filter(|f| is_ui(f) == ui).cloned().collect()
+        };
+        if of(&now, true) != of(seen, true) {
+            self.reload_ui()?;
+        }
+        if of(&now, false) == of(seen, false) {
+            *seen = now;
+            return Ok(true);
         }
         ob_assets::car::reload_overlays();
         ob_assets::mod_packs::remount_tables();
@@ -567,6 +597,41 @@ mod tests {
             assert!(drive(true) == drive(false), "{fps} fps: after the start over the run differs");
         }
         ob_assets::tools::map::set_live(false);
+    }
+
+    /// A menu package edited in the test mod's folder is in the running game without a start over: the one object
+    /// changes, the run goes on, and taking the file away brings the original back. A file that is not TOML is refused.
+    #[test]
+    #[cfg_attr(
+        any(not(ob_game), not(feature = "dev-harness")),
+        ignore = "needs NFSU2_ROOT (the player's own game files) and the dev-harness test sandbox"
+    )]
+    fn a_menu_edit_reaches_the_running_game() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tests::test_isolation::exclusive();
+        let _packs = ob_assets::mod_packs::test_lock();
+        let mut game = Game::new().unwrap();
+        let native = game.game_data.assets.packages["HUD_SingleRace"].clone();
+        let mod_dir = std::env::temp_dir().join(format!("ob-live-menus-{}", std::process::id()));
+        std::fs::create_dir_all(mod_dir.join("frontend/ui/packages")).unwrap();
+        ob_assets::mod_packs::set_test_mod(Some((FOLDER.into(), mod_dir.clone())));
+        let file = mod_dir.join("frontend/ui/packages/HUD_SingleRace.toml");
+        let mut seen = record_files();
+        assert!(!game.apply_records_live(&mut seen).unwrap(), "no file, nothing to do");
+        let id = native.objects[3].guid;
+        std::fs::write(&file, format!("schema = \"ob.fe-package/1.1\"\nname = \"HUD_SingleRace.fng\"\n[[object]]\nid = {id}\ndisabled = true\n")).unwrap();
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        let mut want = native.clone();
+        want.objects[3].disabled = true;
+        assert!(game.game_data.assets.packages["HUD_SingleRace"] == want, "the one object is left out");
+        std::fs::write(&file, "not toml [").unwrap();
+        assert!(game.apply_records_live(&mut seen).is_err());
+        assert!(game.game_data.assets.packages["HUD_SingleRace"] == want, "the run keeps what it has");
+        std::fs::remove_file(&file).unwrap();
+        assert!(game.apply_records_live(&mut seen).unwrap());
+        assert!(game.game_data.assets.packages["HUD_SingleRace"] == native);
+        ob_assets::mod_packs::set_test_mod(None);
+        let _ = std::fs::remove_dir_all(&mod_dir);
     }
 
     /// A car value edited in the test mod's `records/car.toml` reaches the running car without a start over: the

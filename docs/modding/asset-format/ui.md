@@ -1,6 +1,9 @@
 # Asset format: menus (FEng packages), fonts, HUD and front-end scenes
 
-Status: **draft 1 — design; the mod-pack reading of UI textures and fonts as the game's own files is implemented** (a font as the body of its `0x30201` chunk, a texture as an image by name; [HUD layout](../hud-layout.md), "UI art"), the TOML package and font forms below are not. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
+Status: **implemented for menu packages, fonts and the HUD layout**: the import writes every package and font of the
+menu files as text (§2, §5), the game reads its menus from them when a base set holds them, and a mod pack changes
+single elements ([Menus and fonts](../menus.md), §4). The garage platforms and environment maps (§3.5) are units of
+the pages that own their items. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Rule prefix: `UI`.
 
@@ -19,14 +22,14 @@ Schemas: [`fe-package`](schemas/fe-package.schema.json), [`font`](schemas/font.s
 
 | Original | Reference install | Kind here | Engine reader today |
 |---|---|---|---|
-| FEng packages: chunk 0x30203 (plain) and 0x30210 (u32 hash, then a JDLZ or HUFF block) in `FRONTEND/FrontB.lzc` (137), `GLOBAL/GlobalB.lzc` (19), `GLOBAL/GLOBALA.BUN` (2), `GLOBAL/InGameCommon.lzc` (27), `GLOBAL/InGameRace.bun` (13), `InGameFreeRoam.bun` (1), `InGameDrag.bun` (14), `InGameDrift.bun` (14), `InGamePerformanceTuning.bun` (9) | 236 chunks (215 JDLZ, 6 HUFF, 15 plain), 206 distinct names; the 30 repeated copies are byte-identical (measured) | `ob.fe-package` | `crates/ob-menus/src/frontend/feng/parse.rs:193` |
-| Fonts: chunk 0x30201 in `GLOBAL/GLOBALA.BUN` (1) and in every `LANGUAGES/<Lang>.bin` (6 or 7 each) | 87 chunks, 377,872 bytes, 15 distinct fonts | `ob.font` | `crates/ob-menus/src/frontend/feng/font.rs:55` |
-| The front-end asset set: which files the engine merges, in which order | 12 files (`asset_files(language)`: 11 shared, then the active language's text file) | rules, §3.3 | `crates/ob-menus/src/frontend/assets.rs` |
+| FEng packages: chunk 0x30203 (plain) and 0x30210 (u32 hash, then a JDLZ or HUFF block) in `FRONTEND/FrontB.lzc` (137), `GLOBAL/GlobalB.lzc` (19), `GLOBAL/GLOBALA.BUN` (2), `GLOBAL/InGameCommon.lzc` (27), `GLOBAL/InGameRace.bun` (13), `InGameFreeRoam.bun` (1), `InGameDrag.bun` (14), `InGameDrift.bun` (14), `InGamePerformanceTuning.bun` (9) | 236 chunks (215 JDLZ, 6 HUFF, 15 plain), 206 distinct names; the 30 repeated copies are byte-identical (measured) | `ob.fe-package` | `crates/ob-formats/src/formats/feng.rs` |
+| Fonts: chunk 0x30201 in `GLOBAL/GLOBALA.BUN` (1) and in every `LANGUAGES/<Lang>.bin` (6 or 7 each) | 87 chunks, 377,872 bytes, 15 distinct fonts | `ob.font` | `crates/ob-formats/src/formats/fe_font.rs` |
+| The front-end asset set: which files the engine merges, in which order | 12 files (`asset_files(language)`: 11 shared, then the active language's text file) | rules, §3.3 | `crates/ob-assets/src/frontend/assets.rs` |
 | HUD: packages, element tables, custom-gauge pictures | 4 single-player HUD packages, 8 split-screen ones, `HUD_World_Loading` | §3.4 (no kind of its own) | `crates/ob-menus/src/frontend/hud/mod.rs:50` |
 | Garage platforms `FRONTEND/PLATFORMS/*.BIN`, environment maps `FRONTEND/ENVMAPS/*.bin` | 8 + 2 files | units, §3.5 | `src/garage.rs:570`, `crates/ob-formats/src/formats/magazines.rs:88` |
 
-`GLOBAL/InGameCommon.bun` holds exactly the unpacked content of `InGameCommon.lzc` (measured) and is not read by
-Overbright; its nodes in the residual map name the same items.
+`GLOBAL/InGameCommon.bun` holds exactly the unpacked content of `InGameCommon.lzc`, and `GLOBALB.BUN` that of
+`GlobalB.lzc` (measured); the index of the packed file says so (§2).
 
 Not on this page:
 
@@ -47,28 +50,42 @@ Not on this page:
 
 ## 2. Files and keys
 
+In a base set every menu file of the game has a folder of its own, in the unit that holds the file:
+
 ```text
-frontend/
-  ui/packages/<NAME>.toml          ob.fe-package   one per package name (all 206, whichever file held them)
-  ui/fonts/<name>.toml             ob.font         fonts shared by every language that holds them, and GLOBALA's
-  textures/…                       textures.md     menu texture sets (FrontB, LanguageTextures)
-  platforms/<NAME>/meshes/…        meshes.md       one garage platform (§3.5)
-  platforms/<NAME>/textures/…      textures.md     its textures, its environment faces XPOS … ZNEG
-  envmaps/<NAME>/textures/…        textures.md     one environment map's six faces
-global/
-  textures/…                       textures.md     GlobalB, GLOBALA, InGame*, HUD_CustomTextures_* sets
-text/<language>/
-  fonts/<name>.toml                ob.font         fonts only that language holds (text.md §2)
+<unit>/                            frontend, global, text-<language>
+  ui/<file>/index.toml             ob.ui-file      what the file holds, in its order
+  ui/<file>/packages/<NAME>.toml   ob.fe-package   one per menu package of the file
+  ui/<file>/fonts/<name>.toml      ob.font         one per font of the file
+  textures/…                       textures.md     its texture packs
 ```
 
-`<NAME>` of a package is its stored name without `.fng` (`UI_Main.fng` → `UI_Main.toml`); all shipped names match
-`[A-Za-z0-9_]{1,35}\.fng` and none differ only in case (measured). Fonts keep their stored lower-case names.
+`<file>` is the file's path in lower case, with `_` for every character that is no letter, digit or `-`, without the
+extension, and with `_lzc` for a file that is packed as a whole: `ui/frontend_frontb_lzc/`, `ui/global_ingamerace/`,
+`ui/languages_english/`. A package or font that several files hold is written for each of them. The copies of the
+reference install are identical, and the files of a folder stand alone: a menu file the player replaces in the game
+folder is read from there, and nothing of another file changes with it.
+
+`index.toml` (schema [`ui-file`](schemas/ui-file.schema.json)) names the game file (`file`), how many texture packs it
+holds (`texture_packs`), and its packages and fonts in the file's order (`packages`, `fonts`). For a packed file whose
+content is that of the plain file beside it, it holds `same_as` with that file's path and nothing else.
+
+In a mod pack the files are found by name, whichever game file holds the package:
+
+```text
+frontend/ui/packages/<NAME>.toml   ob.fe-package   the pack's changes of a package (§4)
+frontend/ui/fonts/<name>.toml      ob.font         the pack's changes of a font, or a new one, for every language
+text/<language>/fonts/<name>.toml  ob.font         the same for one language
+frontend/ui/hud-layout.toml        ob.hud-layout   §3.6
+frontend/platforms/<NAME>/…        meshes.md, textures.md   one garage platform (§3.5)
+frontend/envmaps/<NAME>/…          textures.md     one environment map's six faces
+```
 
 | Key | Item | Notes |
 |---|---|---|
-| `fe-package:<NAME>` | a package | `NAME` without `.fng`, case as stored; the engine's package map uses the same key (`crates/ob-menus/src/frontend/assets.rs:134`). |
+| `fe-package:<NAME>` | a package | `NAME` without `.fng`, case as stored; the engine's package map uses the same key (`crates/ob-assets/src/frontend/assets.rs`). |
 | `fe-object:<NAME>/0xID` | an object of a package | `ID` = the object's `id` (`OP` word 0) as 8 upper-case hex digits. Used by references and by the layering extension point (§4). |
-| `font:<name>` | a font | Matched without case, by `fe_hash` of the name (`crates/ob-formats/src/formats/hash.rs:158`), as the engine looks fonts up (`crates/ob-menus/src/frontend/assets.rs:218`). Resolution order: the active language's `fonts/`, then `frontend/ui/fonts/` (§3.3). |
+| `font:<name>` | a font | Matched without case, by `fe_hash` of the name (`crates/ob-formats/src/formats/hash.rs:158`), as the engine looks fonts up (`crates/ob-assets/src/frontend/assets.rs`). Resolution order: the active language's `fonts/`, then `frontend/ui/fonts/` (§3.3). |
 | `fe-platform:<NAME>` | the unit `frontend/platforms/<NAME>/` | `NAME` = the original file's stem (`Showroom`); the engine's table names (`SHOWROOM`, `src/garage.rs:52`) match it without case, as the original (choice: format rule; the original's layout is in docs/formats/)'s file lookup does (a file-name key, conventions §6.3, `CONV.13`). |
 | `fe-envmap:<NAME>` | the unit `frontend/envmaps/<NAME>/` | Named by magazine records (`crates/ob-formats/src/formats/magazines.rs:77`). |
 
@@ -130,9 +147,9 @@ MsgR, PkgR:  ( Mi MC (Ri Ru Rt)* )*
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
-| `name` | string ≤ 255, printable ASCII | – | yes | – | The file name as authored (`MENU_BACK.tga`, `ConduitMdITC_TT21i.ffn`). Textures and fonts are found by `upper_hash` of the name without its extension (`crates/ob-menus/src/frontend/assets.rs:212`, `:218`). |
+| `name` | string ≤ 255, printable ASCII | – | yes | – | The file name as authored (`MENU_BACK.tga`, `ConduitMdITC_TT21i.ffn`). Textures and fonts are found by `upper_hash` of the name without its extension (`crates/ob-assets/src/frontend/assets.rs`). |
 | `kind` | enum | – | yes | – | `untextured` (0), `texture` (1), `font` (2), `movie` (4, **inferred** from the `.avi` names). |
-| `hash` | hash32 | – | yes | – | `RsRq` word 0. For `untextured` it is `bin_hash` of the upper-case name; for the other kinds the derivation is **open** (228 of 2,978 match). Not read by Overbright. |
+| `hash` | hash32 | – | yes | – | `RsRq` word 0. For `untextured` it is `bin_hash` of the upper-case name; for the other kinds the derivation is **open** (228 of 2,978 match). Not read by Overbright. A pack's new resource may leave it out. |
 
 **`object[]`**
 
@@ -140,7 +157,7 @@ MsgR, PkgR:  ( Mi MC (Ri Ru Rt)* )*
 |---|---|---|---|---|---|
 | `id` | u32 | – | yes | – | `OP` word 0; the object's key (`fe-object:`). Events and focus refer to objects by it. |
 | `name_hash` | hash32 | – | yes | – | `Oh`: `fe_hash` of the object's name (the screens find objects by it, `crates/ob-formats/src/formats/hash.rs:158`). |
-| `name` | string ≤ 63, printable ASCII | – | no | – | The name when known (Overbright's name list, `crates/ob-menus/src/frontend/fe_ids.rs`); `fe_hash(name)` MUST equal `name_hash` (`UI.10`). Informational. |
+| `name` | string ≤ 63, printable ASCII | – | no | – | The name when known (the list `crates/ob-asset-format/src/ui/names.txt`); `fe_hash(name)` MUST equal `name_hash` (`UI.10`). Informational. |
 | `kind` | enum | – | yes | – | `Ot`: `image` 1, `string` 2, `model` 3, `list` 4, `group` 5, `code_list` 6, `movie` 7, `effect` 8, `colored_image` 9, `anim_image` 10, `simple_image` 11, `multi_image` 12. |
 | `flags` | u32 | – | no | 0 | `OP` word 2. Bit 0 hidden at run time, 0x10000000 a button, 0x100000 a library instance, bit 31 a skipped group (docs/formats/front-end.md "Object"). |
 | `resource` | u32 | – | yes | – | `OP` word 3: index into `resource` (every shipped object has one; groups point at the untextured request). |
@@ -185,7 +202,7 @@ no negative steps). So, normatively, and only for these fields:
 |---|---|---|---|---|---|
 | `text` | string ≤ 4,096 | – | yes | – | `St`, the text as authored (UTF-16 in the original; no shipped text has a surrogate), written as a basic string with escapes (conventions §3.2). The engine draws the screen's own text, else the label's string, else this text (`crates/ob-menus/src/frontend/feng/layout/mod.rs:285`; docs/formats/front-end.md "Layout" for the original's flag). |
 | `label_hash` | hash32 | – | yes | – | `SH`: the label looked up in the active language ([text.md](text.md) §3.8). |
-| `label` | string `[A-Za-z0-9_]{1,63}` | – | no | – | The label name when known (from the labels table, [text.md](text.md) §2). |
+| `label` | string `[A-Za-z0-9_]{1,63}` | – | no | – | The label name when known (same list). |
 | `justify` | u32 | – | no | 0 | `Sj` (`crates/ob-menus/src/frontend/feng/text.rs:74`): 1 centres lines on the origin, 2 ends them there, 4 centres the block vertically, 8 ends it there. |
 | `leading` | i32 | px | no | 0 | `Sl`. |
 | `wrap_width` | u32 | px | no | 0 | `Sw`. |
@@ -229,7 +246,7 @@ docs/formats/front-end.md "Message responses".
 
 **Limits** (beyond conventions §10): ≤ 65,535 objects (shipped maximum 375), ≤ 4,096 resources, ≤ 1,024 scripts per
 object and tracks per script; every two-character tag MUST encode to ≤ 65,535 bytes (`UI.9`: a track's keys,
-a script's events); a package file ≤ 16 MiB (the largest shipped one is ≈ 1.2 MB as TOML).
+a script's events); a pack's package file ≤ 4 MiB and font file ≤ 1 MiB (the largest shipped package is under 1 MB as TOML).
 
 **Example** (shortened from [`examples/ui/frontend/ui/packages/UI_DemoDialog.toml`](examples/ui/frontend/ui/packages/UI_DemoDialog.toml)):
 
@@ -320,7 +337,7 @@ magic, as the docs count them, and name the `u_0xNN` fields.
 
 Glyph (16 bytes, alignment 2): 0x0 u16 `code`; 0x2 u8 `width_px`; 0x3 u8 `height_px`; 0x4 u16 `x_px`; 0x6 u16
 `y_px`; 0x8 u8 `pad` (0 in all 10,156 shipped glyphs); 0x9 i8 `x_offset_px`; 0xA i8 `y_offset_px`; 0xB u8 pair
-count (derived); 0xC u16 first pair (derived: the running sum); 0xE i16 `advance_px`. Kerning pair (4 bytes):
+count (derived); 0xC u16 first pair (derived: the running sum, 0 in a glyph without pairs); 0xE i16 `advance_px`. Kerning pair (4 bytes):
 u16 previous character, i8 adjust (px), u8 the low byte of the owning glyph's code (derived; true for all 3,233
 shipped pairs).
 
@@ -333,7 +350,7 @@ shipped pairs).
 | `texture` | name | – | yes | – | The glyph page's texture name; it resolves to `texture:` + `upper_hash(texture)` ([textures.md](textures.md); the shipped pages are in `LANGUAGES/LanguageTextures.bin`). |
 | `line_height_px` | i32 | px | yes | – | Read by the renderer (0x51BDC0). |
 | `flags` | u32 | – | no | 0x00040009 | See the layout. |
-| `inv_texture_width`, `inv_texture_height` | f32 | 1/px | yes | – | The reader takes 1 / value, 256 when not positive (`crates/ob-menus/src/frontend/feng/font.rs:65`). |
+| `inv_texture_width`, `inv_texture_height` | f32 | 1/px | yes | – | The reader takes 1 / value, 256 when not positive (`crates/ob-formats/src/formats/fe_font.rs`). |
 | `u_0x04` … `u_0x48` | as the layout | – | no | the shipped constant shown in the layout, else 0 | Open words. |
 | `u_0x4c` | array<u32>[13] | – | no | zeros | Open words. |
 | `tail` | bytes | – | no | `"hex:"` | Open. |
@@ -346,23 +363,22 @@ Example: [`examples/ui/frontend/ui/fonts/demo_font.toml`](examples/ui/frontend/u
 
 ### 3.3 The front-end asset set (normative for readers)
 
-The engine builds one front-end asset set at start (`crates/ob-menus/src/frontend/assets.rs:83`). With the base set alone it MUST
+The engine builds one front-end asset set at start (`crates/ob-assets/src/frontend/assets.rs`). With the base set alone it MUST
 get exactly what it gets from the original files today:
 
-1. **Packages**: every `fe-package` item, keyed by name without `.fng`. Today the first file in `asset_files` (`frontend::assets`)
-   order wins a name; all duplicates are byte-identical, so the base set holds one copy (`UI.15` at import).
+1. **Packages**: every `fe-package` item, keyed by name without `.fng`. The first file in `asset_files`
+   (`frontend::assets`) order wins a name; a file's own list (`index.toml`) gives its names without reading the packages.
 2. **Textures**: the UI texture sets of [textures.md](textures.md) in the original file order (`FrontB.lzc`,
    `GlobalB.lzc`, `GLOBALA.BUN`, `InGameCommon.lzc`, the four `InGame*.bun`, `InGamePerformanceTuning.bun`,
    `HUD_CustomTextures_ALL.bin`, `LanguageTextures.bin`): the first set holding a name wins, except that an in-game
    set's copy that differs in blend, size or pixels is kept under the alias `rotl(hash, 16) ^ 0x1A6E5EED`
-   (`crates/ob-menus/src/frontend/assets.rs:18`, `:145`). The set order and the in-game flag are therefore data the texture sets
+   (`crates/ob-assets/src/frontend/assets.rs`). The set order and the in-game flag are therefore data the texture sets
    MUST keep.
 3. **Fonts**: the shared fonts, then the active language's fonts; a language font replaces a shared one with the
-   same `fe_hash` (today `English.bin`'s fonts are read after `GLOBALA.BUN`'s, `crates/ob-menus/src/frontend/assets.rs:162`).
+   same `fe_hash` (today `English.bin`'s fonts are read after `GLOBALA.BUN`'s, `crates/ob-assets/src/frontend/assets.rs`).
 4. **Strings**: the active language's table with the fallback of [text.md](text.md) §3.8.
 5. **Resources** resolve by `upper_hash` of the name without extension: textures among the merged sets, fonts
-   among the merged fonts. A font that resolves to nothing falls back to *any* loaded font in the engine today
-   (`crates/ob-menus/src/frontend/assets.rs:220`); see §10 and the risks.
+   among the merged fonts. A string whose font resolves to nothing is not drawn.
 
 ### 3.4 The HUD: what is data and what is engine
 
@@ -375,7 +391,8 @@ get exactly what it gets from the original files today:
 | The minimap's calibration per track | career data ([career.md](career.md)) | The HUD mod changes these (§4). |
 | Placement on screens wider than 4:3 | engine code: `crates/ob-menus/src/frontend/enh/widescreen.rs:38` | An Overbright rule; nothing moves at 4:3. |
 
-A pack changes the HUD through `ob.hud-layout/1.0` (§3.6); the native placement stays the default. An object may also name an
+A pack changes the HUD through `ob.hud-layout/1.0` (§3.6: where an object is, how big, whether it shows) or through its
+package (§4: any field, scripts and texts included); the native placement stays the default. An object may also name an
 `anchor` (§3.6): the side of a wide screen its element sticks to.
 
 ### 3.5 Garage platforms and environment maps
@@ -444,21 +461,32 @@ Rules, as the engine applies them:
 
 | Kind | `merge` | `add` | `replace` | `disabled` | Clash key |
 |---|---|---|---|---|---|
-| `fe-package` | refused (`MRG.3`) | refused (`MRG.3`): a new screen needs engine code | refused (`MRG.3`) | refused (`MRG.3`) | – |
+| `fe-package` | yes, field by field (below) | yes, but only a screen the engine knows is ever shown | yes | refused for packages; allowed for objects, scripts, tracks and responses | (package, object `id`, field) |
 | `font` | yes: fields; `glyph` is a keyed list (key `code`) | yes: a new name, in `frontend/ui/fonts/` or a language's `fonts/` | yes | refused for fonts; allowed for glyphs | (unit, font name, field or glyph `code`) |
 | platforms, environment maps | their items per [meshes.md](meshes.md) and [textures.md](textures.md) | refused (`MRG.3`): a new platform needs engine code | – | – | – |
 
-- **What packs change in menus today**: their pictures (texture overrides, [textures.md](textures.md)), their
-  texts (string overrides, [text.md](text.md)), their fonts (this page).
-- **Glyph list**: an added glyph (`op = "add"`) goes into code order, not to the end, because the table is sorted
-  by code; a disabled glyph is left out of the cooked font (the character then draws nothing, as for any missing
-  code). No wildcard units.
-- **Extension point for menu edits** (refused in 1.0, planned as `ob.fe-package/1.1` (#419)): `merge` of a package by
-  name, with `object` a keyed list (key `id`), `state` fields replaced per field, `script` keyed by `name_hash`,
-  `track` keyed by (`param`, `target_word`), response lists keyed by `message`; objects a pack adds keyed by
-  (pack id, local id) and appended after the base objects, so no base object moves in the draw order. The
-  original's ids are kept for base objects; ids for added objects are given at cook time from a range no shipped
-  package uses [guess: ≥ 0x80000000].
+- **How it is applied**: to the packages and fonts the game has loaded, after the files are merged (§3.3), so a pack
+  works the same with a base set and without one. Weakest pack first; a stronger pack changes what the weaker one
+  left. With no such file nothing is touched.
+- **What a package file names** (`ob.fe-package/1.1`; `op` as in layering.md §3.1 at every level):
+
+  | List | Key | `merge` | `add` | `disabled = true` |
+  |---|---|---|---|---|
+  | `object` | `id` | the plain fields, `state` and `text` field by field, `script` and `responses` by their keys. `kind` stays, and a `name_hash` MUST be the object's (`UI.10`) | after the package's objects, so no original object moves in the draw order; the required fields of §3.1 | the object and everything under it is not drawn (it keeps its place, its scripts run and messages reach it) |
+  | `script` | `name_hash` (or `name`) | its fields; `events` as a whole | `length_ms` is required | the object has no such script: starting it does nothing |
+  | `track` | `param` and `target_word` | its fields; `keys` as a whole | `length_ms` and `base` are required | the script has no such track |
+  | `responses` | `message` | the entries as a whole; a message not answered before is added | – | the message is not answered |
+  | `resource` | `name` | a name the package has is left alone, another is added at the end of the list | same | – |
+
+  An object's `resource` may be the resource's name in place of its index, so a pack need not count. `path`, `targ`,
+  `u_0x0c` and `package_responses` are read and have no effect. Ids of added objects SHOULD be 0x80000000 or higher.
+- **A wrong entry is left out alone**: an object entry that breaks a rule (with everything in it), a resource, a glyph.
+  A file that is not TOML, has another schema, names a package the game does not have (`MRG.1`) or an unknown key at the
+  top is not used at all. The log says each once, with pack, file, place and rule; `hud art` and Studio list them.
+- **Glyph list**: a disabled glyph is left out of the font (the character then draws nothing, as for any missing
+  code). The font's open words and `source` strings have no effect in a pack. No wildcard units.
+- **Binary fonts**: a pack may also hold the body of the game's font chunk as `<name>.bin` ([HUD layout](../hud-layout.md),
+  "UI art"); it replaces the font, and the same pack's `.toml` files apply over it.
 - **The HUD mod** (today's registry, layering.md §7) is mounted as the legacy pack `hud-mod`: its pictures are
   texture overrides by hash (595 HUD and 115 map pictures, `src/hud_mod.rs:45`); its map calibration rows
   (`map-overrides.tsv`: `TrackMapCalibrationOffsetX/Y`, `TrackMapCalibrationZoomIn`, `MenuMapZoomOffsetX/Y`,
@@ -468,34 +496,25 @@ Rules, as the engine applies them:
 
 ## 5. Import
 
-**Packages.** For each of the nine files (and the duplicate `InGameCommon.bun`): remove the file's JDLZ, walk its
-chunks, and for each 0x30203 / 0x30210 chunk:
+The kinds `ui` (units `frontend`, `global` and `text-<language>`) and `ui-globalb` (`GLOBALB.BUN` and `GlobalB.lzc`, with
+the cars kind, which owns the rest of that file) read each menu file, unpacked where it is packed as a whole, and walk
+its chunks.
 
-1. 0x30210: check the u32 against `bin_hash` of the upper-case package name (true for all 221) and unpack the JDLZ
-   or HUFF block (`crates/ob-menus/src/frontend/assets.rs:43`).
-2. Decode the tag tree into the model of §3.1. Check the canonical tag order, every constant and every derived
-   value (sizes, counts, `TypS`, `Butn`, `OP` word 1, `MC`, the `Sh` track count, the minimal zero padding of
-   `PkHd`, `RsNm` and `St`, `Kd`'s first time word). Fill `label` from the labels table and `name` from
-   Overbright's name list where the hashes match.
-3. Encode the model again and compare with the unpacked bytes (Eq2). A package that fails any check is kept whole
-   in the residual and reported (`UI.14`); none fails in the reference install.
-4. The first chunk of a name writes `frontend/ui/packages/<NAME>.toml`; a later chunk of the same name MUST unpack
-   to the same bytes (`UI.15`; true for all 30 repeats).
-5. Residual map: a 0x30203 chunk is one `decoded` node, `items = ["fe-package:<NAME>"]`, `proof = "bytes"`. A
-   0x30210 chunk is a **compressed node** ([residual.md](residual.md) §3.1 "Compressed nodes"): `fate =
-   "container"`, `wrap = "jdlz"` or `"huff"`, `wrap_size` and `wrap_digest` (`xxh3-128`) of the compressed block;
-   its children are the hash word (`decoded`, `items = ["fe-package:<NAME>"]`, `proof = "bytes"`: the encoder
-   writes `bin_hash` of the upper-case name), the unpacked package (`decoded`, the same item, `proof = "bytes"`)
-   and the 0–18 fill bytes (`fill`, or `kept` if they are not one repeated byte). No shadow is kept, and the
-   file's map describes its expanded content, as residual.md §3.1 says. A repeated copy of a package (step 4)
-   names the same item.
+1. 0x30210: unpack the JDLZ or HUFF block. Decode the tag tree into the model of §3.1. `label` and `name` come from the
+   list of names where the hashes match.
+2. Write the text, read it back, encode the model and compare with the unpacked bytes (Eq2). That covers the canonical tag
+   order, every constant and every derived value at once.
+3. Each 0x30201 chunk is decoded (§3.2), written, read back, encoded and compared in the same way.
+4. A file is written whole or not at all: when one of its packages or fonts fails (`UI.14`), or two have one name
+   (`UI.13`), the file has no items and stays in the residual, and the game reads the original. None fails in the
+   reference install.
+5. Residual map: a 0x30203 or 0x30201 chunk is one `decoded` node with `proof = "bytes"`: nothing of it is stored
+   beside the text. A 0x30210 chunk is `decoded` with `proof = "values"`: no compressor gives the game's own stream back,
+   so the packed chunk is kept as the node's shadow ([residual.md](residual.md)). A file packed as a whole is kept as it
+   is beside its items.
 
-**Fonts.** Each 0x30201 chunk is decoded (§3.2), checked (name blocks in the canonical form, constants, derived
-values, glyph byte 8 = 0, pairs grouped per glyph in order, byte 3 of each pair), encoded and compared. A font
-whose name and bytes are the same in every file that holds it is written once to `frontend/ui/fonts/` (the six
-European fonts and `GLOBALA.BUN`'s); a font only one language file holds goes to that language's `fonts/` (the
-Korean, Chinese, Japanese and Thai faces). Each language's `language.toml` lists its fonts in file order
-([text.md](text.md) §3.1). No shipped name has two different contents (measured).
+`FrontB.lzc`'s texture packs are written by the kind `textures-frontb` in the form of [textures.md](textures.md): the
+textures kind reads plain files only.
 
 **Platforms and environment maps**: their chunks go to [meshes.md](meshes.md) and [textures.md](textures.md);
 the importer makes the units of §3.5.
@@ -504,27 +523,22 @@ the importer makes the units of §3.5.
 
 | Item | Level | Proof at import | Shadow |
 |---|---|---|---|
-| `fe-package` | Eq2 on the unpacked package, hence Eq1 | the encoder rebuilds the unpacked bytes; a prototype encoder written for this page rebuilt all 236 shipped chunks byte for byte | none: the 221 packed chunks (1,603,524 bytes) are compressed nodes (§5 step 5), whose compressed blocks are identified by `wrap_digest`, not kept |
-| `font` | Eq2, hence Eq1 | the encoder rebuilds the chunk; the prototype rebuilt all 87 | none |
-| the front-end asset set | Eq1 | `H(Assets)` over the package map, the fonts and the strings, from the original files and from the base set, for the active language | – |
+| `fe-package` | Eq2 on the unpacked package, hence Eq1 | the encoder rebuilds the unpacked bytes (all 282 package chunks of the reference install, every language and the packed copies counted) | the packed chunk, for the 0x30210 chunks |
+| `font` | Eq2, hence Eq1 | the encoder rebuilds the chunk (all 87) | none |
+| the front-end asset set | Eq1 | the packages, textures, fonts and strings `Assets` holds from a mounted base set equal those from the original files (a test over the reference install) | – |
 
 Gates ([parity.md](parity.md) §3), baselines recorded from the original files first: every menu and HUD shot
 (`--shot main|career|explore|race|qrstart|drift|drag|…` and the options pages) at every resolution of the matrix;
-the Credits screen; a test that hashes each package's `Package` model (`crates/ob-menus/src/frontend/feng/model.rs:177`), each
+the Credits screen; a test that hashes each package's `Package` model (`crates/ob-formats/src/formats/feng_data.rs`), each
 `Font` and the string map.
 
-## 7. Cooked form
+## 7. Reading speed
 
-- **Cook unit** `ui-<language>`: the front-end asset set of §3.3 for one active language. Model sections:
-  `fe_packages` (name → the `feng::Package` model the parser gives today), `fonts` (`fe_hash` → `Font`),
-  `strings` ([text.md](text.md) §7), and the UI texture records of [textures.md](textures.md), whose BC blocks
-  are referenced zero-copy from their bundle entries.
-- **Inputs**: every file under `frontend/ui/`, the active language's `strings.toml`, `charmap.bin` and `fonts/`,
-  the UI texture sets, plus the layout hash (cooked.md §3–4).
-- **Cook units** `fe-platform-<NAME>` and `fe-envmap-<NAME>`: the unit's solids and texture records per their
-  pages; the six environment faces in face order as one section.
-- **Prepared data** (build-specific, not normative): uploaded textures, glyph atlases for the enhanced font
-  rendering, HD UI art.
+The texts are read at every start; there is no cooked form. Three things keep that as fast as reading the original:
+a file's `index.toml` says which names it holds, so only the copy of a package the game uses is read; the packages of all
+files are read side by side on every core; and the texts go through a reader for the subset of TOML the writer uses, the
+general TOML parser taking over for anything else (a hand-made file may use all of TOML). Both give the same tree,
+which a test checks on every package and font. The texture blocks are used in place from the base set. Times: §11.
 
 ## 8. Errors
 
@@ -543,24 +557,25 @@ the Credits screen; a test that hashes each package's `Package` model (`crates/o
 | UI.10 | A `name` or `label` whose hash differs from the stored hash (`fe_hash` for objects and scripts; `bin_hash` of the label or of its upper-case form for labels). |
 | UI.11 | A font with glyph codes not strictly ascending, more than 255 pairs on a glyph, `flags` without bit 0x40000, name or texture blocks over 256 bytes with their NULs, or a `tail` over 4,096 bytes. |
 | UI.12 | A font `texture` that resolves to no texture in the layer stack. |
-| UI.13 | One font name twice in one unit, or a language `fonts` entry that neither the language unit nor `frontend/ui/fonts/` holds. |
-| UI.14 | (import) A package or font chunk the model cannot represent exactly: kept whole in the residual and reported. |
-| UI.15 | (import) Two package chunks of one name whose unpacked bytes differ: the first in the original load order is decoded, the other kept and reported. |
+| UI.13 | (import) Two packages or two fonts of one name, letter case aside, in one menu file: the file is kept whole. |
+| UI.14 | (import) A package or font chunk the model cannot represent exactly: its file is kept whole. |
+| UI.15 | Not raised: every menu file keeps its own copy of a package, and the first in the load order is the one the game uses (§3.3). |
 | UI.16 | A `state` colour or rotation, or a track's `base` or `delta`, in another form than the original's words (§3.1, "Exception to conventions §5.3 and §5.4"): a `color` string, a matrix, Euler angles. |
 <!-- /generated -->
 
 Warning (never stops a pack): a package resource of kind `font` or `texture` that resolves to nothing. The shipped
 `HUD_Drift` and `HUD_Short_Track` each have one such font resource (`FONT_IMPACTHUD`, used by two string objects
-each); it is reported for the base set and not an error.
+each): those strings are not drawn.
 
 ## 9. Versioning and extension
 
 - Minor versions add optional fields: names for the open words when they are traced (`Sb`, `PkHd` word 3, `Targ`,
-  the font header words), and the layering of §4's extension point (`ob.fe-package/1.1`).
+  the font header words).
+- `ob.fe-package/1.1` adds what a mod pack's changes need (§4): `op`, `disabled`, and a resource by its name.
 - **HUD layout**: `ob.hud-layout/1.0` (§3.6) gives offsets, sizes, visibility and an anchor (left, centre, right × top, middle,
   bottom) per object, so a layout holds on every screen shape; a base set never contains it, so
-  native placement is unchanged. Package overrides stay refused (`MRG.3`, §4).
-- New screens (packages a pack adds) need engine code and are not planned.
+  native placement is unchanged.
+- New screens need engine code: a package a pack adds is loaded, and shown only where the engine asks for its name.
 
 ## 10. Open points
 
@@ -574,18 +589,22 @@ each); it is reported for the base set and not an error.
   `conduitmditc_tt14i_<language>` faces; how the original substitutes them (0x51BDC0's table 0x7F918C) is open
   until the original's language selection is traced. Until then the engine uses the language's fonts by exact
   name only.
-- `FONT_IMPACTHUD` (HUD_Drift, HUD_Short_Track) exists in no font chunk; which font the original draws those four
-  objects with is open. The engine today picks an arbitrary loaded font.
 - Whether the original reads `InGameCommon.bun` [to verify]. Overbright reads only the `.lzc`.
 
 ## 11. Sizes and timing
 
-| Kind | Original (reference install) | Base set (source form) |
-|---|---|---|
-| `fe-package` | 236 chunks in 9 files: 1,603,524 bytes packed + 503,816 plain; 9,690,064 bytes unpacked (all chunks: 19,580 objects, 51,159 scripts, 66,327 tracks, 22,716 response nodes); 8,382,312 bytes for the 206 distinct packages | 206 files, ≈ 24 MB of TOML [estimate from a prototype writer; largest ≈ 1.2 MB, median ≈ 80 KB]; ≈ 2.9 × the unpacked binary |
-| `font` | 87 chunks, 377,872 bytes (15 distinct) | 15 files, ≈ 1.0 MB [estimate] |
-| platforms, environment maps | 8 files, 27,817,392 bytes; 2 files, 4,196,352 bytes | per meshes.md, textures.md |
+Text of the base set, before the bundle's compression: the menu files of the frontend unit 13.7 MB (138 items), of the
+global unit without `GLOBALB.BUN` 6.7 MB (90 items), the language files 2.2 MB (101 items). The textures of
+`FrontB.lzc` are 4.7 MB (501 items).
 
-Import: unpacking and decoding all packages took ≈ 5 s in an unoptimised prototype; ≈ 1 s in the importer
-[guess]. A cold start that parses all package TOML before the first cook: ≈ 0.3–1 s [guess]; later starts load the
-cooked unit (today's uncached asset load: well under a second).
+Load times (load-speed gate, `scripts/checks/loadgate.sh`; a development build, 14 runs a side, medians in ms), the
+same game on a base set without and with these kinds:
+
+| | without | with |
+|---|---|---|
+| start to the first frame | 142 | 133 |
+| start to the title | 170 | 164 |
+| start to the title, four cores | 248 | 244 |
+
+The gate finds no load slower. A start from a base set is about 25 ms longer than one from the original's folder: the
+car data still reads `GLOBALB.BUN` whole, which the layer rebuilds from the open files.

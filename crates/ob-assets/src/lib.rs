@@ -111,9 +111,6 @@ pub mod frontend {
     pub mod assets;
     pub mod feng {
         pub mod anim;
-        pub mod font;
-        pub mod model;
-        pub mod parse;
         pub mod state;
         pub mod strings;
     }

@@ -21,7 +21,7 @@ A mod that adds a car or changes record values carries them too. The `.zip` hold
 `text/<language>/strings.toml` and `language.toml` ([Translations](translations.md)); a file that does not read is
 left out, and Studio's checks name it. The `.obpk` also holds the engine table overrides (`tables/<name>.toml`), the
 engine sounds (`audio/engine/`), the car builds (`builds/`), the HUD layout, UI art (`frontend/textures/images/`,
-`global/textures/images/`, shared fonts in `frontend/ui/fonts/`) and a language's own fonts (`text/<language>/fonts/`);
+`global/textures/images/`, shared fonts in `frontend/ui/fonts/`, changed menus in `frontend/ui/packages/`) and a language's own fonts (`text/<language>/fonts/`);
 an installed pack unpacks every one of them. A pack with cars, parts, records or tables is tagged **affects play**
 ([Add-on cars](add-on-cars.md), [Career values](career.md); a worked pack is the [example](example-pack.md)).
 

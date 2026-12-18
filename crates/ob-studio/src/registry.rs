@@ -670,8 +670,21 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "hud.fonts",
         kind: CommandKind::Read,
-        summary: "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin); never over a file",
-        args: &[f("to", TEXT, Req::No, "Write the font files into this folder (default: list the names)")],
+        summary: "The game's own fonts as font files to start a mod's from (frontend/ui/fonts/<NAME>.bin or .toml); never over a file",
+        args: &[
+            f("to", TEXT, Req::No, "Write the font files into this folder (default: list the names)"),
+            f("format", TEXT, Req::No, "bin (default): the game's own format; toml: open files, of which a mod keeps the glyphs it changes"),
+        ],
+    },
+    Command {
+        name: "hud.packages",
+        kind: CommandKind::Read,
+        summary: "The game's menu and HUD packages, or one of them as the open file a mod changes it with (frontend/ui/packages/<NAME>.toml)",
+        args: &[
+            f("package", TEXT, Req::No, "This package (default: list the names)"),
+            f("object", TEXT, Req::No, "Only the object of this id: the file to start from for one element"),
+            f("to", TEXT, Req::No, "Write to this file (default: print it); never over an existing file"),
+        ],
     },
     Command {
         name: "hud.show",
@@ -682,7 +695,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "hud.art",
         kind: CommandKind::Read,
-        summary: "The UI textures and fonts the mod replaces (frontend/textures/images, frontend/ui/fonts), each with what it does",
+        summary: "The UI textures, fonts and menu packages the mod changes (frontend/textures/images, frontend/ui/fonts, frontend/ui/packages), each with what it does",
         args: &[],
     },
     Command {

@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "fe-package.schema.json",
   "title": "Overbright asset format: a front-end (FEng) menu package (ob.fe-package)",
-  "description": "ui.md section 3.1. One FEng package as an ordered object tree. Values the encoder derives (sizes, counts, TypS, Butn, OP word 1, RsNm) are not stored. Shape only: cross-field rules are on ui.md (UI-n).",
+  "description": "ui.md section 3.1. One FEng package as an ordered object tree, or (in a mod pack, ui.md section 4) the elements of one that the pack changes. Values the encoder derives (sizes, counts, TypS, Butn, OP word 1, RsNm) are not stored. Shape only: cross-field rules and the fields a whole package needs are on ui.md (UI-n).",
   "type": "object",
   "properties": {
     "schema": { "type": "string", "pattern": "^ob\\.fe-package/1\\.[0-9]+$" },
+    "op": { "$ref": "common.schema.json#/$defs/op" },
     "name": {
       "description": "PkHd name, the package's file name as the original stores it",
       "type": "string",
@@ -42,7 +43,7 @@
     "extras": { "$ref": "common.schema.json#/$defs/extras" },
     "ext": { "$ref": "common.schema.json#/$defs/ext" }
   },
-  "required": ["schema", "name", "targ"],
+  "required": ["schema", "name"],
   "additionalProperties": false,
   "$defs": {
     "i32x4": {
@@ -54,6 +55,7 @@
     "resource": {
       "type": "object",
       "properties": {
+        "op": { "$ref": "common.schema.json#/$defs/op" },
         "name": {
           "description": "RsNm entry: the file name as authored",
           "type": "string",
@@ -64,12 +66,14 @@
         "kind": { "enum": ["untextured", "texture", "font", "movie"] },
         "hash": { "description": "RsRq word 0 (derivation open for textured kinds)", "$ref": "common.schema.json#/$defs/hash32" }
       },
-      "required": ["name", "kind", "hash"],
+      "required": ["name", "kind"],
       "additionalProperties": false
     },
     "object": {
       "type": "object",
       "properties": {
+        "op": { "$ref": "common.schema.json#/$defs/op" },
+        "disabled": { "description": "ui.md section 4: the object and its children are not drawn", "type": "boolean" },
         "id": { "description": "OP word 0; the object's key in its package", "$ref": "common.schema.json#/$defs/u32" },
         "name_hash": { "description": "Oh (= OP word 1)", "$ref": "common.schema.json#/$defs/hash32" },
         "name": { "description": "The object's name when known; fe_hash(name) = name_hash", "type": "string", "pattern": "^[\\u0020-\\u007E]{1,63}$" },
@@ -78,7 +82,10 @@
                    "colored_image", "anim_image", "simple_image", "multi_image"]
         },
         "flags": { "$ref": "common.schema.json#/$defs/u32" },
-        "resource": { "description": "OP word 3: index into the package's resource list", "$ref": "common.schema.json#/$defs/u32" },
+        "resource": {
+          "description": "OP word 3: index into the package's resource list; in a mod pack also the resource's name",
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/u32" }, { "type": "string", "minLength": 1, "maxLength": 255 }]
+        },
         "parent": { "description": "PA: the parent group's id; absent = no PA tag", "$ref": "common.schema.json#/$defs/u32" },
         "image_flags": { "description": "If; absent = no If tag", "$ref": "common.schema.json#/$defs/u32" },
         "state": { "$ref": "#/$defs/state" },
@@ -91,11 +98,8 @@
         },
         "extras": { "$ref": "common.schema.json#/$defs/extras" }
       },
-      "required": ["id", "name_hash", "kind", "resource", "state"],
-      "additionalProperties": false,
-      "if": { "properties": { "kind": { "const": "string" } }, "required": ["kind"] },
-      "then": { "required": ["text"] },
-      "else": { "not": { "required": ["text"] } }
+      "required": ["id"],
+      "additionalProperties": false
     },
     "state": {
       "description": "SA: 17, 21 or 37 words",
@@ -114,8 +118,6 @@
           "maxItems": 4
         }
       },
-      "required": ["color_bgra", "pivot", "position", "rotation", "size"],
-      "dependentRequired": { "corner_colors_bgra": ["uv"] },
       "additionalProperties": false
     },
     "text": {
@@ -129,12 +131,13 @@
         "wrap_width": { "description": "Sw", "$ref": "common.schema.json#/$defs/u32" },
         "sb": { "description": "Sb (open)", "$ref": "common.schema.json#/$defs/u32" }
       },
-      "required": ["text", "label_hash", "sb"],
       "additionalProperties": false
     },
     "script": {
       "type": "object",
       "properties": {
+        "op": { "$ref": "common.schema.json#/$defs/op" },
+        "disabled": { "description": "ui.md section 4: the object is without this script", "type": "boolean" },
         "name_hash": { "description": "Sh word 0; the script's key on its object", "$ref": "common.schema.json#/$defs/hash32" },
         "name": { "description": "The script's name when known; fe_hash(name) = name_hash", "type": "string", "pattern": "^[\\u0020-\\u007E]{1,63}$" },
         "length_ms": { "$ref": "common.schema.json#/$defs/u32" },
@@ -144,7 +147,6 @@
           "description": "EV; absent = no EV tag",
           "type": "array",
           "items": { "$ref": "#/$defs/event" },
-          "minItems": 1,
           "maxItems": 5461
         },
         "track": {
@@ -153,12 +155,14 @@
           "maxItems": 1024
         }
       },
-      "required": ["name_hash", "length_ms"],
+      "anyOf": [{ "required": ["name_hash"] }, { "required": ["name"] }],
       "additionalProperties": false
     },
     "track": {
       "type": "object",
       "properties": {
+        "op": { "$ref": "common.schema.json#/$defs/op" },
+        "disabled": { "description": "ui.md section 4: the script is without this track", "type": "boolean" },
         "param": { "$ref": "common.schema.json#/$defs/u8" },
         "interpolation": { "$ref": "common.schema.json#/$defs/u8" },
         "mode": { "$ref": "common.schema.json#/$defs/u8" },
@@ -176,7 +180,7 @@
           "maxItems": 3276
         }
       },
-      "required": ["param", "length_ms", "target_word", "base"],
+      "required": ["param", "target_word"],
       "additionalProperties": false
     },
     "key": {
@@ -211,6 +215,8 @@
     "node": {
       "type": "object",
       "properties": {
+        "op": { "$ref": "common.schema.json#/$defs/op" },
+        "disabled": { "description": "ui.md section 4: the message is not answered", "type": "boolean" },
         "message": { "description": "Mi", "$ref": "common.schema.json#/$defs/hash32" },
         "entries": {
           "description": "Ri, Ru, Rt per entry: type, arg 1, arg 2",
@@ -228,7 +234,7 @@
           "maxItems": 4096
         }
       },
-      "required": ["message", "entries"],
+      "required": ["message"],
       "additionalProperties": false
     }
   }

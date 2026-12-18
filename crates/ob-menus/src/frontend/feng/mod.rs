@@ -16,18 +16,16 @@
 
 use ob_assets::frontend::feng::anim;
 pub mod dim;
-pub use ob_assets::frontend::feng::font;
+pub use ob_formats::formats::fe_font_data as font;
 pub mod layout;
-use ob_assets::frontend::feng::model;
+use ob_formats::formats::feng_data as model;
 pub mod package_run;
-use ob_assets::frontend::feng::parse;
 pub mod script;
 pub use ob_assets::frontend::feng::{state, strings};
 pub mod text;
 
 pub use anim::*;
 pub use model::*;
-pub use parse::*;
 
 #[cfg(test)]
 mod tests {

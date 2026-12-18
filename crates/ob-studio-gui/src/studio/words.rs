@@ -827,11 +827,15 @@ pub const PICK_CANCELLED: &str = "Pick cancelled";
 pub fn looks_sub(painted: usize, textures: usize, region: &str) -> String {
     format!("{painted} painted · {textures} textures in {region}")
 }
-/// The mod's UI art (HUD and Looks sub-lines): how many UI textures and fonts its folder replaces.
-pub fn ui_art_sub(textures: usize, fonts: usize) -> String {
+/// The mod's UI art (HUD and Looks sub-lines): how many UI textures, fonts and menu packages its folder changes.
+pub fn ui_art_sub((textures, fonts, packages): (usize, usize, usize)) -> String {
     let t = if textures == 1 { "1 UI texture".to_string() } else { format!("{textures} UI textures") };
     let f = if fonts == 1 { "1 font".to_string() } else { format!("{fonts} fonts") };
-    format!("{t}, {f}")
+    match packages {
+        0 => format!("{t}, {f}"),
+        1 => format!("{t}, {f}, 1 menu package"),
+        n => format!("{t}, {f}, {n} menu packages"),
+    }
 }
 pub const UI_ART: &str = "UI art from this mod";
 /// Looks: how many models draw a texture.

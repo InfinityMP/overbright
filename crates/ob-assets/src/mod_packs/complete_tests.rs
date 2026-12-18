@@ -98,6 +98,9 @@ fn fixture(dir: &Path) -> Vec<(String, String)> {
     add(dir, "global/textures/images/ui/0x0000ABCD.png", "global/textures/images/ui/0x0000ABCD.png", b"hud png");
     add(dir, "global/textures/images/world/00000ABC.png", "global/textures/images/world/00000ABC.png", b"converted png");
     add(dir, "frontend/ui/fonts/TESTFONT.bin", "frontend/ui/fonts/TESTFONT.bin", &font("TESTFONT"));
+    add(dir, "frontend/ui/fonts/OPENFONT.toml", "frontend/ui/fonts/OPENFONT.toml", b"schema = \"ob.font/1.0\"\nname = \"OPENFONT\"\n");
+    let package = b"schema = \"ob.fe-package/1.1\"\nname = \"UI_Main.fng\"\n[[object]]\nid = 1\ndisabled = true\n";
+    add(dir, "frontend/ui/packages/UI_Main.toml", "frontend/ui/packages/UI_Main.toml", package);
     let hud = crate::hud_layout::HudLayout::default().write();
     add(dir, crate::hud_layout::FILE, crate::hud_layout::FILE, hud.as_bytes());
     // builds/: car builds

@@ -32,6 +32,7 @@ With nothing graduated and no pack on, the game reads the original files exactly
 | `smackables` | the knock-over props: their kinds, links and groups (`smackables.toml`) and where they stand (`props.toml`) | [world.md](asset-format/world.md) |
 | `world-anims` | the world animations: the animated objects and where they stand (`anims.toml`, only in the regions that have any) | [world.md](asset-format/world.md) |
 | `textures` | the game's texture packs as a TOML record and a KTX 2.0 image per texture; the game and Studio's Looks read them when a base set holds them | [textures.md](asset-format/textures.md) |
+| `ui` (with `ui-globalb`, `textures-frontb`) | the menus, the HUD and the fonts: every menu package and font of the game's menu files as text (`ui/<file>/packages/`, `ui/<file>/fonts/`), and the menu textures of `FrontB.lzc`; the game reads its whole front end from them. A mod pack changes single objects and glyphs with or without a base set ([Menus and fonts](menus.md)) | [ui.md](asset-format/ui.md) |
 | `career` | events, stages, sponsors, milestones, shops, messages, challenges, cash pickups, car unlocks, style tricks and track records and the magazines as text files (`global/career/`); the game reads the career from them | [career.md](asset-format/career.md) |
 
 Every other kind stays in the encoding of the game folder inside the base set (stage 0). Each kind's page says what is
@@ -41,11 +42,12 @@ implemented and what is design only.
 
 - **Edit values** in Studio's Data page or with `data set`; the result is an overlay file in the mod, so the base set
   is never touched ([Studio command line](studio-cli.md)).
+- **Change the menus and the HUD**, one object at a time ([Menus and fonts](menus.md)).
 - **Add a car** with its own unit and a record copied from a car the game has ([Add-on cars](add-on-cars.md)); the
   [example pack](example-pack.md) does this end to end.
 - **Bring in a car or a model** from your own 3D program: the Browser exports a model as glTF and watches the file, one
   undo step per save ([Studio Browser](studio.md#browser)).
-- **See it in the game at once.** A Studio test run carries cars, parts, presets, engine tables and props into the
+- **See it in the game at once.** A Studio test run carries cars, parts, presets, engine tables, menus and props into the
   running game in place ([The game link](studio.md#the-game-link)).
 - **Convert what the community made**: car folders, engine sound packs and endscripts, through the import dialog
   ([Community formats](community-formats.md)).

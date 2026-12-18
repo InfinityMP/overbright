@@ -267,9 +267,9 @@ rules! {
     Ui10 "UI.10" "ui.md" r#"A `name` or `label` whose hash differs from the stored hash (`fe_hash` for objects and scripts; `bin_hash` of the label or of its upper-case form for labels)."#;
     Ui11 "UI.11" "ui.md" r#"A font with glyph codes not strictly ascending, more than 255 pairs on a glyph, `flags` without bit 0x40000, name or texture blocks over 256 bytes with their NULs, or a `tail` over 4,096 bytes."#;
     Ui12 "UI.12" "ui.md" r#"A font `texture` that resolves to no texture in the layer stack."#;
-    Ui13 "UI.13" "ui.md" r#"One font name twice in one unit, or a language `fonts` entry that neither the language unit nor `frontend/ui/fonts/` holds."#;
-    Ui14 "UI.14" "ui.md" r#"(import) A package or font chunk the model cannot represent exactly: kept whole in the residual and reported."#;
-    Ui15 "UI.15" "ui.md" r#"(import) Two package chunks of one name whose unpacked bytes differ: the first in the original load order is decoded, the other kept and reported."#;
+    Ui13 "UI.13" "ui.md" r#"(import) Two packages or two fonts of one name, letter case aside, in one menu file: the file is kept whole."#;
+    Ui14 "UI.14" "ui.md" r#"(import) A package or font chunk the model cannot represent exactly: its file is kept whole."#;
+    Ui15 "UI.15" "ui.md" r#"Not raised: every menu file keeps its own copy of a package, and the first in the load order is the one the game uses (§3.3)."#;
     Ui16 "UI.16" "ui.md" r#"A `state` colour or rotation, or a track's `base` or `delta`, in another form than the original's words (§3.1, "Exception to conventions §5.3 and §5.4"): a `color` string, a matrix, Euler angles."#;
     Ver1 "VER.1" "versioning.md" r#"A file's schema minor is higher than this reader knows (the message names the release that added it, when known)."#;
     Ver2 "VER.2" "versioning.md" r#"A file's schema major is unknown (neither readable nor migratable)."#;
