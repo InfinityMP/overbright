@@ -1370,6 +1370,12 @@ pub const CARS_NAME_HINT: &str = "Press Enter, then type a name";
 pub const CARS_UNLOCK: &str = "Unlocked by";
 pub const CARS_UNLOCK_HINT: &str = "From the start; Enter, then type a career event (S2_CIRCUIT_3)";
 pub const CARS_SET_UNLOCK: &str = "Use the unlock";
+pub const CARS_ENGINE: &str = "Engine sound of";
+pub const CARS_ZERO_60: &str = "0–60 factor";
+pub const CARS_ZERO_100: &str = "0–100 factor";
+pub const CARS_TABLES_COPIED: &str = "The copied car's";
+pub const CARS_FACTOR_HINT: &str = "The copied car's; Enter, then type a number (0.95)";
+pub const CARS_SET_TABLES: &str = "Use the engine and times";
 pub const CARS_MAKE_COPY: &str = "Make the copy";
 pub const CARS_TYPE_A_NAME: &str = "Type a name for the new car first";
 pub const CARS_THIS_MODS: &str = "This mod's cars";
@@ -1468,9 +1474,24 @@ pub fn cars_step_unlock(name: &str) -> String {
 pub fn cars_copy_of(src: &str) -> String {
     format!("copy of {src}")
 }
-/// "copy of TAXI · unlocked by S2_CIRCUIT_3".
-pub fn cars_copy_of_unlock(src: &str, event: &str) -> String {
-    format!("copy of {src} · unlocked by {event}")
+/// "copy of TAXI · unlocked by S2_CIRCUIT_3 · engine of RX7 · 0–60 ×0.95".
+pub fn cars_line(c: &ob_studio::cars::AddedCar) -> String {
+    let unlock = c.unlock.as_deref().map_or(String::new(), |u| format!(" · unlocked by {u}"));
+    format!("{}{unlock}{}", cars_copy_of(&c.copy_of), cars_tables(&c.tables))
+}
+/// " · engine of RX7 · 0–60 ×0.95 · 0–100 ×1.1"; nothing for a car with none of its own.
+fn cars_tables(t: &ob_assets::car::registry::Tables) -> String {
+    let factor = |what: &str, v: Option<f32>| v.map_or(String::new(), |v| format!(" · {what} ×{v}"));
+    t.engine.as_deref().map_or(String::new(), |e| format!(" · engine of {e}"))
+        + &factor("0–60", t.zero_60_factor)
+        + &factor("0–100", t.zero_100_factor)
+}
+/// "OBTEST · engine of RX7 · 0–60 ×0.95", or that it has the copied car's.
+pub fn cars_tables_set(name: &str, t: &ob_assets::car::registry::Tables) -> String {
+    if t.is_empty() { format!("{name} has the copied car's engine sound and 0–60 factors") } else { format!("{name}{}", cars_tables(t)) }
+}
+pub fn cars_step_tables(name: &str) -> String {
+    format!("Set the engine and times of car {name}")
 }
 /// "Made HARBOUR_TAXI as a copy of TAXI".
 pub fn cars_made(name: &str, src: &str) -> String {

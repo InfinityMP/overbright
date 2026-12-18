@@ -370,7 +370,7 @@ cycle_starts = [0, 1290, 2556, 3800, 5022]   # shortened
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
-| `type` | string | – | yes | – | The car type's name as the game's car records hold it (`350Z`, `RX7`), any case. |
+| `type` | string | – | yes | – | The car type's name as the game's car records hold it (`350Z`, `RX7`), or the name of a car a pack adds ([add-on cars](../add-on-cars.md)), any case. |
 | `levels` | array<u8> | – | no | `[0, 1, 2, 3]` | The engine levels it applies to: 0 stock, 1–3 the engine upgrade packages (parts 0x0F, 0x13, 0x18 fitted). |
 | `accel` | reference | – | yes | – | `engine-recording:<name>`: the recording the engine's accel layer plays (the game's or a pack's). |
 | `decel` | reference | – | no | the entry's | `engine-recording:<name>` for the decel layer; only engines whose record has one (`hybrid`) play it. |

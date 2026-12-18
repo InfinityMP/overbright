@@ -122,13 +122,13 @@ pub(crate) struct GameData {
 }
 
 impl GameData {
-    /// The type index the program's index-keyed tables (engine sound and the like) are read at for the car type
-    /// `name`: its place for a base type, its base car's for an added one (`ob_assets::car::added::table_index`);
-    /// 0 for a name the game does not have.
-    pub(crate) fn table_index(&self, name: &str) -> usize {
+    /// The type index the program's engine sound tables are read at for the car type `name`: its place for a base
+    /// type; for an added one the car its pack names as its engine, else its base car
+    /// (`ob_assets::car::added::sound_index_of`); 0 for a name the game does not have.
+    pub(crate) fn sound_type(&self, name: &str) -> usize {
         match self.car_types.iter().position(|t| t.name == name) {
             Some(i) if i < ob_assets::car::NATIVE_CAR_TYPES => i,
-            Some(i) => ob_assets::car::added::table_index(self.car_types[i].handling.type_index),
+            Some(i) => ob_assets::car::added::sound_index_of(self.car_types[i].handling.type_index),
             None => 0,
         }
     }

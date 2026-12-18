@@ -1,0 +1,10 @@
+{
+  "command": "cars.times",
+  "error": {
+    "kind": "usage",
+    "message": "--zero-60: the factor is a number from 0.1 to 10"
+  },
+  "exit": 2,
+  "format": 1,
+  "ok": false
+}

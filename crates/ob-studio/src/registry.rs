@@ -489,6 +489,9 @@ pub const COMMANDS: &[Command] = &[
             f("name", TEXT, Req::Yes, "The new car's name: capital letters, digits and _, up to 31 characters"),
             f("from", TEXT, Req::Yes, "The car to copy"),
             f("unlock", TEXT, Req::No, "The career event whose win offers the car in the car lot (default: offered from the start)"),
+            f("engine", TEXT, Req::No, "The original car whose engine sound the car has (default: the copied car's)"),
+            f("zero-60", F32, Req::No, "The car's 0-60 mph factor: the dyno's time is the standing start's times this (default: the copied car's)"),
+            f("zero-100", F32, Req::No, "The car's 0-100 mph factor (default: the copied car's)"),
         ],
     },
     Command {
@@ -498,6 +501,25 @@ pub const COMMANDS: &[Command] = &[
         args: &[
             f("name", TEXT, Req::Yes, "The added car's name"),
             f("event", TEXT, Req::No, "The career event (a name from `career show`); leave out for from the start"),
+        ],
+    },
+    Command {
+        name: "cars.engine",
+        kind: CommandKind::Edit,
+        summary: "Set the original car whose engine sound an added car has (engine, shifts, turbo and skids), or with no --engine the copied car's again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("engine", TEXT, Req::No, "The original car (a racer, such as RX7); leave out for the copied car's"),
+        ],
+    },
+    Command {
+        name: "cars.times",
+        kind: CommandKind::Edit,
+        summary: "Set an added car's own 0-60 and 0-100 mph factors, which the dyno's times are worked out with; one left out is the copied car's again (as one undo step)",
+        args: &[
+            f("name", TEXT, Req::Yes, "The added car's name"),
+            f("zero-60", F32, Req::No, "The 0-60 mph factor (the original cars have 0.81 to 1.344)"),
+            f("zero-100", F32, Req::No, "The 0-100 mph factor (the original cars have 1 to 1.38)"),
         ],
     },
     Command {

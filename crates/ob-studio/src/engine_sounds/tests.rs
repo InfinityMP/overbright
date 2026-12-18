@@ -152,3 +152,33 @@ fn a_failed_toml_takes_its_gin_back_and_an_existing_gin_is_never_overwritten() {
     assert_eq!(std::fs::read(dir.join("Mine.gin")).unwrap(), b"authors");
     assert!(!dir.join("Mine.toml").exists());
 }
+
+/// With the game's files: the recordings a mod's added car plays are its engine car's (else the copied car's), and a
+/// recording, the mod's own too, can be given to the added car by name.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn an_added_car_plays_its_engine_cars_recordings_and_takes_one_of_its_own() {
+    let root = crate::testkit::game_root();
+    let s = ob_testkit::Scratch::new("studio-engine-added");
+    let m = s.path();
+    std::fs::create_dir_all(m.join("cars")).unwrap();
+    std::fs::write(
+        m.join(crate::cars::FILE),
+        "[[added]]\nname = \"OBPLAIN\"\ncopy_of = \"PEUGOT\"\n\n[[added]]\nname = \"OBOWN\"\ncopy_of = \"PEUGOT\"\nengine = \"RX7\"\n",
+    )
+    .unwrap();
+    let l = list(Some(&root), Some(m));
+    let plays = |car: &str| -> Vec<(String, u8)> {
+        l.iter().flat_map(|r| r.used_by.iter().filter(|u| u.0 == car).map(|u| (r.name.clone(), u.1))).collect()
+    };
+    assert_eq!(plays("OBPLAIN"), plays("PEUGOT"));
+    assert_eq!(plays("OBOWN"), plays("RX7"));
+    assert!(!plays("RX7").is_empty() && plays("RX7") != plays("PEUGOT"));
+    add(m, "MyCar_V8", &gin(640), es::Op::Add).unwrap();
+    let l = list(Some(&root), Some(m));
+    let a = assign_named(m, Some(&root), &l, "obown", "", Some("MyCar_V8"), None).unwrap();
+    assert_eq!(a.car, "OBOWN");
+    let (loaded, _) = es::load(&[("mine".into(), m.to_path_buf())]);
+    assert_eq!(loaded.assigned("OBOWN", 2).unwrap().1.accel, "MyCar_V8");
+    assert!(assign_named(m, Some(&root), &l, "NOPE", "", Some("MyCar_V8"), None).is_err());
+}

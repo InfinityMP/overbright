@@ -12,22 +12,25 @@ fn round(v: f64) -> f64 {
 
 /// The car `name` as `version`, or the usage error that names the cars the game has.
 fn find(
-    originals: &[Vec<u8>],
-    mine: &ob_asset_format::records::File,
+    (mine, originals, added): &Inputs,
     name: &str,
     version: Version,
     flag: &str,
 ) -> Result<Car, Done> {
-    bench::car(originals, mine, name, version).ok_or_else(|| {
+    bench::car_of(originals, mine, added, name, version).ok_or_else(|| {
         let mut d = fail(USAGE, format!("--{flag}: no car `{name}` (see `data show --kind car`)"));
         d.doc["error"]["reason"] = json!("bad_row");
         d
     })
 }
 
-fn inputs(line: &args::Line, env: &Env, m: &Mod) -> Result<(ob_asset_format::records::File, Vec<Vec<u8>>), Done> {
+/// The mod's overlay, the car records (the mod's added cars after the game's) and the mod's added cars.
+type Inputs = (ob_asset_format::records::File, Vec<Vec<u8>>, crate::cars::Added);
+
+fn inputs(line: &args::Line, env: &Env, m: &Mod) -> Result<Inputs, Done> {
     let (h, _) = open_read(m)?;
-    super::data::record_inputs(line, env, &h, crate::records::CAR)
+    let (mine, originals) = super::data::record_inputs(line, env, &h, crate::records::CAR)?;
+    Ok((mine, originals, crate::cars::read(h.doc(crate::cars::FILE)).unwrap_or_default()))
 }
 
 fn text_arg(line: &args::Line, key: &str) -> String {
@@ -45,10 +48,10 @@ pub(super) fn launch(line: &args::Line, env: &Env, m: &Mod) -> Done {
 }
 
 fn try_launch(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
-    let (mine, originals) = inputs(line, env, m)?;
+    let cars = inputs(line, env, m)?;
     let name = text_arg(line, "car");
     let version = if text_arg(line, "version") == "original" { Version::Original } else { Version::Mod };
-    let c = find(&originals, &mine, &name, version, "car")?;
+    let c = find(&cars, &name, version, "car")?;
     let l = bench::launch(&c);
     let f = bench::figures(&c);
     let shifts: Vec<Value> =
@@ -90,18 +93,18 @@ pub(super) fn compare(line: &args::Line, env: &Env, m: &Mod) -> Done {
 }
 
 fn try_compare(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
-    let (mine, originals) = inputs(line, env, m)?;
+    let cars = inputs(line, env, m)?;
     let name = text_arg(line, "car");
     let with = text_arg(line, "with");
     // Without `--with` A is the car as the original has it and B the same car as the mod has it (what the mod
     // changed). With it A is the car as the mod has it and B the other one. A row's tone reads B against A.
     let (a, b) = if with.is_empty() || with == "original" {
         (
-            find(&originals, &mine, &name, Version::Original, "car")?,
-            find(&originals, &mine, &name, Version::Mod, "car")?,
+            find(&cars, &name, Version::Original, "car")?,
+            find(&cars, &name, Version::Mod, "car")?,
         )
     } else {
-        (find(&originals, &mine, &name, Version::Mod, "car")?, find(&originals, &mine, &with, Version::Mod, "with")?)
+        (find(&cars, &name, Version::Mod, "car")?, find(&cars, &with, Version::Mod, "with")?)
     };
     let (fa, fb) = (bench::figures(&a), bench::figures(&b));
     let rows = bench::rows(&fa, &fb);

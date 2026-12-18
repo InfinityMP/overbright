@@ -17,6 +17,8 @@ use ob_asset_format::records::{self as rec, File};
 use ob_assets::car::CarType;
 use ob_assets::handling::{self, LaunchStep, LaunchTimes};
 
+use crate::cars::{self, Added};
+
 /// Seconds in one launch step (the game's loop).
 pub const STEP: f64 = 1.0 / 60.0;
 /// Metres per second in miles per hour.
@@ -35,8 +37,9 @@ pub enum Version {
 #[derive(Clone, Debug)]
 pub struct Car {
     pub name: String,
-    /// The car's place in the game's table (what the launch's type factors are indexed by).
-    pub index: usize,
+    /// The 0-60 and 0-100 mph factors its launch times are worked out with (the game's, by the car's place in its
+    /// table; an added car's own, [`car_of`]).
+    pub factors: [f32; 2],
     pub version: Version,
     pub record: Vec<u8>,
     pub kind: CarType,
@@ -67,7 +70,23 @@ pub fn car(originals: &[Vec<u8>], mine: &File, name: &str, version: Version) -> 
     // the mass.
     ob_assets::performance::upgrade(&mut record, &[], &|_| false);
     let kind = ob_assets::car::car_type(&record, index);
-    Some(Car { name: name.to_string(), index, version, record, kind, held })
+    Some(Car { name: name.to_string(), factors: handling::launch_factors(index), version, record, kind, held })
+}
+
+/// [`car`], where `name` can also be a car the mod adds (`added`; `originals` then holds its record,
+/// [`crate::records::with_added_cars`]): its factors are its own where the mod gives them, else those of the game's car
+/// it is a copy of. Its original is the copied record with the game's factors.
+pub fn car_of(originals: &[Vec<u8>], mine: &File, added: &Added, name: &str, version: Version) -> Option<Car> {
+    let mut c = car(originals, mine, name, version)?;
+    if let Some(base) = cars::base_of(added, name) {
+        let index = originals.iter().position(|r| rec::record_name(rec::CAR, r) == base)?;
+        c.factors = handling::launch_factors(index);
+        if version == Version::Mod {
+            let own = cars::tables_of(added, name);
+            c.factors = [own.zero_60_factor.unwrap_or(c.factors[0]), own.zero_100_factor.unwrap_or(c.factors[1])];
+        }
+    }
+    Some(c)
 }
 
 /// The names of the cars, in the game's order.
@@ -97,7 +116,7 @@ pub struct Launch {
 /// The standing start of `car`, run to the end of the game's loop (all four figures known, or the loop's own limit).
 pub fn launch(car: &Car) -> Launch {
     let mut samples = Vec::new();
-    let times = handling::launch_run(&car.kind.handling, car.index, |s: &LaunchStep| {
+    let times = handling::launch_run_by(&car.kind.handling, car.factors, |s: &LaunchStep| {
         // The game's own loop may run a million steps for a car without figures; the picture keeps the first minute.
         if samples.len() < 60 * 60 {
             samples.push(Sample {
@@ -204,7 +223,7 @@ pub fn engine_curve(car: &Car, n: usize) -> Vec<(f64, f64, f64)> {
 
 pub fn figures(car: &Car) -> Figures {
     let h = &car.kind.handling;
-    let l = handling::launch_times(h, car.index);
+    let l = handling::launch_run_by(h, car.factors, |_| {});
     let curve = engine_curve(car, 200);
     let best = |f: fn(&(f64, f64, f64)) -> f64| {
         curve.iter().max_by(|a, b| f(a).total_cmp(&f(b))).map(|p| (p.0, f(p))).unwrap_or((0.0, 0.0))

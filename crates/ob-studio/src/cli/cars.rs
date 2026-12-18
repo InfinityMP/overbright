@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Done, Env, FAILED, Mod, NO_GAME, OK, USAGE, args, fail, game_root};
 use crate::cars::{self, CarRegistry, StubRegistry};
+use ob_assets::car::registry::Tables;
 use crate::history::{History, Outcome, disk};
 use crate::session::Level;
 
@@ -17,6 +18,8 @@ pub(super) fn run(name: &str, line: &args::Line, env: &Env, m: &Mod) -> Done {
         "cars.show" => show(line, env, m),
         "cars.add" => add(line, env, m),
         "cars.unlock" => unlock(line, env, m),
+        "cars.engine" => engine(line, env, m),
+        "cars.times" => times(line, env, m),
         "cars.part.add" => part_add(line, env, m),
         "cars.part.remove" => part_remove(line, env, m),
         _ => remove(line, env, m),
@@ -68,7 +71,7 @@ fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let added = list_of(&open(m, None)?)?;
     let reg = registry(line, env, m, &added)?;
     let checks = cars::all_checks(&*reg);
-    let mut text: Vec<String> = added.cars.iter().map(|c| format!("{}: copy of {}{}", c.name, c.copy_of, c.unlock.as_deref().map_or(String::new(), |u| format!(", unlocked by {u}")))).collect();
+    let mut text: Vec<String> = added.cars.iter().map(|c| format!("{}: copy of {}{}", c.name, c.copy_of, c.unlock.as_deref().map_or(String::new(), |u| format!(", unlocked by {u}")) + &tables_words(&c.tables))).collect();
     if text.is_empty() {
         text.push("The mod adds no cars.".into());
     }
@@ -76,7 +79,7 @@ fn show(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     let parts = part_list(&open(m, None)?, &added, line, env)?;
     text.extend(parts.iter().map(|p| format!("part {}: {} slot {}{}{}", p.0.name, p.0.car, p.0.slot, p.0.level.map_or(String::new(), |l| format!(" level {l}")), p.1.as_ref().map_or(String::new(), |b| format!(" (problem: {b})")))));
     let parts_json: Vec<Value> = parts.iter().map(|(p, bad)| json!({ "name": p.name, "car": p.car, "slot": p.slot, "level": p.level, "problem": bad })).collect();
-    let cars_json: Vec<Value> = added.cars.iter().map(|c| json!({ "name": c.name, "copy_of": c.copy_of, "unlock": c.unlock })).collect();
+    let cars_json: Vec<Value> = added.cars.iter().map(|c| json!({ "name": c.name, "copy_of": c.copy_of, "unlock": c.unlock, "engine": c.tables.engine, "zero_60_factor": number(c.tables.zero_60_factor), "zero_100_factor": number(c.tables.zero_100_factor) })).collect();
     let checks_json: Vec<Value> =
         checks.iter().map(|k| json!({ "level": word(k.level), "car": k.car, "text": k.text })).collect();
     Ok(Done { code: OK, doc: json!({ "count": cars_json.len(), "cars": cars_json, "checks": checks_json, "parts": parts_json }), text })
@@ -112,14 +115,19 @@ fn add(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
         let events = game_events(line, env);
         next = cars::set_unlock(&next, &name, event, &events).map_err(|why| fail(USAGE, format!("--unlock: {why}")))?;
     }
-    let unlock = next.get(&name).and_then(|c| c.unlock.clone());
-    let doc = json!({ "name": name, "copy_of": from, "unlock": unlock });
+    let tables = Tables { engine: engine_arg(line), zero_60_factor: factor_arg(line, "zero-60")?, zero_100_factor: factor_arg(line, "zero-100")? };
+    next = cars::set_tables(&next, &name, &tables, &reg.engine_cars()).map_err(|why| fail(USAGE, format!("--engine: {why}")))?;
+    let (unlock, tables) = next.get(&name).map(|c| (c.unlock.clone(), c.tables.clone())).unwrap_or_default();
+    let doc = json!({
+        "name": name, "copy_of": from, "unlock": unlock, "engine": tables.engine,
+        "zero_60_factor": number(tables.zero_60_factor), "zero_100_factor": number(tables.zero_100_factor),
+    });
     if line.switch("dry-run") {
         return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {name} would be made as a copy of {from}")] });
     }
     commit(&mut h, env, &format!("Add car {name}"), &next)?;
     let note = unlock.map_or(String::new(), |u| format!(", offered in the car lot once {u} is won"));
-    Ok(Done { code: OK, doc, text: vec![format!("Made {name} as a copy of {from}{note}")] })
+    Ok(Done { code: OK, doc, text: vec![format!("Made {name} as a copy of {from}{note}{}", tables_words(&tables))] })
 }
 
 /// The career's event names, when the game's data reads (else none: any name is taken as typed).
@@ -149,6 +157,75 @@ fn unlock(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
     }
     commit(&mut h, env, &format!("Set the unlock of car {name}"), &next)?;
     Ok(Done { code: OK, doc, text: vec![what] })
+}
+
+/// ", engine of RX7, 0-60 factor 0.95": an added car's own values in words; nothing without any.
+fn tables_words(t: &Tables) -> String {
+    let factor = |what: &str, v: Option<f32>| v.map_or(String::new(), |v| format!(", {what} factor {v}"));
+    t.engine.as_deref().map_or(String::new(), |e| format!(", engine of {e}"))
+        + &factor("0-60", t.zero_60_factor)
+        + &factor("0-100", t.zero_100_factor)
+}
+
+/// A factor as the file writes it (0.95, not the nearest single float's digits).
+fn number(v: Option<f32>) -> Value {
+    v.and_then(|v| v.to_string().parse::<f64>().ok()).map_or(Value::Null, |v| json!(v))
+}
+
+fn engine_arg(line: &args::Line) -> Option<String> {
+    line.args.get("engine").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+fn factor_arg(line: &args::Line, key: &str) -> Result<Option<f32>, Done> {
+    let Some(v) = line.args.get(key).and_then(Value::as_f64) else { return Ok(None) };
+    ob_assets::car::registry::check_factor(v as f32).map(Some).map_err(|e| fail(USAGE, format!("--{key}: the factor {e}")))
+}
+
+/// `cars engine`: the original car whose engine sound an added car has, or (no `--engine`) the copied car's again.
+fn engine(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
+    own_values(line, env, m, "engine", |t| {
+        t.engine = engine_arg(line);
+        Ok(())
+    })
+}
+
+/// `cars times`: the 0-60 and 0-100 mph factors of an added car; one left out is the copied car's again.
+fn times(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {
+    own_values(line, env, m, "0-60 factors", |t| {
+        t.zero_60_factor = factor_arg(line, "zero-60")?;
+        t.zero_100_factor = factor_arg(line, "zero-100")?;
+        Ok(())
+    })
+}
+
+/// The added car `--name`'s own values changed by `change`, as one step named after `what`.
+fn own_values(line: &args::Line, env: &Env, m: &Mod, what: &str, change: impl FnOnce(&mut Tables) -> Result<(), Done>) -> Result<Done, Done> {
+    let name = cars::tidy(text_arg(line, "name")?);
+    let mut h = if line.switch("dry-run") { open(m, None)? } else { open(m, Some(&env.author.borrow()))? };
+    let now = list_of(&h)?;
+    let mut tables = now.get(&name).map(|c| c.tables.clone()).unwrap_or_default();
+    change(&mut tables)?;
+    let engines = registry(line, env, m, &now)?.engine_cars();
+    let next = cars::set_tables(&now, &name, &tables, &engines).map_err(|why| fail(USAGE, why))?;
+    let car = next.get(&name).cloned().ok_or_else(|| fail(USAGE, format!("the mod adds no car {name}")))?;
+    let t = &car.tables;
+    let doc = json!({
+        "name": name, "copy_of": car.copy_of, "engine": t.engine,
+        "zero_60_factor": number(t.zero_60_factor), "zero_100_factor": number(t.zero_100_factor),
+    });
+    let own = tables_words(t);
+    let said = match own.strip_prefix(", ") {
+        Some(own) => format!("{name} has its own: {own}; the rest is {}'s", car.copy_of),
+        None => format!("{name} has the engine sound and the 0-60 factors of {}", car.copy_of),
+    };
+    if line.switch("dry-run") {
+        return Ok(Done { code: OK, doc, text: vec![format!("Dry run, nothing written: {said}")] });
+    }
+    if next == now {
+        return Ok(Done { code: OK, doc, text: vec![format!("Nothing changed: {said}")] });
+    }
+    commit(&mut h, env, &format!("Set the {what} of car {name}"), &next)?;
+    Ok(Done { code: OK, doc, text: vec![said] })
 }
 
 fn remove(line: &args::Line, env: &Env, m: &Mod) -> Result<Done, Done> {

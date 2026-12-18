@@ -852,6 +852,24 @@
           "label": "The career event whose win offers the car in the car lot (default: offered from the start)",
           "needed": false,
           "type": "text"
+        },
+        {
+          "flag": "--engine",
+          "label": "The original car whose engine sound the car has (default: the copied car's)",
+          "needed": false,
+          "type": "text"
+        },
+        {
+          "flag": "--zero-60",
+          "label": "The car's 0-60 mph factor: the dyno's time is the standing start's times this (default: the copied car's)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--zero-100",
+          "label": "The car's 0-100 mph factor (default: the copied car's)",
+          "needed": false,
+          "type": "f32"
         }
       ],
       "kind": "edit",
@@ -877,6 +895,52 @@
       "kind": "edit",
       "summary": "Set which career event's win offers an added car in the car lot, or with no --event offer it from the start again (as one undo step)",
       "words": "cars unlock"
+    },
+    {
+      "command": "cars.engine",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--engine",
+          "label": "The original car (a racer, such as RX7); leave out for the copied car's",
+          "needed": false,
+          "type": "text"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set the original car whose engine sound an added car has (engine, shifts, turbo and skids), or with no --engine the copied car's again (as one undo step)",
+      "words": "cars engine"
+    },
+    {
+      "command": "cars.times",
+      "flags": [
+        {
+          "flag": "--name",
+          "label": "The added car's name",
+          "needed": true,
+          "type": "text"
+        },
+        {
+          "flag": "--zero-60",
+          "label": "The 0-60 mph factor (the original cars have 0.81 to 1.344)",
+          "needed": false,
+          "type": "f32"
+        },
+        {
+          "flag": "--zero-100",
+          "label": "The 0-100 mph factor (the original cars have 1 to 1.38)",
+          "needed": false,
+          "type": "f32"
+        }
+      ],
+      "kind": "edit",
+      "summary": "Set an added car's own 0-60 and 0-100 mph factors, which the dyno's times are worked out with; one left out is the copied car's again (as one undo step)",
+      "words": "cars times"
     },
     {
       "command": "cars.remove",

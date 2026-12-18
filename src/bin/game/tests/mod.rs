@@ -13,6 +13,7 @@ mod trials_e2e;
 mod online_drift;
 mod dyno_audio;
 mod engine_assign;
+mod own_engine;
 mod encounters;
 // Free roam's encounter racers loaded ahead in the menus.
 #[cfg(test)]
