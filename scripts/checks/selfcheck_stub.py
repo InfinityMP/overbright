@@ -36,6 +36,7 @@ Faults: one per line in the file `faults` next to this script (absent: none), ea
   loadgrow          a --bench after a prepare run adds bytes to the pipeline cache
   soakgrow          --bench soak: memory grows over the cycles (exit 1 when NFSU2_SOAK_MAX_MB is set)
   nosoak            --bench soak prints no SOAK line
+  lapdiff           --shot testset_lap: the result at 120 fps is another one (test_set.sh must catch it)
   levelstale        --probe says prepared=1 whatever the Graphics level in options.txt (no program key)
   nolayer           NFSU2_BASE is ignored: no asset layer exit line (a binary without the layer)
   unitrc            overbright-import bench-unit exits 1 without its JSON (the stand-in answers bench-unit when run by any name)
@@ -305,6 +306,14 @@ def main(a):
             if has('nondet', name):
                 px[1] = random.randrange(256)
             png(out, px)
+            if name == 'testset':
+                # test_set.sh takes a small picture for an empty one.
+                open(out, 'ab').write(bytes(41000))
+        if name == 'testset_lap':
+            # The line test_set.sh compares between the frame rates (src/bin/game/dev/testset.rs).
+            hz = os.environ.get('NFSU2_TESTSET_HZ', '60')
+            ticks = 4615 if 'lapdiff' in F and hz == '120' else 4614
+            print(f'testset lap: laps 2 rivals 1/0 finished ticks {ticks} clock 0 position 0/0/0 state 0/0/0/0 (at {hz} fps)')
         wav = os.environ.get('NFSU2_AUDIO_WAV')
         if wav:
             open(wav, 'wb').write(b'RIFF-stub-' + (b'B' if 'wavdiff' in F else b'A') * 64)
