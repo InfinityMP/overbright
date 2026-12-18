@@ -149,7 +149,7 @@ inputs=1 attempt=`, `Header::tail`), `flow.rs` (the strips, dialogs, upload, ver
 `Trials`, `TrialActions`, `TrialCars`, `TrialBoard`.
 
 The player's career save is let go for the load and handed back, because the barriers, the car's parts and tuning come
-from it. The trial forces the options a run is verified under (Stability Control as the game's default, automatic gearbox,
+from it. The trial forces the options a run is verified under (Stability Control off, the original's own default, automatic gearbox,
 difficulty Medium); Keyboard Steering's ramp and the hydraulics are not in `settings=`, so a trial refuses to start with
 either on.
 
