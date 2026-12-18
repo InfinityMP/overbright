@@ -579,3 +579,53 @@ fn graduated_lighting_is_read_from_items_and_equals_the_originals() {
     assert!(ob_core::game_fs::items_of(&ob_core::game_fs::path(&root, "TRACKS/L4RA.BUN"), crate::lighting::FOLDER).is_empty());
     ob_core::game_fs::unmount();
 }
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn graduated_props_and_world_animations_are_read_from_items_and_equal_the_originals() {
+    use crate::graduate::{GradOptions, graduate};
+    use crate::{smackables, world_anims};
+    use ob_formats::formats::{bundle, smackable_data::OBJECT_INSTANCES};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-smackables-real");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let (track, stream) = ("TRACKS/L4RB.BUN", "TRACKS/STREAML4RB.BUN");
+    for p in [track, stream] {
+        let to = game.join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, std::fs::read(root.join(p)).unwrap()).unwrap();
+    }
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["smackables".to_string(), "world-anims".to_string()],
+        only_units: vec!["world-L4RB".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let (track_path, stream_path) = (root.join(track), root.join(stream));
+    let (track_b, stream_b) = (std::fs::read(&track_path).unwrap(), std::fs::read(&stream_path).unwrap());
+    // Everything the game reads of the two kinds, as text.
+    let read = || {
+        let open = smackables::OpenProps::of(&stream_path, &stream_b);
+        let props: Vec<_> = bundle::chunks(&stream_b, 0).filter(|c| c.id == OBJECT_INSTANCES).map(|c| open.instances(c)).collect();
+        let anims = world_anims::world_animations(&track_path, &track_b);
+        assert_eq!((props.iter().map(Vec::len).sum::<usize>(), anims.instances.len(), anims.entities.len()), (63, 7, 35));
+        assert!(!anims.animations.is_empty());
+        let text = format!("{:?}\n{props:?}", smackables::track_props(&track_path, &track_b));
+        (text, format!("{:?}\n{:?}", anims.entities, anims.instances))
+    };
+    let items = |p: &Path, folder: &str| ob_core::game_fs::items_of(p, folder).len();
+    let _held = MOUNTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert_eq!(items(&track_path, smackables::FOLDER), 0, "nothing is mounted: the original's bytes are read");
+    let original = read();
+    ob_core::game_fs::mount(&root, std::sync::Arc::new(BaseSet::open(&set, None).unwrap()));
+    assert_eq!((items(&track_path, smackables::FOLDER), items(&stream_path, smackables::FOLDER)), (1, 1));
+    assert_eq!((items(&track_path, world_anims::FOLDER), items(&stream_path, world_anims::FOLDER)), (1, 0));
+    let open = read();
+    ob_core::game_fs::unmount();
+    assert!(original == open, "the items read as the original's chunks");
+}

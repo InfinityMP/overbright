@@ -87,7 +87,7 @@ fn targets() -> Vec<Target> {
             let _ = track::parse_streaming_sections(b);
             let _ = visibility::Visibility::parse(b);
             let _ = parameter_map::parse_parameter_maps(b);
-            let _ = world_anim::WorldAnimations::parse(b);
+            let _ = world_anim_data::WorldAnimations::parse(b);
         } },
         Target { name: "routes, roads, magazines", ids: &[], run: |b| {
             let _ = ai_routes::RouteFile::parse(b);

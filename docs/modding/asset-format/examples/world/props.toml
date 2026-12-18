@@ -1,0 +1,15 @@
+# world/L4RA/props.toml: one pylon of stream section 1427 (made-up values). `link` is an entry of smackables.toml's
+# `link` list, `kind` one of its `kind`s.
+schema = "ob.props/1.0"
+
+[[pack]]
+section = 1427
+first_bit = 0
+
+[[pack.prop]]
+kind = "ZCS_PylonA"
+link = 0
+solid = "0x22222222"
+bbox_min = [132.5, 69.2, -0.4]
+bbox_max = [133.1, 69.8, 0.4]
+transform = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 132.8, 69.5, -0.4, 1.0]

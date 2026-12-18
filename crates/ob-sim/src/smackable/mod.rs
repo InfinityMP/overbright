@@ -63,7 +63,7 @@ use glam::{Mat3, Mat4, Vec2, Vec3};
 use ob_assets::car::Car;
 use crate::drive::{ANGULAR_DAMPING, CarState, Pose, REST_DAMPING, Racer, sample, time_of_impact};
 #[cfg(test)]
-use ob_formats::formats::smackable::ObjectInfo;
+use ob_formats::formats::smackable_data::ObjectInfo;
 use ob_assets::ground::GroundQuery;
 use ob_assets::narrow;
 use ob_assets::world::World;
@@ -720,7 +720,7 @@ impl Props {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ob_formats::formats::smackable::MATERIALS;
+    use ob_formats::formats::smackable_data::MATERIALS;
 
     /// A grid query holds every box a brute-force box test meets
     /// (boxes touching at an edge included), for boxes across cell

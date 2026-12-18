@@ -19,11 +19,11 @@
       "description": "Layout anim_entity (0x70 bytes); the const row +0x00 is not written",
       "type": "object",
       "properties": {
-        "hash": { "$ref": "common.schema.json#/$defs/hash32" },
-        "parent": { "$ref": "common.schema.json#/$defs/hash32" },
-        "solid": { "$ref": "common.schema.json#/$defs/hash32" },
-        "tree": { "$ref": "common.schema.json#/$defs/hash32" },
-        "animation": { "$ref": "common.schema.json#/$defs/hash32" },
+        "hash": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "parent": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "solid": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "tree": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "animation": { "$ref": "route-paths.schema.json#/$defs/nameref" },
         "u_0x28": { "$ref": "common.schema.json#/$defs/u32" },
         "rest": { "$ref": "#/$defs/mat4" },
         "extras": { "$ref": "common.schema.json#/$defs/extras" }
@@ -36,21 +36,22 @@
       "type": "object",
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/u32" },
-        "tree": { "$ref": "common.schema.json#/$defs/hash32" },
+        "tree": { "$ref": "route-paths.schema.json#/$defs/nameref" },
         "u_0x08": { "$ref": "common.schema.json#/$defs/u32" },
         "flags": { "$ref": "common.schema.json#/$defs/u32" },
         "speed": { "$ref": "common.schema.json#/$defs/f32" },
         "delay_s": { "$ref": "common.schema.json#/$defs/vec2" },
         "range": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "common.schema.json#/$defs/u16" } },
-        "keys": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "common.schema.json#/$defs/hash32" } },
+        "keys": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "route-paths.schema.json#/$defs/nameref" } },
         "range_flag": { "$ref": "common.schema.json#/$defs/u32" },
         "window": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "common.schema.json#/$defs/u8" } },
         "hold": { "$ref": "common.schema.json#/$defs/u16" },
         "transform": { "$ref": "#/$defs/mat4" },
-        "u_0x80": { "type": "array", "minItems": 8, "maxItems": 8, "items": { "$ref": "common.schema.json#/$defs/u32" } },
+        "bbox_min": { "$ref": "common.schema.json#/$defs/vec3" },
+        "bbox_max": { "$ref": "common.schema.json#/$defs/vec3" },
         "extras": { "$ref": "common.schema.json#/$defs/extras" }
       },
-      "required": ["id", "tree", "flags", "speed", "delay_s", "range", "keys", "window", "hold", "transform"],
+      "required": ["id", "tree", "flags", "speed", "delay_s", "range", "keys", "window", "hold", "transform", "bbox_min", "bbox_max"],
       "additionalProperties": false
     }
   }

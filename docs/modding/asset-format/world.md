@@ -3,7 +3,7 @@
 Status: **draft 1 — implemented: the region table (§3.2), the detail limit and the scenery sections with their
 placements (§3.4.1, the `world` kind of `crates/ob-asset-format/src/world.rs`, graduated by `overbright-import graduate
 --kind world`); the rest is design.** What the kind writes today: `region.toml` and `sections/<n>.toml` + `<n>.bin`
-with the scenery only (no `props`, `emitters`; the lights, flares and fog maps are written by the `world-lighting` kind, §3.4.3 and §3.7); every other chunk of both track files stays
+with the scenery only (no `emitters`; the lights, flares and fog maps are written by the `world-lighting` kind, §3.4.3 and §3.7, the knock-over props by `smackables`, §3.4.5 and §3.5, the world animations by `world-anims`, §3.6); every other chunk of both track files stays
 residual (kept) until the slices that own them. The kind takes the five chunk ids of its two track files; the route
 files of the unit belong to the kinds `roads`, `route-paths` and `track-markers` ([roads-ai.md](roads-ai.md)) and the
 texture packs to `textures` ([textures.md](textures.md) §12), all in the same unit. The game still reads the original's
@@ -11,14 +11,14 @@ bytes (rebuilt from the items), and the rebuild of a first load is made cheap: t
 writer's own text (the general TOML reader remains the fallback), once per file, and the three chunks of a scenery section
 are rebuilt from one read of its file (L4RA's stream file, 118 MB: about 2.1 s before, about 0.4 s of CPU after, on the
 reference machine under load; docs/developing/checks.md "Load-speed gate"); the loader of the remaining open files
-(visibility, lights, props, world animations, fog) is the next slices. Exact round trip checked for all eight
+(visibility, horizon fog, placed emitters) is the next slices (#97). Exact round trip checked for all eight
 regions (122,178 placements, every key `placement:<REGION>/<scenery>/<index>` the original's). Differences from the draft
 below: the rest of `0x34151` after the detail limit (804 bytes, open meaning) is kept in `region.toml` as the bytes
 field `u_0x04` instead of the residual, so the chunk is rebuilt whole; the node of a scenery chunk names its section
 as a last entry `#<scenery number>` in the node's `items`. Part of the [Overbright asset format](README.md); rules from [conventions.md](conventions.md),
 [layout.md](layout.md), [layering.md](layering.md) and [residual.md](residual.md) apply and are not repeated.
 Schemas: `schemas/region.schema.json`, `visibility.schema.json`, `section.schema.json`, `smackables.schema.json`,
-`world-anims.schema.json`, `fog.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
+`props.schema.json`, `world-anims.schema.json`, `fog.schema.json`, `placements.schema.json`. Examples: `examples/world/`.
 
 This page defines the `world/<REGION>/` unit apart from its meshes, textures, animation banks, routes and collision:
 the stream-section table, the scenery placements and the data that hangs off them. Its central rule is **placement
@@ -52,7 +52,7 @@ Every chunk of the two track files maps to exactly one place. "Residual" means t
 | `0x80034150` / `0x34151` | detail limit (first u32); the 804 bytes after it | `region.toml` `detail_limit`; the rest residual |
 | `0x80034150` / `0x34152`, `0x34153` | drivable outlines, visible lists | `visibility.toml` (§3.3) |
 | `0x80034150` / `0x34154`, `0x34155` | not read | residual |
-| `0x00034026`, `0x00034107`, `0x00034108` | knock-over prop kinds, scenery links, scenery groups | `smackables.toml` + `smackables.bin` (§3.5) |
+| `0x00034026`, `0x00034107`, `0x00034108` | knock-over prop kinds, scenery links, scenery groups | `smackables.toml` (§3.5) |
 | `0x80034020` | the props' collision volumes | [collision.md](collision.md) |
 | `0x0003412F` | barrier groups | [collision.md](collision.md) |
 | `0x00037080`, `0x00037090` | world-animation entities and instances | `anims.toml` (§3.6) |
@@ -118,8 +118,8 @@ world/<REGION>/
   visibility.toml        ob.visibility/1.0   drivable outlines, visible lists
   sections/<n>.toml      ob.section/1.0      one per stream section with scenery, lights, flares, props or emitters
   sections/<n>.bin                           that stream section's external arrays (§3.4)
-  smackables.toml        ob.smackables/1.0   knock-over prop kinds, scenery groups
-  smackables.bin                             the scenery-link table
+  smackables.toml        ob.smackables/1.0   knock-over prop kinds, scenery links, scenery groups
+  props.toml             ob.props/1.0        knock-over prop instances (§3.4.5)
   anims.toml             ob.world-anims/1.0  world-animation entities and instances
   fog.toml               ob.fog/1.0          parameter maps, horizon fog sources
   effects.bin                                particle effect descriptions, opaque (§3.8)
@@ -129,8 +129,8 @@ world/<REGION>/
 ```
 
 `<n>` is the stream section's number in decimal without leading zeros (`sections/1427.toml`). A base set has one
-`region.toml`, `visibility.toml`, `smackables.toml`, `anims.toml` and `fog.toml` per region (empty tables allowed);
-`effects.bin` and `smackables.bin` are absent when they would be empty.
+`region.toml`, `visibility.toml`, `smackables.toml` and `fog.toml` per region (empty tables allowed); `props.toml`,
+`anims.toml` and `effects.bin` are absent when they would be empty.
 
 **Item keys** (conventions §6.5; references §6.6):
 
@@ -163,7 +163,7 @@ world/L4RA/sections/1427.toml     scenery sections 1427 and 1407; lights, flares
 world/L4RA/sections/1427.bin
 world/L4RA/sections/2600.toml     scenery section 2600: the SKYDOME
 world/L4RA/smackables.toml
-world/L4RA/smackables.bin
+world/L4RA/props.toml
 world/L4RA/anims.toml
 world/L4RA/fog.toml
 world/L4RA/effects.bin
@@ -555,7 +555,15 @@ Layout `flare` (0x30 bytes, alignment 4; after 8 bytes of fill; drawn by 0x49186
 
 #### 3.4.5 Knock-over prop instances (`0x34027`)
 
-The `props` table:
+**Implemented (kind `smackables`, `crates/ob-asset-format/src/smackables.rs`).** The prop packs are written as one file
+per region, not inside `sections/<n>.toml`: `world/<R>/props.toml` (`ob.props/1.0`) holds every `0x34027` chunk of
+`TRACKS/STREAM<R>.BUN` in file order (`[[pack]]` with `section` and `first_bit`, `[[pack.prop]]` with the fields of the
+layout below). The words of the header that never change, the count and the 16-byte fill are derived; the fill depends on
+the chunk's file offset. `kind` may be written as the prop kind's name (the key is its hash); the importer writes the hash.
+Reference install: 231 packs with 1,535 props in five stream files, every one rebuilt byte for byte. A file in which one
+pack does not read keeps all its packs whole and gets no item.
+
+The `props` table of the design (a stream-section file's own pack):
 
 | Field | Type | Req. | Default | Meaning |
 |---|---|---|---|---|
@@ -581,7 +589,7 @@ Layout `prop_instance` (0x70 bytes, alignment 4; 0x5B0E40):
 | 0x00 | 4 | `hash32` | `kind` | – | Bare hash of kind `prop-kind`: the `key` of one of this region's prop kinds (`smackables.toml`, §3.5). |
 | 0x04 | 2 | `u16` | `link` | – | Index into the scenery-link table: the placement it stands in for. |
 | 0x06 | 2 | `u16` | `pad` | – | |
-| 0x08 | 4 | `u32` | `u_0x08` | – | **open**. |
+| 0x08 | 4 | `hash32` | `solid` | – | The model the prop is drawn with [inferred: in all 1,535 props it is the first model of the scenery info its link's instance uses; the game's reader here takes the model from the placement]. |
 | 0x0C | 4 | `u32` | `pad` | – | |
 | 0x10 | 12 | `f32[3]` | `bbox_min` | m | World bounds (the unhit body's box, 0x5AD900). |
 | 0x1C | 4 | `u32` | `pad` | – | |
@@ -625,7 +633,14 @@ Layout `emitter` (0xD0 bytes, alignment 4; `src/particles/mod.rs:280`):
 | 0x90 | 32 | `u32[8]` | `u_0x90` | – | **open**; holds the emitter's name as text in the reference install (`XEE_Event_BODYSHOP_IconA_01`; docs/formats/cars-1.md "Particle effects"). |
 | 0xB0 | 32 | `u8[32]` | `pad` | – | |
 
-### 3.5 `smackables.toml` (`ob.smackables/1.0`) and `smackables.bin`
+### 3.5 `smackables.toml` (`ob.smackables/1.0`)
+
+**Implemented (kind `smackables`).** `world/<R>/smackables.toml` holds the three chunks of `TRACKS/<R>.BUN`. The links are
+written inline (`link`, one line each); the external form `links` + `smackables.bin` is not written or read by the kind.
+Fields at their default are left out. `material` and the entries of `linked` are written as the name when it is known (one
+of the 19 materials, a kind of the same file), else as the hash; every hash of the file may be written as a name.
+Reference install: 566 prop kinds, 21,342 links and 181 groups in eight files, every chunk rebuilt byte for byte. A file
+in which a byte of the three chunks is not a field of the text, or that lacks one of them, keeps all three whole.
 
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
@@ -648,8 +663,8 @@ Layout `prop_kind` (0x100 bytes, alignment 16; 0x5B0E40; docs/formats/cars-1.md 
 | 0x74 | 12 | `u8[12]` | `pad` | – | |
 | 0x80 | 4 | `hash32` | `key` | – | What instances refer to; default `bin_hash(name)` (equal in all 566 kinds). |
 | 0x84 | 4 | `u32` | `u_0x84` | – | **open**. |
-| 0x88 | 4 | `u32` | `u_0x88` | – | The attached effects' list (+0x88) [inferred]. |
-| 0x8C | 4 | `u32` | `u_0x8c` | – | **open**. |
+| 0x88 | 4 | `hash32` | `effects` | – | The description group of the effects started when the prop first moves (gathered by 0x5B4230, started by 0x5ADFA0); default `0x00000000`, none. |
+| 0x8C | 4 | `u32` | `u_0x8c` | – | The number of `linked` kinds [inferred: 1 in the 38 kinds that name one, 0 in the others]. |
 | 0x90 | 16 | `u32[4]` | `pad` | – | Resolved kinds at run time. |
 | 0xA0 | 16 | `hash32[4]` | `linked` | – | Bare hashes of kind `prop-kind`: `key`s of this region's prop kinds, resolved into +0x90 (the `XO_BulletSS_*` kinds name `ZCS_BulletSS`); `0x00000000` = none. Default: four times `0x00000000`. |
 | 0xB0 | 12 | `f32[3]` | `centre_of_mass` | m | Prop space. |
@@ -695,6 +710,12 @@ Layout `scenery_group` (variable: (count·2 + 0x37) & ~3 bytes, alignment 4; 0x5
 
 ### 3.6 `anims.toml` (`ob.world-anims/1.0`)
 
+**Implemented (kind `world-anims`, `crates/ob-asset-format/src/world_anims.rs`).** `world/<R>/anims.toml` holds every
+entity and instance chunk of `TRACKS/<R>.BUN`; the order between the two lists is kept by the file map. Reference install:
+159 entities and 100 instances in the four regions that have any (L4RA, L4RB, L4RD, L4RG), every one rebuilt byte for
+byte; the other four get no file. The game takes the entities and instances from the file and the animations from the
+track file's banks.
+
 | Field | Type | Unit | Req. | Default | Meaning |
 |---|---|---|---|---|---|
 | `schema` | string | – | yes | – | `ob.world-anims/1.0` |
@@ -739,7 +760,10 @@ Layout `anim_instance` (0xA0 bytes, alignment 16; 0x43A460 → 0x43A040, 0x43A4A
 | 0x3C | 2 | `u16` | `hold` | – | Set: starts in state 3 when `keys[0]` is 0 (0x43A763). |
 | 0x3E | 2 | `u16` | `const` | – | `0x6969` in all 100 instances; meaning open. |
 | 0x40 | 64 | `f32[16]` | `transform` | – | 4×4, row vectors, world space. |
-| 0x80 | 32 | `u32[8]` | `u_0x80` | – | **open**. |
+| 0x80 | 12 | `f32[3]` | `bbox_min` | m | With `bbox_max` a box in world space [inferred: min ≤ max on every axis in all 100 instances; the game's reader here does not use it]. |
+| 0x8C | 4 | `u32` | `pad` | – | |
+| 0x90 | 12 | `f32[3]` | `bbox_max` | m | |
+| 0x9C | 4 | `u32` | `pad` | – | |
 
 ### 3.7 `fog.toml` (`ob.fog/1.0`)
 
@@ -1023,9 +1047,9 @@ loaded world gave 1,375 and 296 [to verify which placements it included].)
 | `0x34151` +0, `0x34152`, `0x34153` | `formats::visibility::Visibility::parse` + record copy | `region.toml` `detail_limit`, `visibility.toml` |
 | `0x80034100` (`0x34101`–`0x34103`) | `formats::scenery::parse_scenery_section` + record copy | `sections/<n>.toml` `scenery` (infos inline, instances external) |
 | `0x80135000`, `0x80135100` | `formats::lights::{LightPack, FlarePack}::parse` + record copy | `lights`, `flares` (nodes, lights, flares external) |
-| `0x34027` | `formats::smackable::parse_instances` + record copy | `props` (external) |
+| `0x34027` | `formats::smackable::parse_instances` + record copy | `props.toml` |
 | `0x35020` | `particles::parse_placed` + record copy | `emitters` (external) |
-| `0x34026`, `0x34107`, `0x34108` | `formats::smackable::{parse_infos, parse_scenery_links, parse_scenery_groups}` + record copy | `smackables.toml`, `smackables.bin` |
+| `0x34026`, `0x34107`, `0x34108` | `formats::smackable::{parse_infos, parse_scenery_links, parse_scenery_groups}` + record copy | `smackables.toml` |
 | `0x37080`, `0x37090` | `formats::world_anim::WorldAnimations::parse` + record copy | `anims.toml` |
 | `0x8003B600` | `formats::parameter_map::parse_parameter_maps` | `fog.toml` `map` (values) |
 | `0x34250` | `horizon_fog::parse_sources` + record copy | `fog.toml` `horizon` |
@@ -1180,8 +1204,8 @@ placement keys is reserved in [collision.md](collision.md) §9.
 - **Open fields** (carried losslessly as `u_` fields): `stream_section` +0x10, +0x1C, +0x20, +0x24, +0x30;
   `scenery_info` +0x2C, +0x40; `scenery_instance` +0x1C and whether the original reads the instance box;
   `light_tree_header` +0x06, +0x0A; `light_node` +0x0C; `light` +0x00 (the name's hash) and +0x3C..+0x5B (a u16 and
-  the light's name); `flare` +0x2E; `prop_instance` +0x08; `emitter` +0x08, +0x28, +0x90..+0xAF (the emitter's
-  name); `prop_kind` +0x84..+0x8C, +0xC0, +0xD4, +0xF0; `anim_entity` +0x28; `anim_instance` +0x08, +0x80..+0x9F;
+  the light's name); `flare` +0x2E; `emitter` +0x08, +0x28, +0x90..+0xAF (the emitter's
+  name); `prop_kind` +0x84, +0x8C, +0xC0, +0xD4, +0xF0; `anim_entity` +0x28; `anim_instance` +0x08;
   `horizon_source` +0x30, +0x44..+0x53, +0x58..+0x63.
 - **Constants of open meaning** (`const` rows, rebuilt from the values in §3): `light` +0x06, +0x0F, +0x38; `flare`
   +0x0C; `prop_kind` +0x24; `scenery_link` +0x07; `anim_entity` +0x00; `anim_instance` +0x3E; `horizon_source`

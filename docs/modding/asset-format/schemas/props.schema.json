@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "props.schema.json",
+  "title": "world/<REGION>/props.toml (ob.props)",
+  "description": "world.md 3.4.5: the knock-over prop packs (0x34027) of a region's stream file, in file order. Base sets only (WLD.10).",
+  "type": "object",
+  "properties": {
+    "schema": { "type": "string", "pattern": "^ob\\.props/1\\.[0-9]+$" },
+    "pack": { "type": "array", "maxItems": 65536, "items": { "$ref": "#/$defs/pack" } },
+    "extras": { "$ref": "common.schema.json#/$defs/extras" },
+    "ext": { "$ref": "common.schema.json#/$defs/ext" }
+  },
+  "required": ["schema"],
+  "additionalProperties": false,
+  "$defs": {
+    "pack": {
+      "description": "One chunk: header layout prop_pack_header (the const words and the count are not written) and its props",
+      "type": "object",
+      "properties": {
+        "section": { "$ref": "common.schema.json#/$defs/i16" },
+        "first_bit": { "$ref": "common.schema.json#/$defs/i16" },
+        "prop": { "type": "array", "maxItems": 65535, "items": { "$ref": "#/$defs/prop" } },
+        "extras": { "$ref": "common.schema.json#/$defs/extras" }
+      },
+      "required": ["section", "first_bit"],
+      "additionalProperties": false
+    },
+    "prop": {
+      "description": "Layout prop_instance (0x70 bytes)",
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "link": { "$ref": "common.schema.json#/$defs/u16" },
+        "solid": { "$ref": "route-paths.schema.json#/$defs/nameref" },
+        "bbox_min": { "$ref": "common.schema.json#/$defs/vec3" },
+        "bbox_max": { "$ref": "common.schema.json#/$defs/vec3" },
+        "transform": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "$ref": "common.schema.json#/$defs/f32" } },
+        "extras": { "$ref": "common.schema.json#/$defs/extras" }
+      },
+      "required": ["kind", "link", "solid", "bbox_min", "bbox_max", "transform"],
+      "additionalProperties": false
+    }
+  }
+}

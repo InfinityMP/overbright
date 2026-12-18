@@ -258,9 +258,9 @@ impl World {
     /// The shop doors (0x43A4A0 for the DoorAnim instances): a placement
     /// per slat with a model, posed shut (frame 0; the instance starts
     /// held, state 0, and the event tracks call frame 0 shut).
-    pub fn add_doors(&mut self, track_bun: &[u8]) {
-        use ob_formats::formats::world_anim::{DOOR_TREE, WorldAnimations};
-        self.world_anims = WorldAnimations::parse(track_bun);
+    pub fn add_doors(&mut self, track: &std::path::Path, track_bun: &[u8]) {
+        use ob_formats::formats::world_anim_data::DOOR_TREE;
+        self.world_anims = ob_asset_format::world_anims::world_animations(track, track_bun);
         let instances: Vec<_> = self.world_anims.instances.iter().filter(|i| i.tree == DOOR_TREE).cloned().collect();
         for inst in instances {
             let mut door = WorldDoor {
@@ -351,7 +351,7 @@ impl World {
     /// admits it (L4RB's four windowed instances, window 20–29 or 0: its
     /// free roam and drag tracks 4221–4223, not 4201–4213).
     pub fn add_loops(&mut self) {
-        use ob_formats::formats::world_anim::DOOR_TREE;
+        use ob_formats::formats::world_anim_data::DOOR_TREE;
         let instances: Vec<_> = self
             .world_anims
             .instances

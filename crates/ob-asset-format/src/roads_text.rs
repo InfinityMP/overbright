@@ -312,9 +312,10 @@ pub(crate) fn top_level(file: &[u8]) -> Vec<(u32, &[u8])> {
     v
 }
 
-/// The id of a chunk path's last component (`0x80034147/0x0003414A`).
+/// The id of a chunk path's last component (`0x80034147/0x0003414A`, `0x00034027#3` for a repeated id).
 pub(crate) fn last_id(path: &str) -> Option<u32> {
-    u32::from_str_radix(path.rsplit('/').next()?.strip_prefix("0x")?, 16).ok()
+    let last = path.rsplit('/').next()?.strip_prefix("0x")?;
+    u32::from_str_radix(last.split('#').next()?, 16).ok()
 }
 
 #[cfg(test)]

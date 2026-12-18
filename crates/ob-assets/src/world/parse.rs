@@ -11,9 +11,10 @@ use ob_formats::formats::bundle::id;
 use ob_formats::formats::collision::{BARRIER_GROUPS, COLLISION_PACK, parse_barrier_groups, parse_collision_grid, parse_collision_pack};
 use ob_formats::formats::hash::bin_hash;
 use ob_asset_format::lighting::OpenPacks;
+use ob_asset_format::smackables::{OpenProps, track_props};
 use ob_formats::formats::light_data::{FLARE_PACK, FlarePack, LIGHT_PACK, LightPack};
 use ob_formats::formats::scenery::parse_scenery_section;
-use ob_formats::formats::smackable as smack;
+use ob_formats::formats::smackable_data::{OBJECT_INSTANCES, ObjectInstance};
 use ob_formats::formats::solid::{Solid, parse_solid_list};
 use ob_formats::formats::texture::{Texture, parse_texture_pack};
 use ob_formats::formats::texture_anim::{TEXTURE_ANIMATIONS, TextureAnimation, parse_texture_animations};
@@ -111,7 +112,7 @@ pub struct SectionData {
     light_packs: Vec<LightPack>,
     flare_packs: Vec<FlarePack>,
     placed_emitters: Vec<crate::particles::Placed>,
-    objects: Vec<smack::ObjectInstance>,
+    objects: Vec<ObjectInstance>,
     scenery: Vec<(u32, ob_formats::formats::scenery::ScenerySection)>,
 }
 
@@ -147,7 +148,7 @@ impl OpenLists {
 }
 
 impl SectionData {
-    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks) -> Result<SectionData> {
+    fn parse(stream: &[u8], section: &StreamingSection, scenery: bool, lists: Option<&OpenLists>, packs: &OpenPacks, props: &OpenProps) -> Result<SectionData> {
         let mut d = SectionData::default();
         let start = section.file_offset as usize;
         let end = (start + section.size as usize).min(stream.len());
@@ -172,7 +173,7 @@ impl SectionData {
                 crate::particles::PLACED_EMITTERS => {
                     d.placed_emitters.extend(crate::particles::parse_placed(chunk.aligned(16)))
                 }
-                smack::OBJECT_INSTANCES => d.objects.extend(smack::parse_instances(chunk)),
+                OBJECT_INSTANCES => d.objects.extend(props.instances(chunk)),
                 id::SCENERY_SECTION if scenery => d.scenery.push((
                     section.number,
                     parse_scenery_section(chunk).with_context(|| format!("section {}", section.name))?,
@@ -294,13 +295,14 @@ impl World {
         // hash wins, the rest are appended in order.
         let open_lists = OpenLists::of(&stream_path, &stream);
         let open_packs = OpenPacks::of(&stream_path, &stream);
+        let open_props = OpenProps::of(&stream_path, &stream);
         if let Some(l) = &open_lists {
             log::info!("{name}: {} solid lists read from the base set's open items", l.lists.len());
         }
         let t_pass1 = ob_core::prof::span("World::load: sections");
         let parsed: Vec<Result<SectionData>> = {
             use rayon::prelude::*;
-            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs)).collect()
+            sections.par_iter().filter(|s| loads(s)).map(|section| SectionData::parse(&stream, section, open_scenery.is_none(), open_lists.as_ref(), &open_packs, &open_props)).collect()
         };
         let mut scenery = Vec::new();
         if let Some(open) = open_scenery {
@@ -479,8 +481,9 @@ impl World {
         // Knock-over props: the infos, their collision volumes and the
         // scenery-instance table in the track bundle, the instances in the
         // sections; each stands in for a scenery placement.
-        let mut infos = Vec::new();
-        let mut links = Vec::new();
+        let props = track_props(&track_path, &track_bun);
+        let (infos, links) = (props.infos, props.links);
+        world.scenery_groups = props.groups;
         let mut volumes = Vec::new();
         let open_volumes = open_shared.as_ref().and_then(|s| s.volumes.as_deref());
         if let Some(body) = open_volumes {
@@ -490,9 +493,6 @@ impl World {
             )));
         }
         bundle::walk(bundle::chunks(&track_bun, 0), &mut |c| match c.id {
-            smack::OBJECT_INFOS => infos.extend(smack::parse_infos(c)),
-            smack::SCENERY_LINKS => links = smack::parse_scenery_links(c),
-            smack::SCENERY_GROUPS => world.scenery_groups = smack::parse_scenery_groups(c),
             ob_formats::formats::collision::COLLISION_VOLUMES if open_volumes.is_none() => {
                 volumes.extend(ob_formats::formats::collision::parse_collision_volumes(c))
             }
@@ -512,7 +512,7 @@ impl World {
         world.disk_groups_on = world.scenery_groups.iter().map(|g| g.on).collect();
         world.links = links;
         world.original_keys.sort_unstable();
-        world.add_doors(&track_bun);
+        world.add_doors(&track_path, &track_bun);
         world.add_loops();
         world.add_gps_aid(game_root);
         world.add_dyno_rollers();

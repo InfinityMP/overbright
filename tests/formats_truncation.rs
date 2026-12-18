@@ -436,21 +436,21 @@ data_test!(parts, {
 
 data_test!(world_anim, {
     let data = read("TRACKS/L4RA.BUN");
-    let (bank, _) = smallest(&data, &[world_anim::BANK], 256);
-    let mut s = first_of(&data, &[world_anim::ENTITY, world_anim::INSTANCE]);
+    let (bank, _) = smallest(&data, &[world_anim_data::BANK], 256);
+    let mut s = first_of(&data, &[world_anim_data::ENTITY, world_anim_data::INSTANCE]);
     // The bank keeps its 16-byte alignment after the two records.
     while s.len() % 16 != 0 {
         s.extend_from_slice(&[0; 8]);
     }
     s.extend(bank);
     truncations("world_anim::WorldAnimations::parse", &s, |b| {
-        black_box(world_anim::WorldAnimations::parse(b).animations.len());
+        black_box(world_anim_data::WorldAnimations::parse(b).animations.len());
     });
 });
 
 data_test!(eagl_bank, {
     let data = read("TRACKS/L4RA.BUN");
-    let (s, at) = smallest(&data, &[world_anim::BANK], 256);
+    let (s, at) = smallest(&data, &[world_anim_data::BANK], 256);
     truncations("eagl::parse_bank", &s, |b| {
         if let Some(c) = first_chunk(b, at) {
             black_box(eagl::parse_bank(c.aligned(16)).map(|v| v.len()).ok());
@@ -491,7 +491,7 @@ data_test!(parameter_maps, {
 data_test!(smackables, {
     let track = read("TRACKS/L4RA.BUN");
     let stream = read("TRACKS/STREAML4RA.BUN");
-    for (what, ids) in [("groups", smackable::SCENERY_GROUPS), ("links", smackable::SCENERY_LINKS), ("infos", smackable::OBJECT_INFOS), ("instances", smackable::OBJECT_INSTANCES)] {
+    for (what, ids) in [("groups", smackable_data::SCENERY_GROUPS), ("links", smackable_data::SCENERY_LINKS), ("infos", smackable_data::OBJECT_INFOS), ("instances", smackable_data::OBJECT_INSTANCES)] {
         let data = if what == "instances" { &stream } else { &track };
         let (s, at) = smallest(data, &[ids], 16);
         truncations(&format!("smackable::parse_{what}"), &s, |b| {
