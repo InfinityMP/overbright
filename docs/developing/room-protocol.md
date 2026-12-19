@@ -376,7 +376,7 @@ server's miss allowance, a day of guessing, a flood of creations, the code's end
   the guessing: at most about 43,000 lookups a day, and with 16 open games (the default room cap) the chance that a
   day of guessing finds one is about 2 in 100,000 (45 bits, 3.5 × 10^13 codes; a year of it about 1 in 140). The
   operator can lower the allowance (`ServerConfig::game_limits`) where that is too much.
-- **Floods of games.** An address holds at most 2 open games (the ones it created), and makes at most 3 at once and
+- **Floods of games.** An address holds at most 2 open rooms (the games it created and named rooms it opened, #763), and makes at most 3 at once and
   3 more a minute; the whole server makes at most 16 at once and 1 more a second; and it holds at most
   `max_rooms` rooms (`ob-server --max-games`, default 16). Past a hold or the room cap: `TooManyGames`; past a
   rate: `TooFast`. At most 4096 addresses are remembered (a full table forgets idle ones; it refuses new ones, never
@@ -393,6 +393,35 @@ server's miss allowance, a day of guessing, a flood of creations, the code's end
 - **No game data.** Tracks by the game's number; the schema check covers the new messages.
 - **Privacy.** The server logs a game's number when it is made and closed, and a lockout (without the address);
   never a code.
+- **Relay and limits (#763).** Everything of a game room goes through the server: the lobby (room states, ready marks,
+  the countdown, chat) to everybody in the room, and each racer's poses to every other racer; players never need to
+  reach each other. The server decodes every message and sends its own, so only the room protocol's typed messages
+  cross it (no byte blobs: the schema check above; a whole game room's traffic held against the game's files:
+  `no_message_of_a_game_room_carries_game_data` in `crates/ob-server/tests/room_limits.rs`). The limits, each the
+  operator's to set (`ob-server` options in [Running ob-server](ob-server.md)), each with a test in that file:
+  - *Rooms per address* (default 2, `--rooms-per-address`): the games an address created and the named rooms its
+    `Join`s opened, together; past it `GameRefused(TooManyGames)` or `Refused(Other)`. Only with game rooms on.
+  - *Rooms in all* (`--max-games`, default 16): `TooManyGames` or `Refused(ServerFull)`.
+  - *Players per room*: the game's own size (2 to 8) and the server's `--room-capacity`, the smaller one;
+    `Refused(RoomFull)`.
+  - *Bandwidth per player* (`--player-bandwidth`, default 8 KiB/s with a burst of twice that, at least 4 KiB/s):
+    every message a connection sends that its own rate limit took (poses, pings, control messages) counts at its size
+    on the wire; one past the allowance is dropped and counts as an overflow, and 60 overflows close the connection
+    (`Kicked(RateLimit)`). The per-message limits alone let about 7 kB/s through (the longest chat lines at the control
+    rate beside the poses); an honest game sends under 2.6 kB/s (30 poses a second of about 80 bytes, two clock
+    pings), also when its frame rate is far above the pose rate (the poses past the rate are dropped by the pose limit
+    and cost nothing here). What a player receives is the others' relayed traffic, held by their allowances and the
+    room's size.
+  - *Message size* (`--max-message`, default and highest 4096 bytes, at least 1024): a longer control message is a
+    malformed one (a strike; 8 close the connection, `Kicked(Malformed)`). The longest message a game sends is under
+    half the lowest value (the test builds the longest of each kind). Datagrams keep the protocol's 512.
+  - *Idle timeout* (`--idle-timeout`, default 60 s for `ob-server`, off in a game that hosts): a connection in a room
+    (or taken out of one) that sends nothing for that long is closed (`Kicked(Timeout)`); a game pings twice a second
+    all along, so only a client that holds a place without playing gets there. Its slot is held for a resume like any
+    dropped player's.
+  A race through the server gives every pose to every other racer, in order, with nothing dropped, and the same
+  results at 30, 60, 120 and 200 frames per second, also at the lowest allowance (the client paces its poses to the
+  server's rate whatever the frame rate).
 
 ## The join code's lockout
 

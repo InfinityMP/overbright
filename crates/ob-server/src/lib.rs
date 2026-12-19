@@ -39,7 +39,10 @@ pub mod verified;
 pub mod witness;
 
 pub use games::GameLimits;
-pub use hub::{ALL_MODES, ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable, mode_bit, native_race_type};
+pub use hub::{
+    ALL_MODES, ConnId, Hub, MIN_MESSAGE_CAP, MIN_PLAYER_BYTES_PER_SEC, Out, ServerConfig, TrackRules, TrackTable, Traffic, mode_bit,
+    native_race_type,
+};
 pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};

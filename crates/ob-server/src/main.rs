@@ -73,9 +73,12 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
     println!("sandbox: complete (a request that is not a run is refused in words: {})", v.report.verdict.words());
 }
 
+/// `--idle-timeout`'s default: a minute without a word (a game pings twice a second).
+const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
+
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N]]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -107,7 +110,11 @@ fn usage() -> ! {
          --no-chat          offer no typed chat in the rooms\n  \
          --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more\n  \
          --game-rooms       hosts create lobby games here, each with a join code this server makes and resolves,\n                     and players see the server's list of games (protocol version 5)\n  \
-         --max-games N      with --game-rooms: most rooms at once (default 16)"
+         --max-games N      with --game-rooms: most rooms at once (default 16)\n  \
+         --rooms-per-address N  with --game-rooms: most rooms one address holds open (default 2)\n  \
+         --player-bandwidth KIB  KiB per second each player may send, every message counted (default 8, at least 4)\n  \
+         --max-message BYTES  the longest control message taken (default and highest 4096, at least 1024)\n  \
+         --idle-timeout SECS  close a connection nothing was heard from for this long (default 60; 0 never)"
     );
     std::process::exit(2)
 }
@@ -152,7 +159,8 @@ fn main() {
     let mut relay_cfg = ob_server::RelayConfig::default();
     let mut max_rooms: Option<usize> = None;
     let mut code_file: Option<std::path::PathBuf> = None;
-    let mut cfg = ServerConfig::default();
+    // A standalone server closes connections that stay silent (a game that hosts does not, ServerConfig's default).
+    let mut cfg = ServerConfig { idle_timeout_us: DEFAULT_IDLE_TIMEOUT_US, ..ServerConfig::default() };
     let mut game_dir: Option<std::path::PathBuf> = std::env::var_os("OVERBRIGHT_SERVER_GAME_DIR").filter(|v| !v.is_empty()).map(Into::into);
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().is_some_and(|a| a == "sandbox-check") {
@@ -236,6 +244,33 @@ fn main() {
             "--no-chat" => cfg.chat = false,
             "--game-rooms" => cfg.game_rooms = true,
             "--max-games" => cfg.max_rooms = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--rooms-per-address" => cfg.game_limits.per_addr = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--player-bandwidth" => {
+                let kib: u32 = val().parse().unwrap_or_else(|_| usage());
+                let bytes = kib.saturating_mul(1024);
+                if bytes < ob_server::MIN_PLAYER_BYTES_PER_SEC {
+                    eprintln!("ob-server: --player-bandwidth must be at least {} (KiB per second)", ob_server::MIN_PLAYER_BYTES_PER_SEC / 1024);
+                    std::process::exit(2);
+                }
+                cfg.player_bytes_per_sec = bytes;
+                cfg.player_burst_bytes = bytes.saturating_mul(2);
+            }
+            "--max-message" => {
+                let n: usize = val().parse().unwrap_or_else(|_| usage());
+                if !(ob_server::MIN_MESSAGE_CAP..=ob_net_proto::MAX_CONTROL).contains(&n) {
+                    eprintln!("ob-server: --max-message must be from {} to {} bytes", ob_server::MIN_MESSAGE_CAP, ob_net_proto::MAX_CONTROL);
+                    std::process::exit(2);
+                }
+                cfg.max_message = n;
+            }
+            "--idle-timeout" => {
+                let secs: u64 = val().parse().unwrap_or_else(|_| usage());
+                if secs != 0 && secs < 10 {
+                    eprintln!("ob-server: --idle-timeout must be 0 (never) or at least 10 seconds (a game pings twice a second)");
+                    std::process::exit(2);
+                }
+                cfg.idle_timeout_us = secs * 1_000_000;
+            }
             "--chat-ban" => {
                 let fp = val().to_ascii_lowercase();
                 // The fingerprint as the operator kit and the logs write it: four groups of four hex digits.
@@ -329,10 +364,26 @@ fn main() {
         tokio::pin!(stop);
         let mut seen = 0;
         let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
+        let (mut last_traffic, mut secs) = ((0u64, 0u64), 0u32);
         loop {
             tokio::select! {
                 _ = &mut stop => break,
                 _ = every.tick() => {
+                    // What the server relays (#763): a line every 10 s while anybody is on.
+                    secs += 1;
+                    if secs % 10 == 0 {
+                        let now = handle.traffic();
+                        if handle.players() > 0 || now != last_traffic {
+                            println!(
+                                "traffic: {} players in {} rooms, {} B/s in, {} B/s out",
+                                handle.players(),
+                                handle.rooms(),
+                                (now.0 - last_traffic.0) / 10,
+                                (now.1 - last_traffic.1) / 10
+                            );
+                        }
+                        last_traffic = now;
+                    }
                     let st = handle.code_status();
                     if st.renewals != seen {
                         seen = st.renewals;

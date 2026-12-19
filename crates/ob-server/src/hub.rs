@@ -201,9 +201,35 @@ pub struct ServerConfig {
     /// server makes and resolves, and the server lists its games. Off by default (a game that hosts runs its one room);
     /// `ob-server --game-rooms` turns it on.
     pub game_rooms: bool,
-    /// The limits of game rooms (code guessing, creation floods, lists).
+    /// The limits of game rooms (code guessing, creation floods, lists, rooms per address).
     pub game_limits: crate::games::GameLimits,
+    /// Bandwidth per player (#763): bytes a connection may send per second (every control message and datagram its
+    /// own rate limit took, at its size on the wire), and the burst it may save up. A message past the allowance is
+    /// dropped and counts as an overflow ([`ServerConfig::max_overflow`] of them close the connection). What the server
+    /// sends a player is the others' relayed traffic, so it is held by their allowances and the room's capacity. The
+    /// default (8 KiB/s, a burst of 16 KiB) is three times an honest game's traffic (30 poses a second of about 80
+    /// bytes and two clock pings: under 2.6 kB/s). The per-message limits alone let through about 7 kB/s (the longest chat
+    /// lines at the control rate beside the poses); an operator who wants that held sets the allowance lower.
+    pub player_bytes_per_sec: u32,
+    pub player_burst_bytes: u32,
+    /// The longest control message the server takes (#763), in bytes without the frame header: at most
+    /// [`MAX_CONTROL`] (the protocol's cap) and at least [`MIN_MESSAGE_CAP`] (the longest message a game sends fits).
+    /// A longer one is a malformed message (a strike). Datagrams keep the protocol's [`MAX_DATAGRAM`].
+    pub max_message: usize,
+    /// A connection the server hears nothing from for this long is closed (#763), whether it is in a room or was taken
+    /// out of one: a game sends clock pings twice a second all along, so only a client that holds a place without
+    /// playing gets here. 0: off (the default; a game that hosts keeps its players however quiet). `ob-server` runs
+    /// with 60 s.
+    pub idle_timeout_us: u64,
 }
+
+/// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
+/// text, a chat line of the most characters, a reach report of the most addresses) fits in it with room to spare.
+pub const MIN_MESSAGE_CAP: usize = 1024;
+
+/// The lowest [`ServerConfig::player_bytes_per_sec`] `ob-server` takes: an honest game's traffic at its peak (poses at
+/// the server's rate, its clock pings, a lobby's messages) with room to spare.
+pub const MIN_PLAYER_BYTES_PER_SEC: u32 = 4 * 1024;
 
 impl ServerConfig {
     /// The features a server with this configuration offers: its hello and the server-info query's answer say them.
@@ -265,6 +291,10 @@ impl Default for ServerConfig {
             chat_bans: Vec::new(),
             game_rooms: false,
             game_limits: crate::games::GameLimits::default(),
+            player_bytes_per_sec: 8 * 1024,
+            player_burst_bytes: 16 * 1024,
+            max_message: MAX_CONTROL,
+            idle_timeout_us: 0,
         }
     }
 }
@@ -290,16 +320,31 @@ impl Bucket {
         self.tokens >= 1.0
     }
     pub fn take(&mut self, now: u64) -> bool {
+        self.take_n(1.0, now)
+    }
+    /// Takes `n` tokens if they are all there.
+    pub fn take_n(&mut self, n: f64, now: u64) -> bool {
         let dt = now.saturating_sub(self.last) as f64;
         self.last = self.last.max(now);
         self.tokens = (self.tokens + dt * self.per_us).min(self.cap);
-        if self.tokens >= 1.0 {
-            self.tokens -= 1.0;
+        if self.tokens >= n {
+            self.tokens -= n;
             true
         } else {
             false
         }
     }
+}
+
+/// What one connection sent the server and what of it was dropped for the bandwidth allowance (#763).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    /// Bytes of every message that arrived (on the wire, without QUIC's own).
+    pub bytes_in: u64,
+    /// Bytes dropped because the allowance was spent.
+    pub bytes_dropped: u64,
+    /// Messages refused for their size.
+    pub oversize: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,6 +371,11 @@ pub(crate) struct Conn {
     ping: Bucket,
     /// Poses dropped in the current second, and when the second began.
     pose_drops: (u32, u64),
+    /// Bytes it may still send (#763).
+    bytes: Bucket,
+    /// When the server last heard anything from it (#763, the idle timeout).
+    heard_us: u64,
+    traffic: Traffic,
     /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
     /// codes): it may only take an old slot back with its resume token.
     resume_only: bool,
@@ -513,6 +563,9 @@ impl Hub {
             pose: Bucket::new(4.0, c.pose_hz as f64 * 1.25, now),
             ping: Bucket::new(20.0, 10.0, now),
             pose_drops: (0, now),
+            bytes: Bucket::new(f64::from(c.player_burst_bytes), f64::from(c.player_bytes_per_sec), now),
+            heard_us: now,
+            traffic: Traffic::default(),
             resume_only: false,
             binding: None,
             key: None,
@@ -548,6 +601,15 @@ impl Hub {
 
     fn remove_conn(&mut self, cid: ConnId, now: u64, reserve: bool) {
         let Some(conn) = self.conns.remove(&cid) else { return };
+        let t = conn.traffic;
+        let secs = now.saturating_sub(conn.connected_us) / 1_000_000;
+        log::info!(
+            "conn {cid} gone: {} bytes in {secs} s ({} B/s), {} dropped for the bandwidth, {} too long",
+            t.bytes_in,
+            t.bytes_in / secs.max(1),
+            t.bytes_dropped,
+            t.oversize
+        );
         self.games.conn_gone(cid);
         if let Stage::Joined(pid) = conn.stage {
             self.remove_player(pid, now, reserve);
@@ -600,6 +662,18 @@ impl Hub {
         for cid in late {
             self.kick(cid, KickReason::Timeout, now);
         }
+        if self.cfg.idle_timeout_us > 0 {
+            let idle: Vec<ConnId> = self
+                .conns
+                .iter()
+                .filter(|(_, c)| (c.parked || matches!(c.stage, Stage::Joined(_))) && now.saturating_sub(c.heard_us) > self.cfg.idle_timeout_us)
+                .map(|(&id, _)| id)
+                .collect();
+            for cid in idle {
+                log::info!("conn {cid}: nothing heard for {} s", self.cfg.idle_timeout_us / 1_000_000);
+                self.kick(cid, KickReason::Timeout, now);
+            }
+        }
         self.reservations.retain(|_, r| r.until_us > now);
         self.flush_activities(now);
         self.release_countdowns(now);
@@ -617,12 +691,63 @@ impl Hub {
         }
     }
 
-    /// A datagram from a client.
+    /// What a connection sent so far (#763); `None` for one the server does not hold.
+    pub fn traffic(&self, cid: ConnId) -> Option<Traffic> {
+        self.conns.get(&cid).map(|c| c.traffic)
+    }
+
+    /// A message of `len` bytes arrived: the idle clock starts again, then the size cap (#763). `false`: the message is
+    /// dropped.
+    fn admit(&mut self, cid: ConnId, len: usize, cap: usize, now: u64) -> bool {
+        let Some(c) = self.conns.get_mut(&cid) else { return false };
+        c.heard_us = now;
+        c.traffic.bytes_in += len as u64;
+        if len > cap {
+            c.traffic.oversize += 1;
+            self.strike(cid, now);
+            return false;
+        }
+        true
+    }
+
+    /// The bandwidth allowance (#763), for a message its own rate limit took (a pose, a ping or a control message past
+    /// its rate is dropped by that limit and costs nothing here, so a game whose frame rate is above the pose rate
+    /// loses nothing to it). `false`: dropped, an overflow.
+    fn charge(&mut self, cid: ConnId, len: usize, now: u64) -> bool {
+        let max_overflow = self.cfg.max_overflow;
+        let Some(c) = self.conns.get_mut(&cid) else { return false };
+        if !c.bytes.take_n(len as f64, now) {
+            c.traffic.bytes_dropped += len as u64;
+            c.overflow += 1;
+            if c.overflow >= max_overflow {
+                log::info!("conn {cid}: over its bandwidth ({} bytes dropped)", c.traffic.bytes_dropped);
+                self.kick(cid, KickReason::RateLimit, now);
+            }
+            return false;
+        }
+        true
+    }
+
+    /// A datagram from a client (its size taken as encoded; the transport gives the size on the wire with
+    /// [`Hub::datagram_sized`]).
     pub fn datagram(&mut self, cid: ConnId, msg: DatagramUp, now: u64) {
+        let len = ob_net_proto::codec::encode_datagram(&msg).map_or(MAX_DATAGRAM + 1, |b| b.len());
+        self.datagram_sized(cid, msg, len, now);
+    }
+
+    /// A datagram of `len` bytes from a client.
+    pub fn datagram_sized(&mut self, cid: ConnId, msg: DatagramUp, len: usize, now: u64) {
+        if !self.admit(cid, len, MAX_DATAGRAM.min(self.cfg.max_message), now) {
+            return;
+        }
+        let ping_ok = matches!(msg, DatagramUp::ClockPing { .. }) && self.conns.get_mut(&cid).is_some_and(|c| c.ping.take(now));
+        if ping_ok && !self.charge(cid, len, now) {
+            return;
+        }
         let Some(conn) = self.conns.get_mut(&cid) else { return };
         match msg {
             DatagramUp::ClockPing { id, client_us } => {
-                if conn.ping.take(now) {
+                if ping_ok {
                     self.out.push(Out::Datagram(cid, DatagramDown::ClockPong { id, client_us, server_us: now }));
                 }
             }
@@ -639,6 +764,9 @@ impl Hub {
                     if *n > self.cfg.pose_hz as u32 * 8 {
                         self.kick(cid, KickReason::RateLimit, now);
                     }
+                    return;
+                }
+                if !self.charge(cid, len, now) {
                     return;
                 }
                 self.watch_pose(pid, &pose, now);
@@ -659,8 +787,19 @@ impl Hub {
         }
     }
 
-    /// A control message from a client.
+    /// A control message from a client (its size taken as encoded; the transport gives the frame's size with
+    /// [`Hub::control_sized`]).
     pub fn control(&mut self, cid: ConnId, msg: ClientMsg, now: u64) {
+        // The frame's payload: the encoded frame less its 2-byte length.
+        let len = ob_net_proto::codec::encode_control(&msg).map_or(MAX_CONTROL + 1, |b| b.len() - 2);
+        self.control_sized(cid, msg, len, now);
+    }
+
+    /// A control message whose frame payload was `len` bytes.
+    pub fn control_sized(&mut self, cid: ConnId, msg: ClientMsg, len: usize, now: u64) {
+        if !self.admit(cid, len, self.cfg.max_message.min(MAX_CONTROL), now) {
+            return;
+        }
         let Some(conn) = self.conns.get_mut(&cid) else { return };
         if !conn.control.take(now) {
             conn.overflow += 1;
@@ -670,6 +809,9 @@ impl Hub {
             return;
         }
         let stage = conn.stage;
+        if !self.charge(cid, len, now) {
+            return;
+        }
         match (stage, msg) {
             (Stage::New, ClientMsg::Hello { version, .. }) => {
                 if version != PROTOCOL_VERSION {
@@ -755,6 +897,10 @@ impl Hub {
         if !exists && self.rooms.len() >= self.cfg.max_rooms {
             return self.refuse(cid, RefuseReason::ServerFull, now);
         }
+        // A server with game rooms holds every address to its rooms (#763), named rooms a legacy join opens too.
+        if !exists && self.cfg.game_rooms && self.games.rooms_held(cid) >= self.cfg.game_limits.per_addr {
+            return self.refuse(cid, RefuseReason::Other("this address has opened all the rooms it may".into()), now);
+        }
         if let Some(r) = self.rooms.get(&room) {
             if r.players.len() >= self.capacity(r) {
                 return self.refuse(cid, RefuseReason::RoomFull, now);
@@ -808,6 +954,9 @@ impl Hub {
             c.stage = Stage::Joined(id);
         }
         let made_lobby = if exists { None } else { self.games.take_pending(&room) };
+        if !exists {
+            self.games.room_opened(&room, cid);
+        }
         let r = self.rooms.entry(room.clone()).or_insert_with(|| Room {
             name: room.clone(),
             players: Vec::new(),

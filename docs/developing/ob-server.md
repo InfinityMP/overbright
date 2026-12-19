@@ -35,6 +35,15 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--chat-ban FINGERPRINT` | none | Refuse chat from the key with this fingerprint (four groups of four hex digits, as the log writes it when the key tries to chat or is muted); repeat for more keys. The player can still race. A player with a new key is a new player. |
 | `--game-rooms` | off | Game rooms (protocol version 5, #762): hosts create lobby games on this server, each with a ten-character join code the server makes and resolves (nowhere else), and players see the server's list of games. Wrong codes lock an address out (5 within 10 minutes: 10 minutes), the whole server takes at most a burst of 20 wrong codes and then one every 2 seconds, an address holds at most 2 games, and a game's code ends when its room closes ([room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit)). Without it the server offers no `GAME_ROOMS` feature bit. |
 | `--max-games N` | 16 | With `--game-rooms`: most rooms at once (game rooms and named rooms together). |
+| `--rooms-per-address N` | 2 | With `--game-rooms`: most rooms one address holds open (the games it created and the named rooms it opened; an IPv6 address counts by its /64). |
+| `--player-bandwidth KIB` | 8 | KiB per second each connection may send, every message its rate limits take counted at its size on the wire, with a burst of twice that (at least 4; an honest game sends under 2.6). Past it messages are dropped, and after 60 the connection is closed. Each connection's bytes are logged when it goes. The server relays all lobby and race traffic of its rooms, so what it sends is the players' traffic times the others in their rooms. |
+| `--max-message BYTES` | 4096 | The longest control message taken (1024 to 4096; the longest a game sends is under 512). A longer one counts as malformed. |
+| `--idle-timeout SECS` | 60 | Close a connection the server heard nothing from for this long (0: never; otherwise at least 10). A game pings twice a second, so this only ends clients that hold a place without playing. A game that hosts has no idle timeout. |
+
+Every 10 seconds while players are on, the server prints `traffic: P players in R rooms, X B/s in, Y B/s out`: the
+messages it took and relayed (without QUIC's own bytes); when a connection goes, its log line says its bytes, its
+rate and what was dropped for the bandwidth or the size. The limits and how a game room is relayed:
+[room protocol, Game rooms](room-protocol.md#game-rooms-version-5-the-game_rooms-feature-bit).
 
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
 
