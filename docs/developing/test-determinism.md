@@ -91,6 +91,13 @@ menu timings under heavy load can differ; no failure seen from it.
   after it. A game test that mounts packs calls `test_isolation::exclusive_with_packs()`, which takes both in that
   order; a test fails when a game test takes the packs' lock by itself. (Taken the other way round, two tests wait for
   each other and the run never ends.)
+* A test that measures the process's memory (`/proc/self/status`, the
+  allocation count) runs it in a process of its own: `exclusive()` holds
+  off only the other game tests. Tests without a `Game`, threads earlier
+  tests left running and the memory the allocator keeps from all of them
+  stay in the shared process's numbers. `tests::garage_memory::alone`
+  runs the test binary again with only that test and the allocation
+  count on.
 * `NFSU2_TEST_SHARED_STATE=1` turns the game tests' sandbox off, to
   reproduce the old behaviour.
 * The game test binary runs with `RADV_DEBUG=nodcc` (set before `main` by

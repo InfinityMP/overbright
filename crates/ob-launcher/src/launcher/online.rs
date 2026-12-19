@@ -395,6 +395,76 @@ pub fn session_started(p: &OnlinePrefs, identity: &Path) {
     }
 }
 
+/// The tests that count the process's network attempts ([`ob_net::network_attempts`]) hold it to write ([`net_count`]);
+/// every socket the launcher opens holds it to read while its thread runs ([`net_socket`], taken by
+/// [`super::model::RealEnv`]'s connection test before its thread starts). The launcher opens its sockets on threads of
+/// their own, which the calling thread's count ([`ob_net::network_attempts_here`]) does not see, so the process-wide
+/// count is the measure; it is sound while no other test's socket can open during the counting test.
+#[cfg(test)]
+static NET_COUNT: std::sync::Mutex<(bool, usize)> = std::sync::Mutex::new((false, 0));
+#[cfg(test)]
+static NET_CHANGED: std::sync::Condvar = std::sync::Condvar::new();
+
+#[cfg(test)]
+thread_local! {
+    static COUNTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The state, waited on while `busy` says so.
+#[cfg(test)]
+fn net_wait(busy: impl Fn(&(bool, usize)) -> bool) -> std::sync::MutexGuard<'static, (bool, usize)> {
+    let mut s = NET_COUNT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    while busy(&s) {
+        s = NET_CHANGED.wait(s).unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
+    s
+}
+
+/// A counting test's hold ([`net_count`]).
+#[cfg(test)]
+pub(crate) struct NetCount;
+
+#[cfg(test)]
+impl Drop for NetCount {
+    fn drop(&mut self) {
+        COUNTING.with(|c| c.set(false));
+        net_wait(|_| false).0 = false;
+        NET_CHANGED.notify_all();
+    }
+}
+
+/// For a test that counts the process's network attempts: waits for the other tests' launcher sockets to end, and
+/// no other one opens until it is dropped.
+#[cfg(test)]
+pub(crate) fn net_count() -> NetCount {
+    net_wait(|s| s.0 || s.1 > 0).0 = true;
+    COUNTING.with(|c| c.set(true));
+    NetCount
+}
+
+/// A launcher socket's hold ([`net_socket`]), moved to its thread.
+#[cfg(test)]
+pub(crate) struct NetSocket;
+
+#[cfg(test)]
+impl Drop for NetSocket {
+    fn drop(&mut self) {
+        net_wait(|_| false).1 -= 1;
+        NET_CHANGED.notify_all();
+    }
+}
+
+/// Taken on the calling thread before a launcher socket's thread starts, held by that thread: waits while another
+/// test counts. None on the counting test's own thread: its own sockets are what it counts.
+#[cfg(test)]
+pub(crate) fn net_socket() -> Option<NetSocket> {
+    if COUNTING.with(|c| c.get()) {
+        return None;
+    }
+    net_wait(|s| s.0).1 += 1;
+    Some(NetSocket)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,6 +572,7 @@ mod tests {
         let id = identity_file(&dir);
         std::fs::write(status_file(&id), "portmap ok\naddress 203.0.113.7\nmessage m\n").unwrap();
         let p = OnlinePrefs { mode: Mode::Host, portmap: true, ..Default::default() };
+        let _count = net_count();
         let before = ob_net::network_attempts();
         let code = ob_net::JoinCode::parse(&host_code(&p, &id).unwrap().0).unwrap();
         assert_eq!(code.addr.ip().to_string(), "203.0.113.7");
@@ -545,6 +616,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ob-launcher-online-rv-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let id = identity_file(&dir);
+        let _count = net_count();
         let before = ob_net::network_attempts();
         let p = OnlinePrefs { mode: Mode::Host, rendezvous: "203.0.113.5:27030".into(), ..Default::default() };
         let (long, room) = host_code(&p, &id).unwrap();
@@ -631,8 +703,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A test counting the process's network attempts holds every other test's launcher socket off until it ends;
+    /// its own thread's sockets are not held (they are what it counts).
+    #[test]
+    fn a_counting_test_holds_the_other_tests_sockets_off() {
+        let count = net_count();
+        assert!(net_socket().is_none(), "the counting thread's own socket is not held");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            let _socket = net_socket();
+            tx.send(()).unwrap();
+        });
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(200)).is_err(), "another test's socket waits");
+        drop(count);
+        rx.recv_timeout(std::time::Duration::from_secs(30)).expect("and opens once the count ends");
+        other.join().unwrap();
+    }
+
     #[test]
     fn the_host_code_is_stable_and_makes_no_network_attempt() {
+        let _count = net_count();
         let before = ob_net::network_attempts();
         let dir = std::env::temp_dir().join(format!("ob-launcher-online-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
