@@ -18,9 +18,16 @@ pub(crate) fn rain_clock_override() -> Option<f32> {
 /// check): an icon menu's accept acts at once instead of on FORWARD's end.
 pub(crate) static INSTANT_FORWARD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Whether an icon menu's accept skips FORWARD's wait (`INSTANT_FORWARD`).
+thread_local! {
+    /// [`INSTANT_FORWARD`] for the calling thread only: a scripted run inside the test binary (the career segment,
+    /// `playthrough::career_segment`) runs as its flow does without changing the other tests' menus.
+    pub(crate) static INSTANT_FORWARD_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether an icon menu's accept skips FORWARD's wait (`INSTANT_FORWARD`, or this thread's
+/// [`INSTANT_FORWARD_HERE`]).
 pub(crate) fn instant_forward() -> bool {
-    INSTANT_FORWARD.load(std::sync::atomic::Ordering::Relaxed)
+    INSTANT_FORWARD.load(std::sync::atomic::Ordering::Relaxed) || INSTANT_FORWARD_HERE.with(std::cell::Cell::get)
 }
 
 /// After each world update: the state hash line (`state_hash`,

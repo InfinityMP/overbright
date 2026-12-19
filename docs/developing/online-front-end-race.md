@@ -53,6 +53,22 @@ On branch `spike/741-frontend-race`:
 Both pass. The held start after `Ready` is the same code for both start paths, so it is the same at every display
 rate (inferred from the code; #751's own test at 30, 60, 120 and 200 fps checks it).
 
+## Career with a room attached (#784)
+
+`src/bin/game/tests/online_career.rs` runs the career segment (`dev::playthrough::career_segment`: the career bot's
+fixed path from Start New Career with autosave on, until it has raced a circuit, sprint, drag, drift, Street X and URL
+event and an outrun, bought a part, been in the garage and a car lot, signed a sponsor, seen a scene, an SMS and a
+magazine shoot, and raced from the World Map) twice per rate, at 30, 60, 120 and 200 fps: offline, and joined to a
+loopback room whose two other players drive circles round the guest's car (both drawn in nearly every frame). Every
+tick's state hashes (root, legacy and v2 columns) and every file of the data folder must be the same; the offline run
+makes no network attempt. A planted read of the remote cars in the world update fails it at the first tick it
+changes. About 60 s. The same segment is `--flow career`: the sim gate runs it base against new at each rate (online
+off against master, save bytes included), and `online_two_hosts.sh socket-trace` traces it for socket calls.
+
+The bot's actions fall on its own 1/30 s steps, so 30 fps (one frame a step) and the faster rates (a 0.25 s race step
+is 7.5 frames at 30 fps) differ in when a teleport lands; 60, 120 and 200 fps give the same run. That is the bot's
+timing, not the game's (the rate gate covers the game across rates).
+
 ## What is missing
 
 For the lobby race start (#751):
