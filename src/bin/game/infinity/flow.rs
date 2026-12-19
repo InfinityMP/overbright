@@ -10,16 +10,19 @@ use ob_infinity::service::{self, Playing, Service, Snapshot, Status};
 use ob_infinity::token::{audience, server_of};
 use std::time::{Duration, Instant};
 
-const CAPACITY: usize = ob_net_proto::limits::MAX_ROOM_PLAYERS;
 /// How often the lobby's state is looked at for the list and the friends.
 const TELL_EVERY: Duration = Duration::from_millis(500);
 
 /// The lobby as the home strip shows it.
 pub(super) struct LobbyView {
     pub(super) players: usize,
+    /// The most the host lets in.
+    pub(super) capacity: usize,
     /// The whole code, when this game hosts.
     pub(super) code: Option<String>,
     pub(super) public: bool,
+    /// The Game Room can be gone to from here.
+    pub(super) room: bool,
 }
 
 /// The entries of `page`. `refreshing`: the list was asked for and has not come.
@@ -51,10 +54,15 @@ fn home_rows(n: &Snapshot, lobby: Option<&LobbyView>) -> Vec<(String, Row)> {
     let mut v = Vec::new();
     if let Some(l) = lobby {
         let text = match &l.code {
-            Some(c) => format!("Your lobby: {}/{CAPACITY} players, code {c}", l.players),
-            None => format!("In a lobby: {}/{CAPACITY} players", l.players),
+            Some(c) => format!("Your lobby: {}/{} players, code {c}", l.players, l.capacity),
+            None => format!("In a lobby: {}/{} players", l.players, l.capacity),
         };
-        v.push((text, Row::Drive));
+        if l.room {
+            v.push((text, Row::Room));
+            v.push(("Free roam together".into(), Row::Drive));
+        } else {
+            v.push((text, Row::Drive));
+        }
     }
     match &n.status {
         Status::Online => {
@@ -149,7 +157,7 @@ fn lobby_rows(n: &Snapshot, version: &str) -> Vec<(String, Row)> {
 fn friend_rows(n: &Snapshot, lobby: Option<&LobbyView>) -> Vec<(String, Row)> {
     let mut v: Vec<(String, Row)> =
         n.requests.iter().map(|r| (format!("{r} asks to be your friend\tAccept"), Row::Accept(r.clone()))).collect();
-    let hosting = lobby.is_some_and(|l| l.code.is_some() && l.players < CAPACITY);
+    let hosting = lobby.is_some_and(|l| l.code.is_some() && l.players < l.capacity);
     let mut friends: Vec<_> = n.friends.iter().collect();
     friends.sort_by_key(|f| (f.lobby.is_none(), !f.online));
     for f in friends {
@@ -215,7 +223,13 @@ impl Game {
     fn infinity_lobby_view(&self) -> Option<LobbyView> {
         let l = self.infinity.as_ref()?.lobby.filter(|l| !l.joining)?;
         let net = self.online_play.net.as_ref()?;
-        Some(LobbyView { players: net.player_count(), code: net.room_code(), public: l.public })
+        Some(LobbyView {
+            players: net.player_count(),
+            capacity: net.room_size(),
+            code: net.room_code(),
+            public: l.public,
+            room: self.infinity_room_near(),
+        })
     }
 
     fn infinity_rows(&self) -> Vec<(String, Row)> {
@@ -358,6 +372,8 @@ impl Game {
                     s.accept_friend(&name);
                 }
             }
+            Row::Room if self.infinity.as_ref().is_some_and(|i| i.in_city) => self.infinity_room_from_city()?,
+            Row::Room => self.infinity_room(),
             Row::Drive => self.infinity_drive()?,
             Row::Leave => {
                 self.infinity_leave();
@@ -372,6 +388,7 @@ impl Game {
         if self.infinity.as_ref().is_some_and(|i| i.in_city) {
             return self.back_to_city();
         }
+        self.online_lobby_exit();
         self.clear_saved_race();
         self.mode = self.quick_car_select(None);
         Ok(())
@@ -405,12 +422,13 @@ impl Game {
     }
 
     /// Out of the lobby (or the one being entered).
-    fn infinity_leave(&mut self) {
+    pub(super) fn infinity_leave(&mut self) {
         self.infinity_left();
         if let Some(i) = self.infinity.as_mut() {
             i.starting = None;
             i.lobby = None;
             i.told = None;
+            i.staged = None;
             if let Some(s) = &i.service {
                 s.set_hosted(None);
                 s.set_playing(None);
@@ -427,6 +445,7 @@ impl Game {
         self.infinity_listen();
         self.infinity_join();
         self.infinity_entering();
+        self.infinity_hosting();
         self.infinity_staying();
         self.infinity_tell();
         self.infinity_redraw();
@@ -498,7 +517,10 @@ impl Game {
                 if let Some(i) = self.infinity.as_mut() {
                     i.lobby = Some(InLobby { joining: false, ..lobby });
                 }
-                if let Err(e) = self.infinity_drive() {
+                // Entered from free roam, the player drives on; from the menus the Game Room opens.
+                if !self.infinity.as_ref().is_some_and(|i| i.in_city) {
+                    self.infinity_room();
+                } else if let Err(e) = self.infinity_drive() {
                     log::error!("infinity: free roam: {e:#}");
                 }
             }
@@ -511,8 +533,7 @@ impl Game {
             }
             Link::Closed(why) => {
                 log::warn!("infinity: the lobby is over: {why}");
-                self.infinity_leave();
-                self.online_play.note(format!("The lobby is over: {}", ob_net::status::plain_reason(&why)));
+                self.infinity_closed(&why);
             }
         }
     }
@@ -538,15 +559,16 @@ impl Game {
         // Told of only while the code leads here: a lobby on the list that cannot be found is worse than none.
         let reachable = net.registered();
         let code = net.room_code();
+        let capacity = net.room_size();
         s.set_playing(match &code {
-            Some(c) => Some(Playing { server: server_of(c), joinable: reachable && players < CAPACITY }),
+            Some(c) => Some(Playing { server: server_of(c), joinable: reachable && players < capacity }),
             None => net.room_part().map(|r| Playing { server: audience(&r), joinable: false }),
         });
         let host = i.seen.name.clone().unwrap_or_else(|| "Infinity".into());
         s.set_hosted(code.filter(|_| lobby.public && reachable).map(|code| Hosted {
             name: format!("{host}'s lobby"),
             players: players as u32,
-            capacity: CAPACITY as u32,
+            capacity: capacity as u32,
             code,
             racing: net.racing(),
             addresses: net.host_addresses(),
@@ -625,13 +647,15 @@ mod tests {
                 && d.contains(&Row::Go(Page::Lobbies))
                 && !d.contains(&Row::Leave)
         );
-        let l = LobbyView { players: 2, code: Some(CODE.into()), public: true };
+        let l = LobbyView { players: 2, capacity: 8, code: Some(CODE.into()), public: true, room: true };
         let d = deeds(Page::Home, &n, Some(&l));
-        assert!(d[0] == Row::Drive && d.last() == Some(&Row::Leave) && !d.contains(&Row::Create { public: true }));
+        assert!(d[..2] == [Row::Room, Row::Drive] && d.last() == Some(&Row::Leave) && !d.contains(&Row::Create { public: true }));
         // Signed out there is nothing to do but to leave a lobby.
         let out = Snapshot { status: Status::SignedOut, ..Snapshot::default() };
         assert_eq!(deeds(Page::Home, &out, None), [Row::Nothing]);
-        assert_eq!(deeds(Page::Home, &out, Some(&l)), [Row::Drive, Row::Nothing, Row::Leave]);
+        assert_eq!(deeds(Page::Home, &out, Some(&l)), [Row::Room, Row::Drive, Row::Nothing, Row::Leave]);
+        let career = LobbyView { room: false, ..l };
+        assert_eq!(deeds(Page::Home, &out, Some(&career)), [Row::Drive, Row::Nothing, Row::Leave]);
     }
 
     #[test]
@@ -648,12 +672,12 @@ mod tests {
         let n = online();
         let join = Row::Join { code: CODE.into(), public: false };
         assert_eq!(deeds(Page::Friends, &n, None), [Row::Accept("New".into()), join, Row::Nothing, Row::Nothing]);
-        let host = LobbyView { players: 2, code: Some(CODE.into()), public: false };
+        let host = LobbyView { players: 2, capacity: 4, code: Some(CODE.into()), public: false, room: true };
         let d = deeds(Page::Friends, &n, Some(&host));
         assert_eq!(d[1..], [Row::Invite("Host".into()), Row::Invite("On".into()), Row::Nothing]);
         // A guest does not hold the code to give; a full lobby has no place.
         let guest = LobbyView { code: None, ..host };
-        let full = LobbyView { players: CAPACITY, code: Some(CODE.into()), public: false };
+        let full = LobbyView { players: 4, capacity: 4, code: Some(CODE.into()), public: false, room: true };
         for l in [guest, full] {
             assert!(!deeds(Page::Friends, &n, Some(&l)).iter().any(|r| matches!(r, Row::Invite(_))));
         }

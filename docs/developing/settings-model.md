@@ -155,6 +155,15 @@ No options.txt key is renamed or merged: the rules act on the values in force, t
 are (`effective()` only changes what is drawn). Presets are unchanged (`Preset::apply`
 values).
 
+## Values in force per process, save options per thread
+
+`Enhancements::apply` puts the values in force for the whole process (`qol::store`'s one store: the renderer and
+the audio read them from their own threads). Durable Saves and Save Backups are also kept for the thread that
+applied them, and `qol::durable_saves` / `qol::save_backups` read that thread's own first: a game applies its
+settings on the thread it saves on, so its saves follow its own options even when another game in the same process
+applies different ones (the game tests run several at once). A thread that applied none reads the process's values.
+Test: `qol::tests::the_save_options_a_thread_applied_are_its_own`.
+
 ## Label ids
 
 None added (the page shows the rules through the existing value text and detail line).

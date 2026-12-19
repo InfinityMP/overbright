@@ -288,13 +288,17 @@ fn run_out(m: &mut Av1Movie, lockstep: bool) -> (f64, Duration, Duration) {
 #[test]
 fn a_decoder_that_never_returns_ends_the_movie_as_broken_and_nothing_waits_for_it() {
     for lockstep in [false, true] {
+        // The limit counts from the start of the hung decoder step, which can begin while the movie opens, on a clock of
+        // whole milliseconds: so the time is taken from before the open, and one millisecond of that rounding is allowed.
+        let opened = Instant::now();
         let (m, release) = stubbed(Fault::Hang(4), 300);
         let mut m = m.unwrap();
-        let (_, worst, took) = run_out(&mut m, lockstep);
+        let (_, worst, _) = run_out(&mut m, lockstep);
+        let took = opened.elapsed();
         let why = m.broken().expect("a hung decoder is broken");
         assert!(why.contains("stopped answering"), "{why}");
         // Not before the limit, and not long after it; in the game's mode no call waited for the decoder at all.
-        assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(5), "{took:?}");
+        assert!(took >= Duration::from_millis(299) && took < Duration::from_secs(5), "{took:?}");
         if !lockstep {
             assert!(worst < Duration::from_millis(100), "a call waited {worst:?}");
         }

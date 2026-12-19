@@ -239,9 +239,54 @@ impl Game {
                     codes.push(k);
                 }
             }
+            // On-Screen Keys and Paste (opt-in): Select on MC_Main's name editor opens the on-screen keys; with
+            // them open the d-pad and sticks move, Select types, the top button erases, Back closes.
+            let mut keys_open = false;
+            if self.settings.enh.pad.text_entry
+                && let Mode::Menu(Menu::McMain(m)) = &mut self.mode
+                && m.step == McStep::Name
+            {
+                if m.osk.is_none() {
+                    if codes.iter().any(|k| matches!(k, KeyCode::Enter | KeyCode::NumpadEnter)) {
+                        m.toggle_osk();
+                        codes.retain(|k| !matches!(k, KeyCode::Enter | KeyCode::NumpadEnter));
+                    }
+                } else if codes.contains(&KeyCode::Comma) {
+                    m.char('\u{8}');
+                    codes.retain(|k| *k != KeyCode::Comma);
+                }
+                keys_open = m.osk.is_some();
+            }
+            // The Game Room's chat, with its on-screen keys up: the top button erases.
+            if matches!(&self.mode, Mode::Menu(Menu::LanRoom(_)))
+                && self.online_play.chat.chat.focused
+                && self.online_play.chat.chat.keys_open()
+                && codes.contains(&KeyCode::Comma)
+            {
+                self.lan_room_chat_erase();
+                codes.retain(|k| *k != KeyCode::Comma);
+            }
+            // Create Game's name box (#748), as the profile name box: Select shows the on-screen keys (the setting on).
+            if self.settings.enh.pad.text_entry
+                && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l))
+                    if l.page == crate::menus::lan_online::LanPage::Name && l.field.keys.is_none())
+                && codes.iter().any(|k| matches!(k, KeyCode::Enter | KeyCode::NumpadEnter))
+            {
+                self.lan_online_toggle_keys();
+                codes.retain(|k| !matches!(k, KeyCode::Enter | KeyCode::NumpadEnter));
+            }
+            // The LAN tab's join code box, with the keys up: the top button erases (as in the name box).
+            if self.settings.enh.pad.text_entry
+                && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l)) if l.field.keys.is_some())
+                && codes.contains(&KeyCode::Comma)
+            {
+                self.lan_online_type(true, None);
+                codes.retain(|k| *k != KeyCode::Comma);
+            }
             // Controller extra (Controller Layout Modern): MC_Main's name editor
             // takes the directions (`McMain::pad_edit`).
             if self.platform.pads.any_modern()
+                && !keys_open
                 && let Mode::Menu(Menu::McMain(m)) = &mut self.mode
                 && m.step == McStep::Name
             {

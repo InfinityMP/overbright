@@ -563,6 +563,8 @@ pub struct Model {
     pub online_report: Option<super::online::PortmapReport>,
     /// How the running (or last) game is connected, as the game wrote it (the Online page shows it).
     pub online_conn: Option<ob_net::ConnStatus>,
+    /// The one online session, when a game holds it (the game menu's or an earlier Play's; `ob_net::session`).
+    pub online_session: Option<ob_net::session::SessionInfo>,
     /// The Online page's verified-play servers: what the page shows beside the saved list ([`VpUi`]).
     pub vp: VpUi,
     /// The update check's state ([`super::update_check`]).
@@ -1696,6 +1698,10 @@ pub trait Env {
     fn vp_probe(&self, _req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
         std::sync::mpsc::channel().1
     }
+    /// The session a game holds now (the one session file, `ob_net::session`).
+    fn online_session(&self) -> Option<ob_net::session::SessionInfo> {
+        None
+    }
     /// The connection status the game kept in its file.
     fn online_connection(&self) -> Option<ob_net::ConnStatus> {
         None
@@ -2280,6 +2286,7 @@ impl Env for RealEnv {
             online_code: None,
             online_report: None,
             online_conn: None,
+            online_session: None,
             vp: VpUi::default(),
             update: super::update_check::UpdateModel { rollback: super::update_check::pending_rollback(), ..Default::default() },
             just_found: false,
@@ -2586,7 +2593,11 @@ impl Env for RealEnv {
     fn vp_probe(&self, req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
         let (tx, rx) = std::sync::mpsc::channel();
         let keys = super::online::keys_dir(&super::dirs::data_dir());
+        #[cfg(test)]
+        let socket = super::online::net_socket();
         let spawned = std::thread::Builder::new().name("vp-test".into()).spawn(move || {
+            #[cfg(test)]
+            let _socket = socket;
             let store = ob_net::player_key::KeyStore::new(keys);
             let r = ob_net::verified::probe(req.addr, req.pinned, Some((&store, &req.name)), std::time::Duration::from_secs(6))
                 .map_err(|e| ob_net::verified::failure_words(&e, req.addr));
@@ -2596,6 +2607,10 @@ impl Env for RealEnv {
             log::warn!("verified play: could not start the connection test");
         }
         rx
+    }
+
+    fn online_session(&self) -> Option<ob_net::session::SessionInfo> {
+        super::online::session_file(&super::online::identity_file(&super::dirs::data_dir())).current()
     }
 
     fn online_connection(&self) -> Option<ob_net::ConnStatus> {
@@ -3109,6 +3124,7 @@ impl Env for FakeEnv {
             online_code: None,
             online_report: None,
             online_conn: None,
+            online_session: None,
             vp: VpUi::default(),
             update: Default::default(),
             just_found: false,

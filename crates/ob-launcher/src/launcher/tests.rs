@@ -4093,6 +4093,7 @@ fn the_online_page_lists_verified_play_servers_and_their_keys() {
     FAKE_VP_READS.with(|n| n.set(0));
     FAKE_VP_TESTS.with(|n| n.set(0));
     let keys0 = ob_net::player_key::key_store_uses();
+    let _count = super::online::net_count();
     let net0 = ob_net::network_attempts();
     let type_in = |a: &mut App, text: &str| {
         a.event(&Event::Edit("vp_add", Edit::Insert(text.into())));

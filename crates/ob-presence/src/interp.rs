@@ -288,6 +288,7 @@ fn between(a: &Sample, b: &Sample, ts: f64) -> PoseSample {
         speed: lerp(pa.speed, pb.speed, f),
         gear: pb.gear,
         lights: pb.lights,
+        activity: pb.activity,
     }
 }
 

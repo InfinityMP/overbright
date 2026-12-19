@@ -99,6 +99,33 @@ pub fn verify(public: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
     UnparsedPublicKey::new(&ED25519, public).verify(msg, sig).is_ok()
 }
 
+/// The TLS exporter label of a room connection's chat-key binding (room protocol version 4, `ClientMsg::ChatKey`).
+pub const ROOM_KEY_LABEL: &[u8] = b"EXPORTER-overbright-room-chat-key";
+/// What a chat key signs: this, then the connection's 32-byte binding.
+const ROOM_KEY_DOMAIN: &[u8] = b"overbright room chat key v4\0";
+
+/// The connection's chat-key binding: 32 bytes of the TLS exporter for [`ROOM_KEY_LABEL`] (no context). Both ends of
+/// one QUIC connection get the same bytes; nobody else, and no other connection, does. `None`: the exporter failed.
+pub fn room_binding(conn: &quinn::Connection) -> Option<[u8; 32]> {
+    let mut out = [0u8; 32];
+    conn.export_keying_material(&mut out, ROOM_KEY_LABEL, &[]).ok()?;
+    Some(out)
+}
+
+fn room_key_message(binding: &[u8; 32]) -> Vec<u8> {
+    [ROOM_KEY_DOMAIN, &binding[..]].concat()
+}
+
+/// The proof that `key` chats on the connection with `binding` ([`room_binding`]): what `ClientMsg::ChatKey` carries.
+pub fn prove_room_key(key: &PlayerKey, binding: &[u8; 32]) -> ob_net_proto::KeyProof {
+    ob_net_proto::KeyProof::new(key.public(), key.sign(&room_key_message(binding)))
+}
+
+/// Whether `proof` was made for the connection with `binding` (the server's check of `ClientMsg::ChatKey`).
+pub fn room_key_proven(proof: &ob_net_proto::KeyProof, binding: &[u8; 32]) -> bool {
+    verify(&proof.key, &room_key_message(binding), &proof.signature())
+}
+
 /// The folder of the player's keys, one per server.
 #[derive(Clone, Debug)]
 pub struct KeyStore {

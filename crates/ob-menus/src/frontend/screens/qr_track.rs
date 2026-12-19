@@ -18,6 +18,9 @@ pub struct QuickRace {
     /// The track strip's arrows' blink ([`ArrowBlink`]: restarted at each
     /// step, as under Wine).
     pub arrows: ArrowBlink,
+    /// A title of the screen's own (0x42ADB44C, authored "Quick Race Track Select"): Create Game's "Track Select"
+    /// (#748, the original's LAN Create Game, observed under Wine). None: the package's own.
+    pub title: Option<String>,
 }
 
 impl QuickRace {
@@ -42,7 +45,7 @@ impl QuickRace {
         // own hand-off, 0x4EFC72, waits on a move's stamp +0x14C), its zoom
         // counting from the first tick.
         let widget = MapWidget::showing(tracks.get(selected).map(|t| t.number));
-        Some(QuickRace { mode, tracks, selected, opened: now, widget, arrows: ArrowBlink::default() })
+        Some(QuickRace { mode, tracks, selected, opened: now, widget, arrows: ArrowBlink::default(), title: None })
     }
 
     /// The selected track.
@@ -123,6 +126,9 @@ impl QuickRace {
         }
         retitle(&mut state, package, "Continue", &format!("{}: Race", ob_settings::pad::extras::accept_name()));
         state.hidden.insert(0x53C9_56C4);
+        if let Some(t) = &self.title {
+            state.text.insert(fe_ids::UI_MAIN_TITLE, t.clone());
+        }
         // The track strip's scroller (0x5435E0, built by 0x4E2F30 with
         // "ICON_MASTER" / "TRACK_ICON") hides its master (0x50CA00 on it):
         // ICON_MASTER has no texture and drew as a flat white box under the

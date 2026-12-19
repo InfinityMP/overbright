@@ -8,7 +8,7 @@ upstream's changes into it, or runs its server.
 | Part | What it holds |
 |---|---|
 | `crates/ob-infinity` | The services' client, without the game: the account store the Launcher writes, tokens, Identity Provider, Beholder, the queue of records. `service.rs` runs it on its own threads; the game reads a `Snapshot`. |
-| `src/bin/game/infinity/` | The game's side: `config.rs` (environment), `start.rs` (making and joining lobbies, who is let in), `flow.rs` (menus), `records.rs` (what is told of a race). |
+| `src/bin/game/infinity/` | The game's side: `config.rs` (environment), `start.rs` (making and joining lobbies, who is let in), `flow.rs` (menus), `room.rs` (the lobby's Game Room: upstream's `menus::lan_room`, led back to our menu), `join.rs` (a lobby chosen in the Launcher), `records.rs` (what is told of a race). |
 | `crates/ob-menus/.../screens/server_list.rs` | The list, in the original's LAN screen. |
 | `crates/ob-records` | The server: records, and optionally the meeting server and relay. |
 | `ob-server`, `Gate` | The host's question "may this player in?", asked with the hello's build string. |
@@ -44,6 +44,8 @@ game.
 ## How a lobby works
 
 1. The host's game starts its own server inside the game, registers a room with the meeting server and gets a room code.
+   It sets up the room's game (upstream's `StageSetup`), as does a game that takes the lobby over: a room without one has
+   no Ready or Start. Access *Open* is our public list.
 2. It announces the lobby on Beholder under the game `overbright`, with the code in `meta.code` and whether a race is
    on in `meta.racing`. A friends lobby is not announced.
 3. A player who joins asks the Identity Provider for a token addressed to `https://<room part>.overbright.invalid` and

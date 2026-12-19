@@ -1,5 +1,6 @@
 use crate::frontend::fe_ids;
 use super::*;
+use crate::frontend::widgets::scroll_ease::ScrollEase;
 
 /// UI_Paint's paint slots (0x53BD60, mode 0): slot, icon, label.
 pub const PAINT_SLOTS: [(u8, u32, u32); 9] = [
@@ -77,11 +78,24 @@ pub struct PaintShop {
     // prov: inferred frontend.screens.paint_finish
     /// **inferred** from the class as its arrows are, [`ArrowBlink`]).
     pub arrows: ArrowBlink,
+    /// The slot strip's scroll in slots (the IconScrollerMenu's ease,
+    /// [`ScrollEase`]; **inferred** with the class): a step along the strip
+    /// eases to the new slot from where the scroll is.
+    pub strip: ScrollEase,
 }
 
 /// UI_Paint's swatch panel (PAINT_SWATCH_n, the finish selector, the
 /// highlight).
 const SWATCH_PANEL: u32 = fe_ids::SWATCH_PANEL;
+
+/// What a refilled [`PaintShop`] keeps of the screen it replaces.
+#[derive(Clone, Copy)]
+pub struct PaintMotion {
+    pub opened: f32,
+    pub swatch_fade: Option<(bool, f32)>,
+    pub arrows: ArrowBlink,
+    pub strip: ScrollEase,
+}
 
 pub enum PaintKey {
     None,
@@ -126,6 +140,25 @@ impl PaintShop {
                 })
                 .collect(),
             None => PAINT_SLOTS.to_vec(),
+        }
+    }
+
+    /// The running state [`PaintShop::carry_over`] takes along.
+    pub fn motion(&self) -> PaintMotion {
+        PaintMotion { opened: self.opened, swatch_fade: self.swatch_fade, arrows: self.arrows, strip: self.strip }
+    }
+
+    /// Carry the screen's running state over to `self`, the same screen
+    /// refilled for another slot or finish at `now`: it stays open (no new
+    /// opening script), the swatch panel's fade and the arrows' blink go
+    /// on, and the strip eases from where it is to this slot.
+    pub fn carry_over(&mut self, from: PaintMotion, now: f32) {
+        self.opened = from.opened;
+        self.swatch_fade = from.swatch_fade;
+        self.arrows = from.arrows;
+        self.strip = from.strip;
+        if self.strip.target() != self.slot as f32 {
+            self.strip.retarget(now, self.slot as f32);
         }
     }
 
@@ -296,7 +329,7 @@ impl PaintShop {
         }
         let mut quads = layout(assets, package, &state, now - self.opened);
         let icons: Vec<u32> = slots.iter().map(|s| s.1).collect();
-        quads.extend(scroller_quads(package, ui_main::SLOT, fe_ids::OPTION_TEMPLATE, &icons, self.slot, self.slot as f32, true, 40.0, 480.0));
+        quads.extend(scroller_quads(package, ui_main::SLOT, fe_ids::OPTION_TEMPLATE, &icons, self.slot, self.strip.value(now).0, true, 40.0, 480.0));
         quads
     }
 }
@@ -316,6 +349,7 @@ mod tests {
             total: Some(0),
             swatch_fade: None,
             arrows: Default::default(),
+            strip: ScrollEase::at(0.0),
         }
     }
 
@@ -355,5 +389,32 @@ mod tests {
         }
         assert!(matches!(p.key(Key::Left), PaintKey::Refill));
         assert_eq!(p.finish, VINYL_BRAND);
+    }
+
+    /// #866: refilling the screen for the next slot keeps it open and
+    /// eases the strip there by time; a finish change keeps the swatch
+    /// fade; the strip's curve does not depend on the frame rate.
+    #[test]
+    fn carry_over_keeps_the_screen_open_and_slides_the_strip() {
+        let mut old = shop(Vec::new());
+        old.opened = 500.0;
+        old.selected = None;
+        old.swatch_fade = Some((false, 700.0));
+        assert!(matches!(old.key(Key::Right), PaintKey::Refill));
+        let mut new = shop(Vec::new());
+        new.opened = 9999.0;
+        new.slot = old.slot;
+        new.carry_over(old.motion(), 2000.0);
+        assert_eq!(new.opened, 500.0);
+        assert_eq!(new.swatch_fade, Some((false, 700.0)));
+        assert_eq!(new.strip.value(2000.0).0, 0.0);
+        let mid = new.strip.value(2150.0).0;
+        assert!(mid > 0.4 && mid < 0.6, "{mid}");
+        assert_eq!(new.strip.value(2300.0).0, 1.0);
+        // The same value whatever frames were drawn before.
+        for fps in [30.0f32, 60.0, 120.0, 200.0] {
+            let t = 2000.0 + (0.150 * fps).round() * 1000.0 / fps;
+            assert!((new.strip.value(t).0 - mid).abs() < 0.1, "{fps} fps");
+        }
     }
 }

@@ -11,8 +11,7 @@ OUT/runs/<label>__<mode>__<scene>__r<rep>.txt (the run's log), .json (NFSU2_BENC
           explore: "load", "first frame", "load + first frame" (the bench's JSON);
           transitions: each "<what>: load .., with its first frame N ms" line's N;
   stages  "stage <span>": the wall time of every NFSU2_TRACE span of that name summed over the run (per-frame
-          spans "frame: …" left out). A span missing from a run counts 0 there, so a stage that only one arm has
-          (new work, or work that went away) is compared too.
+          spans "frame: …" left out). A span missing from some runs of an arm counts 0 in those runs.
 
 The rule, per mode (warm, cold, cores) and measure; n runs per arm (at least 8; 10 by default):
   shift  = Hodges-Lehmann estimate of new - base (the median of all n*n pairwise differences)
@@ -22,6 +21,9 @@ The rule, per mode (warm, cold, cores) and measure; n runs per arm (at least 8; 
   SLOWER (fails the gate): shift > limit and p < 0.01 / M (Bonferroni over the M measures of the mode)
   slower, not proven (reported, passes): shift > limit, p too large: repeat with more runs
   faster: the same rule the other way (reported)
+A stage that no run of one arm has and a run of the other has is one-sided (work that only one arm does, e.g. the open
+set's `rebuild original` that replaces the original's file read): it is listed with its time and never judged, and it
+counts in M like any measure (the other measures' thresholds stay as they were). The totals decide.
 The 95 % Hodges-Lehmann interval of the shift is printed beside each line.
 """
 import argparse
@@ -238,6 +240,11 @@ def judge(mode, kind, a, b, M, noise_k):
             "noise": nz, "limit": limit, "p_slower": p_slow, "p_threshold": thr, "n": [len(a), len(b)]}
 
 
+def one_sided(a_runs, b_runs, name):
+    """True when a stage appears in the runs of only one arm (the other arm has no run with it)."""
+    return any(name in v for v in a_runs) != any(name in v for v in b_runs)
+
+
 def measures(vals):
     names = {}
     for v in vals:
@@ -271,11 +278,13 @@ def cmd_gate(args):
                 continue
             names = measures(a + b)
             for name, kind in names.items():
-                rows.append((scene, name, kind, series(a, name), series(b, name)))
-        M = len(rows)
+                rows.append((scene, name, kind, series(a, name), series(b, name), kind == "stage" and one_sided(a, b, name)))
+        M = len(rows)  # one-sided rows stay in M: the other measures' thresholds do not move
         res = []
-        for scene, name, kind, a, b in rows:
+        for scene, name, kind, a, b, one in rows:
             r = judge(mode, kind, a, b, M, args.noise_k)
+            if one:
+                r["verdict"] = "one-sided"
             r.update(scene=scene, measure=name, kind=kind)
             res.append(r)
         report["modes"][mode] = res
@@ -292,6 +301,8 @@ def cmd_gate(args):
         slow = sorted([r for r in res if r["verdict"] == "SLOWER"], key=lambda r: -r["shift"])
         unsure = [r for r in res if r["verdict"] == "slower, not proven"]
         fast = [r for r in res if r["verdict"] == "faster"]
+        onesided = sorted([r for r in res if r["verdict"] == "one-sided" and max(r["base_median"], r["new_median"]) >= 1.0],
+                          key=lambda r: -max(r["base_median"], r["new_median"]))
         tot = [r for r in res if r["kind"] == "total"]
         desc = "; ".join(f"{r['scene']} {r['measure']} {r['base_median']:.0f} -> {r['new_median']:.0f} ms" for r in tot)
         if slow:
@@ -314,6 +325,10 @@ def cmd_gate(args):
         if unsure:
             unsure_all += [f"{mode} {r['scene']} {r['measure']}" for r in unsure]
             lines.append(f"loadgate: {mode}: slower, not proven (repeat with more runs): " + ", ".join(f"{r['scene']} {r['measure']} {r['shift']:+.1f} ms (p {r['p_slower']:.2g})" for r in unsure[:4]))
+        if onesided:
+            lines.append(f"loadgate: {mode}: one-sided stages (in one arm only, not judged): " + ", ".join(
+                f"{r['scene']} {r['measure'][6:]} {r['base_median']:.1f} -> {r['new_median']:.1f} ms ({'new' if r['new_median'] > r['base_median'] else 'base'} arm only)"
+                for r in onesided[:6]) + (f" and {len(onesided) - 6} more" if len(onesided) > 6 else ""))
         if fast:
             lines.append(f"loadgate: {mode}: faster: " + ", ".join(f"{r['scene']} {r['measure']} {r['shift']:+.1f} ms" for r in sorted(fast, key=lambda r: r['shift'])[:4]))
     # The unit scene: both arms must have loaded the same model (Eq1), or the faster arm loaded something else.
@@ -409,8 +424,52 @@ def cmd_selftest(_args):
     xa = [250 + rng.gauss(0, 40) for _ in range(10)]
     xb = [275 + rng.gauss(0, 40) for _ in range(10)]
     check(judge("warm", "total", xa, xb, 60, 2.0)["verdict"] != "SLOWER", "25 ms on a 40 ms-noise total: not claimed")
-    # A stage only the new arm has (absent = 0 in the base) is compared as such.
-    check(judge("warm", "stage", [0.0] * 10, [30 + rng.gauss(0, 1) for _ in range(10)], 60, 2.0)["verdict"] == "SLOWER", "a new 30 ms stage: SLOWER")
+    # A stage only one arm has is one-sided: listed, never judged, outside M; a stage both arms have keeps the rule.
+    one = [{"stage x": ("stage", 30.0)} for _ in range(10)]
+    none = [{"stage y": ("stage", 5.0)} for _ in range(10)]
+    both = [{"stage y": ("stage", 5.0), "stage x": ("stage", 1.0)} for _ in range(10)]
+    check(one_sided(none, one, "stage x") and one_sided(one, none, "stage x"), "stage in one arm only is one-sided")
+    check(not one_sided(one, both, "stage x") and not one_sided(none, none, "stage y"), "stage in both arms is not")
+    sparse = [{"stage x": ("stage", 30.0)}] + [{} for _ in range(9)]
+    check(not one_sided(sparse, one, "stage x"), "a stage missing from some runs only is not one-sided")
+    check(judge("warm", "stage", [0.0] * 9 + [1.0], [30 + rng.gauss(0, 1) for _ in range(10)], 60, 2.0)["verdict"] == "SLOWER", "a stage in both arms (sparse base) keeps the rule")
+    # End to end on generated runs: same-shape arms keep their verdicts (a planted 20 ms stage is SLOWER, M counts it);
+    # a stage only the second arm has (35 ms) is listed and the gate passes while the totals are level.
+    import io
+    import contextlib
+    import tempfile
+
+    def make(root, label, shift, extra):
+        os.makedirs(os.path.join(root, "runs"), exist_ok=True)
+        for rep in range(1, 11):
+            b = os.path.join(root, "runs", f"{label}__warm__explore__r{rep}")
+            open(b + ".txt", "w").write("rc=0\n")
+            json.dump({"load_ms": 200.0 + rep % 3, "first_frame_ms": 50.0}, open(b + ".json", "w"))
+            ev = [{"ph": "X", "name": "stage a", "dur": (10.0 + rep % 2 + shift) * 1000}]
+            if extra:
+                ev.append({"ph": "X", "name": "rebuild original", "dur": 35000.0 + rep * 10})
+            json.dump(ev, open(b + ".trace.json", "w"))
+
+    def gate(root, base, new):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = cmd_gate(argparse.Namespace(out=root, base=base, new=new, md=None, json=None, noise_k=2.0))
+        return rc, buf.getvalue()
+
+    with tempfile.TemporaryDirectory() as root:
+        make(root, "o", 0.0, False)
+        make(root, "same", 0.0, False)
+        make(root, "slow", 20.0, False)
+        make(root, "open", 0.0, True)
+        rc, out = gate(root, "o", "same")
+        check(rc == 0 and "LOADGATE: PASS" in out and "one-sided" not in out, "same-shape arms, level: PASS, nothing one-sided")
+        rc, out = gate(root, "o", "slow")
+        check(rc == 1 and "LOADGATE: FAIL: slower: warm: explore stage a" in out, "same-shape arms, planted 20 ms stage: FAIL names it")
+        rc, out = gate(root, "o", "open")
+        check(rc == 0 and "LOADGATE: PASS" in out and "rebuild original 0.0 -> 35" in out and "new arm only" in out,
+              "a stage only the new arm has: listed with its time, gate passes")
+        rc, out = gate(root, "open", "o")
+        check(rc == 0 and "base arm only" in out, "a stage only the base arm has: listed, gate passes")
     print("SELFTEST:", "pass" if ok else "FAIL")
     return 0 if ok else 1
 

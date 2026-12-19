@@ -12,6 +12,7 @@ pub(crate) mod config;
 mod flow;
 pub(crate) mod join;
 mod records;
+mod room;
 mod start;
 
 use config::Config;
@@ -50,7 +51,9 @@ pub(crate) enum Row {
     },
     Invite(String),
     Accept(String),
-    /// Back to driving in the lobby.
+    /// The lobby's Game Room.
+    Room,
+    /// Driving together in the lobby.
     Drive,
     Leave,
     /// Only tells something.
@@ -91,6 +94,8 @@ pub(crate) struct Infinity {
     stay: Option<records::Stay>,
     /// When the service was last told about the lobby.
     told: Option<std::time::Instant>,
+    /// When this host last set the room's game up.
+    staged: Option<std::time::Instant>,
 }
 
 impl Infinity {
@@ -110,6 +115,7 @@ impl Infinity {
             race: None,
             stay: None,
             told: None,
+            staged: None,
         }
     }
 }

@@ -48,6 +48,7 @@ fn client_msgs() -> Vec<ClientMsg> {
             room: "lobby".into(),
             profile: profile("Ann"),
             resume: Some(Resume { player: 4, token: [9; 16] }),
+            features: features::CHAT,
         },
         ClientMsg::SetProfile(profile("Bob")),
         ClientMsg::Say { phrase: 14 },
@@ -63,18 +64,73 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Reach(Reach::rendezvous()),
         ClientMsg::SuccessorKey { fingerprint: [7; 16] },
         ClientMsg::SuccessorAck { fingerprint: [7; 16] },
+        ClientMsg::StageSetup(lobby_setup()),
+        ClientMsg::SetReady(true),
+        ClientMsg::SetReady(false),
+        ClientMsg::Start,
+        ClientMsg::Chat { text: "gg Zoë, ¡otra!".into() },
+        ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) },
+        ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
+        ClientMsg::ChatMute { player: u32::MAX, muted: true },
+        ClientMsg::Kick { player: u32::MAX },
+        ClientMsg::SetActivity(Activity::FreeRoam),
+        ClientMsg::SetActivity(Activity::Paused),
+        ClientMsg::SetActivity(Activity::CareerRace),
+        ClientMsg::SetActivity(Activity::Shop),
+        ClientMsg::SetActivity(Activity::Scene),
+        ClientMsg::SetActivity(Activity::Menus),
     ]
+}
+
+fn lobby_setup() -> LobbySetup {
+    LobbySetup {
+        name: "Jo's game".into(),
+        race: RaceSetup { mode: RaceMode::Circuit, track: 4021, laps: 3, options: race_options::REVERSE },
+        max_players: 4,
+        access: Access::Code,
+    }
+}
+
+fn lobby_room(n: usize) -> RoomState {
+    RoomState {
+        room: "lobby".into(),
+        host: 1,
+        players: (0..n)
+            .map(|i| PlayerInfo {
+                id: i as u32 + 1,
+                profile: profile(&format!("P{i}")),
+                slot: i as u8,
+                state: LobbyState::Ready,
+                activity: Activity::Menus,
+            })
+            .collect(),
+        race: RacePhase::Idle,
+        lobby: Some(Lobby {
+            setup: LobbySetup { max_players: limits::MAX_ROOM_PLAYERS as u8, ..lobby_setup() },
+            countdown: Some(Countdown { number: 2, from_us: 1_000_000, ticks: 300 }),
+        }),
+    }
 }
 
 fn server_msgs() -> Vec<ServerMsg> {
     let room = RoomState {
         room: "lobby".into(),
         host: 1,
-        players: vec![PlayerInfo { id: 1, profile: profile("Ann"), in_race: false }],
+        players: vec![PlayerInfo {
+            id: 1,
+            profile: profile("Ann"),
+            slot: 0,
+            state: LobbyState::Racing,
+            activity: Activity::CareerRace,
+        }],
         race: RacePhase::Countdown { setup: RaceSetup::sprint(3), go_at_us: 5_000_000 },
+        lobby: None,
     };
     vec![
-        ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: 99, pose_hz: 30 },
+        ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: 99, pose_hz: 30, features: features::DEFINED },
+        ServerMsg::Room(lobby_room(8)),
+        ServerMsg::Error(ErrorCode::CountdownRunning),
+        ServerMsg::Error(ErrorCode::TooFast),
         ServerMsg::Joined { player: 1, token: [1; 16] },
         ServerMsg::Refused(RefuseReason::Other("full".into())),
         ServerMsg::Room(room),
@@ -99,6 +155,8 @@ fn server_msgs() -> Vec<ServerMsg> {
             ],
         }),
         ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(3), racers: vec![1, 2] }),
+        ServerMsg::Race(RaceEvent::SatOut { player: 3, activity: Activity::CareerRace }),
+        ServerMsg::Race(RaceEvent::SatOut { player: u32::MAX, activity: Activity::Scene }),
         ServerMsg::Error(ErrorCode::BadRace),
         ServerMsg::Error(ErrorCode::NotHost),
         ServerMsg::Kicked(KickReason::RateLimit),
@@ -126,6 +184,9 @@ fn server_msgs() -> Vec<ServerMsg> {
         }),
         ServerMsg::RaceCarry(None),
         ServerMsg::RaceCarry(Some(sample_carry())),
+        ServerMsg::Chat { player: 2, text: "é".repeat(limits::CHAT_CHARS) },
+        ServerMsg::ChatRefused(ChatRefusal::Banned),
+        ServerMsg::ChatMuted { players: (1..=limits::MAX_MUTED as u32).collect() },
     ]
 }
 
@@ -336,7 +397,7 @@ fn huge_lengths_do_not_allocate() {
 fn caps_and_validation() {
     assert_eq!(decode_control::<ClientMsg>(&vec![0; MAX_CONTROL + 1]), Err(DecodeError::TooLong));
     assert_eq!(decode_datagram::<DatagramUp>(&vec![0; MAX_DATAGRAM + 1]), Err(DecodeError::TooLong));
-    let long = ClientMsg::Join { room: String::new(), profile: profile(&"x".repeat(25)), resume: None };
+    let long = ClientMsg::Join { room: String::new(), profile: profile(&"x".repeat(25)), resume: None, features: 0 };
     let b = postcard::to_stdvec(&long).unwrap();
     assert!(matches!(decode_control::<ClientMsg>(&b), Err(DecodeError::Invalid(_))));
     let ctl = ClientMsg::SetProfile(profile("a\nb"));
@@ -506,4 +567,255 @@ fn trial_messages_are_capped_validated_and_fit_a_frame() {
     assert!(attempt_of_header(&format!("{line} {}", attempt_word(&t))).is_err(), "two tokens");
     assert!(attempt_of_header("OBSIM 1 attempt=5A5A").is_err());
     assert!(attempt_of_header(&format!("OBSIM 1 attempt={}", "G".repeat(64))).is_err());
+}
+
+/// The lobby's fuzz cases (#743): every one is refused by the decoder, before the server or a game sees it.
+#[test]
+fn lobby_messages_out_of_range_are_refused() {
+    let bad_up = |m: ClientMsg, why: &str| {
+        let b = postcard::to_stdvec(&m).unwrap();
+        assert!(matches!(decode_control::<ClientMsg>(&b), Err(DecodeError::Invalid(_))), "{why}: {m:?}");
+    };
+    let stage = |f: &dyn Fn(&mut LobbySetup)| {
+        let mut s = lobby_setup();
+        f(&mut s);
+        ClientMsg::StageSetup(s)
+    };
+    // Laps out of range: none, past the native Quick Race's 10, and more than one in a mode that is not lapped.
+    bad_up(stage(&|s| s.race.laps = 0), "no laps");
+    bad_up(stage(&|s| s.race.laps = limits::LOBBY_MAX_LAPS + 1), "11 laps");
+    bad_up(stage(&|s| s.race.laps = u8::MAX), "255 laps");
+    bad_up(stage(&|s| s.race = RaceSetup { laps: 2, ..RaceSetup::sprint(4001) }), "a two-lap sprint");
+    bad_up(stage(&|s| s.race = RaceSetup { mode: RaceMode::Drag, laps: 3, ..RaceSetup::sprint(4001) }), "a three-lap drag");
+    bad_up(stage(&|s| s.race.options = 1 << 7), "an unknown race option");
+    // Sizes: more than 8 players, or a game for one.
+    bad_up(stage(&|s| s.max_players = limits::MAX_ROOM_PLAYERS as u8 + 1), "9 players");
+    bad_up(stage(&|s| s.max_players = 1), "1 player");
+    bad_up(stage(&|s| s.max_players = 0), "0 players");
+    // Names: oversized, control characters, characters the native font does not draw, blank, spaces at the ends.
+    bad_up(stage(&|s| s.name = "x".repeat(limits::GAME_NAME_CHARS + 1)), "oversized game name");
+    bad_up(stage(&|s| s.name = "a\u{7}b".into()), "a bell in the name");
+    bad_up(stage(&|s| s.name = "a\nb".into()), "a line break");
+    bad_up(stage(&|s| s.name = "a\u{202E}b".into()), "a right-to-left override");
+    bad_up(stage(&|s| s.name = "\u{7F}".into()), "a delete");
+    bad_up(stage(&|s| s.name = "\u{9B}x".into()), "a C1 control");
+    bad_up(stage(&|s| s.name = "\u{AD}".into()), "a soft hyphen");
+    bad_up(stage(&|s| s.name = "\u{A0}Ann".into()), "a no-break space");
+    bad_up(stage(&|s| s.name = "\u{4E00}".into()), "a glyph the native font lacks");
+    bad_up(stage(&|s| s.name = "a^b".into()), "the native line break in a game name");
+    bad_up(stage(&|s| s.name = String::new()), "an empty name");
+    bad_up(stage(&|s| s.name = " Ann".into()), "a leading space");
+    bad_up(ClientMsg::SetProfile(profile(&"\u{e9}".repeat(limits::NAME_CHARS + 1))), "an oversized player name");
+    bad_up(ClientMsg::SetProfile(profile("Ann\t")), "a tab in a player name");
+    bad_up(ClientMsg::SetProfile(profile("\u{1F600}")), "an emoji");
+    bad_up(
+        ClientMsg::Join { room: "r\u{0}".into(), profile: profile("Ann"), resume: None, features: 0 },
+        "a NUL in a room name",
+    );
+    bad_up(ClientMsg::LetRejoin { name: "\u{200B}".into() }, "a zero-width space");
+    // `^` is the native text's line break: no remote name or text may hold one (one rule for all remote text).
+    bad_up(ClientMsg::SetProfile(profile("a^b")), "a ^ in a player name");
+    bad_up(ClientMsg::SetProfile(profile("^")), "a lone ^ as a player name");
+    bad_up(ClientMsg::LetRejoin { name: "a^b".into() }, "a ^ in a rejoin name");
+    bad_up(
+        ClientMsg::Join { room: "r^m".into(), profile: profile("Ann"), resume: None, features: 0 },
+        "a ^ in a room name",
+    );
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&ServerMsg::Barred { names: vec!["a^b".into()] }).unwrap()).is_err());
+    // Latin-1 the native font draws is fine.
+    let ok = ClientMsg::StageSetup(LobbySetup { name: "Zoë's Rennen ¡Olé!".into(), ..lobby_setup() });
+    assert_eq!(decode_control::<ClientMsg>(&postcard::to_stdvec(&ok).unwrap()).unwrap(), ok);
+    // A ready flag for another slot: the message has no slot, so bytes that try to name one are not a message.
+    let mut b = postcard::to_stdvec(&ClientMsg::SetReady(true)).unwrap();
+    b.push(3);
+    assert_eq!(decode_control::<ClientMsg>(&b), Err(DecodeError::Trailing), "SetReady followed by a slot");
+    let mut b = postcard::to_stdvec(&ClientMsg::SetReady(true)).unwrap();
+    *b.last_mut().unwrap() = 2;
+    assert_eq!(decode_control::<ClientMsg>(&b), Err(DecodeError::Malformed), "a ready flag that is not 0 or 1");
+    let mut b = postcard::to_stdvec(&ClientMsg::Start).unwrap();
+    b.push(1);
+    assert_eq!(decode_control::<ClientMsg>(&b), Err(DecodeError::Trailing), "Start that names a player");
+
+    let bad_room = |r: RoomState, why: &str| {
+        let b = postcard::to_stdvec(&ServerMsg::Room(r)).unwrap();
+        assert!(matches!(decode_control::<ServerMsg>(&b), Err(DecodeError::Invalid(_))), "{why}");
+    };
+    // More than 8 players, each with its own slot up to 8 (a ninth slot).
+    let mut r = lobby_room(8);
+    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 8, state: LobbyState::NotReady, activity: Activity::FreeRoam });
+    bad_room(r, "9 players");
+    let mut r = lobby_room(8);
+    r.lobby = None;
+    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 7, state: LobbyState::NotReady, activity: Activity::Shop });
+    bad_room(r, "9 players in a room without a lobby");
+    let mut r = lobby_room(2);
+    r.players[1].slot = 8;
+    bad_room(r, "a slot past the grid");
+    let mut r = lobby_room(2);
+    r.players[1].slot = 0;
+    bad_room(r, "two players in one slot");
+    let mut r = lobby_room(2);
+    r.players[1].id = 1;
+    bad_room(r, "one player twice");
+    let mut r = lobby_room(2);
+    r.host = 7;
+    bad_room(r, "a host that is not in the room");
+    let mut r = lobby_room(3);
+    r.lobby.as_mut().unwrap().setup.max_players = 2;
+    bad_room(r, "more players than the game takes");
+    let mut r = lobby_room(2);
+    r.lobby.as_mut().unwrap().countdown = Some(Countdown { number: 1, from_us: 0, ticks: 0 });
+    bad_room(r, "a countdown of no ticks");
+    let mut r = lobby_room(2);
+    r.lobby.as_mut().unwrap().countdown = Some(Countdown { number: 1, from_us: 0, ticks: limits::MAX_COUNTDOWN_TICKS + 1 });
+    bad_room(r, "a countdown past 30 s");
+    let mut r = lobby_room(2);
+    r.lobby.as_mut().unwrap().setup.race.laps = 11;
+    bad_room(r, "11 laps in the room's lobby");
+    let mut r = lobby_room(2);
+    r.players[0].profile.name = "Ann\u{1B}[31m".into();
+    bad_room(r, "an escape sequence in a name");
+    // Results and loads for more than 8.
+    let b = postcard::to_stdvec(&ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(1), racers: (0..9).collect() })).unwrap();
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "a load for 9");
+    // The countdown's release falls on whole ticks of the 1/60 s step.
+    let c = Countdown { number: 1, from_us: 5_000_000, ticks: 300 };
+    assert_eq!(c.release_us(), 10_000_000);
+    assert_eq!(ticks_us(1), 16_666);
+    assert_eq!(ticks_us(60), 1_000_000);
+    assert_eq!(Countdown { number: 1, from_us: u64::MAX - 1, ticks: 60 }.release_us(), u64::MAX, "no overflow");
+}
+
+/// Truncated and oversized frames of the lobby's messages: cut at every byte, a frame header past the cap, and the
+/// largest room state still fits a frame.
+#[test]
+fn lobby_frames_truncated_and_oversized() {
+    let msgs = [ClientMsg::StageSetup(lobby_setup()), ClientMsg::SetReady(true), ClientMsg::Start];
+    for m in &msgs {
+        let f = encode_control(m).unwrap();
+        for cut in 0..f.len() {
+            let mut r = FrameReader::new();
+            r.push(&f[..cut]);
+            assert_eq!(r.next_frame(), Ok(None), "a cut frame waits for the rest");
+            if cut >= 2 {
+                assert!(decode_control::<ClientMsg>(&f[2..cut]).is_err(), "a cut payload is not a message");
+            }
+        }
+    }
+    let mut r = FrameReader::new();
+    r.push(&((MAX_CONTROL + 1) as u16).to_le_bytes());
+    assert_eq!(r.next_frame(), Err(FrameError::Oversize));
+    assert_eq!(decode_control::<ClientMsg>(&vec![0x22; MAX_CONTROL + 1]), Err(DecodeError::TooLong));
+    // The largest room state: 8 players with the longest names in two-byte characters, a full lobby.
+    let mut big = lobby_room(8);
+    for p in &mut big.players {
+        p.profile = Profile { name: "\u{FF}".repeat(limits::NAME_CHARS), car: u16::MAX, color: 0xFF_FFFF };
+        p.id = u32::MAX - u32::from(p.slot);
+        p.state = LobbyState::Results;
+    }
+    big.host = big.players[0].id;
+    big.room = "\u{FF}".repeat(limits::ROOM_CHARS);
+    big.race = RacePhase::Running {
+        setup: RaceSetup { mode: RaceMode::Drift, track: u32::MAX, laps: 10, options: race_options::ALL },
+        go_at_us: u64::MAX,
+    };
+    let l = big.lobby.as_mut().unwrap();
+    l.setup.name = "\u{FF}".repeat(limits::GAME_NAME_CHARS);
+    l.setup.race.track = u32::MAX;
+    l.countdown = Some(Countdown { number: u32::MAX, from_us: u64::MAX, ticks: limits::MAX_COUNTDOWN_TICKS });
+    let f = encode_control(&ServerMsg::Room(big.clone())).unwrap();
+    println!("largest room state: {} bytes", f.len() - 2);
+    assert!(f.len() <= MAX_CONTROL + 2);
+    assert_eq!(decode_control::<ServerMsg>(&f[2..]).unwrap(), ServerMsg::Room(big));
+}
+
+/// Chat (#756): oversize, control characters, unmapped glyphs, the native line break and stray spaces are refused by
+/// the decoder both ways; [`chat_clean`] makes any typed text a line the decoder takes (or nothing).
+#[test]
+fn chat_lines_are_capped_clean_and_one_line() {
+    let bad = [
+        String::new(),
+        "a".repeat(limits::CHAT_CHARS + 1),
+        "é".repeat(limits::CHAT_CHARS + 1),
+        "x\u{0}".into(),
+        "x\u{7}".into(),
+        "x\ny".into(),
+        "x\ty".into(),
+        "x\u{1b}[2J".into(),
+        "x\u{9b}".into(),
+        "\u{202E}x".into(),
+        "x\u{200D}y".into(),
+        "x\u{A0}".into(),
+        "x\u{AD}y".into(),
+        "x\u{FFFD}".into(),
+        "x\u{1F4A9}".into(),
+        "x^y".into(),
+        " x".into(),
+        "x ".into(),
+        "x  y".into(),
+    ];
+    for t in &bad {
+        let up = encode_control(&ClientMsg::Chat { text: t.clone() }).unwrap();
+        assert!(decode_control::<ClientMsg>(&up[2..]).is_err(), "up {t:?}");
+        let down = encode_control(&ServerMsg::Chat { player: 1, text: t.clone() }).unwrap();
+        assert!(decode_control::<ServerMsg>(&down[2..]).is_err(), "down {t:?}");
+    }
+    let many = encode_control(&ServerMsg::ChatMuted { players: (0..=limits::MAX_MUTED as u32).collect() }).unwrap();
+    assert!(decode_control::<ServerMsg>(&many[2..]).is_err(), "a mute list past MAX_MUTED");
+    // The longest line in two-byte characters fits a frame many times over.
+    let longest = encode_control(&ServerMsg::Chat { player: u32::MAX, text: "ÿ".repeat(limits::CHAT_CHARS) }).unwrap();
+    assert!(longest.len() < 260, "{}", longest.len());
+    // Random typed text (fixed seed): cleaned, it is empty or a line the decoder takes.
+    let pool: Vec<char> = (0u32..0x300).chain([0x200B, 0x202E, 0xFEFF, 0x1F600, 0x10FFFF]).filter_map(char::from_u32).collect();
+    let mut seed = 0xDEAD_BEEF_u64;
+    for _ in 0..5000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let n = (seed >> 33) as usize % 300;
+        let s: String = (0..n)
+            .map(|i| pool[((seed >> (i % 24)) as usize ^ i.wrapping_mul(2654435761)) % pool.len()])
+            .collect();
+        let line = chat_clean(&s);
+        if line.is_empty() {
+            continue;
+        }
+        assert!(line.chars().count() <= limits::CHAT_CHARS);
+        let b = encode_control(&ClientMsg::Chat { text: line.clone() }).unwrap();
+        assert_eq!(decode_control::<ClientMsg>(&b[2..]).unwrap(), ClientMsg::Chat { text: line.clone() }, "{s:?}");
+        assert_eq!(chat_clean(&line), line, "cleaning is idempotent");
+    }
+}
+
+/// What each player is doing (#767): an activity past the last one is not a message (up, in the room state and in a
+/// sit-out note), nothing may follow it, and a cut message is an error, never a panic.
+#[test]
+fn activities_out_of_range_are_refused() {
+    let set = postcard::to_stdvec(&ClientMsg::SetActivity(Activity::Menus)).unwrap();
+    assert_eq!(set, [20, 6]);
+    for bad in [7u8, 8, 0x7F] {
+        assert!(decode_control::<ClientMsg>(&[20, bad]).is_err(), "activity {bad}");
+    }
+    assert_eq!(decode_control::<ClientMsg>(&[20, 3, 0]), Err(DecodeError::Trailing), "a byte after the activity");
+    assert!(decode_control::<ClientMsg>(&[20]).is_err(), "no activity");
+    let sat = postcard::to_stdvec(&ServerMsg::Race(RaceEvent::SatOut { player: 2, activity: Activity::Shop })).unwrap();
+    assert_eq!(sat, [5, 4, 2, 4]);
+    let mut b = sat.clone();
+    *b.last_mut().unwrap() = 7;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "a sit-out note for an unknown activity");
+    for cut in 0..sat.len() {
+        assert!(decode_control::<ServerMsg>(&sat[..cut]).is_err(), "cut at {cut}");
+    }
+    // A room state whose player claims an unknown activity: the activity is the player's last byte before the race.
+    let mut r = lobby_room(1);
+    r.lobby = None;
+    let mut b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
+    let at = b.len() - 3; // activity, race Idle, lobby None
+    assert_eq!(b[at], 6, "Menus");
+    b[at] = 9;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "a room state with an unknown activity");
+    // Every activity the room state may carry reads back.
+    for a in [Activity::FreeRoam, Activity::Racing, Activity::Paused, Activity::CareerRace, Activity::Shop, Activity::Scene, Activity::Menus] {
+        r.players[0].activity = a;
+        let b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
+        assert_eq!(decode_control::<ServerMsg>(&b).unwrap(), ServerMsg::Room(r.clone()));
+    }
 }

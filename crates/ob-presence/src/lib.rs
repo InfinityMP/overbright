@@ -61,6 +61,9 @@ pub struct PoseSample {
     /// -1 reverse, 0 neutral, 1.. gears.
     pub gear: i8,
     pub lights: Lights,
+    /// What the sender is doing, numbered by the transport (the game's online activity); this crate only carries it,
+    /// with the pose it came with, so a drawn pose always has the activity of its own epoch. 0 is driving.
+    pub activity: u8,
 }
 
 impl Default for PoseSample {
@@ -77,6 +80,7 @@ impl Default for PoseSample {
             speed: 0.0,
             gear: 0,
             lights: Lights::default(),
+            activity: 0,
         }
     }
 }
@@ -306,6 +310,64 @@ mod tests {
             r.apply(0.0, Feed::Join { id, name: String::new() });
         }
         assert_eq!(r.len(), PLAYERS_MAX);
+    }
+
+    /// A jump with a new epoch (a World Map jump, a jump to the garage, a restart) is drawn as a snap at every frame
+    /// rate, with network jitter: each drawn pose is on the old road or at the new place, never in between, and it
+    /// carries the activity of its own side of the jump.
+    #[test]
+    fn a_jump_snaps_and_never_glides_at_any_frame_rate() {
+        const JUMP_T: f64 = 2.0;
+        const NEW_X: f32 = 5000.0;
+        let pose = |t: f64| {
+            let jumped = t >= JUMP_T;
+            let x = if jumped { NEW_X + 30.0 * (t - JUMP_T) as f32 } else { 30.0 * t as f32 };
+            PoseSample {
+                time_s: t,
+                epoch: u8::from(jumped),
+                position: [x, 0.0, 0.0],
+                velocity: [30.0, 0.0, 0.0],
+                speed: 30.0,
+                activity: if jumped { 0 } else { 2 },
+                ..Default::default()
+            }
+        };
+        for hz in [30.0, 60.0, 120.0, 200.0] {
+            let mut r = RemotePlayers::default();
+            r.apply(0.0, Feed::Join { id: 1, name: "A".into() });
+            // 30 updates a second, 50 ms late plus up to 40 ms of jitter (a fixed pattern).
+            let mut sends: Vec<(f64, PoseSample)> = (0..120)
+                .map(|i| {
+                    let t = f64::from(i) / 30.0;
+                    (t + 0.05 + f64::from((i * 7) % 5) * 0.01, pose(t))
+                })
+                .collect();
+            sends.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut next = 0;
+            let (mut old_side, mut new_side) = (0, 0);
+            let mut now = 0.0;
+            while now < 4.0 {
+                while next < sends.len() && sends[next].0 <= now {
+                    r.apply(sends[next].0, Feed::Pose { id: 1, sample: sends[next].1 });
+                    next += 1;
+                }
+                r.step(now);
+                if let Some(d) = r.drawn().next() {
+                    let x = d.pose.position[0];
+                    // The old road ends at 60 m; extrapolation adds at most 30 m/s over its cap.
+                    if x <= 30.0 * JUMP_T as f32 + 30.0 * interp::EXTRAPOLATE_MAX_S + 0.5 {
+                        old_side += 1;
+                        assert_eq!(d.pose.activity, 2, "{hz} fps at {now:.3}: the old side's activity");
+                    } else {
+                        assert!(x >= NEW_X - 0.5, "{hz} fps at {now:.3}: drawn between the places at x = {x}");
+                        new_side += 1;
+                        assert_eq!(d.pose.activity, 0, "{hz} fps at {now:.3}: the new side's activity");
+                    }
+                }
+                now += 1.0 / hz;
+            }
+            assert!(old_side > 0 && new_side > 0, "{hz} fps: drawn on both sides ({old_side}, {new_side})");
+        }
     }
 
     #[test]

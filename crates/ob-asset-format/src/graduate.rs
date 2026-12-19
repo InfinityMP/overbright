@@ -484,6 +484,23 @@ pub fn rebuild_original(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: 
     Ok(out)
 }
 
+/// [`rebuild_original`] for the reader of a mounted set: the same bytes, checked for size and the map's content digest
+/// ([`residual::check_content_mounted`]) without the SHA-256 pass over the original (made when the unit was graduated).
+pub fn rebuild_mounted(kind: &dyn Kind, unit: &str, bundle: &Bundle, original: &str) -> Result<Vec<u8>, Refusal> {
+    let _t = ob_core::prof::span("rebuild original");
+    let items = BundleItems(bundle);
+    let store = BundleStore(bundle);
+    let map = store.map(original)?;
+    if !map.container.content_is_original() {
+        return Err(lay3(format!("{original} is stored decoded; the original's compressed bytes are not rebuilt"))
+            .in_pack(unit));
+    }
+    let out = rebuild_with_map(kind, unit, &items, &store, original, &map, 0, &[])?;
+    let _c = ob_core::prof::span("rebuild original: check");
+    residual::check_content_mounted(&map, &out).map_err(|r| r.in_pack(unit))?;
+    Ok(out)
+}
+
 /// One part of a file made of stored items ([`piece_specs`]).
 pub enum PieceSpec {
     Bytes(Vec<u8>),

@@ -189,6 +189,8 @@ fn shown(g: &Game) -> String {
         Mode::Menu(Menu::Icons(_, k)) => format!("{k:?}"),
         Mode::Menu(Menu::Dialog(d, _)) => format!("dialog: {}", d.text),
         Mode::Menu(Menu::CarLot(_)) => "car select".into(),
+        Mode::Menu(Menu::LanRoom(_)) => format!("the room: {:?}", g.lan_room_view()),
+        Mode::Menu(Menu::LobbyResults(_)) => "the results".into(),
         _ => "something else".into(),
     }
 }
@@ -228,7 +230,7 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     let mut ann = game_of("Ann", &url, rv.local_addr());
     let mut bob = game_of("Bob", &url, rv.local_addr());
     let online = |g: &Game| g.infinity.as_ref().unwrap().seen.status == Status::Online;
-    let picks_car = |g: &Game| matches!(g.mode, Mode::Menu(Menu::CarLot(_)));
+    let in_room = |g: &Game| matches!(g.mode, Mode::Menu(Menu::LanRoom(_)));
     let listed = |n: usize| {
         let k = kept.lock().unwrap();
         k.listings.len() == 1 && k.listings[0].1["players"] == n
@@ -240,7 +242,7 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     pump(&mut [&mut ann], "the home strip", |g| find(g[0], |r| *r == Row::Create { public: true }).is_some());
     choose(&mut ann, |r| *r == Row::Create { public: true });
     assert!(shown(&ann).starts_with("dialog: Creating"), "{}", shown(&ann));
-    pump(&mut [&mut ann], "Ann's lobby", |g| picks_car(g[0]));
+    pump(&mut [&mut ann], "Ann's lobby", |g| in_room(g[0]));
     pump(&mut [&mut ann], "the listing", |_| listed(1));
 
     // Bob finds it in the list and joins.
@@ -249,7 +251,7 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     let joinable = |r: &Row| matches!(r, Row::Join { public: true, .. });
     pump(&mut [&mut ann, &mut bob], "the list", |g| find(g[1], joinable).is_some());
     choose(&mut bob, joinable);
-    pump(&mut [&mut ann, &mut bob], "Bob in", |g| picks_car(g[1]) && players(g[0]) == 2);
+    pump(&mut [&mut ann, &mut bob], "Bob in", |g| in_room(g[1]) && players(g[0]) == 2);
     let names: Vec<String> = ann.online_play.net.as_ref().unwrap().others().into_iter().map(|o| o.1).collect();
     assert_eq!(names, ["Bob"]);
     pump(&mut [&mut ann, &mut bob], "the listing of two", |_| listed(2));
@@ -302,7 +304,7 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     choose(&mut ann, |r| *r == Row::Go(Page::Lobbies));
     pump(&mut [&mut ann, &mut bob], "the list again", |g| find(g[0], joinable).is_some());
     choose(&mut ann, joinable);
-    pump(&mut [&mut ann, &mut bob], "Ann back", |g| picks_car(g[0]) && players(g[1]) == 2);
+    pump(&mut [&mut ann, &mut bob], "Ann back", |g| in_room(g[0]) && players(g[1]) == 2);
 
     // The games end: nothing stays listed.
     ann.infinity_end();
@@ -332,7 +334,7 @@ fn the_launcher_starts_the_game_into_a_lobby() {
     let mut bob = game_of("Bob", &url, rv.local_addr());
     bob.infinity.as_mut().unwrap().join = Some(Join::Asked(code));
     pump(&mut [&mut ann, &mut bob], "Bob in", |g| {
-        matches!(g[1].mode, Mode::Menu(Menu::CarLot(_))) && players(g[0]) == 2
+        matches!(g[1].mode, Mode::Menu(Menu::LanRoom(_))) && players(g[0]) == 2
     });
     assert_eq!(bob.infinity.as_ref().unwrap().join, None, "once only");
     for (mut g, name) in [(ann, "Ann"), (bob, "Bob")] {
@@ -463,6 +465,150 @@ fn a_race_in_a_lobby_is_recorded() {
     }
 }
 
+/// The Game Room of an Infinity lobby: both in it, talking, the race from it, its record, and both in it again.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_lobby_is_a_game_room_with_chat_and_races() {
+    use crate::online_race::Stage;
+    use ob_core::input::Key;
+    use ob_net_proto::{Access, LobbyState};
+    let _ = env_logger::builder().is_test(true).try_init();
+    let _one = online_e2e::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let db = std::env::temp_dir().join(format!("ob-infinity-room-{}.db", std::process::id()));
+    let (url, kept) = made_up_infinity();
+    let (records, stop, closed) = records_server(&url, &db);
+    let rv = ob_server::Rendezvous::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).start().unwrap();
+    let mut ann = game_with("Ann", &url, rv.local_addr(), Some(&records));
+    let mut bob = game_with("Bob", &url, rv.local_addr(), Some(&records));
+    let in_room = |g: &Game| matches!(g.mode, Mode::Menu(Menu::LanRoom(_)));
+    let joinable = |r: &Row| matches!(r, Row::Join { public: true, .. });
+    for g in [&mut ann, &mut bob] {
+        g.act(Action::Online, MenuKind::Main).unwrap();
+    }
+    pump(&mut [&mut ann, &mut bob], "online", |g| {
+        g.iter().all(|g| find(g, |r| *r == Row::Create { public: true }).is_some())
+    });
+    choose(&mut ann, |r| *r == Row::Create { public: true });
+    let game_set = |g: &Game| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some());
+    pump(&mut [&mut ann, &mut bob], "Ann's room with a game", |g| in_room(g[0]) && game_set(g[0]));
+    pump(&mut [&mut ann, &mut bob], "the listing", |_| kept.lock().unwrap().listings.len() == 1);
+    choose(&mut bob, |r| *r == Row::Go(Page::Lobbies));
+    pump(&mut [&mut ann, &mut bob], "the list", |g| find(g[1], joinable).is_some());
+    choose(&mut bob, joinable);
+    pump(&mut [&mut ann, &mut bob], "both in the room", |g| g.iter().all(|g| in_room(g) && players(g) == 2));
+
+    // They talk.
+    pump(&mut [&mut ann, &mut bob], "chat", |g| g.iter().all(|g| g.lan_room_chat_on()));
+    let heard = |g: &Game, who: &str, text: &str| {
+        g.online_play.chat.chat.lines.iter().any(|l| l.who == who && l.text == text)
+    };
+    let mut said = Instant::now() - Duration::from_secs(9);
+    pump(&mut [&mut ann, &mut bob], "both lines", |g| {
+        let missing = [(0, 1, "Ann", "hi Bob"), (1, 0, "Bob", "hi Ann")].map(|(a, b, n, t)| (a, t, heard(g[b], n, t)));
+        if said.elapsed() > Duration::from_secs(5) {
+            said = Instant::now();
+            for (from, text, _) in missing.iter().filter(|m| !m.2) {
+                g[*from].online_play.net.as_ref().unwrap().chat_send(text);
+            }
+        }
+        missing.iter().all(|m| m.2)
+    });
+
+    // Back is Infinity's menu with the lobby going on; the room is one entry away.
+    bob.lan_room_key(Key::Back, 0.0).unwrap();
+    assert!(find(&bob, |r| *r == Row::Drive).is_some() && players(&bob) == 2, "{}", shown(&bob));
+    choose(&mut bob, |r| *r == Row::Room);
+    assert!(in_room(&bob));
+
+    // The host makes it a friends' lobby of four in the room's options, then public again: the list follows.
+    let setup = ann.online_play.net.as_ref().unwrap().lobby().unwrap().setup.clone();
+    assert_eq!((setup.name.as_str(), setup.access, setup.max_players), ("Ann's lobby", Access::Open, 8));
+    ann.online_lobby_stage(ob_net_proto::LobbySetup { access: Access::Code, max_players: 4, ..setup.clone() });
+    pump(&mut [&mut ann, &mut bob], "off the list", |_| kept.lock().unwrap().listings.is_empty());
+    let track = ann.quick_track_select(screens::QrMode::Sprint, 0.0).unwrap().tracks[0].number;
+    let race = ob_net_proto::RaceSetup {
+        mode: ob_net_proto::RaceMode::Sprint,
+        track: u32::from(track),
+        laps: 1,
+        options: 0,
+    };
+    ann.online_lobby_stage(ob_net_proto::LobbySetup { race, max_players: 4, ..setup });
+    pump(&mut [&mut ann, &mut bob], "on the list, for four", |_| {
+        kept.lock().unwrap().listings.first().is_some_and(|l| l.1["capacity"] == 4)
+    });
+
+    // Ready, start, race.
+    let start = |ann: &mut Game, bob: &mut Game| {
+        let state = |g: &Game, id: Option<u32>| {
+            let room = g.online_play.net.as_ref()?.room.as_ref()?;
+            room.players.iter().find(|p| Some(p.id) == id).map(|p| p.state)
+        };
+        bob.online_lobby_ready(true);
+        let id = bob.online_play.net.as_ref().unwrap().me;
+        pump(&mut [ann, bob], "Bob ready", |g| state(g[0], id) == Some(LobbyState::Ready));
+        assert!(ann.lan_room_view().can_start);
+        ann.online_lobby_start();
+        pump(&mut [ann, bob], "the race", |g| g.iter().all(|g| g.online_play.stage == Stage::Running));
+    };
+    start(&mut ann, &mut bob);
+    assert!(ann.online_play.from_lobby && bob.online_play.from_lobby);
+    let least = ann.online_track_table().min_race_ms(&race).unwrap().max(2_000) + 500;
+    let go = ann.online_play.go_at_us.unwrap();
+    pump(&mut [&mut ann, &mut bob], "a believable time", |g| {
+        g[0].online_play.net.as_ref().unwrap().server_time_us() >= go + u64::from(least) * 1000 + 2_500_000
+    });
+    for (g, ms) in [(&mut ann, least), (&mut bob, least + 1_000)] {
+        let Mode::Race(r) = &mut g.mode else { panic!("{}", shown(g)) };
+        r.racers.me.lap_times = vec![ms as f32 / 1000.0];
+        let time = ms as f32 / 1000.0;
+        g.finish_race(ob_world::race::RaceOutcome { time, order: vec![0], places: vec![1], board: None });
+    }
+    let results = |g: &Game| matches!(g.mode, Mode::Menu(Menu::LobbyResults(_)));
+    pump(&mut [&mut ann, &mut bob], "Event Results", |g| g.iter().all(|g| results(g)));
+    let read = || ob_records::store::Store::open(&db).unwrap();
+    let online =
+        |who: &str| read().stats(who, ob_infinity::unix_now()).unwrap().and_then(|s| s.online.first().cloned());
+    pump(&mut [&mut ann, &mut bob], "both records", |_| online("Ann").is_some() && online("Bob").is_some());
+    assert_eq!((online("Ann").unwrap().wins, online("Bob").unwrap().losses), (1, 1));
+
+    // Continue is the room again, still the same lobby, and the next race starts as the first did.
+    for g in [&mut ann, &mut bob] {
+        g.lobby_results_key(Key::Accept, 0.0).unwrap();
+        assert!(in_room(g) && players(g) == 2, "{}", shown(g));
+    }
+    start(&mut ann, &mut bob);
+
+    // The host cancels it: the room, with the reason over it.
+    ann.online_play.net.as_ref().unwrap().client().send(ob_net_proto::ClientMsg::AbortRace);
+    pump(&mut [&mut ann, &mut bob], "cancelled", |g| {
+        g.iter().all(|g| shown(g).contains("cancelled") && players(g) == 2)
+    });
+    for g in [&mut ann, &mut bob] {
+        let Mode::Menu(Menu::Dialog(_, next)) = &mut g.mode else { panic!("{}", shown(g)) };
+        g.mode = next.remove(0);
+        assert!(in_room(g), "{}", shown(g));
+    }
+
+    // Kicked: out, in the original's words, and back at Infinity's menu.
+    let id = bob.online_play.net.as_ref().unwrap().me.unwrap();
+    ann.online_play.net.as_ref().unwrap().kick(id);
+    pump(&mut [&mut ann, &mut bob], "Bob out", |g| shown(g[1]).contains("removed you") && players(g[0]) == 1);
+    assert!(bob.online_play.net.is_none() && bob.infinity.as_ref().unwrap().lobby.is_none());
+
+    ann.infinity_end();
+    bob.infinity_end();
+    drop((ann, bob, stop));
+    closed.recv_timeout(Duration::from_secs(10)).expect("the server stops");
+    std::thread::sleep(Duration::from_millis(100));
+    for end in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{end}", db.display()));
+    }
+    for name in ["Ann", "Bob"] {
+        let _ =
+            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+    }
+}
+
 /// Back, Cancel and a lobby that is gone lead back to the home strip, in words.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
@@ -508,7 +654,7 @@ fn a_lobby_on_the_services_themselves() {
         game_on(name, r.body["pin"].as_str().unwrap(), [&identity, &beholder], meeting, Some(&records))
     };
     let (mut ann, mut bob) = (start("GameAnn"), start("GameBob"));
-    let picks_car = |g: &Game| matches!(g.mode, Mode::Menu(Menu::CarLot(_)));
+    let in_room = |g: &Game| matches!(g.mode, Mode::Menu(Menu::LanRoom(_)));
     let joinable = |r: &Row| matches!(r, Row::Join { public: true, .. });
     let seen = |g: &Game| g.infinity.as_ref().unwrap().service.as_ref().unwrap().snapshot();
     ann.act(Action::Online, MenuKind::Main).unwrap();
@@ -518,13 +664,13 @@ fn a_lobby_on_the_services_themselves() {
             && find(g[1], |r| *r == Row::Go(Page::Lobbies)).is_some()
     });
     choose(&mut ann, |r| *r == Row::Create { public: true });
-    pump(&mut [&mut ann, &mut bob], "the lobby", |g| picks_car(g[0]));
+    pump(&mut [&mut ann, &mut bob], "the lobby", |g| in_room(g[0]));
     pump(&mut [&mut ann, &mut bob], "Beholder's yes", |g| seen(g[0]).listed.is_some());
     assert_eq!(seen(&ann).listed, Some(Ok(())));
     choose(&mut bob, |r| *r == Row::Go(Page::Lobbies));
     pump(&mut [&mut ann, &mut bob], "the list", |g| find(g[1], joinable).is_some());
     choose(&mut bob, joinable);
-    pump(&mut [&mut ann, &mut bob], "Bob in", |g| picks_car(g[1]) && players(g[0]) == 2);
+    pump(&mut [&mut ann, &mut bob], "Bob in", |g| in_room(g[1]) && players(g[0]) == 2);
     let names: Vec<String> = ann.online_play.net.as_ref().unwrap().others().into_iter().map(|o| o.1).collect();
     assert_eq!(names, ["GameBob"]);
     // Both stay a moment, so that the stay is one to record, and leave.

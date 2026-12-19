@@ -538,7 +538,7 @@ sim_gates() {
   for l in base new; do
     sed -e "s#^save .*#save $save#" -e "s#^out .*#out $OUT/$l/parity-circuit_s1.tsv#" "$plan" > "$OUT/$l.circuit_s1.plan"
   done
-  local flows=${FLOWS-firstrace firstdrag postrace playthrough parity}
+  local flows=${FLOWS-firstrace firstdrag postrace playthrough parity career}
   # The parity scenario starts from a private save: without the private set (a public checkout) it is left out.
   if [ -z "$save" ] && [[ " $flows " == *" parity "* ]]; then
     flows=$(echo " $flows " | sed 's/ parity / /; s/^ *//; s/ *$//')
@@ -546,6 +546,7 @@ sim_gates() {
   fi
   [ -n "$flows" ] || { verdict sim 1 "sim: NO FLOWS (empty FLOWS): nothing compared"; return; }
   for f in $flows; do
+    [ "$f" = career ] && { sim_career; continue; }
     local args=(--flow "$f") e=()
     [ "$f" = playthrough ] && args=(--playthrough)
     [ "$f" = postrace ] && e=(NFSU2_FLOW_DATA="$OUT/flowdata-LABEL")
@@ -582,6 +583,39 @@ sim_gates() {
     fi
     [ -z "$why" ] || { ok=1; v="$v; RUN FAILED: $why"; }
     verdict "sim-$f" $ok "sim $f: $v"
+  done
+}
+
+# sim_career: the career segment (--flow career, #784: an event of each local kind, an outrun, a purchase, the garage,
+# a car lot, a sponsor, a scene, an SMS, a shoot, a World Map jump, an autosave) with online off, base against new at
+# each of CAREER_RATES (default "30 60 120 200"): the state hashes per tick and the save file byte for byte, and no
+# network attempt (the flow fails on one). A base older than the flow (its usage error names no "career") is left out.
+sim_career() {
+  local hz n ok v why
+  for hz in ${CAREER_RATES:-30 60 120 200}; do
+    n=flow-career-$hz
+    for l in base new; do
+      local bin=$BASE; [ $l = new ] && bin=$NEW
+      side "$OUT" $l "$bin" "$n" NFSU2_STATE_HASH="$OUT/$l/hash-career-$hz.tsv" NFSU2_CAREER_HZ="$hz" \
+        NFSU2_CAREER_SAVE="$OUT/$l/career-$hz.sav" -- --flow career
+    done
+    if grep -q '^Error: flows: newcareer' "$OUT/base/$n.log" 2> /dev/null; then
+      gate "sim career $hz fps: SKIP (the base has no --flow career)"; continue
+    fi
+    why=$(rcs "$n"); ok=0
+    if ! [ -s "$OUT/new/hash-career-$hz.tsv" ] || ! [ -s "$OUT/base/hash-career-$hz.tsv" ]; then
+      ok=1; v="MISSING state hashes"
+    elif cmp -s "$OUT/base/hash-career-$hz.tsv" "$OUT/new/hash-career-$hz.tsv"; then
+      v="state hash identical over $(($(wc -l < "$OUT/new/hash-career-$hz.tsv") - 1)) steps"
+    else
+      local hd; hd=$(python3 "$HERE/hashdiff.py" "$OUT/base/hash-career-$hz.tsv" "$OUT/new/hash-career-$hz.tsv" "$HERE/../checks/rate-columns.txt")
+      if [ $? = 0 ]; then v="state hash $hd"; else ok=1; v="state hash DIFFERENT: first $hd"; fi
+    fi
+    if [ -s "$OUT/new/career-$hz.sav" ] && cmp -s "$OUT/base/career-$hz.sav" "$OUT/new/career-$hz.sav"; then
+      v="$v; save identical ($(wc -c < "$OUT/new/career-$hz.sav") bytes)"
+    else ok=1; v="$v; save DIFFERENT or MISSING"; fi
+    [ -z "$why" ] || { ok=1; v="$v; RUN FAILED: $why"; }
+    verdict "sim-career-$hz" $ok "sim career $hz fps: $v"
   done
 }
 

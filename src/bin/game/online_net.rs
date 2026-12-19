@@ -34,32 +34,33 @@ pub(crate) const ROOM: &str = "lobby";
 
 /// The environment variables the launcher sets (and a player may set by hand).
 pub(crate) mod env {
+    use ob_net::session::env as shared;
     /// The player's name in the room.
-    pub(crate) const NAME: &str = "OVERBRIGHT_ONLINE_NAME";
+    pub(crate) const NAME: &str = shared::NAME;
     /// A join code: connect to that server.
-    pub(crate) const JOIN: &str = "OVERBRIGHT_ONLINE_JOIN";
+    pub(crate) const JOIN: &str = shared::JOIN;
     /// A file holding the server's identity: host a game (the in-process server), keeping that join code.
-    pub(crate) const HOST: &str = "OVERBRIGHT_ONLINE_HOST";
+    pub(crate) const HOST: &str = shared::HOST;
     /// The address the join code names for a hosted game (default: this machine's LAN address).
-    pub(crate) const ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
+    pub(crate) const ADVERTISE: &str = shared::ADVERTISE;
     /// The UDP port a hosted game listens on.
     pub(crate) const PORT: &str = "OVERBRIGHT_ONLINE_PORT";
     /// A meeting server (`ob-server --rendezvous`, `IP:PORT`): a host registers its room part there, a joiner with a
     /// room code finds the host there (direct, then hole punching, then its relay). Empty: none (the default; the
     /// game holds no server address).
-    pub(crate) const RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
+    pub(crate) const RENDEZVOUS: &str = shared::RENDEZVOUS;
     /// `off`: never use the meeting server's relay (a host does not offer it, a joiner does not fall back to it).
     /// Unset or `on`: the relay is the last resort after a direct and a punched try. Only read with a meeting server.
-    pub(crate) const RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
+    pub(crate) const RELAY: &str = shared::RELAY;
     /// A file the game keeps its connection status in (`ob_net::ConnStatus`, the launcher's Online page reads it).
     /// Unset: nothing is written.
-    pub(crate) const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+    pub(crate) const CONNECTION: &str = shared::CONNECTION;
     /// Ask the home router to forward the hosted port: `on` / `auto` (NAT-PMP, then UPnP), `upnp` or `natpmp`. Unset
     /// or `off`: nothing is asked and no socket is opened for it.
-    pub(crate) const PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
+    pub(crate) const PORTMAP: &str = shared::PORTMAP;
     /// A file the game writes the mapping's result to (the launcher's Online page reads it).
     pub(crate) const PORTMAP_PRIVATE_OK: &str = "OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK";
-    pub(crate) const STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
+    pub(crate) const STATUS: &str = shared::STATUS;
 }
 
 /// What the player asked of the router.
@@ -138,6 +139,9 @@ impl OnlineConfig {
             let name = get(env::NAME).unwrap_or_default().trim().to_string();
             if name.is_empty() || name.chars().count() > 24 {
                 return Err("online: the player name is empty or longer than 24 characters".to_string());
+            }
+            if !name.chars().all(ob_net_proto::remote_glyph) {
+                return Err("online: the player name holds ^ or a character the game's font does not draw".to_string());
             }
             let role = match (join, host) {
                 (Some(_), Some(_)) => return Err("online: host and join together".to_string()),
@@ -244,7 +248,11 @@ pub(crate) enum Link {
 /// One line of a finished race's results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResultLine {
+    /// The racer's player id in the room.
+    pub(crate) player: u32,
     pub(crate) name: String,
+    /// The racer's car (the game's car type number), as the room last listed it.
+    pub(crate) car: Option<u16>,
     pub(crate) place: u8,
     pub(crate) status: FinishStatus,
     /// The time or score (`Finished` only).
@@ -284,9 +292,38 @@ pub(crate) enum NetEvent {
         lines: Vec<ResultLine>,
     },
     Aborted,
+    /// Another player of the room sits the picked race out because it is busy (#767): its name and what it is doing.
+    SatOut {
+        name: String,
+        /// Its car (the game's car type number), as the room lists it.
+        car: Option<u16>,
+        activity: Activity,
+    },
     /// The server turned a request down (words for the player).
     Notice(String),
     Closed(String),
+    /// The host took this player out of the room (#750): the connection is over, as for [`NetEvent::Closed`], and the
+    /// game says so with the original's own words ("The host has removed you from the game.").
+    Kicked,
+}
+
+/// A chat line from the connection, cleaned again here whatever the server checked (#757): only characters the native font
+/// draws, never `^` or a control character, at most 120 characters.
+pub(crate) fn clean_remote_chat(text: &str) -> String {
+    text.chars().filter(|&c| ob_net_proto::remote_glyph(c)).take(ob_net_proto::limits::CHAT_CHARS).collect()
+}
+
+/// What the room's chat box takes from the connection (#757).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ChatIn {
+    /// A line a player said (clean: native-font characters only).
+    Line { player: u32, name: String, text: String },
+    Join(String),
+    Leave(String),
+    /// The server did not relay this game's line.
+    Refused(ob_net_proto::ChatRefusal),
+    /// The players the host muted, as the server lists them.
+    Muted(Vec<u32>),
 }
 
 /// The local car as the game hands it over: plain numbers in the game's world axes.
@@ -405,9 +442,15 @@ pub(crate) struct Net {
     names: HashMap<u32, String>,
     clocks: HashMap<u32, ClockUnwrap>,
     epoch: u8,
-    last_sent: Option<([f32; 3], Activity)>,
+    /// The last pose sent: its place, velocity, activity and the tick it went out on (the jump rule of [`Net::tick`]).
+    last_sent: Option<([f32; 3], [f32; 3], Activity, u32)>,
     ticks: u32,
+    /// What this game last told the room it is doing ([`ClientMsg::SetActivity`], #767), and the tick it did; `None`
+    /// until it says it on this connection (a join or a new host forgets it).
+    activity_told: Option<(Activity, u32)>,
     out: Vec<NetEvent>,
+    /// What the room's chat box has not taken yet (#757).
+    chat_in: Vec<ChatIn>,
     /// The last race phase the room reported (to tell a new one).
     phase: RacePhase,
     /// The poses that came in since the game last took them: who, where (the game's world axes) and when the sender
@@ -415,6 +458,7 @@ pub(crate) struct Net {
     seen: Vec<PoseSeen>,
     /// The players the server removed for flagged results, as it last told the host.
     barred: Vec<String>,
+    /// The players whose chat this game hides (the Game Room's local Mute, #750).
     /// The port this game would host on if the host left (#719): kept free while it is a joiner, and what it reports as
     /// its address. `None`: this game hosts (its server is the session), or no address on the network is known.
     standby: Option<u16>,
@@ -470,6 +514,17 @@ pub(crate) struct PoseSeen {
 
 /// The most poses kept for the game to take (about 16 players at 30 Hz for a second).
 const SEEN_MAX: usize = 512;
+
+/// The simulation's ticks per second ([`Net::tick`] runs once per tick).
+const TICK_HZ: f32 = 60.0;
+/// A pose this much farther than its speed could take it since the last one is a jump (metres): a restart on the
+/// grid a few metres back snaps too.
+const JUMP_SLACK_M: f32 = 2.0;
+/// What a kicked game's connection ends with (the original's 0x7D162708; the game shows the player's own language's).
+pub(crate) const KICKED_WORDS: &str = "The host has removed you from the game.";
+
+/// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
+pub(crate) const ACTIVITY_TICKS: u32 = 15;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -530,6 +585,15 @@ impl Net {
                 // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
                 let gate = cfg.pass.as_ref().map(|p| p.gate.clone());
                 s.config = ServerConfig { tracks, prepare_handover: true, gate, ..ServerConfig::default() };
+                // The local network's questions (#744, #747): on the discovery port (tests: one of their own).
+                s.discovery = Some(crate::menus::lan_lobby::discovery_port());
+                // Tests host on any free port (0): unless the test named a discovery port of its own, their LAN discovery
+                // answers take any free port too, not the fixed one other test runs on this machine would meet. The
+                // shipped game always answers on 27021.
+                #[cfg(test)]
+                if *port == 0 && crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.get()).is_none() {
+                    s.discovery = Some(0);
+                }
                 if let Some(rv) = cfg.rendezvous {
                     // Registered from the listening socket, which also punches and serves the relay on the meeting
                     // server's port.
@@ -590,7 +654,7 @@ impl Net {
                     // A room code: its host answers on the local network to its room part.
                     JoinTarget::Room(room) => ob_net::discovery::join_by_room(
                         *room,
-                        ob_net::discovery::DISCOVERY_PORT,
+                        crate::menus::lan_lobby::discovery_port(),
                         std::time::Duration::from_millis(1500),
                     )
                     .map_err(|e| format!("online: {e}"))?,
@@ -645,7 +709,8 @@ impl Net {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
-        let mut opts = ClientOptions { build, ..ClientOptions::default() };
+        // Typed chat (#756) is asked for; the room's chat box (#757) is on only when the server offers it too.
+        let mut opts = ClientOptions { build, chat: true, ..ClientOptions::default() };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -690,8 +755,10 @@ impl Net {
             clocks: HashMap::new(),
             epoch: 0,
             last_sent: None,
+            activity_told: None,
             ticks: 0,
             out: Vec::new(),
+            chat_in: Vec::new(),
             phase: RacePhase::Idle,
             seen: Vec::new(),
             barred: Vec::new(),
@@ -744,13 +811,41 @@ impl Net {
         all
     }
 
+    /// How many players the room takes: what its host set up, else as many as can come.
+    pub(crate) fn room_size(&self) -> usize {
+        let most = ob_net_proto::limits::MAX_ROOM_PLAYERS;
+        self.lobby().map_or(most, |l| usize::from(l.setup.max_players).min(most))
+    }
+
     /// A race is picked, counted down or driven in the room.
     pub(crate) fn racing(&self) -> bool {
         self.phase != RacePhase::Idle
     }
 
     pub(crate) fn is_host(&self) -> bool {
-        matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+        self.live() && matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+    }
+
+    /// The session goes on: connected, or connecting (a join, a takeover). A connection that ended is no session any
+    /// more (#786): the player plays offline, its menus the offline ones, whatever the room was when it ended.
+    pub(crate) fn live(&self) -> bool {
+        !matches!(self.link, Link::Closed(_))
+    }
+
+    /// Host, in the room: sets up the room's lobby game (#747: what the local network's lobby query is answered with).
+    /// False (nothing sent) until the room state has come in and names this game the host: a message sent while the
+    /// connection is still being made is not delivered.
+    pub(crate) fn stage_lobby(&self, setup: ob_net_proto::LobbySetup) -> bool {
+        if !self.is_host() {
+            return false;
+        }
+        self.client.send(ClientMsg::StageSetup(setup));
+        true
+    }
+
+    /// The room's lobby game, as the last room state had it.
+    pub(crate) fn lobby(&self) -> Option<&ob_net_proto::Lobby> {
+        self.room.as_ref().and_then(|r| r.lobby.as_ref())
     }
 
     /// The other players in the room (name, in the race).
@@ -765,6 +860,31 @@ impl Net {
     }
 
     /// The name of a player in the room, or of one that has left it.
+    /// A room player's car (the game's car type number), as the room last listed it.
+    pub(crate) fn car_of(&self, id: u32) -> Option<u16> {
+        self.room.as_ref()?.players.iter().find(|p| p.id == id).map(|p| p.profile.car)
+    }
+
+    /// Typed chat is on for this game: the server offers it and this game took it (#757).
+    pub(crate) fn chat_on(&self) -> bool {
+        self.client.chat_on()
+    }
+
+    /// Sends what the player typed (cleaned by the client); false when chat is off or nothing is left.
+    pub(crate) fn chat_send(&self, typed: &str) -> bool {
+        self.client.chat(typed)
+    }
+
+    /// The host mutes or unmutes a player's chat for the whole room (the server checks it is the host).
+    pub(crate) fn chat_mute(&self, player: u32, muted: bool) -> bool {
+        self.client.chat_mute(player, muted)
+    }
+
+    /// The chat events since the last call.
+    pub(crate) fn take_chat(&mut self) -> Vec<ChatIn> {
+        std::mem::take(&mut self.chat_in)
+    }
+
     pub(crate) fn name_of(&self, id: u32) -> String {
         self.names.get(&id).cloned().unwrap_or_else(|| format!("Player {id}"))
     }
@@ -857,15 +977,33 @@ impl Net {
         self.client.pick_race(setup);
     }
 
+    /// This player marks itself ready or not ready for the staged race (the Game Room's Ready, #749).
+    pub(crate) fn set_ready(&self, ready: bool) {
+        self.client.send(ClientMsg::SetReady(ready));
+    }
+
+    /// The host's Start: the server counts the room's countdown down and then loads the staged race (#750, #751).
+    pub(crate) fn lobby_start(&self) {
+        self.client.send(ClientMsg::Start);
+    }
+
     /// The host picks the sprint everybody loads.
     #[cfg(test)]
     pub(crate) fn pick_sprint(&self, sprint: u32) {
         self.pick_race(RaceSetup::sprint(sprint));
     }
 
+    /// Host: takes another player out of the room for the room's life (the Game Room's Kick Player, #750). Nothing for a
+    /// guest (the server would refuse it) or for this game's own player.
+    pub(crate) fn kick(&self, player: u32) {
+        if self.is_host() && Some(player) != self.me {
+            self.client.send(ClientMsg::Kick { player });
+        }
+    }
+
     /// The removed players the host can let back in (empty for a guest).
     pub(crate) fn barred(&self) -> &[String] {
-        &self.barred
+        if self.live() { &self.barred } else { &[] }
     }
 
     /// Host: lets a player the server removed for flagged results join the room again.
@@ -893,6 +1031,30 @@ impl Net {
     pub(crate) fn finish_value(&self, value: RaceValue) {
         self.finish_sent.set(Some(value));
         self.client.finish(value);
+    }
+
+    /// What this player is doing (#767), once per simulation tick: the room is told when it changed, the newest value
+    /// at most every [`ACTIVITY_TICKS`] ticks (so a screen that flips quickly costs at most four messages a second),
+    /// and once after every join. Counted in ticks, so it is the same at any frame rate.
+    pub(crate) fn set_activity(&mut self, a: Activity) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() {
+            return;
+        }
+        let due = match self.activity_told {
+            None => true,
+            Some((told, _)) if told == a => false,
+            Some((_, at)) => self.ticks.wrapping_sub(at) >= ACTIVITY_TICKS,
+        };
+        if due {
+            self.client.send(ClientMsg::SetActivity(a));
+            self.activity_told = Some((a, self.ticks));
+        }
+    }
+
+    /// What this game last told the room it is doing (tests).
+    #[cfg(test)]
+    pub(crate) fn activity_told(&self) -> Option<Activity> {
+        self.activity_told.map(|t| t.0)
     }
 
     /// The next pose is a jump (the car was placed: a reset, a new race): the receivers do not blend across it.
@@ -978,6 +1140,12 @@ impl Net {
             gate: self.gate.clone(),
             ..ServerConfig::default()
         };
+        // Tests: the successor's LAN discovery answers on any free port, not the fixed one other test runs on this
+        // machine would meet. The shipped game's successor answers on 27021 like any host.
+        #[cfg(test)]
+        {
+            server.discovery = Some(0);
+        }
         let req = ob_server::failover::Request {
             state,
             me,
@@ -1024,12 +1192,14 @@ impl Net {
                 self.standby = None;
                 self.out.push(NetEvent::Notice(format!("The host left. You are hosting now. Code: {}", self.code.clone().unwrap_or_default())));
                 let _ = f.me;
+                self.activity_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
             Ok(Outcome::Joined { client, events }) => {
                 self.client = client;
                 self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
+                self.activity_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
@@ -1090,18 +1260,19 @@ impl Net {
             ServerMsg::Joined { player, .. } => {
                 self.me = Some(player);
                 self.link = Link::Online;
+                // A new room (or a new host after a failover) knows nothing of what this player is doing.
+                self.activity_told = None;
             }
             ServerMsg::Refused(r) => {
                 let why = match r {
-                    RefuseReason::VersionMismatch { server } => {
-                        format!("the server speaks online version {server}; this game speaks {}: update the older one", ob_net_proto::PROTOCOL_VERSION)
-                    }
+                    RefuseReason::VersionMismatch { server } => ob_net_proto::version_words("the server", server),
                     RefuseReason::ServerFull => "the server is full".to_string(),
                     RefuseReason::RoomFull => format!("the room is full ({} players at most)", ob_net_proto::limits::MAX_ROOM_PLAYERS),
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
                     RefuseReason::BadName => "that name is not allowed".to_string(),
                     RefuseReason::Protocol => "protocol error".to_string(),
-                    RefuseReason::Removed => "the host's server removed you from that room for flagged results".to_string(),
+                    // A removal for flagged results or the host's Kick (#750): the room keeps the name out for its life.
+                    RefuseReason::Removed => "you were removed from that room and cannot come back while it lasts".to_string(),
                     RefuseReason::Other(s) => s,
                 };
                 self.link = Link::Closed(why.clone());
@@ -1119,6 +1290,13 @@ impl Net {
                 self.link = Link::Closed(why.clone());
                 self.forget_all();
                 self.out.push(NetEvent::Closed(why));
+            }
+            ServerMsg::Removed(ob_net_proto::RemovedReason::Kicked) => {
+                // Out of the room for the room's life (#750): the session is over for this game.
+                self.link = Link::Closed(KICKED_WORDS.to_string());
+                self.forget_all();
+                self.room = None;
+                self.out.push(NetEvent::Kicked);
             }
             ServerMsg::Removed(ob_net_proto::RemovedReason::Flagged) => {
                 // Out of the room, still connected: the host can let this player in again.
@@ -1144,6 +1322,17 @@ impl Net {
             | ServerMsg::HandoverReady { .. }
             | ServerMsg::Roster(_)
             | ServerMsg::RaceCarry(_) => {}
+            // Typed chat (#756), for the room's chat box (#757). The line comes from another game: it is cleaned again
+            // here (nothing the native font does not draw, no `^`, at most 120 characters), whatever the server checked.
+            ServerMsg::Chat { player, text } => {
+                let text = clean_remote_chat(&text);
+                if !text.trim().is_empty() && self.chat_on() {
+                    let name = self.name_of(player);
+                    self.push_chat(ChatIn::Line { player, name, text });
+                }
+            }
+            ServerMsg::ChatRefused(why) => self.push_chat(ChatIn::Refused(why)),
+            ServerMsg::ChatMuted { players } => self.push_chat(ChatIn::Muted(players)),
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1158,14 +1347,41 @@ impl Net {
                     E::NameTaken => "That name is taken",
                     E::BadRace => "The server cannot run that race",
                     E::NotSuccessor => return,
+                    E::NoLobby => "No game is set up in this room",
+                    E::NotAllReady => "Not everybody is ready",
+                    E::CountdownRunning => "The countdown is already running",
+                    E::TrackNotInstalled => "That track is not in the host's game",
+                    E::TrackNotForMode => "That track does not run this mode",
+                    E::BadLaps => "That many laps are not possible in this mode",
+                    E::TooManyPlayers => "More players are in the room than that",
+                    E::TooFast => "Too fast",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }
         }
     }
 
+    /// A chat event for the box; the oldest go when the game does not take them (a race on screen) for long.
+    fn push_chat(&mut self, e: ChatIn) {
+        if self.chat_in.len() >= 400 {
+            self.chat_in.remove(0);
+        }
+        self.chat_in.push(e);
+    }
+
     fn on_room(&mut self, rs: RoomState) {
         let me = self.me;
+        // The chat box's join and leave lines (#757): only against a room state this game already had.
+        let mut moves = Vec::new();
+        if let Some(old) = self.room.as_ref().filter(|_| self.chat_on()) {
+            for p in rs.players.iter().filter(|p| Some(p.id) != me && !old.players.iter().any(|o| o.id == p.id)) {
+                moves.push(ChatIn::Join(p.profile.name.clone()));
+            }
+            for p in old.players.iter().filter(|p| Some(p.id) != me && !rs.players.iter().any(|n| n.id == p.id)) {
+                moves.push(ChatIn::Leave(p.profile.name.clone()));
+            }
+        }
+        moves.into_iter().for_each(|m| self.push_chat(m));
         let mut seen: BTreeMap<u32, (&str, u16)> = BTreeMap::new();
         for p in &rs.players {
             if Some(p.id) != me {
@@ -1226,12 +1442,22 @@ impl Net {
                 self.race_over();
                 self.out.push(NetEvent::Aborted);
             }
+            // A busy player sits the race out (#767). Untrusted: only a player of the room state, never this game
+            // itself (its own note comes from its own check of the load), and the name is the room state's.
+            RaceEvent::SatOut { player, activity } => {
+                let in_room = self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == player));
+                if Some(player) != self.me && in_room {
+                    self.out.push(NetEvent::SatOut { name: self.name_of(player), car: self.car_of(player), activity });
+                }
+            }
             RaceEvent::Results { setup, entries } => {
                 self.race_over();
                 let lines = entries
                     .iter()
                     .map(|e| ResultLine {
+                        player: e.player,
                         name: self.name_of(e.player),
+                        car: self.car_of(e.player),
                         place: e.place,
                         status: e.status,
                         value: e.value,
@@ -1269,6 +1495,8 @@ impl Net {
                 speed: p.speed,
                 gear: p.gear,
                 lights: Lights(p.lights & (Lights::HEAD | Lights::BRAKE)),
+                // The wire's activity (a checked enum) by its number; the drawing reads it back (`online_presence`).
+                activity: p.activity as u8,
             },
         });
     }
@@ -1281,14 +1509,21 @@ impl Net {
             return;
         }
         let Some(c) = car else { return };
-        // A jump (a reset, a new world) or a new activity: the receivers do not blend across it.
-        if let Some((last, act)) = self.last_sent {
-            let d = ((c.position[0] - last[0]).powi(2)
-                + (c.position[1] - last[1]).powi(2)
-                + (c.position[2] - last[2]).powi(2))
-            .sqrt();
-            let v = (c.velocity[0].powi(2) + c.velocity[1].powi(2) + c.velocity[2].powi(2)).sqrt();
-            if d > 20.0 + v * 0.2 || act != c.activity {
+        // A jump (World Map, Jump to Garage, a restart, a new world) or a new activity: the receivers do not blend
+        // across it (#785). A car moves at most its speed times the time since the last pose; a place farther than
+        // that from where the last pose would have taken it (with room for a crash's change of speed) is a jump.
+        // In the room's own race the server counts every epoch change as a reset (`ob-server` plausibility), so
+        // there only a long jump counts, as before.
+        if let Some((last, last_v, act, at)) = self.last_sent {
+            let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            let d = len([c.position[0] - last[0], c.position[1] - last[1], c.position[2] - last[2]]);
+            let gap_s = self.ticks.wrapping_sub(at).min(600) as f32 / TICK_HZ;
+            let reach = if c.activity == Activity::Racing {
+                20.0 + len(c.velocity) * 0.2
+            } else {
+                JUMP_SLACK_M + len(c.velocity).max(len(last_v)) * gap_s * 1.5
+            };
+            if d > reach || act != c.activity {
                 self.bump_epoch();
             }
         } else {
@@ -1312,7 +1547,7 @@ impl Net {
             lights: c.lights & ob_net_proto::lights::ALL,
         };
         if self.client.send_pose(pose) {
-            self.last_sent = Some((c.position, c.activity));
+            self.last_sent = Some((c.position, c.velocity, c.activity, self.ticks));
         } else {
             // Too soon for the server's cap: the next tick tries again.
             self.ticks = self.ticks.wrapping_sub(1);
@@ -1531,6 +1766,15 @@ mod tests {
         assert!(OnlineConfig::from_vars(vars(&[])).is_none());
         assert!(OnlineConfig::from_vars(vars(&[(env::NAME, "Ann")])).is_none(), "a name alone asks for nothing");
         assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, "  ")])).is_none());
+    }
+
+    #[test]
+    fn a_player_name_with_the_native_line_break_is_refused() {
+        let code = JoinCode::with_secret("127.0.0.1:27020".parse().unwrap(), ob_net::Secret::from_bits(7)).to_text();
+        let get = |n: &str| OnlineConfig::from_vars(vars(&[(env::NAME, n), (env::JOIN, &code)])).unwrap();
+        assert!(get("Ann").is_ok());
+        assert!(get("Zo\u{e9}").is_ok());
+        assert!(get("a^b").is_err(), "^ breaks a line wherever the name is drawn");
     }
 
     #[test]

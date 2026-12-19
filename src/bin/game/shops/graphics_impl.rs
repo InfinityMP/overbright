@@ -31,6 +31,7 @@ impl Game {
             total: self.graphics_total(),
             swatch_fade: None,
             arrows: Default::default(),
+            strip: ob_menus::frontend::widgets::scroll_ease::ScrollEase::at(slot as f32),
         };
         let slots = shop.slots();
         let (part_slot, ..) = slots[slot.min(slots.len() - 1)];

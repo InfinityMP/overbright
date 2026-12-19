@@ -55,6 +55,8 @@ struct Run<'e> {
     error: Option<String>,
     game: GameStart,
     running: Option<Running>,
+    /// The running game's process id (its session is released with it).
+    game_pid: Option<u32>,
     /// The trial run in `running` ("Try it once"): its saves copy is dealt with when the game ends.
     trial: Option<super::trial::Trial>,
     probe: Option<std::sync::mpsc::Receiver<Result<Probe, String>>>,
@@ -332,18 +334,28 @@ impl Run<'_> {
         let mut env = trial.as_ref().map(|t| t.env()).unwrap_or_default();
         // Online play (experimental): the game is told only with Online on and the choices usable.
         let identity = super::online::identity_file(&super::dirs::data_dir());
-        env.extend(super::online::game_env(&self.app.model.online, &identity));
-        super::online::session_started(&self.app.model.online, &identity);
+        let (online_env, busy) = super::online::start_env(&self.app.model.online, &identity);
+        env.extend(online_env);
+        if let Some(b) = &busy {
+            log::warn!("online: not hosting or joining, {}", b.0.describe());
+        } else {
+            super::online::session_started(&self.app.model.online, &identity);
+        }
         match game.start_with(&env) {
             Ok(r) => {
                 self.trial = trial;
                 log::info!("game started (pid {})", r.id());
+                self.game_pid = Some(r.id());
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
                 self.running = Some(r);
             }
             Err(e) => {
+                // The claim made for the game it did not start is given back.
+                if busy.is_none() {
+                    super::online::session_file(&identity).release(std::process::id());
+                }
                 if let Some(t) = trial {
                     let _ = t.discard(&super::trial::tries_dir());
                 }
@@ -372,7 +384,15 @@ impl Run<'_> {
         let Some(e) = r.poll() else { return };
         self.running = None;
         // The game's connection ended with it (a crash leaves its last status behind): the page says so.
-        super::online::game_ended(&super::online::identity_file(&super::dirs::data_dir()));
+        let identity = super::online::identity_file(&super::dirs::data_dir());
+        super::online::game_ended(&identity);
+        // The game's session ends with it (its own release is skipped by a crash); a claim made for a game that never
+        // adopted it is the launcher's own.
+        let files = super::online::session_file(&identity);
+        if let Some(pid) = self.game_pid.take() {
+            files.release(pid);
+        }
+        files.release(std::process::id());
         self.app.online_game_ended();
         let now = Instant::now();
         self.play_gate.ended(now);
@@ -1527,6 +1547,7 @@ pub fn run_with_root(env: &dyn Env, start: Start) -> Result<Outcome, String> {
         error: None,
         game: start.game,
         running: None,
+        game_pid: None,
         trial: None,
         probe,
         probed_root,

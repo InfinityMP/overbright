@@ -885,3 +885,45 @@ fn graduated_audio_and_movies_are_read_from_items_and_equal_the_originals() {
     assert!(compared > 100 << 20, "{compared} bytes compared");
     ob_core::game_fs::unmount();
 }
+
+/// A car's mesh items are made on the first lookup of its unit, not by the mount, and are the same items.
+#[test]
+fn mesh_items_are_made_per_unit_on_first_use() {
+    use crate::graduate::{GradOptions, graduate};
+    let Some(root) = std::env::var_os("NFSU2_ROOT").map(PathBuf::from) else { return };
+    let s = Scratch::new("mount-mesh-lazy");
+    let (game, base) = (s.path().join("game"), s.path().join("base"));
+    make_tree(&game);
+    let key = "CARS/240SX/GEOMETRY.BIN";
+    let to = game.join(key);
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::write(to, original(&root, key)).unwrap();
+    let Outcome::Done { dir: set, .. } = import(&game, &base, &opts(vec![]), &|_| {}).unwrap() else { panic!() };
+    let go = GradOptions {
+        only_kinds: vec!["meshes".to_string()],
+        only_units: vec!["cars-240SX".to_string()],
+        threads: 2,
+        free_space: |_| Some(u64::MAX),
+        ..GradOptions::default()
+    };
+    let rep = graduate(&set, &go, &|_| {}).unwrap();
+    assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+    let set = BaseSet::open(&set, None).unwrap();
+    // A mounted read is the original's bytes, made into one mapping.
+    assert_eq!(&set.get(key).expect("the file is in the set")[..], &original(&root, key)[..]);
+    assert_eq!(set.mesh_units.len(), 1, "one unit holds mesh items");
+    assert!(set.mesh_units.iter().all(|u| u.cell.get().is_none()), "the mount made no mesh items");
+    let items = set.items_of(key, "meshes");
+    assert!(!items.is_empty(), "the car's meshes are items");
+    assert!(set.mesh_units[0].cell.get().is_some(), "the lookup made them");
+    let again = set.items_of(key, "MESHES");
+    assert_eq!(items.len(), again.len());
+    for ((a, m), (b, n)) in items.iter().zip(&again) {
+        assert_eq!(a, b);
+        assert_eq!(&m[..], &n[..]);
+        assert!(set.has_item(&format!("cars/240SX/meshes/GEOMETRY.BIN.{a}")), "has_item {a}");
+    }
+    eprintln!("{} mesh items of the 240SX, e.g. {}", items.len(), items[0].0);
+    assert!(set.has_mesh_items(key));
+    assert!(!set.has_mesh_items("CARS/350Z/GEOMETRY.BIN"));
+}

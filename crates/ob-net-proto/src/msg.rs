@@ -2,13 +2,33 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What the player is doing (as the game's presence code knows it).
+/// What the player is doing, as its own game says ([`ClientMsg::SetActivity`], and the pose for drawing). Only
+/// [`FreeRoam`](Activity::FreeRoam) and [`Paused`](Activity::Paused) (free roam's own pause, map or statistics) can be
+/// loaded into the room's race: a player doing anything else sits a picked race out ([`RaceEvent::SatOut`]), so a race
+/// pick never pulls it out of a career race, a shop or a scene (#767). New activities are appended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Activity {
     #[default]
     FreeRoam,
+    /// In the room's own race.
     Racing,
+    /// Free roam's own pause, its map or its statistics: free roam is held under it.
     Paused,
+    /// A race of its own (a career event, a challenge, Quick Race), its pause, results and reward (#767).
+    CareerRace,
+    /// A shop, the garage or a car lot, and their screens (#767).
+    Shop,
+    /// A scene: a shop's drive-in, a story scene, a movie, a magazine shoot (#767).
+    Scene,
+    /// Any other screen: a dialog, a message, the front end (#767).
+    Menus,
+}
+
+impl Activity {
+    /// Whether a race the host picks can be loaded for this player: free roam and its pause only.
+    pub fn loadable(self) -> bool {
+        matches!(self, Activity::FreeRoam | Activity::Paused)
+    }
 }
 
 /// Bits of [`Pose::lights`].
@@ -142,11 +162,14 @@ pub enum RaceValue {
 /// Client to server, on the control stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClientMsg {
-    /// The first message: the protocol version and the client's build: free text, and after it, for a host
-    /// that checks who joins (ob-server's `Gate`), what proves the player's name. Never logged.
+    /// The first message: the protocol version and the client's build: free text, and after it, for a
+    /// host that checks who joins (ob-server's `Gate`), what proves the player's name; never logged. Its layout is the same
+    /// in every version (so is the answer that refuses another version, [`RefuseReason::VersionMismatch`]): an older or
+    /// newer build always gets as far as the version check and is told which side is older.
     Hello { version: u16, build: String },
-    /// Enter a room (made when it does not exist). With `resume` the client takes its old slot back.
-    Join { room: String, profile: Profile, resume: Option<Resume> },
+    /// Enter a room (made when it does not exist). With `resume` the client takes its old slot back. `features`: the
+    /// [`features`](crate::features) this client takes (version 4; unknown bits are ignored).
+    Join { room: String, profile: Profile, resume: Option<Resume>, features: u32 },
     /// Change this player's name, car or colour.
     SetProfile(Profile),
     /// Say a quick-chat phrase (the number is the flavor's; the text is the receiver's language).
@@ -174,6 +197,78 @@ pub enum ClientMsg {
     SuccessorKey { fingerprint: [u8; 16] },
     /// This player holds the successor's fingerprint announced by [`ServerMsg::Successor`].
     SuccessorAck { fingerprint: [u8; 16] },
+    /// The host sets up or edits the room's lobby game (version 4). A changed race takes every ready mark back and
+    /// stops a countdown; a changed name, size or access does not. Not while a race runs.
+    StageSetup(LobbySetup),
+    /// This player marks itself ready or not ready (version 4). It names no player: it is always the sender's own mark.
+    /// Not ready while the countdown runs stops it.
+    SetReady(bool),
+    /// The host starts the staged race (version 4): every other player must be ready. The server answers with a
+    /// [`Countdown`] in the room state; when it ends the room loads the race ([`RaceEvent::Load`]). A second Start
+    /// while one counts down is refused ([`ErrorCode::CountdownRunning`]) and does not restart it.
+    Start,
+    /// A typed chat line (version 4, [`features::CHAT`](crate::features::CHAT)): 1 to [`limits::CHAT_CHARS`]
+    /// characters of [`chat_glyph`](crate::chat_glyph)s, no space at either end ([`chat_clean`](crate::chat_clean)
+    /// makes a line so). The server decides: it relays the line to the room ([`ServerMsg::Chat`]) or says why not
+    /// ([`ServerMsg::ChatRefused`]); a line the decoder refuses is a malformed message.
+    Chat { text: String },
+    /// The key this player chats under, proven for this connection (version 4, chat): its Ed25519 signature of the
+    /// connection's binding (see `ob_net::player_key::prove_room_key`). Mutes and bans hold the key, not the name.
+    /// Sent once after [`ServerMsg::Joined`]; a second, different key on the same connection is ignored.
+    ChatKey(KeyProof),
+    /// The host mutes or unmutes a player of the room for chat (version 4, chat): the server relays none of its lines
+    /// until the host unmutes it, also when it comes back under its key.
+    ChatMute { player: u32, muted: bool },
+    /// What this player is doing now (version 4, #767): sent when it changes, and once after the join. The server keeps
+    /// it for the room state ([`PlayerInfo::activity`]) and loads a picked race only for players in free roam or its
+    /// pause ([`Activity::loadable`]). The server keeps every change; the room state it makes for everybody takes from
+    /// the lobby's allowance.
+    SetActivity(Activity),
+    /// The host takes another player out of the room (version 4, #750): the server sends that player
+    /// [`ServerMsg::Removed`] with [`RemovedReason::Kicked`], and the room refuses it ([`RefuseReason::Removed`]) by
+    /// its name and its connection for the rest of the room's life, until the host lets it in again
+    /// ([`ClientMsg::LetRejoin`]). Not the host itself.
+    Kick { player: u32 },
+}
+
+/// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyProof {
+    pub key: [u8; 32],
+    pub sig_r: [u8; 32],
+    pub sig_s: [u8; 32],
+}
+
+impl KeyProof {
+    /// The signature's 64 bytes.
+    pub fn signature(&self) -> [u8; 64] {
+        let mut s = [0u8; 64];
+        s[..32].copy_from_slice(&self.sig_r);
+        s[32..].copy_from_slice(&self.sig_s);
+        s
+    }
+
+    pub fn new(key: [u8; 32], sig: [u8; 64]) -> Self {
+        let (mut sig_r, mut sig_s) = ([0u8; 32], [0u8; 32]);
+        sig_r.copy_from_slice(&sig[..32]);
+        sig_s.copy_from_slice(&sig[32..]);
+        Self { key, sig_r, sig_s }
+    }
+}
+
+/// Why the server did not relay a chat line (version 4). The line is gone; nothing else changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChatRefusal {
+    /// Chat is not on for this player: the server does not offer it, or the join did not take it.
+    Off,
+    /// No key proven on this connection yet ([`ClientMsg::ChatKey`]).
+    NoKey,
+    /// Faster than the server's chat allowance; the line may be sent again later.
+    TooFast,
+    /// The host muted this player ([`ClientMsg::ChatMute`]).
+    Muted,
+    /// The server's operator banned this key from chat.
+    Banned,
 }
 
 /// How a player can be reached by the others (what [`ClientMsg::Reach`] reports).
@@ -275,6 +370,22 @@ pub enum ErrorCode {
     BadRace,
     /// A successor message from a player that is not the successor (#718).
     NotSuccessor,
+    /// A lobby message in a room that has no lobby game (version 4).
+    NoLobby,
+    /// The host's Start while some other player is not ready.
+    NotAllReady,
+    /// A Start while the countdown runs: the running one goes on unchanged.
+    CountdownRunning,
+    /// The staged race's track is not in this server's (or this game's) data.
+    TrackNotInstalled,
+    /// The staged race's track does not run the staged mode.
+    TrackNotForMode,
+    /// The staged laps are out of the mode's range.
+    BadLaps,
+    /// The staged size is below the players already in the room.
+    TooManyPlayers,
+    /// Lobby messages faster than the server takes them.
+    TooFast,
 }
 
 /// How far a room's race is.
@@ -297,13 +408,99 @@ pub enum RacePhase {
     },
 }
 
+/// Where a player is in the lobby's round (version 4): the Game Room shows it next to the name. The server derives
+/// it; a client never sends it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LobbyState {
+    /// In the room, not ready (the state of a newcomer, and of everybody after the host changed the race).
+    #[default]
+    NotReady,
+    /// Marked ready ([`ClientMsg::SetReady`]).
+    Ready,
+    /// Loading the race the room started.
+    Loading,
+    /// In the race (loaded, counting down or driving, and not finished yet).
+    Racing,
+    /// Finished (or out of) the race and looking at the results, until it marks itself ready or not ready again.
+    Results,
+}
+
 /// One player in a room.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerInfo {
     pub id: u32,
     pub profile: Profile,
-    /// Takes part in the race now running.
-    pub in_race: bool,
+    /// The player's place in the room, 0 to [`limits::MAX_ROOM_PLAYERS`] - 1, unique in the room: the grid slot it
+    /// starts the race from and the row the Game Room shows it on. Kept while the player stays.
+    pub slot: u8,
+    pub state: LobbyState,
+    /// What the player is doing, as its game last said ([`ClientMsg::SetActivity`], version 4, #767); free roam until
+    /// it says. The server fills it in.
+    pub activity: Activity,
+}
+
+impl PlayerInfo {
+    /// Takes part in the race now running (loading or racing, not finished).
+    pub fn in_race(&self) -> bool {
+        matches!(self.state, LobbyState::Loading | LobbyState::Racing)
+    }
+}
+
+/// Who may join a lobby game (version 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Access {
+    /// Anybody who finds the game may join.
+    #[default]
+    Open,
+    /// Only who has the game's join code (the room code's secret, proven without sending it; see ob-net's `pake`).
+    Code,
+}
+
+/// The game a host sets up in its lobby (version 4): what the lobby list shows and the race the Start button runs.
+/// The host edits it with [`ClientMsg::StageSetup`]; the server keeps it in [`RoomState::lobby`]. Tracks and cars are
+/// named by the game's own numbers only; a receiver refuses a number its game data does not have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbySetup {
+    /// The game's name (1 to [`limits::GAME_NAME_CHARS`] characters the native font draws).
+    pub name: String,
+    /// The race the host staged: laps 1 to [`limits::LOBBY_MAX_LAPS`] for the lapped modes, 1 for the others.
+    pub race: RaceSetup,
+    /// The most players the game takes, 2 to [`limits::MAX_ROOM_PLAYERS`].
+    pub max_players: u8,
+    pub access: Access,
+}
+
+/// The host's Start, counting down (version 4). The countdown is released by simulation ticks: it ends at
+/// [`Countdown::release_us`] on the server clock, `ticks` 1/60 s ticks after `from_us`, and a game releases it on the
+/// first tick of its fixed 1/60 s step at or after that moment, so it ends on the same tick at any frame rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Countdown {
+    /// Counts the room's countdowns (wraps): a new number is a new countdown, the same number the same one (a
+    /// repeated room state never restarts what a game shows).
+    pub number: u32,
+    /// When the host's Start was taken, server clock microseconds.
+    pub from_us: u64,
+    /// Its length in 1/60 s ticks, 1 to [`limits::MAX_COUNTDOWN_TICKS`].
+    pub ticks: u16,
+}
+
+impl Countdown {
+    /// When the countdown ends, server clock microseconds (tick `ticks` of the 1/60 s step after `from_us`).
+    pub fn release_us(&self) -> u64 {
+        self.from_us.saturating_add(ticks_us(self.ticks))
+    }
+}
+
+/// The length of `ticks` 1/60 s ticks in whole microseconds (rounded down; 60 ticks are exactly 1 s).
+pub fn ticks_us(ticks: u16) -> u64 {
+    u64::from(ticks) * 1_000_000 / 60
+}
+
+/// A room's lobby (version 4): the setup the host staged and the Start's countdown while it runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lobby {
+    pub setup: LobbySetup,
+    pub countdown: Option<Countdown>,
 }
 
 /// The room as everybody in it sees it; sent whenever it changes.
@@ -313,6 +510,8 @@ pub struct RoomState {
     pub host: u32,
     pub players: Vec<PlayerInfo>,
     pub race: RacePhase,
+    /// The room's lobby (version 4); `None` for a room nobody set a game up in (a free-roam room).
+    pub lobby: Option<Lobby>,
 }
 
 /// How a racer ended.
@@ -358,6 +557,13 @@ pub enum RaceEvent {
         entries: Vec<ResultEntry>,
     },
     Aborted,
+    /// A player of the room sits the picked race out because it is busy (version 4, #767): sent to the whole room
+    /// right after the [`Load`](RaceEvent::Load), once for each player that is not in free roam or its pause. It is not
+    /// in the load's racers, so the race does not wait for it and the results do not list it.
+    SatOut {
+        player: u32,
+        activity: Activity,
+    },
 }
 
 /// Server to client, on the control stream.
@@ -369,6 +575,8 @@ pub enum ServerMsg {
         version: u16,
         server_time_us: u64,
         pose_hz: u8,
+        /// The [`features`](crate::features) this server offers (version 4). Unknown bits are ignored.
+        features: u32,
     },
     /// The answer to a good Join; the room state follows.
     Joined {
@@ -409,6 +617,14 @@ pub enum ServerMsg {
     /// second (the racers' checked progress). Every time in it is on the sending server's clock; the successor moves
     /// them onto its own.
     RaceCarry(Option<RaceCarry>),
+    /// A chat line the server accepted (version 4, chat), to every player of the room that takes chat, the sender
+    /// too (its own line comes back as the proof it went out). `player` is the sender's number; no key is shown.
+    Chat { player: u32, text: String },
+    /// The server did not relay this player's chat line, and why (version 4, chat).
+    ChatRefused(ChatRefusal),
+    /// The players of the room the host muted (version 4, chat), at most [`limits::MAX_MUTED`]; sent to the room's
+    /// chat players when it changes and to a joiner when it is not empty.
+    ChatMuted { players: Vec<u32> },
 }
 
 /// How far the carried race was.
@@ -502,6 +718,8 @@ pub struct RosterEntry {
 pub enum RemovedReason {
     /// Too many flagged results (impossible speed, jumps, finish times) in this session.
     Flagged,
+    /// The host took this player out of the room ([`ClientMsg::Kick`], version 4).
+    Kicked,
 }
 
 /// Client to server, as datagrams.

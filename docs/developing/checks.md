@@ -120,6 +120,64 @@ G must be 0; with the private set here (`ck_private_here`) or
 `OB_REQUIRE=private`, P and B must be 0 too, else the step fails. A public
 checkout without the set passes with P and B stated.
 
+### Test binaries side by side (`test_par.py`, `TEST_JOBS`)
+
+`cargo test` runs its test binaries one after another; the slowest (the game's own unit tests) then waits for all the
+others. checks.sh runs the same `cargo test` command through `scripts/checks/test_par.py`: a cargo runner
+(`CARGO_TARGET_<host>_RUNNER`) records each test binary's command line, folder and environment exactly as cargo starts
+it and returns at once; the recorded binaries then run `TEST_JOBS` at a time (default 4; the longest first, by the last
+run's times in `<target>/.test-par-times.json`, else by file size), each one process with its own libtest harness and
+`RUST_TEST_THREADS`, as under cargo. Doc tests run in cargo as before (rustdoc starts a merged doc-test binary through
+the runner too; the runner runs it in place with the variable rustdoc sets without a runner). The log is cargo's,
+in cargo's order, each binary's whole output after its `Running` line and cargo's `error: test failed` lines after a
+failed one, so the accounting above reads it unchanged; its last line `test_par: N binaries, F failed, J at a time;
+W s wall, S s of binaries; slowest: ...` names the slowest. Per-binary output: `chk/test-par/out/`. `TEST_JOBS=1`: one
+at a time through the runner; `TEST_JOBS=0`: plain `cargo test`.
+
+### Steps side by side (lanes, `CHECKS_LANES`; parity beside the checks, `GATE_PARALLEL`)
+
+While the test binaries run, the steps that need nothing of theirs run in background lanes, each lane one step after
+another: `xb` the cross-build gate (its own build folder), `side` the game's selftest, online-off and prepare runs and
+the source lints (provenance, evidence, crate layers, layering, detmath, re-exports, determinism clock/dirs/pin, stray
+opens, original readers, test cache, docs later, Studio checks), and `cargo`, once cargo test has left the build folder
+(`chk/test-par/cargo-done`), the steps that build in it (test-set generator, snapshot gate with its own home mask,
+determinism maps (clippy), release_features). Each step keeps its command, limit and log; its `run` line at its usual
+place waits for it, so checks.txt has the same lines in the same order and the steps' seconds are their own. A lane
+command that differs from its run line, a lane that died, or a lane step whose place was never reached fails the set.
+`CHECKS_LANES=0`: every step at its place, one after another.
+
+The crate-layer check (`crate_layers.sh`) keeps its `cargo tree` outputs per hash of the manifests, the lock file,
+cargo's config and the toolchain (`<target folder>/crate-layers-cache`, `CRATE_LAYERS_CACHE=off`: none), and reads the
+shipped packages' features from one workspace tree (the per-package inverted trees only when that tree holds a
+`dev-harness` feature, to name the package); its limit is 300 s on a quiet machine, up to 900 s at load.
+
+gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
+beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early
+(a failed build) ends the gate with its status once the checks have finished. `GATE_PARALLEL=0`: the checks first,
+then the parity.
+
+## Online off (`online_off.sh`, #746)
+
+```
+scripts/checks/online_off.sh OUTDIR GAME [BASE_GAME]   # in fast and full (checks.sh, no base) and in every gate (against master's build)
+```
+
+The default must stay exactly the original's, so every online slice runs this. With online play off, the game
+runs the shots `explore` (the play), `lan` and `lan_list` (the LAN tab searching and finished) and `online` (the Online
+tab) under gdb with catchpoints on the `socket` and `socketpair` system calls (`socktrace.gdb`; no strace, no root).
+The check passes when:
+
+- every traced run reached its end and made **no socket call**, and the player's folders stayed untouched (home mask);
+- the tracer is not blind (three witnesses): a planted socket and a planted socketpair are both seen, and the game
+  with online **on** (a host under `--flow online`) shows a network socket;
+- with a BASE_GAME (the gate gives it its master build, `a/game`, and its own, `b/game`): the same on the base, and each
+  shot's PNG is **byte for byte** the base's (clock pinned at 0, one asset cache per side).
+
+A failing line names its file. The runs' asset caches are removed at the end (`ONLINE_OFF_KEEP_CACHE=1` keeps them). The
+gate prints `gate: online_off: PASS|FAIL` and counts it in its verdict; checks.sh prints an `online_off` line. It
+took 25 s for four shots on each of two builds plus the witnesses (a quiet machine, the cache cold).
+The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.gdb`.
+
 ## A shot never draws a substitute screen
 
 `game --shot <name> <out.png>` draws the screen it names or fails. A name that is not in the shot table (after
@@ -782,8 +840,17 @@ scripts/checks/loadgate.sh selftest                      # the statistics on gen
   the one-sided Mann–Whitney p of "new is slower" (exact without ties). **SLOWER** (fails): shift > limit and
   p < 0.01 / M, M the measures of that mode (Bonferroni: about one false alarm in a hundred gates on noise alone,
   checked by the self-test on 500 generated A/A gates). Shift > limit without that p: "slower, not proven"
-  (reported, passes: repeat with more runs). A stage only one arm has counts 0 in the other, so new work (an
-  asset layer's mount) is judged too.
+  (reported, passes: repeat with more runs). A stage that is missing from some runs of an arm counts 0 in those
+  runs. A stage that no run of one arm has (new work, or work that went away) is **one-sided**: it is listed with
+  its time and which arm has it (`loadgate: warm: one-sided stages (in one arm only, not judged): …`), never judged
+  and never a failure; it still counts in M, so no other measure's threshold moves. The totals (`boot start -> entry`,
+  `start -> first frame`, `start -> title`, the explore load) are the verdict for work only one arm does, so a stage
+  that is both new and slow shows up in them or not at all.
+- **Source against source.** An `original` arm against an arm that reads a base set (`orig=BIN@original open=BIN@set=DIR`)
+  differs in how every game file reaches the loader: the original's read costs a stage that has no counterpart (the
+  parse stages), the open files' read costs `rebuild original` (the original's bytes made from the items for a loader
+  that still reads that encoding). Those stages are one-sided and listed as a cost; the totals decide. The mount's own
+  cost is in `boot start -> entry` (the set is opened before the game starts).
 - **Verdict.** One line per mode (`loadgate: cold: SLOWER: totals: …; slower stage: explore World::load: from the
   cache +20.1 ms (+…%)`), then `LOADGATE: PASS|FAIL: …`; `loadgate.md` holds every measure's medians, shift,
   interval, noise, limit and p. A run that failed (rc ≠ 0, a panic line, no JSON or trace, a `base` arm without
@@ -835,8 +902,32 @@ without the developer harness): the Studio tests that record runs start it from 
 **Everything runs** (scope `all`) when: `CHECKS_SCOPE=all`; the diff is empty; the checkout is on `master`, `main` or a
 `release*` branch; the base is a folder; or any changed file is not a `.rs` file in a crate's `src/`, `tests/` or
 `examples/`: a `Cargo.toml`, `Cargo.lock`, `build.rs`, `build_support/`, a shader, a test fixture, anything under `scripts/`
-(`scripts/checks/**` included), a doc, a root file. `checks.sh full` (the nightly, the release gates) is never scoped, and
+(`scripts/checks/**` included), a root file, a non-Markdown file of `docs/`, anything of `docs/evidence/` or
+`docs/modding/asset-format/`. (Documentation no code reads is the exception, next section.) `checks.sh full` (the nightly, the release gates) is never scoped, and
 `checks.sh` without `CHECKS_BASE` (which `gate.sh` sets to its base) runs everything. **Merge gates set `CHECKS_SCOPE=all`.**
+
+**Documentation that no code reads** does not widen the scope. A Markdown page of `docs/` or of the repository root
+(`ARCHITECTURE.md`, `README.md`, `BUILDING.md`, ...) and a picture of `docs/` cannot change a build or a test unless some Rust
+code opens it, so `scope.py` (`doc_kind`, `doc_readers`) counts it only for the crates whose code names it, not as a
+safety trigger. Rust files are scanned without their comment lines; a doc is named by
+
+- its repository path (`docs/modding/studio.md`, with any `../` before it: `include_str!`, `read_to_string(".../docs/x.md")`),
+- a folder above it with at least two parts, followed by a quote or `/{` (`"docs/modding/asset-format"`, `docs/x/{name}`),
+- its file name, when no other tracked file has that name (`.join("../../docs").join("troubleshooting.md")`),
+- for a root file: `../NAME` anywhere, or `"NAME"` in the root package's code.
+
+The affected set is then those crates and, as always, everything that depends on them (`docs/modding/studio.md`: Studio's
+GUI tests compare it with the editor; `docs/developing/room-protocol.md`: the protocol crate's spec test; `docs/troubleshooting.md`:
+the core and launcher crates). A page named by a Rust file that belongs to no crate (a build script, `fuzz/`, a probe) is "all".
+A page no code names (almost every page: `docs/developing/checks.md`, `ARCHITECTURE.md`, `docs/modding/README.md`, ...) affects
+no crate: `scope.py` prints `SCOPE_NONE=1` and the line `scope: none (only documentation no code reads: ...)`; `checks.sh`
+then runs no build and no test (`tests: skipped (scope: documentation only)`), the parity is left out, and every lint step
+still runs (provenance, evidence, crate layers, layering, `docs_later`, the Studio checks, the importer tests, ...), because a
+doc change is what those lints read. Mixed with a code file, the doc counts as above and the code decides the rest; mixed with
+a script, a manifest or any other safety trigger, everything runs. `docs/evidence/**` and `docs/modding/asset-format/**`
+(tests read their data, and build paths in them with `format!`) and every non-Markdown, non-picture file (`.txt`, `.tsv`,
+`.json`) stay safety triggers. When unsure, widen: a new way for a test to open a doc that the four forms above miss must be
+added to `doc_readers` (the cases are in `scripts/tests/test_scope.py` and `selfcheck.sh scope`).
 
 The scope is printed as `scope: ...` at the top of `checks.txt`, on the `CHECKS:` line, and at the end of the `GATE:` line, e.g.
 `scope: ob-studio, ob-studio-gui (affected) - game binary checks (selftest, prepare, shots, flows) skipped: no affected crate - parity skipped: no affected crate`

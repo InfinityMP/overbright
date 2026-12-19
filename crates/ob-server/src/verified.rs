@@ -516,19 +516,29 @@ impl Shared {
         m.insert(token, (key, w, now_us));
     }
 
-    /// Whether the run `text` of `key`'s attempt `token` is the one whose inputs came live and kept pace (the stream is
-    /// used up either way).
-    fn take_witnessed(&self, token: &[u8; 32], key: &[u8; 32], text: &str) -> bool {
-        let Some((k, w, _)) = lock(&self.witnessed).remove(token) else { return false };
-        if k != *key || w.kept.is_err() {
+    /// Whether the run `text` of `key`'s attempt `token` is the one whose inputs came live and kept pace. The stream
+    /// stays kept: it is used up only once its attempt holds a run ([`Self::forget_witnessed`]). An upload that is then
+    /// refused (the same run already in through another connection, a full verify queue) must not take the mark from
+    /// the upload that gets the run in.
+    fn is_witnessed(&self, token: &[u8; 32], key: &[u8; 32], text: &str) -> bool {
+        let m = lock(&self.witnessed);
+        let Some((k, w, _)) = m.get(token) else { return false };
+        if k != key || w.kept.is_err() {
             return false;
         }
+        let (want_ticks, want_digest) = (w.ticks, w.digest);
+        drop(m);
         let (ticks, digest) = crate::witness::input_digest(text);
-        let same = ticks == w.ticks && digest == w.digest;
+        let same = ticks == want_ticks && digest == want_digest;
         if !same {
             log::info!("verified play: attempt {}: the run's inputs are not the ones that came live", hex8(token));
         }
         same
+    }
+
+    /// The attempt `token` holds its run for good (or can hold none): its stream is used up.
+    fn forget_witnessed(&self, token: &[u8; 32]) {
+        lock(&self.witnessed).remove(token);
     }
 
     /// Runs being received now.
@@ -942,6 +952,11 @@ impl Session {
                 return VpDown::Refused(VpRefusal::Full);
             }
         };
+        // The same run sent again (the game's fallback after a link that failed before the answer came, while the first
+        // upload still got in): it is in, so it is answered as stored, not as a used attempt.
+        if attempt.run == Some(u.hash) {
+            return VpDown::RunStored { hash: u.hash, new: false };
+        }
         if attempt.run.is_some() {
             return VpDown::Refused(VpRefusal::AttemptUsed);
         }
@@ -954,13 +969,23 @@ impl Session {
         }
         let text = std::str::from_utf8(&u.body).unwrap_or("");
         let inputs = inputs_hash(text);
-        let witnessed = self.sh.take_witnessed(&token, &key, text);
+        let witnessed = self.sh.is_witnessed(&token, &key, text);
         let stored = self.sh.store().put_attempt_run(&token, &key, &u.hash, &u.sig.to_bytes(), &u.body, &inputs, now);
         let new = match stored {
             Ok(n) => n,
             Err(AttemptError::Unknown) => return VpDown::Refused(VpRefusal::AttemptUnknown),
-            Err(AttemptError::Used) => return VpDown::Refused(VpRefusal::AttemptUsed),
-            Err(AttemptError::Expired) => return VpDown::Refused(VpRefusal::AttemptExpired),
+            // The attempt got a run since it was read: this one, through another connection at the same time (that
+            // upload took the mark), is answered as stored.
+            Err(AttemptError::Used) => {
+                return match self.sh.store().attempt(&token) {
+                    Ok(Some(a)) if a.run == Some(u.hash) => VpDown::RunStored { hash: u.hash, new: false },
+                    _ => VpDown::Refused(VpRefusal::AttemptUsed),
+                };
+            }
+            Err(AttemptError::Expired) => {
+                self.sh.forget_witnessed(&token);
+                return VpDown::Refused(VpRefusal::AttemptExpired);
+            }
             Err(AttemptError::Store(StoreError::Full)) => return VpDown::Refused(VpRefusal::Full),
             Err(AttemptError::Store(e)) => {
                 log::error!("verified play: {e}");
@@ -970,13 +995,15 @@ impl Session {
         if witnessed && let Err(e) = self.sh.store().set_witnessed(&token) {
             log::error!("verified play: {e}");
         }
-        // Back-pressure: a full verify queue gives the attempt back; the player submits again later.
+        // Back-pressure: a full verify queue gives the attempt back; the player submits again later (the stream is kept
+        // for that submission).
         if !self.sh.queue_run(u.hash, &attempt.trial, u.body) {
             if let Err(e) = self.sh.store().release_attempt(&token) {
                 log::error!("verified play: {e}");
             }
             return VpDown::Refused(VpRefusal::SlowDown { retry_ms: 30_000 });
         }
+        self.sh.forget_witnessed(&token);
         VpDown::RunStored { hash: u.hash, new }
     }
 
@@ -2050,5 +2077,46 @@ mod tests {
         assert_eq!(c.on_message(l, 0), Step::Close(VpDown::Refused(VpRefusal::OutOfOrder)));
         let mut d = signed_in(&sh, &ann, [4; 32]);
         assert_eq!(d.on_message(VpUp::WitnessEnd, 0), Step::Close(VpDown::Refused(VpRefusal::OutOfOrder)));
+    }
+
+    /// A witnessed run keeps its mark through the game's fallbacks: an upload given back by a full verify queue and
+    /// sent again, or one sent again on a new connection while the first upload of the same run is still being
+    /// stored (that upload must not take the mark on its way, and either one landing second is told the run is in).
+    #[test]
+    fn a_witnessed_run_sent_again_after_a_refused_upload_stays_witnessed() {
+        let (sh, stub) = trial_server(clock_at(DAY, 3600));
+        let trial = "tt-4701-f.c3";
+        let ann = PlayerKey::generate().unwrap();
+        let mut a = signed_in(&sh, &ann, [1; 32]);
+        let ins = inputs(3, 1200);
+        let run = |tok: &[u8; 32]| trial_run(Some(tok), "", &refs(&ins), Some(20_000));
+        // A full verify queue: the upload is given back, the player sends it again (here on a new connection).
+        let tok = attempt(&mut a, trial);
+        let v = witness(&mut a, tok, &ins, |r| 1.0 + r + 0.08);
+        assert_eq!(v, VpDown::WitnessVerdict { token: tok, kept: true, note: String::new() });
+        stub.busy.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(refusal(&submit(&mut a, &ann, &run(&tok), 0)), VpRefusal::SlowDown { .. }));
+        stub.busy.store(false, std::sync::atomic::Ordering::SeqCst);
+        let mut b = signed_in(&sh, &ann, [2; 32]);
+        let queued = stored(&submit(&mut b, &ann, &run(&tok), 0));
+        // Two uploads of one run: the first checked (its witness matched) but not yet stored when the second gets in.
+        let tok2 = attempt(&mut a, trial);
+        let ins2 = inputs(4, 1200);
+        let run2 = trial_run(Some(&tok2), "", &refs(&ins2), Some(20_000));
+        let VpDown::WitnessVerdict { kept: true, .. } = witness(&mut a, tok2, &ins2, |r| 40.0 + r) else { panic!() };
+        assert!(sh.is_witnessed(&tok2, &ann.public(), std::str::from_utf8(&run2).unwrap()), "the first upload");
+        let mut c = signed_in(&sh, &ann, [3; 32]);
+        let raced = stored(&submit(&mut c, &ann, &run2, 0));
+        // The first upload lands late: the run is in, so it is answered as stored (not new), and another run under
+        // that attempt is still refused.
+        let late = submit(&mut a, &ann, &run2, 0);
+        assert_eq!(late.last(), Some(&Step::Reply(VpDown::RunStored { hash: raced, new: false })));
+        let other = trial_run(Some(&tok2), " sound=1", &refs(&ins2), Some(20_000));
+        assert_eq!(refusal(&submit(&mut a, &ann, &other, 0)), VpRefusal::AttemptUsed);
+        stub.run_all();
+        for h in [queued, raced] {
+            assert_eq!(status(&mut b, h), RunState::Verified { ms: 20_000, mark: Mark::Witnessed });
+        }
+        assert!(lock(&sh.witnessed).is_empty(), "streams are used up once their runs are in");
     }
 }

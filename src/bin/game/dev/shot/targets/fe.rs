@@ -31,6 +31,10 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("ealogin_cancel", ealogin_cancel),
     Target::name("lan", lan),
     Target::name("lan_list", lan_list),
+    Target::name("lobby_results_host", lobby_results),
+    Target::name("lobby_results_client", lobby_results),
+    Target::name("lobby_results_full", lobby_results),
+    Target::name("lobby_results_eight", lobby_results),
     Target::name("controls", controls),
     Target::name("controls_capture", controls_capture),
     Target::name("controls_pad", controls_pad),
@@ -59,6 +63,43 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("mc_save", mc_save),
     Target::name("mc_done", mc_done),
     Target::name("mc_name", mc_name),
+    Target::name("mc_name_keys", mc_name_keys),
+    Target::name("mc_name_keys_lower", mc_name_keys),
+    Target::name("lan_online_choose", lan_online),
+    Target::name("lan_online_code", lan_online),
+    Target::name("lan_online_code_keys", lan_online),
+    Target::name("lan_online_busy", lan_online),
+    Target::name("lan_online_notice", lan_online),
+    Target::name("lan_online_in_game", lan_online),
+    Target::name("lan_lobby_refused", lan_lobby),
+    Target::name("lan_lobby", lan_lobby),
+    Target::name("lan_lobby_empty", lan_lobby),
+    Target::name("lan_lobby_list", lan_lobby),
+    Target::name("lan_lobby_join", lan_lobby),
+    Target::name("lan_lobby_code", lan_lobby),
+    Target::name("lan_create_name", lan_create),
+    Target::name("lan_create_name_keys", lan_create),
+    Target::name("lan_create_mode", lan_create),
+    Target::name("lan_create_track", lan_create),
+    Target::name("lan_create_options", lan_create),
+    Target::name("lan_create_refused", lan_create),
+    Target::name("lan_room_host", lan_room),
+    Target::name("lan_room_host_ready", lan_room),
+    Target::name("lan_room_guest", lan_room),
+    Target::name("lan_room_guest_ready", lan_room),
+    Target::name("lan_room_full", lan_room),
+    Target::name("lan_room_leave", lan_room),
+    Target::name("lan_room_car", lan_room),
+    Target::name("lan_room_chat", lan_room),
+    Target::name("lan_room_chat_long", lan_room),
+    Target::name("lan_room_chat_typing", lan_room),
+    Target::name("lan_room_chat_keys", lan_room),
+    Target::name("lan_room_chat_guest", lan_room),
+    Target::name("lan_room_host_options", lan_room),
+    Target::name("lan_room_own_options", lan_room),
+    Target::name("lan_room_guest_options", lan_room),
+    Target::name("lan_room_countdown", lan_room),
+    Target::name("lan_room_kicked", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -175,6 +216,396 @@ pub(super) fn lan(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::LanServers(0.0, false)))
+}
+
+/// Event Results after a race from the LAN lobby (#752), from a recorded results message: `_host` as the original's
+/// host frame (docs/evidence/lan-menus/23-results-host.jpg: the host's own row first), `_client` as its client frame
+/// (24: the client's row second), `_full` every ending (one that left, no finish, out of time, sat out),
+/// `_eight` eight players on the package's six rows. The host's Restart waits for #751, so both help bars show Continue.
+pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::lobby_results::{SatOutLine, result_rows};
+    use crate::online_net::ResultLine;
+    use ob_net_proto::{Activity, FinishStatus, RaceValue};
+    let car = |name: &str| game.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16);
+    let line = |player: u32, name: &str, car: Option<u16>, place: u8, status: FinishStatus, ms: Option<u32>| ResultLine {
+        player,
+        name: name.into(),
+        car,
+        place,
+        status,
+        value: ms.map(RaceValue::Time),
+        time_ms: ms,
+        flagged: false,
+    };
+    let rx8 = car("RX8");
+    let (lines, sat_out, me) = match cx.screen {
+        // Every ending on the six rows: a disconnected racer, one with no finish, one out of time, one that sat out.
+        "lobby_results_full" => (
+            vec![
+                line(1, "Night Rider", car("SKYLINE"), 1, FinishStatus::Finished, Some(61_240)),
+                line(2, "Apex", car("350Z"), 2, FinishStatus::Finished, Some(63_870)),
+                line(0, "NAME", rx8, 3, FinishStatus::DidNotFinish, None),
+                line(3, "Ghost", car("SUPRA"), 4, FinishStatus::Left, None),
+                line(4, "Rosa", car("GOLF"), 5, FinishStatus::TimedOut, None),
+            ],
+            vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::CareerRace }],
+            0,
+        ),
+        // Eight players on six rows: the local player, seventh, takes the sixth line.
+        "lobby_results_eight" => (
+            (1..=6u32)
+                .map(|p| line(p, &format!("Racer {p}"), car("RX8"), p as u8, FinishStatus::Finished, Some(60_000 + p * 1_250)))
+                .chain([line(0, "NAME", rx8, 7, FinishStatus::Finished, Some(69_990))])
+                .collect(),
+            vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::Shop }],
+            0,
+        ),
+        // The original's frames: two RX-8s in a drag race, both out with blown engines; the protocol carries no reason,
+        // so here they are a finish and a race without one.
+        _ => (
+            vec![line(0, "NAME", rx8, 1, FinishStatus::Finished, Some(13_420)), line(1, "JOIN", rx8, 2, FinishStatus::DidNotFinish, None)],
+            Vec::new(),
+            if cx.screen == "lobby_results_client" { 1 } else { 0 },
+        ),
+    };
+    let types = &game.game_data.car_types;
+    let (rows, player) = result_rows(&lines, &sat_out, Some(me), |c| types.get(usize::from(c)).map(|t| t.name.clone()));
+    let host = cx.screen != "lobby_results_client";
+    let r = screens::OnlineResults { rows, player, host, restart: crate::menus::lobby_results::RESTART_WIRED, opened: 0.0 };
+    Ok(Mode::Menu(Menu::LobbyResults(Box::new(r))))
+}
+
+/// The LAN tab's online dialog (online play on): Host Game / Join Game, the join code box with a code typed (with
+/// the keys up in `lan_online_code_keys`), the notice a second start gets and the first-use privacy notice
+/// (`lan_online_notice`).
+pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.settings.enh.pad.text_entry = true;
+    Ok(Mode::Menu(Menu::LanOnline(Box::new(lan_online_shot(cx.screen, shot_ms())))))
+}
+
+/// The dialog state a `lan_online_*` shot draws at `at` ms: opened by `lit_dialog_opened`, so the selected button's
+/// label is lit in the frame.
+pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online::LanOnline {
+    use crate::menus::lan_online::{LanOnline, LanPage};
+    let mut l = match screen {
+        "lan_online_choose" => LanOnline::new(0.0, LanPage::Choose),
+        "lan_online_notice" => {
+            let mut l = LanOnline::new(0.0, LanPage::Notice);
+            l.pending = Some(ob_net::session::Room::Host);
+            l
+        }
+        // A session of this game's own is held: Leave Game, no notice (#754).
+        "lan_online_in_game" => LanOnline::new(0.0, LanPage::InGame),
+        "lan_online_busy" => {
+            let mut l = LanOnline::new(0.0, LanPage::InGame);
+            l.notice = Some("A game started from the launcher is hosting a game. Leave it first.".into());
+            l
+        }
+        _ => {
+            let mut l = LanOnline::new(0.0, LanPage::Code);
+            l.field.paste("K7Q2-9XMB-RT47-AB");
+            if screen == "lan_online_code_keys" {
+                l.field.toggle_keys();
+            }
+            l
+        }
+    };
+    l.opened = lit_dialog_opened(at);
+    l
+}
+
+/// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
+/// an open, a racing and a code game and a row selected (`lan_lobby_list`), the join code box for a picked game over it
+/// (`lan_lobby_join`) and the Join code box (`lan_lobby_code`). The games are made up: no socket opens.
+pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let at = shot_ms();
+    let lobby = lan_lobby_shot(game, cx.screen, at);
+    Ok(match cx.screen {
+        "lan_lobby_join" | "lan_lobby_code" => {
+            use crate::menus::lan_online::{LanOnline, LanPage};
+            let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
+            if cx.screen == "lan_lobby_join" {
+                let row = &lobby.rows[lobby.selected];
+                l.target = row.addr.map(|a| (a, row.name.clone()));
+            }
+            l.field.paste("K7Q2-9XMB-RT47");
+            l.lobby = Some(Box::new(lobby));
+            Mode::Menu(Menu::LanOnline(Box::new(l)))
+        }
+        _ => Mode::Menu(Menu::LanLobby(Box::new(lobby))),
+    })
+}
+
+/// Create Game (#748), each screen as the player reaches it from the lobby: the name box (`lan_create_name`; with the
+/// on-screen keys up, `lan_create_name_keys`), Race Mode Select (`lan_create_mode`), Track Select on a Sprint
+/// (`lan_create_track`), Race Mode Options of a Circuit with Access "Join Code" and six players (`lan_create_options`)
+/// and the dialog refusing a race the game cannot run (`lan_create_refused`). No socket opens.
+pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::qr_options::LobbyRows;
+    let at = shot_ms();
+    let lobby = Box::new(lan_lobby_shot(game, "lan_lobby_empty", at));
+    // The name as the player would have it: the online name, then typed over.
+    game.online_play.notice_seen = true;
+    game.lan_create_name(lobby, 0.0);
+    if let Some(c) = game.online_play.create.as_mut() {
+        c.name = "Bayview Night".into();
+    }
+    if let Mode::Menu(Menu::LanOnline(l)) = &mut game.mode {
+        l.field.text = "Bayview Night".into();
+        if cx.screen == "lan_create_name_keys" {
+            l.field.toggle_keys();
+        }
+    }
+    match cx.screen {
+        "lan_create_name" | "lan_create_name_keys" => return Ok(take_mode(game)),
+        _ => {}
+    }
+    game.online_play.picking = true;
+    if cx.screen == "lan_create_mode" {
+        return Ok(game.icon_menu(MenuKind::QrMode));
+    }
+    if cx.screen == "lan_create_track" {
+        let mut qr = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("no sprint track")?;
+        qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
+        return Ok(Mode::Menu(Menu::QuickRace(qr)));
+    }
+    let mut qr = game.quick_track_select(screens::QrMode::Circuit, 0.0).context("no circuit track")?;
+    qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
+    game.quick.tracks = Some(qr);
+    if let Some(c) = game.online_play.create.as_mut() {
+        c.rows = LobbyRows { by_code: true, max_players: 6 };
+    }
+    let mut options = game.lan_create_options(screens::QrMode::Circuit, 0.0);
+    if cx.screen == "lan_create_options" {
+        // The selected row's highlight pulses as a dialog's button does: lit 400 ms after the focus came.
+        if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
+            o.opened = lit_dialog_opened(at);
+            o.moved = o.opened;
+        }
+        return Ok(options);
+    }
+    // A Circuit on a track this game does not have (as a record from another game's data would name).
+    let ty = ob_menus::frontend::quick_race::race_type(screens::QrMode::Circuit);
+    game.settings.qr[ty].track = 9999;
+    let Mode::Menu(Menu::QrOptions(o)) = options else { anyhow::bail!("no options screen") };
+    game.lan_create_finish(screens::QrMode::Circuit, o);
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = lit_dialog_opened(at);
+    }
+    Ok(take_mode(game))
+}
+
+/// The Game Room (#749) with a made-up room (no socket opens): the host's view with a guest not ready, Start Race
+/// greyed and the host's own row focused as frame 11 (`lan_room_host`); the same once the guest is ready, Start Race
+/// focused (`lan_room_host_ready`); a guest's view, its own row focused (`lan_room_guest`); a ready guest, Cancel Ready
+/// focused as frame 13 (`lan_room_guest_ready`); eight players, scrolled to the last (`lan_room_full`); the host's leave
+/// question (`lan_room_leave`); the car select opened from the room (`lan_room_car`). #750: the host's options on the
+/// guest's row, Kick Player focused (`lan_room_host_options`), on its own row (`lan_room_own_options`), a guest's
+/// options on the host's row with the host muted (`lan_room_guest_options`), the Start's countdown running
+/// (`lan_room_countdown`), and a kicked game's dialog over the lobby (`lan_room_kicked`).
+pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::{GameRoom, RoomFocus};
+    use ob_net_proto::{Access, Lobby, LobbySetup, LobbyState, PlayerInfo, Profile, RaceMode, RaceSetup, RoomState};
+    let at = shot_ms();
+    let lobby = Box::new(lan_lobby_shot(game, "lan_lobby_list", at));
+    let car = |name: &str| game.game_data.car_types.iter().position(|t| t.name == name).unwrap_or(0) as u16;
+    let names = ["Host", "Guest", "Nightrider", "Kenji", "Rachel", "Caleb", "Samantha", "Eddie"];
+    let cars = ["RX8", "350Z", "SKYLINE", "LANCEREVO8", "IMPREZAWRX", "CIVIC", "ECLIPSE", "G35"];
+    let full = cx.screen == "lan_room_full";
+    let n = if full { 8 } else { 2 };
+    let guest_ready = matches!(cx.screen, "lan_room_host_ready" | "lan_room_guest_ready" | "lan_room_countdown");
+    let players = (0..n)
+        .map(|i| PlayerInfo {
+            id: 10 + i as u32,
+            profile: Profile { name: names[i].into(), car: car(cars[i]), color: 0 },
+            slot: i as u8,
+            activity: Default::default(),
+            state: if i > 0 && (guest_ready || full) { LobbyState::Ready } else { LobbyState::NotReady },
+        })
+        .collect();
+    let track = {
+        let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().filter(|&t| game.game_data.career.tracks[&t].reversible).collect();
+        t.sort_unstable();
+        t.first().copied().unwrap_or(0)
+    };
+    let setup = LobbySetup {
+        name: "Bayview Night".into(),
+        race: RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 },
+        max_players: if full { 8 } else { 4 },
+        access: Access::Open,
+    };
+    let room = RoomState { room: "lan".into(), host: 10, players, race: Default::default(), lobby: Some(Lobby { setup, countdown: None }) };
+    let guest = cx.screen.starts_with("lan_room_guest") || cx.screen == "lan_room_car";
+    if cx.screen == "lan_room_countdown" {
+        // Four seconds left of the room's countdown (the game follows it on its ticks).
+        let c = crate::online_lobby::LobbyCountdown { number: 1, release_us: 0, ticks_left: 240, released: false };
+        game.online_play.lobby_countdown = Some(c);
+    }
+    game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    let mut r = GameRoom::new(lobby, 0.0);
+    r.focus_since = lit_dialog_opened(at);
+    r.focus = match cx.screen {
+        "lan_room_host" => RoomFocus::Row(0),
+        "lan_room_guest" => RoomFocus::Row(1),
+        "lan_room_full" => RoomFocus::Row(7),
+        "lan_room_host_options" => RoomFocus::Row(1),
+        "lan_room_own_options" | "lan_room_guest_options" => RoomFocus::Row(0),
+        _ => RoomFocus::Button,
+    };
+    if full {
+        r.top = 2;
+    }
+    game.mode = Mode::Menu(Menu::LanRoom(Box::new(r)));
+    if cx.screen.starts_with("lan_room_chat") {
+        lan_room_chat_shot(game, cx.screen);
+    }
+    match cx.screen {
+        "lan_room_leave" => {
+            // The room's frame is up first, so the garage's scene stays under the question (as in play).
+            game.garage_update();
+            game.menu_key(Key::Back)?;
+            if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                d.opened = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_car" => {
+            if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode {
+                r.focus = RoomFocus::Row(1);
+            }
+            game.menu_key(Key::Accept)?;
+        }
+        "lan_room_host_options" | "lan_room_own_options" | "lan_room_guest_options" => {
+            if cx.screen == "lan_room_guest_options" {
+                // The shot has no session: the guest's mute is set on the room's options as the view would show it.
+                game.menu_key(Key::Accept)?;
+                if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                    && let Some(o) = r.options.as_mut()
+                {
+                    o.items = vec![ob_menus::frontend::screens::RoomOption::Mute(true)];
+                }
+            } else {
+                game.menu_key(Key::Accept)?;
+            }
+            if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                && let Some(o) = r.options.as_mut()
+            {
+                o.since = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_kicked" => {
+            // The lobby the room returns to, with the dialog over it (no search is started for the shot).
+            let back = Mode::Menu(Menu::LanLobby(Box::new(lan_lobby_shot(game, "lan_lobby_list", at))));
+            game.mode = game.lan_room_kicked_dialog(back);
+            if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                d.opened = lit_dialog_opened(at);
+            }
+        }
+        _ => {}
+    }
+    Ok(take_mode(game))
+}
+
+/// The Game Room's chat box (#757) filled for a shot: a short talk with a join and a mute note (`lan_room_chat`), a long
+/// one with wrapped lines, the history scrolled and text that holds control characters and `^` (`lan_room_chat_long`), a
+/// line being typed (`lan_room_chat_typing`), the on-screen keys up (`lan_room_chat_keys`), a guest's view
+/// (`lan_room_chat_guest`).
+fn lan_room_chat_shot(game: &mut Game, screen: &str) {
+    use ob_menus::frontend::screens::ChatKind::*;
+    game.online_play.chat.shot = true;
+    let c = &mut game.online_play.chat.chat;
+    c.push(Join, "", "Kenji joined");
+    c.push(Say, "Kenji", "anyone up for a sprint round Bayview?");
+    c.push(Mine, "Host", "yes, pick your car and press Ready");
+    c.push(Say, "Guest", "ready in a moment");
+    if screen == "lan_room_chat_long" {
+        c.push(Say, "Nightrider", "this is a very long line to see how the chat wraps it onto the next rows of the box without running over the edge of the panel at all");
+        c.push(Say, "Eddie", &"W".repeat(70));
+        c.push(Say, "Rachel", "hi^there\u{1b}[31m control characters and the caret never reach the screen\u{7}");
+        c.push(Note, "", "Samantha is muted");
+        c.push(Leave, "", "Caleb left");
+        c.scroll_by(true, 2);
+    }
+    if screen == "lan_room_chat_typing" {
+        c.focused = true;
+        "see you on the grid".chars().for_each(|ch| {
+            c.field.type_char(ch);
+        });
+    }
+    if screen == "lan_room_chat_keys" {
+        c.focused = true;
+        "gl hf".chars().for_each(|ch| {
+            c.field.type_char(ch);
+        });
+        c.toggle_keys();
+    }
+    if screen == "lan_room_chat_guest" {
+        game.online_play.chat.hidden.insert(12);
+    }
+}
+
+/// The screen a shot's set-up left up (the shot puts it back as its mode).
+fn take_mode(game: &mut Game) -> Mode {
+    let placeholder = game.icon_menu(MenuKind::Main);
+    std::mem::replace(&mut game.mode, placeholder)
+}
+
+/// The lobby a `lan_lobby_*` shot draws at `at` ms (the focused button's pulse started 400 ms before).
+pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::LanLobby {
+    use ob_net::discovery::{FoundGame, LanGame, LanPhase};
+    use ob_net_proto::{Access, RaceMode};
+    let mut l = screens::LanLobby::new(0.0);
+    l.focus_since = lit_dialog_opened(at);
+    if screen == "lan_lobby" {
+        return l;
+    }
+    // The empty list with a refusal's words over it (#754): what a joiner reads after a full room or a wrong code.
+    if screen == "lan_lobby_refused" {
+        l.found(Vec::new());
+        l.notice = Some("The room is full (2 players at most).".into());
+        return l;
+    }
+    let tracks: Vec<u32> = {
+        let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().collect();
+        t.sort_unstable();
+        t.into_iter().map(u32::from).collect()
+    };
+    let track = |i: usize| tracks.get(i * 7 % tracks.len().max(1)).copied().unwrap_or(0);
+    let game_at = |i: u8, name: &str, mode, racers, phase, access| FoundGame {
+        addr: std::net::SocketAddr::from(([192, 168, 1, 20 + i], 27020)),
+        game: LanGame { name: name.into(), mode, track: track(usize::from(i)), racers, max_players: 4, phase, access },
+        answer_ms: Some(1 + u32::from(i)),
+    };
+    let found = if screen == "lan_lobby_empty" {
+        Vec::new()
+    } else {
+        vec![
+            game_at(0, "Bayview Night", RaceMode::Circuit, 1, LanPhase::Waiting, Access::Open),
+            game_at(1, "Drift Kings", RaceMode::Drift, 3, LanPhase::Racing, Access::Open),
+            game_at(2, "Friends only", RaceMode::Sprint, 2, LanPhase::Waiting, Access::Code),
+            game_at(3, "Street X", RaceMode::StreetX, 4, LanPhase::Countdown, Access::Open),
+        ]
+    };
+    l.found(game.lan_lobby_rows(&found));
+    if screen != "lan_lobby_empty" {
+        l.focus = screens::LobbyFocus::List;
+        l.selected = 2.min(l.rows.len().saturating_sub(1));
+    }
+    l
+}
+
+/// The shot's front-end time, ms (NFSU2_SHOT_MS, default 5000).
+fn shot_ms() -> f32 {
+    std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0)
+}
+
+/// When a dialog shot at `at` ms opens its dialog. The selected button's label runs the dialog's HIGHLIGHT script
+/// (GenericDialog_* labels, 0x249DB7B7: 1200 package ms, looping): its alpha goes 0 → 255 by 440, holds to 760 and
+/// fades back to 0 at 1200, once a second of real time. The original does the same (observed under Wine on the
+/// Quick Race Transmission question: "Auto" is gone at the trough). Opened at 0, the default 5000 ms is 6000 package
+/// ms = 5 × 1200, exactly the trough, and the label is not drawn; opened 400 ms before the frame (480 package ms) it
+/// is fully lit whatever NFSU2_SHOT_MS is.
+pub(crate) fn lit_dialog_opened(at: f32) -> f32 {
+    (at - 400.0).max(0.0)
 }
 
 pub(super) fn controls(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
@@ -333,6 +764,20 @@ pub(super) fn mc_name(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::McMain(m)))
 }
 
+/// The name editor with On-Screen Keys and Paste on and the keys up (`mc_name_keys_lower`: Shift pressed, the
+/// focus on the second row).
+pub(super) fn mc_name_keys(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.settings.enh.pad.text_entry = true;
+    let Mode::Menu(Menu::McMain(mut m)) = mc_name(game, cx)? else { anyhow::bail!("MC_Main") };
+    m.toggle_osk();
+    if cx.screen == "mc_name_keys_lower" {
+        m.key(Key::Down, 0.0);
+        m.key(Key::Right, 0.0);
+        m.osk.as_mut().context("the keys")?.upper = false;
+    }
+    Ok(Mode::Menu(Menu::McMain(m)))
+}
+
 /// Circuit's track list, as capture.py reaches it in the original.
 pub(super) fn quickrace(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::QuickRace(game.quick_track_select(screens::QrMode::Circuit, 0.0).context("no circuit track")?)))
@@ -450,6 +895,10 @@ pub(super) fn qrtrans(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     game.garage_request();
     game.menu_key(Key::Accept)?;
     anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::Dialog(..))), "the Transmission question");
+    // The selected button's label blinks: see `lit_dialog_opened`.
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = lit_dialog_opened(shot_ms());
+    }
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }
 
@@ -614,10 +1063,8 @@ pub(super) fn trial_verdict(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     trials_sample(game);
     let text = "Your time 0:48.866 is on the board, verified: the server re-drove your inputs and got the same run.";
     let ok = game.label(0x0639, "OK");
-    // The selected button's label blinks (the original's highlight script, about once a second): opened 400 ms
-    // before the frame, the label is in its lit half whatever NFSU2_SHOT_MS is.
-    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
-    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], (at - 400.0).max(0.0));
+    // The selected button's label blinks: see `lit_dialog_opened`.
+    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], lit_dialog_opened(shot_ms()));
     Ok(dialog_over(Mode::Menu(Menu::Dialog(d, vec![game.trial_board_mode()])), true, None))
 }
 
@@ -626,10 +1073,9 @@ pub(super) fn trial_verdict(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 pub(super) fn trial_notice(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     trials_sample(game);
     let mut m = if cx.screen.ends_with("_kept") { game.notice_second() } else { game.notice_first() };
-    // The selected button's label blinks: opened 400 ms before the frame, it is in its lit half whatever NFSU2_SHOT_MS is.
-    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
+    // The selected button's label blinks: see `lit_dialog_opened`.
     if let Mode::Menu(Menu::Dialog(d, _)) = &mut m {
-        d.opened = (at - 400.0).max(0.0);
+        d.opened = lit_dialog_opened(shot_ms());
     }
     Ok(m)
 }
@@ -654,4 +1100,41 @@ pub(super) fn trial_board_long(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
         b.opened = 0.0;
     }
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strongest alpha of a dialog's quads in its highlight colour (HIGHLIGHT's base, B 0x8A G 0xF4 R 0xCC):
+    /// the selected button's label.
+    fn highlight_alpha(quads: &[Quad]) -> f32 {
+        let near = |a: f32, b: u8| (a - b as f32 / 255.0).abs() < 0.02;
+        quads
+            .iter()
+            .filter(|q| near(q.color[0], 0xCC) && near(q.color[1], 0xF4) && near(q.color[2], 0x8A))
+            .map(|q| q.color[3])
+            .fold(0.0, f32::max)
+    }
+
+    /// Every `lan_online_*` shot draws its selected button's label lit, at the default moment and others: the
+    /// label blinks fully out once a second as in the original (`lit_dialog_opened`), and a dialog opened at the
+    /// shot's clock zero met the default 5000 ms exactly at the trough (the Host Game button drawn without its label).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn lan_online_shots_show_the_selected_label() {
+        let game = Game::new().unwrap();
+        for screen in ["lan_online_choose", "lan_online_notice", "lan_online_code", "lan_online_code_keys", "lan_online_busy", "lan_online_in_game"] {
+            for at in [5000.0, 2000.0, 12345.0] {
+                let l = lan_online_shot(screen, at);
+                let a = highlight_alpha(&game.lan_online_dialog(&l, at).quads(&game.game_data.assets, at));
+                assert!(a > 0.95, "{screen} at {at} ms: the selected label's alpha {a}");
+            }
+        }
+        // The native trough the shots avoid: opened at 0, 5000 ms is 5 × 1200 package ms into HIGHLIGHT.
+        let mut l = lan_online_shot("lan_online_choose", 5000.0);
+        l.opened = 0.0;
+        let a = highlight_alpha(&game.lan_online_dialog(&l, 5000.0).quads(&game.game_data.assets, 5000.0));
+        assert!(a < 0.05, "the trough's alpha {a}");
+    }
 }

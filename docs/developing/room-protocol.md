@@ -1,0 +1,488 @@
+# The room protocol
+
+The wire protocol between a game and the server of a room it joins: the server a game runs when it hosts, or a
+standalone `ob-server`. Players, rooms, the lobby, races, the host's handover and the car poses. It is written from the
+code (`crates/ob-net-proto/src/msg.rs`, `validate.rs`, `codec.rs`, `lib.rs`; the client in `crates/ob-net/src/client.rs`;
+the server in `crates/ob-server/src/hub.rs`, `lobby.rs`, `chat.rs`, `race.rs`, `handover.rs`) and tested against it:
+`crates/ob-net-proto/tests/room_spec.rs` holds a golden vector for every message, a second encoder written from the
+rules below that must give the same bytes, the check that fails when a message changes without a version bump, and
+the schema check. `tests/fuzz.rs` throws random, mutated and cut bytes at every decoder and holds the lobby's fuzz
+cases; `crates/ob-server/tests/lobby.rs` holds the lobby's rules and `crates/ob-server/tests/chat.rs` the chat's. Verified play is a different protocol with its own
+version: [verified-protocol.md](verified-protocol.md). The room code's join exchange (before the first message below)
+is `crates/ob-net/src/pake.rs`.
+
+## Version rules
+
+| Version | Built in | ALPN | Digest of the vectors |
+|---|---|---|---|
+| 1 | 0.10.0 | `overbright/1` | (before this spec) |
+| 2 | 0.11 | `overbright/1` | (before this spec) |
+| 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
+| 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
+
+Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
+ride on its feature bits.
+
+The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
+the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
+and its bytes, in the test's order).
+
+- **`PROTOCOL_VERSION` is a single number** (a `u16`). Client and server must speak the same one. One change per
+  milestone: a release bumps it at most once.
+- **The hello and the version refusal never change.** `ClientMsg::Hello { version, build }` (variant 0) and
+  `ServerMsg::Refused(RefuseReason::VersionMismatch { server })` (variant 2, reason 0) have the same bytes in every
+  version, and the hello's text rule stays "any text without control characters". So a build of any version reaches
+  the version check: the server refuses another version with its own, and the game's dialog says which side is older
+  (`ob_net_proto::version_words`): "This game is older than the server (online version 4 here, 5 there): update
+  Overbright to play with it." or "The server is older than this game (online version 3 there, 4 here): it needs an
+  update to Overbright's current version." The room code's exchange starts with the version too (two bytes,
+  little-endian); a host with another version answers status 1 and its version, and the joiner's message says which
+  side is older the same way. Builds before version 4 show their own, older words.
+- **Feature bits ride on a version.** The server's hello offers its bits, the join says the client's; a feature is
+  used only when both have its bit, and a bit a side does not know is ignored (a later build of the same version).
+  No bit is reused across versions.
+- **The variant order of every enum is the wire format.** A new variant goes at the end; a changed field, a reordered
+  variant or a changed limit that alters an encoding bumps the version, adds a row with the new digest (the old row
+  stays) and gets new vectors. A release that shipped a version never changes its vectors.
+- **The ALPN names the transport, not the layout**: `overbright/1` stays across versions, so an older build reaches
+  the hello and is refused with words instead of failing the handshake.
+
+### Feature bits (version 4)
+
+| Bit | Value | What both sides then do |
+|---|---|---|
+| `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
+| `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
+
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY` and `CHAT`; each feature's change sets its bit. A server run
+with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
+(`ServerConfig::chat`, `ob-server --no-chat`); a client takes it when its game asks for it (`ClientOptions::chat`).
+The client keeps the server's bits from the hello (`Client::server_features`) and the bits both sides have
+(`Client::features`, `Client::chat_on`); the server keeps each player's.
+
+### What changed in version 4 (0.13, the lobby)
+
+- `ClientMsg::StageSetup(LobbySetup)` (14), `SetReady(bool)` (15), `Start` (16), appended.
+- `ErrorCode`: `NoLobby`, `NotAllReady`, `CountdownRunning`, `TrackNotInstalled`, `TrackNotForMode`, `BadLaps`,
+  `TooManyPlayers`, `TooFast`, appended.
+- `ClientMsg::Join` gains `features: u32` at its end; `ServerMsg::Hello` gains `features: u32` at its end.
+- `RoomState` gains `lobby: Option<Lobby>` at its end; `PlayerInfo` drops `in_race` for `slot: u8` and
+  `state: LobbyState` (`in_race()` is now Loading or Racing).
+- All remote text follows the native font's rule (below); a room state, a race's load and its results hold at most
+  `MAX_ROOM_PLAYERS`.
+- Typed chat behind the `CHAT` bit (#756): `ClientMsg::Chat { text }` (17), `ChatKey(KeyProof)` (18),
+  `ChatMute { player, muted }` (19); `ServerMsg::Chat { player, text }` (16), `ChatRefused(ChatRefusal)` (17),
+  `ChatMuted { players }` (18); all appended.
+- What each player is doing (#767): `Activity` gains `CareerRace` (3), `Shop` (4), `Scene` (5), `Menus` (6);
+  `ClientMsg::SetActivity(Activity)` (20) and `RaceEvent::SatOut { player, activity }` (4), appended; `PlayerInfo`
+  gains `activity: Activity` at its end (below, "Busy players").
+- The host's Kick (#750): `ClientMsg::Kick { player }` (21) and `RemovedReason::Kicked` (1), appended (below, "The
+  lobby").
+
+## Transport and framing
+
+- QUIC with TLS 1.3, ALPN `overbright/1`. A joiner with a room code proves the code's secret first (`pake.rs`); a
+  joiner with a long code pins the host's certificate.
+- One **bidirectional stream**, opened by the client, carries the control messages both ways as **frames**: a `u16`
+  little-endian length, then that many bytes of one message. A frame announcing more than `MAX_CONTROL` bytes ends the
+  stream; the header is not counted in the cap.
+- **Datagrams** carry what may be lost (poses, clock sync): one message per datagram, at most `MAX_DATAGRAM` bytes.
+- A decoded message must consume its frame or datagram exactly, be well formed, and pass the validators below. The
+  server counts a message that fails as a strike and removes a client after `max_strikes`; a frame header past the
+  cap ends the connection at once.
+
+### How values are encoded (the second encoder's rules)
+
+[postcard](https://docs.rs/postcard) version 1:
+
+| Type | Bytes |
+|---|---|
+| `u8`, `i8` | one byte (`i8` two's complement) |
+| `u16`, `u32`, `u64` | LEB128 varint, 7 bits a byte, low bits first, the high bit set while more follow |
+| `f32` | 4 bytes, IEEE 754 little-endian |
+| `bool` | one byte, 0 or 1 (anything else is malformed) |
+| `String`, `Vec<T>` | the length as a varint, then the UTF-8 bytes, or the items one after another |
+| `[u8; N]` | exactly N bytes, no length |
+| `Option<T>` | 0, or 1 followed by the value |
+| `(A, B)`, struct | the fields in order, no names, no padding |
+| enum | the variant's index (declaration order, from 0) as a varint, then its fields |
+| `SocketAddr` | 0 then the 4 IPv4 bytes, or 1 then the 16 IPv6 bytes; then the port as a varint |
+
+## Limits
+
+Protocol limits: a sender keeps to them, a receiver refuses what is past them. The test checks this table against the
+constants.
+
+| Constant | Value | What it caps |
+|---|---|---|
+| `MAX_CONTROL` | 4096 | bytes of one control message (a frame's payload) |
+| `MAX_DATAGRAM` | 512 | bytes of one datagram |
+| `NAME_CHARS` | 24 | a player's name, characters |
+| `ROOM_CHARS` | 24 | a room's name, characters |
+| `GAME_NAME_CHARS` | 24 | a lobby game's name, characters |
+| `TEXT_CHARS` | 120 | a reason's text, the client's build |
+| `MAX_ROOM_PLAYERS` | 8 | players in a room, a race's load and its results (a race grid has eight slots) |
+| `MAX_PLAYERS` | 16 | players in a handover roster, names in a barred list |
+| `MAX_REACH_ADDRS` | 4 | addresses a player gives for a handover |
+| `MAX_PHRASE` | 1023 | the highest quick-chat phrase |
+| `MAX_LAPS` | 50 | laps of a picked race |
+| `LOBBY_MAX_LAPS` | 10 | laps of a lobby's staged race (the native Quick Race's Laps row, 1 to 10) |
+| `MAX_COUNTDOWN_TICKS` | 1800 | the Start's countdown, 1/60 s ticks (30 s) |
+| `MAX_RACE_MS` | 3600000 | a reported finish time |
+| `MAX_SCORE` | 100000000 | a reported score |
+| `CHAT_CHARS` | 120 | a chat line, characters |
+| `MAX_MUTED` | 8 | players a room's mute list names |
+
+The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
+is 657 bytes (`tests/fuzz.rs` measures it).
+
+### Remote text (version 4)
+
+Every text that crosses the network in this protocol (player, room and game names, the names of the barred list and of
+`LetRejoin`, the reasons of `Refused(Other)` and `Kicked(Other)`) holds only characters the native front-end fonts
+draw: U+0020 to U+007E and U+00A1 to U+00FF without U+00AD. Traced from the shipped fonts (LANGUAGES/English.bin, chunk
+0x30201: font_arial, conduitmditc_tt14i and font_conduitmditctt38bi have glyphs for U+0020 to U+007E and U+00A0 to
+U+00FF). The no-break space and the soft hyphen are left out (a name made of them could pass for another). `^` is left
+out too: the front end's string drawing (0x51C110) starts a new line at `^` as at a line break, so a name holding one
+would break the line wherever it is drawn (traced: the original's own entry filter, 0x4FF310, takes no `^` in any box
+kind, so no native name holds one). One rule for every remote text, chat included. No control
+characters, no line breaks, no direction overrides, no zero-width characters, nothing outside Latin-1. Names are not
+empty and have no space at either end. A receiver draws remote text as text only: never a link, a command or markup.
+The hello's build string keeps the old rule (no control characters), because a build of another version must reach the
+version check.
+
+### No game data
+
+No message carries game data or a pointer to it: tracks and cars are named by the game's own numbers (the track
+number of the career table, the car type number), and a receiver refuses a number its own game data does not have.
+The schema check (`no_message_carries_a_blob_url_or_path`) reads the message source and fails on a byte blob
+(`Vec<u8>` and the like), a path or URL type, a text field named like a file, path, URL, texture or image, a byte
+array past 32 bytes (keys, tokens and fingerprints are 16 or 32), and on any text field not in its reviewed list.
+
+## A session
+
+1. The client opens the stream and sends `Hello { version, build }`.
+2. The server answers `Hello { version, server_time_us, pose_hz, features }`, or `Refused(VersionMismatch { server })`
+   and closes.
+3. The client sends `Join { room, profile, resume, features }`. The server answers `Joined { player, token }` and
+   the room state, or `Refused(..)` (full, name taken, bad name, removed) and closes. The first player in a room is its
+   host; when the host leaves, the next in join order is.
+4. In the room: profile changes, quick chat, typed chat (a chat game proves its key first, `ChatKey`), the lobby,
+   races, the handover messages; poses and clock pings as datagrams. `Leave` goes back to step 3 on the same connection.
+
+## The lobby (version 4)
+
+A room becomes a lobby game when its host stages one. The server keeps every rule; a game shows what the room state
+says.
+
+- **Staging.** `StageSetup(LobbySetup { name, race, max_players, access })`, from the host only (`NotHost`), not while
+  a race runs (`RaceBusy`). The decoder checks the ranges: a name of 1 to 24 native characters; laps 1 to 10 for the
+  lapped modes (Circuit, URL, Street X, Drift) and exactly 1 for Sprint and Drag; the race options' known bits only;
+  2 to 8 players. A server with track data (a game that hosts, or `ob-server --game-dir`) also checks the track: one
+  it does not have is `TrackNotInstalled`, one whose flags do not give it the mode (the Quick Race list's test,
+  0x4987C0) is `TrackNotForMode`, reverse on a one-way track is `BadRace`. A size below the players already in the
+  room is `TooManyPlayers`. A changed race takes every ready mark back and stops a countdown; a changed name, size or
+  access does not. `access` is `Open` (anyone who finds the game) or `Code` (only with the join code).
+- **Slots.** Every player holds a slot 0 to 7, unique in the room, the lowest free one when it joins: the grid slot it
+  starts from and the row the Game Room shows it on. A room takes at most the server's room size, eight, and the
+  game's size; one more is `Refused(RoomFull)`.
+- **Ready.** `SetReady(bool)` is always the sender's own mark: the message names no player, so a ready flag for another
+  slot cannot be sent (bytes after it make the frame `Trailing`). Without a lobby game: `NoLobby`; while the sender
+  races: `RaceBusy`. Not ready while the countdown runs stops it; the host's own "not ready" is its cancel.
+- **Start.** `Start` from the host only, when every other player is ready (`NotAllReady`); the host counts as ready.
+  The server puts a `Countdown { number, from_us, ticks }` in the room's lobby (`ticks` from the server's
+  `lobby_countdown_ticks`, default 300 = 5 s; inferred: the native waiting screen UI_OLPreRaceStart is traced in #740). A Start while one
+  counts down is `CountdownRunning` and does not restart it; a new countdown has a new `number`, so a repeated room
+  state never restarts what a game shows. The host leaving stops it.
+- **Tick release.** The countdown ends at `release_us = from_us + ticks × 1,000,000 / 60` (rounded down; 60 ticks are
+  exactly 1 s) on the server clock. A game releases it on the first tick of its fixed 1/60 s step whose server time is
+  at or after `release_us`, so it ends on the same tick at 30, 60, 120 and 200 fps. The server, on its first tick at
+  or after it, loads the staged race for the players that are ready (`RaceEvent::Load`); a player who came in during
+  the countdown waits in the room for the next race. From there the race runs as every online race does: load,
+  `RaceReady`, the server's `Countdown { go_at_us }`, finish reports, `Results`.
+- **Lobby states.** Each player's `state` in the room state: `NotReady`, `Ready`, `Loading` (the race is loading and
+  its game has not said `RaceReady`), `Racing` (loaded, counting down or driving), `Results` (its race ended; it stays
+  there until it marks itself ready or not ready). After a race every racer's ready mark is cleared.
+- **Rate.** `StageSetup`, `SetReady` and `Start` share an allowance per player (`lobby_burst` 8 per `lobby_window_us`
+  4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. The room
+  states of `SetActivity` take from the same allowance (below). All
+  control messages are also under the connection's general limit (15 a second, a burst of 30).
+- **Kick.** `Kick { player }` from the host only (`NotHost`), for another player of the room (the host itself, or a
+  player not in the room, is ignored); it takes from the host's lobby allowance. The server sends the player
+  `Removed(Kicked)`, takes it out of the room (its connection may join another room; in a running race its result is
+  "left", as for any leave), and refuses it in this room by its name (any case) and its connection
+  (`Refused(Removed)`) for the rest of the room's life: the same list as a removal for flagged results, which the host
+  gets as `Barred { names }` (at most `MAX_PLAYERS` names, the oldest goes) and can lift with `LetRejoin { name }`.
+  A running countdown runs on for the players that are still ready. The bar holds the name, not a key: a kicked player
+  that comes back under another name and a new connection is a new player (the join code is still needed).
+
+## Busy players (version 4, #767)
+
+A host's race pick never pulls a player out of what it is doing: only players in free roam are loaded.
+
+- **Activity.** Each game says what its player is doing with `SetActivity(Activity)` on the control stream, once after
+  the join and whenever it changes (the pose carries it too, for drawing): `FreeRoam`; `Racing` (in the room's own
+  race); `Paused` (free roam's own pause, its map or statistics); `CareerRace` (a race of its own: a career event, a
+  challenge, Quick Race, with its pause, results and reward); `Shop` (a shop, the garage, a car lot and their
+  screens); `Scene` (a shop's drive-in, a story scene, a movie, a magazine shoot); `Menus` (any other screen). The
+  server keeps the newest value and shows it in the room state (`PlayerInfo::activity`); a player is `FreeRoam` until
+  it says otherwise. A game sends a change at most every 15 ticks of its 1/60 s step (a quarter second), the newest
+  value, so it is the same at any frame rate.
+- **The pick.** When a race is loaded (the host's `PickRace`, or a lobby countdown that ran out), only the players in
+  `FreeRoam` or `Paused` are in `Load.racers`. Right after the load the whole room gets `RaceEvent::SatOut { player,
+  activity }` once for each other one; the race does not wait for them (no load time-out) and the results do not
+  list them. With nobody left to load there is no race; the room still gets the `SatOut` notes. A game that is busy
+  when a load comes does not answer it either (its own check), and says so to its player.
+- **No `FinishStatus` for it.** A player that sat out is not a racer, so it has no line in the results (it is never
+  shown as "left"); the `SatOut` note is where the room learns why.
+- **Rate.** The value is kept at once, every time. The room state a change makes for everybody takes from the
+  player's lobby allowance (`lobby_burst`, shared with `StageSetup`, `SetReady` and `Start`); past it the value goes
+  out with the next room state, at the latest when the allowance has a message again. No error is sent. A repeat of
+  the value it has makes nothing. All control messages are also under the connection's general limit.
+- **Trust.** The activity is the player's claim about itself: a wrong one only costs that player the race (it sits
+  out) or a load its game does not answer (counted out after the load time-out, as before). It cannot make anybody
+  else sit out. A game shows a `SatOut` note only for a player in its room state, with the words of a known activity.
+
+## The local network's questions (port 27021)
+
+Not part of the room protocol's stream: plain UDP datagrams on `DISCOVERY_PORT` (27021), answered by a server that
+has discovery on (a game that hosts; `Server::discovery`). Written from `crates/ob-net/src/discovery.rs` and tested
+there (sizes, the private-address rule, floods, fuzz) and in `crates/ob-server/tests/network.rs` and `lobby.rs`.
+The original game's LAN search (UDP 9999, 384-byte packets, [lan-online-flow.md](../notes/front-end/lan-online-flow.md))
+is a different format on a different port; the two never answer each other.
+
+| Datagram | Bytes |
+|---|---|
+| Room-part question | `OBJ?2`, nonce (4), room part (3, big-endian): exactly 12 |
+| Room-part answer | `OBJ!2`, the question's nonce (4), listening port (`u16` big-endian): 11 |
+| Lobby query (#744) | `OBL?4`, nonce (4), zeros to exactly 64 bytes |
+| Lobby answer | `OBL!4`, the query's nonce (4), listening port (`u16` BE), state (1), mode (1), track (`u32` BE), racers (1), size (1), name length (1), the name (one byte a character, Latin-1): 20 to 44 |
+
+- **State byte**: bits 0-1 the phase (0 waiting in the room, 1 the Start's countdown, 2 a race loading or running;
+  3 is malformed), bit 7 set when joining needs the join code (`Access::Code`); any other bit is malformed. **Mode**:
+  `RaceMode`'s order (0 Sprint, 1 Circuit, 2 URL, 3 Street X, 4 Drag, 5 Drift); anything else is malformed.
+- **What is said**: the first room (by name) with a lobby game and at least one player: its name, mode, track,
+  racers (players in the room) and size (the lobby's size within the server's own cap), the phase and the access.
+  Nothing about the players. Without a lobby game the query has no answer; the server updates what it answers every
+  tick (50 ms).
+- **Sizes**: a question of another length (truncated or oversized, by even one byte) is not a question; the query's
+  padding must be zero. The longest lobby answer is 44 bytes, the query 64: an answer is never larger than its
+  question (a compile-time check, and a test with the longest name).
+- **Who is answered**: private addresses only (IPv4 10/8, 172.16/12, 192.168/16, loopback, link-local; IPv6
+  unique-local, link-local, loopback; port not 0). Both questions share one limiter: per address a burst of 4 and
+  then 1 a second, in all a burst of 32 and 16 a second, at most 64 addresses remembered (one quiet for 10 s is
+  forgotten). A datagram that is not a question uses no allowance.
+- **The asker** (`find_games`) opens one socket (counted by `ob_net::network_attempts`), sends the one query to the
+  broadcast address and to this machine, and keeps answers only from private addresses, with its nonce, that pass
+  every check: the name follows the remote-text rule (as `LobbySetup`'s validator checks it), the size is 2 to 8,
+  racers 1 to the size, the port not 0, and the length matches the name's. One game per address and port, at most
+  32. The game drops a game whose track its own data does not have.
+
+## Chat (version 4, the `CHAT` feature bit)
+
+Typed chat in a room. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
+code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size, mutes or bans.
+
+- **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it
+  never receives a chat line or a mute list, and its `Chat` is refused (`ChatRefused(Off)`); so is every `Chat` on a
+  server that offers no chat.
+- **The line.** `Chat { text }`: 1 to `CHAT_CHARS` (120) characters, each one the native font draws and not `^` (the
+  remote text rule above, which is the same for every text): one line of text, no codes. No space at either end, no two spaces in a row. The decoder
+  refuses anything else (a malformed message: a strike, and `max_strikes` of them remove the client), so the server
+  relays only clean lines. A game cleans what its player typed before sending (`ob_net_proto::chat_clean`: control
+  characters, line breaks, direction marks, zero-width and other characters the font does not draw are dropped, runs
+  of spaces made one, the line cut to 120 characters); a receiver never cleans for the sender, it refuses. A line is
+  drawn as text only: never a link, a command, an image or markup.
+- **The key.** Mutes and bans hold a key, not a name (a name can change). After `Joined`, a game that takes chat sends
+  `ChatKey(KeyProof { key, sig_r, sig_s })`: an Ed25519 public key and its signature (R, S) of the connection's
+  binding, `"overbright room chat key v4"`, a zero byte and 32 bytes the TLS exporter of this QUIC connection gives
+  for the label `EXPORTER-overbright-room-chat-key` (`ob_net::player_key::prove_room_key`). Only an end of this
+  connection can make that signature, so a key cannot be replayed on another connection or claimed for somebody
+  else (a stolen key could otherwise take over the real holder's mutes, or get the real holder banned). A bad signature is a strike;
+  a second, different key on the same connection is ignored. Until a key is proven, `Chat` is
+  `ChatRefused(NoKey)`. The key is never shown to the other players (`Chat` names the sender by its player number),
+  so it does not follow a player from room to room. A game may make a new key per connection or keep one per server
+  (the verified-play key store); a player with a new key is a new player to bans and mutes.
+- **Rate.** Each player has a chat allowance of its own (`chat_burst` 4 lines per `chat_window_us` 8 s, refilling
+  evenly): past it, `ChatRefused(TooFast)`. It is separate from the lobby's allowance, so chatting never takes a
+  ready mark's or a Start's turn, and chat is also under the connection's general limit (15 control messages a
+  second, a burst of 30; a client that keeps sending past it is removed).
+- **Mute.** `ChatMute { player, muted }` from the host only (`Error(NotHost)`), for another player of the room. The
+  server holds the mute by the player's number and its key (a muted player that leaves and comes back under the same
+  key stays muted); a muted player's lines are refused (`ChatRefused(Muted)`) and reach nobody. The room's chat
+  players get `ChatMuted { players }` (the muted players now in the room) when it changes; a joiner gets it when it
+  is not empty. A room keeps at most 32 muted keys (the oldest goes); mutes end with the room and do not move with a
+  handover. Hiding another player's lines for oneself only is the receiving game's business, not the server's.
+- **Ban.** The server's operator bans keys from chat (`ServerConfig::chat_bans`, `ob-server --chat-ban
+  FINGERPRINT`, the fingerprint as `ob_net::player_key::fingerprint_of` writes it): a banned key's lines are refused
+  (`ChatRefused(Banned)`) and reach nobody; the player can still race.
+- **Privacy.** The server keeps no chat line: it relays it and forgets it. It logs the key fingerprint a player chats under,
+  mutes and ban hits (player number and key fingerprint: what an operator bans by), never the text.
+- **The game's chat box (#757).** The game asks for `CHAT` always (`ClientOptions::chat`) and shows the box only when the
+  join took it (`Client::chat_on`). A line from the connection is cleaned again before it is drawn
+  (`online_net::clean_remote_chat`, `ob_menus::frontend::screens::chat_safe`: native-font characters, no `^`, 120 / 24
+  characters); join and leave lines come from the room state's player list; the host's mute is `ChatMute`, a guest's
+  mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
+  `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
+
+## The join code's lockout
+
+The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
+gets no more for 10 minutes; 5 wrong tries from all addresses together renew the code. A locked-out joiner gets status
+2 followed by the seconds to wait (`u16` little-endian, version 4), and its dialog says how long: "the host is not
+taking tries from here right now (too many wrong codes): try again in 10 minutes and ask the host for the current
+code".
+
+## The server-info query (version 4, feature `SERVER_QUERY`)
+
+A question to a server that is asked outside the join: is it there, does it speak this version, how full is it, what
+does its operator call it. It is not on the control stream (nothing has been joined) and not QUIC: one UDP datagram asks
+and one answers, on the server's own port, taken out before the QUIC layer reads it (`crates/ob-net/src/query.rs`).
+The layout is fixed-width, little-endian and not postcard; the code is `crates/ob-net-proto/src/query.rs` and the
+vectors are the last three of the table below (`query-*`, in the version's digest).
+
+| Datagram | Layout |
+|---|---|
+| question | `0x30`, `"OBQ"`, asker's protocol version `u16`, kind `u8` (1 = info), nonce 8 bytes, zero padding to at least 96 bytes (at most `MAX_DATAGRAM`) |
+| answer | `0x31`, `"OBQ"`, the server's protocol version `u16`, its feature bits `u32`, the question's nonce, players `u16`, most players `u16`, name length `u8`, the name (UTF-8) |
+
+- **No amplification.** The question is padded to 96 bytes; a shorter one gets no answer. The longest possible answer
+  (a 24-character name of two-byte characters, 71 bytes) is shorter than that, `answer()` never returns more bytes
+  than the question had, and the socket layer checks it once more before it sends. So a forged source address can make
+  the server send no more bytes than it was sent.
+- **Protocol values only.** Version, feature bits, players now (never above the most), the most, and the name when the
+  operator set one (`ob-server --name`; native-font text of at most 24 characters, else none). No address, key, room
+  name or player name. A received answer is checked the same way (length, nonce, name text, counts) before a screen
+  shows any of it.
+- **Silence for everything else.** Anything that is not exactly a well-formed padded question (wrong length, magic,
+  kind, non-zero padding) gets no answer and costs no allowance.
+- **Rate limit per source address.** An address (an IPv6 one by its /64) may ask 5 times at once and earns one back a
+  second; past it the question is dropped without an answer. All addresses together share 200 answers a second, and the
+  table of addresses is capped at 4096 (a full table drops new addresses before it forgets known ones).
+- **First bytes.** 0x30 and 0x31 are below 0x40 (QUIC always sets that bit), above the relay's types and outside the
+  hole-punch range 0x20 to 0x2F.
+- **Compatibility** is read from the version: the same version is compatible (and the shared feature bits are the ones
+  both have), another one is told in the same words as a version refusal ([`version_words`]: which side is older).
+  A server that does not answer is unreachable, an older build or one run with `--no-query`; the screen cannot tell
+  these apart and says "no answer".
+- **Asking** (`ob_net::query::ask`) sends the question up to three times within its wait and takes the first answer
+  from the address asked that repeats the nonce. It opens no QUIC connection and joins nothing.
+
+Tests: `crates/ob-net-proto/tests/query_fuzz.rs` (random and mutated bytes through both decoders and the server's
+whole rule, every question length from 0 to the datagram cap, name rules, the size rule), `crates/ob-server/tests/query.rs`
+(a real server on loopback: content, size on the wire, silence, the rate limit, the operator's switch, a join beside
+queries) and `src/query.rs` of both crates.
+
+## Messages and vectors
+
+Every message, error, refusal, kick reason, race event, lobby state and activity with its golden bytes and size (the payload,
+without the frame's 2-byte header). `PRINT_VECTORS=1 cargo test -p ob-net-proto --test room_spec -- --nocapture`
+prints them.
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello` | 5 | `0004026f62` |
+| `up-join` | 32 | `010172045a6fc3ab078090fe0701040909090909090909090909090909090902` |
+| `up-set-profile` | 11 | `02045a6fc3ab078090fe07` |
+| `up-say` | 3 | `03ac02` |
+| `up-pick-race` | 6 | `0401b51f0301` |
+| `up-race-ready` | 1 | `05` |
+| `up-finish-time` | 5 | `0600b2de03` |
+| `up-finish-score` | 4 | `06019423` |
+| `up-abort-race` | 1 | `07` |
+| `up-leave` | 1 | `08` |
+| `up-let-rejoin` | 4 | `09026379` |
+| `up-did-not-finish` | 1 | `0a` |
+| `up-reach` | 11 | `0b040100cb0071098cd301` |
+| `up-successor-key` | 17 | `0c07070707070707070707070707070707` |
+| `up-successor-ack` | 17 | `0d07070707070707070707070707070707` |
+| `up-stage-setup` | 18 | `0e094a6f27732067616d6501b51f03010401` |
+| `up-set-ready` | 2 | `0f01` |
+| `up-set-not-ready` | 2 | `0f00` |
+| `up-start` | 1 | `10` |
+| `up-chat` | 10 | `11086767205a6fc3ab21` |
+| `up-chat-key` | 97 | `12` then 32 × `05`, 32 × `06`, 32 × `07` |
+| `up-chat-mute` | 3 | `130201` |
+| `up-chat-unmute` | 4 | `13ac0200` |
+| `up-kick` | 3 | `15ac02` |
+| `up-activity-free-roam` | 2 | `1400` |
+| `up-activity-racing` | 2 | `1401` |
+| `up-activity-paused` | 2 | `1402` |
+| `up-activity-career-race` | 2 | `1403` |
+| `up-activity-shop` | 2 | `1404` |
+| `up-activity-scene` | 2 | `1405` |
+| `up-activity-menus` | 2 | `1406` |
+| `down-hello` | 8 | `0004c096b1021e01` |
+| `down-joined` | 18 | `010301010101010101010101010101010101` |
+| `refused-version` | 3 | `020004` |
+| `refused-server-full` | 2 | `0201` |
+| `refused-room-full` | 2 | `0202` |
+| `refused-name-taken` | 2 | `0203` |
+| `refused-bad-name` | 2 | `0204` |
+| `refused-protocol` | 2 | `0205` |
+| `refused-other` | 9 | `020606636c6f736564` |
+| `refused-removed` | 2 | `0207` |
+| `down-room-lobby` | 55 | `030172010201045a6fc3ab078090fe070001020202426f03010100040001094a6f27732067616d6501b51f030104010102c0a8a504ac02` |
+| `down-room-race` | 30 | `030172010101045a6fc3ab078090fe070003010201b51f0301c0a8a50400` |
+| `down-room-loading` | 11 | `030000000101b51f030100` |
+| `down-room-running` | 12 | `030000000301b51f03010100` |
+| `down-said` | 3 | `04020e` |
+| `down-race-load` | 10 | `050001b51f0301020102` |
+| `down-race-countdown` | 6 | `0501c0a8a504` |
+| `down-race-results` | 31 | `050201b51f0301040101000100e80700020201000103030200000404030000` |
+| `down-race-aborted` | 2 | `0503` |
+| `down-race-sat-out` | 5 | `0504ac0203` |
+| `kicked-malformed` | 2 | `0700` |
+| `kicked-rate-limit` | 2 | `0701` |
+| `kicked-timeout` | 2 | `0702` |
+| `kicked-replaced` | 2 | `0703` |
+| `kicked-server-closing` | 2 | `0704` |
+| `kicked-other` | 6 | `070503627965` |
+| `down-removed` | 2 | `0800` |
+| `down-removed-kicked` | 2 | `0801` |
+| `down-barred` | 5 | `0901026379` |
+| `down-be-successor` | 1 | `0a` |
+| `down-successor` | 29 | `0b010307070707070707070707070707070707020100cb0071098cd301` |
+| `down-successor-none` | 2 | `0b00` |
+| `down-handover-token` | 20 | `0ccdd70209090909090909090909090909090909` |
+| `down-handover-ready` | 2 | `0d03` |
+| `down-roster` | 46 | `0e056c6f62627901b42489cf15050102045a6fc3ab078090fe070404040404040404040404040404040401026379` |
+| `down-race-carry` | 60 | `0f0101b51f03010280dac4090180bbb02101c0bfed21010201010000cb8703a0c8b6210000010000803f000000400000404080bbb02100509a440103` |
+| `down-race-carry-none` | 2 | `0f00` |
+| `down-chat` | 11 | `1002086767205a6fc3ab21` |
+| `down-chat-muted` | 5 | `120202ac02` |
+| `down-chat-muted-none` | 2 | `1200` |
+| `chat-refused-off` | 2 | `1100` |
+| `chat-refused-no-key` | 2 | `1101` |
+| `chat-refused-too-fast` | 2 | `1102` |
+| `chat-refused-muted` | 2 | `1103` |
+| `chat-refused-banned` | 2 | `1104` |
+| `dg-up-pose` | 82 | `00ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |
+| `dg-up-ping` | 3 | `010964` |
+| `dg-down-pose` | 83 | `0002ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |
+| `dg-down-pong` | 5 | `010964c801` |
+| `error-not-in-room` | 2 | `0600` |
+| `error-not-host` | 2 | `0601` |
+| `error-race-busy` | 2 | `0602` |
+| `error-no-race` | 2 | `0603` |
+| `error-bad-finish` | 2 | `0604` |
+| `error-say-too-fast` | 2 | `0605` |
+| `error-name-taken` | 2 | `0606` |
+| `error-bad-race` | 2 | `0607` |
+| `error-not-successor` | 2 | `0608` |
+| `error-no-lobby` | 2 | `0609` |
+| `error-not-all-ready` | 2 | `060a` |
+| `error-countdown-running` | 2 | `060b` |
+| `error-track-not-installed` | 2 | `060c` |
+| `error-track-not-for-mode` | 2 | `060d` |
+| `error-bad-laps` | 2 | `060e` |
+| `error-too-many-players` | 2 | `060f` |
+| `error-too-fast` | 2 | `0610` |
+| `state-not-ready` | 21 | `030172010101045a6fc3ab078090fe070200000000` |
+| `state-ready` | 21 | `030172010101045a6fc3ab078090fe070201000000` |
+| `state-loading` | 21 | `030172010101045a6fc3ab078090fe070202000000` |
+| `state-racing` | 21 | `030172010101045a6fc3ab078090fe070203000000` |
+| `state-results` | 21 | `030172010101045a6fc3ab078090fe070204000000` |
+| `query-question` | 96 | `304f42510400010102030405060708` followed by 81 zero bytes |
+| `query-answer-named` | 32 | `314f4251040001000000010203040506070803004000094e696768742052756e` |
+| `query-answer-bare` | 23 | `314f425104000000000001020304050607080000080000` |

@@ -90,6 +90,7 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
 | Quit with Both Sticks | Off / On | Off |
 | Controls in Pause Menu | Off / On | Off |
 | Right Stick Shifting | Off / On | Off |
+| On-Screen Keys and Paste | Off / On | Off |
 
 - **Rumble** shakes the pad on crashes, bumps and hard speed changes, on textured ground (kerbs, pavement,
   gravel), in puddles, on a nitrous shot and on a gear change. Every hit — a wall, another car, a sign or other
@@ -137,6 +138,7 @@ All under **Enhancements → Controller**. Each is off, or at the original's val
   settings as the main menu's page saves it. Back returns to the pause's options. It is offered in every
   race mode's pause and in Explore Mode's; not in the dyno's test run (a shop). In free roam nothing
   (traffic, police, the clock) moves while the page is open. Keyboard, pad and mouse work on it as on the main menu's page.
+- **On-Screen Keys and Paste**: types the profile name with a pad or the mouse and pastes into it; see [Typing text](text-entry.md). Off: the original's name box.
 - **Right Stick Shifting**: with a manual transmission, push the right stick up to shift up and pull it
   down to shift down, as in drag races on consoles. Your Shift Up / Shift Down keys and buttons keep
   working. One push is one shift: the stick shifts once it passes half its travel and must come back
@@ -303,7 +305,7 @@ pad's presses are never filtered, and a button one pad holds keeps no press from
 Options.txt keys `enh.pad_*`, written only when not at the original's value. Label ids: Controller Layout
 0xC104E033, Stick Dead Zone …34, Trigger Dead Zone …35, Stick Saturation …36, Steering Linearity …37 (1.00 is
 the original's 0x57C250 identity graph), Rumble …39, Pause on Disconnect …3A, Safe Axis Binding …3B, Quit with Both Sticks …3C (`enh.pad_sticks_quit 1`), Keyboard Steering …3D (`enh.kb_steer_smooth 1|2`, 0 = Original is not written), Controls in Pause Menu …3E
-(`enh.pad_pause_controls 1`), Right Stick Shifting …3F (`enh.pad_stick_shift 1`); the group
+(`enh.pad_pause_controls 1`), Right Stick Shifting …3F (`enh.pad_stick_shift 1`), On-Screen Keys and Paste …FC (`enh.pad_text_entry 1`); the group
 label 0xC104E032 "Controller". The ids were checked unused in the tree.
 
 - The presets leave the group alone (quality-of-life settings).

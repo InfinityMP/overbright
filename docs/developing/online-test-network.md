@@ -45,7 +45,7 @@ rules inside a container with two interfaces.
 | `nat-upnp` | the host behind a router with no forwarded port; the router container runs miniupnpd (UPnP and NAT-PMP, nftables build, rootless). The game with port mapping on asks, the join code takes the router's reported address, a client races it, the router holds the mapping while the host runs and none after it quits. Run once per protocol (`nat-upnp-upnp`, `nat-upnp-natpmp`; the game is forced to one protocol with `OVERBRIGHT_ONLINE_PORTMAP=upnp\|natpmp`). The test network has only private addresses, so the game is told (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1`, tests only) to accept one as the router's public one |
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
-| `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call; the check passes only if a planted socket and the game with online on are seen by the same tracer |
+| `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call, in the explore shot and in the career segment (`--flow career`); the check passes only if a planted socket and the game with online on are seen by the same tracer |
 
 The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url`, `streetx`, `drift` or `drag`; another value is an
 error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode

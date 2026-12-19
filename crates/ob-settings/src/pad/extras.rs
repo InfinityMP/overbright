@@ -188,11 +188,14 @@ pub struct PadOptions {
     /// down shifts down, on top of the bound Shift Up / Shift Down inputs
     /// ([`StickShift`]; the original binds axes to the analog roles only).
     pub stick_shift: bool,
+    /// On-Screen Keys and Paste: text boxes take Ctrl+V and a pad can type with on-screen keys (the original's
+    /// name box takes typed letters and digits only).
+    pub text_entry: bool,
 }
 
 impl Default for PadOptions {
     fn default() -> PadOptions {
-        PadOptions { layout: LAYOUT_AUTO, deadzone: 0, trigger_deadzone: 0, saturation: 100, steer_curve: 100, rumble: 0, kb_steer: 0, pause_on_disconnect: false, safe_bind: false, sticks_quit: false, pause_controls: false, stick_shift: false }
+        PadOptions { layout: LAYOUT_AUTO, deadzone: 0, trigger_deadzone: 0, saturation: 100, steer_curve: 100, rumble: 0, kb_steer: 0, pause_on_disconnect: false, safe_bind: false, sticks_quit: false, pause_controls: false, stick_shift: false, text_entry: false }
     }
 }
 
@@ -277,6 +280,9 @@ impl PadOptions {
         if self.stick_shift {
             v.push("right stick shifting".into());
         }
+        if self.text_entry {
+            v.push("on-screen keys and paste".into());
+        }
     }
 
     pub fn write(&self, out: &mut String) {
@@ -317,6 +323,9 @@ impl PadOptions {
         if self.stick_shift != d.stick_shift {
             out.push_str("enh.pad_stick_shift 1\n");
         }
+        if self.text_entry != d.text_entry {
+            out.push_str("enh.pad_text_entry 1\n");
+        }
     }
 
     pub fn parse(&mut self, key: &str, value: &str) -> bool {
@@ -333,6 +342,7 @@ impl PadOptions {
             "enh.pad_sticks_quit" => self.sticks_quit = value != "0",
             "enh.pad_pause_controls" => self.pause_controls = value != "0",
             "enh.pad_stick_shift" => self.stick_shift = value != "0",
+            "enh.pad_text_entry" => self.text_entry = value != "0",
             _ => return false,
         }
         true
@@ -591,7 +601,7 @@ mod tests {
         set_resolved_on_this_thread(false, false);
         assert!(PadOptions::default().modern_for(true, false) && !PadOptions::default().modern_for(false, false) && !PadOptions::default().modern_for(true, true));
         assert!(PadOptions { layout: LAYOUT_MODERN, ..d }.modern_for(false, true) && !PadOptions { layout: LAYOUT_ORIGINAL, ..d }.modern_for(true, false));
-        let e = PadOptions { layout: 1, deadzone: 10, trigger_deadzone: 5, saturation: 90, steer_curve: 150, rumble: 70, kb_steer: 2, pause_on_disconnect: true, safe_bind: true, sticks_quit: true, pause_controls: true, stick_shift: true };
+        let e = PadOptions { layout: 1, deadzone: 10, trigger_deadzone: 5, saturation: 90, steer_curve: 150, rumble: 70, kb_steer: 2, pause_on_disconnect: true, safe_bind: true, sticks_quit: true, pause_controls: true, stick_shift: true, text_entry: true };
         e.write(&mut out);
         let mut back = PadOptions::default();
         for l in out.lines() {
@@ -601,7 +611,7 @@ mod tests {
         assert_eq!(back, e);
         let mut v = Vec::new();
         e.deviations(&mut v);
-        assert_eq!(v.len(), 12);
+        assert_eq!(v.len(), 13);
         // Odd values snap to the steps.
         assert!(back.parse("enh.pad_deadzone", "12") && back.deadzone == 10);
         assert!(back.parse("enh.pad_saturation", "93") && back.saturation == 90);

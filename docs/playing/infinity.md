@@ -2,7 +2,7 @@
 
 Started by the **Infinity Launcher**, Overbright has an **Infinity** entry in its main menu: public lobbies, your
 Infinity friends, invitations and your record. It is an addition of this fork, not part of the original game, and it
-is built on [Online play](online.md): the lobbies are its free roam and its races.
+is built on [Online play](online.md): the lobbies are its Game Room, its free roam and its races.
 
 Started any other way, the entry is not there and the game contacts none of Infinity's services.
 
@@ -23,8 +23,28 @@ says so.
 | Invitations | Lobbies friends have invited you to. |
 | Your record | Your place this month, what you won and lost online, and what you have raced in all. |
 
-Up to eight racers share a lobby. In it you drive the city together; races are started from the pause menu, as in
-[Online play](online.md).
+Up to eight racers share a lobby.
+
+## The lobby
+
+Making or joining a lobby opens the original game's **Game Room**: who is there, their cars, who is ready, and the race
+that comes next. It works as in [Online play](online.md#the-game-room), with these differences:
+
+- The host's **Online Race Mode Options** set the race, the number of players and **Access**: *Open* puts the lobby on
+  Infinity's public list, *Join Code* takes it off, so that only friends you invite come in.
+- **Back** goes to the Infinity menu and you stay in the lobby. There you invite friends, leave the lobby, go back to the
+  Game Room, or choose **Free roam together** to drive the city; races can be picked from free roam's pause menu too.
+- After a race everybody who chooses Continue is in the Game Room again, ready for the next one.
+
+The host can start once every other player has marked **Ready**. Somebody who drives around, or looks at the menus, is not
+ready: they come back with **Infinity** in free roam's pause menu, then the first entry. In a career's free roam, go to the main
+menu first.
+
+### Chat
+
+The Game Room has a chat under the list of players: **Tab** on the keyboard, the chat button on a pad, or a click. Everybody in
+the lobby reads it. It goes through the host's game, is not kept after the lobby, and is not sent to Infinity's servers. You can mute a
+player for yourself; the host mutes for the whole room, and can remove a player.
 
 ## How the games connect
 

@@ -20,6 +20,7 @@ Pages for players: starting the game, the settings, and what differs from the or
 |---|---|
 | [Differences from the original game](native-deviations.md) | Every difference, why it is there, and the switch that turns it off. |
 | [Controller support](controller-support.md) | Gamepads that work, their layouts, hot-plugging, rumble. |
+| [Typing text](text-entry.md) | The profile name box: keyboard, paste, on-screen keys for a pad, the mouse. |
 | [Cheat codes](cheats.md) | The original PC game's cheat codes and how Overbright handles them. |
 | [Extra Options settings](extra-options.md) | Bringing the settings of NFSU2 Extra Options over in the launcher. |
 | [Screen resolutions and aspect ratios](resolutions.md) | Which sizes and aspect ratios work, menus, HUD and movies at each. |

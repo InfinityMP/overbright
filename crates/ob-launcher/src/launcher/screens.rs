@@ -5336,6 +5336,7 @@ fn build_online(b: &mut Builder, m: &Model) {
     let o = &m.online;
     b.page_title("Online", Some("Advanced"));
     b.toggle("online_on", "Online play", o.on);
+    b.row_note(ob_net::privacy::HINT);
     b.message(
         Mark::Warn,
         "Experimental",
@@ -5349,6 +5350,11 @@ fn build_online(b: &mut Builder, m: &Model) {
     b.buttons(
         Align::Left,
         vec![Ctrl::Field { id: "online_name", text: o.name.clone(), placeholder: "Your name".into() }],
+    );
+    b.toggle("online_chat_log", "Keep chat log (a text file on this computer)", o.chat_log);
+    b.row_note(
+        "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
+         unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
     );
     b.section_a("Meeting server (optional)");
     b.buttons(
@@ -5446,6 +5452,11 @@ fn build_online(b: &mut Builder, m: &Model) {
     if let Some(p) = o.problem() {
         let p = if o.plays_trials() { format!("{p} Time trials work without it.") } else { p };
         b.status(Mark::Info, &p);
+    }
+    // The one session: when a game holds it, Play does not start a second (`online::start_env`), whichever entry started it.
+    if let Some(i) = &m.online_session {
+        b.section_a("Session");
+        b.status(Mark::Info, &format!("{} Play starts the game without hosting or joining.", i.describe()));
     }
     if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
         b.section_a("Connection");
@@ -5587,8 +5598,10 @@ impl App<'_> {
     pub fn look_at_online(&mut self) -> bool {
         self.online_looked = Some(std::time::Instant::now());
         let seen = self.env.online_connection();
-        let changed = seen != self.model.online_conn;
+        let session = self.env.online_session();
+        let changed = seen != self.model.online_conn || session != self.model.online_session;
         self.model.online_conn = seen;
+        self.model.online_session = session;
         changed
     }
 
@@ -5795,6 +5808,7 @@ impl App<'_> {
             Event::Toggle("online_on") => self.model.online.on = !self.model.online.on,
             Event::Toggle("vp_on") if self.model.online.on => self.model.online.verified = !self.model.online.verified,
             Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
+            Event::Toggle("online_chat_log") => self.model.online.chat_log = !self.model.online.chat_log,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;
                 o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };

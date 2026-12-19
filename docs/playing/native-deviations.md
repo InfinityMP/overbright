@@ -185,6 +185,7 @@ Where and when it rains stays the original's.
 | Quit with Both Sticks | Off | Pressing both sticks (L3 + R3) together on the main menu asks the quit question, as the Q key does (the original has no pad shortcut) |
 | Controls in Pause Menu | Off | A race's and Explore Mode's pause options list Controls after Player and open the Controls page over the paused game (the original offers Controls from the main menu only) |
 | Right Stick Shifting | Off | Pushing the right stick up shifts up, pulling it down shifts down, besides the bound inputs; the stick's vertical axis then no longer drives the pedals (the original binds axes only to steering and the pedals) |
+| On-Screen Keys and Paste | Off | The profile name box takes Ctrl+V and Shift+Insert, and shows on-screen keys (Tab, a click or a pad's Select) that the d-pad, the keyboard and the mouse work; the name keeps the original's rules (letters and digits, seven at most). See [Typing text](text-entry.md) (the original's box takes typed letters and digits only; no paste, inferred from its character filter) |
 
 ### 3.8 Packs (5)
 | Option | Default | What it changes |

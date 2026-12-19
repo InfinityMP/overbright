@@ -35,7 +35,7 @@ impl T {
     fn join(&mut self, c: u64, name: &str, room: &str) {
         self.hub.connect(c, self.now);
         self.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-        self.ctl(c, ClientMsg::Join { room: room.into(), profile: profile(name), resume: None });
+        self.ctl(c, ClientMsg::Join { room: room.into(), profile: profile(name), resume: None, features: 0 });
     }
     /// The control messages sent to `c` so far (and forgets them).
     fn take(&mut self, c: u64) -> Vec<ServerMsg> {
@@ -358,13 +358,13 @@ fn a_seeded_hub_gives_slots_back_only_to_the_holder_of_the_token() {
     // A newcomer cannot take a held name.
     t.hub.connect(10, 0);
     t.ctl(10, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-    t.ctl(10, ClientMsg::Join { room: "r".into(), profile: profile("p3"), resume: None });
+    t.ctl(10, ClientMsg::Join { room: "r".into(), profile: profile("p3"), resume: None, features: 0 });
     assert!(t.take(10).iter().any(|m| matches!(m, ServerMsg::Refused(RefuseReason::NameTaken))), "the name is held for its player");
     // The digest itself is no token.
     let d = roster.players[2].digest;
     t.hub.connect(11, t.now);
     t.ctl(11, ClientMsg::Hello { version: PROTOCOL_VERSION, build: String::new() });
-    t.ctl(11, ClientMsg::Join { room: "r".into(), profile: profile("x"), resume: Some(Resume { player: roster.players[2].player, token: d }) });
+    t.ctl(11, ClientMsg::Join { room: "r".into(), profile: profile("x"), resume: Some(Resume { player: roster.players[2].player, token: d }), features: 0 });
     let m = t.take(11);
     let joined = m.iter().find_map(|m| if let ServerMsg::Joined { player, .. } = m { Some(*player) } else { None });
     assert_ne!(joined, Some(roster.players[2].player), "a digest does not take a slot");

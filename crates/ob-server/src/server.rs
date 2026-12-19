@@ -91,6 +91,8 @@ pub struct Server {
     /// What this server's clock reads when it starts, microseconds (default 0). A successor sets the previous host's
     /// clock here, so go times and reports keep their meaning (#720).
     pub clock_base_us: u64,
+    /// The limits on server-info questions (#758); answered only with [`ServerConfig::server_query`] on.
+    pub query_limits: crate::query::QueryLimits,
 }
 
 /// How the registration with the meeting server stands.
@@ -125,6 +127,7 @@ impl Server {
             seed: None,
             race_seed: None,
             clock_base_us: 0,
+            query_limits: crate::query::QueryLimits::default(),
         }
     }
 
@@ -146,6 +149,7 @@ impl Server {
         let stats = Arc::new(LiveStats::default());
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (bind, cfg, link, per_ip, st) = (self.bind, self.config, self.link, self.max_per_ip, stats.clone());
+        let stats2 = stats.clone();
         let (auth2, discovery) = (auth.clone(), self.discovery);
         let rv_list = self.rendezvous;
         let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us));
@@ -157,6 +161,9 @@ impl Server {
         let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
         let relay_slot2 = relay_slot.clone();
         let (disc_tx, disc_rx) = std::sync::mpsc::channel();
+        let query_state = crate::query::QueryState::with_counter(stats.query_players.clone(), cfg.max_players, cfg.name.clone())
+            .with_features(cfg.offered_features());
+        let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
                 // With a meeting server, the listening socket also punches (and relays when a relay is set); without
@@ -164,14 +171,14 @@ impl Server {
                 let mut punch: Option<ob_net::PunchHandle> = None;
                 let listened = if rv_list.is_empty() {
                     match relay_via {
-                        None => ob_net::listen(bind, &identity, link),
-                        Some(via) => ob_net::listen_relayed(bind, &identity, link, via).map(|(ep, h)| {
+                        None => ob_net::listen_queryable(bind, &identity, link, query_hook.clone()),
+                        Some(via) => ob_net::listen_relayed_q(bind, &identity, link, via, query_hook.clone()).map(|(ep, h)| {
                             *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
                             ep
                         }),
                     }
                 } else {
-                    ob_net::listen_meeting(bind, &identity, link, relay_via).map(|(ep, p, h)| {
+                    ob_net::listen_meeting_q(bind, &identity, link, relay_via, query_hook.clone()).map(|(ep, p, h)| {
                         *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = h;
                         punch = Some(p);
                         ep
@@ -183,7 +190,7 @@ impl Server {
                         let port = addr.as_ref().ok().map(|a| a.port());
                         let _ = ready_tx.send(addr.map_err(ob_net::NetError::from));
                         let disc = match (discovery, port) {
-                            (Some(p), Some(a)) => answer_discovery(p, a, auth2.clone()),
+                            (Some(p), Some(a)) => answer_discovery(p, a, auth2.clone(), stats2.lan.clone()),
                             _ => None,
                         };
                         let _ = disc_tx.send(disc.as_ref().map(|d| d.0));
@@ -224,15 +231,36 @@ struct Auth {
 
 /// Answers "who hosts room R here" questions for the current room part on a UDP port of its own. Returns the port and
 /// the task (to stop it), or None when the port is taken.
-fn answer_discovery(port: u16, listen_port: u16, auth: Arc<Auth>) -> Option<(u16, tokio::task::JoinHandle<()>)> {
-    let std_sock = std::net::UdpSocket::bind(("0.0.0.0", port)).ok()?;
+/// The lobby query (#744) is answered from `lan`, the room's lobby game as the server's last tick saw it; both
+/// questions go through one [`ob_net::discovery::AnswerLimiter`] and are answered to private addresses only.
+fn answer_discovery(
+    port: u16,
+    listen_port: u16,
+    auth: Arc<Auth>,
+    lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
+) -> Option<(u16, tokio::task::JoinHandle<()>)> {
+    let std_sock = ob_net::discovery::bind_answering(port).ok()?;
     std_sock.set_nonblocking(true).ok()?;
     let bound = std_sock.local_addr().ok()?.port();
     let sock = tokio::net::UdpSocket::from_std(std_sock).ok()?;
+    use std::io::ErrorKind;
     let task = tokio::spawn(async move {
-        let mut buf = [0u8; 64];
-        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
-            if let Some(a) = ob_net::discovery::answer_for(&buf[..n], auth.guard.code().room, listen_port) {
+        let mut buf = [0u8; ob_net::discovery::READ_LEN];
+        let mut limiter = ob_net::discovery::AnswerLimiter::new(Instant::now());
+        loop {
+            let (n, from) = match sock.recv_from(&mut buf).await {
+                Ok(x) => x,
+                // An ICMP error for an earlier answer (the asker went away) is not the socket's end.
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) => continue,
+                // Nor is a packet larger than the buffer, which Windows reports as an error (WSAEMSGSIZE).
+                Err(e) if ob_net::discovery::oversized(&e) => continue,
+                Err(_) => break,
+            };
+            let game = lan.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let room = auth.guard.code().room;
+            let now = Instant::now();
+            let (game, port) = (game.as_ref(), listen_port);
+            if let Some(a) = ob_net::discovery::answer(&buf[..n], from, room, game, port, &mut limiter, now) {
                 let _ = sock.send_to(&a, from).await;
             }
         }
@@ -363,9 +391,13 @@ async fn keep_registered(
 #[derive(Default)]
 struct LiveStats {
     players: AtomicUsize,
+    /// The players now, as the server-info query says it.
+    query_players: Arc<std::sync::atomic::AtomicU16>,
     rooms: AtomicUsize,
     conns: AtomicUsize,
     kicks: AtomicUsize,
+    /// The lobby game the local network's query is answered with (#744), as of the last tick.
+    lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
 }
 
 /// A running server.
@@ -486,7 +518,8 @@ impl Drop for ServerHandle {
 
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64),
+    /// The last field: the connection's chat-key binding (`ob_net::player_key::room_binding`).
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -570,9 +603,10 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only, rtt_us) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us, binding) => {
                         outs.insert(cid, tx);
                         if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
+                        if let Some(b) = binding { hub.bind(cid, b) }
                     }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
@@ -592,6 +626,11 @@ async fn serve(
                 hub.set_handover_code(Some((code.room.bits(), code.secret.bits())));
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats);
+                let lan = hub.lan_game();
+                let mut slot = stats.lan.lock().unwrap_or_else(|e| e.into_inner());
+                if *slot != lan {
+                    *slot = lan;
+                }
             }
         }
     }
@@ -636,6 +675,7 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
         }
     }
     stats.players.store(hub.player_count(), Ordering::Relaxed);
+    stats.query_players.store(hub.player_count().min(u16::MAX as usize) as u16, Ordering::Relaxed);
     stats.rooms.store(hub.room_count(), Ordering::Relaxed);
     stats.conns.store(hub.conn_count(), Ordering::Relaxed);
 }
@@ -700,7 +740,9 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
         return;
     };
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64)).await.is_err() {
+    // The chat key's binding: only the two ends of this connection can compute it.
+    let binding = ob_net::player_key::room_binding(&conn);
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));
