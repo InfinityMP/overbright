@@ -310,7 +310,8 @@ fn files_under(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<(Str
 /// What a segment run adds to the plain one (#786).
 #[derive(Default)]
 pub(super) struct Opts {
-    /// Durable Saves on or off for the run (else the game's own).
+    /// Durable Saves on or off for the run (else the game's own). Needs no exclusive hold of the settings: the save
+    /// options are read per thread (`qol::durable_saves`), so another test's game is not touched by them.
     pub(super) durable: Option<bool>,
     /// The guest joins through a wire the faults can cut (else straight to the room).
     pub(super) wire: bool,

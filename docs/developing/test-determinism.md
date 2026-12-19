@@ -62,7 +62,10 @@ menu timings under heavy load can differ; no failure seen from it.
   globals calls `test_isolation::exclusive()` first (done in
   `reported_issues::offscreen_window` and the nitro-window test): it waits for
   the running game tests to end, holds new ones off, and the native
-  defaults are put back when it ends. `rivals_hold_the_line…` no longer
+  defaults are put back when it ends. A source check
+  (`test_isolation::tests::a_test_that_applies_enhancements_takes_the_settings_alone`) fails for a test file that
+  applies Enhancements without `exclusive()`; Durable Saves and Save Backups are read per thread
+  (`qol::durable_saves`), so a test that sets only those needs none. `rivals_hold_the_line…` no longer
   re-points `XDG_DATA_HOME` for the process.
 * **Library tests** (`qol::test_globals()`, `cfg(test)`): a mutex guard for
   the tests that put Enhancements / photo mode in force or assert their
