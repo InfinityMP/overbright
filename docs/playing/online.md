@@ -306,6 +306,11 @@ changes:
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
 - Players removed for flagged results by the old host are not barred any more at the new one.
 
+**Your career save is never at risk.** Whatever happens to the connection (the host leaves, the server stops, your
+network drops or stalls) while you are in free roam, a career race, a shop or an autosave, your game stays where you
+are and saves exactly as it would offline: the save is written at once on your own machine and never waits for the
+network. If the room cannot carry on, the status line says why and you play on offline.
+
 **Limits.**
 
 - The room must be ready: the host's game gives the others a moment (under a second) to confirm the successor when it
