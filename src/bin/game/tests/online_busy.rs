@@ -69,6 +69,8 @@ struct BotRace {
 impl Room {
     pub(super) fn open() -> Room {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+        // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+        s.discovery = Some(0);
         s.config.countdown_us = 600_000;
         s.config.load_timeout_us = 3_000_000;
         let server = s.start().expect("server starts");

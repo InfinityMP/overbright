@@ -30,6 +30,8 @@ fn cfg() -> ServerConfig {
 fn start(link: Option<LinkProfile>, config: ServerConfig) -> (ServerHandle, JoinCode) {
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config = config;
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     s.link = link;
     s.max_per_ip = 32;
     // Every bot comes from 127.0.0.1: the per-address limits would cut the tests short.

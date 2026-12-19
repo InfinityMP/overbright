@@ -249,7 +249,12 @@ fi
 if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; then
   # The tests run with the player's own folders hidden behind empty ones (home_mask.sh: a user + mount namespace),
   # so a test that resolves them anyway writes nothing real, and the step fails when anything landed there.
+  # They also run in a network namespace of their own (HOME_MASK_NET=private: loopback and a dummy LAN), so a test
+  # that binds a fixed port (the LAN discovery port 27021, the game's 27020) or broadcasts never meets another gate's
+  # or unit's run on this machine. Every crate is fetched first: nothing can be downloaded from inside.
   TL=$(step_limit 3600)
+  cargo fetch --locked > "$O/fetch.log" 2>&1 || say "  tests: cargo fetch failed ($O/fetch.log)"
+  export HOME_MASK_NET=private
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then TARGS=(--features dev-harness)
   else TARGS=(); for c in $SCOPE_TEST; do TARGS+=(-p "$c"); done; case " $SCOPE_TEST " in *" nfsu2 "*) TARGS+=(--features nfsu2/dev-harness) ;; esac; fi
   # The steps that do not need the tests' results run beside them (lanes, above): the cross-build gate at once (its own
@@ -296,6 +301,7 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
   fi
   [ ! -d "$O/lanes" ] || touch "$O/lanes/tests.ended"
   explain_rc tests "$TL"
+  unset HOME_MASK_NET
   # A test that runs the game's own test binary as a child prints the child's "test result" lines too:
   # each binary's own result is the last one before the next header.
   read -r P F I B R < <(awk '

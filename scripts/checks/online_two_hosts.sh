@@ -87,7 +87,7 @@
 # Environment: NFSU2_ROOT (the game; required), PODMAN (default podman), LINUX_DEV_GAME (a dev-harness game built for
 # glibc 2.28, so it runs in the container), WIN_DEV_GAME (the Windows dev-harness game.exe), NATIVE_GAME (default
 # $CARGO_TARGET_DIR/release/game, a dev-harness build; used by the socket trace), WINE_PACKAGE (the WineHQ
-# package the wine image installs, default winehq-stable), WINE_IMAGE (use this image instead), NET_BASE (default 77: the networks are 10.NB.0-3.0/24), NOJOIN_TIMEOUT (seconds a client waits in nat-blocked,
+# package the wine image installs, default winehq-stable), WINE_IMAGE (use this image instead), NET_BASE (default: a free range per run from 64 + pid mod 128: the networks are 10.NB.0-3.0/24), NOJOIN_TIMEOUT (seconds a client waits in nat-blocked,
 # default 40). Without LINUX_DEV_GAME / WIN_DEV_GAME both are built with scripts/release/container/build.sh --linux
 # --windows --dev-harness --fast into $ONLINE_BUILD (default OUTDIR/build). PORT_BASE (default 27120): case n uses UDP
 # port PORT_BASE + n.
@@ -222,20 +222,36 @@ player_touched() {
 # only what a game inside sent first, and rewrites the source address (masquerade). "cone" keeps the game's own port for
 # every destination; "symmetric" picks a new random port for each destination (what defeats hole punching). A router
 # without a forwarded port drops everything unsolicited from outside; "forwarded" maps one UDP port to the game inside.
-NB=${NET_BASE:-77}
+# Without NET_BASE each run takes a free range of its own: from 64 + (pid mod 128) on, the next 10.NB that podman
+# accepts (it refuses a subnet another network holds), so two runs at once never share a network.
+NB=${NET_BASE:-$((64 + $$ % 128))}
 # miniupnpd refuses a private address as the router's own, so a router that runs it gets this public-format address as
 # an alias on its outside interface (nothing outside the test network is ever reached) and every router routes to it.
+# Set from the range net_up settles on (unless MAP_EXT is given).
+MAP_EXT_SET=${MAP_EXT:-}
 MAP_EXT=${MAP_EXT:-11.$NB.0.43}
 NETS=()
 net_up() {
   [ -n "${NET_READY:-}" ] && return 0
-  local n
-  for n in pub:0 lc1:1 lc2:2 lh:3; do
-    local flag=--internal; [ "${n%%:*}" = pub ] && flag=
-    "$PODMAN" network create $flag --subnet "10.$NB.${n##*:}.0/24" "ob-online-$$-${n%%:*}" > "$O/net-${n%%:*}.log" 2>&1 \
-      || { NET_WHY="could not create the test network ${n%%:*} (10.$NB.${n##*:}.0/24; set NET_BASE for a free range): $(head -c 200 "$O/net-${n%%:*}.log")"; return 1; }
-    NETS+=("ob-online-$$-${n%%:*}")
+  local n tries=0
+  while :; do
+    local ok=1
+    for n in pub:0 lc1:1 lc2:2 lh:3; do
+      local flag=--internal; [ "${n%%:*}" = pub ] && flag=
+      if "$PODMAN" network create $flag --subnet "10.$NB.${n##*:}.0/24" "ob-online-$$-${n%%:*}" > "$O/net-${n%%:*}.log" 2>&1; then
+        NETS+=("ob-online-$$-${n%%:*}")
+      else ok=0; break; fi
+    done
+    [ $ok = 1 ] && break
+    # Taken (another run or network holds the range): give back what this try made and move on, unless NET_BASE fixed it.
+    local x; for x in "${NETS[@]}"; do "$PODMAN" network rm -f "$x" > /dev/null 2>&1; done; NETS=()
+    tries=$((tries + 1))
+    if [ -n "${NET_BASE:-}" ] || [ $tries -ge 128 ] || ! grep -qi 'already used\|overlap\|in use' "$O/net-${n%%:*}.log"; then
+      NET_WHY="could not create the test network ${n%%:*} (10.$NB.${n##*:}.0/24; set NET_BASE for a free range): $(head -c 200 "$O/net-${n%%:*}.log")"; return 1
+    fi
+    NB=$(( (NB - 64 + 1) % 128 + 64 ))
   done
+  [ -n "$MAP_EXT_SET" ] || MAP_EXT=11.$NB.0.43
   NET_READY=1
 }
 net() { echo "ob-online-$$-$1"; }
@@ -818,7 +834,7 @@ run_socket_trace() {
   # Witness 2: online ON (a host) must show sockets, or the tracer is blind to the game.
   local on
   env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-on" \
-    OVERBRIGHT_ONLINE_NAME=Host OVERBRIGHT_ONLINE_HOST="$d/host.id" OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OVERBRIGHT_ONLINE_PORT=$((PORT_BASE + 90)) \
+    OVERBRIGHT_ONLINE_NAME=Host OVERBRIGHT_ONLINE_HOST="$d/host.id" OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OVERBRIGHT_ONLINE_PORT=$((PORT_BASE + 90)) HOME_MASK_NET=private \
     OB_ONLINE_TIMEOUT=6 timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --flow online > "$d/on.txt" 2>&1
   on=$(grep -c '^SOCKETCALL socket domain=\(2\|10\)$' "$d/on.txt")
   [ "$on" -ge 1 ] || why+=("the game with online on showed no network socket: the tracer cannot see the game ($d/on.txt)")

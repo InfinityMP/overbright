@@ -10,7 +10,8 @@
 # (socktrace.gdb: catchpoints on socket and socketpair, no strace and no root needed):
 #   - online off: zero socket calls, and the traced game ran to its end;
 #   - the tracer is not blind: a planted socket and a planted socketpair are seen, and the game with online ON (a host
-#     under the developer harness's online flow) shows a network socket (domain 2 or 10);
+#     under the developer harness's online flow, on its default ports in a network namespace of its own) shows a
+#     network socket (domain 2 or 10);
 #   - with a BASE_GAME: the same on it, and each shot is byte for byte the base's picture (the clock pinned at 0, one
 #     data folder and one asset cache per side, the player's folders masked and verified untouched).
 # A failing line names its file under OUTDIR. Result lines: OUTDIR/online_off.txt; the last one is
@@ -52,7 +53,7 @@ p2=$(trace "$O/planted-pair.txt" python3 -c 'import socket; socket.socketpair()'
 [ "$p2" -ge 1 ] || WHY+=("the tracer did not see a planted socketpair ($O/planted-pair.txt)")
 env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${GENV[@]}" NFSU2_CACHE_DIR="$O/cache-on" \
   OVERBRIGHT_ONLINE_NAME=Host OVERBRIGHT_ONLINE_HOST="$O/host.id" OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 \
-  OVERBRIGHT_ONLINE_PORT=$((20000 + $$ % 20000)) OB_ONLINE_TIMEOUT=6 \
+  OVERBRIGHT_ONLINE_PORT=27020 OB_ONLINE_TIMEOUT=6 HOME_MASK_NET=private \
   timeout "$TMO" "$HERE/home_mask.sh" run "$O/mask-on" gdb -q -batch -x "$O/socktrace.gdb" --args "$GAME" --flow online > "$O/on.txt" 2>&1
 won=$(grep -c '^SOCKETCALL socket domain=\(2\|10\)$' "$O/on.txt")
 [ "$won" -ge 1 ] || WHY+=("the game with online on showed no network socket: the tracer cannot see the game ($O/on.txt)")

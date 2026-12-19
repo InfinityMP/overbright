@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 fn start(config: ServerConfig) -> (ServerHandle, JoinCode) {
     let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     s.config = config;
     s.max_per_ip = 32;
     s.limits = ob_net::Limits { handshake_burst: 1000, handshakes_per_minute: 60_000, ..ob_net::Limits::default() };
