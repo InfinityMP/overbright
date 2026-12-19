@@ -1240,6 +1240,9 @@ impl Net {
             }
             ServerMsg::ChatRefused(why) => self.push_chat(ChatIn::Refused(why)),
             ServerMsg::ChatMuted { players } => self.push_chat(ChatIn::Muted(players)),
+            // Game rooms on a server (version 5, #762): the game asks for none yet (the LAN tab's server path is #764),
+            // so none comes.
+            ServerMsg::GameList { .. } | ServerMsg::GameCreated { .. } | ServerMsg::GameRefused(_) => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;

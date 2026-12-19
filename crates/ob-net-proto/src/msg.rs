@@ -228,6 +228,70 @@ pub enum ClientMsg {
     /// its name and its connection for the rest of the room's life, until the host lets it in again
     /// ([`ClientMsg::LetRejoin`]). Not the host itself.
     Kick { player: u32 },
+    /// Game rooms (version 5, [`features::GAME_ROOMS`](crate::features::GAME_ROOMS)): the server's lobby games from
+    /// game number `from` on, at most [`limits::MAX_LISTED_GAMES`] ([`ServerMsg::GameList`]). Asked before a join (or
+    /// in a room); the server rate limits it.
+    ListGames { from: u32 },
+    /// Game rooms (version 5): make a new lobby game on this server with this player as its host and `setup` staged.
+    /// The answer is [`ServerMsg::Joined`], the room state and [`ServerMsg::GameCreated`] with the game's join code, or
+    /// [`ServerMsg::GameRefused`] (the connection stays, not in a room). `features` as in [`ClientMsg::Join`].
+    CreateGame { profile: Profile, setup: LobbySetup, features: u32 },
+    /// Game rooms (version 5): join a lobby game of this server, by its number from the list (an open game only) or
+    /// by its join code (any game; the server resolves it). The answer is a join's, or [`ServerMsg::GameRefused`].
+    JoinGame { target: GameTarget, profile: Profile, features: u32 },
+}
+
+/// Which game a [`ClientMsg::JoinGame`] means (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GameTarget {
+    /// The game's number in [`ServerMsg::GameList`]: an [`Access::Open`] game only.
+    Listed { game: u32 },
+    /// The game's join code (its [`CODE_BITS`](crate::game_code::CODE_BITS) bits, see [`crate::game_code`]).
+    Code { code: u64 },
+}
+
+/// One lobby game in a [`ServerMsg::GameList`] (version 5): what the LAN tab's list shows. Nothing about the players
+/// but how many there are; a code game shows its lock (its `setup.access`), never its code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameEntry {
+    /// The game's number on this server (counts up, never reused while the server runs).
+    pub game: u32,
+    pub setup: LobbySetup,
+    /// Players in it now, at most `setup.max_players`.
+    pub racers: u8,
+    pub phase: GamePhase,
+}
+
+/// Where a listed game is (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GamePhase {
+    /// Players are in the game room.
+    Waiting,
+    /// The host's Start counts down.
+    Countdown,
+    /// A race is loading or running.
+    Racing,
+}
+
+/// Why the server did not list, make or join a game (version 5). The connection stays as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GameRefusal {
+    /// The server has no game rooms, or the request did not take [`features::GAME_ROOMS`](crate::features::GAME_ROOMS).
+    Off,
+    /// No game has this number or this code (a wrong code counts as a miss against the asker's address).
+    NoSuchGame,
+    /// The game takes players with its join code only.
+    NeedsCode,
+    /// Too many wrong codes from this address: no code is looked up for it for this many more seconds.
+    LockedOut { seconds: u16 },
+    /// Too many wrong codes on the whole server just now: no code is looked up for anybody for a moment.
+    Busy,
+    /// Lists or new games asked too fast.
+    TooFast,
+    /// This address holds as many games as it may, or the server as many rooms as it may.
+    TooManyGames,
+    /// The game's setup was refused (the track, the mode).
+    Setup(ErrorCode),
 }
 
 /// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
@@ -624,6 +688,14 @@ pub enum ServerMsg {
     /// The players of the room the host muted (version 4, chat), at most [`limits::MAX_MUTED`]; sent to the room's
     /// chat players when it changes and to a joiner when it is not empty.
     ChatMuted { players: Vec<u32> },
+    /// Game rooms (version 5): the server's lobby games from the asked number on, by number, at most
+    /// [`limits::MAX_LISTED_GAMES`]; `more` when there are games past the last one (ask again from its number + 1).
+    GameList { games: Vec<GameEntry>, more: bool },
+    /// Game rooms (version 5), to the host of a game it just made: the game's number and its join code (the server
+    /// makes it; it ends when the game's room closes). Only the host gets it.
+    GameCreated { game: u32, code: u64 },
+    /// Game rooms (version 5): the list, the new game or the join was refused, and why.
+    GameRefused(GameRefusal),
 }
 
 /// How far the carried race was.

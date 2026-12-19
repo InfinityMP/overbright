@@ -517,7 +517,8 @@ impl Drop for ServerHandle {
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
     /// The last field: the connection's chat-key binding (`ob_net::player_key::room_binding`).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>),
+    /// The address the connection comes from closes it (game rooms count by it, #762).
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>, IpAddr),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -601,10 +602,11 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only, rtt_us, binding) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us, binding, ip) => {
                         outs.insert(cid, tx);
                         if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
                         if let Some(b) = binding { hub.bind(cid, b) }
+                        hub.peer(cid, ip);
                     }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
@@ -704,6 +706,7 @@ impl JoinBudget {
 /// One connection: handshake, the control stream, then reading until it ends.
 async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, budget: JoinBudget, auth: Arc<Auth>) {
     let start = Instant::now();
+    let ip = incoming.remote_address().ip();
     let Ok(connecting) = incoming.accept() else { return };
     let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
     let rtt = conn.rtt();
@@ -740,7 +743,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
     // The chat key's binding: only the two ends of this connection can compute it.
     let binding = ob_net::player_key::room_binding(&conn);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding)).await.is_err() {
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding, ip)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));

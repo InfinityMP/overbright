@@ -139,7 +139,8 @@ fn addr_hand(w: W) -> W {
     w.u(0).raw(&[203, 0, 113, 9]).u(27020)
 }
 
-fn vectors() -> Vec<V> {
+/// Version 4's vectors (0.13), in their order: their digest is the version 4 row and never changes.
+fn v4_vectors() -> Vec<V> {
     let carry = RaceCarry {
         setup: setup(),
         stage: CarryStage::Running { go_at_us: 20_000_000, first_finish_us: Some(70_000_000) },
@@ -493,6 +494,109 @@ fn vectors() -> Vec<V> {
     v
 }
 
+/// Every vector of the current version: version 4's, then what version 5 appended.
+fn vectors() -> Vec<V> {
+    let mut v = v4_vectors();
+    v.extend(v5_vectors());
+    v
+}
+
+/// Version 5's new messages (0.14): game rooms on a server (#762).
+fn v5_vectors() -> Vec<V> {
+    const CODE: u64 = 0x1234_5678_9AB;
+    let entry = |game: u32, racers: u8, phase: GamePhase| GameEntry { game, setup: lobby_setup(), racers, phase };
+    let entry_hand = |w: W, game: u64, racers: u8, phase: u64| lobby_setup_hand(w.u(game)).byte(racers).u(phase);
+    let mut v = vec![
+        up("up-list-games", ClientMsg::ListGames { from: 300 }, W::default().u(22).u(300)),
+        up(
+            "up-create-game",
+            ClientMsg::CreateGame { profile: profile(), setup: lobby_setup(), features: 7 },
+            lobby_setup_hand(profile_hand(W::default().u(23))).u(7),
+        ),
+        up(
+            "up-join-game-listed",
+            ClientMsg::JoinGame { target: GameTarget::Listed { game: 5 }, profile: profile(), features: 4 },
+            profile_hand(W::default().u(24).u(0).u(5)).u(4),
+        ),
+        up(
+            "up-join-game-code",
+            ClientMsg::JoinGame { target: GameTarget::Code { code: CODE }, profile: profile(), features: 4 },
+            profile_hand(W::default().u(24).u(1).u(CODE)).u(4),
+        ),
+        down(
+            "down-game-list",
+            ServerMsg::GameList {
+                games: vec![
+                    entry(5, 1, GamePhase::Waiting),
+                    entry(6, 2, GamePhase::Countdown),
+                    entry(300, 4, GamePhase::Racing),
+                ],
+                more: true,
+            },
+            entry_hand(entry_hand(entry_hand(W::default().u(19).u(3), 5, 1, 0), 6, 2, 1), 300, 4, 2).byte(1),
+        ),
+        down("down-game-list-empty", ServerMsg::GameList { games: vec![], more: false }, W::default().u(19).u(0).byte(0)),
+        down("down-game-created", ServerMsg::GameCreated { game: 5, code: CODE }, W::default().u(20).u(5).u(CODE)),
+    ];
+    for (i, r) in ALL_GAME_REFUSALS.iter().enumerate() {
+        let hand = W::default().u(21).u(i as u64);
+        let hand = match r {
+            GameRefusal::LockedOut { seconds } => hand.u(u64::from(*seconds)),
+            GameRefusal::Setup(e) => hand.u(error_index(e) as u64),
+            _ => hand,
+        };
+        v.push(down(GAME_REFUSAL_NAMES[i], ServerMsg::GameRefused(*r), hand));
+    }
+    v
+}
+
+const ALL_GAME_REFUSALS: [GameRefusal; 8] = [
+    GameRefusal::Off,
+    GameRefusal::NoSuchGame,
+    GameRefusal::NeedsCode,
+    GameRefusal::LockedOut { seconds: 600 },
+    GameRefusal::Busy,
+    GameRefusal::TooFast,
+    GameRefusal::TooManyGames,
+    GameRefusal::Setup(ErrorCode::TrackNotInstalled),
+];
+const GAME_REFUSAL_NAMES: [&str; 8] = [
+    "game-refused-off",
+    "game-refused-no-such-game",
+    "game-refused-needs-code",
+    "game-refused-locked-out",
+    "game-refused-busy",
+    "game-refused-too-fast",
+    "game-refused-too-many-games",
+    "game-refused-setup",
+];
+
+fn game_refusal_index(r: &GameRefusal) -> usize {
+    match r {
+        GameRefusal::Off => 0,
+        GameRefusal::NoSuchGame => 1,
+        GameRefusal::NeedsCode => 2,
+        GameRefusal::LockedOut { .. } => 3,
+        GameRefusal::Busy => 4,
+        GameRefusal::TooFast => 5,
+        GameRefusal::TooManyGames => 6,
+        GameRefusal::Setup(_) => 7,
+    }
+}
+fn game_phase_index(p: &GamePhase) -> usize {
+    match p {
+        GamePhase::Waiting => 0,
+        GamePhase::Countdown => 1,
+        GamePhase::Racing => 2,
+    }
+}
+fn game_target_index(t: &GameTarget) -> usize {
+    match t {
+        GameTarget::Listed { .. } => 0,
+        GameTarget::Code { .. } => 1,
+    }
+}
+
 /// The server-info query's vectors (#758), kept in their own block at the end: the question (padded to 96 bytes) and
 /// two answers. The hand-written bytes follow the spec's layout and nothing of the crate's encoder.
 fn query_vectors() -> Vec<V> {
@@ -609,9 +713,12 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::ChatMute { .. } => 19,
         ClientMsg::SetActivity(_) => 20,
         ClientMsg::Kick { .. } => 21,
+        ClientMsg::ListGames { .. } => 22,
+        ClientMsg::CreateGame { .. } => 23,
+        ClientMsg::JoinGame { .. } => 24,
     }
 }
-const UP_VARIANTS: usize = 22;
+const UP_VARIANTS: usize = 25;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -634,9 +741,12 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::Chat { .. } => 16,
         ServerMsg::ChatRefused(_) => 17,
         ServerMsg::ChatMuted { .. } => 18,
+        ServerMsg::GameList { .. } => 19,
+        ServerMsg::GameCreated { .. } => 20,
+        ServerMsg::GameRefused(_) => 21,
     }
 }
-const DOWN_VARIANTS: usize = 19;
+const DOWN_VARIANTS: usize = 22;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -742,12 +852,16 @@ fn every_message_has_a_vector() {
     let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 5], [0; 5]);
     let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
+    let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
     for x in &v {
         match &x.msg {
             M::Up(m) => {
                 up[up_index(m)] += 1;
                 if let ClientMsg::SetActivity(a) = m {
                     activities[activity_index(a)] += 1;
+                }
+                if let ClientMsg::JoinGame { target, .. } = m {
+                    targets[game_target_index(target)] += 1;
                 }
             }
             M::Down(m) => {
@@ -759,6 +873,8 @@ fn every_message_has_a_vector() {
                     ServerMsg::Race(e) => events[event_index(e)] += 1,
                     ServerMsg::Room(r) => r.players.iter().for_each(|p| states[state_index(&p.state)] += 1),
                     ServerMsg::ChatRefused(r) => chat[chat_refusal_index(r)] += 1,
+                    ServerMsg::GameRefused(r) => game_refusals[game_refusal_index(r)] += 1,
+                    ServerMsg::GameList { games, .. } => games.iter().for_each(|g| phases[game_phase_index(&g.phase)] += 1),
                     _ => {}
                 }
             }
@@ -779,6 +895,9 @@ fn every_message_has_a_vector() {
         ("LobbyState", &states[..]),
         ("Activity", &activities[..]),
         ("ChatRefusal", &chat[..]),
+        ("GameRefusal", &game_refusals[..]),
+        ("GamePhase", &phases[..]),
+        ("GameTarget", &targets[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {
@@ -826,7 +945,7 @@ fn the_hello_and_the_version_refusal_never_change() {
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 4, "a new version needs its own vectors and a row in the spec's table");
+    assert_eq!(PROTOCOL_VERSION, 5, "a new version needs its own vectors and a row in the spec's table");
     assert_eq!(ALPN, b"overbright/1");
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
@@ -862,6 +981,17 @@ fn the_spec_names_this_versions_digest() {
     }
 }
 
+/// Version 4 shipped in 0.13: its vectors keep their bytes, so the digest of version 4's own vectors still equals
+/// its row of the spec's table.
+#[test]
+fn version_4_vectors_are_byte_identical() {
+    let d = digest(&v4_vectors());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with("| 4 |")).expect("the spec's version table has a row for version 4");
+    assert!(row.contains(&format!("sha256:{d}")), "a version 4 vector changed (digest now {d}); row: {row}");
+    assert_eq!(d, "eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769");
+}
+
 #[test]
 fn the_spec_limits_table_equals_the_constants() {
     let spec = spec();
@@ -884,12 +1014,16 @@ fn the_spec_limits_table_equals_the_constants() {
         ("MAX_SCORE", u64::from(MAX_SCORE)),
         ("CHAT_CHARS", CHAT_CHARS as u64),
         ("MAX_MUTED", MAX_MUTED as u64),
+        ("MAX_LISTED_GAMES", MAX_LISTED_GAMES as u64),
+        ("MAX_GAME_CODE", MAX_GAME_CODE),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
         assert!(spec.contains(&want), "the spec's limits table lacks `{want}`");
     }
-    for (n, bit) in [("SERVER_QUERY", features::SERVER_QUERY), ("CHAT", features::CHAT)] {
+    for (n, bit) in
+        [("SERVER_QUERY", features::SERVER_QUERY), ("CHAT", features::CHAT), ("GAME_ROOMS", features::GAME_ROOMS)]
+    {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
     }
