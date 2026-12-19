@@ -57,3 +57,10 @@ fn nothing_is_stated_that_overbright_cannot_stand_behind() {
         assert!(s["id"].is_string() && s["label"].is_string() && s["choices"].is_array());
     }
 }
+
+/// The Infinity Launcher tells this fork's package from upstream's by `repo`: both have the same version names.
+#[test]
+fn the_package_names_the_fork_it_comes_from() {
+    assert_eq!(file()["repo"], "InfinityMP/overbright");
+    assert_eq!(ob_launcher::launcher::update_check::REPO, "InfinityMP/overbright", "updates come from the same place");
+}

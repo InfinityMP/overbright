@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Overbright",
-  "repo": "j0braun/overbright",
+  "repo": "InfinityMP/overbright",
   "inputs": [
     {
       "id": "game",

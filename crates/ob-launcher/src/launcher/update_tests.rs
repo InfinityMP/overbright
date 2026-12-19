@@ -70,7 +70,7 @@ fn the_release_list_gives_the_newest_published_release() {
     let r = uc::parse_releases(FIXTURE.as_bytes()).unwrap().expect("a release");
     // Not the draft 9.0.0, the pre-release, the non-version tag or the release whose page is elsewhere.
     assert_eq!(r.version, Version::new(0, 8, 0));
-    assert_eq!(r.page, "https://github.com/j0braun/overbright/releases/tag/v0.8.0");
+    assert_eq!(r.page, "https://github.com/InfinityMP/overbright/releases/tag/v0.8.0");
     let names: Vec<&str> = r.assets.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["SHA256SUMS", "overbright-0.8.0-linux-x86_64.tar.gz", "overbright-0.8.0-windows-x86_64.zip"]);
     assert!(uc::parse_releases(b"[]").unwrap().is_none());
@@ -487,7 +487,7 @@ mod linux {
         a.event(&Event::Activate("update_install"));
         assert!(matches!(a.model.update.state, UpdateState::Available(_)) && http.calls() == 1);
         a.event(&Event::Activate("update_notes"));
-        assert_eq!(FakeEnv::opened(), ["https://github.com/j0braun/overbright/releases/tag/v99.0.0"]);
+        assert_eq!(FakeEnv::opened(), ["https://github.com/InfinityMP/overbright/releases/tag/v99.0.0"]);
     }
 
     #[test]
