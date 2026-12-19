@@ -30,6 +30,18 @@
 //! are not shown (they need the original's service); each player's row shows its car after its name, for everybody;
 //! the host's row is marked by its arrow (`STATUS_n`, hidden for everybody else); up to eight players, the rows scroll;
 //! Accept on the player's own row opens the car select (the original opens Client Options there).
+//!
+//! **Player options** (#750). Traced: 0x4D2BA0 fills the host's sub-package UI_OLGameRoom_host (0x4D48AF) for a player's
+//! row: its title "Host Options" (0x04D88D82, written to "Title", which the package lacks: its `Host_Options` reads the
+//! same), then `Host_Option_1..7` with View Track Map (not in a drag), View
+//! Car, Send Private Message and Kick Player (0x35AAA91C), and outside LAN mode Feedback; the rows left are blank
+//! (" "), `Host_High_Light_n` their bands; 0x4D3060 fills the guest's UI_OLGameRoom_client ("Client Options",
+//! 0x36422263) the same way (observed, frame 14: View Track Map, View Car, Send Private Message). Changed, by the
+//! issue's spec: the panel holds only what Overbright has: the host's **Kick Player** and a **Mute Chat** / **Unmute
+//! Chat** that hides that player's chat on this game only (the original's voice-chat mute rows are for its online
+//! service); on the host's own row **Select Car** and **Online Race Mode Options** (0x5D2B0B43, the game's settings
+//! through Create Game's screens). A guest's own row opens the car select at once, as before. The panel stands where
+//! the game's panel was (the sub-package is drawn over the room with the room's right panel hidden); Back closes it.
 
 use super::*;
 
@@ -110,6 +122,8 @@ fn ping_circle(n: usize) -> u32 {
 /// One player of the room, on its slot's row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoomSlot {
+    /// The player's number in the room.
+    pub id: u32,
     pub name: String,
     /// The car's name as the game shows it (empty: not known to this game).
     pub car: String,
@@ -117,6 +131,8 @@ pub struct RoomSlot {
     pub host: bool,
     /// This game's own player.
     pub me: bool,
+    /// This game hides the player's chat (its local Mute, #750).
+    pub muted: bool,
 }
 
 /// What the room shows: built by the game from the room's state each frame.
@@ -190,6 +206,74 @@ pub enum RoomAction {
     /// Accept on the player's own row: the car select.
     Car,
     Back,
+    /// The host's Online Race Mode Options: the game's settings again (#750).
+    Settings,
+    /// The host's Kick Player on a player's row (#750).
+    Kick(u32),
+    /// The local Mute (true) or Unmute (false) on a player's row (#750).
+    Mute(u32, bool),
+}
+
+/// One row of the player options panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoomOption {
+    Car,
+    Settings,
+    Kick,
+    /// The player's chat is hidden now (the row reads Unmute Chat).
+    Mute(bool),
+}
+
+/// The player options panel (UI_OLGameRoom_host / _client) over the room's right panel, for one player's row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomOptions {
+    /// The row (slot) and the player it was opened for: it closes when that player is not there any more.
+    pub row: usize,
+    pub player: u32,
+    pub items: Vec<RoomOption>,
+    pub selected: usize,
+    pub since: f32,
+}
+
+/// The host's and the guest's options packages.
+pub const HOST_OPTIONS_PACKAGE: &str = "UI_OLGameRoom_host";
+pub const CLIENT_OPTIONS_PACKAGE: &str = "UI_OLGameRoom_client";
+/// The options' rows the packages have (`Host_Option_1..7`).
+pub const OPTION_ROWS: usize = 7;
+/// "Host Options", "Client Options", "Kick Player", "Online Race Mode Options", "Select Car".
+const HOST_OPTIONS: u32 = 0x04D8_8D82;
+const CLIENT_OPTIONS: u32 = 0x3642_2263;
+const KICK_PLAYER: u32 = 0x35AA_A91C;
+const RACE_MODE_OPTIONS: u32 = 0x5D2B_0B43;
+const SELECT_CAR: u32 = 0xC0BE_DF15;
+/// The room's right panel (Track, Laps, Car, Connection, ...).
+const RIGHT_PANEL: u32 = 0x84CC_BB46;
+
+/// An option's text (`Host_Option_n`, 0x4D2BA0's "Host_Option_%d"; the guest's `Client_Option_n`, 0x4D3060's
+/// "Client_Option_%d") and band (`Host_High_Light_n` / `Client_High_Light_n`).
+pub fn option_text(host: bool, row: usize) -> u32 {
+    fe_hash(&format!("{}_Option_{}", if host { "Host" } else { "Client" }, row + 1))
+}
+pub fn option_band(host: bool, row: usize) -> u32 {
+    fe_hash(&format!("{}_High_Light_{}", if host { "Host" } else { "Client" }, row + 1))
+}
+/// The packages' title objects (`Host_Options`, `Client_Options`). 0x4D2BA0 / 0x4D3060 write their title to an object
+/// "Title", which neither package has, so the packages' own words show: the same words, here from the language file.
+const HOST_TITLE: u32 = 0x534E_28A8;
+const CLIENT_TITLE: u32 = 0xF88B_1F09;
+
+impl RoomOption {
+    /// The row's words: the original's strings where it has them, the online text file's for the chat mute.
+    pub fn words(self, assets: &Assets) -> String {
+        let label = |h: u32, fallback: &str| assets.strings.get(h).unwrap_or(fallback).to_string();
+        match self {
+            RoomOption::Car => label(SELECT_CAR, "Select Car"),
+            RoomOption::Settings => label(RACE_MODE_OPTIONS, "Online Race Mode Options"),
+            RoomOption::Kick => label(KICK_PLAYER, "Kick Player"),
+            RoomOption::Mute(false) => crate::frontend::online_text::get("room.mute").to_string(),
+            RoomOption::Mute(true) => crate::frontend::online_text::get("room.unmute").to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -203,12 +287,14 @@ pub struct GameRoom {
     pub lobby: Box<LanLobby>,
     /// The leave question was answered OK: the game leaves the session on its next tick.
     pub leaving: bool,
+    /// The player options panel, while open (#750).
+    pub options: Option<RoomOptions>,
 }
 
 impl GameRoom {
     /// The room as the constructor leaves it: the top button focused (0x4E4320 → 0x52CEB0 on 0xBA9BA7E3).
     pub fn new(lobby: Box<LanLobby>, now: f32) -> GameRoom {
-        GameRoom { opened: now, focus: RoomFocus::Button, focus_since: now, top: 0, lobby, leaving: false }
+        GameRoom { opened: now, focus: RoomFocus::Button, focus_since: now, top: 0, lobby, leaving: false, options: None }
     }
 
     fn set_focus(&mut self, f: RoomFocus, now: f32) {
@@ -246,10 +332,81 @@ impl GameRoom {
         self.top = if down { (self.top + 1).min(most) } else { self.top.saturating_sub(1) };
     }
 
-    /// A key: Up / Down move along the button and the rows, Accept presses the button or opens the own row's car
-    /// select, Back asks to leave.
+    /// The options panel, when it is open for a player still on its row.
+    pub fn open_options(&self, view: &RoomView) -> Option<&RoomOptions> {
+        self.options.as_ref().filter(|o| view.slot(o.row).is_some_and(|p| p.id == o.player))
+    }
+
+    /// The options a player's row offers this game (`None`: Accept there opens nothing, or the car select at once).
+    fn options_for(view: &RoomView, row: usize) -> Option<Vec<RoomOption>> {
+        let p = view.slot(row)?;
+        match (p.me, view.host) {
+            (true, true) => Some(vec![RoomOption::Car, RoomOption::Settings]),
+            (true, false) => None,
+            (false, true) => Some(vec![RoomOption::Kick, RoomOption::Mute(p.muted)]),
+            (false, false) => Some(vec![RoomOption::Mute(p.muted)]),
+        }
+    }
+
+    /// The mouse over an option row (0-based): it takes the focus; false past the panel's rows.
+    pub fn hover_option(&mut self, view: &RoomView, row: usize, now: f32) -> bool {
+        let n = self.open_options(view).map_or(0, |o| o.items.len());
+        match self.options.as_mut() {
+            Some(o) if row < n => {
+                if o.selected != row {
+                    o.selected = row;
+                    o.since = now;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A key while the options panel is open: Up / Down move along its rows, Accept takes the row and closes it, Back
+    /// closes it.
+    fn options_key(&mut self, view: &RoomView, key: Key, now: f32) -> Option<RoomAction> {
+        let o = self.open_options(view)?.clone();
+        let n = o.items.len();
+        let close = |r: &mut GameRoom| {
+            r.options = None;
+            r.focus_since = now;
+        };
+        match key {
+            Key::Back => close(self),
+            Key::Up | Key::Down => {
+                let i = if key == Key::Up { (o.selected + n - 1) % n } else { (o.selected + 1) % n };
+                self.hover_option(view, i, now);
+            }
+            Key::Accept => {
+                close(self);
+                return Some(match o.items[o.selected] {
+                    RoomOption::Car => RoomAction::Car,
+                    RoomOption::Settings => RoomAction::Settings,
+                    RoomOption::Kick => RoomAction::Kick(o.player),
+                    RoomOption::Mute(m) => RoomAction::Mute(o.player, !m),
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// A key: Up / Down move along the button and the rows, Accept presses the button, opens the options of a player's row (the
+    /// guest's own row: the car select at once), Back asks to leave (closes the options while they are open).
     pub fn key(&mut self, view: &RoomView, key: Key, now: f32) -> Option<RoomAction> {
+        if self.open_options(view).is_some() {
+            return self.options_key(view, key, now);
+        }
+        self.options = None;
         let rows = view.reachable();
+        if let (RoomFocus::Row(r), Key::Accept) = (self.focus, key)
+            && let Some(items) = Self::options_for(view, r)
+        {
+            let player = view.slot(r).map_or(0, |p| p.id);
+            self.options = Some(RoomOptions { row: r, player, items, selected: 0, since: now });
+            return None;
+        }
         match (self.focus, key) {
             (_, Key::Back) => return Some(RoomAction::Back),
             (RoomFocus::Button, Key::Down) if rows > 0 => self.set_focus(RoomFocus::Row(0), now),
@@ -375,9 +532,46 @@ impl GameRoom {
         for n in 0..3 {
             state.position.insert(ping_circle(n), Vec2::new(75.0 + 16.0 * n as f32, 82.0));
         }
+        let options = self.open_options(view);
+        if options.is_some() {
+            state.hidden.insert(RIGHT_PANEL);
+        }
         let mut quads = layout(assets, package, &state, t);
-        quads.extend(self.second_pass(assets, package, view, t));
+        quads.extend(self.second_pass(assets, package, view, options.is_some(), t));
+        if let Some(o) = options {
+            quads.extend(self.options_quads(assets, view, o, now));
+        }
         quads
+    }
+
+    /// The player options panel: the host's or the guest's sub-package, its title, the rows (blank past the ones
+    /// offered, 0x4D2BA0) and the focused row's band.
+    fn options_quads(&self, assets: &Assets, view: &RoomView, o: &RoomOptions, now: f32) -> Vec<Quad> {
+        let name = if view.host { HOST_OPTIONS_PACKAGE } else { CLIENT_OPTIONS_PACKAGE };
+        let Some(package) = assets.package(name) else { return Vec::new() };
+        let label = |h: u32, fallback: &str| assets.strings.get(h).unwrap_or(fallback).to_string();
+        let mut state = ScreenState::default();
+        let title = if view.host { label(HOST_OPTIONS, "Host Options") } else { label(CLIENT_OPTIONS, "Client Options") };
+        state.text.insert(if view.host { HOST_TITLE } else { CLIENT_TITLE }, title);
+        let since = o.since - self.opened;
+        for i in 0..OPTION_ROWS {
+            let (text, band) = (option_text(view.host, i), option_band(view.host, i));
+            match o.items.get(i) {
+                Some(item) => {
+                    state.text.insert(text, item.words(assets));
+                    state.shown.insert(text);
+                    let lit = i == o.selected;
+                    let script = if lit { "Highlight" } else { "UnHighlight" };
+                    state.played.push((text, fe_hash(script), if lit { since } else { 0.0 }));
+                    state.run(band, script, if lit { since } else { 0.0 });
+                }
+                None => {
+                    state.text.insert(text, " ".to_string());
+                    state.hidden.insert(band);
+                }
+            }
+        }
+        layout(assets, package, &state, now - self.opened)
     }
 
     /// The second pass of the package: only the rows' cars (the name objects moved right) and the Laps row (the
@@ -387,10 +581,13 @@ impl GameRoom {
         assets: &Assets,
         package: &crate::frontend::feng::Package,
         view: &RoomView,
+        options: bool,
         t: f32,
     ) -> Vec<Quad> {
         let mut state = ScreenState::default();
-        let mut keep: Vec<u32> = vec![TRACK_BAND, LAPS_LABEL, LAPS_VALUE, 0x84CC_BB46];
+        // With the options panel open the right panel's Laps row goes with the rest of the panel.
+        let mut keep: Vec<u32> =
+            if options { Vec::new() } else { vec![TRACK_BAND, LAPS_LABEL, LAPS_VALUE, RIGHT_PANEL] };
         for v in 0..ROOM_ROWS {
             let row = self.top + v;
             let name = room_name(v);
@@ -432,7 +629,15 @@ mod tests {
             host,
             slots: (0..n)
                 .map(|i| {
-                    Some(RoomSlot { name: format!("P{i}"), car: "RX-8".into(), ready: false, host: i == 0, me: i == 1 })
+                    Some(RoomSlot {
+                        id: 10 + i as u32,
+                        name: format!("P{i}"),
+                        car: "RX-8".into(),
+                        ready: false,
+                        host: i == 0,
+                        me: i == 1,
+                        muted: false,
+                    })
                 })
                 .collect(),
             max_players: 8,
@@ -463,7 +668,10 @@ mod tests {
         assert_eq!(r.key(&v, Key::Accept, 1.0), Some(RoomAction::Ready(false)));
         r.key(&v, Key::Down, 1.0);
         assert_eq!(r.focus, RoomFocus::Row(0));
-        assert_eq!(r.key(&v, Key::Accept, 1.0), None, "another player's row");
+        assert_eq!(r.key(&v, Key::Accept, 1.0), None, "another player's row opens its options");
+        assert_eq!(r.options.as_ref().map(|o| o.items.clone()), Some(vec![RoomOption::Mute(false)]), "a guest's");
+        assert_eq!(r.key(&v, Key::Back, 1.0), None, "Back closes the options, not the room");
+        assert!(r.options.is_none());
         r.key(&v, Key::Down, 1.0);
         assert_eq!(r.key(&v, Key::Accept, 1.0), Some(RoomAction::Car), "the own row");
         for _ in 0..10 {
@@ -487,5 +695,47 @@ mod tests {
         v.max_players = 4;
         assert!(!r.hover_row(&v, 4, 1.0), "past the game's size");
         assert!(r.hover_row(&v, 3, 1.0), "an open slot");
+    }
+
+    #[test]
+    fn option_objects_hash_as_the_packages_have_them() {
+        assert_eq!(option_text(true, 0), 0xBD13_3F65);
+        assert_eq!(option_text(true, 6), 0xBD13_3F6B);
+        assert_eq!(option_text(false, 0), 0x09EF_01E6);
+        assert_eq!(option_text(false, 6), 0x09EF_01EC);
+        assert_eq!((fe_hash("Host_Options"), fe_hash("Client_Options")), (HOST_TITLE, CLIENT_TITLE));
+        assert!((0..OPTION_ROWS).map(|i| option_band(true, i)).all(|h| (0xDD16_76A3..=0xDD16_76A9).contains(&h)));
+        assert!((0..OPTION_ROWS).map(|i| option_band(false, i)).all(|h| (0xDF21_91A4..=0xDF21_91AA).contains(&h)));
+    }
+
+    /// The host's options (#750): Kick Player and the chat mute on another player's row, Select Car and the game's
+    /// settings on its own; Accept takes a row and closes the panel; a player that leaves closes it.
+    #[test]
+    fn the_host_kicks_mutes_and_edits_from_the_rows() {
+        let mut r = GameRoom::new(Box::new(LanLobby::new(0.0)), 0.0);
+        let mut v = view(3, true);
+        v.slots[0].as_mut().unwrap().me = true;
+        v.slots[1].as_mut().unwrap().me = false;
+        r.key(&v, Key::Down, 1.0);
+        assert_eq!(r.key(&v, Key::Accept, 1.0), None);
+        assert_eq!(r.options.as_ref().unwrap().items, vec![RoomOption::Car, RoomOption::Settings], "own row");
+        r.key(&v, Key::Down, 1.0);
+        assert_eq!(r.key(&v, Key::Accept, 1.0), Some(RoomAction::Settings));
+        assert!(r.options.is_none() && r.focus == RoomFocus::Row(0), "closed, the row keeps the focus");
+        r.key(&v, Key::Down, 1.0);
+        r.key(&v, Key::Accept, 1.0);
+        assert_eq!(r.options.as_ref().unwrap().items, vec![RoomOption::Kick, RoomOption::Mute(false)]);
+        assert_eq!(r.key(&v, Key::Accept, 1.0), Some(RoomAction::Kick(11)));
+        r.key(&v, Key::Accept, 1.0);
+        r.key(&v, Key::Up, 1.0);
+        assert_eq!(r.key(&v, Key::Accept, 1.0), Some(RoomAction::Mute(11, true)), "Up wraps to the last row");
+        v.slots[1].as_mut().unwrap().muted = true;
+        r.key(&v, Key::Accept, 1.0);
+        assert_eq!(r.options.as_ref().unwrap().items[1], RoomOption::Mute(true), "reads Unmute Chat");
+        // The player leaves: the panel is gone, and the next key is the room's again.
+        v.slots[1] = None;
+        assert!(r.open_options(&v).is_none());
+        assert_eq!(r.key(&v, Key::Back, 1.0), Some(RoomAction::Back));
+        assert!(r.options.is_none());
     }
 }

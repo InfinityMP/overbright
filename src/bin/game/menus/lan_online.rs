@@ -438,8 +438,17 @@ impl Game {
         }
         match key {
             Key::Back => {
-                self.online_play.create = None;
-                self.mode = self.lan_back(now);
+                let room = self.online_play.create.take().and_then(|c| c.room);
+                self.online_play.picking = false;
+                self.mode = match room {
+                    // The host's edit of its room's game (#750): back to the room, nothing changed.
+                    Some(mut room) => {
+                        room.opened = now;
+                        room.focus_since = now;
+                        Mode::Menu(Menu::LanRoom(room))
+                    }
+                    None => self.lan_back(now),
+                };
             }
             Key::Accept => self.lan_create_named(now),
             _ => {}

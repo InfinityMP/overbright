@@ -241,6 +241,76 @@ fn a_countdown_is_not_restarted_and_a_new_one_has_a_new_number() {
     assert!(t.take(2).iter().any(|m| matches!(m, ServerMsg::Race(RaceEvent::Load { .. }))));
 }
 
+/// The host's Kick (#750): the player is told and taken out of the room, the others see the room without it, and the
+/// room refuses it (by its name, also on a new connection) until the host lets it in again. A guest's Kick is refused,
+/// the host cannot kick itself, a player of another room or one not there is ignored.
+#[test]
+fn the_host_kicks_for_the_rooms_life() {
+    let mut t = T::lobby(3);
+    // A guest cannot kick.
+    t.ctl(2, ClientMsg::Kick { player: 3 });
+    assert_eq!(t.errors(2), vec![ErrorCode::NotHost]);
+    assert!(!t.take(3).iter().any(|m| matches!(m, ServerMsg::Removed(_))));
+    // The host cannot kick itself; a player that is not there is nothing.
+    t.ctl(1, ClientMsg::Kick { player: 1 });
+    t.ctl(1, ClientMsg::Kick { player: 99 });
+    assert!(t.errors(1).is_empty());
+    assert!(!t.take(2).iter().any(|m| matches!(m, ServerMsg::Room(_))), "nothing changed");
+    // Player 3 marked ready and a countdown running: the kick takes it out; the countdown runs on for the others.
+    t.ctl(2, ClientMsg::SetReady(true));
+    t.ctl(3, ClientMsg::SetReady(true));
+    t.ctl(1, ClientMsg::Start);
+    t.take(1);
+    t.take(2);
+    t.take(3);
+    t.ctl(1, ClientMsg::Kick { player: 3 });
+    assert_eq!(t.take(3), vec![ServerMsg::Removed(RemovedReason::Kicked)], "told, and nothing else");
+    let host = t.take(1);
+    assert!(host.contains(&ServerMsg::Barred { names: vec!["p3".into()] }), "{host:?}");
+    let r = t.room(2);
+    assert_eq!(r.players.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2]);
+    assert!(r.lobby.unwrap().countdown.is_some(), "the countdown runs on");
+    // The kicked connection is out of the room: its lobby messages are not taken.
+    t.ctl(3, ClientMsg::SetReady(false));
+    assert_eq!(t.errors(3), vec![ErrorCode::NotInRoom]);
+    // Coming back on the same connection or a new one, by the same name in any case: refused, for the room's life.
+    t.ctl(3, ClientMsg::Join { room: "r".into(), profile: profile("p3"), resume: None, features: !0 });
+    assert!(t.take(3).contains(&ServerMsg::Refused(RefuseReason::Removed)));
+    t.join(9, "P3");
+    assert!(t.take(9).contains(&ServerMsg::Refused(RefuseReason::Removed)));
+    t.advance(60 * S);
+    t.join(10, "p3");
+    assert!(t.take(10).contains(&ServerMsg::Refused(RefuseReason::Removed)), "still, a minute and a race later");
+    // The host lets it in again.
+    t.ctl(1, ClientMsg::LetRejoin { name: "p3".into() });
+    t.join(11, "p3");
+    assert!(t.take(11).iter().any(|m| matches!(m, ServerMsg::Joined { .. })));
+    t.every_room_state_decodes();
+}
+
+/// The host's list of kicked names stays within what the message takes (the oldest goes).
+#[test]
+fn the_kick_list_is_capped() {
+    let mut t = T::new(ServerConfig { room_capacity: 8, lobby_burst: 1000, ..cfg() });
+    t.join(1, "host");
+    t.ctl(1, ClientMsg::StageSetup(LobbySetup { max_players: 8, ..setup() }));
+    for i in 0..(limits::MAX_PLAYERS as u64 + 4) {
+        let c = 100 + i;
+        t.join(c, &format!("k{i}"));
+        let id = t.take(c).iter().find_map(|m| if let ServerMsg::Joined { player, .. } = m { Some(*player) } else { None });
+        t.ctl(1, ClientMsg::Kick { player: id.expect("joined") });
+    }
+    let last = t
+        .take(1)
+        .into_iter()
+        .rev()
+        .find_map(|m| if let ServerMsg::Barred { names } = m { Some(names) } else { None })
+        .unwrap();
+    assert_eq!(last.len(), limits::MAX_PLAYERS);
+    assert_eq!(last.last().map(String::as_str), Some("k19"));
+    t.every_room_state_decodes();
+}
+
 #[test]
 fn a_changed_race_takes_the_ready_marks_back_and_a_changed_name_does_not() {
     let mut t = T::lobby(2);
@@ -384,7 +454,7 @@ fn random_lobby_traffic_keeps_the_rules() {
     ];
     for _ in 0..20_000 {
         let r = rng.next();
-        match r % 12 {
+        match r % 13 {
             0 if conns.len() < 10 => {
                 t.join(next_conn, &format!("p{next_conn}"));
                 conns.push(next_conn);
@@ -408,7 +478,8 @@ fn random_lobby_traffic_keeps_the_rules() {
                     8 => ClientMsg::RaceReady,
                     9 => ClientMsg::DidNotFinish,
                     10 => ClientMsg::Leave,
-                    _ => ClientMsg::AbortRace,
+                    11 => ClientMsg::AbortRace,
+                    _ => ClientMsg::Kick { player: (r >> 40) as u32 % 12 },
                 };
                 t.ctl(c, m);
             }

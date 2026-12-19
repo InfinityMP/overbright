@@ -223,6 +223,11 @@ pub enum ClientMsg {
     /// pause ([`Activity::loadable`]). The server keeps every change; the room state it makes for everybody takes from
     /// the lobby's allowance.
     SetActivity(Activity),
+    /// The host takes another player out of the room (version 4, #750): the server sends that player
+    /// [`ServerMsg::Removed`] with [`RemovedReason::Kicked`], and the room refuses it ([`RefuseReason::Removed`]) by
+    /// its name and its connection for the rest of the room's life, until the host lets it in again
+    /// ([`ClientMsg::LetRejoin`]). Not the host itself.
+    Kick { player: u32 },
 }
 
 /// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
@@ -712,6 +717,8 @@ pub struct RosterEntry {
 pub enum RemovedReason {
     /// Too many flagged results (impossible speed, jumps, finish times) in this session.
     Flagged,
+    /// The host took this player out of the room ([`ClientMsg::Kick`], version 4).
+    Kicked,
 }
 
 /// Client to server, as datagrams.

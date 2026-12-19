@@ -21,6 +21,12 @@
 //! line arrived and nothing unclean did, `chat_log` reports the host's log file (the host runs with `Keep chat log` on,
 //! the guest with it off: the guest's folder must hold no log).
 //!
+//! Part 2 (#750), after the guest is back by Join code: the guest marks itself ready, the host presses Start Race (the
+//! room's button), both see the countdown (`countdown`, `guest_countdown`); the guest's Cancel Ready stops it on both
+//! (`stopped`, `guest_stopped`); then the host's Kick Player on the guest's row (`kicked`: the host alone, the guest's
+//! name on the barred list), and the guest sees the original's words over the lobby (`kicked_dialog`), goes on with
+//! OK and is refused when it tries Join code again (`rejoin_refused`).
+//!
 //! The report (`OB_LOBBY_REPORT`, key=value lines) holds the rows each list showed (name|type|racers|course), how each
 //! join went and the player count the room reached. `OB_LOBBY_TIMEOUT` (seconds, default 60) bounds the run.
 
@@ -327,8 +333,34 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
         let label = |h: u32| game.game_data.assets.strings.get(h).unwrap_or("").to_string();
         run.say(format!("host_row{i}={}|{}|{}/{}|{}|{}", r.name, label(r.mode.label()), r.racers, r.max_players, r.course, r.locked));
     }
+    host_part2(game, run)?;
     // Stay up until the guest has reported (it removes the code file).
     wait(game, run, "the guest's report", |_| !code_file.exists())?;
+    Ok(())
+}
+
+/// The host's part 2 (#750): Start Race with the guest ready, the countdown the guest stops, then Kick Player.
+fn host_part2(game: &mut Game, run: &mut Run) -> Result<()> {
+    let guest_ready = |g: &Game| g.lan_room_view().slots.iter().flatten().any(|p| !p.me && p.ready);
+    wait(game, run, "the guest's Ready again", |g| guest_ready(g))?;
+    up_to_button(game)?;
+    game.menu_key(Key::Accept)?; // Start Race
+    wait(game, run, "the countdown", |g| g.lan_room_view().countdown.is_some())?;
+    run.say("countdown=1".into());
+    wait(game, run, "the countdown stopped", |g| g.lan_room_view().countdown.is_none() && !guest_ready(g))?;
+    anyhow::ensure!(in_room(game), "lan-lobby: the stopped countdown loaded a race");
+    run.say("stopped=1".into());
+    // Kick Player: down onto the guest's row, Accept (the options), Accept (Kick Player, the first row).
+    let row = game.lan_room_view().slots.iter().position(|s| s.as_ref().is_some_and(|p| !p.me)).context("the guest's row")?;
+    up_to_button(game)?;
+    for _ in 0..=row {
+        game.menu_key(Key::Down)?;
+    }
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "the guest out", |g| players(g) == 1)?;
+    let barred = game.online_play.net.as_ref().map(|n| n.barred().join(",")).unwrap_or_default();
+    run.say(format!("kicked={barred}"));
     Ok(())
 }
 
@@ -392,6 +424,7 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     // The host refreshes its list now; let it see the guest in the room for a while.
     let t = Instant::now();
     wait(game, run, "the host's refresh", |_| t.elapsed() > Duration::from_secs(3))?;
+    guest_part2(game, run, &code)?;
     let _ = std::fs::remove_file(code_file);
     Ok(())
 }
@@ -439,6 +472,56 @@ fn wrong_code(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<(
     for _ in 0..4 {
         game.menu_key(Key::Left)?;
     }
+    Ok(())
+}
+
+/// The guest's part 2 (#750): Ready, the host's countdown seen and stopped by Cancel Ready, then kicked: the dialog over
+/// the lobby, OK, and Join code refused.
+fn guest_part2(game: &mut Game, run: &mut Run, code: &str) -> Result<()> {
+    up_to_button(game)?;
+    game.menu_key(Key::Accept)?; // Ready
+    wait(game, run, "the host's countdown", |g| g.lan_room_view().countdown.is_some())?;
+    run.say("guest_countdown=1".into());
+    game.menu_key(Key::Accept)?; // Cancel Ready
+    wait(game, run, "the countdown stopped", |g| g.lan_room_view().countdown.is_none())?;
+    anyhow::ensure!(in_room(game), "lan-lobby: the stopped countdown loaded a race");
+    run.say("guest_stopped=1".into());
+    let dialog = |g: &Game| match &g.mode {
+        Mode::Menu(Menu::Dialog(d, outcomes)) if matches!(outcomes.first(), Some(Mode::Menu(Menu::LanLobby(_)))) => {
+            Some(d.text.clone())
+        }
+        _ => None,
+    };
+    wait(game, run, "the kick", |g| dialog(g).is_some())?;
+    run.say(format!("kicked_dialog={}", dialog(game).unwrap_or_default()));
+    anyhow::ensure!(game.online_play.net.is_none(), "lan-lobby: the kicked game's session goes on");
+    game.menu_key(Key::Accept)?; // OK
+    wait(game, run, "the lobby", |g| matches!(g.mode, Mode::Menu(Menu::LanLobby(_))))?;
+    searched(game, run)?;
+    press_button(game, 3)?; // Join code
+    game.key_down(KeyCode::KeyA, Some(code), false);
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?; // Join
+    let refused = |g: &Game| {
+        let why = lobby(g).and_then(|l| l.notice.clone()).unwrap_or_else(|| notice(g));
+        (!in_room(g) && g.online_play.net.is_none() && !why.is_empty()).then_some(why)
+    };
+    let mut last = String::new();
+    while refused(game).is_none() {
+        let now = format!(
+            "{} {:?} {}",
+            game.input_tag(),
+            game.online_play.net.as_ref().map(|n| format!("{:?}", n.link)),
+            in_room(game)
+        );
+        if now != last {
+            run.say(format!("rejoin_seen={now}"));
+            last = now;
+        }
+        let t = Instant::now();
+        wait(game, run, "the refusal", |_| t.elapsed() > Duration::from_millis(100))?;
+    }
+    run.say(format!("rejoin_refused={}", refused(game).unwrap_or_default().replace('\n', " ")));
     Ok(())
 }
 

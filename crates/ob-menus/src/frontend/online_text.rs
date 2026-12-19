@@ -64,6 +64,8 @@ pub const KEYS: &[&str] = &[
     "create.laps",
     "create.players",
     "create.other",
+    "room.mute",
+    "room.unmute",
 ];
 
 #[cfg(test)]

@@ -189,6 +189,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
     /// The Game Room's chat box and what goes with it (#757).
     pub(crate) chat: crate::menus::room_chat::GameChat,
+    /// The host took this player out of the room (#750): the room says so over the lobby when the session is gone.
+    pub(crate) kicked: bool,
 }
 
 impl OnlinePlay {
@@ -569,6 +571,12 @@ impl Game {
             // the remote players' feed with it, so the player plays on offline (#786).
             NetEvent::Closed(t) => {
                 self.online_play.note(t);
+                self.online.detach();
+            }
+            // Kicked by the host (#750): the session is over as for a closed connection, and the room says why.
+            NetEvent::Kicked => {
+                self.online_play.kicked = true;
+                self.online_play.note(crate::online_net::KICKED_WORDS);
                 self.online.detach();
             }
         }

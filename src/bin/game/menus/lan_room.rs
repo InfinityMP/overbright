@@ -17,6 +17,18 @@
 //! ends by itself (the host gone, the connection lost) also returns to the lobby, with the reason over it.
 //!
 //! The chat under the player list is `menus::room_chat` (#757); with chat off the package's "Chat Here" line is hidden.
+//!
+//! Host controls and Mute (#750): Accept on a player's row opens the player options (the original's Host
+//! Options / Client Options panel, `screens::RoomOptions`). The host's Kick Player takes that player out of the room for
+//! the room's life (`ClientMsg::Kick`); the kicked game ends its session and shows the original's "The host has
+//! removed you from the game." (0x7D162708, OK) over the lobby, as 0x4D2984 does. Mute Chat / Unmute Chat is the chat's
+//! one mute (`Game::lan_room_chat_mute`, #757): the host's mutes the player for the whole room through the server, a
+//! guest's hides that player's lines on its own game only. On the host's own row: Select
+//! Car, and Online Race Mode Options, which runs Create Game's screens again from the name box with the game as it
+//! is, and stages the edited game (`ClientMsg::StageSetup`: a changed race takes every ready mark back) when Continue
+//! on the options passes the same checks; Back on the name box returns to the room unchanged. Not while the Start's
+//! countdown runs (the host would be in a menu when the race loads, and sit it out). The Start's countdown is the
+//! lobby's (`Game::online_lobby_tick`): released on the simulation's 1/60 s ticks.
 
 use crate::*;
 use ob_menus::frontend::screens::{GameRoom, RoomAction, RoomSlot, RoomView};
@@ -28,11 +40,14 @@ const LEAVE_HOST: u32 = 0xC304_FA53;
 const LEAVE_GUEST: u32 = 0xA632_EEAD;
 /// The car select's "Stock Cars" filter.
 const STOCK: u32 = 1;
+/// "The host has removed you from the game." (0x4D2984).
+const KICKED: u32 = 0x7D16_2708;
 
 impl Game {
     /// The room opens over the lobby it was entered from (a session has just started): the lobby's screens count as
     /// free roam for the room from now on (#751), and the car is set to a stock car.
     pub(crate) fn lan_room_open(&mut self, lobby: Box<screens::LanLobby>, now: f32) {
+        self.online_play.kicked = false;
         self.lan_room_stock_car();
         self.online_lobby_enter();
         self.mode = Mode::Menu(Menu::LanRoom(Box::new(GameRoom::new(lobby, now))));
@@ -95,7 +110,10 @@ impl Game {
             if Some(p.id) == me {
                 view.ready = ready;
             }
+            let muted = self.lan_room_chat_muted(p.id);
             view.slots[usize::from(p.slot)] = Some(RoomSlot {
+                id: p.id,
+                muted,
                 name: p.profile.name.clone(),
                 car: self.lan_room_car_name(p.profile.car),
                 ready,
@@ -150,6 +168,14 @@ impl Game {
             // 0x4E5557: a guest marked ready cannot leave (Cancel Ready first).
             RoomAction::Back if !view.host && view.ready => {}
             RoomAction::Back => self.lan_room_leave_question(view.host, now),
+            RoomAction::Settings if view.host && view.countdown.is_none() => self.lan_room_settings(now),
+            RoomAction::Settings => {}
+            RoomAction::Kick(player) => {
+                if let Some(n) = self.online_play.net.as_ref() {
+                    n.kick(player);
+                }
+            }
+            RoomAction::Mute(player, muted) => self.lan_room_chat_mute_player(player, muted),
         }
         Ok(())
     }
@@ -177,23 +203,80 @@ impl Game {
     pub(crate) fn lan_room_tick(&mut self) {
         let Mode::Menu(Menu::LanRoom(r)) = &self.mode else { return };
         let (leaving, lobby) = (r.leaving, r.lobby.clone());
-        let gone = self.online_play.net.is_none();
+        // A connection that ended (the kick's Removed, a server that stopped) ends the session as no connection does.
+        let closed = self.online_play.net.as_ref().is_some_and(|n| matches!(n.link, crate::online_net::Link::Closed(_)));
+        let gone = closed || self.online_play.net.is_none();
         if !leaving && !gone {
             return;
         }
-        if leaving {
+        if leaving || closed {
             self.online_session_leave();
         }
         self.online_lobby_exit();
-        let notice = if gone { self.online_play.notice().map(str::to_string) } else { None };
+        let kicked = std::mem::take(&mut self.online_play.kicked);
+        let notice = if gone && !kicked { self.online_play.notice().map(str::to_string) } else { None };
         let now = self.now();
         let mut lobby = lobby;
         lobby.opened = now;
-        if let Some(n) = notice {
-            lobby.notice = Some(n);
-        }
         self.mode = Mode::Menu(Menu::LanLobby(lobby));
         self.lan_lobby_refresh();
+        // After the refresh, which clears the lobby's notice: the reason stays on the list.
+        if let (Some(n), Mode::Menu(Menu::LanLobby(l))) = (notice, &mut self.mode) {
+            l.notice = Some(n);
+        }
+        if kicked {
+            let back = std::mem::replace(&mut self.mode, Mode::Explore);
+            self.mode = self.lan_room_kicked_dialog(back);
+        }
+    }
+
+    /// 0x4D2984: the kicked game's one-button dialog (OK) with the original's words, over `back` (the lobby).
+    /// The lobby stays drawn under it (**inferred**: the original shows it over the room, then leaves for the lobby).
+    pub(crate) fn lan_room_kicked_dialog(&self, back: Mode) -> Mode {
+        let text = self.label(KICKED, crate::online_net::KICKED_WORDS);
+        let mut mode = self.lan_create_refused(&text, back);
+        if let Mode::Menu(Menu::Dialog(d, outcomes)) = &mut mode
+            && matches!(outcomes.first(), Some(Mode::Menu(Menu::LanLobby(_))))
+        {
+            d.under = Some(0);
+        }
+        mode
+    }
+
+    /// The host's Online Race Mode Options (#750): Create Game's screens again, from the name box, with the game's
+    /// name, access and size as the room has them; the track, mode, direction and laps start where the host's own
+    /// Create Game left them (the Quick Race records it set). The room waits under them.
+    fn lan_room_settings(&mut self, now: f32) {
+        let Mode::Menu(Menu::LanRoom(r)) = &self.mode else { return };
+        let room = r.clone();
+        let Some(setup) = self.online_play.net.as_ref().and_then(|n| n.lobby()).map(|l| l.setup.clone()) else { return };
+        let rows = ob_menus::frontend::screens::qr_options::LobbyRows {
+            by_code: setup.access == ob_net_proto::Access::Code,
+            max_players: setup.max_players,
+        };
+        let lobby = room.lobby.clone();
+        self.online_play.create =
+            Some(crate::menus::lan_create::CreateGame { name: setup.name, rows, lobby: lobby.clone(), room: Some(room) });
+        self.lan_create_name(lobby, now);
+    }
+
+    /// Once per front-end tick while the host edits the game: a session that ended under Create Game's screens goes to
+    /// the lobby as the room would.
+    pub(crate) fn lan_room_edit_tick(&mut self) {
+        if self.online_play.net.is_some() || !self.lan_room_editing() {
+            return;
+        }
+        let Some(c) = self.online_play.create.take() else { return };
+        self.online_play.picking = false;
+        let Some(mut room) = c.room else { return };
+        room.opened = self.now();
+        self.mode = Mode::Menu(Menu::LanRoom(room));
+        self.lan_room_tick();
+    }
+
+    /// Whether Create Game's screens are up for the room's own game (the host's Online Race Mode Options).
+    pub(crate) fn lan_room_editing(&self) -> bool {
+        self.online_play.create.as_ref().is_some_and(|c| c.room.is_some())
     }
 
     /// Accept on the own row: Quick Race's car select with the stock cars, its pick or Back returning to the room.

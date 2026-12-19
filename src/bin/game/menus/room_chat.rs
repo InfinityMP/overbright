@@ -127,9 +127,16 @@ impl Game {
 
     /// Mute / Unmute on a player's row: the host asks the server (the whole room), a guest hides the lines for itself.
     fn lan_room_chat_mute(&mut self, row: usize) {
-        let Some((id, name)) = self.lan_room_row_player(row) else { return };
-        let host = self.online_play.net.as_ref().is_some_and(|n| n.is_host());
+        let Some((id, _)) = self.lan_room_row_player(row) else { return };
         let on = !self.lan_room_chat_muted(id);
+        self.lan_room_chat_mute_player(id, on);
+    }
+
+    /// Mute (`on`) or unmute a player: the host asks the server (the whole room), a guest hides the lines for itself.
+    /// The chat's Mute key and the Game Room's player options (Mute Chat / Unmute Chat, #750) both come here.
+    pub(crate) fn lan_room_chat_mute_player(&mut self, id: u32, on: bool) {
+        let name = self.online_play.net.as_ref().map(|n| n.name_of(id)).unwrap_or_default();
+        let host = self.online_play.net.as_ref().is_some_and(|n| n.is_host());
         if host && self.online_play.net.as_ref().is_some_and(|n| n.chat_mute(id, on)) {
             // The server's list comes back; the box does not wait for it.
             let list = &mut self.online_play.chat.muted;

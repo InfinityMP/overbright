@@ -89,6 +89,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_room_chat_typing", lan_room),
     Target::name("lan_room_chat_keys", lan_room),
     Target::name("lan_room_chat_guest", lan_room),
+    Target::name("lan_room_host_options", lan_room),
+    Target::name("lan_room_own_options", lan_room),
+    Target::name("lan_room_guest_options", lan_room),
+    Target::name("lan_room_countdown", lan_room),
+    Target::name("lan_room_kicked", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -388,7 +393,10 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 /// greyed and the host's own row focused as frame 11 (`lan_room_host`); the same once the guest is ready, Start Race
 /// focused (`lan_room_host_ready`); a guest's view, its own row focused (`lan_room_guest`); a ready guest, Cancel Ready
 /// focused as frame 13 (`lan_room_guest_ready`); eight players, scrolled to the last (`lan_room_full`); the host's leave
-/// question (`lan_room_leave`); the car select opened from the room (`lan_room_car`).
+/// question (`lan_room_leave`); the car select opened from the room (`lan_room_car`). #750: the host's options on the
+/// guest's row, Kick Player focused (`lan_room_host_options`), on its own row (`lan_room_own_options`), a guest's
+/// options on the host's row with the host muted (`lan_room_guest_options`), the Start's countdown running
+/// (`lan_room_countdown`), and a kicked game's dialog over the lobby (`lan_room_kicked`).
 pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use ob_menus::frontend::screens::{GameRoom, RoomFocus};
     use ob_net_proto::{Access, Lobby, LobbySetup, LobbyState, PlayerInfo, Profile, RaceMode, RaceSetup, RoomState};
@@ -399,7 +407,7 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let cars = ["RX8", "350Z", "SKYLINE", "LANCEREVO8", "IMPREZAWRX", "CIVIC", "ECLIPSE", "G35"];
     let full = cx.screen == "lan_room_full";
     let n = if full { 8 } else { 2 };
-    let guest_ready = matches!(cx.screen, "lan_room_host_ready" | "lan_room_guest_ready");
+    let guest_ready = matches!(cx.screen, "lan_room_host_ready" | "lan_room_guest_ready" | "lan_room_countdown");
     let players = (0..n)
         .map(|i| PlayerInfo {
             id: 10 + i as u32,
@@ -422,6 +430,11 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     };
     let room = RoomState { room: "lan".into(), host: 10, players, race: Default::default(), lobby: Some(Lobby { setup, countdown: None }) };
     let guest = cx.screen.starts_with("lan_room_guest") || cx.screen == "lan_room_car";
+    if cx.screen == "lan_room_countdown" {
+        // Four seconds left of the room's countdown (the game follows it on its ticks).
+        let c = crate::online_lobby::LobbyCountdown { number: 1, release_us: 0, ticks_left: 240, released: false };
+        game.online_play.lobby_countdown = Some(c);
+    }
     game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
     let mut r = GameRoom::new(lobby, 0.0);
     r.focus_since = lit_dialog_opened(at);
@@ -429,6 +442,8 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         "lan_room_host" => RoomFocus::Row(0),
         "lan_room_guest" => RoomFocus::Row(1),
         "lan_room_full" => RoomFocus::Row(7),
+        "lan_room_host_options" => RoomFocus::Row(1),
+        "lan_room_own_options" | "lan_room_guest_options" => RoomFocus::Row(0),
         _ => RoomFocus::Button,
     };
     if full {
@@ -452,6 +467,32 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
                 r.focus = RoomFocus::Row(1);
             }
             game.menu_key(Key::Accept)?;
+        }
+        "lan_room_host_options" | "lan_room_own_options" | "lan_room_guest_options" => {
+            if cx.screen == "lan_room_guest_options" {
+                // The shot has no session: the guest's mute is set on the room's options as the view would show it.
+                game.menu_key(Key::Accept)?;
+                if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                    && let Some(o) = r.options.as_mut()
+                {
+                    o.items = vec![ob_menus::frontend::screens::RoomOption::Mute(true)];
+                }
+            } else {
+                game.menu_key(Key::Accept)?;
+            }
+            if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode
+                && let Some(o) = r.options.as_mut()
+            {
+                o.since = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_kicked" => {
+            // The lobby the room returns to, with the dialog over it (no search is started for the shot).
+            let back = Mode::Menu(Menu::LanLobby(Box::new(lan_lobby_shot(game, "lan_lobby_list", at))));
+            game.mode = game.lan_room_kicked_dialog(back);
+            if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                d.opened = lit_dialog_opened(at);
+            }
         }
         _ => {}
     }

@@ -18,7 +18,7 @@ is `crates/ob-net/src/pake.rs`.
 | 1 | 0.10.0 | `overbright/1` | (before this spec) |
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
-| 4 | 0.13 | `overbright/1` | sha256:ee67d3ab8cb72dbf2669a7cc24884d8e6ceba123718ca511eb4797af0e747bbc |
+| 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 
 Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
 ride on its feature bits.
@@ -76,6 +76,8 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - What each player is doing (#767): `Activity` gains `CareerRace` (3), `Shop` (4), `Scene` (5), `Menus` (6);
   `ClientMsg::SetActivity(Activity)` (20) and `RaceEvent::SatOut { player, activity }` (4), appended; `PlayerInfo`
   gains `activity: Activity` at its end (below, "Busy players").
+- The host's Kick (#750): `ClientMsg::Kick { player }` (21) and `RemovedReason::Kicked` (1), appended (below, "The
+  lobby").
 
 ## Transport and framing
 
@@ -205,6 +207,14 @@ says.
   4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. The room
   states of `SetActivity` take from the same allowance (below). All
   control messages are also under the connection's general limit (15 a second, a burst of 30).
+- **Kick.** `Kick { player }` from the host only (`NotHost`), for another player of the room (the host itself, or a
+  player not in the room, is ignored); it takes from the host's lobby allowance. The server sends the player
+  `Removed(Kicked)`, takes it out of the room (its connection may join another room; in a running race its result is
+  "left", as for any leave), and refuses it in this room by its name (any case) and its connection
+  (`Refused(Removed)`) for the rest of the room's life: the same list as a removal for flagged results, which the host
+  gets as `Barred { names }` (at most `MAX_PLAYERS` names, the oldest goes) and can lift with `LetRejoin { name }`.
+  A running countdown runs on for the players that are still ready. The bar holds the name, not a key: a kicked player
+  that comes back under another name and a new connection is a new player (the join code is still needed).
 
 ## Busy players (version 4, #767)
 
@@ -394,6 +404,7 @@ prints them.
 | `up-chat-key` | 97 | `12` then 32 × `05`, 32 × `06`, 32 × `07` |
 | `up-chat-mute` | 3 | `130201` |
 | `up-chat-unmute` | 4 | `13ac0200` |
+| `up-kick` | 3 | `15ac02` |
 | `up-activity-free-roam` | 2 | `1400` |
 | `up-activity-racing` | 2 | `1401` |
 | `up-activity-paused` | 2 | `1402` |
@@ -428,6 +439,7 @@ prints them.
 | `kicked-server-closing` | 2 | `0704` |
 | `kicked-other` | 6 | `070503627965` |
 | `down-removed` | 2 | `0800` |
+| `down-removed-kicked` | 2 | `0801` |
 | `down-barred` | 5 | `0901026379` |
 | `down-be-successor` | 1 | `0a` |
 | `down-successor` | 29 | `0b010307070707070707070707070707070707020100cb0071098cd301` |

@@ -218,7 +218,28 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   the profile's race totals and records in memory still move as for any race loaded (0x541A60 / 0x515990), so the
   next career save holds them. **Open**: whether the original's LAN race moves them (not observed under Wine).
   After a race the room is left as #752 observed (Event Results, Continue to the LAN Lobby); a race cancelled before
-  its results, with the session still up, opens the Game Room again (**inferred**: not observed in the original).
+  its results goes to the LAN Lobby too (#750, below).
+- **Traced** (#750): the host's options panel 0x4D2BA0 (UI_OLGameRoom_host, sub-package loaded at 0x4D48AF): "Host
+  Options" (0x04D88D82) written to an object "Title" the package does not have (its own `Host_Options` reads the same);
+  rows `Host_Option_1..7` (0x786E70 "%s" into 0xBD133F65 + n): View Track Map (0x7A255162,
+  not when 0x850088 = 8), View Car (0xE2D5AD1E), Send Private Message (0x69B36B15), Kick Player (0x35AAA91C), and
+  only outside LAN mode (0x850078 != 0x200) Feedback (0x6353F07E); the rows left get " ". The guest's 0x4D3060 fills
+  UI_OLGameRoom_client the same way with "Client Options" (0x36422263) and `Client_Option_n` / `Client_High_Light_n`. Kick Player's outcome 0x4E4EF0: "Kicking %s
+  from the game." (0x7D1D448D) while it runs, "Failed to kick %s from the game." (0x35EC190E, OK) on a failure; the
+  kicked game shows "The host has removed you from the game." (0x7D162708, OK, 0x4D2984) and leaves the room
+  (0x54E5A0). The voice-chat mute rows ("Mute Voice Chat" 0x90F8AC46 / "UnMute Voice Chat" 0x97CBC6D8) are not in
+  0x4D2BA0's LAN list.
+- **Overbright** (#750, `screens::RoomOptions`, `menus/lan_room.rs`): Accept on another player's row opens the panel
+  over the room's right panel (group 0x84CCBB46 hidden), with only what Overbright has: the host's **Kick Player**
+  (`ClientMsg::Kick`, the room bars the name for its life) and **Mute Chat** / **Unmute Chat** (local only, this
+  game's words: the original has no text-chat mute); on the host's own row **Select Car** (0xC0BEDF15) and **Online
+  Race Mode Options** (0x5D2B0B43), which runs Create Game's screens again and stages the edit. A guest's own row
+  still opens the car select at once. The kicked game shows 0x7D162708 with OK over the LAN Lobby. **Changed**: the
+  "Kicking %s" wait is not shown (the room's rows show the kick when the server has made it). **Inferred**: the
+  panel's row bands take "Highlight" / "UnHighlight" as the room's rows do (the sub-package's scripts were not read).
+- **Overbright** (#750, `Game::online_lobby_home`): a lobby race that was cancelled or did not load leaves the
+  session and opens the LAN Lobby with the reason on its list (screen 8: the original's quit and a lost connection end
+  at the LAN Lobby; that a cancel ends there too is **inferred**: a cancelled lobby race was not observed).
 
 - **Overbright, chat** (#757, `crates/ob-menus/src/frontend/screens/room_chat.rs`, `src/bin/game/menus/room_chat.rs`):
   the package's chat area is the image 0xA949C6E9 (542 × 95, left 38, top 322 on the 640 × 480 canvas; the room's INIT →

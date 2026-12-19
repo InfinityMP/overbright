@@ -47,6 +47,9 @@ pub(crate) struct CreateGame {
     pub(crate) rows: LobbyRows,
     /// The lobby Create Game was opened from, and where Back and the created game return.
     pub(crate) lobby: Box<screens::LanLobby>,
+    /// The Game Room whose game the host edits (#750: Online Race Mode Options): Back on the name box and the
+    /// finished game return there, and the game is staged instead of hosted.
+    pub(crate) room: Option<Box<screens::GameRoom>>,
 }
 
 impl Game {
@@ -97,7 +100,8 @@ impl Game {
             None => self.lan_create_default_name(),
         };
         let rows = self.online_play.create.as_ref().map(|c| c.rows).unwrap_or_default();
-        self.online_play.create = Some(CreateGame { name: name.clone(), rows, lobby: lobby.clone() });
+        let room = self.online_play.create.as_ref().and_then(|c| c.room.clone());
+        self.online_play.create = Some(CreateGame { name: name.clone(), rows, lobby: lobby.clone(), room });
         self.online_play.picking = false;
         let mut o = LanOnline::new(now, LanPage::Name);
         o.field = TextField::new(TextRules::GAME_NAME);
@@ -216,6 +220,14 @@ impl Game {
         let Some(create) = self.online_play.create.take() else { return };
         self.online_play.picking = false;
         let now = self.now();
+        if let Some(mut room) = create.room {
+            // The host's edit of its room's game (#750): staged, and back to the room.
+            self.online_lobby_stage(setup);
+            room.opened = now;
+            room.focus_since = now;
+            self.mode = Mode::Menu(Menu::LanRoom(room));
+            return;
+        }
         let mut o = LanOnline::new(now, LanPage::Choose);
         o.lobby = Some(create.lobby);
         o.create = true;
