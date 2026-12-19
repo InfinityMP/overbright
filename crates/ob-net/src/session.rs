@@ -38,6 +38,8 @@ pub mod env {
     pub const RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
     /// `off`: never use the meeting server's relay.
     pub const RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
+    /// `on`: the player keeps a chat log (#757); unset: none.
+    pub const CHAT_LOG: &str = "OVERBRIGHT_ONLINE_CHAT_LOG";
     /// A file the game keeps its connection status in.
     pub const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
     /// `1`: the player switched Online on (the LAN tab offers Host and Join). Nothing opens until the player acts.
@@ -110,6 +112,8 @@ pub struct Settings {
     pub portmap: bool,
     /// A host's address as typed; empty: the router's or this machine's.
     pub address: String,
+    /// Keep a text file of the room's chat on this machine (off by default, #757).
+    pub chat_log: bool,
     pub identity: PathBuf,
     pub session: PathBuf,
     pub connection: PathBuf,
@@ -170,6 +174,9 @@ impl Settings {
                 v.push((env::RELAY.into(), "off".into()));
             }
         }
+        if self.chat_log {
+            v.push((env::CHAT_LOG.into(), "on".into()));
+        }
         // A host's address and router mapping go with a host's start (or wait in the settings for the LAN tab's Host).
         let hosts = !matches!(room, Some(Room::Join(_)));
         if hosts && !self.address.trim().is_empty() {
@@ -200,6 +207,7 @@ impl Settings {
             relay: !matches!(text(env::RELAY).as_str(), "off" | "0"),
             portmap: !text(env::PORTMAP).is_empty() && !text(env::PORTMAP).eq_ignore_ascii_case("off") && text(env::PORTMAP) != "0",
             address: text(env::ADVERTISE),
+            chat_log: text(env::CHAT_LOG).eq_ignore_ascii_case("on"),
             identity: path(env::IDENTITY),
             session: path(env::SESSION),
             connection: path(env::CONNECTION),
@@ -432,6 +440,7 @@ mod tests {
             relay: true,
             portmap: false,
             address: String::new(),
+            chat_log: false,
             identity: d.join("online-host.id"),
             session: d.join(SessionFile::NAME),
             connection: d.join("online-connection.txt"),
@@ -455,6 +464,7 @@ mod tests {
         m.relay = false;
         m.portmap = true;
         m.address = "192.168.1.9".into();
+        m.chat_log = true;
         assert_eq!(Settings::from_vars(get(m.to_env(None))), Some(m.clone()));
         assert!(m.problem(&Room::Host).is_none());
         let mut bad = m.clone();

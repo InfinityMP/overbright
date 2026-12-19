@@ -5351,6 +5351,11 @@ fn build_online(b: &mut Builder, m: &Model) {
         Align::Left,
         vec![Ctrl::Field { id: "online_name", text: o.name.clone(), placeholder: "Your name".into() }],
     );
+    b.toggle("online_chat_log", "Keep chat log (a text file on this computer)", o.chat_log);
+    b.row_note(
+        "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
+         unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
+    );
     b.section_a("Meeting server (optional)");
     b.buttons(
         Align::Left,
@@ -5803,6 +5808,7 @@ impl App<'_> {
             Event::Toggle("online_on") => self.model.online.on = !self.model.online.on,
             Event::Toggle("vp_on") if self.model.online.on => self.model.online.verified = !self.model.online.verified,
             Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
+            Event::Toggle("online_chat_log") => self.model.online.chat_log = !self.model.online.chat_log,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;
                 o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };

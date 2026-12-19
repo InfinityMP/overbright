@@ -129,6 +129,16 @@ impl Game {
         use ob_menus::frontend::screens::{ROOM_BUTTON, ROOM_BUTTON_GROUP, ROOM_PACKAGE as P, ROOM_ROWS, RoomFocus, room_band, room_name};
         let now = self.now();
         let view = self.lan_room_view();
+        // The chat box (#757) first.
+        {
+            use crate::menus::room_chat::ChatMouse;
+            let p = c.canvas() + glam::Vec2::new(320.0, 240.0);
+            match self.lan_room_chat_mouse(p, c.m.pressed, c.m.wheel) {
+                ChatMouse::Taken => return Ok(()),
+                ChatMouse::Press => return self.mouse_key(Key::Accept),
+                ChatMouse::Free => {}
+            }
+        }
         let Mode::Menu(Menu::LanRoom(r)) = &mut self.mode else { return Ok(()) };
         if c.drawn(P, ROOM_BUTTON_GROUP) || c.drawn(P, ROOM_BUTTON) {
             r.hover_button(now);

@@ -257,6 +257,15 @@ impl Game {
                 }
                 keys_open = m.osk.is_some();
             }
+            // The Game Room's chat, with its on-screen keys up: the top button erases.
+            if matches!(&self.mode, Mode::Menu(Menu::LanRoom(_)))
+                && self.online_play.chat.chat.focused
+                && self.online_play.chat.chat.keys_open()
+                && codes.contains(&KeyCode::Comma)
+            {
+                self.lan_room_chat_erase();
+                codes.retain(|k| *k != KeyCode::Comma);
+            }
             // Create Game's name box (#748), as the profile name box: Select shows the on-screen keys (the setting on).
             if self.settings.enh.pad.text_entry
                 && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l))

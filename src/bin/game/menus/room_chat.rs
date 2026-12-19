@@ -1,0 +1,343 @@
+//! The Game Room's chat (#757): the game's side of the chat box (`screens::RoomChat`). The connection's chat events come
+//! in on the simulation tick (`Game::online_net_tick`), whichever screen is up, so a race never loses a line; the room
+//! shows them under its player list.
+//!
+//! - **Typing.** Tab (keyboard), C or the pad's Button1, or a click on the chat area makes the box the focus; typed
+//!   letters then go into the line (every key while the box has the focus is text, so none of them moves the room), Enter
+//!   sends, Esc leaves the box (the typed text stays). The on-screen keys (#742's `OnScreenKeys` on the chat's rules)
+//!   open with Button1 and from the box with Tab or a second click: d-pad moves, Select types, the top button erases, Done
+//!   sends, Back closes them. They are part of the chat and do not need the Enhancements page's On-Screen Keys and Paste
+//!   (chat exists only with Online on); a paste does (Ctrl+V with that setting on).
+//! - **Mute** (Button3 or `.` on another player's row): the host mutes the player for the whole room (the server holds
+//!   it, `ClientMsg::ChatMute`); a guest hides the player's lines for itself. The row shows "(muted)". Kick is #750's.
+//! - **Safety.** Every line was cleaned by the connection (`ob_net_proto::remote_glyph`) and is cleaned again when it goes
+//!   into the box (`screens::chat_safe`): no control character, no `^`, at most 120 characters, 24 for a name.
+//! - **Keep chat log** (the launcher's Online page, off by default): with it on, each line shown (and each join and
+//!   leave) is appended to this session's file (`ob_net::chat_log`). With it off nothing is written and no folder made.
+//! - **Off.** Without chat (the server runs `--no-chat`, or the feature bit is missing) the room has no chat area: the
+//!   package's "Chat Here" line is hidden and no key does anything for chat.
+
+use crate::online_net::ChatIn;
+use crate::*;
+use ob_menus::frontend::screens::{ChatKind, ChatMode, RoomChat, RoomFocus};
+use ob_menus::frontend::text_entry::Pressed;
+use ob_net_proto::ChatRefusal;
+use std::collections::BTreeSet;
+
+/// What the game keeps of the chat for a session.
+#[derive(Default)]
+pub(crate) struct GameChat {
+    pub(crate) chat: RoomChat,
+    /// The players this game hides (a guest's mute), by player number.
+    pub(crate) hidden: BTreeSet<u32>,
+    /// The players the host muted, as the server last said.
+    pub(crate) muted: Vec<u32>,
+    log: Option<ob_net::chat_log::ChatLog>,
+    /// A room drawn with no session (the shots) shows chat as if the server offered it.
+    pub(crate) shot: bool,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl Game {
+    /// Chat is on in this room: the server offers it and this game took it.
+    pub(crate) fn lan_room_chat_on(&self) -> bool {
+        self.online_play.net.as_ref().map_or(self.online_play.chat.shot, |n| n.chat_on())
+    }
+
+    /// The chat box has the focus (typing).
+    pub(crate) fn lan_room_chat_focused(&self) -> bool {
+        matches!(self.mode, Mode::Menu(Menu::LanRoom(_)))
+            && self.lan_room_chat_on()
+            && self.online_play.chat.chat.focused
+    }
+
+    pub(crate) fn lan_room_chat_mode(&self) -> ChatMode {
+        if self.lan_room_chat_on() { self.online_play.chat.chat.mode() } else { ChatMode::Off }
+    }
+
+    /// The session ended: nothing of its chat stays, its log is closed.
+    pub(crate) fn lan_room_chat_reset(&mut self) {
+        let shot = self.online_play.chat.shot;
+        self.online_play.chat = GameChat { shot, ..GameChat::default() };
+    }
+
+    /// One line into the box and, with the log on, into the file.
+    pub(crate) fn lan_room_chat_line(&mut self, kind: ChatKind, who: &str, text: &str) {
+        let Some(line) = self.online_play.chat.chat.push(kind, who, text).cloned() else { return };
+        let Some(settings) = self.online_play.settings.as_ref().filter(|s| s.chat_log) else { return };
+        if matches!(kind, ChatKind::Note) {
+            return;
+        }
+        let dir = ob_net::chat_log::ChatLog::dir_for(&settings.identity);
+        let now = unix_now();
+        let log = self.online_play.chat.log.get_or_insert_with(|| ob_net::chat_log::ChatLog::new(dir, now));
+        if !log.add(now, &line.who, &line.text) {
+            self.online_play.note("The chat log could not be written");
+        }
+    }
+
+    /// Once per simulation tick: the connection's chat events into the box.
+    pub(crate) fn lan_room_chat_take(&mut self) {
+        let Some(events) = self.online_play.net.as_mut().map(|n| n.take_chat()) else { return };
+        let me = self.online_play.net.as_ref().and_then(|n| n.me);
+        for e in events {
+            match e {
+                ChatIn::Line { player, name, text } => {
+                    if self.online_play.chat.hidden.contains(&player) && Some(player) != me {
+                        continue;
+                    }
+                    let kind = if Some(player) == me { ChatKind::Mine } else { ChatKind::Say };
+                    self.lan_room_chat_line(kind, &name, &text);
+                }
+                ChatIn::Join(name) => self.lan_room_chat_line(ChatKind::Join, "", &format!("{name} joined")),
+                ChatIn::Leave(name) => self.lan_room_chat_line(ChatKind::Leave, "", &format!("{name} left")),
+                ChatIn::Refused(why) => {
+                    let text = match why {
+                        ChatRefusal::TooFast => "Slow down: wait a moment before the next line",
+                        ChatRefusal::Muted => "The host muted you: nobody sees your lines",
+                        ChatRefusal::Banned => "This server does not let you chat",
+                        ChatRefusal::NoKey => "Chat is not ready yet; try again in a moment",
+                        ChatRefusal::Off => continue,
+                    };
+                    self.lan_room_chat_line(ChatKind::Note, "", text);
+                }
+                ChatIn::Muted(players) => self.online_play.chat.muted = players,
+            }
+        }
+    }
+
+    /// The player on the room's row `row` (not this game's own player): its number and name.
+    fn lan_room_row_player(&self, row: usize) -> Option<(u32, String)> {
+        let n = self.online_play.net.as_ref();
+        let room = n.and_then(|n| n.room.as_ref()).or_else(|| self.online_play.room_shot.as_ref().map(|(r, _)| r))?;
+        let me = n.and_then(|n| n.me).or_else(|| self.online_play.room_shot.as_ref().map(|(_, m)| *m));
+        room.players
+            .iter()
+            .find(|p| usize::from(p.slot) == row && Some(p.id) != me)
+            .map(|p| (p.id, p.profile.name.clone()))
+    }
+
+    /// Whether a player's chat is muted here (by the host for the room, or hidden by this game).
+    pub(crate) fn lan_room_chat_muted(&self, id: u32) -> bool {
+        self.online_play.chat.muted.contains(&id) || self.online_play.chat.hidden.contains(&id)
+    }
+
+    /// Mute / Unmute on a player's row: the host asks the server (the whole room), a guest hides the lines for itself.
+    fn lan_room_chat_mute(&mut self, row: usize) {
+        let Some((id, name)) = self.lan_room_row_player(row) else { return };
+        let host = self.online_play.net.as_ref().is_some_and(|n| n.is_host());
+        let on = !self.lan_room_chat_muted(id);
+        if host && self.online_play.net.as_ref().is_some_and(|n| n.chat_mute(id, on)) {
+            // The server's list comes back; the box does not wait for it.
+            let list = &mut self.online_play.chat.muted;
+            list.retain(|p| *p != id);
+            if on {
+                list.push(id);
+            }
+        } else if on {
+            self.online_play.chat.hidden.insert(id);
+        } else {
+            self.online_play.chat.hidden.remove(&id);
+            self.online_play.chat.muted.retain(|p| *p != id);
+        }
+        let text = if on { format!("{name} is muted") } else { format!("{name} is not muted") };
+        self.lan_room_chat_line(ChatKind::Note, "", &text);
+    }
+
+    /// Sends the typed line.
+    fn lan_room_chat_send(&mut self) {
+        let Some(text) = self.online_play.chat.chat.take_input() else { return };
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.chat_send(&text);
+        } else if self.online_play.chat.shot {
+            // A shot's room has no connection: the line comes back as the server would send it.
+            self.lan_room_chat_line(ChatKind::Mine, "You", &text);
+        }
+    }
+
+    /// A key while the room is up and chat is on. True: the chat took it.
+    pub(crate) fn lan_room_chat_key(&mut self, key: Key) -> bool {
+        if !self.lan_room_chat_on() {
+            return false;
+        }
+        let c = &mut self.online_play.chat.chat;
+        if c.focused {
+            if c.keys_open() {
+                match key {
+                    Key::Up => c.field.keys.as_mut().expect("up").step(0),
+                    Key::Down => c.field.keys.as_mut().expect("up").step(1),
+                    Key::Left => c.field.keys.as_mut().expect("up").step(2),
+                    Key::Right => c.field.keys.as_mut().expect("up").step(3),
+                    Key::Accept => {
+                        if c.press_key() == Some(Pressed::Done) {
+                            c.field.keys = None;
+                            c.focused = false;
+                            self.lan_room_chat_send();
+                        }
+                    }
+                    // The keys close, the text stays and the focus goes back to the room.
+                    Key::Back => {
+                        c.field.keys = None;
+                        c.focused = false;
+                    }
+                    _ => {}
+                }
+                return true;
+            }
+            match key {
+                Key::Accept if c.field.text.trim().is_empty() => c.focused = false,
+                Key::Accept => self.lan_room_chat_send(),
+                Key::Back => c.focused = false,
+                Key::Up | Key::LTrigger => c.scroll_by(true, 1),
+                Key::Down | Key::RTrigger => c.scroll_by(false, 1),
+                Key::Button1 => c.toggle_keys(),
+                _ => {}
+            }
+            return true;
+        }
+        match key {
+            // The pad's way in: the on-screen keys at once.
+            Key::Button1 => {
+                c.focused = true;
+                if !c.keys_open() {
+                    c.toggle_keys();
+                }
+                true
+            }
+            Key::LTrigger => {
+                c.scroll_by(true, 1);
+                true
+            }
+            Key::RTrigger => {
+                c.scroll_by(false, 1);
+                true
+            }
+            Key::Button3 => {
+                let focus = match &self.mode {
+                    Mode::Menu(Menu::LanRoom(r)) => r.focus,
+                    _ => return false,
+                };
+                if let RoomFocus::Row(row) = focus {
+                    self.lan_room_chat_mute(row);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Tab on the room: the box takes the focus; with it, the on-screen keys show or hide.
+    pub(crate) fn lan_room_chat_tab(&mut self) -> bool {
+        if !matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) || !self.lan_room_chat_on() {
+            return false;
+        }
+        let c = &mut self.online_play.chat.chat;
+        if c.focused {
+            c.toggle_keys();
+        } else {
+            c.focused = true;
+        }
+        true
+    }
+
+    /// Typed text (the keyboard) while the box has the focus; Backspace erases. True: the box took the key (a letter's
+    /// own key event must not act on the room).
+    pub(crate) fn lan_room_chat_type(&mut self, backspace: bool, text: Option<&str>) -> bool {
+        if !self.lan_room_chat_focused() {
+            return false;
+        }
+        let c = &mut self.online_play.chat.chat;
+        if backspace {
+            c.field.type_char('\u{8}');
+            return true;
+        }
+        let mut any = false;
+        for ch in text.unwrap_or("").chars().filter(|&ch| ob_menus::frontend::screens::chat_glyph(ch)) {
+            c.field.type_char(ch);
+            any = true;
+        }
+        any
+    }
+
+    /// The pad's top button erases while the on-screen keys are up.
+    pub(crate) fn lan_room_chat_erase(&mut self) {
+        self.online_play.chat.chat.field.type_char('\u{8}');
+    }
+
+    /// Ctrl+V (the Enhancements page's On-Screen Keys and Paste on).
+    pub(crate) fn lan_room_chat_paste(&mut self, clipboard: &str) {
+        if self.lan_room_chat_on() {
+            let c = &mut self.online_play.chat.chat;
+            c.focused = true;
+            c.field.paste(clipboard);
+        }
+    }
+
+    /// The wheel over the room's chat area, or Page Up / Page Down.
+    pub(crate) fn lan_room_chat_scroll(&mut self, older: bool, rows: usize) {
+        if self.lan_room_chat_on() {
+            self.online_play.chat.chat.scroll_by(older, rows);
+        }
+    }
+
+    /// The room's chat as quads (the room's own pass draws the package).
+    pub(crate) fn lan_room_chat_quads(&self, now: f32) -> Vec<Quad> {
+        if self.lan_room_chat_on() { self.online_play.chat.chat.quads(&self.game_data.assets, now) } else { Vec::new() }
+    }
+}
+
+/// What the mouse did to the chat box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChatMouse {
+    /// Not the chat's: the room takes the mouse.
+    Free,
+    /// The chat took it.
+    Taken,
+    /// An on-screen key was clicked (it is the focus now): press it as Select does.
+    Press,
+}
+
+impl Game {
+    /// The mouse on the room with chat on: the wheel over the area scrolls, a click on it gives it the focus (a second
+    /// one shows the on-screen keys), a move over a key of the on-screen keys focuses it and a click types it, a click
+    /// away from them closes them.
+    pub(crate) fn lan_room_chat_mouse(&mut self, p: Vec2, pressed: bool, wheel: f32) -> ChatMouse {
+        if !self.lan_room_chat_on() {
+            return ChatMouse::Free;
+        }
+        let c = &mut self.online_play.chat.chat;
+        if wheel != 0.0 && RoomChat::over(p) {
+            c.scroll_by(wheel > 0.0, 1);
+            return ChatMouse::Taken;
+        }
+        if let Some(keys) = c.field.keys.as_mut() {
+            return match keys.key_at(p) {
+                Some((row, col)) => {
+                    keys.row = row;
+                    keys.col = col;
+                    if pressed { ChatMouse::Press } else { ChatMouse::Taken }
+                }
+                None if pressed && !keys.over(p) => {
+                    c.field.keys = None;
+                    c.focused = RoomChat::over(p);
+                    ChatMouse::Taken
+                }
+                None => ChatMouse::Taken,
+            };
+        }
+        if pressed && RoomChat::over(p) {
+            if c.focused {
+                c.toggle_keys();
+            }
+            c.focused = true;
+            return ChatMouse::Taken;
+        }
+        if pressed && c.focused {
+            c.focused = false;
+        }
+        ChatMouse::Free
+    }
+}

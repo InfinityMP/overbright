@@ -100,6 +100,7 @@ crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tables and strings files, read only in a run started with --studio-link
+crates/ob-net/src/chat_log.rs	1	own data: the chat log the player switched on (Keep chat log, #757), appended in the game's data folder; nothing is opened while it is off
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it

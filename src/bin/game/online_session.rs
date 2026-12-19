@@ -126,6 +126,7 @@ impl Game {
             net.close();
         }
         self.online.detach();
+        self.lan_room_chat_reset();
         self.online_play.stage = crate::online_race::Stage::None;
         self.online_play.lobby = false;
         self.online_play.from_lobby = false;

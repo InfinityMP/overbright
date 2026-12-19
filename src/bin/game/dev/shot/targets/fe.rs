@@ -84,6 +84,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_room_full", lan_room),
     Target::name("lan_room_leave", lan_room),
     Target::name("lan_room_car", lan_room),
+    Target::name("lan_room_chat", lan_room),
+    Target::name("lan_room_chat_long", lan_room),
+    Target::name("lan_room_chat_typing", lan_room),
+    Target::name("lan_room_chat_keys", lan_room),
+    Target::name("lan_room_chat_guest", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -430,6 +435,9 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         r.top = 2;
     }
     game.mode = Mode::Menu(Menu::LanRoom(Box::new(r)));
+    if cx.screen.starts_with("lan_room_chat") {
+        lan_room_chat_shot(game, cx.screen);
+    }
     match cx.screen {
         "lan_room_leave" => {
             // The room's frame is up first, so the garage's scene stays under the question (as in play).
@@ -448,6 +456,44 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         _ => {}
     }
     Ok(take_mode(game))
+}
+
+/// The Game Room's chat box (#757) filled for a shot: a short talk with a join and a mute note (`lan_room_chat`), a long
+/// one with wrapped lines, the history scrolled and text that holds control characters and `^` (`lan_room_chat_long`), a
+/// line being typed (`lan_room_chat_typing`), the on-screen keys up (`lan_room_chat_keys`), a guest's view
+/// (`lan_room_chat_guest`).
+fn lan_room_chat_shot(game: &mut Game, screen: &str) {
+    use ob_menus::frontend::screens::ChatKind::*;
+    game.online_play.chat.shot = true;
+    let c = &mut game.online_play.chat.chat;
+    c.push(Join, "", "Kenji joined");
+    c.push(Say, "Kenji", "anyone up for a sprint round Bayview?");
+    c.push(Mine, "Host", "yes, pick your car and press Ready");
+    c.push(Say, "Guest", "ready in a moment");
+    if screen == "lan_room_chat_long" {
+        c.push(Say, "Nightrider", "this is a very long line to see how the chat wraps it onto the next rows of the box without running over the edge of the panel at all");
+        c.push(Say, "Eddie", &"W".repeat(70));
+        c.push(Say, "Rachel", "hi^there\u{1b}[31m control characters and the caret never reach the screen\u{7}");
+        c.push(Note, "", "Samantha is muted");
+        c.push(Leave, "", "Caleb left");
+        c.scroll_by(true, 2);
+    }
+    if screen == "lan_room_chat_typing" {
+        c.focused = true;
+        "see you on the grid".chars().for_each(|ch| {
+            c.field.type_char(ch);
+        });
+    }
+    if screen == "lan_room_chat_keys" {
+        c.focused = true;
+        "gl hf".chars().for_each(|ch| {
+            c.field.type_char(ch);
+        });
+        c.toggle_keys();
+    }
+    if screen == "lan_room_chat_guest" {
+        game.online_play.chat.hidden.insert(12);
+    }
 }
 
 /// The screen a shot's set-up left up (the shot puts it back as its mode).

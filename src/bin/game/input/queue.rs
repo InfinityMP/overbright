@@ -190,6 +190,35 @@ impl Game {
             return;
         }
         ob_settings::pad::extras::set_prompt(None);
+        // The Game Room's chat box (#757): Tab focuses it, typed text goes into its line while it has the focus (the
+        // letters' own key events must not act on the room), Ctrl+V pastes with On-Screen Keys and Paste on, Page Up /
+        // Down scroll the history.
+        if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
+            let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+            let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+            if paste && self.settings.enh.pad.text_entry && !repeat && self.lan_room_chat_on() {
+                if let Some(t) = clipboard_text() {
+                    self.lan_room_chat_paste(&t);
+                }
+                self.platform.keys.insert(code);
+                return;
+            }
+            if (code == KeyCode::PageUp || code == KeyCode::PageDown) && self.lan_room_chat_on() {
+                self.lan_room_chat_scroll(code == KeyCode::PageUp, 3);
+                self.platform.keys.insert(code);
+                return;
+            }
+            if code == KeyCode::Tab && !repeat && self.lan_room_chat_tab() {
+                self.platform.keys.insert(code);
+                return;
+            }
+            let took = if code == KeyCode::Backspace { self.lan_room_chat_type(true, None) } else { text.is_some_and(|t| self.lan_room_chat_type(false, Some(t))) };
+            if took {
+                self.platform.keys.insert(code);
+                return;
+            }
+        }
         // MC_Main's name editor takes the typed text (0x551280); Backspace
         // edits there.
         if let Mode::Menu(Menu::McMain(m)) = &mut self.mode

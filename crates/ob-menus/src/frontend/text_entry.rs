@@ -21,6 +21,8 @@ pub enum Charset {
     Address,
     /// A join or room code: letters, digits and the dash.
     Code,
+    /// A chat line: what the native font draws (#757), never `^`.
+    Chat,
 }
 
 /// What a box takes: the characters and how many.
@@ -39,11 +41,14 @@ impl TextRules {
     pub const ADDRESS: TextRules = TextRules { charset: Charset::Address, max: 64 };
     /// A join code or a room code (with its dashes).
     pub const JOIN_CODE: TextRules = TextRules { charset: Charset::Code, max: 40 };
+    /// A chat line in the Game Room: up to 120 characters of what the native font draws.
+    pub const CHAT: TextRules = TextRules { charset: Charset::Chat, max: 120 };
 
     /// Whether a typed character is taken.
     pub fn accepts(&self, c: char) -> bool {
         c.is_ascii_alphanumeric()
             || match self.charset {
+                Charset::Chat => super::screens::chat_glyph(c),
                 Charset::Name => false,
                 Charset::Game => matches!(c, ' ' | '-' | '_' | '.' | '\''),
                 Charset::Address => matches!(c, '.' | ':' | '-' | '_' | '[' | ']' | '%'),
@@ -121,6 +126,7 @@ impl OnScreenKeys {
             Charset::Game => "-_.'",
             Charset::Address => ".:-_[]%",
             Charset::Code => "-",
+            Charset::Chat => ".,!?'-",
         };
         chars.extend(extra.chars());
         let cell = KEY_W + GAP;

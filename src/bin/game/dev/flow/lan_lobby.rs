@@ -15,6 +15,12 @@
 //! and each reports the room's rows as it sees them (`host_room`, `guest_room`: name|car|ready|host per row). The guest
 //! then cancels Ready and leaves through Back and the leave question.
 //!
+//! Then they chat (#757): each focuses the room's chat box with Tab, types a line as a keyboard does (with a control
+//! character and a `^` in it, which the box never takes), sends it with Enter, and waits for the other's line to show in
+//! its own box; `host_chat` / `guest_chat` list the box's lines (kind|who|text), `chat_ok` is 1 when the other's cleaned
+//! line arrived and nothing unclean did, `chat_log` reports the host's log file (the host runs with `Keep chat log` on,
+//! the guest with it off: the guest's folder must hold no log).
+//!
 //! The report (`OB_LOBBY_REPORT`, key=value lines) holds the rows each list showed (name|type|racers|course), how each
 //! join went and the player count the room reached. `OB_LOBBY_TIMEOUT` (seconds, default 60) bounds the run.
 
@@ -138,6 +144,57 @@ fn car_label(game: &Game, car: &str) -> String {
     game.game_data.assets.strings.label(&format!("CAR_NAME_{car}"))
 }
 
+/// What each game says in the room: typed with a control character and a `^`, shown without them.
+fn chat_typed(role: &str) -> String {
+    format!("hello from the {role}^ ready\u{7} when you are")
+}
+
+fn chat_shown(role: &str) -> String {
+    format!("hello from the {role} ready when you are")
+}
+
+/// The chat exchange (#757): this game says its line through the keyboard path and waits for the other's.
+fn chat_exchange(game: &mut Game, run: &mut Run, me: &str, other: &str) -> Result<()> {
+    use ob_menus::frontend::screens::ChatKind;
+    anyhow::ensure!(in_room(game), "lan-lobby: not in the room for chat");
+    wait(game, run, "chat to be on", |g| g.lan_room_chat_on())?;
+    anyhow::ensure!(g_mode_idle(game), "lan-lobby: the chat box starts with the focus");
+    game.key_down(KeyCode::Tab, None, false);
+    anyhow::ensure!(game.lan_room_chat_focused(), "lan-lobby: Tab did not focus the chat box");
+    game.key_down(KeyCode::KeyA, Some(&chat_typed(me)), false);
+    game.menu_key(Key::Accept)?; // Enter: send
+    let want = chat_shown(other);
+    wait(game, run, "the other's chat line", |g| g.online_play.chat.chat.lines.iter().any(|l| l.kind == ChatKind::Say && l.text == want))?;
+    wait(game, run, "the own chat line back", |g| g.online_play.chat.chat.lines.iter().any(|l| l.kind == ChatKind::Mine))?;
+    game.menu_key(Key::Back)?; // the box lets go of the focus
+    anyhow::ensure!(!game.lan_room_chat_focused(), "lan-lobby: Back did not leave the chat box");
+    let lines: Vec<String> = game
+        .online_play
+        .chat
+        .chat
+        .lines
+        .iter()
+        .map(|l| format!("{:?}|{}|{}", l.kind, l.who, l.text))
+        .collect();
+    run.say(format!("{me}_chat={}", lines.join(";")));
+    let clean = game.online_play.chat.chat.lines.iter().all(|l| l.text.chars().all(|c| ob_net_proto::remote_glyph(c)));
+    let mine = game.online_play.chat.chat.lines.iter().any(|l| l.kind == ChatKind::Mine && l.text == chat_shown(me));
+    run.say(format!("chat_ok={}", u8::from(clean && mine)));
+    // The log: only with Keep chat log on.
+    let dir = game.online_play.settings.as_ref().map(|s| ob_net::chat_log::ChatLog::dir_for(&s.identity));
+    let kept = dir.as_ref().and_then(|d| std::fs::read_dir(d).ok()).map(|r| r.filter_map(|e| e.ok()).collect::<Vec<_>>());
+    run.say(format!("chat_log_dir={}", u8::from(dir.as_ref().is_some_and(|d| d.exists()))));
+    if let Some(files) = kept {
+        let text: String = files.iter().filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect();
+        run.say(format!("chat_log_has_both={}", u8::from(text.contains(&chat_shown(me)) && text.contains(&chat_shown(other)))));
+    }
+    Ok(())
+}
+
+fn g_mode_idle(game: &Game) -> bool {
+    !game.lan_room_chat_focused()
+}
+
 fn players(game: &Game) -> usize {
     game.online_play.net.as_ref().map_or(0, |n| n.player_count())
 }
@@ -252,6 +309,7 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
     run.say(format!("host_room={}", room_rows(game)));
     anyhow::ensure!(game.lan_room_view().can_start, "lan-lobby: Start Race is not open with the guest ready");
     run.say("host_can_start=1".into());
+    chat_exchange(game, run, "host", "guest")?;
     // The guest leaves and comes back by Join code.
     wait(game, run, "the guest gone", |g| players(g) == 1)?;
     wait(game, run, "the guest back", |g| players(g) == 2)?;
@@ -305,6 +363,7 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     }
     join_row(game, run, at, &code)?;
     room_car_and_ready(game, run)?;
+    chat_exchange(game, run, "guest", "host")?;
     // Leave (Cancel Ready first: a ready guest's Back does nothing), then Join code alone.
     game.menu_key(Key::Back)?;
     anyhow::ensure!(in_room(game), "lan-lobby: Back left while ready");

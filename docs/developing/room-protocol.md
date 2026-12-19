@@ -308,6 +308,12 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
   (`ChatRefused(Banned)`) and reach nobody; the player can still race.
 - **Privacy.** The server keeps no chat line: it relays it and forgets it. It logs the key fingerprint a player chats under,
   mutes and ban hits (player number and key fingerprint: what an operator bans by), never the text.
+- **The game's chat box (#757).** The game asks for `CHAT` always (`ClientOptions::chat`) and shows the box only when the
+  join took it (`Client::chat_on`). A line from the connection is cleaned again before it is drawn
+  (`online_net::clean_remote_chat`, `ob_menus::frontend::screens::chat_safe`: native-font characters, no `^`, 120 / 24
+  characters); join and leave lines come from the room state's player list; the host's mute is `ChatMute`, a guest's
+  mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
+  `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
 
 ## The join code's lockout
 

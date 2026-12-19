@@ -275,6 +275,25 @@ pub(crate) enum NetEvent {
     Closed(String),
 }
 
+/// A chat line from the connection, cleaned again here whatever the server checked (#757): only characters the native font
+/// draws, never `^` or a control character, at most 120 characters.
+pub(crate) fn clean_remote_chat(text: &str) -> String {
+    text.chars().filter(|&c| ob_net_proto::remote_glyph(c)).take(ob_net_proto::limits::CHAT_CHARS).collect()
+}
+
+/// What the room's chat box takes from the connection (#757).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ChatIn {
+    /// A line a player said (clean: native-font characters only).
+    Line { player: u32, name: String, text: String },
+    Join(String),
+    Leave(String),
+    /// The server did not relay this game's line.
+    Refused(ob_net_proto::ChatRefusal),
+    /// The players the host muted, as the server lists them.
+    Muted(Vec<u32>),
+}
+
 /// The local car as the game hands it over: plain numbers in the game's world axes.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct LocalCar {
@@ -398,6 +417,8 @@ pub(crate) struct Net {
     /// until it says it on this connection (a join or a new host forgets it).
     activity_told: Option<(Activity, u32)>,
     out: Vec<NetEvent>,
+    /// What the room's chat box has not taken yet (#757).
+    chat_in: Vec<ChatIn>,
     /// The last race phase the room reported (to tell a new one).
     phase: RacePhase,
     /// The poses that came in since the game last took them: who, where (the game's world axes) and when the sender
@@ -636,7 +657,8 @@ impl Net {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
-        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        // Typed chat (#756) is asked for; the room's chat box (#757) is on only when the server offers it too.
+        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), chat: true, ..ClientOptions::default() };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -684,6 +706,7 @@ impl Net {
             activity_told: None,
             ticks: 0,
             out: Vec::new(),
+            chat_in: Vec::new(),
             phase: RacePhase::Idle,
             seen: Vec::new(),
             barred: Vec::new(),
@@ -752,6 +775,26 @@ impl Net {
     /// A room player's car (the game's car type number), as the room last listed it.
     pub(crate) fn car_of(&self, id: u32) -> Option<u16> {
         self.room.as_ref()?.players.iter().find(|p| p.id == id).map(|p| p.profile.car)
+    }
+
+    /// Typed chat is on for this game: the server offers it and this game took it (#757).
+    pub(crate) fn chat_on(&self) -> bool {
+        self.client.chat_on()
+    }
+
+    /// Sends what the player typed (cleaned by the client); false when chat is off or nothing is left.
+    pub(crate) fn chat_send(&self, typed: &str) -> bool {
+        self.client.chat(typed)
+    }
+
+    /// The host mutes or unmutes a player's chat for the whole room (the server checks it is the host).
+    pub(crate) fn chat_mute(&self, player: u32, muted: bool) -> bool {
+        self.client.chat_mute(player, muted)
+    }
+
+    /// The chat events since the last call.
+    pub(crate) fn take_chat(&mut self) -> Vec<ChatIn> {
+        std::mem::take(&mut self.chat_in)
     }
 
     pub(crate) fn name_of(&self, id: u32) -> String {
@@ -1164,9 +1207,17 @@ impl Net {
             | ServerMsg::HandoverReady { .. }
             | ServerMsg::Roster(_)
             | ServerMsg::RaceCarry(_) => {}
-            // Typed chat (#756): the game takes no chat yet (`ClientOptions::chat` stays off), so none comes; the Game
-            // Room's chat box (#757) shows it.
-            ServerMsg::Chat { .. } | ServerMsg::ChatRefused(_) | ServerMsg::ChatMuted { .. } => {}
+            // Typed chat (#756), for the room's chat box (#757). The line comes from another game: it is cleaned again
+            // here (nothing the native font does not draw, no `^`, at most 120 characters), whatever the server checked.
+            ServerMsg::Chat { player, text } => {
+                let text = clean_remote_chat(&text);
+                if !text.trim().is_empty() && self.chat_on() {
+                    let name = self.name_of(player);
+                    self.push_chat(ChatIn::Line { player, name, text });
+                }
+            }
+            ServerMsg::ChatRefused(why) => self.push_chat(ChatIn::Refused(why)),
+            ServerMsg::ChatMuted { players } => self.push_chat(ChatIn::Muted(players)),
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1195,8 +1246,27 @@ impl Net {
         }
     }
 
+    /// A chat event for the box; the oldest go when the game does not take them (a race on screen) for long.
+    fn push_chat(&mut self, e: ChatIn) {
+        if self.chat_in.len() >= 400 {
+            self.chat_in.remove(0);
+        }
+        self.chat_in.push(e);
+    }
+
     fn on_room(&mut self, rs: RoomState) {
         let me = self.me;
+        // The chat box's join and leave lines (#757): only against a room state this game already had.
+        let mut moves = Vec::new();
+        if let Some(old) = self.room.as_ref().filter(|_| self.chat_on()) {
+            for p in rs.players.iter().filter(|p| Some(p.id) != me && !old.players.iter().any(|o| o.id == p.id)) {
+                moves.push(ChatIn::Join(p.profile.name.clone()));
+            }
+            for p in old.players.iter().filter(|p| Some(p.id) != me && !rs.players.iter().any(|n| n.id == p.id)) {
+                moves.push(ChatIn::Leave(p.profile.name.clone()));
+            }
+        }
+        moves.into_iter().for_each(|m| self.push_chat(m));
         let mut seen: BTreeMap<u32, (&str, u16)> = BTreeMap::new();
         for p in &rs.players {
             if Some(p.id) != me {

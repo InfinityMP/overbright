@@ -187,6 +187,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) room_shot: Option<(ob_net_proto::RoomState, u32)>,
     /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
     pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
+    /// The Game Room's chat box and what goes with it (#757).
+    pub(crate) chat: crate::menus::room_chat::GameChat,
 }
 
 impl OnlinePlay {
@@ -337,6 +339,7 @@ impl Game {
         for e in events {
             self.online_event(e);
         }
+        self.lan_room_chat_take();
         // Create Game's lobby game goes to the room once the room names this game the host (#747).
         if let Some(setup) = self.online_play.lobby_setup.clone()
             && self.online_play.net.as_ref().is_some_and(|n| n.stage_lobby(setup))
