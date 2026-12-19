@@ -19,6 +19,7 @@ impl Enhancements {
         let stored = self;
         let e = &stored.effective();
         change(|s| s.values = *e);
+        SAVES.with(|c| c.set(Some((e.durable_saves, e.save_backups))));
         for r in apply_order() {
             (r.apply)(e);
         }
@@ -693,12 +694,22 @@ pub fn frame_cap() -> Option<std::time::Duration> {
     }
 }
 
-pub fn durable_saves() -> bool {
-    read(|s| s.values.durable_saves)
+thread_local! {
+    /// The save options (Durable Saves, Save Backups) this thread last put in force with [`Enhancements::apply`].
+    /// A game applies its settings on the thread it saves on, so its saves follow its own options even when another
+    /// game in the same process (the tests run several at once) applies different ones; a thread that applied none
+    /// reads the process's values in force.
+    static SAVES: std::cell::Cell<Option<(bool, u8)>> = const { std::cell::Cell::new(None) };
 }
 
+/// Durable Saves in force for this thread's saves (see [`SAVES`]).
+pub fn durable_saves() -> bool {
+    SAVES.with(std::cell::Cell::get).map_or_else(|| read(|s| s.values.durable_saves), |(d, _)| d)
+}
+
+/// Save Backups in force for this thread's saves (see [`SAVES`]).
 pub fn save_backups() -> usize {
-    read(|s| s.values.save_backups) as usize
+    SAVES.with(std::cell::Cell::get).map_or_else(|| read(|s| s.values.save_backups), |(_, k)| k) as usize
 }
 
 pub fn crash_reports() -> bool {
