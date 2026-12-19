@@ -52,7 +52,7 @@ impl Game {
     }
 
     /// The dialog up while the server answers; its button gives up and goes to `back`.
-    pub(super) fn trial_wait(&self, text: &str, back: Mode) -> Mode {
+    pub(crate) fn trial_wait(&self, text: &str, back: Mode) -> Mode {
         let cancel = self.label(0x0639, "Cancel");
         let d = Dialog::new(screens::dialog_package(&self.game_data.assets, text), text, &[&cancel], self.now());
         Mode::Menu(Menu::Dialog(d, vec![back]))

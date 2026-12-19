@@ -53,8 +53,11 @@ pub mod limits {
     pub const NAME_CHARS: usize = 24;
     /// Room names, characters.
     pub const ROOM_CHARS: usize = 24;
-    /// Free text (reasons, the client's build string), characters.
+    /// Free text (reasons), characters.
     pub const TEXT_CHARS: usize = 120;
+    /// The client's build string in the hello, characters: room for an identity token after the version (a host that
+    /// checks who joins reads it there, ob-server's `Gate`).
+    pub const BUILD_CHARS: usize = 1200;
     /// Addresses one player reports where it would listen as a successor.
     pub const MAX_REACH_ADDRS: usize = 4;
     /// Players in one room (the server's own limit may be lower).

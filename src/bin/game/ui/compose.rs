@@ -192,6 +192,7 @@ impl Game {
                 quads
             }
             Menu::TrialBoard(b) => b.quads(&self.game_data.assets, now),
+            Menu::InfinityList(l) => l.quads(&self.game_data.assets, now),
             Menu::EaLogin(login, connecting) => {
                 let mut quads = login.quads(&self.game_data.assets, now);
                 if let Some((text, since)) = connecting {

@@ -51,6 +51,23 @@ impl Game {
         Ok(())
     }
 
+    // Infinity's list (a clone extra in the LAN screen): as the Time Trials board.
+    pub(super) fn mouse_infinity_list(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use ob_menus::frontend::screens::ServerList;
+        let Mode::Menu(Menu::InfinityList(l)) = &mut self.mode else { return Ok(()) };
+        let (top, n) = (l.top, l.rows.len());
+        let on = |r: &usize| ServerList::objects(*r).iter().any(|o| c.drawn("UI_PC_LAN_ServerSelect", *o));
+        let Some(r) = (0..ServerList::ROWS).filter(|&r| top + r < n).find(on) else { return Ok(()) };
+        if c.wheel.is_some() {
+            return self.mouse_key(if c.m.wheel < 0.0 { Key::Down } else { Key::Up });
+        }
+        if c.m.pressed && top + r == l.selected {
+            return self.mouse_key(Key::Accept);
+        }
+        l.selected = top + r;
+        Ok(())
+    }
+
     // UI_SMS_Mailbox (0x4CCC10): its rows are an icon scroller with
     // +0xA4 = Select, +0xA8 = 1: a click on another row selects
     // it, on the selected one opens it; the wheel steps inside the

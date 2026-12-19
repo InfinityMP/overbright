@@ -6,6 +6,8 @@ pub(crate) mod testkit;
 mod basics;
 #[cfg(test)]
 mod online_e2e;
+#[cfg(test)]
+mod infinity_e2e;
 pub(crate) mod trial_parity;
 mod trials_e2e;
 

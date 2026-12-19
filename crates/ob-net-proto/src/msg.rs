@@ -142,7 +142,8 @@ pub enum RaceValue {
 /// Client to server, on the control stream.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClientMsg {
-    /// The first message: the protocol version and the client's build (free text, for logs).
+    /// The first message: the protocol version and the client's build: free text, and after it, for a host
+    /// that checks who joins (ob-server's `Gate`), what proves the player's name. Never logged.
     Hello { version: u16, build: String },
     /// Enter a room (made when it does not exist). With `resume` the client takes its old slot back.
     Join { room: String, profile: Profile, resume: Option<Resume> },

@@ -1,0 +1,3 @@
+# The Identity Provider's name for the game, as friends read it: add the line to [games] of identity.toml.
+[games]
+overbright = "Overbright"

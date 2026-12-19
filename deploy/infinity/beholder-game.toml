@@ -1,0 +1,11 @@
+# Beholder's entry for the game: add it to crates/server/games.toml (its tests count the games: tests/api.rs). It is also
+# a whole games file by itself, for a Beholder of your own: BEHOLDER_GAMES=beholder-game.toml.
+[[game]]
+id = "overbright"
+title = "Overbright"
+kind = "room"
+max_capacity = 8
+version = "exact"          # the game's version: a lobby is one release
+[game.meta]
+code = "string"            # the room code a player joins with
+racing = "bool"            # a race is on

@@ -78,6 +78,7 @@ impl Game {
             MenuKind::SavedRaces => return self.saved_races_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
             MenuKind::Trials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
+            MenuKind::Infinity => return self.infinity_menu(),
             MenuKind::Options => (None, screens::OPTIONS_MENU.to_vec()),
             // 0x4C3000 also sets Header_text "PAUSE OPTIONS", Back_button
             // and Select_button.
@@ -170,12 +171,16 @@ impl Game {
             // when the clone's writer sets the byte (**inferred** setter).
             MenuKind::ExplorePause => {
                 let garage = self.profile.as_ref().is_some_and(|p| p.won(&self.game_data.career, career::DDAY_EVENT_B));
-                (None, screens::explore_pause_menu_online(
+                let mut options = screens::explore_pause_menu_online(
                         self.profile.is_some() && !self.race_flow.quick_free_run,
                         garage,
                         self.online_play.net.as_ref().is_some_and(|n| n.is_host()),
                         self.online_play.net.as_ref().is_some_and(|n| !n.barred().is_empty()),
-                    ))
+                    );
+                if self.infinity.is_some() {
+                    options.insert(options.len().saturating_sub(1), screens::INFINITY_OPTION);
+                }
+                (None, options)
             }
             // Replay greyed until the recording holds an INSTANT_REPLAY
             // (the first is taken on the green light's frame).

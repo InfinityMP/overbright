@@ -33,7 +33,7 @@ pub mod trials;
 pub mod verified;
 pub mod witness;
 
-pub use hub::{ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable};
+pub use hub::{ConnId, Gate, GateAsk, Hub, Out, ServerConfig, TrackRules, TrackTable};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};

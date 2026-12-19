@@ -94,6 +94,7 @@ impl Game {
         self.pacing.last_update_dt = dt;
         self.record_tick(dt);
         self.trials_after_tick();
+        self.infinity_after_tick();
         self.feed_after_tick();
         self.ghost_tick();
         self.smooth_slow_update(before);

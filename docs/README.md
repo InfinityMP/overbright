@@ -15,6 +15,8 @@ Getting the game running, the settings, and what differs from the original. See 
 - [Controllers](playing/controller-support.md), [screen resolutions](playing/resolutions.md),
   [Windows](playing/platform-windows.md), [where your files go](playing/platform-dirs.md).
 - [Same result on any PC](playing/determinism.md): what "re-simulates on any PC" means and what is checked.
+- [Playing on Infinity](playing/infinity.md): public lobbies, friends and your record, when the Infinity Launcher starts
+  the game (this fork's addition; [how it works](developing/infinity.md)).
 - [Online play (experimental)](playing/online.md): race friends on a local network or over the internet; one
   player hosts, the others join with a code.
 

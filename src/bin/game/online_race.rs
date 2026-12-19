@@ -132,7 +132,27 @@ impl Game {
         }
     }
 
-    fn local_car_index(&self) -> Option<u16> {
+    /// Puts a started connection in: its players' cars and events are the game's from the next tick on.
+    pub(crate) fn online_net_take(&mut self, net: Net, rx: std::sync::mpsc::Receiver<ob_presence::Feed>) {
+        self.online.attach(rx);
+        self.online_play.car = None;
+        self.online_play.net = Some(net);
+    }
+
+    /// Leaves the room, if there is one: the others' cars go at once, the goodbye (a host's handover first) is said on a
+    /// thread of its own.
+    pub(crate) fn online_net_leave(&mut self) {
+        let Some(net) = self.online_play.net.take() else { return };
+        self.online.detach();
+        self.online_play.results = None;
+        self.online_play.picking = false;
+        let left = std::thread::Builder::new().name("ob-leave".into()).spawn(move || net.close());
+        if let Err(e) = left {
+            log::warn!("online: the room was left without a goodbye: {e}");
+        }
+    }
+
+    pub(crate) fn local_car_index(&self) -> Option<u16> {
         let name = self.sim.drive.as_ref().map(|d| d.car.car_type.name.clone()).or_else(|| self.quick.car.clone())?;
         self.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16)
     }
@@ -281,6 +301,7 @@ impl Game {
                 }
             }
             NetEvent::Results { lines, .. } => {
+                self.infinity_results(&lines);
                 self.online_play.results = Some((lines, Instant::now()));
                 if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
@@ -522,6 +543,7 @@ impl Game {
 
     /// Tells the room this player's race ended without a finish and returns to free roam to wait for the results.
     pub(crate) fn online_report_did_not_finish(&mut self) -> crate::update::Flow {
+        self.infinity_race(None);
         if let Some(n) = self.online_play.net.as_ref() {
             n.did_not_finish();
         }

@@ -52,6 +52,38 @@ impl TrackTable {
 /// the road); a test in the game ties this number to the table.
 pub const DEFAULT_MAX_SCORE_PER_S: u32 = 125_000;
 
+/// A new player at the door, as a [`Gate`] sees them.
+#[derive(Clone, Copy, Debug)]
+pub struct GateAsk<'a> {
+    /// The hello's build string: the version, then what the client added to prove who it is.
+    pub build: &'a str,
+    /// The name asked for.
+    pub name: &'a str,
+    /// The room part of the code the host gives out now (its bits), once known.
+    pub room: Option<u32>,
+}
+
+/// What a [`Gate`] asks: `Err` turns the player away with these words.
+type GateCheck = dyn Fn(&GateAsk<'_>) -> Result<(), String> + Send + Sync;
+
+/// Who may come in as a new player, beyond knowing the room code: a host whose players have accounts checks each one
+/// here. With a gate a name is the player's for the whole stay (it cannot be changed, and a slot is only taken back
+/// under its own name). It is called between messages, so it must answer at once.
+#[derive(Clone)]
+pub struct Gate(std::sync::Arc<GateCheck>);
+
+impl Gate {
+    pub fn new(check: impl Fn(&GateAsk<'_>) -> Result<(), String> + Send + Sync + 'static) -> Self {
+        Gate(std::sync::Arc::new(check))
+    }
+}
+
+impl std::fmt::Debug for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Gate")
+    }
+}
+
 /// The limits and timings. [`ServerConfig::default`] is what `ob-server` runs with.
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
@@ -124,6 +156,8 @@ pub struct ServerConfig {
     /// every player, and pass it the meeting server's handover token. A game that hosts turns this on (the session
     /// must outlive it); a standalone `ob-server` stays up and leaves it off (the default).
     pub prepare_handover: bool,
+    /// Who may come in ([`Gate`]); `None` (the default): whoever knows the room code, under any free name.
+    pub gate: Option<Gate>,
 }
 
 impl Default for ServerConfig {
@@ -158,6 +192,7 @@ impl Default for ServerConfig {
             progress_permille: 500,
             max_score_per_s: DEFAULT_MAX_SCORE_PER_S,
             prepare_handover: false,
+            gate: None,
         }
     }
 }
@@ -215,6 +250,8 @@ pub(crate) struct Conn {
     /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
     /// codes): it may only take an old slot back with its resume token.
     resume_only: bool,
+    /// The hello's build string, kept for the [`Gate`] until the join (empty without one).
+    build: String,
 }
 
 pub(crate) struct Player {
@@ -371,6 +408,7 @@ impl Hub {
             ping: Bucket::new(20.0, 10.0, now),
             pose_drops: (0, now),
             resume_only: false,
+            build: String::new(),
         };
         self.conns.insert(cid, conn);
     }
@@ -510,12 +548,16 @@ impl Hub {
         }
         let stage = conn.stage;
         match (stage, msg) {
-            (Stage::New, ClientMsg::Hello { version, .. }) => {
+            (Stage::New, ClientMsg::Hello { version, build }) => {
                 if version != PROTOCOL_VERSION {
                     self.refuse(cid, RefuseReason::VersionMismatch { server: PROTOCOL_VERSION }, now);
                     return;
                 }
+                let gated = self.cfg.gate.is_some();
                 if let Some(c) = self.conns.get_mut(&cid) {
+                    if gated {
+                        c.build = build;
+                    }
                     c.stage = Stage::Greeted;
                     c.progress_us = now;
                 }
@@ -538,15 +580,24 @@ impl Hub {
             return self.refuse(cid, RefuseReason::BadName, now);
         }
         // Taking a slot back: the token must match a reservation, or a player still held by a dead connection.
+        let lower = profile.name.to_lowercase();
+        // With a gate a slot is its player's: it is not taken back under another name.
+        let gated = self.cfg.gate.is_some();
         let mut reuse_id = None;
         if let Some(r) = resume {
-            let held = self.players.get(&r.player).map(|p| (p.token, p.conn, p.room.clone()));
-            if let Some((tok, old_conn, _)) = held {
+            let held = self.players.get(&r.player).map(|p| (p.token, p.conn, p.profile.name.to_lowercase()));
+            if let Some((tok, old_conn, name)) = held {
+                if gated && name != lower {
+                    return self.refuse(cid, RefuseReason::BadName, now);
+                }
                 if tok == r.token && tok != [0; 16] {
                     self.kick(old_conn, KickReason::Replaced, now);
                     reuse_id = Some(r.player);
                 }
             } else if let Some(res) = self.reservations.get(&r.player) {
+                if gated && res.name.as_ref() != Some(&lower) {
+                    return self.refuse(cid, RefuseReason::BadName, now);
+                }
                 let presented = if res.hashed { ob_net::resume_digest(&r.token) } else { r.token };
                 if res.token == presented && res.token != [0; 16] && res.until_us > now {
                     reuse_id = Some(r.player);
@@ -559,9 +610,19 @@ impl Hub {
         if reuse_id.is_none() && self.conns.get(&cid).is_some_and(|c| c.resume_only) {
             return self.refuse(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
         }
+        if reuse_id.is_none()
+            && let Some(gate) = self.cfg.gate.clone()
+        {
+            let build = self.conns.get(&cid).map(|c| c.build.clone()).unwrap_or_default();
+            let ask = GateAsk { build: &build, name: &profile.name, room: self.handover_code.map(|c| c.0) };
+            if let Err(why) = (gate.0)(&ask) {
+                return self.refuse(cid, RefuseReason::Other(why), now);
+            }
+            // The name is proven: a slot held for it is this player's old one (a host that left and comes back).
+            self.reservations.retain(|_, res| res.room != room || res.name.as_ref() != Some(&lower));
+        }
         // A name a handed-over slot holds is not for a newcomer while the slot is held.
         if reuse_id.is_none() {
-            let lower = profile.name.to_lowercase();
             let held = self.reservations.iter().any(|(id, res)| {
                 res.hashed && res.until_us > now && res.room == room && res.name.as_ref().is_some_and(|n| *n == lower) && Some(*id) != resume.map(|r| r.player)
             });
@@ -580,7 +641,6 @@ impl Hub {
             if r.players.len() >= self.cfg.room_capacity.min(ob_net_proto::limits::MAX_ROOM_PLAYERS) {
                 return self.refuse(cid, RefuseReason::RoomFull, now);
             }
-            let lower = profile.name.to_lowercase();
             if r.players.iter().any(|p| self.players.get(p).is_some_and(|p| p.profile.name.to_lowercase() == lower)) {
                 return self.refuse(cid, RefuseReason::NameTaken, now);
             }
@@ -679,7 +739,8 @@ impl Hub {
                         o != pid && self.players.get(&o).is_some_and(|p| p.profile.name.to_lowercase() == lower)
                     })
                 });
-                if profile.name.trim() != profile.name || taken {
+                let renamed = self.cfg.gate.is_some() && self.players.get(&pid).is_some_and(|p| p.profile.name != profile.name);
+                if profile.name.trim() != profile.name || taken || renamed {
                     return self.send(cid, ServerMsg::Error(ErrorCode::NameTaken));
                 }
                 if let Some(p) = self.players.get_mut(&pid) {
@@ -729,7 +790,7 @@ impl Hub {
                 Reservation {
                     token: p.token,
                     hashed: false,
-                    name: None,
+                    name: Some(p.profile.name.to_lowercase()),
                     room: p.room.clone(),
                     until_us: now + self.cfg.resume_grace_us,
                 },

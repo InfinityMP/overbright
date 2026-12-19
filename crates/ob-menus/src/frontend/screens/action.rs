@@ -81,6 +81,10 @@ pub enum Action {
     OnlineRace,
     /// The host opens the list of players the server removed (the explore pause menu, only while there are any).
     LetBackIn,
+    /// Infinity's menu: the explore pause menu's entry (only with Infinity on).
+    Infinity,
+    /// The nth entry of Infinity's strip.
+    InfinityRow(usize),
     /// The host lets the nth listed player back in.
     LetBackInPlayer(usize),
     // UI_ChooseCustomizeCategory (0x520D70): body 0, performance 1,

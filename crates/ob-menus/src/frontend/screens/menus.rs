@@ -101,6 +101,10 @@ pub const SAVED_RACES_OPTION: IconOption =
 pub const TIME_TRIALS_OPTION: IconOption =
     opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::TIME_TRIALS, Action::TimeTrials);
 
+/// The explore pause menu's entry for Infinity (only with Infinity on).
+pub const INFINITY_OPTION: IconOption =
+    opt(fe_ids::QR_MODE_FREE_RUN_ICON, crate::frontend::options::INFINITY, Action::Infinity);
+
 /// A strip of the time trials' screens (clone extra): one entry per text, each titled with it (as the saved-race strip
 /// titles its entries), with `action(i)` for the ith.
 pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {

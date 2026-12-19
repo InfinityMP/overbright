@@ -1,0 +1,30 @@
+# Overbright's server for Infinity: races and records in one SQLite file, the meeting server and the relay
+# (docs/developing/infinity.md, deploy/infinity/README.md). Edit --url, --meeting's port and the user to yours.
+[Unit]
+Description=Overbright records, meeting server and relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=overbright
+Group=overbright
+ExecStart=/usr/local/bin/ob-records --db /var/lib/overbright/records.db --url https://overbright.example \
+    --bind 127.0.0.1:7300 --meeting 0.0.0.0:27021 --meeting-identity /var/lib/overbright/meeting.id --relay
+Environment=RUST_LOG=info
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+StateDirectory=overbright
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

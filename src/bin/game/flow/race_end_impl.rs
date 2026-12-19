@@ -44,6 +44,7 @@ impl Game {
     /// or the event's outcome and the post-race screens; the ending scene
     /// (called from `update_world`).
     pub(crate) fn finish_race(&mut self, outcome: ob_world::race::RaceOutcome) -> Flow {
+        self.infinity_race(Some(&outcome));
         // The world ended the race (`Race::finish`): the racers still running stopped, the places.
         let ob_world::race::RaceOutcome { time, order, places, board } = outcome;
         if let Some(flow) = self.online_race_finished(time) {

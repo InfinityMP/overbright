@@ -1,0 +1,26 @@
+{
+  "id": "overbright",
+  "name": "Need for Speed Underground 2",
+  "short_name": "Underground 2",
+  "version": "RELEASE",
+  "server_game": "overbright",
+  "tile_seed": "#7",
+  "accent": "#b7e34c",
+  "repo": "InfinityMP/overbright",
+  "accepted_repos": ["InfinityMP/overbright"],
+  "known_repos": ["j0braun/overbright"],
+  "protocol": "recomplauncher",
+  "play": {
+    "env": {
+      "OVERBRIGHT_ONLINE_RENDEZVOUS": "MEETING_HOST:27021",
+      "OVERBRIGHT_RECORDS": "https://RECORDS_HOST"
+    }
+  },
+  "proof": ["overbright.exe", "overbright"],
+  "packages": {
+    "windows-x64": [
+      { "repo": "InfinityMP/overbright", "tag": "RELEASE", "name": "RELEASE", "size": 0, "sha256": "RELEASE",
+        "kind": "zip", "strip": "*/" }
+    ]
+  }
+}

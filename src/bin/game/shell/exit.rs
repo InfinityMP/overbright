@@ -46,6 +46,8 @@ impl Game {
             std::mem::forget(audio);
         }
         lap("audio (muted, left to the process's end)");
+        self.infinity_end();
+        lap("infinity (the lobby left or handed over)");
         drop(self);
         lap("game");
     }

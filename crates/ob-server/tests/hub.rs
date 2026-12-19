@@ -1,7 +1,7 @@
 //! The Hub's rules with a fake clock: no sockets, no threads.
 
 use ob_net_proto::*;
-use ob_server::{Hub, Out, ServerConfig, TrackRules, TrackTable};
+use ob_server::{Gate, Hub, Out, ServerConfig, TrackRules, TrackTable};
 
 const MS: u64 = 1000;
 const S: u64 = 1_000_000;
@@ -1102,4 +1102,75 @@ fn the_join_budget_follows_progress_and_is_capped() {
     assert!(!kicked(&mut h, 4));
     h.tick(1_600_000);
     assert!(kicked(&mut h, 4), "the cap holds");
+}
+
+/// A host that checks who joins: the name must be the one the hello proves, for the room code's current room part, and
+/// it stays the player's.
+#[test]
+fn a_gate_decides_who_comes_in_and_holds_them_to_their_name() {
+    // The made-up proof: "<version> <name>@<room part>".
+    let gate = Gate::new(|a| {
+        let proof = a.build.rsplit(' ').next().unwrap_or_default();
+        if proof == format!("{}@{}", a.name, a.room.unwrap_or(0)) { Ok(()) } else { Err("who are you?".into()) }
+    });
+    let mut t = T::new(ServerConfig { gate: Some(gate), ..cfg() });
+    t.hub.set_handover_code(Some((7, 1)));
+    let come = |t: &mut T, c: u64, proof: &str, name: &str, resume: Option<Resume>| {
+        t.hub.connect(c, t.now);
+        t.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: format!("0.12.0 {proof}") });
+        t.ctl(c, ClientMsg::Join { room: "r".into(), profile: profile(name), resume });
+        t.take(c)
+    };
+    let no = ServerMsg::Refused(RefuseReason::Other("who are you?".into()));
+    assert!(come(&mut t, 1, "", "ann", None).contains(&no));
+    assert!(come(&mut t, 2, "bob@7", "ann", None).contains(&no), "another player's proof");
+    assert!(come(&mut t, 3, "ann@8", "ann", None).contains(&no), "a proof for another lobby");
+    let m = come(&mut t, 4, "ann@7", "ann", None);
+    let id = joined_id(&m);
+    let token = m.iter().find_map(|m| if let ServerMsg::Joined { token, .. } = m { Some(*token) } else { None }).unwrap();
+    // The car may change, the name may not.
+    t.ctl(4, ClientMsg::SetProfile(Profile { car: 2, ..profile("ann") }));
+    assert!(!t.take(4).iter().any(|m| matches!(m, ServerMsg::Error(_))));
+    t.ctl(4, ClientMsg::SetProfile(profile("bob")));
+    assert!(t.take(4).contains(&ServerMsg::Error(ErrorCode::NameTaken)));
+    // A dropped player comes back with the slot's token, under the same name, without a fresh proof.
+    let back = Some(Resume { player: id, token });
+    assert!(come(&mut t, 5, "", "bob", back).contains(&ServerMsg::Refused(RefuseReason::BadName)), "still connected");
+    t.hub.disconnect(4, t.now);
+    t.collect();
+    assert!(come(&mut t, 6, "", "bob", back).contains(&ServerMsg::Refused(RefuseReason::BadName)), "dropped");
+    assert_eq!(joined_id(&come(&mut t, 7, "", "ann", back)), id);
+    // One who lost the slot's token comes back by proving the name, while the slot is still held for them.
+    t.hub.disconnect(7, t.now);
+    t.collect();
+    assert!(come(&mut t, 8, "", "ann", None).contains(&no));
+    joined_id(&come(&mut t, 9, "ann@7", "ann", None));
+}
+
+/// The host that handed its room over may come back to it: the successor holds its slot, and the proof opens it.
+#[test]
+fn a_host_that_left_comes_back_by_its_proof() {
+    let gate = Gate::new(|a| if a.build.ends_with(a.name) { Ok(()) } else { Err("who are you?".into()) });
+    let mut t = T::new(ServerConfig { gate: Some(gate), ..cfg() });
+    let entry = |player: u32, name: &str| RosterEntry { player, profile: profile(name), digest: [player as u8; 16] };
+    let roster = HandoverRoster { room: "r".into(), code: None, next_player: 3, players: vec![entry(1, "ann"), entry(2, "bob")], barred: vec![] };
+    t.hub.seed(&roster, 2, t.now);
+    for (c, proof, ok) in [(1, "", false), (2, " ann", true)] {
+        t.hub.connect(c, t.now);
+        t.ctl(c, ClientMsg::Hello { version: PROTOCOL_VERSION, build: format!("0.12.0{proof}") });
+        t.ctl(c, ClientMsg::Join { room: "r".into(), profile: profile("ann"), resume: None });
+        assert_eq!(t.take(c).iter().any(|m| matches!(m, ServerMsg::Joined { .. })), ok, "{proof}");
+    }
+}
+
+/// An identity token fits in the hello, and nothing much longer does.
+#[test]
+fn the_hello_has_room_for_a_token() {
+    use ob_net_proto::codec::{decode_control, encode_control};
+    let read = |n: usize| {
+        let frame = encode_control(&ClientMsg::Hello { version: PROTOCOL_VERSION, build: "x".repeat(n) }).unwrap();
+        decode_control::<ClientMsg>(&frame[2..])
+    };
+    assert!(read(limits::BUILD_CHARS).is_ok());
+    assert!(read(limits::BUILD_CHARS + 1).is_err());
 }

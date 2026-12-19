@@ -205,6 +205,8 @@ pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
 /// The title the trial strips give an entry before its own text is set.
 pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
+/// The explore pause menu's entry for Infinity's lobbies and friends (only with Infinity on).
+pub const INFINITY: u32 = 0xC1_04E1_07;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -356,6 +358,7 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         REMOVED_PLAYER => "Removed Player",
         TIME_TRIALS => "Time Trials",
         TRIAL_ENTRY => "Time Trial",
+        INFINITY => "Infinity",
         _ => return None,
     })
 }

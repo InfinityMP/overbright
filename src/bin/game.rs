@@ -230,4 +230,6 @@ mod online_net;
 mod online_race;
 #[path = "game/trials/mod.rs"]
 mod trials;
+#[path = "game/infinity/mod.rs"]
+mod infinity;
 

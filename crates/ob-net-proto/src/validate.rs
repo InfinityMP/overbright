@@ -118,7 +118,7 @@ impl Validate for RacePhase {
 impl Validate for ClientMsg {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
-            ClientMsg::Hello { build, .. } => text_ok(build, TEXT_CHARS, true),
+            ClientMsg::Hello { build, .. } => text_ok(build, BUILD_CHARS, true),
             ClientMsg::Join { room, profile, .. } => {
                 text_ok(room, ROOM_CHARS, true)?;
                 profile.validate()

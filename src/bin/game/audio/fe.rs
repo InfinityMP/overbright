@@ -239,7 +239,7 @@ impl Game {
             Menu::Results(..) => r::quiet_screen(r::QuietScreen::Results, key),
             Menu::SponsorPopup(_) => r::quiet_screen(r::QuietScreen::SponsorPopup, key),
             Menu::DynoResults(_) => r::quiet_screen(r::QuietScreen::DynoResults, key),
-            Menu::McList(_) | Menu::TrialBoard(_) => r::quiet_screen(r::QuietScreen::McList, key),
+            Menu::McList(_) | Menu::TrialBoard(_) | Menu::InfinityList(_) => r::quiet_screen(r::QuietScreen::McList, key),
             Menu::Credits(_) => r::quiet_screen(r::QuietScreen::Credits, key),
             Menu::TuneGraph(_) => r::quiet_screen(r::QuietScreen::TuneGraph, key),
             Menu::Splash(sp) => r::splash(key, sp.ready.is_some()),

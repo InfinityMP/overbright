@@ -25,6 +25,8 @@ crates/ob-core/src/prof/mod.rs	6	system files (/proc, /sys, /dev, /etc) and the 
 crates/ob-core/src/studio_run.rs	4	own data: the run notes and logs of Studio and the map editor
 crates/ob-formats/src/formats/texwizard.rs	4	the player's packs, mods and importers (user-chosen paths)
 crates/ob-formats/src/formats/zip.rs	1	the player's packs, mods and importers (user-chosen paths)
+crates/ob-infinity/src/account.rs	1	the account store the Infinity Launcher keeps for all its games
+crates/ob-infinity/src/records.rs	1	the program's own data: the queue of races the records server has not taken yet
 src/bin/bundle_dump.rs	1	a developer tool or an override folder from the environment
 src/bin/car_inspect.rs	1	a developer tool or an override folder from the environment
 src/bin/game/shell/first_run.rs	2	the game-folder check (size and hash of key files before an import)

@@ -12,6 +12,12 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("qrmode", qrmode),
     Target::name("qrsaved", qrsaved),
     Target::name("trial_list", trial_list),
+    Target::name("infinity_home", infinity),
+    Target::name("infinity_lobbies", infinity),
+    Target::name("infinity_lobbies_long", infinity),
+    Target::name("infinity_friends", infinity),
+    Target::name("infinity_invitations", infinity),
+    Target::name("infinity_record", infinity),
     Target::name("trial_board", trial_board),
     Target::name("trial_board_long", trial_board_long),
     Target::name("trial_verdict", trial_verdict),
@@ -511,6 +517,79 @@ fn trials_sample(game: &mut Game) {
         me: [7; 8],
     });
     game.trials = Some(t);
+}
+
+/// Infinity's strips, of a made-up player.
+pub(super) fn infinity(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::infinity::{Infinity, Page, config::Config};
+    use ob_infinity::beholder::Lobby;
+    use ob_infinity::records::{ModeStats, Stats};
+    use ob_infinity::service::{Friend, Invite, Snapshot, Status};
+    let code = "R7KQ-2XMB-T4A";
+    let version = ob_core::build_info::VERSION;
+    let lobby = |name: &str, players: u32, racing: bool, version: &str| Lobby {
+        name: name.into(),
+        players,
+        capacity: 8,
+        code: code.into(),
+        racing,
+        version: version.into(),
+    };
+    let friend = |name: &str, online: bool, playing: Option<&str>, lobby: Option<&str>| Friend {
+        name: name.into(),
+        online,
+        playing: playing.map(Into::into),
+        lobby: lobby.map(Into::into),
+    };
+    let mode = |mode: &str, wins, losses, disconnects| ModeStats { mode: mode.into(), wins, losses, disconnects };
+    let cfg = Config::from_vars(|k| (k == "OVERBRIGHT_INFINITY").then(|| "1".into())).expect("switched on");
+    let mut i = Infinity::new(cfg, None);
+    i.seen = Snapshot {
+        status: Status::Online,
+        name: Some("Ann".into()),
+        friends: vec![
+            friend("Bob", true, Some("Overbright"), Some(code)),
+            friend("Cid", true, Some("MKWRecompMP"), None),
+            friend("Dee", false, None, None),
+        ],
+        requests: vec!["LongestGamertag1".into()],
+        invites: vec![Invite { from: "Bob".into(), code: code.into(), until: std::time::Instant::now() }],
+        lobbies: vec![
+            lobby("Bob's lobby", 3, false, version),
+            lobby("LongestGamertag1's lobby", 5, true, version),
+            lobby("Cid's lobby", 8, false, version),
+            lobby("Dee's lobby", 2, false, "0.11.0"),
+        ],
+        records: true,
+        stats: Some(Ok(Stats {
+            name: "Ann".into(),
+            online: vec![mode("circuit", 12, 7, 1), mode("drift", 3, 4, 0)],
+            races: 41,
+            laps: 96,
+            distance: 214_300.0,
+            lobby_seconds: 9000,
+            month_points: 37,
+            month_place: Some(4),
+        })),
+        ..Snapshot::default()
+    };
+    let long = cx.screen.ends_with("_long");
+    if long {
+        i.seen.lobbies = (1..=24).map(|n| lobby(&format!("Racer{n}'s lobby"), n % 8 + 1, n % 3 == 0, version)).collect();
+    }
+    game.infinity = Some(i);
+    let page = match cx.screen.trim_start_matches("infinity_") {
+        "lobbies" | "lobbies_long" => Page::Lobbies,
+        "friends" => Page::Friends,
+        "invitations" => Page::Invitations,
+        "record" => Page::Record,
+        _ => Page::Home,
+    };
+    let mut m = game.infinity_page(page);
+    if let (true, Mode::Menu(Menu::InfinityList(l))) = (long, &mut m) {
+        l.fill(l.rows.clone(), 19);
+    }
+    Ok(m)
 }
 
 /// The Quick Race strip's Time Trials list (a made-up server answer).

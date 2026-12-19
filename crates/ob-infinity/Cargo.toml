@@ -1,0 +1,23 @@
+[package]
+name = "ob-infinity"
+version.workspace = true
+edition.workspace = true
+description = "Overbright's client of the Infinity network: the account the Infinity Launcher signed in, friends and invitations, the public lobby list, and the check of a joiner's identity token."
+license.workspace = true
+publish = false
+
+# A leaf: no game code, no window, no GPU (scripts/checks/crate-layers.txt). Nothing in it runs unless the game was
+# started by the Infinity Launcher (docs/playing/infinity.md).
+[dependencies]
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# HTTPS as the launcher's update check does it (rustls with ring, the operating system's certificates).
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# Ed25519: the lobby announcement's signature and the identity tokens' check. Already in the tree through rustls.
+ring = "0.17"
+base64 = "0.23"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

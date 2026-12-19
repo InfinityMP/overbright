@@ -72,6 +72,8 @@ pub(crate) enum Menu {
     LanServers(f32, bool),
     /// A Time Trials board (#734), in MC_List's look.
     TrialBoard(screens::TrialBoard),
+    /// Infinity's lobbies, friends, invitations and record, in the LAN screen's list.
+    InfinityList(screens::ServerList),
     /// UI_OLEALogin, and the connect helper's dialog up over it (0x4CFCB0
     /// / 0x4EFE40): its text and when it opened (NaN: open it now).
     EaLogin(screens::EaLogin, Option<(u32, f32)>),
@@ -289,6 +291,8 @@ pub(crate) enum MenuKind {
     Trials,
     TrialActions,
     TrialCars,
+    /// Infinity's strips (lobbies, friends, invitations): which one is up is `Infinity`'s to know.
+    Infinity,
     Options,
     Rewards,
     Profile,
@@ -333,7 +337,8 @@ impl MenuKind {
             | MenuKind::RemovedPlayers
             | MenuKind::Trials
             | MenuKind::TrialActions
-            | MenuKind::TrialCars => "UI_QRModeSelect",
+            | MenuKind::TrialCars
+            | MenuKind::Infinity => "UI_QRModeSelect",
             MenuKind::Options => "UI_OptionsMain",
             MenuKind::Rewards => "UI_CribRewardOptionsMain",
             MenuKind::Profile => "UI_ProfileManager",

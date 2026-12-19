@@ -139,6 +139,7 @@ impl Game {
             MenuKind::SavedRaces => self.leave_saved_races(),
             MenuKind::RemovedPlayers => self.icon_menu(MenuKind::ExplorePause),
             MenuKind::Trials => self.icon_menu(MenuKind::QrMode),
+            MenuKind::Infinity => self.infinity_back(),
             MenuKind::TrialActions => self.icon_menu(MenuKind::Trials),
             MenuKind::TrialCars if self.trials.as_ref().is_some_and(|t| t.ghost.is_some()) => self.trial_board_mode(),
             MenuKind::TrialCars => self.icon_menu(MenuKind::TrialActions),

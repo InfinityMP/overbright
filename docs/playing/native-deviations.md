@@ -210,6 +210,9 @@ stored value.
 Map mods and the map editor (docs/modding/map-editor.md): with no map mod listed in `maps/enabled.txt`, worlds and races
 are the original's; the editor is reachable only after a start with `--editor`. Mod packs (`mods/order.txt`, docs/modding/asset-format/layering.md) are the same: with no `order.txt`, or no pack switched on, nothing beyond that file is read and the game is the original's.
 
+Infinity ([infinity.md](infinity.md), this fork's addition): started by the Infinity Launcher, the main menu has one more
+entry, **Infinity**, and races are recorded if the Launcher names a records server. Started any other way, neither is there.
+
 Online play ([online.md](online.md), experimental): the original's PC online and LAN modes are not there. Overbright's
 own online play is switched on in the launcher (**Settings → Advanced → Online**, off by default). With it off the game
 opens no network connection, writes no online file and its pause menus are the original's; with it on, other players'

@@ -76,6 +76,14 @@ SQLite itself built in (public domain, https://sqlite.org/copyright.html), with 
 GPL-3-compatible. Their licence texts are in THIRD-PARTY-LICENSES.txt of a release, which
 `scripts/release/crate_licenses.py` writes for the programs that link them.
 
+## HTTP, SQLite and signatures (Infinity)
+
+Used as Rust crates, unmodified; their licence texts, with those of every other crate, are in THIRD-PARTY-LICENSES.txt of
+a release. By `crates/ob-infinity` (in the game): ureq 3.5.0 (https://github.com/algesten/ureq, MIT OR Apache-2.0), ring
+0.17.14 (https://github.com/briansmith/ring, Apache-2.0 AND ISC) and base64 0.23.1 (https://github.com/marshallpierce/rust-base64,
+MIT OR Apache-2.0). By the server `crates/ob-records` (not in the game): axum 0.8.9 (https://github.com/tokio-rs/axum, MIT) and
+rusqlite 0.37.0 (https://github.com/rusqlite/rusqlite, MIT) with SQLite (public domain).
+
 ## Symphonia (WAV, MP3, Ogg Vorbis and FLAC decoding)
 
 The player's own music (`crates/ob-audio/src/audio/trax/own.rs`), FLAC engine recordings of mod packs

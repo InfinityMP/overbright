@@ -43,6 +43,7 @@ mod ingame_map;
 mod dialog;
 mod memcard;
 mod trial_board;
+mod server_list;
 mod qr_track;
 mod engage;
 #[cfg(test)]
@@ -54,12 +55,13 @@ mod controls;
 pub mod jukebox;
 mod splash;
 
-pub use menus::{CUSTOMIZE_MENU, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, TIME_TRIALS_OPTION, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
+pub use menus::{CUSTOMIZE_MENU, INFINITY_OPTION, IconOption, MAIN_MENU, OPTIONS_MENU, PAUSE_CONTROLS_OPTION, PAUSE_OPTIONS_MENU, QR_MODE_MENU, SAVED_RACES_OPTION, TIME_TRIALS_OPTION, TRIAL_ICON, saved_races_menu, trial_strip, career_menu, crib_menu, explore_pause_menu, explore_pause_menu_online, removed_players_menu, explore_pause_menu_with, post_race_menu, profile_menu, race_pause_menu, race_pause_menu_with, reward_menu};
 pub(crate) use menus::{ui_main};
 pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_zoom_count, world_map_region, world_map_region_track};
 pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
 pub use trial_board::{BoardKey, BoardText, TrialBoard};
+pub use server_list::{ListKey, ServerList};
 pub use memcard::{MC_MAIN_GROUPS, McList, McMain, McMessage, McOp, McOutcome, McStep, mc_background_quads, mc_list};
 #[cfg(test)]
 pub(crate) use memcard::caret_on;

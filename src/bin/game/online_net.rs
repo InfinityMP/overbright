@@ -79,6 +79,33 @@ pub(crate) enum Role {
     Join(JoinTarget),
 }
 
+/// Who this player is, for a host that checks (`ob_server::Gate`), and how this game checks the others when it hosts.
+/// `None` (the default): names are whatever each player typed.
+#[derive(Clone)]
+pub(crate) struct Pass {
+    /// What proves this player's name to the lobby with this room part. Asked once per join; may wait for the network.
+    pub(crate) token: std::sync::Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub(crate) gate: ob_server::Gate,
+}
+
+impl std::fmt::Debug for Pass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pass")
+    }
+}
+
+impl Pass {
+    /// The hello's build string for the lobby with this room part: the version, then the proof.
+    fn build(pass: Option<&Pass>, room_part: Option<String>) -> Result<String, String> {
+        let version = ob_core::build_info::VERSION;
+        match (pass, room_part) {
+            (None, _) => Ok(version.to_string()),
+            (Some(p), Some(room)) => Ok(format!("{version} {}", (p.token)(&room)?)),
+            (Some(_), None) => Err("online: this needs a room code".to_string()),
+        }
+    }
+}
+
 /// What an online run needs.
 #[derive(Clone, Debug)]
 pub(crate) struct OnlineConfig {
@@ -90,6 +117,8 @@ pub(crate) struct OnlineConfig {
     pub(crate) relay: bool,
     /// Where the connection status is kept ([`env::CONNECTION`]).
     pub(crate) connection_file: Option<PathBuf>,
+    /// Set when the players are checked; never from the environment.
+    pub(crate) pass: Option<Pass>,
 }
 
 impl OnlineConfig {
@@ -148,7 +177,7 @@ impl OnlineConfig {
             };
             let relay = !get(env::RELAY).is_some_and(|v| matches!(v.trim(), "off" | "0"));
             let connection_file = connection_file(&get);
-            Ok(OnlineConfig { name, role, rendezvous, relay, connection_file })
+            Ok(OnlineConfig { name, role, rendezvous, relay, connection_file, pass: None })
         })())
     }
 }
@@ -406,6 +435,8 @@ pub(crate) struct Net {
     /// Until then a "there is no race" from the server is no news (a game that said its race state again to a new host
     /// whose race had just ended).
     quiet_until: Option<Instant>,
+    /// Who may join, when this game hosts or takes the hosting over.
+    gate: Option<ob_server::Gate>,
 }
 
 /// The host left (#719): the work of [`ob_server::failover`] runs on a thread of its own.
@@ -497,7 +528,8 @@ impl Net {
                 // track's minimum lap time and refuses tracks it does not have.
                 // The session must outlive this game (#718): the server prepares its handover while everybody is connected
                 // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
-                s.config = ServerConfig { tracks, prepare_handover: true, ..ServerConfig::default() };
+                let gate = cfg.pass.as_ref().map(|p| p.gate.clone());
+                s.config = ServerConfig { tracks, prepare_handover: true, gate, ..ServerConfig::default() };
                 if let Some(rv) = cfg.rendezvous {
                     // Registered from the listening socket, which also punches and serves the relay on the meeting
                     // server's port.
@@ -544,8 +576,11 @@ impl Net {
                 let meet = ob_net::Meet { rendezvous: cfg.rendezvous.expect("checked"), code: *room, relay: cfg.relay };
                 // The code's address is not used: the meeting server names the host.
                 let unused = JoinCode::with_secret(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0), room.secret);
-                let (mut net, rx) = Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet))?;
+                let build = Pass::build(cfg.pass.as_ref(), Some(room.room_text()))?;
+                let (mut net, rx) =
+                    Self::connect_with(&cfg.name, unused, car, color, car_names, None, None, Some(meet), build)?;
                 net.tracks = tracks_kept;
+                net.gate = cfg.pass.as_ref().map(|p| p.gate.clone());
                 return Ok((net, rx));
             }
             Role::Join(target) => {
@@ -563,7 +598,15 @@ impl Net {
                 (None, None, code)
             }
         };
-        let (mut net, rx) = Self::connect(&cfg.name, join, car, color, car_names, server, code)?;
+        let room_part = match (&server, &cfg.role) {
+            (Some((h, _)), _) => Some(h.room_code().room_text()),
+            (None, Role::Join(JoinTarget::Room(room))) => Some(room.room_text()),
+            _ => None,
+        };
+        let build = Pass::build(cfg.pass.as_ref(), room_part)?;
+        let (mut net, rx) =
+            Self::connect_with(&cfg.name, join, car, color, car_names, server, code, None, build)?;
+        net.gate = cfg.pass.as_ref().map(|p| p.gate.clone());
         net.tracks = tracks_kept;
         net.found_local = found_local;
         net.portmap = mapped;
@@ -572,6 +615,7 @@ impl Net {
     }
 
     /// Connects to `code` (tests: a server they started).
+    #[cfg(test)]
     pub(crate) fn connect(
         name: &str,
         code: JoinCode,
@@ -581,7 +625,8 @@ impl Net {
         server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
     ) -> Result<(Net, Receiver<Feed>), String> {
-        Self::connect_with(name, code, car, color, car_names, server, host_code, None)
+        let build = ob_core::build_info::VERSION.to_string();
+        Self::connect_with(name, code, car, color, car_names, server, host_code, None, build)
     }
 
     /// [`Net::connect`], through a meeting server when `meet` is given.
@@ -595,11 +640,12 @@ impl Net {
         server: Option<(ServerHandle, IpAddr)>,
         host_code: Option<String>,
         meet: Option<ob_net::Meet>,
+        build: String,
     ) -> Result<(Net, Receiver<Feed>), String> {
         let (tx, rx) = ob_presence::feed();
         let profile = Profile { name: name.into(), car, color };
         let req = JoinRequest { room: ROOM.into(), profile: profile.clone(), resume: None };
-        let mut opts = ClientOptions { build: ob_core::build_info::VERSION.to_string(), ..ClientOptions::default() };
+        let mut opts = ClientOptions { build, ..ClientOptions::default() };
         // What the others are told about taking this game as their host if the host left (#719). The host's own game is
         // never its successor; a game that joined through a meeting server is found there; a game on a local network
         // keeps a port and is dialled at its address on that network.
@@ -658,6 +704,7 @@ impl Net {
             finish_sent: std::cell::Cell::new(None),
             go_told: None,
             quiet_until: None,
+            gate: None,
         };
         Ok((net, rx))
     }
@@ -671,6 +718,28 @@ impl Net {
     /// joins with.
     pub(crate) fn room_code(&self) -> Option<String> {
         self.server.as_ref().map(|(h, _)| h.room_code().to_text())
+    }
+
+    /// The room part of the code this game joined or hosts with (`None`: joined by address).
+    pub(crate) fn room_part(&self) -> Option<String> {
+        let own = self.server.as_ref().map(|(h, _)| h.room_code());
+        own.or_else(|| self.client.meet().or(self.meet).map(|m| m.code)).map(|c| c.room_text())
+    }
+
+    /// Hosting: the addresses this game was seen at by the meeting server, and its own on the local network.
+    pub(crate) fn host_addresses(&self) -> Vec<SocketAddr> {
+        let Some((h, _)) = &self.server else { return Vec::new() };
+        let mut all = match h.rendezvous_status() {
+            ob_server::RvStatus::Registered { seen_as, .. } => seen_as,
+            _ => Vec::new(),
+        };
+        all.extend(ob_net::local_address_guess().map(|ip| SocketAddr::new(ip, h.local_addr().port())));
+        all
+    }
+
+    /// A race is picked, counted down or driven in the room.
+    pub(crate) fn racing(&self) -> bool {
+        self.phase != RacePhase::Idle
     }
 
     pub(crate) fn is_host(&self) -> bool {
@@ -889,8 +958,19 @@ impl Net {
         let state = self.client.handover_state();
         let (Some(me), Some(info)) = (self.client.resume(), state.successor.clone()) else { return };
         let successor = self.name_of(info.player);
-        let mut server = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), self.standby.unwrap_or(DEFAULT_PORT)));
-        server.config = ServerConfig { tracks: self.tracks.clone(), prepare_handover: true, ..ServerConfig::default() };
+        // Without a standby port the others find this game through the meeting server, at whatever port it has: the
+        // usual one when it is free (the host that left may be on this computer, its port still held).
+        let port = self.standby.unwrap_or_else(|| {
+            let free = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, DEFAULT_PORT)).is_ok();
+            if free { DEFAULT_PORT } else { 0 }
+        });
+        let mut server = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port));
+        server.config = ServerConfig {
+            tracks: self.tracks.clone(),
+            prepare_handover: true,
+            gate: self.gate.clone(),
+            ..ServerConfig::default()
+        };
         let req = ob_server::failover::Request {
             state,
             me,
@@ -1383,6 +1463,7 @@ mod tests {
             rendezvous: None,
             relay: true,
             connection_file: Some(hf.clone()),
+            pass: None,
         };
         let (mut host, _rx) = Net::start(&cfg, 0, 0, vec!["350Z".into()], None).unwrap();
         assert_eq!(read(&hf).phase, Phase::Connecting, "before the room is joined");
