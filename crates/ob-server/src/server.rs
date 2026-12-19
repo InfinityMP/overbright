@@ -161,7 +161,8 @@ impl Server {
         let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
         let relay_slot2 = relay_slot.clone();
         let (disc_tx, disc_rx) = std::sync::mpsc::channel();
-        let query_state = crate::query::QueryState::with_counter(stats.query_players.clone(), cfg.max_players, cfg.name.clone());
+        let query_state = crate::query::QueryState::with_counter(stats.query_players.clone(), cfg.max_players, cfg.name.clone())
+            .with_features(cfg.offered_features());
         let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
