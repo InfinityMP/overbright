@@ -188,6 +188,37 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
 - **Observed**: with two players the loading screen followed the host's Start within 1 s; no countdown was
   seen at 1 s sampling. **Open**: the countdown's length and when it shows; chat (Chat Here) was not
   exercised; the private room package `UI_OLGameRoom_private.fng`.
+- **Traced** (#749): the constructor 0x4E4320 writes the mode label to 0x23EAE8B9, which PC_OL_GameRoom does not have
+  (the PC room never shows the mode); the track's name to 0x566BF78A, "Forward" 0x9E4C4648 / "Reverse" 0x22F254AF to
+  0x8039C059, the laps "%d" or "N/A" (0x7F2F7AD6, for Sprint, Drag and the other unlapped modes) to 0x566BF78B; it runs
+  "HIDE" on every `STATUS_n` and focuses the top item 0xBA9BA7E3: "Start Race" (0x9A9F1336) for the host (0x850084 = 0),
+  "Ready" (0xFC00D963) for a client. 0x4D1CE0 makes the list: the top button (label 0xBA9BA7E3, group 0xB1000CC7) and six
+  rows (`Player_Name_n`, band `High_Light_n`). 0x4D1EA0 fills it: per player its name and `Ready_Indicator_n` "Ready" /
+  "Not Ready" by the player's ready flag (0x8000000); rows up to the game's size past the players "OPEN SLOT"
+  (0x0F636A00) with light and arrow hidden; rows past the size blank and disabled; `Ready_Indicator_1` (the host) always
+  "Ready"; a ready client's button "Cancel Ready" (0xBBF1F488); the host's button disabled while fewer players are ready
+  (host counted) than in the room. A row's band takes "Highlight" / "UnHighlight" from a ping table (0x7F44BC: up to 25,
+  75, 150, 300 ms, then the D1..D4 variants). 0x4BBA20 (focus moved): on a player's row the car's name (0xB26C37AE) and,
+  in LAN mode, three "GoodConnection" dots (`Ping_Circle_1..3`, 0x49F400); on the button or an open slot the car is
+  emptied. The room's Back (0x4E5557): nothing while this client is ready; the host gets 0xC304FA53 ("Leaving this room
+  now will end this game session..."), a client 0xA632EEAD ("Are you sure you want to exit this game session?"), OK /
+  Cancel.
+- **Overbright** (#749, `crates/ob-menus/src/frontend/screens/game_room.rs`, `src/bin/game/menus/lan_room.rs`): the room
+  opens as soon as Create Game hosts or a join starts, and shows the room state the server keeps: the players on their
+  slots' rows, the host marked, each player's Ready light, the host's Start Race (greyed until every other player is
+  ready; it calls the lobby's one start entry, #751) and a client's Ready / Cancel Ready. Changed, by the issue's spec:
+  a **Game Mode** row ("Game Mode" 0xFD81B9F7) above Track, the rows below moved down one (Laps drawn with Track's band);
+  Player Status (online ranks), Challenge, Ranking Class and the retail-only panel are not shown (Connection moves up to
+  Challenge's line); each row shows its player's car after the name for everybody; the host's row shows its
+  `STATUS_n` arrow; eight players at most, the six rows scroll; Accept on the own row opens Quick Race's car select with
+  the stock cars only (the original opens Client Options there), its pick or Back returning to the room. Connection
+  shows the LAN mode's three good dots (as traced). The chat line ("Chat Here") is left for #757. **Inferred**: the
+  leave question's Cancel is focused (observed for the host, frame 15; the client's question was not observed).
+  A race from the room writes no profile file and brings up no save point (test `a_lobby_race_never_writes_a_career_save`);
+  the profile's race totals and records in memory still move as for any race loaded (0x541A60 / 0x515990), so the
+  next career save holds them. **Open**: whether the original's LAN race moves them (not observed under Wine).
+  After a race the room is left as #752 observed (Event Results, Continue to the LAN Lobby); a race cancelled before
+  its results, with the session still up, opens the Game Room again (**inferred**: not observed in the original).
 
 ### 7. Race start (`UI_OLPreRaceStart.fng`)
 

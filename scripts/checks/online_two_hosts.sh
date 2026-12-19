@@ -851,7 +851,7 @@ run_socket_trace() {
 run_lan_lobby() {
   local name=lan-lobby d=$O/lan-lobby; N=$((N + 1))
   mkdir -p "$d/host" "$d/guest"
-  say "$name: a game created through Create Game in one game's lobby is listed in another's, joined from the list and by Join code"
+  say "$name: a game created through Create Game in one game's lobby is listed in another's, joined from the list and by Join code; both see each other in the Game Room"
   [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
   local busy; busy=$(ss -Huln 2>/dev/null | awk '{print $5}' | grep -E ':(27020|27021)$' | tr '\n' ' ')
   [ -z "$busy" ] || { fail "$name" "UDP 27020/27021 in use on this machine ($busy): the lobby uses the game's own ports"; return; }
@@ -883,6 +883,12 @@ run_lan_lobby() {
   [ "$(kv "$gr" joined_from_list)" = 2 ] || why+=("not joined from the list")
   [ "$(kv "$gr" joined_by_code)" = 2 ] || why+=("not joined by Join code")
   [ "$(kv "$hr" rejoined)" = 2 ] || why+=("the host did not see the guest come back")
+  # The Game Room (#749): each game shows both players on their rows, the guest's car (picked in the room's car select)
+  # and its Ready mark, the host marked; the host's Start opens with the guest ready; the guest leaves through Back.
+  [[ "$(kv "$hr" host_room)" == "Host|"*"|0|1;Guest|"*"|1|0" ]] || why+=("the host's room: $(kv "$hr" host_room)")
+  [ "$(kv "$hr" host_room)" = "$(kv "$gr" guest_room)" ] || why+=("the rooms differ: host $(kv "$hr" host_room), guest $(kv "$gr" guest_room)")
+  [ "$(kv "$hr" host_can_start)" = 1 ] || why+=("the host's Start Race did not open with the guest ready")
+  [ "$(kv "$gr" left_room)" = 1 ] || why+=("the guest did not leave the room through Back")
   [[ "$(kv "$hr" host_row0)" == "Friday Sprint|"*"|2/6|"* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
   grep -q 'Guest' <(grep -E '^(host|guest)_row' "$hr" "$gr") && why+=("a joiner's name is listed")
   local v
@@ -890,7 +896,7 @@ run_lan_lobby() {
     "$HERE/home_mask.sh" verify "$d/$v/mask" > "$d/$v/mask-verify.txt" 2>&1 || why+=("the $v's game wrote into the player's folders")
   done
   if [ ${#why[@]} = 0 ]; then
-    say "$name: PASS (guest saw $(kv "$gr" guest_row0); host saw $(kv "$hr" host_row0))"
+    say "$name: PASS (guest saw $(kv "$gr" guest_row0); host saw $(kv "$hr" host_row0); room $(kv "$hr" host_room))"
   else
     fail "$name" "$(IFS=';'; echo "${why[*]}")"
   fi

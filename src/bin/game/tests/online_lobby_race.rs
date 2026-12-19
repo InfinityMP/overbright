@@ -203,7 +203,7 @@ fn the_lobby_race_ends_on_event_results_and_continue_lands_on_the_lan_lobby() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A race the host cancels while it is held goes back to the lobby too.
+/// A race the host cancels while it is held goes back to the lobby's screen: the Game Room, the session still up.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_cancelled_lobby_race_goes_back_to_the_lobby() {
@@ -212,7 +212,7 @@ fn a_cancelled_lobby_race_goes_back_to_the_lobby() {
     lobby_race_loaded(&mut game, &mut bot);
     game.online_event(NetEvent::Aborted);
     assert_eq!(game.online_play.stage, Stage::None);
-    assert!(matches!(game.mode, Mode::Menu(Menu::LanOnline(_))), "back on the lobby's screen");
+    assert!(matches!(game.mode, Mode::Menu(Menu::LanRoom(_))), "back in the Game Room (#749): still in the room");
     assert!(game.online_lobby_screen());
     drop(bot);
     let _ = std::fs::remove_dir_all(&dir);

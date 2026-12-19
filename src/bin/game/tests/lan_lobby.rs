@@ -40,6 +40,27 @@ fn lobby(game: &Game) -> &LanLobby {
     }
 }
 
+/// Hosting or joining opens the Game Room (#749).
+fn in_room(game: &Game) -> bool {
+    matches!(game.mode, Mode::Menu(Menu::LanRoom(_)))
+}
+
+/// The lobby the room was opened over, shown with the session kept (the room's own Back ends the session: this is
+/// for looking at the host's own list from the same game).
+fn lobby_under_room(game: &mut Game) {
+    let m = std::mem::replace(&mut game.mode, Mode::Menu(Menu::LanLobby(Box::new(LanLobby::new(0.0)))));
+    let Mode::Menu(Menu::LanRoom(r)) = m else { panic!("not the room") };
+    game.mode = Mode::Menu(Menu::LanLobby(r.lobby));
+}
+
+/// The room's Back, OK on its question: the session ends and the lobby is back.
+fn leave_room(game: &mut Game) {
+    key(game, Key::Back);
+    key(game, Key::Left);
+    key(game, Key::Accept);
+    game.step_for(1.0 / 60.0).unwrap();
+}
+
 fn dialog(game: &Game) -> &crate::menus::lan_online::LanOnline {
     match &game.mode {
         Mode::Menu(Menu::LanOnline(o)) => o,
@@ -146,7 +167,7 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     until(&mut host, "Track Select", |g| matches!(g.mode, Mode::Menu(Menu::QuickRace(_))));
     key(&mut host, Key::Accept);
     key(&mut host, Key::Accept);
-    assert_eq!(dialog(&host).page, LanPage::InGame, "{:?} {:?}", dialog(&host).notice, host.online_play.notice_text());
+    assert!(in_room(&host), "{:?}", host.online_play.notice_text());
     until(&mut host, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()));
     let net = host.online_play.net.as_ref().unwrap();
     let staged = net.lobby().unwrap().setup.clone();
@@ -160,9 +181,8 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     // The server answers from its tick's copy of the lobby game (every 50 ms): a moment for it. (Not polled with
     // questions: answers to one address are rate-limited, and every game here asks from 127.0.0.1.)
     settle(&mut host, 300);
-    // Back to the lobby; Refresh lists the own game (once: its loopback answer and its network answer are one game).
-    key(&mut host, Key::Back);
-    assert!(matches!(host.mode, Mode::Menu(Menu::LanLobby(_))));
+    // The lobby; Refresh lists the own game (once: its loopback answer and its network answer are one game).
+    lobby_under_room(&mut host);
     key(&mut host, Key::Right);
     key(&mut host, Key::Right);
     key(&mut host, Key::Accept); // Refresh
@@ -193,7 +213,7 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     // This game's first join: the notice first, then Continue joins.
     assert_eq!(dialog(&guest).page, LanPage::Notice);
     key(&mut guest, Key::Accept);
-    assert_eq!(dialog(&guest).page, LanPage::InGame, "{:?}", dialog(&guest).notice);
+    assert!(in_room(&guest), "{:?}", guest.online_play.notice_text());
     until(&mut host, "the guest in the room", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));
     // The host's list: two racers, and no name but the game's.
     settle(&mut host, 300); // the server's tick publishes the count
@@ -207,9 +227,8 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     );
 
     // Leave, then Join code alone: the room code finds its host on the network.
-    key(&mut guest, Key::Accept); // Leave Game
+    leave_room(&mut guest);
     assert!(guest.online_play.net.is_none());
-    key(&mut guest, Key::Back);
     assert!(matches!(guest.mode, Mode::Menu(Menu::LanLobby(_))));
     until(&mut host, "the guest gone", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 1));
     for _ in 0..3 {
@@ -225,7 +244,7 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     guest.key_down(KeyCode::KeyA, Some(&room_code), false);
     key(&mut guest, Key::Accept);
     key(&mut guest, Key::Accept); // Join
-    assert_eq!(dialog(&guest).page, LanPage::InGame, "{:?}", dialog(&guest).notice);
+    assert!(in_room(&guest), "{:?}", guest.online_play.notice_text());
     until(&mut host, "the guest back", |g| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2));
     guest.online_session_leave();
     host.online_session_leave();

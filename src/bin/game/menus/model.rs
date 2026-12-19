@@ -78,6 +78,8 @@ pub(crate) enum Menu {
     // Opened by the end of a race from the lobby (#751, `online_lobby_results`), the tests and the shots.
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
     LobbyResults(Box<screens::OnlineResults>),
+    /// PC_OL_GameRoom, the room of a lobby game this game hosts or joined (#749).
+    LanRoom(Box<screens::GameRoom>),
     /// A Time Trials board (#734), in MC_List's look.
     TrialBoard(screens::TrialBoard),
     /// UI_OLEALogin, and the connect helper's dialog up over it (0x4CFCB0

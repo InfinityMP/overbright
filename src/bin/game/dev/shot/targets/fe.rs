@@ -75,6 +75,13 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_create_track", lan_create),
     Target::name("lan_create_options", lan_create),
     Target::name("lan_create_refused", lan_create),
+    Target::name("lan_room_host", lan_room),
+    Target::name("lan_room_host_ready", lan_room),
+    Target::name("lan_room_guest", lan_room),
+    Target::name("lan_room_guest_ready", lan_room),
+    Target::name("lan_room_full", lan_room),
+    Target::name("lan_room_leave", lan_room),
+    Target::name("lan_room_car", lan_room),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -364,6 +371,77 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.lan_create_finish(screens::QrMode::Circuit, o);
     if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
         d.opened = lit_dialog_opened(at);
+    }
+    Ok(take_mode(game))
+}
+
+/// The Game Room (#749) with a made-up room (no socket opens): the host's view with a guest not ready, Start Race
+/// greyed and the host's own row focused as frame 11 (`lan_room_host`); the same once the guest is ready, Start Race
+/// focused (`lan_room_host_ready`); a guest's view, its own row focused (`lan_room_guest`); a ready guest, Cancel Ready
+/// focused as frame 13 (`lan_room_guest_ready`); eight players, scrolled to the last (`lan_room_full`); the host's leave
+/// question (`lan_room_leave`); the car select opened from the room (`lan_room_car`).
+pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::{GameRoom, RoomFocus};
+    use ob_net_proto::{Access, Lobby, LobbySetup, LobbyState, PlayerInfo, Profile, RaceMode, RaceSetup, RoomState};
+    let at = shot_ms();
+    let lobby = Box::new(lan_lobby_shot(game, "lan_lobby_list", at));
+    let car = |name: &str| game.game_data.car_types.iter().position(|t| t.name == name).unwrap_or(0) as u16;
+    let names = ["Host", "Guest", "Nightrider", "Kenji", "Rachel", "Caleb", "Samantha", "Eddie"];
+    let cars = ["RX8", "350Z", "SKYLINE", "LANCEREVO8", "IMPREZAWRX", "CIVIC", "ECLIPSE", "G35"];
+    let full = cx.screen == "lan_room_full";
+    let n = if full { 8 } else { 2 };
+    let guest_ready = matches!(cx.screen, "lan_room_host_ready" | "lan_room_guest_ready");
+    let players = (0..n)
+        .map(|i| PlayerInfo {
+            id: 10 + i as u32,
+            profile: Profile { name: names[i].into(), car: car(cars[i]), color: 0 },
+            slot: i as u8,
+            activity: Default::default(),
+            state: if i > 0 && (guest_ready || full) { LobbyState::Ready } else { LobbyState::NotReady },
+        })
+        .collect();
+    let track = {
+        let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().filter(|&t| game.game_data.career.tracks[&t].reversible).collect();
+        t.sort_unstable();
+        t.first().copied().unwrap_or(0)
+    };
+    let setup = LobbySetup {
+        name: "Bayview Night".into(),
+        race: RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 3, options: 0 },
+        max_players: if full { 8 } else { 4 },
+        access: Access::Open,
+    };
+    let room = RoomState { room: "lan".into(), host: 10, players, race: Default::default(), lobby: Some(Lobby { setup, countdown: None }) };
+    let guest = cx.screen.starts_with("lan_room_guest") || cx.screen == "lan_room_car";
+    game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    let mut r = GameRoom::new(lobby, 0.0);
+    r.focus_since = lit_dialog_opened(at);
+    r.focus = match cx.screen {
+        "lan_room_host" => RoomFocus::Row(0),
+        "lan_room_guest" => RoomFocus::Row(1),
+        "lan_room_full" => RoomFocus::Row(7),
+        _ => RoomFocus::Button,
+    };
+    if full {
+        r.top = 2;
+    }
+    game.mode = Mode::Menu(Menu::LanRoom(Box::new(r)));
+    match cx.screen {
+        "lan_room_leave" => {
+            // The room's frame is up first, so the garage's scene stays under the question (as in play).
+            game.garage_update();
+            game.menu_key(Key::Back)?;
+            if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                d.opened = lit_dialog_opened(at);
+            }
+        }
+        "lan_room_car" => {
+            if let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode {
+                r.focus = RoomFocus::Row(1);
+            }
+            game.menu_key(Key::Accept)?;
+        }
+        _ => {}
     }
     Ok(take_mode(game))
 }

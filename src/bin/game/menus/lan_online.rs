@@ -237,6 +237,14 @@ impl Game {
     /// What a start did: the page that follows.
     fn lan_online_started(&mut self, result: Result<(), crate::online_session::StartError>) {
         let held = self.online_session_is_mine();
+        // From the lobby (#747/#748): a started session opens its Game Room (#749).
+        if result.is_ok()
+            && let Some(lobby) = self.lan_online_mut().and_then(|l| l.lobby.clone())
+        {
+            let now = self.now();
+            self.lan_room_open(lobby, now);
+            return;
+        }
         if let Some(l) = self.lan_online_mut() {
             match result {
                 Ok(()) => {
