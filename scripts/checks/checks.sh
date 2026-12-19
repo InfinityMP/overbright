@@ -96,13 +96,58 @@ skip_private() {
 }
 is_nondet() { case " $NONDET " in *" $1 "*) return 0 ;; esac; return 1; }
 
-# run NAME TIMEOUT CMD…: a step, waited for by PID, its log OUTDIR/NAME.log; sets RC.
+# run NAME TIMEOUT CMD…: a step, waited for by PID, its log OUTDIR/NAME.log; sets RC. A step registered in a lane
+# (below) has already been started there: run waits for it and reads its rc and seconds instead.
 run() {
   local name=$1 to=$2; shift 2
+  if [ -n "${LANE_OF[$name]:-}" ]; then lane_wait "$name" "$to" "$@"; return; fi
   local t=$(date +%s)
   timeout "$to" "$@" > "$O/$name.log" 2>&1 &
   local pid=$!; echo "$pid $name" >> "$O/pids.log"; wait $pid; RC=$?
   STEP_S[$name]=$(( $(date +%s) - t ))
+}
+
+# Lanes (docs/developing/checks.md "Steps side by side"): steps that do not depend on each other run in background lanes
+# while the test binaries run. `lane LANE NAME TIMEOUT CMD…` registers a step with the very command, limit and log its
+# place in this script runs; `lane_start LANE [MARKER]` runs the lane's steps one after another (after MARKER exists,
+# e.g. cargo's end in the test step, which frees the build folder's lock). The step's own `run` line, at its usual place,
+# waits for it, so the results, the log lines and their order stay as before. A registered command that differs from its
+# run line, a lane that died, or a registered step whose run line was never reached fails the set.
+# CHECKS_LANES=0: no lanes, every step at its place one after another.
+declare -A LANE_SPEC LANE_OF LANE_PID LANE_USED
+LANE_NAMES=()
+lane() { local l=$1 n=$2; shift 2; LANE_SPEC[$n]=$(printf '%q ' "$@"); LANE_OF[$n]=$l; LANE_NAMES+=("$n"); }
+lane_start() {
+  local l=$1 mk=${2:-}
+  mkdir -p "$O/lanes"
+  (
+    if [ -n "$mk" ]; then while [ ! -e "$mk" ] && [ ! -e "$O/lanes/tests.ended" ]; do sleep 1; done; fi
+    for n in "${LANE_NAMES[@]}"; do
+      [ "${LANE_OF[$n]}" = "$l" ] || continue
+      t=$(date +%s); echo "$t" > "$O/lanes/$n.start"
+      eval "timeout ${LANE_SPEC[$n]}" > "$O/$n.log" 2>&1; rc=$?
+      echo "$rc $(( $(date +%s) - t ))" > "$O/lanes/$n.part"; mv "$O/lanes/$n.part" "$O/lanes/$n.done"
+    done
+  ) &
+  LANE_PID[$l]=$!; echo "$! lane-$l" >> "$O/pids.log"
+}
+lane_wait() {
+  local n=$1; shift; local l=${LANE_OF[$n]} spec
+  spec=$(printf '%q ' "$@"); LANE_USED[$n]=1
+  if [ "$spec" != "${LANE_SPEC[$n]}" ]; then
+    RC=2; STEP_S[$n]=0; say "  $n: the lane's command (${LANE_SPEC[$n]}) is not its run line's ($spec)"; fail "$n (lane command)"; return
+  fi
+  while [ ! -e "$O/lanes/$n.done" ] && kill -0 "${LANE_PID[$l]}" 2> /dev/null; do sleep 1; done
+  if [ -e "$O/lanes/$n.done" ]; then read -r RC STEP_S[$n] < "$O/lanes/$n.done"
+  else RC=1; STEP_S[$n]=0; say "  $n: lane $l ended without running it"; fi
+}
+# lane_check: at the end, every lane finished and every registered step was read at its place.
+lane_check() {
+  local l n
+  for l in "${!LANE_PID[@]}"; do wait "${LANE_PID[$l]}" 2> /dev/null; done
+  for n in "${LANE_NAMES[@]}"; do
+    [ -n "${LANE_USED[$n]:-}" ] || { say "  $n: ran in lane ${LANE_OF[$n]} but its place in the set was never reached"; fail "$n (lane step not read)"; }
+  done
 }
 
 # step_limit BASE: BASE seconds on a quiet machine, up to 3 times as many when the load (1 minute) is above the cores:
@@ -188,6 +233,16 @@ if [ $HRC != 0 ] || [ "$HARNESS" != "dev-harness: on" ]; then
 fi
 fi
 
+# The crate-layer check's limit: 300 s on a quiet machine, up to 3 times that at load (its cargo calls wait for cargo's
+# locks behind every other build); taken once here, so its lane and its run line name the same limit.
+CL_LIMIT=$(step_limit 300)
+# The snapshot gate runs with the tests, when they reach the world crate (scoped: ob-world among them); decided here,
+# before the tests, since it may run in a lane beside them.
+SNAP_ON=0
+if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; then
+  if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then SNAP_ON=1; else case " $SCOPE_TEST " in *" ob-world "*) SNAP_ON=1 ;; esac; fi
+fi
+
 # ---- cargo test --------------------------------------------------------------
 # --no-fail-fast: every test binary runs. The total counts every "test result" line; a binary that
 # started ("Running" / "Doc-tests") without a result line crashed (signal, abort) and fails the step.
@@ -197,13 +252,49 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
   TL=$(step_limit 3600)
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then TARGS=(--features dev-harness)
   else TARGS=(); for c in $SCOPE_TEST; do TARGS+=(-p "$c"); done; case " $SCOPE_TEST " in *" nfsu2 "*) TARGS+=(--features nfsu2/dev-harness) ;; esac; fi
-  run tests "$TL" "$HERE/home_mask.sh" run "$HMD" cargo test --profile "$CK_PROFILE" --no-fail-fast "${TARGS[@]}"
+  # The steps that do not need the tests' results run beside them (lanes, above): the cross-build gate at once (its own
+  # build folder); the game's own runs and the lints that read only the source at once; the steps that build in this
+  # build folder (snapshot, release_features, the clippy lint, the test-set generator) once cargo test is done with it.
+  if [ "${CHECKS_LANES:-1}" != 0 ]; then
+    if [ "$SET" != shots ] && part_on crossbuild && [ "${CROSSBUILD:-}" != off ]; then
+      lane xb crossbuild 5400 "$HERE/crossbuild.sh" "$O/crossbuild" "$REPO"
+    fi
+    if [ "$BIN_ON" = 1 ]; then
+      lane side selftest 1200 "$BIN" --selftest
+      lane side online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
+      lane side prepare 900 "$HERE/prepare.sh" "$O/prepare" "$BIN"
+      lane cargo test_set_build 1800 cargo build --profile "$CK_PROFILE" -p ob-testcity --example gen
+    fi
+    if [ "$SNAP_ON" = 1 ]; then lane cargo snapshot 1800 "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"; fi
+    if [ -z "${CK_NO_QUALITY:-}" ]; then
+      lane side provenance 120 python3 "$HERE/provenance.py" "$REPO"
+      lane side evidence 60 "$HERE/evidence.sh" "$REPO"
+      lane side crate_layers "$CL_LIMIT" "$HERE/crate_layers.sh" "$REPO"
+      lane side layering 120 "$HERE/layering.sh" "$REPO"
+      lane side detmath 60 "$HERE/detmath.sh" "$REPO"
+      lane side reexports 60 "$HERE/reexports.sh" "$REPO"
+      for r in clock dirs pin; do lane side det_$r 900 "$HERE/determinism.sh" $r "$REPO"; done
+      lane cargo det_maps 900 "$HERE/determinism.sh" maps "$REPO"
+      lane side stray_opens 60 "$HERE/stray_opens.sh" "$REPO"
+      lane side original_readers 60 "$HERE/original_readers.sh" "$REPO"
+      lane side test_cache 60 "$HERE/test_cache.sh" "$REPO"
+      lane side docs_later 60 "$HERE/docs_later.sh" "$REPO"
+      lane side studio_checks 240 "$HERE/studio_checks.sh" "$REPO"
+    fi
+    if [ -z "${CK_NO_FEATURES:-}" ]; then lane cargo release_features 1800 "$HERE/release_features.sh"; fi
+    mkdir -p "$O/test-par"
+    lane_start xb; lane_start side; lane_start cargo "$O/test-par/cargo-done"
+  fi
+  # The test binaries side by side (test_par.py, TEST_JOBS at a time, each with its RUST_TEST_THREADS): the same cargo
+  # test command, the same log (each binary's output after its "Running" line), the same accounting below.
+  run tests "$TL" "$HERE/home_mask.sh" run "$HMD" python3 -I "$HERE/test_par.py" --work "$O/test-par" -- cargo test --profile "$CK_PROFILE" --no-fail-fast "${TARGS[@]}"
   # A SIGTERM/SIGKILL below the limit came from outside (a stray kill, not a failing test): say so and run the step
   # once more (the first log is kept as tests.killed.log); a second kill, or any other rc, stands.
   if { [ "$RC" = 143 ] || [ "$RC" = 137 ]; } && [ "${STEP_S[tests]}" -lt "$TL" ]; then
     explain_rc tests "$TL"; mv "$O/tests.log" "$O/tests.killed.log"; say "  tests: running the step once more"
-    run tests "$TL" "$HERE/home_mask.sh" run "$HMD" cargo test --profile "$CK_PROFILE" --no-fail-fast "${TARGS[@]}"
+    run tests "$TL" "$HERE/home_mask.sh" run "$HMD" python3 -I "$HERE/test_par.py" --work "$O/test-par" -- cargo test --profile "$CK_PROFILE" --no-fail-fast "${TARGS[@]}"
   fi
+  [ ! -d "$O/lanes" ] || touch "$O/lanes/tests.ended"
   explain_rc tests "$TL"
   # A test that runs the game's own test binary as a child prints the child's "test result" lines too:
   # each binary's own result is the last one before the next header.
@@ -230,15 +321,11 @@ fi
 # ---- snapshot gate (snapshot.sh, docs/developing/state-file.md "The snapshot gate") ----------------------------
 # A world state file restored in a new process runs on bit for bit: every world flow of the rate gate at 30, 60, 120,
 # 200 fps and a jittered schedule. With the tests, when they reach the world crate (scoped: ob-world among them).
-SNAP_ON=0
-if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; then
-  if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then SNAP_ON=1; else case " $SCOPE_TEST " in *" ob-world "*) SNAP_ON=1 ;; esac; fi
-fi
 if [ "$SNAP_ON" = 1 ]; then
-  run snapshot 1800 "$HERE/home_mask.sh" run "$HMD" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
+  run snapshot 1800 "$HERE/home_mask.sh" run "$HMD-snapshot" "$HERE/snapshot.sh" "$O/snapshot" "$REPO"
   say "snapshot rc=$RC ${STEP_S[snapshot]} s: $(grep -E '^SNAPSHOT: ' "$O/snapshot.log" | tail -1 | cut -c11-220)"
   [ $RC = 0 ] || { grep -E '^FAIL: snapshot ' "$O/snapshot.log" | cut -c1-240 | head -20 | tee -a "$OUT"; fail snapshot; }
-  "$HERE/home_mask.sh" verify "$HMD" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
+  "$HERE/home_mask.sh" verify "$HMD-snapshot" > "$O/home-mask-snapshot.txt" 2>&1 || { tee -a "$OUT" < "$O/home-mask-snapshot.txt"; fail "snapshot (wrote to the player's folders: $O/home-mask-snapshot.txt)"; }
 else say "snapshot: not run (scope: the world crate is not affected)"; fi
 
 # ---- cross-build determinism gate (crossbuild.sh, docs/developing/checks.md "Cross-build determinism gate") ----
@@ -458,8 +545,9 @@ elif [ "$SET" != shots ]; then
   [ $RC = 0 ] || { grep -E '^evidence: ' "$O/evidence.log" | grep -v ' claim rows' | head -20 | tee -a "$OUT"; fail evidence; }
   # The workspace's layers (ARCHITECTURE.md "Layers"): no new upward reference, package edges only downward,
   # no dev-harness in the shipped packages' tree.
-  run crate_layers 300 "$HERE/crate_layers.sh" "$REPO"
+  run crate_layers "$CL_LIMIT" "$HERE/crate_layers.sh" "$REPO"
   say "crate_layers rc=$RC: $(grep -E '^CRATE LAYERS: ok' "$O/crate_layers.log" | cut -c15-160)"
+  explain_rc crate_layers "$CL_LIMIT"
   [ $RC = 0 ] || { grep -vE '^CRATE LAYERS: (ok|packages ok|dev-harness off|wasm32 check (ok|skipped)|[a-z-]+ has none)' "$O/crate_layers.log" | head -20 | tee -a "$OUT"; fail crate_layers; }
   # The render layers and the harness boundary (layering.sh: core/native take no enhancement, QoL or global state
   # beyond its lists, render code no new settings read, the game names the harness only behind its feature).
@@ -567,6 +655,7 @@ fi
 # CK_NO_FEATURES=1 (selfcheck.sh's stub cases): not run; it is three cargo builds of the real repository (700-900 s at load,
 # 2.4 GB of build output per case) and says nothing about a stub. The full set runs it for real.
 if [ -n "${CK_NO_FEATURES:-}" ]; then say "release_features: skipped (CK_NO_FEATURES, a selfcheck stub case)"
+elif [ "$SCOPE_NONE" = 1 ]; then say "release_features: not run (scope: only documentation that no code reads changed; it compiles the base's sources)"
 else
   run release_features 1800 "$HERE/release_features.sh"
   say "release_features rc=$RC ${STEP_S[release_features]} s: $(tail -1 "$O/release_features.log" | cut -c1-160)"
@@ -653,6 +742,7 @@ if [ -n "${SOAK:-}" ] && [ "${SOAK:-0}" != 0 ] && [ "$SET" != shots ]; then
   [ $RC = 0 ] || fail soak
 fi
 
+lane_check
 # ---- the player's folders untouched ------------------------------------------------
 if [ -n "$PLAYER_DIRS" ]; then
   ck_player_snapshot > "$O/player-after.txt"

@@ -120,6 +120,42 @@ G must be 0; with the private set here (`ck_private_here`) or
 `OB_REQUIRE=private`, P and B must be 0 too, else the step fails. A public
 checkout without the set passes with P and B stated.
 
+### Test binaries side by side (`test_par.py`, `TEST_JOBS`)
+
+`cargo test` runs its test binaries one after another; the slowest (the game's own unit tests) then waits for all the
+others. checks.sh runs the same `cargo test` command through `scripts/checks/test_par.py`: a cargo runner
+(`CARGO_TARGET_<host>_RUNNER`) records each test binary's command line, folder and environment exactly as cargo starts
+it and returns at once; the recorded binaries then run `TEST_JOBS` at a time (default 4; the longest first, by the last
+run's times in `<target>/.test-par-times.json`, else by file size), each one process with its own libtest harness and
+`RUST_TEST_THREADS`, as under cargo. Doc tests run in cargo as before (rustdoc starts a merged doc-test binary through
+the runner too; the runner runs it in place with the variable rustdoc sets without a runner). The log is cargo's,
+in cargo's order, each binary's whole output after its `Running` line and cargo's `error: test failed` lines after a
+failed one, so the accounting above reads it unchanged; its last line `test_par: N binaries, F failed, J at a time;
+W s wall, S s of binaries; slowest: ...` names the slowest. Per-binary output: `chk/test-par/out/`. `TEST_JOBS=1`: one
+at a time through the runner; `TEST_JOBS=0`: plain `cargo test`.
+
+### Steps side by side (lanes, `CHECKS_LANES`; parity beside the checks, `GATE_PARALLEL`)
+
+While the test binaries run, the steps that need nothing of theirs run in background lanes, each lane one step after
+another: `xb` the cross-build gate (its own build folder), `side` the game's selftest, online-off and prepare runs and
+the source lints (provenance, evidence, crate layers, layering, detmath, re-exports, determinism clock/dirs/pin, stray
+opens, original readers, test cache, docs later, Studio checks), and `cargo`, once cargo test has left the build folder
+(`chk/test-par/cargo-done`), the steps that build in it (test-set generator, snapshot gate with its own home mask,
+determinism maps (clippy), release_features). Each step keeps its command, limit and log; its `run` line at its usual
+place waits for it, so checks.txt has the same lines in the same order and the steps' seconds are their own. A lane
+command that differs from its run line, a lane that died, or a lane step whose place was never reached fails the set.
+`CHECKS_LANES=0`: every step at its place, one after another.
+
+The crate-layer check (`crate_layers.sh`) keeps its `cargo tree` outputs per hash of the manifests, the lock file,
+cargo's config and the toolchain (`<target folder>/crate-layers-cache`, `CRATE_LAYERS_CACHE=off`: none), and reads the
+shipped packages' features from one workspace tree (the per-package inverted trees only when that tree holds a
+`dev-harness` feature, to name the package); its limit is 300 s on a quiet machine, up to 900 s at load.
+
+gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
+beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early
+(a failed build) ends the gate with its status once the checks have finished. `GATE_PARALLEL=0`: the checks first,
+then the parity.
+
 ## Online off (`online_off.sh`, #746)
 
 ```

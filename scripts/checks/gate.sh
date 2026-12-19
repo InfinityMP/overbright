@@ -72,12 +72,6 @@ else
   else SCOPE_LINE="scope: all (scope.py failed)"; fi
 fi
 echo "gate: $SCOPE_LINE"
-"$HERE/checks.sh" "${CHECKS:-fast}" "$G/chk" > "$G/checks.log" 2>&1; CRC=$?
-if [ -f "$G/chk/checks.txt" ]; then
-  grep -E '^(build|tests|data tests|selftest|online_off|prepare|shots|determinism|firstrace|firstdrag|postrace|playthrough|matrix|resolutions|lavapipe|wine_smoke|release_features|devprobes|fuzz|release|fresh|mouse[12]|wayland|selfcheck|soak|rate|player folders|FAIL|CHECKS)' "$G/chk/checks.txt"
-else
-  echo "gate: checks.sh wrote no checks.txt (rc $CRC): $(tail -3 "$G/checks.log" | tr '\n' ' ')"; [ $CRC != 0 ] || CRC=1
-fi
 # The parity gates this diff can affect (scope-parts.txt); none: the parity, its two release builds included, is left out.
 PG=${GATES:-images window enhanced shots audio sim}
 case ${RATE:-strict} in 1|strict) [ "${CHECKS:-fast}" = full ] || PG="$PG rate" ;; esac
@@ -85,6 +79,18 @@ if [ $GATE_SCOPED = 1 ]; then F=""; for g in $PG; do case " $SCOPE_RUN " in *" p
 PW="$G/perf-work"
 PARITY_ON=1; [ $GATE_SCOPED = 0 ] || [ -n "$PG" ] || PARITY_ON=0
 BINTXT=""
+# The checks and the parity side by side (GATE_PARALLEL, default 1; 0: the checks first, then the parity, as before): the
+# parity's builds and runs need nothing of the checks'. Its lines are printed after the checks' lines, as before; an early
+# stop of the parity part (a failed build) ends the gate with its status after the checks have printed theirs.
+checks_part() {
+"$HERE/checks.sh" "${CHECKS:-fast}" "$G/chk" > "$G/checks.log" 2>&1; CRC=$?
+if [ -f "$G/chk/checks.txt" ]; then
+  grep -E '^(build|tests|data tests|selftest|online_off|prepare|shots|determinism|firstrace|firstdrag|postrace|playthrough|matrix|resolutions|lavapipe|wine_smoke|release_features|devprobes|fuzz|release|fresh|mouse[12]|wayland|selfcheck|soak|rate|player folders|FAIL|CHECKS)' "$G/chk/checks.txt"
+else
+  echo "gate: checks.sh wrote no checks.txt (rc $CRC): $(tail -3 "$G/checks.log" | tr '\n' ' ')"; [ $CRC != 0 ] || CRC=1
+fi
+}
+parity_part() {
 if [ $PARITY_ON = 0 ]; then
   echo "gate: parity skipped: no affected crate (${SCOPE_LINE#scope: })"
   PRC=0; SAME=0; SRC_SAME=1; BINTXT="not built (parity skipped)"
@@ -196,6 +202,20 @@ if [ -n "${NFSU2_BASE:-}" ]; then
   fi
 fi
 grep -q '^PARITY: ' "$G/parity.log" || { echo "gate: perf.sh parity ended without a verdict (rc $PRC): $(tail -3 "$G/parity.log" | tr '\n' ' ')"; [ $PRC != 0 ] || PRC=1; }
+fi
+}
+if [ "${GATE_PARALLEL:-1}" != 0 ]; then
+  rm -f "$G/parity-state.sh"
+  ( parity_part; declare -p PRC SAME SRC_SAME OOC BINTXT > "$G/parity-state.sh" 2> /dev/null ) > "$G/parity-part.out" 2>&1 &
+  PPART=$!
+  checks_part
+  wait $PPART; PPRC=$?
+  cat "$G/parity-part.out"
+  [ -s "$G/parity-state.sh" ] || exit $([ $PPRC != 0 ] && echo $PPRC || echo 2)
+  . "$G/parity-state.sh"
+else
+  checks_part
+  parity_part
 fi
 rm -rf "$G/src-a" "$G/src-b" "$G/private-set" "$PW" "$GT" "$G/base"
 BRC=0; [ $SAME = 1 ] && [ $SRC_SAME = 0 ] && BRC=1
