@@ -511,6 +511,12 @@ impl Net {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
                 let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
                 s.identity = Some(id);
+                // Tests host on any free port (0): their LAN discovery answers then take any free port too, not the fixed
+                // one other test runs on this machine would meet. The shipped game always answers on 27021.
+                #[cfg(test)]
+                if *port == 0 {
+                    s.discovery = Some(0);
+                }
                 // The room code is kept beside the identity: the launcher showed it, and makes a new one when the hosted
                 // session is over.
                 s.code = Some(

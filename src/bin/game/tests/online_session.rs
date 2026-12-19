@@ -171,6 +171,8 @@ fn the_lan_tab_joins_by_a_typed_code() {
     let d = dir("join");
     let id = identity_file(&d);
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     s.config.countdown_us = 600_000;
     let server = s.start().expect("server");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).to_text();

@@ -404,6 +404,20 @@ expect fail homemask-written homemask homemask-written 'echo x > ~/.local/share/
 expect fail homemask-made-and-removed homemask homemask-made-and-removed 'f=~/.local/share/overbright/start-marker.txt; echo 1 > $f; rm $f'
 expect fail homemask-cache-written homemask homemask-cache-written 'mkdir ~/.cache/overbright/driver'
 expect fail homemask-absent-made homemask homemask-absent-made 'mkdir ~/".local/share/NFS Underground 2"'
+# HOME_MASK_NET=private: a fixed UDP port held outside is free inside (another run's tests never meet these), and a
+# broadcast to 255.255.255.255 comes back like on a LAN (the LAN discovery tests ask by broadcast).
+netmask() {
+  local holder
+  python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("0.0.0.0",0)); print(s.getsockname()[1], flush=True); time.sleep(30)' > "$O/netmask.port" &
+  holder=$!
+  for _ in $(seq 50); do [ -s "$O/netmask.port" ] && break; sleep 0.1; done
+  HOME_MASK_NET=private "$HERE/home_mask.sh" run "$O/netmask.mask" python3 -c 'import socket,sys
+p=int(sys.argv[1]); r=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); r.bind(("0.0.0.0",p)); r.settimeout(2)
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
+s.sendto(b"ask",("255.255.255.255",p)); d,a=r.recvfrom(16); assert d==b"ask", d; print("broadcast came back from", a)' "$(cat "$O/netmask.port")"
+  local rc=$?; kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null; return $rc
+}
+expect pass homemask-private-net netmask
 
 # ---- bench, perfstat, perfgate ---------------------------------------------------
 bench() { local c=$1; shift; stub "$O/$c/b" "$@"; CONFIGS="racing-orig-64x64 explore-orig-64x64" REPS=2 FRAMES=3 "$PERF" bench "$O/$c/out" new="$O/$c/b/game"; }

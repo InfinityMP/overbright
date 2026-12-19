@@ -59,6 +59,8 @@ fn names() -> Vec<String> {
 fn start_server() -> (ob_server::ServerHandle, JoinCode) {
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 600_000;
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     let h = s.start().expect("server starts");
     let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
     (h, code)
@@ -326,6 +328,8 @@ fn a_room_holds_eight_players_and_refuses_the_ninth() {
     // are lifted so the room's limit is the one tested.
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 600_000;
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     s.max_per_ip = 32;
     s.limits.handshake_burst = 32;
     let server = s.start().expect("server starts");
@@ -1256,6 +1260,8 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
     s.config.countdown_us = 600_000;
+    // Any free port for the LAN discovery answers: a fixed 27021 would meet other test runs here.
+    s.discovery = Some(0);
     s.config.load_timeout_us = 3_000_000;
     let server = s.start().expect("server starts");
     let code = server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
