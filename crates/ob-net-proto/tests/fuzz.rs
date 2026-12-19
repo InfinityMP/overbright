@@ -79,6 +79,10 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::SetActivity(Activity::Shop),
         ClientMsg::SetActivity(Activity::Scene),
         ClientMsg::SetActivity(Activity::Menus),
+        ClientMsg::ListGames { from: u32::MAX },
+        ClientMsg::CreateGame { profile: profile("ann"), setup: lobby_setup(), features: !0 },
+        ClientMsg::JoinGame { target: GameTarget::Listed { game: u32::MAX }, profile: profile("bob"), features: 4 },
+        ClientMsg::JoinGame { target: GameTarget::Code { code: limits::MAX_GAME_CODE }, profile: profile("cy"), features: 4 },
     ]
 }
 
@@ -187,7 +191,20 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Chat { player: 2, text: "é".repeat(limits::CHAT_CHARS) },
         ServerMsg::ChatRefused(ChatRefusal::Banned),
         ServerMsg::ChatMuted { players: (1..=limits::MAX_MUTED as u32).collect() },
+        ServerMsg::GameList { games: vec![game_entry(); limits::MAX_LISTED_GAMES], more: true },
+        ServerMsg::GameCreated { game: u32::MAX, code: limits::MAX_GAME_CODE },
+        ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: u16::MAX }),
+        ServerMsg::GameRefused(GameRefusal::Setup(ErrorCode::TooFast)),
     ]
+}
+
+fn game_entry() -> GameEntry {
+    GameEntry {
+        game: u32::MAX,
+        setup: LobbySetup { name: "\u{e9}".repeat(limits::GAME_NAME_CHARS), max_players: 8, ..lobby_setup() },
+        racers: 8,
+        phase: GamePhase::Racing,
+    }
 }
 
 fn vp_up_msgs() -> Vec<verified::VpUp> {
@@ -817,5 +834,54 @@ fn activities_out_of_range_are_refused() {
         r.players[0].activity = a;
         let b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
         assert_eq!(decode_control::<ServerMsg>(&b).unwrap(), ServerMsg::Room(r.clone()));
+    }
+}
+
+/// Game rooms (version 5, #762): codes past 45 bits, lists past the cap or with more players than places, a zero
+/// lockout and unknown variants are refused; cut and lengthened frames never decode.
+#[test]
+fn game_room_messages_out_of_range_are_refused() {
+    use limits::{MAX_GAME_CODE, MAX_LISTED_GAMES};
+    let join = |code| ClientMsg::JoinGame { target: GameTarget::Code { code }, profile: profile("cy"), features: 4 };
+    assert!(decode_back(&join(MAX_GAME_CODE)) == join(MAX_GAME_CODE));
+    for code in [MAX_GAME_CODE + 1, u64::MAX] {
+        let b = postcard::to_stdvec(&join(code)).unwrap();
+        assert!(decode_control::<ClientMsg>(&b).is_err(), "code {code:#x}");
+        let b = postcard::to_stdvec(&ServerMsg::GameCreated { game: 1, code }).unwrap();
+        assert!(decode_control::<ServerMsg>(&b).is_err(), "created code {code:#x}");
+    }
+    let too_many = ServerMsg::GameList { games: vec![game_entry(); MAX_LISTED_GAMES + 1], more: false };
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&too_many).unwrap()).is_err());
+    let crowded = ServerMsg::GameList { games: vec![GameEntry { racers: 9, ..game_entry() }], more: false };
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&crowded).unwrap()).is_err());
+    let bad_name = ServerMsg::GameList {
+        games: vec![GameEntry { setup: LobbySetup { name: "a^b".into(), ..lobby_setup() }, ..game_entry() }],
+        more: false,
+    };
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&bad_name).unwrap()).is_err());
+    let zero = ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: 0 });
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&zero).unwrap()).is_err());
+    // Unknown variants: a refusal, a phase, a target.
+    assert!(decode_control::<ServerMsg>(&[21, 8]).is_err());
+    assert!(decode_control::<ClientMsg>(&[23, 2, 0]).is_err());
+    let mut b = postcard::to_stdvec(&ServerMsg::GameList { games: vec![game_entry()], more: false }).unwrap();
+    let at = b.len() - 2; // phase, more
+    b[at] = 3;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "an unknown phase");
+    // The fullest list fits one control message; every cut of it fails.
+    let full = postcard::to_stdvec(&ServerMsg::GameList { games: vec![game_entry(); MAX_LISTED_GAMES], more: true }).unwrap();
+    assert!(full.len() <= MAX_CONTROL, "{} bytes", full.len());
+    for cut in (0..full.len()).step_by(7) {
+        assert!(decode_control::<ServerMsg>(&full[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = full.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ServerMsg>(&long), Err(DecodeError::Trailing));
+    // Random codes in a well-formed join: every one up to 45 bits decodes, every one past it is refused.
+    let mut r = Rng(0x5EED_6A3E);
+    for _ in 0..2000 {
+        let code = r.next() >> (r.next() % 30);
+        let ok = decode_control::<ClientMsg>(&postcard::to_stdvec(&join(code)).unwrap()).is_ok();
+        assert_eq!(ok, code <= MAX_GAME_CODE, "{code:#x}");
     }
 }

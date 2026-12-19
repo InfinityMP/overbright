@@ -1,6 +1,6 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]...
+//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N]]
 //!
 //! `--rendezvous` runs a meeting server instead (no rooms of its own): hosts register the room part of their code with
 //! it and joiners look it up. It never learns the secret part of a code; only `--port`, `--bind`, `--identity` and
@@ -75,7 +75,7 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]...\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N]]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -105,7 +105,9 @@ fn usage() -> ! {
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)\n  \
          --no-chat          offer no typed chat in the rooms\n  \
-         --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more"
+         --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more\n  \
+         --game-rooms       hosts create lobby games here, each with a join code this server makes and resolves,\n                     and players see the server's list of games (protocol version 5)\n  \
+         --max-games N      with --game-rooms: most rooms at once (default 16)"
     );
     std::process::exit(2)
 }
@@ -232,6 +234,8 @@ fn main() {
                 cfg.countdown_us = (s * 1.0e6) as u64;
             }
             "--no-chat" => cfg.chat = false,
+            "--game-rooms" => cfg.game_rooms = true,
+            "--max-games" => cfg.max_rooms = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--chat-ban" => {
                 let fp = val().to_ascii_lowercase();
                 // The fingerprint as the operator kit and the logs write it: four groups of four hex digits.

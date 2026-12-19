@@ -197,6 +197,12 @@ pub struct ServerConfig {
     pub chat_window_us: u64,
     /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
     pub chat_bans: Vec<String>,
+    /// Game rooms (version 5, #762, [`features::GAME_ROOMS`]): hosts create lobby games here with a join code this
+    /// server makes and resolves, and the server lists its games. Off by default (a game that hosts runs its one room);
+    /// `ob-server --game-rooms` turns it on.
+    pub game_rooms: bool,
+    /// The limits of game rooms (code guessing, creation floods, lists).
+    pub game_limits: crate::games::GameLimits,
 }
 
 impl ServerConfig {
@@ -208,6 +214,9 @@ impl ServerConfig {
         }
         if !self.server_query {
             bits &= !features::SERVER_QUERY;
+        }
+        if !self.game_rooms {
+            bits &= !features::GAME_ROOMS;
         }
         bits
     }
@@ -254,6 +263,8 @@ impl Default for ServerConfig {
             chat_burst: 4,
             chat_window_us: 8_000_000,
             chat_bans: Vec::new(),
+            game_rooms: false,
+            game_limits: crate::games::GameLimits::default(),
         }
     }
 }
@@ -270,6 +281,13 @@ pub(crate) struct Bucket {
 impl Bucket {
     pub fn new(cap: f64, per_sec: f64, now: u64) -> Self {
         Self { tokens: cap, cap, per_us: per_sec / 1e6, last: now }
+    }
+    /// Whether a token is there now, without taking it.
+    pub fn peek(&mut self, now: u64) -> bool {
+        let dt = now.saturating_sub(self.last) as f64;
+        self.last = self.last.max(now);
+        self.tokens = (self.tokens + dt * self.per_us).min(self.cap);
+        self.tokens >= 1.0
     }
     pub fn take(&mut self, now: u64) -> bool {
         let dt = now.saturating_sub(self.last) as f64;
@@ -414,6 +432,8 @@ pub struct Hub {
     /// The server is stopping.
     pub(crate) closing: bool,
     pub(crate) next_player: u32,
+    /// Game rooms (version 5, `games.rs`).
+    pub(crate) games: crate::games::GameRooms,
     out: Vec<Out>,
 }
 
@@ -443,6 +463,7 @@ impl Hub {
             carried_flags: HashMap::new(),
             closing: false,
             next_player: 1,
+            games: crate::games::GameRooms::new(),
             out: Vec::new(),
         }
     }
@@ -527,6 +548,7 @@ impl Hub {
 
     fn remove_conn(&mut self, cid: ConnId, now: u64, reserve: bool) {
         let Some(conn) = self.conns.remove(&cid) else { return };
+        self.games.conn_gone(cid);
         if let Stage::Joined(pid) = conn.stage {
             self.remove_player(pid, now, reserve);
         }
@@ -669,13 +691,24 @@ impl Hub {
                 self.join(cid, room, profile, resume, features & self.offered_features(), now)
             }
             (Stage::Joined(_), ClientMsg::Join { .. }) => self.refuse(cid, RefuseReason::Protocol, now),
+            // Game rooms (version 5, games.rs): made and joined from outside a room; listed from anywhere.
+            (Stage::Greeted, ClientMsg::CreateGame { profile, setup, features }) => {
+                self.create_game(cid, profile, setup, features, now)
+            }
+            (Stage::Greeted, ClientMsg::JoinGame { target, profile, features }) => {
+                self.join_game(cid, target, profile, features, now)
+            }
+            (Stage::Joined(_), ClientMsg::CreateGame { .. } | ClientMsg::JoinGame { .. }) => {
+                self.refuse(cid, RefuseReason::Protocol, now)
+            }
+            (Stage::Greeted | Stage::Joined(_), ClientMsg::ListGames { from }) => self.list_games(cid, from, now),
             (Stage::Greeted, ClientMsg::Leave) => {}
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
         }
     }
 
-    fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, features: u32, now: u64) {
+    pub(crate) fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, features: u32, now: u64) {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
             return self.refuse(cid, RefuseReason::BadName, now);
         }
@@ -697,6 +730,10 @@ impl Hub {
             if reuse_id.is_some() {
                 self.reservations.remove(&r.player);
             }
+        }
+        // A game's room (version 5) takes newcomers through its list entry or its code only.
+        if reuse_id.is_none() && !self.games.admits(cid, &room) {
+            return self.refuse(cid, RefuseReason::Other("join this game from the game list or with its code".into()), now);
         }
         if reuse_id.is_none() && self.conns.get(&cid).is_some_and(|c| c.resume_only) {
             return self.refuse(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
@@ -770,6 +807,7 @@ impl Hub {
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);
         }
+        let made_lobby = if exists { None } else { self.games.take_pending(&room) };
         let r = self.rooms.entry(room.clone()).or_insert_with(|| Room {
             name: room.clone(),
             players: Vec::new(),
@@ -777,7 +815,7 @@ impl Hub {
             race: None,
             barred: Vec::new(),
             handover: None,
-            lobby: None,
+            lobby: made_lobby,
             countdowns: 0,
             muted: Vec::new(),
         });
@@ -842,7 +880,11 @@ impl Hub {
     fn joined_msg(&mut self, cid: ConnId, pid: u32, msg: ClientMsg, now: u64) {
         let Some(room) = self.players.get(&pid).map(|p| p.room.clone()) else { return };
         match msg {
-            ClientMsg::Hello { .. } | ClientMsg::Join { .. } => unreachable!("handled by the stage match"),
+            ClientMsg::Hello { .. }
+            | ClientMsg::Join { .. }
+            | ClientMsg::ListGames { .. }
+            | ClientMsg::CreateGame { .. }
+            | ClientMsg::JoinGame { .. } => unreachable!("handled by the stage match"),
             ClientMsg::Leave => {
                 self.remove_player(pid, now, false);
                 if let Some(c) = self.conns.get_mut(&cid) {
@@ -926,6 +968,7 @@ impl Hub {
         r.players.retain(|&x| x != pid);
         if r.players.is_empty() {
             self.rooms.remove(&room);
+            self.games.room_closed(&room);
             return;
         }
         if r.host == pid {
@@ -937,6 +980,17 @@ impl Hub {
         }
         self.send_room(&room);
         self.handover_plan(&room);
+    }
+
+    /// The connection may only take an old slot back (see [`Hub::connect_resume_only`]).
+    pub(crate) fn resume_only(&self, cid: ConnId) -> bool {
+        self.conns.get(&cid).is_some_and(|c| c.resume_only)
+    }
+
+    /// The room the connection's player is in.
+    pub(crate) fn joined_room(&self, cid: ConnId) -> Option<String> {
+        let Stage::Joined(pid) = self.conns.get(&cid)?.stage else { return None };
+        self.players.get(&pid).map(|p| p.room.clone())
     }
 
     /// The room a reservation was for (for tests and logs).

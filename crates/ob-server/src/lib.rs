@@ -16,6 +16,7 @@
 pub mod failover;
 mod activity;
 mod chat;
+mod games;
 mod handover;
 mod hub;
 mod lobby;
@@ -37,6 +38,7 @@ pub mod trials;
 pub mod verified;
 pub mod witness;
 
+pub use games::GameLimits;
 pub use hub::{ALL_MODES, ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable, mode_bit, native_race_type};
 pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};

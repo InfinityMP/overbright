@@ -19,9 +19,12 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
+| 5 | 0.14 | `overbright/1` | sha256:a8c7beead5d93304112216ef20d4ce84030e341ce821c6e9a49c179680767a60 |
 
-Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
-ride on its feature bits.
+Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762)
+so far; the shared world room (#759) is planned for it too, and the hub and lobby servers of 0.14 ride on its feature
+bits. Version 4's vectors keep their bytes: `version_4_vectors_are_byte_identical` checks their digest against the
+version 4 row.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -47,14 +50,17 @@ and its bytes, in the test's order).
 - **The ALPN names the transport, not the layout**: `overbright/1` stays across versions, so an older build reaches
   the hello and is refused with words instead of failing the handshake.
 
-### Feature bits (version 4)
+### Feature bits (version 4 on)
 
 | Bit | Value | What both sides then do |
 |---|---|---|
 | `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
+| `GAME_ROOMS` | 4 | version 5: the server lists its lobby games, makes one for a host with a join code of its own and resolves the code for a joiner (#762) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY` and `CHAT`; each feature's change sets its bit. A server run
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT` and `GAME_ROOMS`; each feature's change sets its bit.
+A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`, `ob-server
+--game-rooms`); a game that hosts does not. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
 (`ServerConfig::chat`, `ob-server --no-chat`); a client takes it when its game asks for it (`ClientOptions::chat`).
 The client keeps the server's bits from the hello (`Client::server_features`) and the bits both sides have
@@ -78,6 +84,13 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   gains `activity: Activity` at its end (below, "Busy players").
 - The host's Kick (#750): `ClientMsg::Kick { player }` (21) and `RemovedReason::Kicked` (1), appended (below, "The
   lobby").
+
+### What changed in version 5 (0.14, game rooms)
+
+- `ClientMsg::ListGames { from }` (22), `CreateGame { profile, setup, features }` (23), `JoinGame { target, profile,
+  features }` (24); `ServerMsg::GameList { games, more }` (19), `GameCreated { game, code }` (20),
+  `GameRefused(GameRefusal)` (21); the types `GameTarget`, `GameEntry`, `GamePhase`, `GameRefusal`. All appended;
+  every version 4 message keeps its bytes. Rules: "Game rooms" below.
 
 ## Transport and framing
 
@@ -132,6 +145,8 @@ constants.
 | `MAX_SCORE` | 100000000 | a reported score |
 | `CHAT_CHARS` | 120 | a chat line, characters |
 | `MAX_MUTED` | 8 | players a room's mute list names |
+| `MAX_LISTED_GAMES` | 32 | games in one game list (version 5) |
+| `MAX_GAME_CODE` | 35184372088831 | a game's join code, 45 bits (version 5) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -325,6 +340,60 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
   mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
   `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
 
+## Game rooms (version 5, the `GAME_ROOMS` feature bit)
+
+Lobby games that hosts create on a server players run (`ob-server --game-rooms`), each with a join code that this
+server makes and that only it resolves, and the server's list of games for the LAN tab. The code is
+`crates/ob-server/src/games.rs`; the tests are `crates/ob-server/tests/games.rs` (create, join, list, the lockout, the
+server's miss allowance, a day of guessing, a flood of creations, the code's end) and the vectors below.
+
+- **Both sides.** Used only when the server offers `GAME_ROOMS` and the request's `features` take it; else
+  `GameRefused(Off)`. A connection that may only take an old slot back (a pinned one on a server without long codes)
+  makes and joins no game (`Off`). `CreateGame` and `JoinGame` come from a connection that is not in a room (from one
+  in a room they are `Refused(Protocol)`, as a second `Join` is); `ListGames` from either.
+- **Create.** `CreateGame { profile, setup, features }`: the server checks the setup as `StageSetup` does (with track
+  data: `GameRefused(Setup(TrackNotInstalled))`, `Setup(TrackNotForMode)`, `Setup(BadRace)`), makes a room named
+  `game N` (N counts up from 1 and is not reused while the server runs) with the setup staged and the creator as its
+  host, and answers as a join does (`Joined`, the room state, the chat and handover messages), then
+  `GameCreated { game, code }` to the host alone. From there the room is a lobby like any other (staging, ready,
+  Start, races, chat).
+- **The code.** 45 bits from the system's randomness, none an open game has; never made without randomness
+  (`Busy`). Its text (`ob_net_proto::game_code`): nine characters of Crockford's base32 (`0-9 A-Z` without I, L, O,
+  U; a reader takes O as 0 and I or L as 1, any case) and one check character, `XXXXX-XXXXX`. The check is the
+  sum over GF(32) of each character times x^(position + 1): every single wrong character and every swap of two
+  neighbours is caught before anything is sent, so a typo costs no try. Ten characters: a room code has eleven.
+  The wire carries the 45 bits only.
+- **Join.** `JoinGame { target, profile, features }`: `Listed { game }` for an open game of the list (a code game:
+  `NeedsCode`, no such number: `NoSuchGame`), `Code { code }` for any game. A found game is joined as a `Join` is
+  (`Refused(RoomFull)`, `NameTaken`, `Removed` as there). A `Join` that names a game's room is refused
+  (`Refused(Other)`) unless it takes a dropped slot back with its resume token: the room's name does not go around
+  the code.
+- **Lockout.** A code no open game has is a miss against the asker's address (IPv4 whole, IPv6 by its /64). 5 misses
+  within 10 minutes lock the address out for 10 minutes: `GameRefused(LockedOut { seconds })` with the seconds
+  left, for every code, the right one too, from every connection of that address. The connection stays.
+- **The server's allowance.** All misses together: a burst of 20, then one every 2 seconds. While it is empty no code
+  is looked up for anybody (`Busy`, the right one too); a right code costs nothing. So many addresses cannot share
+  the guessing: at most about 43,000 lookups a day, and with 16 open games (the default room cap) the chance that a
+  day of guessing finds one is about 2 in 100,000 (45 bits, 3.5 × 10^13 codes; a year of it about 1 in 140). The
+  operator can lower the allowance (`ServerConfig::game_limits`) where that is too much.
+- **Floods of games.** An address holds at most 2 open games (the ones it created), and makes at most 3 at once and
+  3 more a minute; the whole server makes at most 16 at once and 1 more a second; and it holds at most
+  `max_rooms` rooms (`ob-server --max-games`, default 16). Past a hold or the room cap: `TooManyGames`; past a
+  rate: `TooFast`. At most 4096 addresses are remembered (a full table forgets idle ones; it refuses new ones, never
+  forgets locked ones).
+- **Expiry.** A game ends when its room closes (its last player left; a host that leaves hands the room to the next
+  player and the game and its code stay). Its code resolves no more, its number is no longer listed or joinable,
+  and a new game gets a new number and a freshly drawn code.
+- **The list.** `ListGames { from }`: `GameList { games, more }`, the open games from number `from` on, by number, at
+  most `MAX_LISTED_GAMES` (32); `more` when there are more (ask again from the last number + 1). Each entry: the
+  number, the staged setup (name, race, size, access: a code game shows its lock, never its code), the players in
+  it and the phase (`Waiting`, `Countdown`, `Racing`). Nothing about the players. The largest list (32 entries with
+  24 two-byte characters) fits a control message (the test measures it). Each connection may ask 4 times at once and
+  once more every 2 seconds (`TooFast`).
+- **No game data.** Tracks by the game's number; the schema check covers the new messages.
+- **Privacy.** The server logs a game's number when it is made and closed, and a lockout (without the address);
+  never a code.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -486,3 +555,23 @@ prints them.
 | `query-question` | 96 | `304f42510400010102030405060708` followed by 81 zero bytes |
 | `query-answer-named` | 32 | `314f4251040001000000010203040506070803004000094e696768742052756e` |
 | `query-answer-bare` | 23 | `314f425104000000000001020304050607080000080000` |
+
+Version 5 (game rooms), after version 4's vectors in the digest's order:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-list-games` | 3 | `16ac02` |
+| `up-create-game` | 29 | `17045a6fc3ab078090fe07094a6f27732067616d6501b51f0301040107` |
+| `up-join-game-listed` | 14 | `180005045a6fc3ab078090fe0704` |
+| `up-join-game-code` | 19 | `1801ab939eabb424045a6fc3ab078090fe0704` |
+| `down-game-list` | 64 | `130305094a6f27732067616d6501b51f03010401010006094a6f27732067616d6501b51f030104010201ac02094a6f27732067616d6501b51f03010401040201` |
+| `down-game-list-empty` | 3 | `130000` |
+| `down-game-created` | 8 | `1405ab939eabb424` |
+| `game-refused-off` | 2 | `1500` |
+| `game-refused-no-such-game` | 2 | `1501` |
+| `game-refused-needs-code` | 2 | `1502` |
+| `game-refused-locked-out` | 4 | `1503d804` |
+| `game-refused-busy` | 2 | `1504` |
+| `game-refused-too-fast` | 2 | `1505` |
+| `game-refused-too-many-games` | 2 | `1506` |
+| `game-refused-setup` | 3 | `15070c` |

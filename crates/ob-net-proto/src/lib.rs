@@ -20,6 +20,7 @@
 //! No game types and no simulation: positions are plain metres, the game maps them.
 
 pub mod codec;
+pub mod game_code;
 mod msg;
 pub mod query;
 mod validate;
@@ -39,8 +40,11 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// feature bits in the server's hello and the join, the native font's characters only in remote text, at most
 /// [`limits::MAX_ROOM_PLAYERS`] players in a room state; typed chat behind [`features::CHAT`], #756: `Chat`,
 /// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down; what each player is doing, #767: `Activity`'s
-/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). Planned: 5 in 0.14 (the shared world room).
-pub const PROTOCOL_VERSION: u16 = 4;
+/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). 5: 0.14 (game
+/// rooms on a server, #762, behind [`features::GAME_ROOMS`]: `ListGames`, `CreateGame`, `JoinGame` up, `GameList`,
+/// `GameCreated`, `GameRefused` down; the shared world room, #759, is planned for the same version). Every version 4
+/// message keeps its bytes.
+pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
 /// on top of the version. A feature is used only when both sides have its bit; a bit a side does not know is ignored
@@ -50,10 +54,14 @@ pub mod features {
     pub const SERVER_QUERY: u32 = 1 << 0;
     /// Typed chat in the room, with the server's limits (#756).
     pub const CHAT: u32 = 1 << 1;
+    /// Game rooms (version 5, #762): the server lists its lobby games, makes one for a host with a join code of its
+    /// own and resolves the code for a joiner ([`crate::ClientMsg::ListGames`], [`crate::ClientMsg::CreateGame`],
+    /// [`crate::ClientMsg::JoinGame`]).
+    pub const GAME_ROOMS: u32 = 1 << 2;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS;
 }
 
 /// Which side of a version refusal is older.
@@ -132,6 +140,10 @@ pub mod limits {
     pub const CHAT_CHARS: usize = 120;
     /// Players a room's mute list names at once ([`crate::ServerMsg::ChatMuted`]).
     pub const MAX_MUTED: usize = MAX_ROOM_PLAYERS;
+    /// Games in one [`crate::ServerMsg::GameList`] (version 5); a longer list is asked for page by page.
+    pub const MAX_LISTED_GAMES: usize = 32;
+    /// The highest game join code ([`crate::game_code`], version 5): 45 bits.
+    pub const MAX_GAME_CODE: u64 = (1 << crate::game_code::CODE_BITS) - 1;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

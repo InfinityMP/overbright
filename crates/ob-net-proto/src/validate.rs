@@ -259,8 +259,35 @@ impl Validate for ClientMsg {
             ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
             ClientMsg::Chat { text } => chat_text_ok(text),
+            ClientMsg::CreateGame { profile, setup, .. } => {
+                profile.validate()?;
+                setup.validate()
+            }
+            ClientMsg::JoinGame { target, profile, .. } => {
+                target.validate()?;
+                profile.validate()
+            }
             _ => Ok(()),
         }
+    }
+}
+
+impl Validate for GameTarget {
+    fn validate(&self) -> Result<(), &'static str> {
+        match *self {
+            GameTarget::Code { code } if code > MAX_GAME_CODE => Err("game code"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for GameEntry {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.setup.validate()?;
+        if self.racers > self.setup.max_players {
+            return Err("racers");
+        }
+        Ok(())
     }
 }
 
@@ -397,6 +424,10 @@ impl Validate for ServerMsg {
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
             ServerMsg::Chat { text, .. } => chat_text_ok(text),
             ServerMsg::ChatMuted { players } if players.len() > MAX_MUTED => Err("too many muted players"),
+            ServerMsg::GameList { games, .. } if games.len() > MAX_LISTED_GAMES => Err("too many games"),
+            ServerMsg::GameList { games, .. } => games.iter().try_for_each(Validate::validate),
+            ServerMsg::GameCreated { code, .. } if *code > MAX_GAME_CODE => Err("game code"),
+            ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: 0 }) => Err("lockout"),
             _ => Ok(()),
         }
     }
