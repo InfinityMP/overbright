@@ -494,10 +494,12 @@ fn v4_vectors() -> Vec<V> {
     v
 }
 
-/// Every vector of the current version: version 4's, then what version 5 appended.
+/// Every vector of the current version: version 4's, then what version 5 appended (game rooms, #762; the shared
+/// world room, #759).
 fn vectors() -> Vec<V> {
     let mut v = v4_vectors();
     v.extend(v5_vectors());
+    v.extend(world_vectors());
     v
 }
 
@@ -595,6 +597,58 @@ fn game_target_index(t: &GameTarget) -> usize {
         GameTarget::Listed { .. } => 0,
         GameTarget::Code { .. } => 1,
     }
+}
+
+/// Version 5's additions for the shared world room (#759): the hello at version 5, the shared world's messages, refusal and errors.
+fn world_vectors() -> Vec<V> {
+    let world = WorldUpdate {
+        instance: 2,
+        count: 17,
+        capacity: 64,
+        players: vec![WorldPlayer { id: 300, profile: profile(), activity: Activity::Shop }],
+        left: vec![7],
+    };
+    let world_hand = profile_hand(W::default().u(22).u(2).u(17).u(64).u(1).u(300)).u(4).u(1).u(7);
+    let gone = WorldUpdate { instance: 1, count: 0, capacity: 64, players: vec![], left: vec![300] };
+    vec![
+        up("up-hello-v5", ClientMsg::Hello { version: 5, build: "ob".into() }, W::default().u(0).u(5).s("ob")),
+        down(
+            "down-hello-v5",
+            ServerMsg::Hello { version: 5, server_time_us: 5_000_000, pose_hz: 30, features: features::WORLD },
+            W::default().u(0).u(5).u(5_000_000).byte(30).u(8),
+        ),
+        refused("refused-version-v5", RefuseReason::VersionMismatch { server: 5 }, W::default().u(0).u(5)),
+        up(
+            "up-join-world",
+            ClientMsg::JoinWorld { profile: profile(), resume: None, instance: Some(2), features: features::WORLD },
+            profile_hand(W::default().u(25)).byte(0).byte(1).u(2).u(8),
+        ),
+        up(
+            "up-join-world-any",
+            ClientMsg::JoinWorld {
+                profile: profile(),
+                resume: Some(Resume { player: 3, token: [9; 16] }),
+                instance: None,
+                features: features::WORLD | features::CHAT,
+            },
+            profile_hand(W::default().u(25)).byte(1).u(3).raw(&[9; 16]).byte(0).u(10),
+        ),
+        up("up-world-list", ClientMsg::WorldList, W::default().u(26)),
+        down("down-world", ServerMsg::World(world), world_hand),
+        down("down-world-left", ServerMsg::World(gone), W::default().u(22).u(1).u(0).u(64).u(0).u(1).u(300)),
+        down(
+            "down-worlds",
+            ServerMsg::Worlds {
+                capacity: 64,
+                instances: vec![WorldInstance { instance: 1, players: 64 }, WorldInstance { instance: 2, players: 17 }],
+            },
+            W::default().u(23).u(64).u(2).u(1).u(64).u(2).u(17),
+        ),
+        down("down-worlds-none", ServerMsg::Worlds { capacity: 8, instances: vec![] }, W::default().u(23).u(8).u(0)),
+        refused("refused-no-world", RefuseReason::NoWorld, W::default().u(8)),
+        error("error-in-world", ErrorCode::InWorld, 17),
+        error("error-no-world", ErrorCode::NoWorld, 18),
+    ]
 }
 
 /// The server-info query's vectors (#758), kept in their own block at the end: the question (padded to 96 bytes) and
@@ -716,9 +770,11 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::ListGames { .. } => 22,
         ClientMsg::CreateGame { .. } => 23,
         ClientMsg::JoinGame { .. } => 24,
+        ClientMsg::JoinWorld { .. } => 25,
+        ClientMsg::WorldList => 26,
     }
 }
-const UP_VARIANTS: usize = 25;
+const UP_VARIANTS: usize = 27;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -744,9 +800,11 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::GameList { .. } => 19,
         ServerMsg::GameCreated { .. } => 20,
         ServerMsg::GameRefused(_) => 21,
+        ServerMsg::World(_) => 22,
+        ServerMsg::Worlds { .. } => 23,
     }
 }
-const DOWN_VARIANTS: usize = 22;
+const DOWN_VARIANTS: usize = 24;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -758,6 +816,7 @@ fn refusal_index(r: &RefuseReason) -> usize {
         RefuseReason::Protocol => 5,
         RefuseReason::Other(_) => 6,
         RefuseReason::Removed => 7,
+        RefuseReason::NoWorld => 8,
     }
 }
 fn kick_index(k: &KickReason) -> usize {
@@ -789,6 +848,8 @@ fn error_index(e: &ErrorCode) -> usize {
         ErrorCode::BadLaps => 14,
         ErrorCode::TooManyPlayers => 15,
         ErrorCode::TooFast => 16,
+        ErrorCode::InWorld => 17,
+        ErrorCode::NoWorld => 18,
     }
 }
 fn event_index(e: &RaceEvent) -> usize {
@@ -849,7 +910,7 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 5], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 9], [0; 6], [0; 19], [0; 5], [0; 5]);
     let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
     let (mut game_refusals, mut phases, mut targets) = ([0; 8], [0; 3], [0; 2]);
@@ -1016,14 +1077,19 @@ fn the_spec_limits_table_equals_the_constants() {
         ("MAX_MUTED", MAX_MUTED as u64),
         ("MAX_LISTED_GAMES", MAX_LISTED_GAMES as u64),
         ("MAX_GAME_CODE", MAX_GAME_CODE),
+        ("WORLD_BATCH", WORLD_BATCH as u64),
+        ("MAX_WORLD_LIST", MAX_WORLD_LIST as u64),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
         assert!(spec.contains(&want), "the spec's limits table lacks `{want}`");
     }
-    for (n, bit) in
-        [("SERVER_QUERY", features::SERVER_QUERY), ("CHAT", features::CHAT), ("GAME_ROOMS", features::GAME_ROOMS)]
-    {
+    for (n, bit) in [
+        ("SERVER_QUERY", features::SERVER_QUERY),
+        ("CHAT", features::CHAT),
+        ("GAME_ROOMS", features::GAME_ROOMS),
+        ("WORLD", features::WORLD),
+    ] {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
     }

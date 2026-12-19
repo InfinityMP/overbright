@@ -1181,6 +1181,7 @@ impl Net {
                     // A removal for flagged results or the host's Kick (#750): the room keeps the name out for its life.
                     RefuseReason::Removed => "you were removed from that room and cannot come back while it lasts".to_string(),
                     RefuseReason::Other(s) => s,
+                    RefuseReason::NoWorld => "that server runs no shared world".to_string(),
                 };
                 self.link = Link::Closed(why.clone());
                 self.out.push(NetEvent::Closed(why));
@@ -1243,6 +1244,8 @@ impl Net {
             // Game rooms on a server (version 5, #762): the game asks for none yet (the LAN tab's server path is #764),
             // so none comes.
             ServerMsg::GameList { .. } | ServerMsg::GameCreated { .. } | ServerMsg::GameRefused(_) => {}
+            // The shared world (#759): the game enters it with #771; a room join never gets these.
+            ServerMsg::World(_) | ServerMsg::Worlds { .. } => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;
@@ -1265,6 +1268,8 @@ impl Net {
                     E::BadLaps => "That many laps are not possible in this mode",
                     E::TooManyPlayers => "More players are in the room than that",
                     E::TooFast => "Too fast",
+                    E::InWorld => "The shared world has no host, lobby or race",
+                    E::NoWorld => "This server runs no shared world",
                 };
                 self.out.push(NetEvent::Notice(text.to_string()));
             }

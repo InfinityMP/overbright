@@ -239,6 +239,15 @@ pub enum ClientMsg {
     /// Game rooms (version 5): join a lobby game of this server, by its number from the list (an open game only) or
     /// by its join code (any game; the server resolves it). The answer is a join's, or [`ServerMsg::GameRefused`].
     JoinGame { target: GameTarget, profile: Profile, features: u32 },
+    /// Enter the server's shared world (version 5, [`features::WORLD`](crate::features::WORLD), #759): a free roam with
+    /// no host, in one of the server's world instances. `instance`: the one to enter (numbered from 1), or `None` for
+    /// the server's pick (the lowest-numbered one with room, a new one when every one is full). The server answers
+    /// [`ServerMsg::Joined`] and the world's players ([`ServerMsg::World`]), or a refusal (no world on this server,
+    /// the picked instance full, every instance full, the name taken). `features`: as in [`ClientMsg::Join`].
+    JoinWorld { profile: Profile, resume: Option<Resume>, instance: Option<u16>, features: u32 },
+    /// Ask for the server's world instances and how full each is (version 5, world): the answer is
+    /// [`ServerMsg::Worlds`]. Taken after the hello, joined or not.
+    WorldList,
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -400,6 +409,8 @@ pub enum RefuseReason {
     Other(String),
     /// The server removed this player from the room (repeated flagged results); the host can let it in again.
     Removed,
+    /// The server runs no shared world (version 5, [`ClientMsg::JoinWorld`]).
+    NoWorld,
 }
 
 /// Why the server removed a client.
@@ -449,6 +460,11 @@ pub enum ErrorCode {
     TooManyPlayers,
     /// Lobby messages faster than the server takes them.
     TooFast,
+    /// A request a shared world room has no use for (version 5): it has no host, no lobby game, no race and no
+    /// handover.
+    InWorld,
+    /// The server runs no shared world (version 5): its operator turned it off, or it never offers one.
+    NoWorld,
 }
 
 /// How far a room's race is.
@@ -696,6 +712,45 @@ pub enum ServerMsg {
     GameCreated { game: u32, code: u64 },
     /// Game rooms (version 5): the list, the new game or the join was refused, and why.
     GameRefused(GameRefusal),
+    /// The players of this player's world instance (version 5, world): who is new or changed (name, car, colour,
+    /// activity) and who left, with the instance's number and how full it is. A joiner gets the whole instance in
+    /// updates of at most [`limits::WORLD_BATCH`] players (itself in the first); then every member gets one update
+    /// per change. A world has no room state ([`ServerMsg::Room`] is never sent in one).
+    World(WorldUpdate),
+    /// The server's world instances (version 5, world), the answer to [`ClientMsg::WorldList`]: each one that has
+    /// players, by number, at most [`limits::MAX_WORLD_LIST`], and the capacity every instance has.
+    Worlds { capacity: u16, instances: Vec<WorldInstance> },
+}
+
+/// One player of a shared world instance (version 5, world): what the others draw and list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldPlayer {
+    pub id: u32,
+    pub profile: Profile,
+    pub activity: Activity,
+}
+
+/// A change of a world instance's players (version 5, world): see [`ServerMsg::World`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldUpdate {
+    /// The instance's number, from 1.
+    pub instance: u16,
+    /// The players in the instance now (never above `capacity`).
+    pub count: u16,
+    /// The most players the instance takes (the operator's setting).
+    pub capacity: u16,
+    /// Players that are new or changed, at most [`limits::WORLD_BATCH`]; a known number replaces what the receiver had.
+    pub players: Vec<WorldPlayer>,
+    /// Players that left, at most [`limits::WORLD_BATCH`].
+    pub left: Vec<u32>,
+}
+
+/// One world instance in [`ServerMsg::Worlds`] (version 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorldInstance {
+    /// From 1.
+    pub instance: u16,
+    pub players: u16,
 }
 
 /// How far the carried race was.

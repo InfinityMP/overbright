@@ -19,12 +19,11 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
-| 5 | 0.14 | `overbright/1` | sha256:a8c7beead5d93304112216ef20d4ce84030e341ce821c6e9a49c179680767a60 |
+| 5 | 0.14 | `overbright/1` | sha256:00740f111d2e3062fe7fa1ab71c690b92ce0c31d1743954ccf2a0a4018be4edd |
 
 Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762)
-so far; the shared world room (#759) is planned for it too, and the hub and lobby servers of 0.14 ride on its feature
-bits. Version 4's vectors keep their bytes: `version_4_vectors_are_byte_identical` checks their digest against the
-version 4 row.
+and the shared world room (#759); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
+their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -57,10 +56,12 @@ and its bytes, in the test's order).
 | `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
 | `GAME_ROOMS` | 4 | version 5: the server lists its lobby games, makes one for a host with a join code of its own and resolves the code for a joiner (#762) |
+| `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT` and `GAME_ROOMS`; each feature's change sets its bit.
-A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`, `ob-server
---game-rooms`); a game that hosts does not. The server-info query's answer says the bits the server offers. A server run
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS` and `WORLD`; each feature's change
+sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
+`ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
+game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
 (`ServerConfig::chat`, `ob-server --no-chat`); a client takes it when its game asks for it (`ClientOptions::chat`).
 The client keeps the server's bits from the hello (`Client::server_features`) and the bits both sides have
@@ -85,12 +86,20 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - The host's Kick (#750): `ClientMsg::Kick { player }` (21) and `RemovedReason::Kicked` (1), appended (below, "The
   lobby").
 
-### What changed in version 5 (0.14, game rooms)
+### What changed in version 5 (0.14, game rooms and the shared world)
 
 - `ClientMsg::ListGames { from }` (22), `CreateGame { profile, setup, features }` (23), `JoinGame { target, profile,
   features }` (24); `ServerMsg::GameList { games, more }` (19), `GameCreated { game, code }` (20),
   `GameRefused(GameRefusal)` (21); the types `GameTarget`, `GameEntry`, `GamePhase`, `GameRefusal`. All appended;
   every version 4 message keeps its bytes. Rules: "Game rooms" below.
+- `ClientMsg::JoinWorld { profile, resume, instance, features }` (25) and `WorldList` (26), appended.
+- `ServerMsg::World(WorldUpdate)` (22) and `Worlds { capacity, instances }` (23), appended.
+- `RefuseReason::NoWorld` (8); `ErrorCode::InWorld` (17) and `NoWorld` (18), appended.
+- Limits `WORLD_BATCH` and `MAX_WORLD_LIST`; the feature bit `WORLD` (8). Rules: "The shared world" below.
+- A version 4 build (0.13) is refused at the hello with the version refusal every version keeps, so its own dialog says "This game is older than the server (online version 4
+  here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
+  than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
+  code's exchange and the server-info query carry the version too and say the same.
 
 ## Transport and framing
 
@@ -147,6 +156,8 @@ constants.
 | `MAX_MUTED` | 8 | players a room's mute list names |
 | `MAX_LISTED_GAMES` | 32 | games in one game list (version 5) |
 | `MAX_GAME_CODE` | 35184372088831 | a game's join code, 45 bits (version 5) |
+| `WORLD_BATCH` | 32 | players one world update names, new or changed and left each (version 5) |
+| `MAX_WORLD_LIST` | 64 | world instances one `Worlds` answer lists (version 5) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -423,6 +434,51 @@ server's miss allowance, a day of guessing, a flood of creations, the code's end
   results at 30, 60, 120 and 200 frames per second, also at the lowest allowance (the client paces its poses to the
   server's rate whatever the frame rate).
 
+## The shared world (version 5, the `WORLD` feature bit, #759)
+
+A free roam for many players that belongs to the server: no player hosts it, so it does not end when one player's game
+closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/world.rs` (the Hub),
+`crates/ob-server/tests/world_e2e.rs` (QUIC on loopback); the measure is the test network's `world-16` case
+([online-test-network.md](online-test-network.md)).
+
+- **Entering.** After the hello, `JoinWorld { profile, resume, instance, features }` instead of `Join`. The server
+  answers `Joined { player, token }` (the token takes the place back after a drop, as in a room) and the instance's
+  players, or `Refused`: `NoWorld` (the server runs none), `RoomFull` (the picked instance is full or past the
+  server's instances), `NameTaken`, `BadName`, `ServerFull` (every instance full, or the server's `max_players`).
+  `instance` 0 is malformed. `Leave` takes the player out; the connection stays greeted.
+- **Instances.** Each instance takes the operator's capacity (`ob-server --world-capacity`, default 64; no fixed cap
+  in the project, the wire carries a `u16`), and the server runs at most `--world-instances` (default 4) of them.
+  Without a pick, a joiner goes to the lowest-numbered running instance that has room and no player of its name
+  (names are unique within an instance, ignoring case); when none has, a new instance starts at the lowest free
+  number; when the server runs all it may, `ServerFull`. A pick (a friend's instance) is taken or refused, never
+  moved. A player taking its place back returns to its instance when it has room. An instance ends with its last
+  player. The server's `max_players` counts world and room players together.
+- **No host.** A world has no host, no lobby game, no race, no handover and no mute list: `PickRace`, `RaceReady`,
+  `FinishReport`, `AbortRace`, `DidNotFinish`, `LetRejoin`, `SuccessorKey`, `SuccessorAck`, `StageSetup`,
+  `SetReady`, `Start` and `ChatMute` are `Error(InWorld)`. `Reach` and `ChatKey` are taken and ignored (a game sends
+  them after any join). Typed chat in the world comes with #761: until then `Chat` is `ChatRefused(Off)`. Quick chat
+  (`Say`) reaches the instance, under the same allowance as in a room.
+- **What a player is told.** Never a room state (an instance has more players than a race grid has slots). Right
+  after `Joined`, the joiner gets the whole instance as `World(WorldUpdate)` messages of at most `WORLD_BATCH`
+  players, itself first; each other player of the instance gets one update naming the joiner. Then one update per
+  change: a player that left (`left`), a changed name, car or colour, or activity (`players`: a known number replaces
+  what the receiver had). Every update says the instance's number, its player count now and its capacity: what the
+  lobby shows. The longest update (32 players with the longest names in two-byte characters and the largest numbers,
+  and 32 left) is 2156 bytes, below `MAX_CONTROL` (`tests/fuzz.rs` measures it).
+- **The lobby's list.** `WorldList`, joined or not (after the hello): `Worlds { capacity, instances }`, every running
+  instance with its player count, ascending by number, at most `MAX_WORLD_LIST`. A server without a world answers
+  `Error(NoWorld)`.
+- **Poses** go to every other player of the instance, as in a room, under the same rate cap; the interest management
+  that thins far players' poses is #770, the 256-player measure #793.
+- **Rate.** A changed activity or profile makes an update for everybody in the instance, so it takes from the player's
+  lobby allowance (as a room state would); past it the value is kept and goes out when the allowance has a message
+  again. All control messages are under the connection's general limit.
+- **Validation.** A receiver refuses an update with instance 0, a capacity of 0, a count above the capacity, more than
+  `WORLD_BATCH` players or left, a number twice, or a name outside the remote-text rule; a `Worlds` answer with a
+  capacity of 0, more than `MAX_WORLD_LIST` instances, instances not ascending or a count above the capacity.
+- **Keys.** A world is kept in the server under a name no client room can have (it starts with a control character,
+  which the remote-text rule refuses in a room name), so `Join` never reaches a world.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -604,3 +660,21 @@ Version 5 (game rooms), after version 4's vectors in the digest's order:
 | `game-refused-too-fast` | 2 | `1505` |
 | `game-refused-too-many-games` | 2 | `1506` |
 | `game-refused-setup` | 3 | `15070c` |
+
+Version 5 (the shared world room, #759), after the game rooms' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello-v5` | 5 | `0005026f62` |
+| `down-hello-v5` | 8 | `0005c096b1021e08` |
+| `refused-version-v5` | 3 | `020005` |
+| `up-join-world` | 15 | `19045a6fc3ab078090fe0700010208` |
+| `up-join-world-any` | 31 | `19045a6fc3ab078090fe07010309090909090909090909090909090909000a` |
+| `up-world-list` | 1 | `1a` |
+| `down-world` | 20 | `1602114001ac02045a6fc3ab078090fe07040107` |
+| `down-world-left` | 8 | `160100400001ac02` |
+| `down-worlds` | 7 | `17400201400211` |
+| `down-worlds-none` | 3 | `170800` |
+| `refused-no-world` | 2 | `0208` |
+| `error-in-world` | 2 | `0611` |
+| `error-no-world` | 2 | `0612` |

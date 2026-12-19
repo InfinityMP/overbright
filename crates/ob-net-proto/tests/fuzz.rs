@@ -83,7 +83,29 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::CreateGame { profile: profile("ann"), setup: lobby_setup(), features: !0 },
         ClientMsg::JoinGame { target: GameTarget::Listed { game: u32::MAX }, profile: profile("bob"), features: 4 },
         ClientMsg::JoinGame { target: GameTarget::Code { code: limits::MAX_GAME_CODE }, profile: profile("cy"), features: 4 },
+        ClientMsg::JoinWorld { profile: profile("Ann"), resume: Some(Resume { player: 3, token: [7; 16] }), instance: Some(2), features: features::WORLD },
+        ClientMsg::JoinWorld { profile: profile("Bo"), resume: None, instance: None, features: 0 },
+        ClientMsg::WorldList,
     ]
+}
+
+/// The longest world update: `WORLD_BATCH` players with the longest names in two-byte characters, the biggest
+/// numbers, and `WORLD_BATCH` left.
+fn longest_world_update() -> WorldUpdate {
+    let name = "é".repeat(limits::NAME_CHARS);
+    WorldUpdate {
+        instance: u16::MAX,
+        count: u16::MAX,
+        capacity: u16::MAX,
+        players: (0..limits::WORLD_BATCH as u32)
+            .map(|i| WorldPlayer {
+                id: u32::MAX - i,
+                profile: Profile { name: name.clone(), car: u16::MAX, color: 0xFF_FFFF },
+                activity: Activity::Menus,
+            })
+            .collect(),
+        left: (0..limits::WORLD_BATCH as u32).map(|i| u32::MAX - 100 - i).collect(),
+    }
 }
 
 fn lobby_setup() -> LobbySetup {
@@ -195,6 +217,15 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::GameCreated { game: u32::MAX, code: limits::MAX_GAME_CODE },
         ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: u16::MAX }),
         ServerMsg::GameRefused(GameRefusal::Setup(ErrorCode::TooFast)),
+        ServerMsg::World(longest_world_update()),
+        ServerMsg::World(WorldUpdate { instance: 1, count: 0, capacity: 64, players: vec![], left: vec![4] }),
+        ServerMsg::Worlds {
+            capacity: u16::MAX,
+            instances: (1..=limits::MAX_WORLD_LIST as u16).map(|i| WorldInstance { instance: i, players: u16::MAX }).collect(),
+        },
+        ServerMsg::Refused(RefuseReason::NoWorld),
+        ServerMsg::Error(ErrorCode::InWorld),
+        ServerMsg::Error(ErrorCode::NoWorld),
     ]
 }
 
@@ -863,7 +894,7 @@ fn game_room_messages_out_of_range_are_refused() {
     assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&zero).unwrap()).is_err());
     // Unknown variants: a refusal, a phase, a target.
     assert!(decode_control::<ServerMsg>(&[21, 8]).is_err());
-    assert!(decode_control::<ClientMsg>(&[23, 2, 0]).is_err());
+    assert!(decode_control::<ClientMsg>(&[24, 2, 0]).is_err());
     let mut b = postcard::to_stdvec(&ServerMsg::GameList { games: vec![game_entry()], more: false }).unwrap();
     let at = b.len() - 2; // phase, more
     b[at] = 3;
@@ -884,4 +915,59 @@ fn game_room_messages_out_of_range_are_refused() {
         let ok = decode_control::<ClientMsg>(&postcard::to_stdvec(&join(code)).unwrap()).is_ok();
         assert_eq!(ok, code <= MAX_GAME_CODE, "{code:#x}");
     }
+}
+
+/// The longest world update's bytes (docs/developing/room-protocol.md, "The shared world").
+const LONGEST_WORLD_UPDATE: usize = 2156;
+
+/// The shared world's messages (version 5, #759): the longest update fits a frame with room to spare, and every
+/// out-of-range update, list or join is refused by the decoder.
+#[test]
+fn world_messages_are_capped_and_validated() {
+    let longest = postcard::to_stdvec(&ServerMsg::World(longest_world_update())).unwrap();
+    assert!(longest.len() + 2 <= MAX_CONTROL, "the longest world update is {} bytes", longest.len());
+    assert_eq!(longest.len(), LONGEST_WORLD_UPDATE, "the spec names the longest world update's size");
+    println!("longest world update: {} bytes", longest.len());
+    let ok = |m: &ServerMsg| decode_control::<ServerMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    let base = WorldUpdate { instance: 1, count: 2, capacity: 4, players: vec![], left: vec![] };
+    assert!(ok(&ServerMsg::World(base.clone())));
+    let p = |id: u32, n: &str| WorldPlayer { id, profile: Profile { name: n.into(), car: 1, color: 1 }, activity: Activity::FreeRoam };
+    for (why, bad) in [
+        ("instance 0", WorldUpdate { instance: 0, ..base.clone() }),
+        ("capacity 0", WorldUpdate { capacity: 0, count: 0, ..base.clone() }),
+        ("count above capacity", WorldUpdate { count: 5, ..base.clone() }),
+        ("a player twice", WorldUpdate { players: vec![p(3, "A"), p(3, "B")], ..base.clone() }),
+        ("joined and left", WorldUpdate { players: vec![p(3, "A")], left: vec![3], ..base.clone() }),
+        ("a bad name", WorldUpdate { players: vec![p(3, "a^b")], ..base.clone() }),
+        ("an empty name", WorldUpdate { players: vec![p(3, "")], ..base.clone() }),
+        ("too many players", WorldUpdate { players: (0..=limits::WORLD_BATCH as u32).map(|i| p(i, "A")).collect(), ..base.clone() }),
+        ("too many left", WorldUpdate { left: (0..=limits::WORLD_BATCH as u32).collect(), ..base.clone() }),
+    ] {
+        assert!(!ok(&ServerMsg::World(bad)), "{why}");
+    }
+    let wi = |instance, players| WorldInstance { instance, players };
+    for (why, capacity, instances) in [
+        ("capacity 0", 0, vec![]),
+        ("instance 0", 8, vec![wi(0, 1)]),
+        ("not ascending", 8, vec![wi(2, 1), wi(1, 1)]),
+        ("twice", 8, vec![wi(1, 1), wi(1, 1)]),
+        ("above capacity", 8, vec![wi(1, 9)]),
+        ("too many", 8, (1..=limits::MAX_WORLD_LIST as u16 + 1).map(|i| wi(i, 0)).collect()),
+    ] {
+        assert!(!ok(&ServerMsg::Worlds { capacity, instances }), "{why}");
+    }
+    let join = |instance| ClientMsg::JoinWorld { profile: profile("Ann"), resume: None, instance, features: 0 };
+    let b = postcard::to_stdvec(&join(Some(0))).unwrap();
+    assert!(decode_control::<ClientMsg>(&b).is_err(), "instance 0");
+    let b = postcard::to_stdvec(&join(Some(1))).unwrap();
+    for cut in 0..b.len() {
+        assert!(decode_control::<ClientMsg>(&b[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = b.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
+    assert_eq!(decode_control::<ClientMsg>(&[26, 0]), Err(DecodeError::Trailing), "a byte after WorldList");
+    // A variant past version 5's last is malformed (a later version's message at this build).
+    assert!(decode_control::<ClientMsg>(&[27]).is_err());
+    assert!(decode_control::<ServerMsg>(&[24]).is_err());
 }

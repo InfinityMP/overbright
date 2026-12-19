@@ -42,8 +42,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down; what each player is doing, #767: `Activity`'s
 /// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). 5: 0.14 (game
 /// rooms on a server, #762, behind [`features::GAME_ROOMS`]: `ListGames`, `CreateGame`, `JoinGame` up, `GameList`,
-/// `GameCreated`, `GameRefused` down; the shared world room, #759, is planned for the same version). Every version 4
-/// message keeps its bytes.
+/// `GameCreated`, `GameRefused` down; the shared world room, #759, behind [`features::WORLD`]: `JoinWorld`, `WorldList` up, `World`, `Worlds`
+/// down, `RefuseReason::NoWorld`, `ErrorCode::InWorld` and `NoWorld`). Every version 4 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -58,10 +58,12 @@ pub mod features {
     /// own and resolves the code for a joiner ([`crate::ClientMsg::ListGames`], [`crate::ClientMsg::CreateGame`],
     /// [`crate::ClientMsg::JoinGame`]).
     pub const GAME_ROOMS: u32 = 1 << 2;
+    /// The server runs a shared world: free roam with no host, in instances (version 5, #759).
+    pub const WORLD: u32 = 1 << 3;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD;
 }
 
 /// Which side of a version refusal is older.
@@ -144,6 +146,12 @@ pub mod limits {
     pub const MAX_LISTED_GAMES: usize = 32;
     /// The highest game join code ([`crate::game_code`], version 5): 45 bits.
     pub const MAX_GAME_CODE: u64 = (1 << crate::game_code::CODE_BITS) - 1;
+    /// Players one world update names, new or changed and left each (version 5): a joiner gets a big instance in
+    /// several updates, so none comes near [`MAX_CONTROL`](crate::MAX_CONTROL) (the longest is measured in
+    /// `tests/fuzz.rs`). A world instance itself has no fixed cap: its capacity is the operator's setting.
+    pub const WORLD_BATCH: usize = 32;
+    /// World instances one [`crate::ServerMsg::Worlds`] lists (version 5).
+    pub const MAX_WORLD_LIST: usize = 64;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

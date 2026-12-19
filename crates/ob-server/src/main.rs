@@ -78,7 +78,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N]]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -114,7 +114,10 @@ fn usage() -> ! {
          --rooms-per-address N  with --game-rooms: most rooms one address holds open (default 2)\n  \
          --player-bandwidth KIB  KiB per second each player may send, every message counted (default 8, at least 4)\n  \
          --max-message BYTES  the longest control message taken (default and highest 4096, at least 1024)\n  \
-         --idle-timeout SECS  close a connection nothing was heard from for this long (default 60; 0 never)"
+         --idle-timeout SECS  close a connection nothing was heard from for this long (default 60; 0 never)\n  \
+         --world            run the shared world: free roam with no host, in instances\n  \
+         --world-capacity N  with --world: most players in one world instance (default 64)\n  \
+         --world-instances N  with --world: most instances; a full one sends new players to the next (default 4)"
     );
     std::process::exit(2)
 }
@@ -270,6 +273,13 @@ fn main() {
                     std::process::exit(2);
                 }
                 cfg.idle_timeout_us = secs * 1_000_000;
+            }
+            "--world" => cfg.world = true,
+            "--world-capacity" => {
+                cfg.world_capacity = val().parse().ok().filter(|n| (1..=usize::from(u16::MAX)).contains(n)).unwrap_or_else(|| usage())
+            }
+            "--world-instances" => {
+                cfg.world_instances = val().parse().ok().filter(|n| (1..=usize::from(u16::MAX)).contains(n)).unwrap_or_else(|| usage())
             }
             "--chat-ban" => {
                 let fp = val().to_ascii_lowercase();

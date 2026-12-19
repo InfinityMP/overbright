@@ -44,6 +44,10 @@
 #                    attacker's address fails the join; lookups from one address are rate limited; the room part is
 #                    gone once the host has left; behind a symmetric router the address seen is the router's port
 #                    for this destination, not the listening port
+#   world-16         the shared world (#759): ob-server on the public network, 16 simulated players (ob-rv-probe world,
+#                    8 behind each of two cone routers) in one instance, each driving and sending its pose at the
+#                    server's rate for 20 s; every player sees the 15 others and their poses; reports the server's CPU
+#                    and memory and each player's bandwidth (the measure in docs/developing/online-test-network.md)
 #   relay            the relay (ob-server --relay, #713): host and joiner both behind SYMMETRIC routers (no forwarded port,
 #                    no hole punching possible): a direct join fails, a joiner that did not look the room up gets no
 #                    channel, and after a lookup three players join through the relay and sync their clocks with the host
@@ -130,7 +134,7 @@ say() { echo "$*" | tee -a "$REP"; }
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
 RV_ONLY=1
-for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay | room-relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay) ;; *) RV_ONLY=0 ;; esac; done
+for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay | room-relay | world-16) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay | world-16) ;; *) RV_ONLY=0 ;; esac; done
 if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
   # Only the meeting server and its probe are needed: a build of those alone (no game).
   B=${ONLINE_BUILD:-$O/build}
@@ -892,6 +896,48 @@ run_room_relay() {
   fi
 }
 
+# ---- the shared world (#759): 16 simulated players ------------------------------------------------------------------
+# ob-server runs the world on the public network (.20); two probe containers, each behind its own cone router, put 8
+# simulated players each into it (ob-rv-probe world: real QUIC clients sending poses at the server's rate). The server's
+# CPU time and memory are read from its container's process (/proc) over the probes' run.
+run_world() {
+  local name=world-16 d=$O/world-16; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-server / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local wp=27033 why=() pub="10.$NB.0" secs=${WORLD_SECS:-20} x
+  for x in srv rj rk p1 p2; do CONTAINERS+=("ob-online-$$-$N-$x"); done
+  say "$name: ob-server world on $pub.20:$wp; 2 x 8 simulated players behind cone routers for ${secs} s"
+  rv_ctr "ob-online-$$-$N-srv" pub $pub.20 : /ob/ob-server --port $wp --advertise $pub.20 --world --world-capacity 16 --world-instances 2 > "$d/server.log" 2>&1 &
+  rv_wait "$d/server.log" '^join code' 60 || { fail "$name" "the server did not start ($d/server.log)"; return; }
+  local code; code=$(sed -n 's/^join code: //p' "$d/server.log" | head -1)
+  router_up "ob-online-$$-$N-rj" "$pub.41" lc1 "10.$NB.1.2" cone || { fail "$name" "the first router did not start"; return; }
+  router_up "ob-online-$$-$N-rk" "$pub.42" lc2 "10.$NB.2.2" cone || { fail "$name" "the second router did not start"; return; }
+  local spid; spid=$("$PODMAN" inspect -f '{{.State.Pid}}' "ob-online-$$-$N-srv" 2> /dev/null)
+  cpu_ticks() { awk '{print $14 + $15}' "/proc/$spid/stat" 2> /dev/null || echo 0; }
+  local t0 c0 t1 c1; t0=$(date +%s.%N); c0=$(cpu_ticks)
+  rv_ctr "ob-online-$$-$N-p1" lc1 10.$NB.1.10 "ip route replace default via 10.$NB.1.2" /ob/ob-rv-probe world "$code" 8 "$secs" a > "$d/probe1.log" 2>&1 &
+  local p1=$!
+  rv_ctr "ob-online-$$-$N-p2" lc2 10.$NB.2.10 "ip route replace default via 10.$NB.2.2" /ob/ob-rv-probe world "$code" 8 "$secs" b > "$d/probe2.log" 2>&1 &
+  local p2=$!
+  wait "$p1" "$p2" 2> /dev/null
+  t1=$(date +%s.%N); c1=$(cpu_ticks)
+  local hz rss; hz=$(getconf CLK_TCK); rss=$(awk '/^VmHWM/ {print $2}' "/proc/$spid/status" 2> /dev/null)
+  local cpu; cpu=$(awk -v a="$c0" -v b="$c1" -v s="$t0" -v e="$t1" -v hz="$hz" 'BEGIN { if (e > s) printf "%.1f", 100 * (b - a) / hz / (e - s); else print "?" }')
+  for x in 1 2; do
+    grep -q '^WORLD-OK' "$d/probe$x.log" || why+=("probe $x: not every player saw the 15 others and their poses ($d/probe$x.log)")
+    grep -q '^WORLD .*instances={1: 8}.*count_seen=16\.\.16' "$d/probe$x.log" || why+=("probe $x: its players were not all in instance 1 with 16 players ($d/probe$x.log)")
+  done
+  grep '^WORLD ' "$d/probe1.log" "$d/probe2.log" | tee -a "$REP"
+  say "$name: server cpu ${cpu}% of one core over $(awk -v s="$t0" -v e="$t1" 'BEGIN{printf "%.0f", e - s}') s (joins included), peak memory ${rss:-?} kB"
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (16 players in one world instance behind two cone routers, every one saw the others and their poses)"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
 # ---- online off: not one socket call -------------------------------------------------------------------------------
 # The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
 # parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
@@ -1160,6 +1206,7 @@ for c in $CASES; do
     rendezvous) run_rendezvous ;;
     relay) run_relay ;;
     room-relay) run_room_relay ;;
+    world-16) run_world ;;
     nat-upnp)
       run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
       run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;

@@ -44,7 +44,7 @@ mod plain_socket;
 pub mod stats;
 mod tls;
 
-pub use client::{Client, ClientEvent, ClientOptions, HandoverState, JoinRequest, Meet};
+pub use client::{Client, ClientEvent, ClientOptions, HandoverState, JoinRequest, Meet, WorldJoin};
 pub use code::{Auth, DEFAULT_PORT, JoinCode, JoinTarget};
 pub use pake::{AttemptGuard, AuthFailure, CodeStatus, Limits, PAKE_ALPN, ROOM_BITS, RoomCode, RoomId, SECRET_BITS, Secret};
 pub use identity::ServerIdentity;
