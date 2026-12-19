@@ -599,9 +599,8 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- Lobby races started from the game's LAN tab (Create Game's own screens, the Game Room, the race and back): #748–#752.
-  Every game in the list asks for its join code today, open or not. A list of servers, Quick match and an Online tab:
-  #738.
+- Lobby games beyond your own network, through a server: #764. Every game in the list asks for its join code today,
+  open or not. A list of servers, Quick match and an Online tab: #738.
 - Many players at once, beyond eight: #793, #794.
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
