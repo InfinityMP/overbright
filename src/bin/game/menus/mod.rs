@@ -9,6 +9,7 @@ pub(crate) mod saved_races;
 pub(crate) mod actions;
 pub(crate) mod garage_view;
 pub(crate) mod fe_tick;
+pub(crate) mod lan_online;
 
 use crate::*;
 

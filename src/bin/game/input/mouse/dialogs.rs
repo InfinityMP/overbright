@@ -96,3 +96,51 @@ impl Game {
         Ok(())
     }
 }
+
+impl Game {
+    /// The mouse on the LAN tab's dialog: a move over a button focuses it, a click accepts it; on the join code page a
+    /// click opens the on-screen keys (the setting on), a move over a key focuses it, a click types it, a click away from
+    /// them closes them.
+    pub(super) fn mouse_lan_online(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        let p = c.canvas() + glam::Vec2::new(320.0, 240.0);
+        let text_entry = self.settings.enh.pad.text_entry;
+        let Mode::Menu(Menu::LanOnline(l)) = &self.mode else { return Ok(()) };
+        let page = l.page;
+        if page == crate::menus::lan_online::LanPage::Code
+            && let Some(keys) = &l.field.keys
+        {
+            let at = keys.key_at(p);
+            let over = keys.over(p);
+            let Some(l) = self.lan_online_mut_pub() else { return Ok(()) };
+            match at {
+                Some((row, col)) => {
+                    let k = l.field.keys.as_mut().expect("up");
+                    k.row = row;
+                    k.col = col;
+                    if c.m.pressed {
+                        return self.mouse_key(Key::Accept);
+                    }
+                }
+                None if c.m.pressed && !over => l.field.keys = None,
+                None => {}
+            }
+            return Ok(());
+        }
+        let d = self.lan_online_dialog(l, 0.0);
+        let (package, groups) = (d.package, d.button_groups());
+        let over = groups.iter().position(|&g| c.drawn(package, g));
+        match over {
+            Some(i) => {
+                let Some(l) = self.lan_online_mut_pub() else { return Ok(()) };
+                l.selected = i;
+                l.in_box = false;
+                if c.m.pressed {
+                    return self.mouse_key(Key::Accept);
+                }
+            }
+            None if c.m.pressed && page == crate::menus::lan_online::LanPage::Code && text_entry => self.lan_online_toggle_keys(),
+            None => {}
+        }
+        Ok(())
+    }
+}

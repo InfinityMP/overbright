@@ -46,6 +46,7 @@ and the [developer guide](developer-guide.md).
 | [Prepare](prepare.md) | `game --prepare`: the first drive's work done ahead. |
 | [Running ob-server](ob-server.md) | The online server as a program: options, ports, the join code, its tests. |
 | [Online race from the front end](online-front-end-race.md) | Whether the room's race can be loaded from the lobby screens: the code path, what is missing. |
+| [One online session](online-session.md) | The launcher's Play and the game's LAN tab start a session through one function and one session file: variables, claim, adopt, heartbeat, tests. |
 | [Time trials and the daily run](trials.md) | A verified-play server's trials: attempts, the daily run's choice, verification through the worker, boards, ghosts; operator options, protocol and threat model. |
 | [The server's game data](operator-data.md) | `ob-server prepare --game-dir`: the operator's own copy of the game, checked and read for the track checks and the verifier's world source. |
 | [Read-ahead](read-ahead.md) | Reading the next minutes' files ahead of time. |

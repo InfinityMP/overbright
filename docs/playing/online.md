@@ -102,6 +102,27 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 
 To play offline again, switch **Online play** off on the same page.
 
+## Host or join from the game's LAN tab
+
+With **Online play** switched on in the launcher, the game's own **LAN** tab can host and join too, with the same
+choices: your name, the meeting server and the router setting come from the Online page. With it off (the default)
+the LAN tab is the original's, and the game opens no connection.
+
+1. Start the game from the launcher with Online play on (whatever Mode is set to; the game then also starts that room,
+   as before).
+2. Open **LAN** on the main menu. When the search for games ends, press **Select** (Enter) on the list. A dialog asks
+   **Host Game** or **Join Game**. Nothing is opened until you press one.
+3. **Host Game** starts your game and shows the code to give out. **Join Game** asks for the code: type or paste it
+   (with Settings → Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a
+   pad's Select for the on-screen keys; off, typing only, as in the profile name box), then **Join**.
+4. While you are in a game the dialog shows it, with **Leave Game**.
+
+There is **one session at a time**, whichever entry started it. If the launcher's Play already started your game as host
+or joiner, the LAN tab shows that and Host Game and Join Game are refused; if you started one in the LAN tab, the
+launcher's Online page shows it ("A game started from the game menu is hosting a game") and its Play starts the game
+without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
+crashed is let go of after ten seconds.
+
 ## The connection status
 
 The page's **Connection** line and the game's status line (top left in free roam) say how this game is connected,

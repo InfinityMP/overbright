@@ -257,6 +257,14 @@ impl Game {
                 }
                 keys_open = m.osk.is_some();
             }
+            // The LAN tab's join code box, with the keys up: the top button erases (as in the name box).
+            if self.settings.enh.pad.text_entry
+                && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l)) if l.field.keys.is_some())
+                && codes.contains(&KeyCode::Comma)
+            {
+                self.lan_online_type(true, None);
+                codes.retain(|k| *k != KeyCode::Comma);
+            }
             // Controller extra (Controller Layout Modern): MC_Main's name editor
             // takes the directions (`McMain::pad_edit`).
             if self.platform.pads.any_modern()

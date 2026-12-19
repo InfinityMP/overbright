@@ -115,3 +115,4 @@ crates/ob-assets/src/media/audio.rs	2	the player's mod packs (user-chosen paths)
 crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders

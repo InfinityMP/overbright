@@ -34,32 +34,33 @@ pub(crate) const ROOM: &str = "lobby";
 
 /// The environment variables the launcher sets (and a player may set by hand).
 pub(crate) mod env {
+    use ob_net::session::env as shared;
     /// The player's name in the room.
-    pub(crate) const NAME: &str = "OVERBRIGHT_ONLINE_NAME";
+    pub(crate) const NAME: &str = shared::NAME;
     /// A join code: connect to that server.
-    pub(crate) const JOIN: &str = "OVERBRIGHT_ONLINE_JOIN";
+    pub(crate) const JOIN: &str = shared::JOIN;
     /// A file holding the server's identity: host a game (the in-process server), keeping that join code.
-    pub(crate) const HOST: &str = "OVERBRIGHT_ONLINE_HOST";
+    pub(crate) const HOST: &str = shared::HOST;
     /// The address the join code names for a hosted game (default: this machine's LAN address).
-    pub(crate) const ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
+    pub(crate) const ADVERTISE: &str = shared::ADVERTISE;
     /// The UDP port a hosted game listens on.
     pub(crate) const PORT: &str = "OVERBRIGHT_ONLINE_PORT";
     /// A meeting server (`ob-server --rendezvous`, `IP:PORT`): a host registers its room part there, a joiner with a
     /// room code finds the host there (direct, then hole punching, then its relay). Empty: none (the default; the
     /// game holds no server address).
-    pub(crate) const RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
+    pub(crate) const RENDEZVOUS: &str = shared::RENDEZVOUS;
     /// `off`: never use the meeting server's relay (a host does not offer it, a joiner does not fall back to it).
     /// Unset or `on`: the relay is the last resort after a direct and a punched try. Only read with a meeting server.
-    pub(crate) const RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
+    pub(crate) const RELAY: &str = shared::RELAY;
     /// A file the game keeps its connection status in (`ob_net::ConnStatus`, the launcher's Online page reads it).
     /// Unset: nothing is written.
-    pub(crate) const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+    pub(crate) const CONNECTION: &str = shared::CONNECTION;
     /// Ask the home router to forward the hosted port: `on` / `auto` (NAT-PMP, then UPnP), `upnp` or `natpmp`. Unset
     /// or `off`: nothing is asked and no socket is opened for it.
-    pub(crate) const PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
+    pub(crate) const PORTMAP: &str = shared::PORTMAP;
     /// A file the game writes the mapping's result to (the launcher's Online page reads it).
     pub(crate) const PORTMAP_PRIVATE_OK: &str = "OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK";
-    pub(crate) const STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
+    pub(crate) const STATUS: &str = shared::STATUS;
 }
 
 /// What the player asked of the router.
