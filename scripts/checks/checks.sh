@@ -1,7 +1,7 @@
 #!/bin/bash
 # Check harness (docs/developing/checks.md). Repo-relative; everything goes to OUTDIR (never /tmp).
 #
-#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), the cross-build gate (crossbuild.sh), selftest, the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
+#   checks.sh fast    OUTDIR   merge set: build, cargo test, the snapshot gate (snapshot.sh), the cross-build gate (crossbuild.sh), selftest, the online-off check (online_off.sh), the prepare check, the fast-shots.txt shots, the four flows (< ~8 min)
 #   checks.sh full    OUTDIR   nightly set: + every --shot target (shot_targets.py), each twice (determinism),
 #                              intro GPS, rain flow, showcase, 1080p shot, drive bench, playthrough, combination matrix, resolution matrix,
 #                              Studio's World and Races shot matrix (STUDIO_SHOTS=1 runs it in fast too)
@@ -266,6 +266,12 @@ if [ "$SET" != shots ]; then
   # Steps that need the maintainer's private set (src/bin/game/dev/private.rs) print "SKIP: <step>: needs
   # ...": recorded as skipped, never passed.
   while IFS= read -r l; do say "  $l"; skip_private "selftest: ${l#SKIP: }"; done < <(grep -E '^SKIP: ' "$O/selftest.log")
+  # The online-off check (online_off.sh, docs/developing/checks.md "Online off", #746): this game under the socket tracer on
+  # the play and on the two tabs of the LAN and Online menus makes no socket call (witnessed by a planted socket and the game
+  # with online on). The gate adds ONLINE_OFF_BASE-less runs of its own against master's build (shots byte for byte).
+  run online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
+  say "online_off rc=$RC ${STEP_S[online_off]} s: $(tail -1 "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-200)"
+  [ $RC = 0 ] || { grep -E 'FAIL' "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-400 | head -5 | tee -a "$OUT"; fail online_off; }
 fi
 
 # ---- the game on a generated test set (test_set.sh, docs/developing/checks.md "The test city", issue #92) ----

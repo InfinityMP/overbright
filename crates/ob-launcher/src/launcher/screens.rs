@@ -5336,6 +5336,7 @@ fn build_online(b: &mut Builder, m: &Model) {
     let o = &m.online;
     b.page_title("Online", Some("Advanced"));
     b.toggle("online_on", "Online play", o.on);
+    b.row_note(ob_net::privacy::HINT);
     b.message(
         Mark::Warn,
         "Experimental",

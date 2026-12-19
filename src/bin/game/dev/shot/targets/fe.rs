@@ -59,6 +59,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_online_code", lan_online),
     Target::name("lan_online_code_keys", lan_online),
     Target::name("lan_online_busy", lan_online),
+    Target::name("lan_online_notice", lan_online),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -178,7 +179,8 @@ pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 }
 
 /// The LAN tab's online dialog (online play on): Host Game / Join Game, the join code box with a code typed (with
-/// the keys up in `lan_online_code_keys`) and the notice a second start gets.
+/// the keys up in `lan_online_code_keys`), the notice a second start gets and the first-use privacy notice
+/// (`lan_online_notice`).
 pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.settings.enh.pad.text_entry = true;
     Ok(Mode::Menu(Menu::LanOnline(Box::new(lan_online_shot(cx.screen, shot_ms())))))
@@ -190,6 +192,11 @@ pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online
     use crate::menus::lan_online::{LanOnline, LanPage};
     let mut l = match screen {
         "lan_online_choose" => LanOnline::new(0.0, LanPage::Choose),
+        "lan_online_notice" => {
+            let mut l = LanOnline::new(0.0, LanPage::Notice);
+            l.pending = Some(ob_net::session::Room::Host);
+            l
+        }
         "lan_online_busy" => {
             let mut l = LanOnline::new(0.0, LanPage::InGame);
             l.notice = Some("A game started from the launcher is hosting a game. Leave it first.".into());
@@ -666,7 +673,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn lan_online_shots_show_the_selected_label() {
         let game = Game::new().unwrap();
-        for screen in ["lan_online_choose", "lan_online_code", "lan_online_code_keys", "lan_online_busy"] {
+        for screen in ["lan_online_choose", "lan_online_notice", "lan_online_code", "lan_online_code_keys", "lan_online_busy"] {
             for at in [5000.0, 2000.0, 12345.0] {
                 let l = lan_online_shot(screen, at);
                 let a = highlight_alpha(&game.lan_online_dialog(&l, at).quads(&game.game_data.assets, at));

@@ -19,6 +19,8 @@ pub(crate) enum LanPage {
     Code,
     /// A session is held: Leave Game.
     InGame,
+    /// What others can see, before the first Host Game or Join Game of this profile (#746).
+    Notice,
 }
 
 #[derive(Clone, Debug)]
@@ -32,11 +34,13 @@ pub(crate) struct LanOnline {
     pub(crate) field: TextField,
     /// Why the last action did not start, or what to know.
     pub(crate) notice: Option<String>,
+    /// The action the first-use notice holds back: Host Game, or Join with the code typed.
+    pub(crate) pending: Option<Room>,
 }
 
 impl LanOnline {
     pub(crate) fn new(now: f32, page: LanPage) -> LanOnline {
-        LanOnline { opened: now, page, selected: 0, in_box: true, field: TextField::new(TextRules::JOIN_CODE), notice: None }
+        LanOnline { opened: now, page, selected: 0, in_box: true, field: TextField::new(TextRules::JOIN_CODE), notice: None, pending: None }
     }
 }
 
@@ -45,6 +49,54 @@ impl Game {
     pub(crate) fn lan_online_open(&mut self, now: f32) -> Mode {
         let held = self.online_session_view().is_some() || self.online_play.net.is_some();
         Mode::Menu(Menu::LanOnline(Box::new(LanOnline::new(now, if held { LanPage::InGame } else { LanPage::Choose }))))
+    }
+
+    /// The first-use notice is due: online is on and this profile has not confirmed it (no profile loaded: once a run).
+    pub(crate) fn lan_notice_due(&self) -> bool {
+        if !self.online_on() || self.online_play.notice_seen {
+            return false;
+        }
+        !ob_menus::frontend::profiles::current_name()
+            .is_some_and(|n| ob_net::privacy::seen_in(&ob_assets::mod_packs::sidecar::root(), &n))
+    }
+
+    /// The player confirmed the notice: remembered for the profile (a failed write only means it shows again).
+    fn lan_notice_confirmed(&mut self) {
+        self.online_play.notice_seen = true;
+        if let Some(n) = ob_menus::frontend::profiles::current_name()
+            && let Err(e) = ob_net::privacy::mark_seen_in(&ob_assets::mod_packs::sidecar::root(), &n)
+        {
+            log::warn!("online notice: the mark could not be kept: {e}");
+        }
+    }
+
+    fn lan_notice_back(&mut self) {
+        if let Some(l) = self.lan_online_mut() {
+            let join = matches!(l.pending.take(), Some(Room::Join(_)));
+            l.page = if join { LanPage::Code } else { LanPage::Choose };
+            l.selected = 0;
+            l.in_box = false;
+        }
+    }
+
+    /// Host Game, or Join with `code`: held back by the notice the first time.
+    fn lan_online_go(&mut self, room: Room) {
+        if self.lan_notice_due() {
+            if let Some(l) = self.lan_online_mut() {
+                l.pending = Some(room);
+                l.page = LanPage::Notice;
+                l.selected = 0;
+            }
+            return;
+        }
+        let join = matches!(room, Room::Join(_));
+        let r = self.online_session_start(room);
+        let ok = r.is_ok();
+        self.lan_online_started(r);
+        if join && !ok && let Some(l) = self.lan_online_mut() {
+            l.page = LanPage::Code;
+            l.in_box = true;
+        }
     }
 
     fn lan_back(&self, now: f32) -> Mode {
@@ -71,6 +123,7 @@ impl Game {
                 };
                 (l.notice.clone().unwrap_or(text), if mine { vec!["Leave Game", "Back"] } else { vec!["Back"] })
             }
+            LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
             LanPage::Code => {
                 let caret = if l.in_box { "_" } else { "" };
                 (l.notice.clone().unwrap_or_else(|| format!("Join code: {}{caret}", l.field.text)), vec!["Join", "Back"])
@@ -135,12 +188,26 @@ impl Game {
                 Key::Accept => {
                     l.notice = None;
                     if l.selected == 0 {
-                        let r = self.online_session_start(Room::Host);
-                        self.lan_online_started(r);
+                        self.lan_online_go(Room::Host);
                     } else {
                         l.page = LanPage::Code;
                         l.in_box = true;
                         l.selected = 0;
+                    }
+                }
+                _ => {}
+            },
+            LanPage::Notice => match key {
+                Key::Left | Key::Up => l.selected = 0,
+                Key::Right | Key::Down => l.selected = 1,
+                // Back goes to where the action was asked for; nothing was started or stored.
+                Key::Back => self.lan_notice_back(),
+                Key::Accept if l.selected == 1 => self.lan_notice_back(),
+                Key::Accept => {
+                    let room = l.pending.take();
+                    self.lan_notice_confirmed();
+                    if let Some(room) = room {
+                        self.lan_online_go(room);
                     }
                 }
                 _ => {}
@@ -204,13 +271,7 @@ impl Game {
                     }
                     (false, Key::Accept) => {
                         let code = l.field.text.clone();
-                        let r = self.online_session_start(Room::Join(code));
-                        let ok = r.is_ok();
-                        self.lan_online_started(r);
-                        if !ok && let Some(l) = self.lan_online_mut() {
-                            l.page = LanPage::Code;
-                            l.in_box = true;
-                        }
+                        self.lan_online_go(Room::Join(code));
                     }
                     _ => {}
                 }

@@ -99,6 +99,9 @@ impl Doing {
 /// The online part of the game (a field of [`Game`]).
 #[derive(Default)]
 pub(crate) struct OnlinePlay {
+    /// The first-use privacy notice was confirmed in this run (the profile's mark is on disk, #746; with no profile
+    /// loaded this is all there is).
+    pub(crate) notice_seen: bool,
     pub(crate) net: Option<Net>,
     pub(crate) stage: Stage,
     /// The host is choosing a race through the Quick Race screens.
