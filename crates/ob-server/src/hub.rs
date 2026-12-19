@@ -189,6 +189,13 @@ pub struct ServerConfig {
     pub name: Option<String>,
     /// Answer the server-info query and offer its feature bit (`features::SERVER_QUERY`). Default on.
     pub server_query: bool,
+    /// Offer typed chat ([`features::CHAT`]); `ob-server --no-chat` turns it off.
+    pub chat: bool,
+    /// Chat lines a player may send per `chat_window_us` (its own allowance, beside the lobby's).
+    pub chat_burst: u32,
+    pub chat_window_us: u64,
+    /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
+    pub chat_bans: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -228,6 +235,10 @@ impl Default for ServerConfig {
             lobby_window_us: 4_000_000,
             name: None,
             server_query: true,
+            chat: true,
+            chat_burst: 4,
+            chat_window_us: 8_000_000,
+            chat_bans: Vec::new(),
         }
     }
 }
@@ -285,6 +296,10 @@ pub(crate) struct Conn {
     /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
     /// codes): it may only take an old slot back with its resume token.
     resume_only: bool,
+    /// The connection's chat-key binding ([`Hub::bind`]); `None`: no key can be proven on it.
+    pub(crate) binding: Option<[u8; 32]>,
+    /// The chat key proven on this connection ([`ClientMsg::ChatKey`]).
+    pub(crate) key: Option<[u8; 32]>,
 }
 
 pub(crate) struct Player {
@@ -307,6 +322,10 @@ pub(crate) struct Player {
     pub results: bool,
     /// Lobby messages it may still send.
     pub lobby: Bucket,
+    /// The features both this player's join and the server have.
+    pub features: u32,
+    /// Chat lines it may still send.
+    pub chat: Bucket,
 }
 
 /// The handover a room has prepared (#718).
@@ -338,6 +357,8 @@ pub(crate) struct Room {
     pub lobby: Option<Lobby>,
     /// The last countdown's number ([`Countdown::number`]).
     pub countdowns: u32,
+    /// The host's chat mutes, oldest first: the player's number and the key it chatted under.
+    pub muted: Vec<(u32, Option<[u8; 32]>)>,
 }
 
 pub(crate) struct Reservation {
@@ -353,7 +374,7 @@ pub(crate) struct Reservation {
 /// The server's state. See the crate docs.
 pub struct Hub {
     pub(crate) cfg: ServerConfig,
-    conns: HashMap<ConnId, Conn>,
+    pub(crate) conns: HashMap<ConnId, Conn>,
     pub(crate) players: HashMap<u32, Player>,
     pub(crate) rooms: BTreeMap<String, Room>,
     pub(crate) reservations: HashMap<u32, Reservation>,
@@ -453,6 +474,8 @@ impl Hub {
             ping: Bucket::new(20.0, 10.0, now),
             pose_drops: (0, now),
             resume_only: false,
+            binding: None,
+            key: None,
         };
         self.conns.insert(cid, conn);
     }
@@ -463,6 +486,26 @@ impl Hub {
         if let Some(c) = self.conns.get_mut(&cid) {
             c.resume_only = true;
         }
+    }
+
+    /// The connection's chat-key binding (`ob_net::player_key::room_binding`): a [`ClientMsg::ChatKey`] must sign it.
+    /// The transport sets it right after [`Hub::connect_with_rtt`]; a connection without one proves no key.
+    pub fn bind(&mut self, cid: ConnId, binding: [u8; 32]) {
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.binding = Some(binding);
+        }
+    }
+
+    /// The features this server offers in its hello.
+    pub fn offered_features(&self) -> u32 {
+        let mut bits = features::THIS_BUILD;
+        if !self.cfg.chat {
+            bits &= !features::CHAT;
+        }
+        if !self.cfg.server_query {
+            bits &= !features::SERVER_QUERY;
+        }
+        bits
     }
 
     /// The connection is gone (closed, lost, or removed by [`Out::Close`]).
@@ -603,14 +646,14 @@ impl Hub {
                     c.progress_us = now;
                 }
                 let pose_hz = self.cfg.pose_hz;
-                let features = if self.cfg.server_query { features::THIS_BUILD } else { features::THIS_BUILD & !features::SERVER_QUERY };
+                let features = self.offered_features();
                 self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz, features });
             }
             (Stage::New, _) | (Stage::Greeted | Stage::Joined(_), ClientMsg::Hello { .. }) => {
                 self.refuse(cid, RefuseReason::Protocol, now);
             }
             (Stage::Greeted, ClientMsg::Join { room, profile, resume, features }) => {
-                self.join(cid, room, profile, resume, features & features::DEFINED, now)
+                self.join(cid, room, profile, resume, features & self.offered_features(), now)
             }
             (Stage::Joined(_), ClientMsg::Join { .. }) => self.refuse(cid, RefuseReason::Protocol, now),
             (Stage::Greeted, ClientMsg::Leave) => {}
@@ -683,6 +726,7 @@ impl Hub {
         let c = &self.cfg;
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
         let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
+        let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
         let slot = self.free_slot(&room);
         self.players.insert(
             id,
@@ -700,10 +744,13 @@ impl Hub {
                 ready: false,
                 results: false,
                 lobby,
+                features,
+                chat,
             },
         );
         // The features it takes ([`ClientMsg::Join`]); the server-info query (`SERVER_QUERY`) is asked outside the
         // join and needs nothing kept: a feature that works inside the room (chat, #756) keeps the bits it needs.
+        // The features both have: what the join took of what this server offers.
         log::debug!("player {id} takes features {features:#x}");
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);
@@ -717,6 +764,7 @@ impl Hub {
             handover: None,
             lobby: None,
             countdowns: 0,
+            muted: Vec::new(),
         });
         r.players.push(id);
         if self.seed_host == Some(id) {
@@ -733,6 +781,7 @@ impl Hub {
         }
         self.send(cid, ServerMsg::Joined { player: id, token });
         self.send_room(&room);
+        self.chat_joined(&room, id);
         self.handover_joined(&room, id, cid);
     }
 
@@ -820,6 +869,9 @@ impl Hub {
             ClientMsg::StageSetup(setup) => self.stage_setup(cid, pid, &room, setup, now),
             ClientMsg::SetReady(ready) => self.set_ready(cid, pid, &room, ready, now),
             ClientMsg::Start => self.lobby_start(cid, pid, &room, now),
+            ClientMsg::Chat { text } => self.chat(cid, pid, &room, text, now),
+            ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
+            ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
         }
     }
 

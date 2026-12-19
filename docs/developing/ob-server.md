@@ -31,6 +31,8 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--max-players N` | 64 | Most players connected at once. |
 | `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
+| `--no-chat` | off | Offer no typed chat: the hello leaves the `CHAT` feature bit out and every chat line is refused. With chat on, a room's host can mute players; the server relays a line and keeps none ([room protocol, Chat](room-protocol.md#chat-version-4-the-chat-feature-bit)). |
+| `--chat-ban FINGERPRINT` | none | Refuse chat from the key with this fingerprint (four groups of four hex digits, as the log writes it when the key tries to chat or is muted); repeat for more keys. The player can still race. A player with a new key is a new player. |
 
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
 

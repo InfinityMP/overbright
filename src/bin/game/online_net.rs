@@ -1056,6 +1056,9 @@ impl Net {
             | ServerMsg::HandoverReady { .. }
             | ServerMsg::Roster(_)
             | ServerMsg::RaceCarry(_) => {}
+            // Typed chat (#756): the game takes no chat yet (`ClientOptions::chat` stays off), so none comes; the Game
+            // Room's chat box (#757) shows it.
+            ServerMsg::Chat { .. } | ServerMsg::ChatRefused(_) | ServerMsg::ChatMuted { .. } => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;

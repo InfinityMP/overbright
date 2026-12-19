@@ -887,9 +887,9 @@ fn the_lobby_query_finds_a_hosted_game_and_a_flood_gets_its_burst() {
     use ob_net::discovery::{AnswerLimiter, GAMES_QUESTION_LEN, find_games, games_question};
     let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 1000, ..ob_net::Limits::default() });
     let dport = h.discovery_port().expect("discovery is on");
-    let before = ob_net::network_attempts();
+    let before = ob_net::network_attempts_here();
     assert!(find_games(dport, Duration::from_millis(400)).unwrap().is_empty(), "no lobby game, no answer");
-    assert_eq!(ob_net::network_attempts(), before + 1, "the query's socket is counted");
+    assert_eq!(ob_net::network_attempts_here(), before + 1, "the query's socket is counted");
     let mut host = Bot::join(&code, "ann", "lobby", None, None);
     assert!(wait(&mut [&mut host], 10, |x| x[0].player.is_some()));
     let setup = LobbySetup {

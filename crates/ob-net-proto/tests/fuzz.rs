@@ -68,6 +68,10 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::SetReady(true),
         ClientMsg::SetReady(false),
         ClientMsg::Start,
+        ClientMsg::Chat { text: "gg Zoë, ¡otra!".into() },
+        ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) },
+        ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
+        ClientMsg::ChatMute { player: u32::MAX, muted: true },
     ]
 }
 
@@ -159,6 +163,9 @@ fn server_msgs() -> Vec<ServerMsg> {
         }),
         ServerMsg::RaceCarry(None),
         ServerMsg::RaceCarry(Some(sample_carry())),
+        ServerMsg::Chat { player: 2, text: "é".repeat(limits::CHAT_CHARS) },
+        ServerMsg::ChatRefused(ChatRefusal::Banned),
+        ServerMsg::ChatMuted { players: (1..=limits::MAX_MUTED as u32).collect() },
     ]
 }
 
@@ -689,4 +696,60 @@ fn lobby_frames_truncated_and_oversized() {
     println!("largest room state: {} bytes", f.len() - 2);
     assert!(f.len() <= MAX_CONTROL + 2);
     assert_eq!(decode_control::<ServerMsg>(&f[2..]).unwrap(), ServerMsg::Room(big));
+}
+
+/// Chat (#756): oversize, control characters, unmapped glyphs, the native line break and stray spaces are refused by
+/// the decoder both ways; [`chat_clean`] makes any typed text a line the decoder takes (or nothing).
+#[test]
+fn chat_lines_are_capped_clean_and_one_line() {
+    let bad = [
+        String::new(),
+        "a".repeat(limits::CHAT_CHARS + 1),
+        "é".repeat(limits::CHAT_CHARS + 1),
+        "x\u{0}".into(),
+        "x\u{7}".into(),
+        "x\ny".into(),
+        "x\ty".into(),
+        "x\u{1b}[2J".into(),
+        "x\u{9b}".into(),
+        "\u{202E}x".into(),
+        "x\u{200D}y".into(),
+        "x\u{A0}".into(),
+        "x\u{AD}y".into(),
+        "x\u{FFFD}".into(),
+        "x\u{1F4A9}".into(),
+        "x^y".into(),
+        " x".into(),
+        "x ".into(),
+        "x  y".into(),
+    ];
+    for t in &bad {
+        let up = encode_control(&ClientMsg::Chat { text: t.clone() }).unwrap();
+        assert!(decode_control::<ClientMsg>(&up[2..]).is_err(), "up {t:?}");
+        let down = encode_control(&ServerMsg::Chat { player: 1, text: t.clone() }).unwrap();
+        assert!(decode_control::<ServerMsg>(&down[2..]).is_err(), "down {t:?}");
+    }
+    let many = encode_control(&ServerMsg::ChatMuted { players: (0..=limits::MAX_MUTED as u32).collect() }).unwrap();
+    assert!(decode_control::<ServerMsg>(&many[2..]).is_err(), "a mute list past MAX_MUTED");
+    // The longest line in two-byte characters fits a frame many times over.
+    let longest = encode_control(&ServerMsg::Chat { player: u32::MAX, text: "ÿ".repeat(limits::CHAT_CHARS) }).unwrap();
+    assert!(longest.len() < 260, "{}", longest.len());
+    // Random typed text (fixed seed): cleaned, it is empty or a line the decoder takes.
+    let pool: Vec<char> = (0u32..0x300).chain([0x200B, 0x202E, 0xFEFF, 0x1F600, 0x10FFFF]).filter_map(char::from_u32).collect();
+    let mut seed = 0xDEAD_BEEF_u64;
+    for _ in 0..5000 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let n = (seed >> 33) as usize % 300;
+        let s: String = (0..n)
+            .map(|i| pool[((seed >> (i % 24)) as usize ^ i.wrapping_mul(2654435761)) % pool.len()])
+            .collect();
+        let line = chat_clean(&s);
+        if line.is_empty() {
+            continue;
+        }
+        assert!(line.chars().count() <= limits::CHAT_CHARS);
+        let b = encode_control(&ClientMsg::Chat { text: line.clone() }).unwrap();
+        assert_eq!(decode_control::<ClientMsg>(&b[2..]).unwrap(), ClientMsg::Chat { text: line.clone() }, "{s:?}");
+        assert_eq!(chat_clean(&line), line, "cleaning is idempotent");
+    }
 }
