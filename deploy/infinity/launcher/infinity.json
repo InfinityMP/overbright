@@ -10,17 +10,23 @@
   "accepted_repos": ["InfinityMP/overbright"],
   "known_repos": ["j0braun/overbright"],
   "protocol": "recomplauncher",
-  "play": {
-    "env": {
-      "OVERBRIGHT_ONLINE_RENDEZVOUS": "MEETING_HOST:27021",
-      "OVERBRIGHT_RECORDS": "https://RECORDS_HOST"
-    }
-  },
-  "proof": ["overbright.exe", "overbright"],
+  "front_end": { "program": ["overbright.exe", "overbright"] },
+  "proof": ["overbright.exe", "game.exe"],
+  "version_file": "VERSION",
+  "layouts": [
+    { "proof": ["overbright", "game"], "done": ["{data}/game-root.txt"], "version_file": "VERSION" }
+  ],
+  "disk_bytes": 1073741824,
+  "setup_minutes": 1,
+  "update_rebuilds": false,
   "packages": {
     "windows-x64": [
       { "repo": "InfinityMP/overbright", "tag": "RELEASE", "name": "RELEASE", "size": 0, "sha256": "RELEASE",
-        "kind": "zip", "strip": "*/" }
+        "kind": "zip", "strip": "*/", "avx2": false }
+    ],
+    "linux-x64": [
+      { "repo": "InfinityMP/overbright", "tag": "RELEASE", "name": "RELEASE", "size": 0, "sha256": "RELEASE",
+        "kind": "zip", "strip": "*/", "avx2": false }
     ]
   }
 }

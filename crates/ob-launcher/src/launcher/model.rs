@@ -2427,7 +2427,12 @@ impl Env for RealEnv {
         super::run::open_folder(dir)
     }
 
+    /// None under the Infinity Launcher, which updates the game itself: the check knows upstream's releases only, and
+    /// one of those would replace the Infinity build.
     fn update_http(&self) -> Option<std::sync::Arc<dyn super::update_check::Http>> {
+        if std::env::var_os("INFINITY_LAUNCHER").is_some_and(|v| v == "1") {
+            return None;
+        }
         Some(std::sync::Arc::new(super::update_check::UreqHttp))
     }
 

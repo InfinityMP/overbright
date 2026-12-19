@@ -726,6 +726,13 @@ impl Net {
         own.or_else(|| self.client.meet().or(self.meet).map(|m| m.code)).map(|c| c.room_text())
     }
 
+    /// Hosting: the meeting server holds the room now, so that its code leads here. Not yet so for about a second when
+    /// the host before left faster than this game took over.
+    pub(crate) fn registered(&self) -> bool {
+        let status = self.server.as_ref().map(|(h, _)| h.rendezvous_status());
+        matches!(status, Some(ob_server::RvStatus::Registered { .. }))
+    }
+
     /// Hosting: the addresses this game was seen at by the meeting server, and its own on the local network.
     pub(crate) fn host_addresses(&self) -> Vec<SocketAddr> {
         let Some((h, _)) = &self.server else { return Vec::new() };

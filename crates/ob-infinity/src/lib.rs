@@ -27,6 +27,10 @@ pub const IDENTITY: &str = "https://id.anarqz.dev";
 pub const IDENTITY_ALIAS: &str = "https://id.infinitymp.dev";
 /// The Infinity directory of public games.
 pub const BEHOLDER: &str = "https://beholder.anarqz.dev";
+/// This game's records server on Infinity (`crates/ob-records`): the address players' tokens for it are made for.
+pub const RECORDS: &str = "https://overbright.infinitymp.dev";
+/// This game's meeting server and relay on Infinity (UDP).
+pub const MEETING: &str = "overbright.infinitymp.dev:27021";
 
 /// An Identity Provider's address as the account store and the tokens are compared by: no trailing slash, no
 /// `#identity` tag, lower case, and the official one under its first name.

@@ -15,13 +15,30 @@
       ]
     }
   ],
-  "start": {
+  "prepare": {
     "program": [
-      "overbright.exe",
-      "overbright"
+      "game.exe",
+      "game"
+    ],
+    "args": [
+      "--set-root",
+      "{input:game}"
     ],
     "env": {
-      "NFSU2_ROOT": "{input:game}",
+      "NFSU2_DATA_DIR": "{data}"
+    },
+    "label": "Check your game folder",
+    "done": [
+      "{data}/game-root.txt"
+    ],
+    "keeps_copy": false
+  },
+  "start": {
+    "program": [
+      "game.exe",
+      "game"
+    ],
+    "env": {
       "NFSU2_DATA_DIR": "{data}"
     }
   },

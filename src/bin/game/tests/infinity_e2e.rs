@@ -296,7 +296,9 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     let hosts =
         |g: &Game| g.online_play.net.as_ref().is_some_and(|n| n.room_code().is_some() && n.link == Link::Online);
     pump(&mut [&mut ann, &mut bob], "Bob hosting", |g| hosts(g[1]) && players(g[1]) == 1);
-    pump(&mut [&mut ann, &mut bob], "Bob's listing", |_| listed(1));
+    pump(&mut [&mut ann, &mut bob], "Bob's listing", |_| {
+        listed(1) && kept.lock().unwrap().listings[0].1["name"] == "Bob's lobby"
+    });
     choose(&mut ann, |r| *r == Row::Go(Page::Lobbies));
     pump(&mut [&mut ann, &mut bob], "the list again", |g| find(g[0], joinable).is_some());
     choose(&mut ann, joinable);
@@ -310,6 +312,53 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
         let _ =
             std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
     }
+}
+
+/// Started for a lobby of the Launcher's list: straight into it from the main menu, or the reason why not.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_launcher_starts_the_game_into_a_lobby() {
+    use crate::infinity::join::Join;
+    let _one = online_e2e::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (url, kept) = made_up_infinity();
+    let rv = ob_server::Rendezvous::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).start().unwrap();
+    let mut ann = game_of("Ann", &url, rv.local_addr());
+    ann.act(Action::Online, MenuKind::Main).unwrap();
+    pump(&mut [&mut ann], "online", |g| find(g[0], |r| *r == Row::Create { public: true }).is_some());
+    choose(&mut ann, |r| *r == Row::Create { public: true });
+    pump(&mut [&mut ann], "the listing", |_| kept.lock().unwrap().listings.len() == 1);
+    let code = ann.online_play.net.as_ref().unwrap().room_code().unwrap();
+
+    let mut bob = game_of("Bob", &url, rv.local_addr());
+    bob.infinity.as_mut().unwrap().join = Some(Join::Asked(code));
+    pump(&mut [&mut ann, &mut bob], "Bob in", |g| {
+        matches!(g[1].mode, Mode::Menu(Menu::CarLot(_))) && players(g[0]) == 2
+    });
+    assert_eq!(bob.infinity.as_ref().unwrap().join, None, "once only");
+    for (mut g, name) in [(ann, "Ann"), (bob, "Bob")] {
+        g.infinity_end();
+        let _ =
+            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+    }
+}
+
+/// Started for a lobby that is gone: the reason, then the list.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_launcher_starts_the_game_for_a_lobby_that_is_gone() {
+    use crate::infinity::join::Join;
+    let _one = online_e2e::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (url, _kept) = made_up_infinity();
+    let rv = ob_server::Rendezvous::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).start().unwrap();
+    let mut cid = game_of("Cid", &url, rv.local_addr());
+    let gone = ob_net::RoomCode::generate().to_text();
+    cid.infinity.as_mut().unwrap().join = Some(Join::Asked(gone));
+    pump(&mut [&mut cid], "the reason", |g| shown(g[0]).contains("not open any more"));
+    let Mode::Menu(Menu::Dialog(_, next)) = &cid.mode else { panic!("{}", shown(&cid)) };
+    assert!(matches!(next[0], Mode::Menu(Menu::InfinityList(_))), "on to the list");
+    assert!(cid.online_play.net.is_none() && cid.infinity.as_ref().unwrap().join.is_none());
+    cid.infinity_end();
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-Cid", std::process::id())));
 }
 
 /// A race between two signed-in games, from the pick to both records and the one database.

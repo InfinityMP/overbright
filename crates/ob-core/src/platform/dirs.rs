@@ -24,7 +24,9 @@
 //!
 //! Every OS: `NFSU2_DATA_DIR` (set, not empty) puts everything in that one
 //! folder — the profiles' folder, Overbright's files and `cache/` — a
-//! portable install. `NFSU2_CACHE_DIR` / `NFSU2_NO_CACHE` still decide the
+//! portable install; `RECOMPLAUNCHER_DATA`, which RecompLauncher and the
+//! Infinity Launcher set, does the same when it is not set.
+//! `NFSU2_CACHE_DIR` / `NFSU2_NO_CACHE` still decide the
 //! cache over it (`cache::dir`).
 //!
 //! Portable mode (every OS): a file `portable.txt` or a folder `portable`
@@ -43,6 +45,9 @@ pub const APP: &str = "overbright";
 pub const WINDOWS_APP: &str = "Overbright";
 /// The explicit override: everything in this one folder.
 pub const DATA_DIR_VAR: &str = "NFSU2_DATA_DIR";
+/// The same from RecompLauncher and the Infinity Launcher, which set it for every program of a game they start
+/// (docs/playing/recomplauncher.md): used when [`DATA_DIR_VAR`] is not set.
+pub const LAUNCHER_DATA_VAR: &str = "RECOMPLAUNCHER_DATA";
 
 /// Which rules [`resolve`] applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +76,11 @@ pub struct Layout {
     pub cache: Option<PathBuf>,
 }
 
+/// The data folder the environment names ([`DATA_DIR_VAR`], else [`LAUNCHER_DATA_VAR`]).
+fn given_data_dir(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    [DATA_DIR_VAR, LAUNCHER_DATA_VAR].into_iter().find_map(|n| var(n).filter(|v| !v.is_empty())).map(PathBuf::from)
+}
+
 /// The folders for `os`, from the environment `var` and, on Windows, the
 /// Local AppData known folder (`local_app_data`; None falls back to
 /// `%LOCALAPPDATA%`). Pure: no file-system access.
@@ -89,7 +99,7 @@ pub fn resolve_portable(
 ) -> Layout {
     let name = APP;
     let non_empty = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(dir) = non_empty(DATA_DIR_VAR).or_else(|| portable.map(portable_data)) {
+    if let Some(dir) = given_data_dir(var).or_else(|| portable.map(portable_data)) {
         return Layout { data_home: dir.clone(), app: dir.clone(), cache: Some(dir.join("cache")) };
     }
     let xdg_cache = non_empty("XDG_CACHE_HOME").map(|d| d.join(name));
@@ -368,7 +378,7 @@ pub fn driver_cache_vars(
     portable: Option<&Path>,
 ) -> Vec<(&'static str, PathBuf)> {
     let Some(base) = portable else { return Vec::new() };
-    if os != Os::Unix || var(DATA_DIR_VAR).is_some_and(|v| !v.is_empty()) {
+    if os != Os::Unix || given_data_dir(var).is_some() {
         return Vec::new();
     }
     let dir = portable_data(base).join("cache").join("driver");
@@ -584,7 +594,7 @@ pub fn resolve_developer_cache(
     portable: Option<&Path>,
 ) -> Option<PathBuf> {
     let non_empty = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(dir) = non_empty(DATA_DIR_VAR).or_else(|| portable.map(portable_data)) {
+    if let Some(dir) = given_data_dir(var).or_else(|| portable.map(portable_data)) {
         return Some(dir.join("cache-dev"));
     }
     if let Some(x) = non_empty("XDG_CACHE_HOME") {
@@ -897,6 +907,17 @@ mod tests {
                 Layout { data_home: "/p".into(), app: "/p".into(), cache: Some("/p/cache".into()) },
                 "{os:?}"
             );
+        }
+    }
+
+    /// The Infinity Launcher starts `overbright` with `RECOMPLAUNCHER_DATA` alone and `game` with both: one folder.
+    #[test]
+    fn a_launchers_data_folder_is_used_when_no_other_is_given() {
+        for os in [Os::Unix, Os::Windows] {
+            let alone = env(&[("HOME", "/home/u"), ("NFSU2_DATA_DIR", ""), ("RECOMPLAUNCHER_DATA", "/l")]);
+            assert_eq!(resolve(os, &alone, Some("/lad".into())).app, PathBuf::from("/l"), "{os:?}");
+            let both = env(&[("HOME", "/home/u"), ("NFSU2_DATA_DIR", "/p"), ("RECOMPLAUNCHER_DATA", "/l")]);
+            assert_eq!(resolve(os, &both, Some("/lad".into())).app, PathBuf::from("/p"), "{os:?}");
         }
     }
 

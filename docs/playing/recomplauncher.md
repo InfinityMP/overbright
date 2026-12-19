@@ -35,7 +35,9 @@ here is native; SPEED2.EXE has no launcher.
   id or the CRC32 of one whole file. A PC game folder has no id of that kind, and `dumps` reads one file, not a folder.
   The game folder is checked by the launcher's own game check, which does not depend on one executable
   (`SPEED2.EXE` is not read, only fingerprinted for reports), so there is no hash list to state.
-- A setup step (`prepare`): Overbright needs none; the asset cache builds itself on first run.
+- A setup step (`prepare`): Overbright needs none; the asset cache builds itself on first run. (A launcher that
+  insists on one can run `game --set-root <folder>`, which says `progress` and `wrong-input` lines when `RECOMPLAUNCHER` is
+  set; the Infinity Launcher does.)
 
 Test: `crates/ob-launcher/tests/recomplauncher_json.rs` (valid JSON, the language choices equal the supported
 languages, the flag is spelled as the game spells it, no `config`, `dumps` or `check`).

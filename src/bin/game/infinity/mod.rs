@@ -10,6 +10,7 @@
 //! player's name (`online_net::Pass`).
 pub(crate) mod config;
 mod flow;
+pub(crate) mod join;
 mod records;
 mod start;
 
@@ -82,6 +83,8 @@ pub(crate) struct Infinity {
     /// The list was asked for and not answered since.
     asked_list: Option<u64>,
     starting: Option<Starting>,
+    /// The lobby the Launcher started the game for.
+    pub(crate) join: Option<join::Join>,
     pub(crate) lobby: Option<InLobby>,
     /// The online race this player ended, until the room's results come; and the stay in the lobby (`records`).
     race: Option<ob_infinity::records::Race>,
@@ -102,6 +105,7 @@ impl Infinity {
             in_city: false,
             asked_list: None,
             starting: None,
+            join: None,
             lobby: None,
             race: None,
             stay: None,

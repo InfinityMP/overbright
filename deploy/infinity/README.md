@@ -1,6 +1,6 @@
 # Putting Overbright on Infinity
 
-What the services need for this game, ready to copy. Nothing here is live: each step changes somebody's running service.
+What the services need for this game, ready to copy. Steps 1 to 3 are live since 2026-12-19.
 How it works is in [docs/developing/infinity.md](../../docs/developing/infinity.md).
 
 1. **Beholder**: add `beholder-game.toml` to its `games.toml`. Until then public lobbies are refused and not listed; friends'
@@ -9,10 +9,15 @@ How it works is in [docs/developing/infinity.md](../../docs/developing/infinity.
 3. **The server**: build `ob-records`, install it with `ob-records.service`, put a TLS proxy in front of
    `127.0.0.1:7300`, and open its meeting server's UDP port (27021) in the firewall. Back up with `ob-records backup`.
 4. **Privacy**: `privacy.md` is a draft for the network's privacy text. The owner approves it before records are kept.
-5. **A release** of this fork, since the Launcher installs a published package with its size and SHA-256.
+5. **A release** of this fork, made on GitHub by its tag (docs/developing/infinity.md, "Releases"), since the Launcher
+   installs a published package with its size and SHA-256.
 6. **The Launcher**: a `data/games/overbright/` entry from `launcher/infinity.json` (fill in what is in capitals, and
-   the size) and `launcher/recomplauncher.json`. That one is this repository's own without the game language row, which
-   Overbright's launcher has too, so it has no settings to translate; `tools/i18n/game_texts.py` writes its `en.lang`. It
-   also needs the art (`cover`, `hero`, `logo`, `square`). The Launcher refuses the entry until size and SHA-256 are real.
+   the size) and `launcher/recomplauncher.json`. The second differs from this repository's own: its setup step is
+   `game --set-root`, which checks the player's folder and keeps it in the data folder, Play starts the game itself, and
+   `overbright` is the front end behind the caret. It has no settings to translate; `tools/i18n/game_texts.py` writes its
+   `en.lang`. It also needs the art (`cover`, `hero`, `logo`, `square`), which is not in this repository. The Launcher
+   refuses the entry until size and SHA-256 are real. The Launcher's own session makes the commit there.
 
-Step 3 must come before 6: without a meeting server the game can make no lobbies.
+The server's address is `overbright.infinitymp.dev` (HTTPS, and UDP 27021), built into the game
+(`crates/ob-infinity/src/lib.rs`): `--url` is `https://overbright.infinitymp.dev`. Step 3 must come before 6: without
+the meeting server the game can make no lobbies.

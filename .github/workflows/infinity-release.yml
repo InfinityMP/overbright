@@ -1,0 +1,105 @@
+# The Infinity release (docs/developing/infinity.md "Releases"): a version tag builds the player archives for Linux and
+# Windows with scripts/release/package.sh, in its containers, and puts them in a DRAFT release; a person publishes it.
+# Run by hand it builds and checks the same archives and publishes nothing. No game files here: the checks that need the
+# game (NFSU2_ROOT) are skipped and say so.
+name: Infinity release
+
+on:
+  push:
+    tags: ["v*-infinity.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infinity-release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make room for the two builds
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install what the checks use
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends podman binutils zip unzip wine wine64 xvfb
+          rustup toolchain install 1.98.0 --profile minimal
+          rustup default 1.98.0
+      - name: Build and check the archives
+        env:
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+          FETCH_NETWORK: default
+        run: |
+          rc=0
+          JOBS=$(nproc) scripts/release/package.sh "$GITHUB_SHA" "$RUNNER_TEMP/out" || rc=$?
+          # 3: every check passed but the maintainer's privacy scan, which no public checkout has.
+          [ $rc = 0 ] || [ $rc = 3 ]
+      - name: Show the build's end and the checks
+        if: always()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/out/build.log" || true
+          cat "$RUNNER_TEMP/out/checks.txt" || true
+      - name: Make the Linux archive a ZIP, as the Infinity Launcher reads no tar.gz
+        working-directory: ${{ runner.temp }}/out
+        run: |
+          set -euo pipefail
+          tar_gz=$(echo overbright-*-linux-x86_64.tar.gz)
+          top=${tar_gz%.tar.gz}
+          mkdir "$RUNNER_TEMP/linux"
+          tar -xzf "$tar_gz" -C "$RUNNER_TEMP/linux"
+          (cd "$RUNNER_TEMP/linux" && zip -q -r -X "$OLDPWD/$top.zip" "$top")
+          # The programs keep their execute bit, and the files are the checked archive's.
+          for p in game overbright; do zipinfo "$top.zip" "$top/$p" | grep -q '^-rwxr-xr-x'; done
+          mkdir "$RUNNER_TEMP/again"
+          unzip -q "$top.zip" -d "$RUNNER_TEMP/again"
+          diff -r "$RUNNER_TEMP/linux" "$RUNNER_TEMP/again"
+          rm "$tar_gz"
+          sha256sum overbright-*.zip > SHA256SUMS
+      - name: Keep the archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: archives
+          path: |
+            ${{ runner.temp }}/out/overbright-*.zip
+            ${{ runner.temp }}/out/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Get the archives
+        uses: actions/download-artifact@v4
+        with:
+          name: archives
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum -c SHA256SUMS
+          {
+            echo "Overbright for the Infinity Launcher. It needs your own copy of Need for Speed Underground 2 (PC)."
+            echo
+            echo '```'
+            stat -c '%s  %n' overbright-*
+            cat SHA256SUMS
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" --draft --verify-tag --title "Overbright ${TAG#v}" --notes-file notes.md \
+            overbright-*.zip SHA256SUMS

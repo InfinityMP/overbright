@@ -28,11 +28,18 @@ The protocol's version is upstream's. The hello's build string may be longer tha
 | `OVERBRIGHT_INFINITY` | `1` turns it on without the Launcher (development), `0` off. |
 | `INFINITY_IDENTITY` | The Identity Provider, if not Infinity's. |
 | `OVERBRIGHT_BEHOLDER` | Beholder, if not Infinity's. |
-| `OVERBRIGHT_ONLINE_RENDEZVOUS` | The meeting server, `HOST:PORT`. Without it lobbies cannot be made or joined. |
+| `OVERBRIGHT_ONLINE_RENDEZVOUS` | The meeting server, `HOST:PORT`, if not Infinity's (`overbright.infinitymp.dev:27021`). `off`: none, so lobbies cannot be made or joined. |
 | `OVERBRIGHT_ONLINE_RELAY` | `off`: never use the meeting server's relay. |
-| `OVERBRIGHT_RECORDS` | The records server's URL. Without it nothing about races leaves the computer. |
+| `OVERBRIGHT_RECORDS` | The records server's URL, if not Infinity's (`https://overbright.infinitymp.dev`). `off`: none, so nothing about races leaves the computer. |
+| `OVERBRIGHT_INFINITY_JOIN` | The room code of a public lobby (`meta.code` of its listing) to go to once the main menu is up. The game looks it up in the public list first, and says so if it is gone, full or of another version. |
 
-The Launcher's entry for the game sets the meeting server and the records server.
+With another Identity Provider the meeting server and the records server have no default: Infinity's servers go with Infinity's accounts.
+
+The Launcher sets the game up with `game --set-root <folder>`, its data folder in `NFSU2_DATA_DIR`. With
+`RECOMPLAUNCHER` set that command also says `progress 1 ...`, or `wrong-input game <reason>` for a folder that is not the
+game's. `overbright` started from the Launcher gets the same data folder as `RECOMPLAUNCHER_DATA`, and with
+`INFINITY_LAUNCHER=1` it does not look for new versions: it knows upstream's releases only, and the Launcher updates the
+game.
 
 ## How a lobby works
 
@@ -105,3 +112,14 @@ run `cargo test --release -p ob-infinity --test live -- --ignored`. With `ob-rec
 run with `--ignored`. Both make up gamertags, so they refuse any address that is not local.
 
 What the live services need before players can use this is in [deploy/infinity](../../deploy/infinity/README.md).
+
+## Releases
+
+The Launcher installs a published release of this fork. `.github/workflows/infinity-release.yml` makes it on GitHub, never
+on somebody's computer: a tag `v<upstream version>-infinity.<n>` builds the Linux and Windows archives with
+`scripts/release/package.sh` ([building-releases.md](building-releases.md)), checks them and puts them, with
+`SHA256SUMS`, in a draft release that a person looks at and publishes. Started by hand (`workflow_dispatch`) it builds and
+checks the same and publishes nothing. It has no game files, so the checks that need them are skipped.
+
+The Launcher reads the installed release from `VERSION` in the package and offers Join only for lobbies of that version.
+Lobbies are for one release: raise `<n>` for every release, and every player needs the new one to play together.

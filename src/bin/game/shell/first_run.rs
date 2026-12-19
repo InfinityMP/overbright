@@ -53,9 +53,17 @@ pub(crate) fn game_folder(command: &super::command::Command) -> Result<bool> {
             let dir = ob_core::platform::paths::absolute(&dir);
             let c = setup::check(&dir, true);
             report(&dir, &c);
+            // Started as a launcher's setup step: its protocol's lines too.
+            let launcher = std::env::var_os("RECOMPLAUNCHER").is_some();
+            if launcher && !c.ok() {
+                println!("{}", wrong_input(&c.missing));
+            }
             anyhow::ensure!(c.ok(), "{}", setup::help(Some(&dir), Some(&c)));
             ob_assets::qol::setup::save_root(&dir)?;
             println!("kept in {}", setup::saved_root_file().display());
+            if launcher {
+                println!("progress 1 Game folder checked");
+            }
             return Ok(false);
         }
         Command::CheckGame(dir) => {
@@ -103,7 +111,10 @@ pub(crate) fn game_folder(command: &super::command::Command) -> Result<bool> {
         }
         root = Some(dir);
     }
-    let Some(root) = root else { anyhow::bail!("{}", setup::help(None, None)) };
+    let Some(root) = root else {
+        let gone = setup::saved_root().map(|kept| gone_line(&kept)).unwrap_or_default();
+        anyhow::bail!("{gone}{}", setup::help(None, None))
+    };
     // The text language: `--language`, else the kept choice (language.txt),
     // else English; one the game folder lacks or the engine cannot show is
     // English. Fixed before any thread reads it.
@@ -130,6 +141,27 @@ pub(crate) fn game_folder(command: &super::command::Command) -> Result<bool> {
     Ok(true)
 }
 
+/// What is said first when the kept game folder is not there any more (a share not connected, a disk unplugged).
+fn gone_line(kept: &std::path::Path) -> String {
+    format!(
+        "The game folder Overbright was set up with cannot be read:\n  {}\nIf it is on a network share or another disk, connect it and start the game again.\n\n",
+        kept.display()
+    )
+}
+
+/// The line a launcher's setup step says a wrong game folder with
+/// (`wrong-input <input> <reason>`, docs/playing/recomplauncher.md).
+fn wrong_input(missing: &[String]) -> String {
+    const NAMED: usize = 3;
+    let mut files = missing.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if missing.len() > NAMED {
+        files += &format!(" and {} more", missing.len() - NAMED);
+    }
+    format!(
+        "wrong-input game This folder is missing {files}. Choose the Need for Speed Underground 2 folder that holds GLOBAL, FRONTEND and TRACKS."
+    )
+}
+
 /// `game --verify-cache [track …]`: the asset cache against a fresh parse
 /// of the game's files (every cached track, or those named).
 pub(crate) fn verify_cache(names: &[String]) -> Result<()> {
@@ -137,4 +169,18 @@ pub(crate) fn verify_cache(names: &[String]) -> Result<()> {
         println!("{line}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrong_input;
+
+    #[test]
+    fn a_wrong_folder_is_one_line_naming_a_few_files() {
+        let files: Vec<String> = ["a", "b", "c", "d", "e"].map(String::from).into();
+        let few = wrong_input(&files[..2]);
+        assert!(few.starts_with("wrong-input game This folder is missing a, b. "), "{few}");
+        let many = wrong_input(&files);
+        assert!(many.contains("a, b, c and 2 more.") && !many.contains('\n'), "{many}");
+    }
 }

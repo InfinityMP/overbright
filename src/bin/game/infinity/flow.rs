@@ -197,6 +197,7 @@ impl Game {
         if i.service.is_none() {
             i.seen.status = Status::Problem("Infinity could not start: see the log".into());
         }
+        i.join = super::config::join().map(super::join::Join::Asked);
         self.infinity = Some(i);
     }
 
@@ -377,7 +378,7 @@ impl Game {
     }
 
     /// Makes a lobby, or joins the one with `code`, leaving the one this game is in.
-    fn infinity_enter(&mut self, code: Option<String>, public: bool) {
+    pub(super) fn infinity_enter(&mut self, code: Option<String>, public: bool) {
         self.infinity_leave();
         let local = Local {
             car: self.local_car_index().unwrap_or(0),
@@ -424,6 +425,7 @@ impl Game {
             return;
         }
         self.infinity_listen();
+        self.infinity_join();
         self.infinity_entering();
         self.infinity_staying();
         self.infinity_tell();
@@ -533,13 +535,15 @@ impl Game {
         };
         i.told = Some(Instant::now());
         let players = net.player_count().max(1);
+        // Told of only while the code leads here: a lobby on the list that cannot be found is worse than none.
+        let reachable = net.registered();
         let code = net.room_code();
         s.set_playing(match &code {
-            Some(c) => Some(Playing { server: server_of(c), joinable: players < CAPACITY }),
+            Some(c) => Some(Playing { server: server_of(c), joinable: reachable && players < CAPACITY }),
             None => net.room_part().map(|r| Playing { server: audience(&r), joinable: false }),
         });
         let host = i.seen.name.clone().unwrap_or_else(|| "Infinity".into());
-        s.set_hosted(code.filter(|_| lobby.public).map(|code| Hosted {
+        s.set_hosted(code.filter(|_| lobby.public && reachable).map(|code| Hosted {
             name: format!("{host}'s lobby"),
             players: players as u32,
             capacity: CAPACITY as u32,

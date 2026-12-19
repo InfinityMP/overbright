@@ -167,11 +167,13 @@ install -m 755 "$B/dist/windows/overbright.exe" "$B/dist/windows/game.exe" \
 readme windows LICENSE.txt THIRD-PARTY-LICENSES.txt "$W/README-win.txt"
 crlf "$W/README-win.txt" "$S/$WIN/README.txt"
 install -m 644 "$B/src/recomplauncher.json" "$S/$WIN/"
+# The version alone, for the Infinity Launcher: which release is installed (docs/developing/infinity.md "Releases").
+for d in "$LIN" "$WIN"; do printf '%s' "$VERSION" > "$S/$d/VERSION"; chmod 644 "$S/$d/VERSION"; done
 crlf "$B/src/LICENSE" "$S/$WIN/LICENSE.txt"
 crlf "$B/src/THIRD-PARTY-NOTICES.md" "$S/$WIN/THIRD-PARTY-NOTICES.md"
 crlf "$W/LICENSES-x86_64-pc-windows-gnu.txt" "$S/$WIN/THIRD-PARTY-LICENSES.txt"
-LIN_FILES="LICENSE README.txt THIRD-PARTY-LICENSES.txt THIRD-PARTY-NOTICES.md game overbright overbright-studio overbright-studio-cli overbright.desktop overbright.png recomplauncher.json"
-WIN_FILES="LICENSE.txt README.txt THIRD-PARTY-LICENSES.txt THIRD-PARTY-NOTICES.md game.exe overbright-studio-cli.exe overbright-studio.exe overbright.exe recomplauncher.json"
+LIN_FILES="LICENSE README.txt THIRD-PARTY-LICENSES.txt THIRD-PARTY-NOTICES.md VERSION game overbright overbright-studio overbright-studio-cli overbright.desktop overbright.png recomplauncher.json"
+WIN_FILES="LICENSE.txt README.txt THIRD-PARTY-LICENSES.txt THIRD-PARTY-NOTICES.md VERSION game.exe overbright-studio-cli.exe overbright-studio.exe overbright.exe recomplauncher.json"
 if [ -n "${DXC_DIR:-}" ]; then
     case $(cd "$DXC_DIR" && pwd)/ in "$REPO"/*) die "DXC_DIR must be outside the repository" ;; esac
     for f in dxcompiler.dll dxil.dll LICENSE-DXC.txt; do
@@ -230,6 +232,9 @@ for b in "$L/game" "$L/overbright" "$L/overbright-studio" "$L/overbright-studio-
     n=$(basename "$(dirname "$b")")/$(basename "$b")
     if grep -aqF "$VERSION" "$b" && grep -aqF "$COMMIT" "$b"; then ok "version stamp $n: $VERSION ($COMMIT)"
     else bad "version stamp $n: '$VERSION' / '$COMMIT' not in the binary"; fi
+done
+for d in "$L" "$WD"; do
+    if [ "$(cat "$d/VERSION")" = "$VERSION" ]; then ok "VERSION in $(basename "$d"): $VERSION"; else bad "VERSION in $(basename "$d")"; fi
 done
 case "$(basename "$TAR")/$(basename "$ZIP")" in
     "overbright-$VERSION-linux-x86_64.tar.gz/overbright-$VERSION-windows-x86_64.zip") ok "archive names carry the version $VERSION" ;;

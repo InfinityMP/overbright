@@ -41,7 +41,7 @@ under your gamertag.
 
 ## What is recorded
 
-When the Launcher's entry for the game names a records server, the game sends it:
+The game sends Infinity's records server for Overbright:
 
 - **Every race you end**, online, in Quick Race and in the career: the mode, the track, your car, your place, time or
   drift score, every lap, top and average speed, distance and shifts. For an online race, the whole result list
@@ -64,5 +64,5 @@ host's game doubts is kept but stands on no board.
 | The game says | What to do |
 |---|---|
 | That you are not signed in | Sign in to Infinity in the Launcher, then come back to the menu. |
-| That there is no meeting server | The Launcher's entry for the game sets none, so lobbies cannot be made or joined. Update the game's entry in the Launcher. |
+| That there is no meeting server | It was turned off for this start (`OVERBRIGHT_ONLINE_RENDEZVOUS`), so lobbies cannot be made or joined. |
 | That it could not connect | The host may have just left. Look again. If it happens with every lobby, your network may block UDP. |
