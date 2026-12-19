@@ -1,0 +1,56 @@
+# One online session, two entries (#745)
+
+A player starts online play from the launcher (Settings → Advanced → Online, then Play) or from the game's LAN tab
+(Host Game, Join Game). Both reach the same code and share one session, so a game is never in two lobbies.
+
+## The pieces
+
+- `ob_net::session` (`crates/ob-net/src/session.rs`), no socket in it:
+  - `Settings`: what the player chose once (name, meeting server, relay, router mapping, address, and the three files:
+    server identity, session file, connection status). `Settings::to_env(room)` makes the variables the game reads
+    (`OVERBRIGHT_ONLINE_ON=1`, the name, the files, and with a `Room::Host` / `Room::Join(code)` the room to start);
+    `Settings::from_vars` reads them back and is `None` unless `OVERBRIGHT_ONLINE_ON=1`. `Settings::problem(room)` is
+    the check both entries show the player.
+  - `SessionFile` (`online-session.txt` beside the identity): who holds the one session (`entry` launcher or game,
+    `kind` host or join, pid, state, last beat). `claim` takes it (create-new, so two starts cannot both win) and is
+    refused with `Busy(holder)`; a launcher claims `pending` for the game it is about to start and the game `adopt`s it
+    with its own pid; the holder `beat`s every 2 s and `release`s on leaving; a claim that stopped beating (10 s; a
+    pending one 120 s) is stale and can be taken over, so a crash does not lock the session.
+- The launcher (`ob-launcher` `online.rs`): `game_env` is `Settings::to_env`; `start_env` is what Play calls: it
+  claims the session for the game (with a usable room) and adds `OVERBRIGHT_ONLINE_ENTRY=launcher`, or, when another
+  entry holds it, starts the game without a room and returns the holder. The Online page reads the session file (a
+  "Session" line) beside the connection status.
+- The game (`src/bin/game/online_session.rs`): `Game::online_session_begin(entry, cfg)` is the one start: it claims or
+  adopts the session, then `online_net_begin` connects; a failure gives the claim back. `online_net_start` (the
+  launcher's variables, at the game's start) and `online_session_start(room)` (the LAN tab) both end there; the LAN
+  tab builds its variables from `Settings` and parses them with the same `OnlineConfig::from_vars` the launcher's go
+  through. `online_session_leave` closes the connection and gives the session back; `SessionHold`'s drop does too, so
+  quitting releases it. `online_net_tick` beats while the connection lives.
+- The LAN tab (`src/bin/game/menus/lan_online.rs`, `Menu::LanOnline`): with `settings` set (Online on), Accept on the
+  finished server list opens a dialog in the game's own dialog look over the same screen (Host Game / Join Game; the
+  join code box with `TextRules::JOIN_CODE`; Leave Game while in a session). Paste, Tab, a pad's Select and the mouse
+  open the on-screen keys only with the "On-Screen Keys and Paste" setting on, exactly as the profile name box does.
+
+## What opens when
+
+Online off (no `OVERBRIGHT_ONLINE_*` variables): `Settings` is `None`, the LAN tab never opens the dialog, `net` stays
+`None`, `online_net_tick` returns at once and the launcher passes nothing. Online on without a room: the game knows the
+settings, and no socket, file or thread is made until the player presses Host Game or Join Game (or the launcher's Play
+started the game with a room, as before #745). The session file is written only by a start.
+
+## Tests
+
+- `ob-net` `session::tests`: the variables round-trip, a second claim is refused and names the holder, a launcher's
+  claim is adopted, a stale claim is taken over.
+- `ob-launcher` `online::tests::play_claims_the_one_session_…`.
+- `src/bin/game/tests/online_session.rs` (needs the game files): online off leaves the LAN tab alone and opens no socket
+  (`network_attempts_here`); no socket until the player acts; the game menu hosts, the launcher's `start_env` is refused
+  and names it, a second game-menu start is refused, Leave frees it, the launcher's claim is shown in the menu and adopted
+  by the game; join by a typed code; the code box's paste and keys follow the setting.
+- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`.
+
+## Not in this slice
+
+The lobby list of games found on the network and Create Game's options (#744, #747, #748), the Game Room (#749–#752),
+and a lobby server's list (#762–#764). The join code box is the only text box wired here (game name and server
+address wait for those screens).

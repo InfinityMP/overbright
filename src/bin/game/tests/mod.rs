@@ -17,6 +17,7 @@ mod online_busy;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;
+mod online_session;
 mod dyno_audio;
 mod engine_assign;
 mod own_engine;

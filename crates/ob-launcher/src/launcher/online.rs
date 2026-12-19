@@ -7,16 +7,20 @@
 
 use std::path::{Path, PathBuf};
 
-/// The environment variables the game reads (`src/bin/game/online_net.rs`).
-pub const ENV_NAME: &str = "OVERBRIGHT_ONLINE_NAME";
-pub const ENV_JOIN: &str = "OVERBRIGHT_ONLINE_JOIN";
-pub const ENV_HOST: &str = "OVERBRIGHT_ONLINE_HOST";
-pub const ENV_ADVERTISE: &str = "OVERBRIGHT_ONLINE_ADVERTISE";
-pub const ENV_PORTMAP: &str = "OVERBRIGHT_ONLINE_PORTMAP";
-pub const ENV_STATUS: &str = "OVERBRIGHT_ONLINE_STATUS";
-pub const ENV_RENDEZVOUS: &str = "OVERBRIGHT_ONLINE_RENDEZVOUS";
-pub const ENV_RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
-pub const ENV_CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
+/// The environment variables the game reads (`ob_net::session::env`, which the game's own LAN tab fills too).
+pub const ENV_ADVERTISE: &str = ob_net::session::env::ADVERTISE;
+pub const ENV_CONNECTION: &str = ob_net::session::env::CONNECTION;
+pub const ENV_ENTRY: &str = ob_net::session::env::ENTRY;
+pub const ENV_HOST: &str = ob_net::session::env::HOST;
+pub const ENV_IDENTITY: &str = ob_net::session::env::IDENTITY;
+pub const ENV_JOIN: &str = ob_net::session::env::JOIN;
+pub const ENV_NAME: &str = ob_net::session::env::NAME;
+pub const ENV_ON: &str = ob_net::session::env::ON;
+pub const ENV_PORTMAP: &str = ob_net::session::env::PORTMAP;
+pub const ENV_RELAY: &str = ob_net::session::env::RELAY;
+pub const ENV_RENDEZVOUS: &str = ob_net::session::env::RENDEZVOUS;
+pub const ENV_SESSION: &str = ob_net::session::env::SESSION;
+pub const ENV_STATUS: &str = ob_net::session::env::STATUS;
 /// Verified play: the servers the player listed, `IP:PORT@CERT` joined by `;` (`CERT` is the pinned certificate's SHA-256
 /// in hex, or missing for a server not contacted yet). Set only with Online and Verified play on and a server listed.
 pub const ENV_VERIFIED: &str = "OVERBRIGHT_ONLINE_VERIFIED";
@@ -265,13 +269,48 @@ pub fn read_report(identity: &Path) -> Option<PortmapReport> {
     PortmapReport::parse(&std::fs::read_to_string(status_file(identity)).ok()?)
 }
 
-/// The environment the game is started with: empty with Online off (or nothing usable chosen), so the game does what
-/// it always did. A room (host or join) and verified play stand on their own: time trials need no join code.
+/// What the Online page holds, as the settings both entries share (`ob_net::session`).
+impl OnlinePrefs {
+    pub fn settings(&self, identity: &Path) -> ob_net::session::Settings {
+        ob_net::session::Settings {
+            name: self.name.trim().to_string(),
+            rendezvous: self.rendezvous.trim().to_string(),
+            relay: self.relay,
+            portmap: self.portmap,
+            address: self.address.trim().to_string(),
+            identity: identity.to_path_buf(),
+            session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),
+            connection: connection_file(identity),
+        }
+    }
+
+    /// What Play starts: the page's mode.
+    pub fn room(&self) -> ob_net::session::Room {
+        match self.mode {
+            Mode::Host => ob_net::session::Room::Host,
+            Mode::Join => ob_net::session::Room::Join(self.code.trim().to_string()),
+        }
+    }
+}
+
+/// The session file the page and the game share (beside the key).
+pub fn session_file(identity: &Path) -> ob_net::session::SessionFile {
+    ob_net::session::SessionFile::beside(identity)
+}
+
+/// The environment the game is started with: empty with Online off, so the game does what it always did. With it on the
+/// game learns the settings (so its LAN tab can host and join) and, when the page's choices are usable, the room to start.
+/// A room (host or join) and verified play stand on their own: time trials need no join code.
 pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
+    game_env_for(p, identity, p.problem().is_none())
+}
+
+fn game_env_for(p: &OnlinePrefs, identity: &Path, with_room: bool) -> Vec<(String, String)> {
     if !p.on {
         return Vec::new();
     }
-    let mut v = if p.problem().is_none() { room_env(p, identity) } else { Vec::new() };
+    let s = p.settings(identity);
+    let mut v = if s.name.is_empty() { Vec::new() } else { s.to_env(with_room.then(|| p.room()).as_ref()) };
     if p.plays_trials() {
         let name = p.name.trim();
         if v.is_empty() && !name.is_empty() {
@@ -287,30 +326,23 @@ pub fn game_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
     v
 }
 
-/// [`game_env`]'s part for a room: the name, the role and how to connect (the choices are usable).
-fn room_env(p: &OnlinePrefs, identity: &Path) -> Vec<(String, String)> {
-    let mut v = vec![(ENV_NAME.to_string(), p.name.trim().to_string())];
-    match p.mode {
-        Mode::Join => v.push((ENV_JOIN.into(), p.code.trim().to_string())),
-        Mode::Host => {
-            v.push((ENV_HOST.into(), identity.display().to_string()));
-            if !p.address.trim().is_empty() {
-                v.push((ENV_ADVERTISE.into(), p.address.trim().to_string()));
-            }
-            if p.portmap {
-                v.push((ENV_PORTMAP.into(), "on".into()));
-                v.push((ENV_STATUS.into(), status_file(identity).display().to_string()));
-            }
-        }
+/// What Play starts the game with, claiming the one session first (the same call the game's LAN tab makes for its own
+/// entry): with a usable room the launcher holds the session for the game (`pending`, which the game adopts), and the
+/// game is told to start it. When another entry already holds a session, the game starts without a room and the
+/// holder is returned for the page to say so.
+pub fn start_env(p: &OnlinePrefs, identity: &Path) -> (Vec<(String, String)>, Option<ob_net::session::Busy>) {
+    if !p.on || p.problem().is_some() {
+        return (game_env(p, identity), None);
     }
-    if p.uses_rendezvous() {
-        v.push((ENV_RENDEZVOUS.into(), p.rendezvous.trim().to_string()));
-        if !p.relay {
-            v.push((ENV_RELAY.into(), "off".into()));
+    let room = p.room();
+    match session_file(identity).claim(ob_net::session::Entry::Launcher, room.kind(), std::process::id(), true) {
+        Ok(()) => {
+            let mut v = game_env_for(p, identity, true);
+            v.push((ENV_ENTRY.into(), "launcher".into()));
+            (v, None)
         }
+        Err(busy) => (game_env_for(p, identity, false), Some(busy)),
     }
-    v.push((ENV_CONNECTION.into(), connection_file(identity).display().to_string()));
-    v
 }
 
 /// The file the game keeps its connection status in (beside the key).
@@ -385,19 +417,23 @@ mod tests {
             OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code: code.clone(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true, ..Default::default() };
         assert_eq!(OnlinePrefs::parse(&p.text()), p);
         let env = game_env(&p, Path::new("/x/id"));
-        assert_eq!(
-            env,
-            vec![
-                (ENV_NAME.to_string(), "Ann".to_string()),
-                (ENV_JOIN.to_string(), code),
-                (ENV_CONNECTION.to_string(), "/x/online-connection.txt".to_string())
-            ]
-        );
+        let has = |env: &[(String, String)], k: &str| env.iter().any(|(n, _)| n == k);
+        for (k, v) in [
+            (ENV_ON, "1"),
+            (ENV_NAME, "Ann"),
+            (ENV_JOIN, code.as_str()),
+            (ENV_CONNECTION, "/x/online-connection.txt"),
+            (ENV_SESSION, "/x/online-session.txt"),
+            (ENV_IDENTITY, "/x/id"),
+        ] {
+            assert!(env.contains(&(k.to_string(), v.to_string())), "{k}: {env:?}");
+        }
+        assert!(!has(&env, ENV_HOST), "a join starts no host");
         let h = OnlinePrefs { mode: Mode::Host, address: "192.168.1.9".into(), ..p };
         let env = game_env(&h, Path::new("/x/id"));
-        assert_eq!(env[1].0, ENV_HOST);
-        assert_eq!(env[2], (ENV_ADVERTISE.to_string(), "192.168.1.9".to_string()));
-        assert_eq!(env.len(), 4, "port mapping is not asked for unless switched on");
+        assert!(env.contains(&(ENV_HOST.to_string(), "/x/id".to_string())));
+        assert!(env.contains(&(ENV_ADVERTISE.to_string(), "192.168.1.9".to_string())));
+        assert!(!has(&env, ENV_JOIN) && !has(&env, ENV_PORTMAP), "port mapping is not asked for unless switched on");
         let m = OnlinePrefs { portmap: true, ..h };
         assert_eq!(OnlinePrefs::parse(&m.text()), m);
         let env = game_env(&m, Path::new("/x/id"));
@@ -498,7 +534,7 @@ mod tests {
         for bad in ["meet.example", "203.0.113.5", "203.0.113.5:port"] {
             let p = OnlinePrefs { rendezvous: bad.into(), ..base.clone() };
             assert!(p.problem().unwrap().contains("meeting server"), "{bad}");
-            assert!(game_env(&p, id).is_empty(), "{bad}");
+            assert!(game_env(&p, id).iter().all(|(k, _)| k != ENV_HOST && k != ENV_JOIN), "{bad}: no room starts");
         }
         // Off: nothing at all, whatever is typed.
         assert!(game_env(&OnlinePrefs { on: false, ..r }, id).is_empty());
@@ -544,7 +580,7 @@ mod tests {
         let mut p = OnlinePrefs { on: true, ..Default::default() };
         assert!(p.problem().unwrap().contains("join code"));
         p.code = "nonsense".into();
-        assert!(p.problem().is_some() && game_env(&p, Path::new("/x")).is_empty());
+        assert!(p.problem().is_some() && game_env(&p, Path::new("/x")).iter().all(|(k, _)| k != ENV_HOST && k != ENV_JOIN));
         p.name = " ".into();
         assert!(p.problem().unwrap().contains("name"));
     }
@@ -556,14 +592,43 @@ mod tests {
         let sv = VpServer { addr: "203.0.113.5:27040".into(), cert: None };
         let p = OnlinePrefs { on: true, name: "Ann".into(), verified: true, servers: vec![sv], ..Default::default() };
         assert!(p.problem().unwrap().contains("join code"));
-        let want = [(ENV_NAME, "Ann"), (ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
-        let want: Vec<_> = want.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let id = Path::new("/data/online-host.id");
-        assert_eq!(game_env(&p, id), want);
-        // A wrong code or no name: the same trials (without a name the game uses its own default).
-        assert_eq!(game_env(&OnlinePrefs { code: "nonsense".into(), ..p.clone() }, id), want);
-        assert_eq!(game_env(&OnlinePrefs { name: " ".into(), ..p.clone() }, id), want[1..]);
+        let trials = [(ENV_VERIFIED, "203.0.113.5:27040"), (ENV_KEYS, "/data/online-keys")];
+        let want: Vec<_> = trials.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let env = game_env(&p, id);
+        assert!(env.ends_with(&want) && env.iter().all(|(k, _)| k != ENV_JOIN && k != ENV_HOST), "{env:?}");
+        // A wrong code: the same trials. No name: the settings are not passed (the game uses its own default).
+        assert!(game_env(&OnlinePrefs { code: "nonsense".into(), ..p.clone() }, id).ends_with(&want));
+        assert_eq!(game_env(&OnlinePrefs { name: " ".into(), ..p.clone() }, id), want);
         assert!(game_env(&OnlinePrefs { on: false, ..p }, id).is_empty());
+    }
+
+    /// The launcher's Play claims the one session first: a second start, from either entry, is refused and names the holder.
+    #[test]
+    fn play_claims_the_one_session_and_a_second_start_gets_no_room() {
+        let dir = std::env::temp_dir().join(format!("ob-launcher-online-session-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = identity_file(&dir);
+        let code = ob_net::JoinCode::with_secret("10.0.0.5:27020".parse().unwrap(), ob_net::Secret::from_bits(99)).to_text();
+        let p = OnlinePrefs { on: true, name: "Ann".into(), mode: Mode::Join, code, ..Default::default() };
+        let rooms = |env: &[(String, String)]| env.iter().any(|(k, _)| k == ENV_HOST || k == ENV_JOIN);
+        let (env, busy) = start_env(&p, &id);
+        assert!(busy.is_none() && rooms(&env));
+        assert!(env.contains(&(ENV_ENTRY.to_string(), "launcher".to_string())));
+        let held = session_file(&id).current().expect("claimed for the game");
+        assert!((held.entry, held.pending) == (ob_net::session::Entry::Launcher, true));
+        // The game it started adopts the claim; a second Play (or the game menu) is refused and names the holder.
+        session_file(&id).adopt(ob_net::session::Entry::Launcher, ob_net::session::Kind::Join, 4242).unwrap();
+        let (env2, busy2) = start_env(&p, &id);
+        assert!(busy2.is_some() && !rooms(&env2), "no second room: {env2:?}");
+        assert!(env2.iter().any(|(k, _)| k == ENV_ON), "the game still learns Online is on");
+        assert!(busy2.unwrap().0.describe().contains("launcher"));
+        // Off: nothing is claimed, nothing is passed.
+        session_file(&id).release(4242);
+        assert!(start_env(&OnlinePrefs { on: false, ..p }, &id).0.is_empty());
+        assert!(session_file(&id).current().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

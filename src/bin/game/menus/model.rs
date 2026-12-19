@@ -70,6 +70,8 @@ pub(crate) enum Menu {
     /// UI_PC_LAN_ServerSelect, opened at this time, and whether its
     /// "Looking for LAN servers ..." dialog is up.
     LanServers(f32, bool),
+    /// The LAN tab's Host Game / Join Game / Leave Game (online play on only, #745).
+    LanOnline(Box<crate::menus::lan_online::LanOnline>),
     /// A Time Trials board (#734), in MC_List's look.
     TrialBoard(screens::TrialBoard),
     /// UI_OLEALogin, and the connect helper's dialog up over it (0x4CFCB0

@@ -55,6 +55,10 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("mc_name", mc_name),
     Target::name("mc_name_keys", mc_name_keys),
     Target::name("mc_name_keys_lower", mc_name_keys),
+    Target::name("lan_online_choose", lan_online),
+    Target::name("lan_online_code", lan_online),
+    Target::name("lan_online_code_keys", lan_online),
+    Target::name("lan_online_busy", lan_online),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -171,6 +175,31 @@ pub(super) fn lan(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::LanServers(0.0, false)))
+}
+
+/// The LAN tab's online dialog (online play on): Host Game / Join Game, the join code box with a code typed (with
+/// the keys up in `lan_online_code_keys`) and the notice a second start gets.
+pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::lan_online::{LanOnline, LanPage};
+    game.settings.enh.pad.text_entry = true;
+    let mut l = match cx.screen {
+        "lan_online_choose" => LanOnline::new(0.0, LanPage::Choose),
+        "lan_online_busy" => {
+            let mut l = LanOnline::new(0.0, LanPage::InGame);
+            l.notice = Some("A game started from the launcher is hosting a game. Leave it first.".into());
+            l
+        }
+        _ => {
+            let mut l = LanOnline::new(0.0, LanPage::Code);
+            l.field.paste("K7Q2-9XMB-RT47-AB");
+            if cx.screen == "lan_online_code_keys" {
+                l.field.toggle_keys();
+            }
+            l
+        }
+    };
+    l.opened = 0.0;
+    Ok(Mode::Menu(Menu::LanOnline(Box::new(l))))
 }
 
 pub(super) fn controls(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {

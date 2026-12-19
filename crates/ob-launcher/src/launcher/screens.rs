@@ -5447,6 +5447,11 @@ fn build_online(b: &mut Builder, m: &Model) {
         let p = if o.plays_trials() { format!("{p} Time trials work without it.") } else { p };
         b.status(Mark::Info, &p);
     }
+    // The one session: when a game holds it, Play does not start a second (`online::start_env`), whichever entry started it.
+    if let Some(i) = &m.online_session {
+        b.section_a("Session");
+        b.status(Mark::Info, &format!("{} Play starts the game without hosting or joining.", i.describe()));
+    }
     if let Some(c) = m.online_conn.as_ref().filter(|c| c.shown()) {
         b.section_a("Connection");
         use ob_net::Phase;
@@ -5587,8 +5592,10 @@ impl App<'_> {
     pub fn look_at_online(&mut self) -> bool {
         self.online_looked = Some(std::time::Instant::now());
         let seen = self.env.online_connection();
-        let changed = seen != self.model.online_conn;
+        let session = self.env.online_session();
+        let changed = seen != self.model.online_conn || session != self.model.online_session;
         self.model.online_conn = seen;
+        self.model.online_session = session;
         changed
     }
 

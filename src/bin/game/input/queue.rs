@@ -221,6 +221,31 @@ impl Game {
                 text.chars().for_each(|c| m.char(c));
             }
         }
+        // The LAN tab's join code box (online play on): typed text, and with On-Screen Keys and Paste on, Tab and paste.
+        if matches!(self.mode, Mode::Menu(Menu::LanOnline(_))) {
+            if self.settings.enh.pad.text_entry && !repeat {
+                let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+                let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                    || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+                if code == KeyCode::Tab {
+                    self.lan_online_toggle_keys();
+                    self.platform.keys.insert(code);
+                    return;
+                }
+                if paste {
+                    if let Some(t) = clipboard_text() {
+                        self.lan_online_paste(&t);
+                    }
+                    self.platform.keys.insert(code);
+                    return;
+                }
+            }
+            if code == KeyCode::Backspace {
+                self.lan_online_type(true, None);
+                return;
+            }
+            self.lan_online_type(false, text);
+        }
         // UG_LS_Splash: WM_CHAR (0x5CCD7B) goes to the cheat codes' input
         // (0x55DBE0 → 0x57B8C0).
         if matches!(self.mode, Mode::Menu(Menu::Splash(_)))
