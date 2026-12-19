@@ -877,7 +877,15 @@ expect pass scope-build-script-all scope_case crates/ob-sim/build.rs -- '^SCOPE_
 expect pass scope-shader-all scope_case crates/ob-render/src/shaders/x.wgsl -- '^SCOPE_MODE=all'
 expect pass scope-fixture-all scope_case tests/fixtures/a.bin -- '^SCOPE_MODE=all'
 expect pass scope-checks-script-all scope_case scripts/checks/checks.sh crates/ob-studio/src/lib.rs -- '^SCOPE_MODE=all'
-expect pass scope-doc-all scope_case docs/testing.md -- '^SCOPE_MODE=all'
+# Documentation no code reads (scope.py doc_kind): no affected crate, no build and no test (SCOPE_NONE); a page a test reads
+# counts for the crates that name it; a data folder, a text file or a page named nowhere else stays "all".
+expect pass scope-doc-unread-none scope_case docs/developing/checks.md ARCHITECTURE.md README.md -- '^SCOPE_MODE=scoped' '^SCOPE_NONE=1' "^SCOPE_TEST=''" "^SCOPE_RUN=''" 'scope: none \(only documentation'
+expect pass scope-doc-read-by-test scope_case docs/modding/studio.md -- '^SCOPE_NONE=0' '^SCOPE_TEST=.*ob-studio-gui' '!^SCOPE_TEST=.*ob-sim'
+expect pass scope-doc-image-none scope_case docs/screenshots/x.png docs/chase-240sx.png -- '^SCOPE_NONE=1'
+expect pass scope-doc-with-code scope_case docs/developing/checks.md crates/ob-studio/src/lib.rs -- '^SCOPE_NONE=0' "^SCOPE_TEST='ob-studio ob-studio-gui'"
+expect pass scope-doc-evidence-all scope_case docs/evidence/x/notes.md -- '^SCOPE_MODE=all'
+expect pass scope-doc-text-file-all scope_case docs/playing/x.txt -- '^SCOPE_MODE=all'
+expect pass scope-doc-with-script-all scope_case docs/developing/checks.md scripts/checks/gate.sh -- '^SCOPE_MODE=all'
 expect pass scope-unknown-file-all scope_case somewhere/else.rs -- '^SCOPE_MODE=all'
 expect pass scope-empty-diff-all scope_case -- '^SCOPE_MODE=all'
 # CHECKS_SCOPE=all forces the full run, whatever the diff.

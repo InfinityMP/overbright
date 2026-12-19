@@ -866,8 +866,32 @@ without the developer harness): the Studio tests that record runs start it from 
 **Everything runs** (scope `all`) when: `CHECKS_SCOPE=all`; the diff is empty; the checkout is on `master`, `main` or a
 `release*` branch; the base is a folder; or any changed file is not a `.rs` file in a crate's `src/`, `tests/` or
 `examples/`: a `Cargo.toml`, `Cargo.lock`, `build.rs`, `build_support/`, a shader, a test fixture, anything under `scripts/`
-(`scripts/checks/**` included), a doc, a root file. `checks.sh full` (the nightly, the release gates) is never scoped, and
+(`scripts/checks/**` included), a root file, a non-Markdown file of `docs/`, anything of `docs/evidence/` or
+`docs/modding/asset-format/`. (Documentation no code reads is the exception, next section.) `checks.sh full` (the nightly, the release gates) is never scoped, and
 `checks.sh` without `CHECKS_BASE` (which `gate.sh` sets to its base) runs everything. **Merge gates set `CHECKS_SCOPE=all`.**
+
+**Documentation that no code reads** does not widen the scope. A Markdown page of `docs/` or of the repository root
+(`ARCHITECTURE.md`, `README.md`, `BUILDING.md`, ...) and a picture of `docs/` cannot change a build or a test unless some Rust
+code opens it, so `scope.py` (`doc_kind`, `doc_readers`) counts it only for the crates whose code names it, not as a
+safety trigger. Rust files are scanned without their comment lines; a doc is named by
+
+- its repository path (`docs/modding/studio.md`, with any `../` before it: `include_str!`, `read_to_string(".../docs/x.md")`),
+- a folder above it with at least two parts, followed by a quote or `/{` (`"docs/modding/asset-format"`, `docs/x/{name}`),
+- its file name, when no other tracked file has that name (`.join("../../docs").join("troubleshooting.md")`),
+- for a root file: `../NAME` anywhere, or `"NAME"` in the root package's code.
+
+The affected set is then those crates and, as always, everything that depends on them (`docs/modding/studio.md`: Studio's
+GUI tests compare it with the editor; `docs/developing/room-protocol.md`: the protocol crate's spec test; `docs/troubleshooting.md`:
+the core and launcher crates). A page named by a Rust file that belongs to no crate (a build script, `fuzz/`, a probe) is "all".
+A page no code names (almost every page: `docs/developing/checks.md`, `ARCHITECTURE.md`, `docs/modding/README.md`, ...) affects
+no crate: `scope.py` prints `SCOPE_NONE=1` and the line `scope: none (only documentation no code reads: ...)`; `checks.sh`
+then runs no build and no test (`tests: skipped (scope: documentation only)`), the parity is left out, and every lint step
+still runs (provenance, evidence, crate layers, layering, `docs_later`, the Studio checks, the importer tests, ...), because a
+doc change is what those lints read. Mixed with a code file, the doc counts as above and the code decides the rest; mixed with
+a script, a manifest or any other safety trigger, everything runs. `docs/evidence/**` and `docs/modding/asset-format/**`
+(tests read their data, and build paths in them with `format!`) and every non-Markdown, non-picture file (`.txt`, `.tsv`,
+`.json`) stay safety triggers. When unsure, widen: a new way for a test to open a doc that the four forms above miss must be
+added to `doc_readers` (the cases are in `scripts/tests/test_scope.py` and `selfcheck.sh scope`).
 
 The scope is printed as `scope: ...` at the top of `checks.txt`, on the `CHECKS:` line, and at the end of the `GATE:` line, e.g.
 `scope: ob-studio, ob-studio-gui (affected) - game binary checks (selftest, prepare, shots, flows) skipped: no affected crate - parity skipped: no affected crate`

@@ -132,7 +132,7 @@ say "checks $SET $(date -Is) repo $REPO target $CARGO_TARGET_DIR profile $CK_PRO
 # to its base) runs the tests of the changed crates and of the crates that depend on them, and the parts that read them;
 # CHECKS_SCOPE=all, a safety trigger (manifest, lock file, build script, shader, fixture, script or doc), or no base runs everything.
 # The full set (the nightly, the release gates) is never scoped.
-SCOPE_MODE=all; SCOPE_RUN=""; SCOPE_TEST=""; SCOPE_LINE="scope: all (no base given)"
+SCOPE_MODE=all; SCOPE_RUN=""; SCOPE_TEST=""; SCOPE_NONE=0; SCOPE_LINE="scope: all (no base given)"
 if [ "$SET" = fast ] && [ -n "${CHECKS_BASE:-}" ] && [ "${CHECKS_SCOPE:-}" != all ]; then
   SCOPE_OUT=$(python3 -I "$HERE/scope.py" --repo "$REPO" --base "$CHECKS_BASE") && eval "$SCOPE_OUT" || { SCOPE_MODE=all; SCOPE_LINE="scope: all (scope.py failed)"; }
 elif [ "$SET" != fast ]; then SCOPE_LINE="scope: all ($SET set)"
@@ -154,7 +154,9 @@ NSHOTS=0; NBAD=0; NDIFF=0; NEWNONDET=""; NPREV=""
 bad_log() { local n; n=$(ck_bad "$O/$1.log"); [ "$n" = 0 ] || { say "  $1: $n panic/validation lines"; fail "$1 (panic/validation)"; }; }
 
 # ---- build -------------------------------------------------------------------
-if [ -z "${SKIP_BUILD:-}" ]; then
+# SCOPE_NONE=1 (scope.py: the diff holds only documentation no code reads): no build and no test run; the lints below do.
+if [ "$SCOPE_NONE" = 1 ]; then say "build, tests: not run (scope: only documentation that no code reads changed)"; TESTS="skipped (scope: documentation only)"
+elif [ -z "${SKIP_BUILD:-}" ]; then
   BL=$(step_limit 3600)
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then BARGS=(--bins --examples --features dev-harness)
   else
@@ -189,7 +191,7 @@ fi
 # ---- cargo test --------------------------------------------------------------
 # --no-fail-fast: every test binary runs. The total counts every "test result" line; a binary that
 # started ("Running" / "Doc-tests") without a result line crashed (signal, abort) and fails the step.
-if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
+if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; then
   # The tests run with the player's own folders hidden behind empty ones (home_mask.sh: a user + mount namespace),
   # so a test that resolves them anyway writes nothing real, and the step fails when anything landed there.
   TL=$(step_limit 3600)
@@ -229,7 +231,7 @@ fi
 # A world state file restored in a new process runs on bit for bit: every world flow of the rate gate at 30, 60, 120,
 # 200 fps and a jittered schedule. With the tests, when they reach the world crate (scoped: ob-world among them).
 SNAP_ON=0
-if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ]; then
+if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; then
   if [ "$SCOPE_MODE" = all ] || [ -z "$SCOPE_TEST" ]; then SNAP_ON=1; else case " $SCOPE_TEST " in *" ob-world "*) SNAP_ON=1 ;; esac; fi
 fi
 if [ "$SNAP_ON" = 1 ]; then
