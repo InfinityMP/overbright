@@ -116,7 +116,7 @@ fn the_decoders_never_panic_and_accept_only_what_they_would_write() {
 
 #[test]
 fn a_name_that_is_not_native_text_is_neither_said_nor_taken() {
-    for bad in ["", " lead", "trail ", "tab\there", "new\nline", "\u{a0}", "\u{ad}", "caf\u{20ac}", "\u{202e}rtl", &"x".repeat(25), "emoji \u{1f697}"] {
+    for bad in ["", " lead", "trail ", "tab\there", "new\nline", "\u{a0}", "\u{ad}", "caf\u{20ac}", "\u{202e}rtl", &"x".repeat(25), "emoji \u{1f697}", "a^b"] {
         let a = Answer { nonce: [0; 8], info: info(Some(bad)) };
         assert_eq!(encode_answer(&a), None, "{bad:?} was said");
         // And a received answer that carries it is refused.

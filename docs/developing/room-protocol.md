@@ -140,7 +140,10 @@ Every text that crosses the network in this protocol (player, room and game name
 `LetRejoin`, the reasons of `Refused(Other)` and `Kicked(Other)`) holds only characters the native front-end fonts
 draw: U+0020 to U+007E and U+00A1 to U+00FF without U+00AD. Traced from the shipped fonts (LANGUAGES/English.bin, chunk
 0x30201: font_arial, conduitmditc_tt14i and font_conduitmditctt38bi have glyphs for U+0020 to U+007E and U+00A0 to
-U+00FF). The no-break space and the soft hyphen are left out (a name made of them could pass for another). No control
+U+00FF). The no-break space and the soft hyphen are left out (a name made of them could pass for another). `^` is left
+out too: the front end's string drawing (0x51C110) starts a new line at `^` as at a line break, so a name holding one
+would break the line wherever it is drawn (traced: the original's own entry filter, 0x4FF310, takes no `^` in any box
+kind, so no native name holds one). One rule for every remote text, chat included. No control
 characters, no line breaks, no direction overrides, no zero-width characters, nothing outside Latin-1. Names are not
 empty and have no space at either end. A receiver draws remote text as text only: never a link, a command or markup.
 The hello's build string keeps the old rule (no control characters), because a build of another version must reach the
@@ -273,9 +276,8 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
 - **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it
   never receives a chat line or a mute list, and its `Chat` is refused (`ChatRefused(Off)`); so is every `Chat` on a
   server that offers no chat.
-- **The line.** `Chat { text }`: 1 to `CHAT_CHARS` (120) characters, each one the native font draws (the remote text
-  rule above) and not `^`, the native text's line break (the front end's string drawing, 0x51C110, starts a new line
-  at `^` as at a line break): one line of text, no codes. No space at either end, no two spaces in a row. The decoder
+- **The line.** `Chat { text }`: 1 to `CHAT_CHARS` (120) characters, each one the native font draws and not `^` (the
+  remote text rule above, which is the same for every text): one line of text, no codes. No space at either end, no two spaces in a row. The decoder
   refuses anything else (a malformed message: a strike, and `max_strikes` of them remove the client), so the server
   relays only clean lines. A game cleans what its player typed before sending (`ob_net_proto::chat_clean`: control
   characters, line breaks, direction marks, zero-width and other characters the font does not draw are dropped, runs

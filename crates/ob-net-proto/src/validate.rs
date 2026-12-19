@@ -28,8 +28,17 @@ pub fn native_glyph(c: char) -> bool {
     matches!(c, '\u{20}'..='\u{7E}' | '\u{A1}'..='\u{FF}') && c != '\u{AD}'
 }
 
-/// Remote text of the room protocol (version 4): at most `max_chars` characters, each one the native font draws
-/// ([`native_glyph`]); no control characters, no line breaks, nothing outside Latin-1.
+/// Whether `c` may stand in any remote text: a [`native_glyph`] that is not `^`. The front end's string drawing
+/// (0x51C110) starts a new line at `^` as at `\n`, so a remote name holding one would break the line wherever it is
+/// drawn. The original's own text boxes cannot type `^` either (traced: the entry's character filter, 0x4FF310, takes
+/// letters and digits, a few punctuation marks per kind and the table at 0x7FA3D0, none of them `^`), so no native
+/// name holds one and the rule costs nothing.
+pub fn remote_glyph(c: char) -> bool {
+    native_glyph(c) && c != '^'
+}
+
+/// Remote text of the room protocol (version 4): at most `max_chars` characters, each one a [`remote_glyph`]; no
+/// control characters, no line breaks (and no `^`, the native line break), nothing outside Latin-1.
 pub(crate) fn remote_text_ok(s: &str, max_chars: usize, allow_empty: bool) -> Result<(), &'static str> {
     // Each allowed character is at most 2 bytes: a longer string is out without counting.
     if s.len() > max_chars * 2 {
@@ -39,17 +48,15 @@ pub(crate) fn remote_text_ok(s: &str, max_chars: usize, allow_empty: bool) -> Re
     if n > max_chars || (!allow_empty && n == 0) {
         return Err("text length");
     }
-    if !s.chars().all(native_glyph) {
+    if !s.chars().all(remote_glyph) {
         return Err("character the native font does not draw");
     }
     Ok(())
 }
 
-/// Whether `c` may stand in a chat line: a [`native_glyph`] that is not `^`, the native text's line break (the
-/// front end's string drawing, 0x51C110, starts a new line at `^` as at `\n`): a line of chat is one line of text,
-/// with no codes.
+/// Whether `c` may stand in a chat line: the protocol's one rule for remote text ([`remote_glyph`]).
 pub fn chat_glyph(c: char) -> bool {
-    native_glyph(c) && c != '^'
+    remote_glyph(c)
 }
 
 /// A chat line as the protocol takes it: every character a [`chat_glyph`] (control characters, line breaks and

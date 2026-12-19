@@ -27,7 +27,7 @@ pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
-pub use validate::{Validate, chat_clean, chat_glyph, native_glyph};
+pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph};
 
 /// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
 /// exchange carries it too), with words that say which side is older ([`version_words`]).

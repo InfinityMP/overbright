@@ -328,6 +328,18 @@ mod tests {
         assert!(" -_.:é\u{16}".chars().all(|c| !r.accepts(c)));
     }
 
+    /// `^` is the front end's line break in drawn text (0x51C110). The original's entry filter (0x4FF310) takes no `^`
+    /// in any kind (traced), and none of our boxes does either, typed, pasted or with the on-screen keys: a name
+    /// typed here never breaks a line where it is drawn.
+    #[test]
+    fn no_box_takes_the_native_line_break() {
+        for r in [TextRules::NAME, TextRules::GAME_NAME, TextRules::ADDRESS, TextRules::JOIN_CODE] {
+            assert!(!r.accepts('^'), "{r:?}");
+            assert_eq!(r.paste("a^b", 0).contains('^'), false, "{r:?}");
+            assert!(OnScreenKeys::new(r).rows().iter().flatten().all(|k| k.action != KeyAction::Char('^')), "{r:?}");
+        }
+    }
+
     #[test]
     fn paste_keeps_what_each_box_takes() {
         assert_eq!(TextRules::NAME.paste("  Ray Z-1 \r\nsecond", 0), "RayZ1");

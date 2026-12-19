@@ -111,6 +111,9 @@ impl OnlineConfig {
             if name.is_empty() || name.chars().count() > 24 {
                 return Err("online: the player name is empty or longer than 24 characters".to_string());
             }
+            if !name.chars().all(ob_net_proto::remote_glyph) {
+                return Err("online: the player name holds ^ or a character the game's font does not draw".to_string());
+            }
             let role = match (join, host) {
                 (Some(_), Some(_)) => return Err("online: host and join together".to_string()),
                 (Some(code), None) => Role::Join(JoinTarget::parse(&code).map_err(|e| format!("online: {e}"))?),
@@ -1501,6 +1504,15 @@ mod tests {
         assert!(OnlineConfig::from_vars(vars(&[])).is_none());
         assert!(OnlineConfig::from_vars(vars(&[(env::NAME, "Ann")])).is_none(), "a name alone asks for nothing");
         assert!(OnlineConfig::from_vars(vars(&[(env::JOIN, "  ")])).is_none());
+    }
+
+    #[test]
+    fn a_player_name_with_the_native_line_break_is_refused() {
+        let code = JoinCode::with_secret("127.0.0.1:27020".parse().unwrap(), ob_net::Secret::from_bits(7)).to_text();
+        let get = |n: &str| OnlineConfig::from_vars(vars(&[(env::NAME, n), (env::JOIN, &code)])).unwrap();
+        assert!(get("Ann").is_ok());
+        assert!(get("Zo\u{e9}").is_ok());
+        assert!(get("a^b").is_err(), "^ breaks a line wherever the name is drawn");
     }
 
     #[test]
