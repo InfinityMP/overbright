@@ -75,7 +75,10 @@ fn without_the_opt_in_the_front_end_sits_the_race_out() {
 fn the_front_end_loads_the_rooms_race_and_starts_it_on_the_go_time() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (mut game, mut bot, dir) = host_in_front_end("on");
-    game.online_play.from_front_end = true;
+    // The lobby's screen (the LAN tab's online screen stands for the Game Room until #749) and its entry.
+    let now = game.now();
+    game.mode = game.lan_online_open(now);
+    game.online_lobby_enter();
     let setup = circuit(&mut game);
     // The room learns that this game can be loaded from the front end (#767: the server loads only those).
     assert!(

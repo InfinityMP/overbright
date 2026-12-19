@@ -485,34 +485,49 @@ fn the_game_hosts_a_sprint_with_a_bot() {
 
 /// What one online sprint start looked like at one display rate.
 #[derive(Debug)]
-struct StartAt {
-    fps: u32,
+pub(super) struct StartAt {
+    pub(super) fps: u32,
+    /// A lobby race (#751): the tick the game released the Start's countdown on, as the server time that tick stands
+    /// for less the countdown's end, in microseconds (0 to a tick: released on the first tick at or after its end).
+    pub(super) countdown_late_us: Option<i64>,
     /// Ticks from the tick the game learned the go time to the tick the race was released on.
-    held_ticks: u64,
+    pub(super) held_ticks: u64,
     /// The seconds the race had to wait from learning the go time (as the game worked it out).
-    need_s: f64,
+    pub(super) need_s: f64,
     /// The server clock at the first tick the race clock read 0 (green), minus the go time, in milliseconds.
-    green_err_ms: f64,
+    pub(super) green_err_ms: f64,
     /// The race clock at that tick.
-    clock_at_green: f32,
+    pub(super) clock_at_green: f32,
     /// The race clock `1 s` of ticks after the green.
-    clock_after: f32,
+    pub(super) clock_after: f32,
     /// The longest frame between learning the go time and the green, in milliseconds (the ticks of a frame are seen
     /// when it is drawn, so the green is seen up to a frame late).
-    longest_frame_ms: f64,
+    pub(super) longest_frame_ms: f64,
 }
 
 /// Hosts a race of `mode` (laps for the lapped modes) in the real game with a bot, drawing at `fps` (the world ticks on its own fixed cadence, so a
 /// frame holds 0, 1 or more ticks), and records when the held race is released against the server's go time.
 /// `stall_ms`: the game stops for that long right after the guest says it is ready, so the go time arrives while
 /// the game is away and the frame after holds many ticks at once (as after a slow frame).
-fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
-    let dir = std::env::temp_dir().join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}", std::process::id()));
+///
+/// `lobby` (#751): the game hosts from the lobby's screen in the front end (no world loaded) instead of free roam,
+/// stages the race, the guest marks itself ready and the host presses Start; the server's countdown then loads it.
+pub(super) fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool) -> StartAt {
+    let dir = std::env::temp_dir().join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
     game.quick.car = Some("350Z".into());
-    game.race_flow.quick_free_run = true;
-    game.explore(None).unwrap();
+    if lobby {
+        // The lobby query's port of this run's own (runs go side by side; no broadcast on the real one).
+        let quiet = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
+        game.drop_drive();
+        let now = game.now();
+        game.mode = game.lan_online_open(now);
+    } else {
+        game.race_flow.quick_free_run = true;
+        game.explore(None).unwrap();
+    }
     let cfg = OnlineConfig {
         name: "Host".into(),
         role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
@@ -546,6 +561,7 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
         green: Option<(f64, f32)>,
         green_tick: u64,
         after: Option<f32>,
+        countdown_late_us: Option<i64>,
     }
     let mut seen = Seen::default();
     let mut play = |game: &mut Game, bot: &mut Bot, secs: f32, done: &mut dyn FnMut(&Game, &Bot, &Seen) -> bool| {
@@ -562,6 +578,12 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
             }
             game.step_for_each(elapsed.as_secs_f32(), |g, _| {
                 let tick = g.next_tick();
+                if let Some(c) = g.online_lobby_countdown()
+                    && c.released
+                    && seen.countdown_late_us.is_none()
+                {
+                    seen.countdown_late_us = Some(g.online_tick_time_us() as i64 - c.release_us as i64);
+                }
                 match g.online_play.stage {
                     Stage::Armed { go_at_us, lead, arm_us, .. } if seen.arm_tick.is_none() => {
                         seen.arm_tick = Some(tick);
@@ -591,21 +613,30 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
         }
         false
     };
+    // In the front end the host has no car on the road for the guest to draw.
     assert!(play(&mut game, &mut bot, 30.0, &mut |g, b, _| g.online.active()
         && g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)
-        && b.players.drawn().count() == 1));
+        && (lobby || b.players.drawn().count() == 1)));
     let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
     let kind = crate::online_race::race_mode(mode).unwrap();
     let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
-    game.online_play.net.as_ref().unwrap().pick_race(setup);
+    if lobby {
+        lobby_start(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
+    } else {
+        game.online_play.net.as_ref().unwrap().pick_race(setup);
+    }
     assert!(play(&mut game, &mut bot, 40.0, &mut |g, b, _| matches!(g.mode, Mode::Race(_))
         && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))));
     bot.net.race_ready();
     std::thread::sleep(Duration::from_millis(stall_ms));
     assert!(play(&mut game, &mut bot, 60.0, &mut |_, _, s| s.after.is_some()), "the race started at {fps} fps");
     let (green_err_ms, clock_at_green) = seen.green.unwrap();
+    if lobby {
+        assert!(game.online_play.from_lobby, "the race came from the lobby");
+    }
     let out = StartAt {
         fps,
+        countdown_late_us: seen.countdown_late_us,
         held_ticks: seen.run_tick.unwrap() - seen.arm_tick.unwrap(),
         need_s: seen.need_s,
         green_err_ms,
@@ -618,27 +649,79 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
     out
 }
 
+/// The lobby's way to a race (#751), from a host on the lobby's screen with a guest bot: the game enters the lobby
+/// (the room learns it can be loaded there), stages the race, the guest marks itself ready, the host presses Start
+/// (the Game Room's Start calls the same), and the server's countdown loads it: until the race is loaded and held.
+pub(super) fn lobby_start(
+    game: &mut Game,
+    bot: &mut Bot,
+    setup: RaceSetup,
+    play: &mut dyn FnMut(&mut Game, &mut Bot, f32, &mut dyn FnMut(&Game, &Bot) -> bool) -> bool,
+) {
+    use ob_net_proto::{Access, LobbySetup, LobbyState};
+    game.online_lobby_enter();
+    let me_loadable = |g: &Game| {
+        let n = g.online_play.net.as_ref().unwrap();
+        n.room.as_ref().is_some_and(|r| r.players.iter().any(|p| Some(p.id) == n.me && p.activity.loadable()))
+    };
+    assert!(play(game, bot, 10.0, &mut |g, _| me_loadable(g)), "the room knows the lobby's screen can be loaded");
+    game.online_lobby_stage(LobbySetup { name: "Lobby race".into(), race: setup, max_players: 8, access: Access::Open });
+    assert!(
+        play(game, bot, 10.0, &mut |g, _| g.online_play.net.as_ref().unwrap().room.as_ref().and_then(|r| r.lobby.as_ref()).is_some_and(|l| l.setup.race == setup)),
+        "the race is staged"
+    );
+    bot.net.set_ready(true);
+    let bot_id = bot.net.me.unwrap();
+    assert!(
+        play(game, bot, 10.0, &mut |g, _| g.online_play.net.as_ref().unwrap().room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == bot_id && p.state == LobbyState::Ready))),
+        "the guest is ready"
+    );
+    game.online_lobby_start();
+    assert!(play(game, bot, 10.0, &mut |g, _| g.online_lobby_countdown().is_some()), "the Start's countdown runs");
+    assert!(
+        play(game, bot, 40.0, &mut |g, b| matches!(g.mode, Mode::Race(_))
+            && matches!(g.online_play.stage, Stage::Ready { .. })
+            && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))),
+        "the lobby's race is loaded and held"
+    );
+    // The Waiting panel's rows: both racers in grid order; the host is loaded.
+    let rows = game.online_waiting_rows();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(rows.iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2]);
+    assert!(rows.iter().any(|r| r.name == "Host"), "{rows:?}");
+}
+
 /// The held start of an online race is the same at every display rate: the race is released on the tick the go
 /// time falls on (its length in ticks is the wait, whatever the frames did), the green comes at the go time, and the
 /// race clock reads the same afterwards.
 pub(super) fn the_start_is_the_same_at_every_rate(mode: screens::QrMode) {
-    // The five runs are independent (each its own game, server and folder), so they go side by side, each in its own
-    // thread holding a slot of its own (the test itself holds none, so it never waits on a slot its runs need).
     // A slow frame as the go time arrives (the last run): the ticks the next frame catches up on stand for the time
     // before it.
-    let runs: Vec<StartAt> = std::thread::scope(|s| {
-        let runs: Vec<_> = [(30, 0), (60, 0), (120, 0), (200, 0), (60, 400)]
-            .map(|(fps, stall_ms)| {
+    let runs = start_runs(mode, &[(30, 0, false), (60, 0, false), (120, 0, false), (200, 0, false), (60, 400, false)]);
+    check_starts(mode, &runs);
+}
+
+/// Start runs of `mode` at (fps, stall ms, from the lobby): independent (each its own game, server and folder), so
+/// they go side by side, each in its own thread holding a slot of its own (the caller holds none, so it never waits
+/// on a slot its runs need). The results come in the order asked.
+pub(super) fn start_runs(mode: screens::QrMode, runs: &[(u32, u64, bool)]) -> Vec<StartAt> {
+    std::thread::scope(|s| {
+        let runs: Vec<_> = runs
+            .iter()
+            .map(|&(fps, stall_ms, lobby)| {
                 s.spawn(move || {
                     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-                    race_start_at(mode, fps, stall_ms)
+                    race_start_at(mode, fps, stall_ms, lobby)
                 })
             })
-            .into_iter()
             .collect();
         runs.into_iter().map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
-    });
-    for r in &runs {
+    })
+}
+
+/// The checks of one start against its go time, and every run's race clock against the first run's.
+pub(super) fn check_starts(mode: screens::QrMode, runs: &[StartAt]) {
+    for r in runs {
         eprintln!("{mode:?} {r:?}");
         // The wait in whole ticks: the one the go time falls in (a tick is 1/60 s on average; the native pattern
         // alternates 30, 29, 31 of 1/1800 s, so allow a tick of slack).

@@ -122,6 +122,10 @@ impl Game {
         }
         self.online.detach();
         self.online_play.stage = crate::online_race::Stage::None;
+        self.online_play.lobby = false;
+        self.online_play.from_lobby = false;
+        self.online_play.left_unsaid = false;
+        self.online_play.lobby_countdown = None;
         self.online_play.hold = None;
         self.online_play.last_beat = None;
     }

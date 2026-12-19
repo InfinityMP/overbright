@@ -146,7 +146,7 @@ pub(crate) struct OnlinePlay {
     /// The other racers' runs on the track (worked out here from their poses) and the live order.
     pub(crate) order: RaceOrder,
     /// Where free roam was when the sprint began.
-    back_to: Option<(Vec3, f32)>,
+    pub(crate) back_to: Option<(Vec3, f32)>,
     /// The last car index told to the room.
     car: Option<u16>,
     /// The drift score this game reported at its finish (score races only), for the HUD's line.
@@ -154,9 +154,17 @@ pub(crate) struct OnlinePlay {
     /// The race time this game reported at its finish (ms), kept for the harness's report: the results may arrive in
     /// the frame after the report (the last finisher's, over a fast link), before a tick shows `Stage::Finished`.
     pub(crate) reported_time_ms: Option<u32>,
-    /// The room's race may also be loaded from the front end (the LAN tab's lobby, #751), not only from free roam.
-    /// Off by default: nothing sets it yet but the spike's test (#741), so today's start stays free roam only.
-    pub(crate) from_front_end: bool,
+    /// The player is in the lobby (#751): the room's race may also be loaded from the lobby's screens in the front end
+    /// (`Game::online_lobby_screen`), not only from free roam. Set by `Game::online_lobby_enter` (the Game Room calls
+    /// it when it opens, #749), cleared by `online_lobby_exit` and when the session ends. Off by default.
+    pub(crate) lobby: bool,
+    /// The race being run was loaded from the lobby's screens: it ends back in the lobby (`online_after_race`), and it
+    /// shows the Waiting panel while held.
+    pub(crate) from_lobby: bool,
+    /// The player left the held race before its go time was known: the room is told when it comes (#751).
+    pub(crate) left_unsaid: bool,
+    /// The lobby's Start countdown as this game runs it (#751): released on a simulation tick.
+    pub(crate) lobby_countdown: Option<crate::online_lobby::LobbyCountdown>,
     /// What the player chose for online play, when Online is on (the launcher's Online page sets it; `None`, the
     /// default, with Online off: the LAN tab is the original's and nothing opens). A session starts only when the
     /// player acts: the launcher's Play with a room chosen, or Host Game / Join Game in the LAN tab.
@@ -167,6 +175,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) last_beat: Option<Instant>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
+    /// The same players as the results screen lists them (#752's Event Results after a lobby race).
+    pub(crate) sat_out_lines: Vec<crate::menus::lobby_results::SatOutLine>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
@@ -188,6 +198,11 @@ impl OnlinePlay {
     /// The notice on screen now (its text), if any.
     pub(crate) fn notice(&self) -> Option<&str> {
         self.notice.as_ref().filter(|n| n.1.elapsed() < NOTICE_SHOWN).map(|n| n.0.as_str())
+    }
+
+    /// The racers' ids of the race being run, in the server's order (a racer's index is its grid slot).
+    pub(crate) fn racers(&self) -> &[u32] {
+        &self.racers
     }
 
     /// The race is held on its grid until the go time is near.
@@ -324,16 +339,45 @@ impl Game {
         {
             self.online_play.lobby_setup = None;
         }
+        self.online_lobby_tick();
         if self.online_play.setup.is_some() {
             self.online_order_tick();
         }
         // Left the race some other way (Quit from its pause): the room's race goes on without this player.
-        if matches!(self.online_play.stage, Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running)
-            && !matches!(self.mode, Mode::Race(_) | Mode::Menu(_))
-        {
-            self.online_play.stage = Stage::None;
-            self.online_end_race();
+        if self.online_left_race() {
+            self.online_race_left();
         }
+    }
+
+    /// The race is still held or running but the player is not in it any more: free roam, or a front-end screen with
+    /// no world loaded and no race paused under it (a Quit to Main Menu from the race's pause, #751; before it only
+    /// the first was seen, so a quit to the front end left the stage running and the room was never told). A race's
+    /// own pause, its photo mode and its menus keep the race (`sim.paused_race`) or the drive.
+    pub(crate) fn online_left_race(&self) -> bool {
+        if !matches!(self.online_play.stage, Stage::Ready { .. } | Stage::Armed { .. } | Stage::Running) {
+            return false;
+        }
+        match &self.mode {
+            Mode::Race(_) => false,
+            Mode::Menu(_) => self.sim.drive.is_none() && self.sim.paused_race.is_none(),
+            _ => true,
+        }
+    }
+
+    /// The player left the room's race: the room is told it did not finish (at once once the go time is known; the
+    /// server takes the report from its countdown on, so a leave while loading is said when the go time comes), and the
+    /// race is over for this game. The player stays where it went.
+    fn online_race_left(&mut self) {
+        let told = matches!(self.online_play.stage, Stage::Armed { .. } | Stage::Running);
+        if let Some(n) = self.online_play.net.as_ref()
+            && told
+        {
+            n.did_not_finish();
+        }
+        self.online_play.left_unsaid = !told;
+        self.online_play.stage = Stage::None;
+        self.online_play.from_lobby = false;
+        self.online_end_race();
     }
 
     /// The server's clock at the end of the tick being run: the clock when its frame was measured, less the real
@@ -368,17 +412,17 @@ impl Game {
     /// online race. A career or Quick Race, a shop and its scenes, the garage, a dialog, a movie, a message and
     /// every other screen are busy: loading would throw that away (`online_doing`).
     pub(crate) fn online_free_roam(&self) -> bool {
-        // The front end, no world loaded (the lobby's screens): the load is Quick Race's own from its car select.
-        if self.online_play.from_front_end && self.sim.drive.is_none() && matches!(self.mode, Mode::Menu(_)) {
+        // The lobby's screens in the front end, no world loaded: the load is Quick Race's own from its car select.
+        if self.online_lobby_screen() {
             return true;
         }
         // Already in the room's race: `online_begin_race` ignores a second load itself.
         !self.online_doing().busy()
     }
 
-    /// What the room is told this player is doing (#767): `online_doing`'s activity, except that the front end counts
-    /// as free roam while the room's race may be loaded from it (`from_front_end`, the lobby's opt-in), so the server
-    /// loads it there as the game's own check does.
+    /// What the room is told this player is doing (#767): `online_doing`'s activity, except that the lobby's screens
+    /// count as free roam (`online_lobby_screen`), so the server loads a ready player there as the game's own check
+    /// does. Inside protocol 4: no new activity.
     pub(crate) fn online_activity(&self) -> Activity {
         let doing = self.online_doing();
         if doing.busy() && self.online_free_roam() { Activity::FreeRoam } else { doing.activity() }
@@ -445,6 +489,7 @@ impl Game {
             // list shows who sat out. Back in free roam the player joins the next race.
             NetEvent::Load { .. } if !self.online_free_roam() => {
                 self.online_play.sat_out.clear();
+                self.online_play.sat_out_lines.clear();
                 let doing = self.online_doing().words();
                 self.online_play.note(format!("A race was picked: you are {doing}, so you sit this one out"));
             }
@@ -453,14 +498,17 @@ impl Game {
                 if self.online_play.net.as_ref().and_then(|n| n.me).is_some_and(|me| !racers.contains(&me)) =>
             {
                 self.online_play.sat_out.clear();
+                self.online_play.sat_out_lines.clear();
             }
             NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => {
                 self.online_play.sat_out.clear();
+                self.online_play.sat_out_lines.clear();
                 self.online_begin_race(setup, racers);
             }
             // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
             // pick in one note.
-            NetEvent::SatOut { name, activity, .. } => {
+            NetEvent::SatOut { name, car, activity } => {
+                self.online_play.sat_out_lines.push(crate::menus::lobby_results::SatOutLine { name: name.clone(), car, activity });
                 let words = Doing::of_activity(activity).words();
                 self.online_play.sat_out.push(format!("{name} is {words}"));
                 let text = self.online_play.sat_out.join(", ");
@@ -469,6 +517,11 @@ impl Game {
             // Another mode comes with its own slice: this game does not answer the load, so the server counts it out
             // of that race.
             NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),
+            NetEvent::Go { .. } if std::mem::take(&mut self.online_play.left_unsaid) => {
+                if let Some(n) = self.online_play.net.as_ref() {
+                    n.did_not_finish();
+                }
+            }
             NetEvent::Go { go_at_us } => {
                 if let Stage::Ready { lead } = self.online_play.stage {
                     self.online_play.go_at_us = Some(go_at_us);
@@ -476,20 +529,32 @@ impl Game {
                     self.online_play.stage = Stage::Armed { go_at_us, lead, arm_us, held_s: 0.0 };
                 }
             }
-            // HOOK(#751): a race the room started from the lobby ends on the original's Event Results instead of the
-            // HUD list: `self.lobby_results_open(&lines, &sat_out, self.now())` (menus/lobby_results.rs), with the
-            // players that sat it out (`NetEvent::SatOut`) as `SatOutLine`s.
+            // A race the room started from the lobby ends on the original's Event Results (#752) instead of the HUD
+            // list, with the players that sat it out; the player waited on the race for them
+            // (`online_lobby_results`).
+            NetEvent::Results { lines, .. } if self.online_lobby_waits_for_results() => {
+                self.online_play.left_unsaid = false;
+                self.online_lobby_results(lines);
+            }
             NetEvent::Results { lines, .. } => {
+                self.online_play.left_unsaid = false;
                 self.online_play.results = Some((lines, Instant::now()));
                 if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {
                     self.online_play.stage = Stage::None;
+                    self.online_play.from_lobby = false;
                 }
             }
             NetEvent::Aborted => {
                 self.online_play.note("The race was cancelled");
-                if self.online_play.holds_race() || self.online_play.stage == Stage::Running {
+                self.online_play.left_unsaid = false;
+                // A lobby racer waiting on its race for the results goes back to the lobby too.
+                if self.online_lobby_waits_for_results() {
                     self.online_play.stage = Stage::None;
-                    self.online_back_to_roam();
+                    self.online_play.from_lobby = false;
+                    self.online_lobby_home();
+                } else if self.online_play.holds_race() || self.online_play.stage == Stage::Running {
+                    self.online_play.stage = Stage::None;
+                    self.online_after_race();
                 }
             }
             NetEvent::Notice(t) | NetEvent::Closed(t) => self.online_play.note(t),
@@ -574,6 +639,8 @@ impl Game {
             return;
         };
         let reversed = setup.options & race_options::REVERSE != 0 && track.reversible;
+        self.online_play.from_lobby = self.online_lobby_screen();
+        self.online_play.left_unsaid = false;
         self.online_play.back_to = self.here();
         self.online_play.saved_qr = Some((ty, self.settings.qr[ty]));
         {
@@ -593,8 +660,7 @@ impl Game {
         if let Err(e) = self.start_race(event, true, false) {
             log::error!("online race: {e:#}");
             self.online_play.note("The race could not be loaded");
-            self.online_end_race();
-            let _ = self.explore(self.online_play.back_to);
+            self.online_after_race();
             return;
         }
         let lead = match &self.mode {
@@ -639,14 +705,14 @@ impl Game {
         race.racers.me.place_on_road(&race.route, at.truncate());
     }
 
-    fn online_end_race(&mut self) {
+    pub(crate) fn online_end_race(&mut self) {
         if let Some((ty, r)) = self.online_play.saved_qr.take() {
             self.settings.qr[ty] = r;
         }
         self.online_play.setup = None;
     }
 
-    fn online_back_to_roam(&mut self) {
+    pub(crate) fn online_back_to_roam(&mut self) {
         self.online_end_race();
         let at = self.online_play.back_to.take();
         if let Err(e) = self.explore(at) {
@@ -690,6 +756,10 @@ impl Game {
     /// `finish_race`'s first step: an online race reports the player's time and returns to free roam (the post-race
     /// screens are the single-player game's). `Some` when it took the race over.
     pub(crate) fn online_race_finished(&mut self, time: f32) -> Option<crate::update::Flow> {
+        // A lobby race already reported stands at its end until the room's results (never the offline post-race screens).
+        if self.online_lobby_waits_for_results() {
+            return Some(crate::update::Flow::Stop);
+        }
         if self.online_play.stage != Stage::Running {
             return None;
         }
@@ -716,7 +786,7 @@ impl Game {
         }
         self.online_play.stage = Stage::Finished { time_ms };
         self.online_play.results = None;
-        self.online_back_to_roam();
+        self.online_after_race();
         Some(crate::update::Flow::Stop)
     }
 
@@ -727,7 +797,7 @@ impl Game {
         }
         self.online_play.stage = Stage::DidNotFinish;
         self.online_play.results = None;
-        self.online_back_to_roam();
+        self.online_after_race();
         crate::update::Flow::Stop
     }
 
@@ -739,6 +809,7 @@ impl Game {
             return;
         }
         let Some(font) = self.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i")) else { return };
+        self.online_waiting_quads(out);
         let mut lines: Vec<(String, [f32; 4])> = Vec::new();
         const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
         const LIME: [f32; 4] = [0.75, 0.95, 0.3, 0.95];
@@ -751,10 +822,17 @@ impl Game {
             lines.push((t.clone(), LIME));
         }
         match p.stage {
+            // A lobby race shows the Waiting panel instead (`online_waiting_quads`).
+            Stage::Ready { .. } | Stage::Armed { .. } if p.from_lobby => {}
             Stage::Ready { .. } => lines.push(("Race loaded: waiting for the other players".into(), LIME)),
             Stage::Armed { go_at_us, .. } => {
                 let left = go_at_us.saturating_sub(p.net.as_ref().map_or(0, Net::server_time_us)) as f32 / 1.0e6;
                 lines.push((format!("Race starts in {left:.0} s"), LIME));
+            }
+            // A lobby race waits on the race for the room's results (the original's line, observed: lan-online-flow.md
+            // screen 9).
+            Stage::Finished { .. } | Stage::DidNotFinish if p.from_lobby => {
+                lines.push(("Waiting for final race results...".into(), LIME))
             }
             Stage::Finished { .. } if p.reported_score.is_some() => {
                 let score = p.reported_score.unwrap_or(0);

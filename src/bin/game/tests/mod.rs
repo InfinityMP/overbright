@@ -23,6 +23,9 @@ mod online_save_safety;
 mod online_front_end;
 mod lan_create;
 mod lan_lobby;
+// #751: the race from the lobby: start, leave, end.
+#[cfg(test)]
+mod online_lobby_race;
 mod online_session;
 mod dyno_audio;
 mod engine_assign;
