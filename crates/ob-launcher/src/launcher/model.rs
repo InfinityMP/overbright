@@ -2588,7 +2588,11 @@ impl Env for RealEnv {
     fn vp_probe(&self, req: VpProbeReq) -> std::sync::mpsc::Receiver<VpProbeDone> {
         let (tx, rx) = std::sync::mpsc::channel();
         let keys = super::online::keys_dir(&super::dirs::data_dir());
+        #[cfg(test)]
+        let socket = super::online::net_socket();
         let spawned = std::thread::Builder::new().name("vp-test".into()).spawn(move || {
+            #[cfg(test)]
+            let _socket = socket;
             let store = ob_net::player_key::KeyStore::new(keys);
             let r = ob_net::verified::probe(req.addr, req.pinned, Some((&store, &req.name)), std::time::Duration::from_secs(6))
                 .map_err(|e| ob_net::verified::failure_words(&e, req.addr));

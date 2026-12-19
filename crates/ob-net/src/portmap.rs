@@ -634,9 +634,9 @@ mod tests {
         let (addr, log) = fake_natpmp([203, 0, 113, 7]);
         let mut o = quick(27020, Protocol::NatPmp);
         o.natpmp_target = Some(addr);
-        let before = crate::network_attempts();
+        let before = crate::network_attempts_here();
         let m = PortMapping::open(o);
-        assert!(crate::network_attempts() > before, "the sockets are counted");
+        assert!(crate::network_attempts_here() > before, "the mapping is counted on the thread that opened it");
         // 203.0.113.0/24 is documentation space, not private: reported as public.
         assert_eq!(
             m.status(),
