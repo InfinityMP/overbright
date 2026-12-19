@@ -43,6 +43,7 @@ mod ingame_map;
 mod dialog;
 mod memcard;
 mod trial_board;
+mod lan_lobby;
 mod qr_track;
 mod engage;
 #[cfg(test)]
@@ -60,6 +61,7 @@ pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_z
 pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
 pub use trial_board::{BoardKey, BoardText, TrialBoard};
+pub use lan_lobby::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE, LOBBY_ROWS, LanLobby, LobbyAction, LobbyFocus, LobbyMode, LobbyRow, lobby_band, lobby_field};
 pub use memcard::{MC_MAIN_GROUPS, McList, McMain, McMessage, McOp, McOutcome, McStep, mc_background_quads, mc_list};
 #[cfg(test)]
 pub(crate) use memcard::caret_on;

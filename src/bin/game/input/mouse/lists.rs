@@ -91,3 +91,35 @@ impl Game {
         Ok(())
     }
 }
+
+impl Game {
+    /// PC_OL_Lobby (#747): a move over a button focuses it and a click presses it; a move over a game's row selects it,
+    /// a click on the selected row joins it; the wheel and the scroll bar's arrows step the list.
+    pub(super) fn mouse_lan_lobby(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use ob_menus::frontend::screens::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE as P, LOBBY_ROWS, LobbyFocus, lobby_band, lobby_field};
+        let now = self.now();
+        let Mode::Menu(Menu::LanLobby(l)) = &mut self.mode else { return Ok(()) };
+        if let Some(i) = (0..4).find(|&i| c.drawn(P, LOBBY_BUTTONS[i]) || c.drawn(P, LOBBY_LABELS[i])) {
+            l.hover_button(i, now);
+            if c.m.pressed {
+                return self.mouse_key(Key::Accept);
+            }
+            return Ok(());
+        }
+        if c.m.pressed && let Some(a) = (0..2).find(|&a| c.drawn(P, LOBBY_ARROWS[a])) {
+            l.step(a == 1, now);
+            return Ok(());
+        }
+        let row = (0..LOBBY_ROWS).find(|&r| c.hit(P, lobby_band(r)) || c.drawn(P, lobby_field("text", r)));
+        let Some(r) = row else { return Ok(()) };
+        if c.wheel.is_some() {
+            l.step(c.m.wheel < 0.0, now);
+            return Ok(());
+        }
+        let was = (l.focus, l.selected);
+        if l.hover_row(r, now) && c.m.pressed && was == (LobbyFocus::List, l.selected) {
+            return self.mouse_key(Key::Accept);
+        }
+        Ok(())
+    }
+}

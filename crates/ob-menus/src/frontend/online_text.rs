@@ -1,0 +1,80 @@
+//! The words of the LAN tab's online screens, kept in one shared text file (`online_text.txt`, key = text) so the
+//! lobby, its dialogs and the slices that follow (#748–#752) say things the same way and the words can be read and
+//! changed in one place. Words the original's own string table has stay in the game's language file.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// The file, built in.
+pub const FILE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/frontend/online_text.txt"));
+
+fn table() -> &'static HashMap<&'static str, &'static str> {
+    static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    TABLE.get_or_init(|| parse(FILE))
+}
+
+/// The `key = text` lines of `file` (blank lines and `#` lines skipped).
+fn parse(file: &'static str) -> HashMap<&'static str, &'static str> {
+    file.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim(), v.trim())))
+        .collect()
+}
+
+/// The text of `key` (the key itself when the file lacks it; the test below keeps that from shipping).
+pub fn get(key: &'static str) -> &'static str {
+    table().get(key).copied().unwrap_or(key)
+}
+
+/// The text of `key` with each `{name}` replaced by its value.
+pub fn fill(key: &'static str, values: &[(&str, &str)]) -> String {
+    values.iter().fold(get(key).to_string(), |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
+}
+
+/// Every key the screens use (the test checks the file has each).
+pub const KEYS: &[&str] = &[
+    "lobby.join_code",
+    "lobby.searching",
+    "lobby.empty.1",
+    "lobby.empty.2",
+    "lobby.racing",
+    "lobby.pick_row",
+    "lobby.search_failed",
+    "lobby.ping_unknown",
+    "dialog.choose",
+    "dialog.host",
+    "dialog.join",
+    "dialog.leave",
+    "dialog.back",
+    "dialog.join_button",
+    "dialog.hosting_code",
+    "dialog.hosting",
+    "dialog.joined",
+    "dialog.no_game",
+    "dialog.code",
+    "dialog.code_for",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_the_screens_use_is_here() {
+        let t = parse(FILE);
+        for k in KEYS {
+            assert!(t.get(k).is_some_and(|v| !v.is_empty()), "online_text.txt lacks {k}");
+        }
+        // Every word in the file is one the native font draws (Latin-1).
+        for v in t.values() {
+            assert!(v.chars().all(|c| u32::from(c) < 0x100), "{v:?} has a character the native font lacks");
+        }
+    }
+
+    #[test]
+    fn values_are_filled_in() {
+        assert_eq!(fill("dialog.hosting_code", &[("code", "AB-CD")]), "Hosting a game. Players join with AB-CD");
+        assert_eq!(get("lobby.join_code"), "Join code");
+    }
+}

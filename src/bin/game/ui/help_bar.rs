@@ -94,6 +94,7 @@ impl Game {
             // The search dialog (GenericDialog, pushed by the constructor)
             // stands over the bar (Wine).
             Menu::LanServers(opened, false) => (screens::help_mask("UI_PC_LAN_ServerSelect"), *opened),
+            Menu::LanLobby(l) => Self::lan_lobby_help(l),
             // In game mode 8 with the network up (0x8654A4 = 3) 0x54E6F0
             // turns bit 0x1 (Quit Game) into 0x2 (Logoff): Back, Continue,
             // Logoff under Wine. The connect dialog hides the bar; the

@@ -60,6 +60,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_online_code_keys", lan_online),
     Target::name("lan_online_busy", lan_online),
     Target::name("lan_online_notice", lan_online),
+    Target::name("lan_lobby", lan_lobby),
+    Target::name("lan_lobby_empty", lan_lobby),
+    Target::name("lan_lobby_list", lan_lobby),
+    Target::name("lan_lobby_join", lan_lobby),
+    Target::name("lan_lobby_code", lan_lobby),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -212,6 +217,66 @@ pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online
         }
     };
     l.opened = lit_dialog_opened(at);
+    l
+}
+
+/// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
+/// an open, a racing and a code game and a row selected (`lan_lobby_list`), the join code box for a picked game over it
+/// (`lan_lobby_join`) and the Join code box (`lan_lobby_code`). The games are made up: no socket opens.
+pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let at = shot_ms();
+    let lobby = lan_lobby_shot(game, cx.screen, at);
+    Ok(match cx.screen {
+        "lan_lobby_join" | "lan_lobby_code" => {
+            use crate::menus::lan_online::{LanOnline, LanPage};
+            let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
+            if cx.screen == "lan_lobby_join" {
+                let row = &lobby.rows[lobby.selected];
+                l.target = row.addr.map(|a| (a, row.name.clone()));
+            }
+            l.field.paste("K7Q2-9XMB-RT47");
+            l.lobby = Some(Box::new(lobby));
+            Mode::Menu(Menu::LanOnline(Box::new(l)))
+        }
+        _ => Mode::Menu(Menu::LanLobby(Box::new(lobby))),
+    })
+}
+
+/// The lobby a `lan_lobby_*` shot draws at `at` ms (the focused button's pulse started 400 ms before).
+pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::LanLobby {
+    use ob_net::discovery::{FoundGame, LanGame, LanPhase};
+    use ob_net_proto::{Access, RaceMode};
+    let mut l = screens::LanLobby::new(0.0);
+    l.focus_since = lit_dialog_opened(at);
+    if screen == "lan_lobby" {
+        return l;
+    }
+    let tracks: Vec<u32> = {
+        let mut t: Vec<u16> = game.game_data.career.tracks.keys().copied().collect();
+        t.sort_unstable();
+        t.into_iter().map(u32::from).collect()
+    };
+    let track = |i: usize| tracks.get(i * 7 % tracks.len().max(1)).copied().unwrap_or(0);
+    let game_at = |i: u8, name: &str, mode, racers, phase, access| FoundGame {
+        addr: std::net::SocketAddr::from(([192, 168, 1, 20 + i], 27020)),
+        game: LanGame { name: name.into(), mode, track: track(usize::from(i)), racers, max_players: 4, phase, access },
+        answer_ms: Some(1 + u32::from(i)),
+    };
+    let found = if screen == "lan_lobby_empty" {
+        Vec::new()
+    } else {
+        vec![
+            game_at(0, "Bayview Night", RaceMode::Circuit, 1, LanPhase::Waiting, Access::Open),
+            game_at(1, "Drift Kings", RaceMode::Drift, 3, LanPhase::Racing, Access::Open),
+            game_at(2, "Friends only", RaceMode::Sprint, 2, LanPhase::Waiting, Access::Code),
+            game_at(3, "Street X", RaceMode::StreetX, 4, LanPhase::Countdown, Access::Open),
+        ]
+    };
+    l.found(game.lan_lobby_rows(&found));
+    if screen != "lan_lobby_empty" {
+        l.focus = screens::LobbyFocus::List;
+        l.selected = 2.min(l.rows.len().saturating_sub(1));
+    }
     l
 }
 

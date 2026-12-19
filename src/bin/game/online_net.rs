@@ -513,6 +513,8 @@ impl Net {
                 // The session must outlive this game (#718): the server prepares its handover while everybody is connected
                 // (a reachable successor, its key's fingerprint held by every player, the meeting server's token).
                 s.config = ServerConfig { tracks, prepare_handover: true, ..ServerConfig::default() };
+                // The local network's questions (#744, #747): on the discovery port (tests: one of their own).
+                s.discovery = Some(crate::menus::lan_lobby::discovery_port());
                 if let Some(rv) = cfg.rendezvous {
                     // Registered from the listening socket, which also punches and serves the relay on the meeting
                     // server's port.
@@ -570,7 +572,7 @@ impl Net {
                     // A room code: its host answers on the local network to its room part.
                     JoinTarget::Room(room) => ob_net::discovery::join_by_room(
                         *room,
-                        ob_net::discovery::DISCOVERY_PORT,
+                        crate::menus::lan_lobby::discovery_port(),
                         std::time::Duration::from_millis(1500),
                     )
                     .map_err(|e| format!("online: {e}"))?,
@@ -691,6 +693,22 @@ impl Net {
 
     pub(crate) fn is_host(&self) -> bool {
         matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+    }
+
+    /// Host, in the room: sets up the room's lobby game (#747: what the local network's lobby query is answered with).
+    /// False (nothing sent) until the room state has come in and names this game the host: a message sent while the
+    /// connection is still being made is not delivered.
+    pub(crate) fn stage_lobby(&self, setup: ob_net_proto::LobbySetup) -> bool {
+        if !self.is_host() {
+            return false;
+        }
+        self.client.send(ClientMsg::StageSetup(setup));
+        true
+    }
+
+    /// The room's lobby game, as the last room state had it.
+    pub(crate) fn lobby(&self) -> Option<&ob_net_proto::Lobby> {
+        self.room.as_ref().and_then(|r| r.lobby.as_ref())
     }
 
     /// The other players in the room (name, in the race).

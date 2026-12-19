@@ -511,6 +511,7 @@ impl Game {
                 Menu::IspConnect { .. } => "IspConnect".to_string(),
                 Menu::LanServers { .. } => "LanServers".to_string(),
                 Menu::LanOnline { .. } => "LanOnline".to_string(),
+                Menu::LanLobby { .. } => "LanLobby".to_string(),
                 Menu::TrialBoard { .. } => "TrialBoard".to_string(),
                 Menu::EaLogin { .. } => "EaLogin".to_string(),
                 Menu::Credits { .. } => "Credits".to_string(),
@@ -776,6 +777,7 @@ impl Game {
             Mode::Menu(Menu::McMessage(..)) => self.mouse_mc_message(c),
             Mode::Menu(Menu::Dialog(..)) => self.mouse_dialog(c),
             Mode::Menu(Menu::LanOnline(_)) => self.mouse_lan_online(c),
+            Mode::Menu(Menu::LanLobby(_)) => self.mouse_lan_lobby(c),
             _ => Ok(()),
         }
     }

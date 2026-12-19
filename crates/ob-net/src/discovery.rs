@@ -153,6 +153,9 @@ pub struct LanGame {
 pub struct FoundGame {
     pub addr: SocketAddr,
     pub game: LanGame,
+    /// How long its answer took to come back to [`find_games`], ms (the lobby's Connection column); None when read
+    /// without a query (`decode_game`).
+    pub answer_ms: Option<u32>,
 }
 
 const PHASE_MASK: u8 = 0x03;
@@ -261,7 +264,7 @@ pub fn decode_game(answer: &[u8], nonce: [u8; 4], from: SocketAddr) -> Option<Fo
     let name: String = answer[GAME_ANSWER_FIXED..].iter().map(|b| char::from(*b)).collect();
     let access = if state & CODE_FLAG != 0 { Access::Code } else { Access::Open };
     let game = LanGame { name, mode, track, racers, max_players, phase, access };
-    game_ok(&game).then(|| FoundGame { addr: SocketAddr::new(from.ip(), port), game })
+    game_ok(&game).then(|| FoundGame { addr: SocketAddr::new(from.ip(), port), game, answer_ms: None })
 }
 
 /// Whether an address is one of a local network or this machine (IPv4 private ranges, link-local, loopback; IPv6
@@ -382,7 +385,8 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
     for to in [Ipv4Addr::BROADCAST, Ipv4Addr::LOCALHOST] {
         let _ = s.send_to(&q, SocketAddr::new(IpAddr::V4(to), port));
     }
-    let end = Instant::now() + wait;
+    let asked = Instant::now();
+    let end = asked + wait;
     let mut found: Vec<FoundGame> = Vec::new();
     let mut buf = [0u8; READ_LEN];
     while let Some(left) = end.checked_duration_since(Instant::now()) {
@@ -396,13 +400,23 @@ pub fn find_games(port: u16, wait: Duration) -> Result<Vec<FoundGame>, NetError>
         if !private_address(from) {
             continue;
         }
-        if let Some(g) = decode_game(&buf[..n], nonce, from)
+        if let Some(mut g) = decode_game(&buf[..n], nonce, from)
             && !found.iter().any(|f| f.addr == g.addr)
             && found.len() < MAX_FOUND_GAMES
         {
+            g.answer_ms = Some(u32::try_from(asked.elapsed().as_millis()).unwrap_or(u32::MAX));
             found.push(g);
         }
     }
+    // A host on this machine answers both the broadcast (from its network address) and the question to this machine
+    // (from loopback): the same game twice. The loopback answer goes when another address gave the same answer on the
+    // same port.
+    let dup = |f: &FoundGame| {
+        f.addr.ip().is_loopback() && found.iter().any(|o| !o.addr.ip().is_loopback() && o.addr.port() == f.addr.port() && o.game == f.game)
+    };
+    let keep: Vec<bool> = found.iter().map(|f| !dup(f)).collect();
+    let mut k = keep.into_iter();
+    found.retain(|_| k.next().unwrap_or(true));
     Ok(found)
 }
 
