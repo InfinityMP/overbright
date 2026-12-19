@@ -121,12 +121,15 @@ fn accept_makes_the_agents_edit_as_one_step_and_reject_does_not() {
     }
     assert_eq!(s.agents.line(), Line::Suggestion(0));
     press(&mut s, egui::Key::Enter);
-    let until = Instant::now() + Duration::from_secs(30);
-    while s.agents.data.as_ref().is_some_and(|x| x.suggestions.len() == 2) && Instant::now() < until {
+    // Wait for the page's own answer (the edit runs on a thread of its own and answers once the suggestion is
+    // marked), not for a file that is written before the mark.
+    assert!(s.agents.is_running(), "Enter started the edit");
+    let until = Instant::now() + Duration::from_secs(120);
+    while s.agents.is_running() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
         frames(&mut s, (1280, 800), 1.0, 1);
-        s.agents.load(Some(FOLDER));
     }
+    assert!(!s.agents.is_running(), "the edit did not finish");
     let made = steps(&d);
     assert_eq!(made.len(), 2, "{made:?} {:?}", s.agents.note);
     assert_eq!(made[1].0, "overbright-studio (MCP, test-agent)");

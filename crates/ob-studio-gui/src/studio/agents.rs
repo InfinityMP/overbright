@@ -274,6 +274,11 @@ impl Page {
         self.running = Some((id, rx));
     }
 
+    /// A suggestion is being made (on a thread of its own).
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
     /// Take in the answer of a suggestion being made, if it has come.
     pub fn poll(&mut self) {
         let Some((_, rx)) = &self.running else { return };
