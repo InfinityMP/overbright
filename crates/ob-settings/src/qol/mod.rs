@@ -77,6 +77,29 @@ impl Drop for TestGlobals {
 mod tests {
     use super::*;
 
+    /// The save options a thread put in force stay its own: another thread applying its Enhancements (another
+    /// game in the same process: the tests run several) does not change how this thread's saves are written.
+    #[test]
+    fn the_save_options_a_thread_applied_are_its_own() {
+        for (durable, keep) in [(true, 3u8), (false, 0)] {
+            let mut mine = Enhancements::default();
+            mine.durable_saves = durable;
+            mine.save_backups = keep;
+            mine.apply();
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let mut other = Enhancements::default();
+                    other.durable_saves = !durable;
+                    other.save_backups = 5;
+                    other.apply();
+                    assert_eq!((durable_saves(), save_backups()), (!durable, 5), "the other thread's own");
+                });
+            });
+            assert_eq!((durable_saves(), save_backups()), (durable, usize::from(keep)), "this thread's own");
+        }
+        Enhancements::default().apply();
+    }
+
     /// The GPU class from the adapter; the presets follow it (High = the
     /// presets as measured before the GPU classes), a class never touches Original or Clean,
     /// never turns a row on that the High preset has off, and every class's
