@@ -221,6 +221,15 @@ pub struct ServerConfig {
     /// playing gets here. 0: off (the default; a game that hosts keeps its players however quiet). `ob-server` runs
     /// with 60 s.
     pub idle_timeout_us: u64,
+    /// Run the shared world (#759, [`features::WORLD`]): free roam with no host, in instances. A game that hosts has
+    /// none (default off); `ob-server --world` runs one.
+    pub world: bool,
+    /// Players one world instance takes (`ob-server --world-capacity`). No fixed cap in the project; the protocol
+    /// carries it as a `u16`. Default 64.
+    pub world_capacity: usize,
+    /// World instances the server runs at most (`ob-server --world-instances`): when every one is full, the server is
+    /// full for world joiners. Default 4. The server's `max_players` counts world players too.
+    pub world_instances: usize,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -243,6 +252,9 @@ impl ServerConfig {
         }
         if !self.game_rooms {
             bits &= !features::GAME_ROOMS;
+        }
+        if !self.world {
+            bits &= !features::WORLD;
         }
         bits
     }
@@ -295,6 +307,9 @@ impl Default for ServerConfig {
             player_burst_bytes: 16 * 1024,
             max_message: MAX_CONTROL,
             idle_timeout_us: 0,
+            world: false,
+            world_capacity: 64,
+            world_instances: 4,
         }
     }
 }
@@ -391,7 +406,7 @@ pub(crate) struct Player {
     pub token: [u8; 16],
     pub profile: Profile,
     pub room: String,
-    say: Bucket,
+    pub(crate) say: Bucket,
     /// Flags in this stay in the room, and when the last one was.
     pub flags: u32,
     pub last_flag_us: u64,
@@ -446,6 +461,25 @@ pub(crate) struct Room {
     pub countdowns: u32,
     /// The host's chat mutes, oldest first: the player's number and the key it chatted under.
     pub muted: Vec<(u32, Option<[u8; 32]>)>,
+    /// A shared world instance (#759) by its number: no host, no lobby, no race, no room state.
+    pub world: Option<u16>,
+}
+
+impl Room {
+    pub(crate) fn new(name: String, host: u32) -> Self {
+        Room {
+            name,
+            players: Vec::new(),
+            host,
+            race: None,
+            barred: Vec::new(),
+            handover: None,
+            lobby: None,
+            countdowns: 0,
+            muted: Vec::new(),
+            world: None,
+        }
+    }
 }
 
 pub(crate) struct Reservation {
@@ -533,6 +567,12 @@ impl Hub {
 
     pub fn room_count(&self) -> usize {
         self.rooms.len()
+    }
+
+    /// Rooms that count against `max_rooms`: every room but the shared world's instances (#759), which have a cap of
+    /// their own (`world_instances`).
+    pub(crate) fn named_rooms(&self) -> usize {
+        self.rooms.values().filter(|r| r.world.is_none()).count()
     }
 
     pub fn conn_count(&self) -> usize {
@@ -625,6 +665,48 @@ impl Hub {
         self.send(cid, ServerMsg::Kicked(reason));
         self.out.push(Out::Close(cid));
         self.remove_conn(cid, now, true);
+    }
+
+    pub(crate) fn refuse_conn(&mut self, cid: ConnId, why: RefuseReason, now: u64) {
+        self.refuse(cid, why, now)
+    }
+
+    pub(crate) fn conn_resume_only(&self, cid: ConnId) -> bool {
+        self.conns.get(&cid).is_some_and(|c| c.resume_only)
+    }
+
+    pub(crate) fn set_joined(&mut self, cid: ConnId, pid: u32) {
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.stage = Stage::Joined(pid);
+        }
+    }
+
+    /// A new player with fresh allowances and token.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_player(&mut self, id: u32, cid: ConnId, profile: Profile, room: String, slot: u8, features: u32, now: u64) -> Player {
+        let c = &self.cfg;
+        let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
+        let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
+        let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
+        Player {
+            id,
+            conn: cid,
+            token: fresh_token(),
+            profile,
+            room,
+            say,
+            flags: self.carried_flags.remove(&id).unwrap_or(0),
+            last_flag_us: 0,
+            reach: None,
+            slot,
+            ready: false,
+            results: false,
+            lobby,
+            features,
+            chat,
+            activity: Activity::FreeRoam,
+            activity_unsent: false,
+        }
     }
 
     fn refuse(&mut self, cid: ConnId, why: RefuseReason, now: u64) {
@@ -832,7 +914,9 @@ impl Hub {
             (Stage::Greeted, ClientMsg::Join { room, profile, resume, features }) => {
                 self.join(cid, room, profile, resume, features & self.offered_features(), now)
             }
-            (Stage::Joined(_), ClientMsg::Join { .. }) => self.refuse(cid, RefuseReason::Protocol, now),
+            (Stage::Joined(_), ClientMsg::Join { .. } | ClientMsg::JoinWorld { .. }) => {
+                self.refuse(cid, RefuseReason::Protocol, now)
+            }
             // Game rooms (version 5, games.rs): made and joined from outside a room; listed from anywhere.
             (Stage::Greeted, ClientMsg::CreateGame { profile, setup, features }) => {
                 self.create_game(cid, profile, setup, features, now)
@@ -844,6 +928,11 @@ impl Hub {
                 self.refuse(cid, RefuseReason::Protocol, now)
             }
             (Stage::Greeted | Stage::Joined(_), ClientMsg::ListGames { from }) => self.list_games(cid, from, now),
+            // The shared world (version 5, world.rs): entered from outside a room; its list from anywhere.
+            (Stage::Greeted, ClientMsg::JoinWorld { profile, resume, instance, features }) => {
+                self.join_world(cid, profile, resume, instance, features & self.offered_features(), now)
+            }
+            (Stage::Greeted, ClientMsg::WorldList) => self.world_list(cid),
             (Stage::Greeted, ClientMsg::Leave) => {}
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
@@ -894,7 +983,7 @@ impl Hub {
             return self.refuse(cid, RefuseReason::ServerFull, now);
         }
         let exists = self.rooms.contains_key(&room);
-        if !exists && self.rooms.len() >= self.cfg.max_rooms {
+        if !exists && self.named_rooms() >= self.cfg.max_rooms {
             return self.refuse(cid, RefuseReason::ServerFull, now);
         }
         // A server with game rooms holds every address to its rooms (#763), named rooms a legacy join opens too.
@@ -918,34 +1007,10 @@ impl Hub {
             self.next_player += 1;
             id
         });
-        let token = fresh_token();
-        let c = &self.cfg;
-        let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
-        let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
-        let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
         let slot = self.free_slot(&room);
-        self.players.insert(
-            id,
-            Player {
-                id,
-                conn: cid,
-                token,
-                profile,
-                room: room.clone(),
-                say,
-                flags: self.carried_flags.remove(&id).unwrap_or(0),
-                last_flag_us: 0,
-                reach: None,
-                slot,
-                ready: false,
-                results: false,
-                lobby,
-                features,
-                chat,
-                activity: Activity::FreeRoam,
-                activity_unsent: false,
-            },
-        );
+        let player = self.new_player(id, cid, profile, room.clone(), slot, features, now);
+        let token = player.token;
+        self.players.insert(id, player);
         // The features it takes ([`ClientMsg::Join`]); the server-info query (`SERVER_QUERY`) is asked outside the
         // join and needs nothing kept: a feature that works inside the room (chat, #756) keeps the bits it needs.
         // The features both have: what the join took of what this server offers.
@@ -957,17 +1022,7 @@ impl Hub {
         if !exists {
             self.games.room_opened(&room, cid);
         }
-        let r = self.rooms.entry(room.clone()).or_insert_with(|| Room {
-            name: room.clone(),
-            players: Vec::new(),
-            host: id,
-            race: None,
-            barred: Vec::new(),
-            handover: None,
-            lobby: made_lobby,
-            countdowns: 0,
-            muted: Vec::new(),
-        });
+        let r = self.rooms.entry(room.clone()).or_insert_with(|| Room { lobby: made_lobby, ..Room::new(room.clone(), id) });
         r.players.push(id);
         if self.seed_host == Some(id) {
             r.host = id;
@@ -989,6 +1044,10 @@ impl Hub {
 
     pub(crate) fn room_state(&self, room: &str) -> Option<RoomState> {
         let r = self.rooms.get(room)?;
+        // A world instance has no room state: its players go out as world updates (#759).
+        if r.world.is_some() {
+            return None;
+        }
         Some(RoomState {
             room: r.name.clone(),
             host: r.host,
@@ -1033,13 +1092,16 @@ impl Hub {
             | ClientMsg::Join { .. }
             | ClientMsg::ListGames { .. }
             | ClientMsg::CreateGame { .. }
-            | ClientMsg::JoinGame { .. } => unreachable!("handled by the stage match"),
+            | ClientMsg::JoinGame { .. }
+            | ClientMsg::JoinWorld { .. } => unreachable!("handled by the stage match"),
             ClientMsg::Leave => {
                 self.remove_player(pid, now, false);
                 if let Some(c) = self.conns.get_mut(&cid) {
                     c.stage = Stage::Greeted;
                 }
             }
+            m if self.rooms.get(&room).is_some_and(|r| r.world.is_some()) => self.world_msg(cid, pid, &room, m, now),
+            ClientMsg::WorldList => self.world_list(cid),
             ClientMsg::SetProfile(profile) => {
                 let lower = profile.name.to_lowercase();
                 let taken = self.rooms.get(&room).is_some_and(|r| {
@@ -1116,9 +1178,15 @@ impl Hub {
         let Some(r) = self.rooms.get_mut(&room) else { return };
         r.players.retain(|&x| x != pid);
         if r.players.is_empty() {
+            if let Some(w) = r.world {
+                log::info!("world {w} is empty");
+            }
             self.rooms.remove(&room);
             self.games.room_closed(&room);
             return;
+        }
+        if r.world.is_some() {
+            return self.world_left(&room, pid);
         }
         if r.host == pid {
             r.host = r.players[0];

@@ -34,6 +34,7 @@ pub mod run_store;
 mod server;
 #[cfg(feature = "store")]
 pub mod trials;
+mod world;
 #[cfg(feature = "store")]
 pub mod verified;
 pub mod witness;

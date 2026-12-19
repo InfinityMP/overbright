@@ -267,6 +267,12 @@ impl Validate for ClientMsg {
                 target.validate()?;
                 profile.validate()
             }
+            ClientMsg::JoinWorld { profile, instance, .. } => {
+                if *instance == Some(0) {
+                    return Err("instance 0");
+                }
+                profile.validate()
+            }
             _ => Ok(()),
         }
     }
@@ -392,6 +398,28 @@ impl Validate for RoomState {
     }
 }
 
+impl Validate for WorldUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.instance == 0 || self.capacity == 0 || self.count > self.capacity {
+            return Err("instance");
+        }
+        if self.players.len() > WORLD_BATCH || self.left.len() > WORLD_BATCH {
+            return Err("too many players");
+        }
+        let mut ids: Vec<u32> = Vec::with_capacity(self.players.len() + self.left.len());
+        for p in &self.players {
+            p.profile.validate()?;
+            ids.push(p.id);
+        }
+        ids.extend_from_slice(&self.left);
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Err("player twice");
+        }
+        Ok(())
+    }
+}
+
 impl Validate for RaceEvent {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
@@ -428,6 +456,24 @@ impl Validate for ServerMsg {
             ServerMsg::GameList { games, .. } => games.iter().try_for_each(Validate::validate),
             ServerMsg::GameCreated { code, .. } if *code > MAX_GAME_CODE => Err("game code"),
             ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: 0 }) => Err("lockout"),
+            ServerMsg::World(w) => w.validate(),
+            ServerMsg::Worlds { capacity, instances } => {
+                if *capacity == 0 {
+                    return Err("capacity");
+                }
+                if instances.len() > MAX_WORLD_LIST {
+                    return Err("too many instances");
+                }
+                let mut last = 0u16;
+                for i in instances {
+                    // Ascending and unique, numbered from 1.
+                    if i.instance <= last || i.players > *capacity {
+                        return Err("instance");
+                    }
+                    last = i.instance;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }

@@ -24,6 +24,11 @@
 //!   ob-rv-probe room-create JOIN_CODE                      tries to create one more game (prints `CREATE-REFUSED why`)
 //! Each prints `ROOM-STATS` at the end: poses sent, poses received from each other player, its bytes on the wire up and
 //! down (QUIC's count), and how it ended (`end=stayed`, or the server's `Kicked` reason).
+//!   ob-rv-probe world JOIN_CODE N SECONDS [PREFIX]  N simulated players enter the server's shared world (#759), each
+//!                                             driving a lane and sending its pose at the server's rate; after a
+//!                                             3 s warm-up (from the last entry) the traffic of SECONDS is measured; prints one `WORLD` line
+//!                                             (instances, counts seen, per-player bandwidth and poses) and
+//!                                             `WORLD-OK` when every player saw every other one
 
 use ob_net::{JoinCode, JoinTarget};
 use ob_server::{RvStatus, Server};
@@ -54,6 +59,8 @@ fn main() {
         ["room-flood", jc, game, secs] => room(jc, Some(game), secs, None, Role::Flood),
         ["room-silent", jc, game, secs] => room(jc, Some(game), secs, None, Role::Silent),
         ["room-create", jc] => room(jc, None, "0", None, Role::CreateOnly),
+        ["world", code, n, secs] => world(code, n, secs, "sim"),
+        ["world", code, n, secs, prefix] => world(code, n, secs, prefix),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
 }
@@ -412,4 +419,150 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
         conn.close(0u32.into(), b"");
         let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
     });
+}
+
+/// The simulated players of the shared-world measure (#759): real QUIC clients, one thread each (the client's own),
+/// sending poses as a game in free roam does (the server's pose rate) and counting what they receive.
+fn world(code: &str, n: &str, secs: &str, prefix: &str) {
+    use ob_net::{Client, ClientEvent, ClientOptions, WorldJoin};
+    use ob_net_proto::{Pose, ServerMsg};
+    use std::collections::{BTreeMap, BTreeSet};
+    let jc = JoinCode::parse(code).unwrap_or_else(|e| die(&format!("bad join code: {e}")));
+    let n: usize = n.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| die("bad count"));
+    let secs: u64 = secs.parse().ok().filter(|s| *s > 0).unwrap_or_else(|| die("bad seconds"));
+    struct Bot {
+        c: Client,
+        me: Option<u32>,
+        instance: u16,
+        count: u16,
+        capacity: u16,
+        known: BTreeSet<u32>,
+        posed: BTreeSet<u32>,
+        poses: u64,
+    }
+    // One after another: a server counts every try of its code's secret per address while it runs (three under way
+    // from one address lock it out, ob_net::pake), and these players share one router's address.
+    let enter = |i: usize| -> Bot {
+            let opts = ClientOptions { build: "world-probe".into(), connect_timeout: Duration::from_secs(20), ..ClientOptions::default() };
+            let join = WorldJoin {
+                profile: ob_net_proto::Profile { name: format!("{prefix}{i}"), car: 2, color: 0x3366AA },
+                resume: None,
+                instance: None,
+            };
+            let c = Client::connect_world(&jc, join, opts).unwrap_or_else(|e| die(&format!("client {i}: {e}")));
+            Bot { c, me: None, instance: 0, count: 0, capacity: 0, known: BTreeSet::new(), posed: BTreeSet::new(), poses: 0 }
+    };
+    let mut bots: Vec<Bot> = vec![enter(0)];
+    let start = Instant::now();
+    let warm = Duration::from_secs(3);
+    let mut base: Option<(Instant, Vec<ob_net::NetStats>)> = None;
+    let mut all_in: Option<Instant> = None;
+    let mut reported: Option<Instant> = None;
+    let mut base_poses = vec![0u64; n];
+    loop {
+        let t = start.elapsed();
+        if bots.len() < n && bots.last().is_some_and(|b| b.me.is_some()) {
+            bots.push(enter(bots.len()));
+        }
+        for (i, b) in bots.iter_mut().enumerate() {
+            for e in b.c.poll_events() {
+                match e {
+                    ClientEvent::Msg(ServerMsg::Joined { player, .. }) => b.me = Some(player),
+                    ClientEvent::Msg(ServerMsg::World(u)) => {
+                        b.instance = u.instance;
+                        b.count = u.count;
+                        b.capacity = u.capacity;
+                        b.known.extend(u.players.iter().map(|p| p.id));
+                        for l in &u.left {
+                            b.known.remove(l);
+                        }
+                    }
+                    ClientEvent::Msg(ServerMsg::Refused(r)) => die(&format!("player {i} refused: {r:?}")),
+                    ClientEvent::Pose { player, .. } => {
+                        b.posed.insert(player);
+                        b.poses += 1;
+                    }
+                    ClientEvent::Closed(why) => die(&format!("player {i} closed: {why}")),
+                    _ => {}
+                }
+            }
+            if b.me.is_some() {
+                // Up and down a 400 m lane at 20 m/s, each player in its own lane (no trigonometry: the checks keep
+                // standard math out of the code, ob_core::detmath).
+                let d = (t.as_secs_f32() * 20.0 + i as f32 * 37.0) % 800.0;
+                let (z, v) = if d < 400.0 { (d, 20.0) } else { (800.0 - d, -20.0) };
+                let pose = Pose {
+                    activity: ob_net_proto::Activity::FreeRoam,
+                    position: [i as f32 * 10.0, 0.0, z],
+                    velocity: [0.0, 0.0, v],
+                    orientation: [0.0, 0.0, 0.0, 1.0],
+                    throttle: 0.6,
+                    rpm: 4000.0,
+                    speed: 20.0,
+                    gear: 3,
+                    ..Pose::default()
+                };
+                b.c.send_pose(pose);
+            }
+        }
+        if base.is_none() {
+            if bots.len() < n || bots.iter().any(|b| b.me.is_none()) {
+                if t > Duration::from_secs(60) {
+                    die("not every player entered the world in 60 s");
+                }
+            } else if all_in.get_or_insert_with(Instant::now).elapsed() >= warm {
+                // The warm-up runs from the last player's entry: everybody has heard of everybody by then.
+                base = Some((Instant::now(), bots.iter().map(|b| b.c.stats()).collect()));
+                base_poses = bots.iter().map(|b| b.poses).collect();
+            }
+        }
+        if let Some(at) = reported {
+            // Stay a few seconds after the report, so a probe beside this one measures a full world to its end.
+            if at.elapsed() >= Duration::from_secs(5) {
+                for b in &bots {
+                    b.c.close();
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                return;
+            }
+        } else if let Some((at, b0)) = &base {
+            if at.elapsed() >= Duration::from_secs(secs) {
+                let span = at.elapsed().as_secs_f64();
+                let (mut down, mut up, mut poses) = (0f64, 0f64, 0f64);
+                for (i, b) in bots.iter().enumerate() {
+                    let s = b.c.stats();
+                    down += (s.bytes_received - b0[i].bytes_received) as f64;
+                    up += (s.bytes_sent - b0[i].bytes_sent) as f64;
+                    poses += (b.poses - base_poses[i]) as f64;
+                }
+                let per = |x: f64| x / n as f64 / span;
+                let mut inst: BTreeMap<u16, usize> = BTreeMap::new();
+                for b in &bots {
+                    *inst.entry(b.instance).or_default() += 1;
+                }
+                // Every player knows as many as its instance holds, and has had poses from each of the others.
+                let full = bots.iter().all(|b| {
+                    b.known.len() == usize::from(b.count) && b.known.iter().all(|k| Some(*k) == b.me || b.posed.contains(k))
+                });
+                println!(
+                    "WORLD n={n} secs={span:.1} instances={:?} capacity={} count_seen={}..{} down_bytes_per_player_s={:.0} up_bytes_per_player_s={:.0} poses_in_per_player_s={:.1}",
+                    inst,
+                    bots[0].capacity,
+                    bots.iter().map(|b| b.count).min().unwrap_or(0),
+                    bots.iter().map(|b| b.count).max().unwrap_or(0),
+                    per(down),
+                    per(up),
+                    per(poses)
+                );
+                if full {
+                    println!("WORLD-OK every player saw the others of its instance and their poses");
+                } else {
+                    let seen: Vec<(usize, usize, u16)> = bots.iter().map(|b| (b.known.len(), b.posed.len(), b.count)).collect();
+                    println!("WORLD-MISSING (known, posed, count) per player: {seen:?}");
+                }
+                reported = Some(Instant::now());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

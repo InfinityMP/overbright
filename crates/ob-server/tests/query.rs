@@ -45,10 +45,11 @@ fn a_question_gets_the_servers_protocol_values() {
     assert_eq!(a.nonce, [7; 8]);
     assert_eq!(
         a.info,
-        ServerInfo { version: PROTOCOL_VERSION, features: features::THIS_BUILD & !features::GAME_ROOMS, players: 0, max_players: 12, name: Some("Night Run".into()) }
+        ServerInfo { version: PROTOCOL_VERSION, features: features::THIS_BUILD & !features::GAME_ROOMS & !features::WORLD, players: 0, max_players: 12, name: Some("Night Run".into()) }
     );
-    // The answer says the features this server offers: game rooms only when it runs them (#762).
-    let h2 = start(ServerConfig { game_rooms: true, ..ServerConfig::default() }, QueryLimits::default());
+    // The answer says the features this server offers: game rooms (#762) and the shared world (#759) only when it runs
+    // them.
+    let h2 = start(ServerConfig { game_rooms: true, world: true, ..ServerConfig::default() }, QueryLimits::default());
     let r2 = ask_raw(&s, h2.local_addr(), &question(8)).expect("answered");
     assert_eq!(decode_answer(&r2).unwrap().info.features, features::THIS_BUILD);
     h2.stop();

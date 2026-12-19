@@ -45,12 +45,45 @@ rules inside a container with two interfaces.
 | `lan-short-code` | host and client on one network, no meeting server: the client joins with the room code alone (the host answers the local "who hosts here" question) and races (`path=direct`) |
 | `nat-upnp` | the host behind a router with no forwarded port; the router container runs miniupnpd (UPnP and NAT-PMP, nftables build, rootless). The game with port mapping on asks, the join code takes the router's reported address, a client races it, the router holds the mapping while the host runs and none after it quits. Run once per protocol (`nat-upnp-upnp`, `nat-upnp-natpmp`; the game is forced to one protocol with `OVERBRIGHT_ONLINE_PORTMAP=upnp\|natpmp`). The test network has only private addresses, so the game is told (`OVERBRIGHT_ONLINE_PORTMAP_PRIVATE_OK=1`, tests only) to accept one as the router's public one |
 | `nat-upnp-off` | a router without such a service and the port forwarded by hand: the game says "port not opened automatically" and the hand-made join code still races |
+| `world-16` | `ob-server` with its shared world (#759, `--world --world-capacity 16`) on the public network; 16 simulated players (`ob-rv-probe world`: real QUIC clients, no game) enter it, 8 behind each of two cone routers, and drive circles sending their pose at the server's rate for 20 s (`WORLD_SECS`). Every player is in instance 1, sees all 16 in its world updates and takes poses from the 15 others; the case reports the server's CPU and peak memory and each player's bandwidth (below) |
 | `routers` | the cone router keeps port 5555 for two destinations, the symmetric one does not, an unsolicited datagram from another port of the echo is dropped |
 | `socket-trace` | online off: the game under gdb makes no `socket`/`socketpair` call, in the explore shot and in the career segment (`--flow career`); the check passes only if a planted socket and the game with online on are seen by the same tracer |
 
 The test flow takes the race mode from `OB_ONLINE_MODE` (`sprint`, `circuit`, `url`, `streetx`, `drift` or `drag`; another value is an
 error, so a case naming a mode the room cannot play yet fails instead of racing a sprint) and the laps of a lapped mode
 from `OB_ONLINE_LAPS` (default 2). `OB_ONLINE_CAR` picks each game's car.
+
+## The shared world measure (#759)
+
+`scripts/checks/online_two_hosts.sh OUT world-16` (only `ob-server` and `ob-rv-probe` are built, in the container). The
+probes measure each simulated player's traffic over the 20 s after a 3 s warm-up, from the client's own byte counters
+(QUIC payload and headers both ways); the server's CPU time is read from its container's process over the whole probe
+run (joins included).
+
+Recorded 2026-12-18 (16 players in one instance, 20 s, two probes of 8 behind cone routers; the containers share one
+desktop PC with other work running, so the CPU figure is an upper bound):
+
+| Measure | Value |
+|---|---|
+| Players, instance | 16 in instance 1 (capacity 16), every one saw 16 in its updates |
+| Poses in, per player | 429.5 a second (15 others x about 28.6) |
+| Download per player | about 44.1 KB/s (353 kbit/s) |
+| Upload per player | about 6.9 KB/s (55 kbit/s) |
+| Server CPU | 4.2 % of one core over the 30 s run, joins included (about 0.26 % per player) |
+| Server peak memory | 10.6 MB |
+
+A second run on the same day, after game rooms (#762) joined version 5, gave the same picture: 16 of 16 seen,
+about 424 poses in and 43.3 KB/s down and 7.0 KB/s up per player, the server at 2.9 % of one core over 37 s and
+8.5 MB at its peak.
+
+The probes enter their players one after another: the server counts each try of its code's secret per address while
+it runs, and more than three tries under way from one address lock that address out for a while (`ob_net::pake`), so
+16 players behind one router entering at the same moment would not all get in. A game enters one player per
+address, so this concerns big groups behind one address (#760 and #782 look at the limits a world server needs).
+
+Every player's pose goes to every other player of the instance (no interest management yet, #770), so a player's
+download grows with the instance's size: about (players - 1) x 30 poses a second x the pose datagram. #770 caps it
+per client; #793 measures 256 players.
 
 ## The wine image
 

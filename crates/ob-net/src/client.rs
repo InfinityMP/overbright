@@ -20,6 +20,37 @@ pub struct JoinRequest {
     pub resume: Option<Resume>,
 }
 
+/// What to say when entering a server's shared world (protocol version 5, #759) instead of a room.
+#[derive(Clone, Debug)]
+pub struct WorldJoin {
+    pub profile: Profile,
+    /// From an earlier [`ServerMsg::Joined`], to take the old place back (in the same instance when it has room).
+    pub resume: Option<Resume>,
+    /// The instance to enter (a friend's, from [`ServerMsg::Worlds`] or [`ServerMsg::World`]); `None`: the server's
+    /// pick.
+    pub instance: Option<u16>,
+}
+
+/// A room or the shared world.
+#[derive(Clone, Debug)]
+enum Joining {
+    Room(JoinRequest),
+    World(WorldJoin),
+}
+
+impl Joining {
+    fn msg(&self, features: u32) -> ClientMsg {
+        match self {
+            Joining::Room(j) => {
+                ClientMsg::Join { room: j.room.clone(), profile: j.profile.clone(), resume: j.resume, features }
+            }
+            Joining::World(w) => {
+                ClientMsg::JoinWorld { profile: w.profile.clone(), resume: w.resume, instance: w.instance, features }
+            }
+        }
+    }
+}
+
 /// Connection options.
 #[derive(Clone, Debug)]
 pub struct ClientOptions {
@@ -167,6 +198,17 @@ impl Client {
     /// Starts connecting to the server in `code` and, once it says hello, joins as `join` says. Returns at once;
     /// progress arrives as [`ClientEvent`]s.
     pub fn connect(code: &JoinCode, join: JoinRequest, opts: ClientOptions) -> Result<Client, NetError> {
+        Self::start(code, Joining::Room(join), opts)
+    }
+
+    /// [`Client::connect`] for the server's shared world (#759): once the server says hello, enters a world instance as
+    /// `join` says. The server must offer [`features::WORLD`]; one that does not refuses the join
+    /// ([`RefuseReason::NoWorld`]).
+    pub fn connect_world(code: &JoinCode, join: WorldJoin, opts: ClientOptions) -> Result<Client, NetError> {
+        Self::start(code, Joining::World(join), opts)
+    }
+
+    fn start(code: &JoinCode, join: Joining, opts: ClientOptions) -> Result<Client, NetError> {
         crate::note_attempt();
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let shared = Arc::new(Shared {
@@ -432,7 +474,7 @@ async fn write_frame(send: &mut quinn::SendStream, msg: &ClientMsg) -> Result<()
 
 async fn run(
     code: JoinCode,
-    join: JoinRequest,
+    join: Joining,
     opts: ClientOptions,
     sh: Arc<Shared>,
     mut cmd_rx: tmpsc::UnboundedReceiver<Cmd>,
@@ -548,12 +590,7 @@ async fn run(
                                             }
                                             sh.server_features.store(*offered, Ordering::Relaxed);
                                             sh.features.store(take & *offered, Ordering::Relaxed);
-                                            let j = ClientMsg::Join {
-                                                room: join.room.clone(),
-                                                profile: join.profile.clone(),
-                                                resume: join.resume,
-                                                features: take,
-                                            };
+                                            let j = join.msg(take);
                                             if let Err(e) = write_frame(&mut send, &j).await {
                                                 result = Err(e);
                                                 break 'main;

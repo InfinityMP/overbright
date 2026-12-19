@@ -283,7 +283,7 @@ impl Hub {
         let key = self.games.key(cid);
         let lim = self.cfg.game_limits.clone();
         let held = self.games.rooms_held(cid);
-        if held >= lim.per_addr || self.rooms.len() >= self.cfg.max_rooms {
+        if held >= lim.per_addr || self.named_rooms() >= self.cfg.max_rooms {
             return self.game_refused(cid, GameRefusal::TooManyGames);
         }
         let all = self
