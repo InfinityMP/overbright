@@ -186,6 +186,58 @@ pub enum ClientMsg {
     /// [`Countdown`] in the room state; when it ends the room loads the race ([`RaceEvent::Load`]). A second Start
     /// while one counts down is refused ([`ErrorCode::CountdownRunning`]) and does not restart it.
     Start,
+    /// A typed chat line (version 4, [`features::CHAT`](crate::features::CHAT)): 1 to [`limits::CHAT_CHARS`]
+    /// characters of [`chat_glyph`](crate::chat_glyph)s, no space at either end ([`chat_clean`](crate::chat_clean)
+    /// makes a line so). The server decides: it relays the line to the room ([`ServerMsg::Chat`]) or says why not
+    /// ([`ServerMsg::ChatRefused`]); a line the decoder refuses is a malformed message.
+    Chat { text: String },
+    /// The key this player chats under, proven for this connection (version 4, chat): its Ed25519 signature of the
+    /// connection's binding (see `ob_net::player_key::prove_room_key`). Mutes and bans hold the key, not the name.
+    /// Sent once after [`ServerMsg::Joined`]; a second, different key on the same connection is ignored.
+    ChatKey(KeyProof),
+    /// The host mutes or unmutes a player of the room for chat (version 4, chat): the server relays none of its lines
+    /// until the host unmutes it, also when it comes back under its key.
+    ChatMute { player: u32, muted: bool },
+}
+
+/// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyProof {
+    pub key: [u8; 32],
+    pub sig_r: [u8; 32],
+    pub sig_s: [u8; 32],
+}
+
+impl KeyProof {
+    /// The signature's 64 bytes.
+    pub fn signature(&self) -> [u8; 64] {
+        let mut s = [0u8; 64];
+        s[..32].copy_from_slice(&self.sig_r);
+        s[32..].copy_from_slice(&self.sig_s);
+        s
+    }
+
+    pub fn new(key: [u8; 32], sig: [u8; 64]) -> Self {
+        let (mut sig_r, mut sig_s) = ([0u8; 32], [0u8; 32]);
+        sig_r.copy_from_slice(&sig[..32]);
+        sig_s.copy_from_slice(&sig[32..]);
+        Self { key, sig_r, sig_s }
+    }
+}
+
+/// Why the server did not relay a chat line (version 4). The line is gone; nothing else changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChatRefusal {
+    /// Chat is not on for this player: the server does not offer it, or the join did not take it.
+    Off,
+    /// No key proven on this connection yet ([`ClientMsg::ChatKey`]).
+    NoKey,
+    /// Faster than the server's chat allowance; the line may be sent again later.
+    TooFast,
+    /// The host muted this player ([`ClientMsg::ChatMute`]).
+    Muted,
+    /// The server's operator banned this key from chat.
+    Banned,
 }
 
 /// How a player can be reached by the others (what [`ClientMsg::Reach`] reports).
@@ -524,6 +576,14 @@ pub enum ServerMsg {
     /// second (the racers' checked progress). Every time in it is on the sending server's clock; the successor moves
     /// them onto its own.
     RaceCarry(Option<RaceCarry>),
+    /// A chat line the server accepted (version 4, chat), to every player of the room that takes chat, the sender
+    /// too (its own line comes back as the proof it went out). `player` is the sender's number; no key is shown.
+    Chat { player: u32, text: String },
+    /// The server did not relay this player's chat line, and why (version 4, chat).
+    ChatRefused(ChatRefusal),
+    /// The players of the room the host muted (version 4, chat), at most [`limits::MAX_MUTED`]; sent to the room's
+    /// chat players when it changes and to a joiner when it is not empty.
+    ChatMuted { players: Vec<u32> },
 }
 
 /// How far the carried race was.

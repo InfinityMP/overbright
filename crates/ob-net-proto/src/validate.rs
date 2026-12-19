@@ -45,6 +45,65 @@ pub(crate) fn remote_text_ok(s: &str, max_chars: usize, allow_empty: bool) -> Re
     Ok(())
 }
 
+/// Whether `c` may stand in a chat line: a [`native_glyph`] that is not `^`, the native text's line break (the
+/// front end's string drawing, 0x51C110, starts a new line at `^` as at `\n`): a line of chat is one line of text,
+/// with no codes.
+pub fn chat_glyph(c: char) -> bool {
+    native_glyph(c) && c != '^'
+}
+
+/// A chat line as the protocol takes it: every character a [`chat_glyph`] (control characters, line breaks and
+/// characters the native font does not draw are dropped, a tab or line break becomes a space), runs of spaces made
+/// one, no space at either end, cut to [`CHAT_CHARS`] characters. Empty when nothing is left. A sender cleans with
+/// this; a receiver refuses what is not clean, it never cleans for the sender.
+pub fn chat_clean(s: &str) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    let mut space = false;
+    for c in s.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        if !chat_glyph(c) {
+            continue;
+        }
+        if c == ' ' {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            if n + 2 > CHAT_CHARS {
+                break;
+            }
+            out.push(' ');
+            n += 1;
+            space = false;
+        }
+        if n + 1 > CHAT_CHARS {
+            break;
+        }
+        out.push(c);
+        n += 1;
+    }
+    out
+}
+
+/// A chat line: 1 to [`CHAT_CHARS`] [`chat_glyph`]s, no space at either end, no two spaces in a row.
+pub(crate) fn chat_text_ok(s: &str) -> Result<(), &'static str> {
+    if s.len() > CHAT_CHARS * 2 {
+        return Err("text length");
+    }
+    let n = s.chars().count();
+    if n == 0 || n > CHAT_CHARS {
+        return Err("text length");
+    }
+    if !s.chars().all(chat_glyph) {
+        return Err("character a chat line may not hold");
+    }
+    if s.trim() != s || s.contains("  ") {
+        return Err("spaces in a chat line");
+    }
+    Ok(())
+}
+
 /// A name (player, game): remote text, not empty, no space at either end.
 pub(crate) fn name_ok(s: &str, max_chars: usize) -> Result<(), &'static str> {
     remote_text_ok(s, max_chars, false)?;
@@ -192,6 +251,7 @@ impl Validate for ClientMsg {
             ClientMsg::FinishReport(v) => v.validate(),
             ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
+            ClientMsg::Chat { text } => chat_text_ok(text),
             _ => Ok(()),
         }
     }
@@ -328,6 +388,8 @@ impl Validate for ServerMsg {
             ServerMsg::Barred { names } if names.len() > MAX_PLAYERS => Err("too many names"),
             ServerMsg::Barred { names } => names.iter().try_for_each(|n| remote_text_ok(n, NAME_CHARS, false)),
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
+            ServerMsg::Chat { text, .. } => chat_text_ok(text),
+            ServerMsg::ChatMuted { players } if players.len() > MAX_MUTED => Err("too many muted players"),
             _ => Ok(()),
         }
     }

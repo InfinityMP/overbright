@@ -515,7 +515,8 @@ impl Drop for ServerHandle {
 
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64),
+    /// The last field: the connection's chat-key binding (`ob_net::player_key::room_binding`).
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>),
     Control(ConnId, ClientMsg),
     Datagram(ConnId, DatagramUp),
     Malformed(ConnId, bool),
@@ -599,9 +600,10 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only, rtt_us) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us, binding) => {
                         outs.insert(cid, tx);
                         if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
+                        if let Some(b) = binding { hub.bind(cid, b) }
                     }
                     Ev::Control(cid, m) => hub.control(cid, m, t),
                     Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
@@ -735,7 +737,9 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
         return;
     };
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64)).await.is_err() {
+    // The chat key's binding: only the two ends of this connection can compute it.
+    let binding = ob_net::player_key::room_binding(&conn);
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));

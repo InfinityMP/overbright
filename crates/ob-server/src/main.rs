@@ -1,6 +1,6 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS]
+//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]...
 //!
 //! `--rendezvous` runs a meeting server instead (no rooms of its own): hosts register the room part of their code with
 //! it and joiners look it up. It never learns the secret part of a code; only `--port`, `--bind`, `--identity` and
@@ -75,7 +75,7 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]...\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -103,7 +103,9 @@ fn usage() -> ! {
          --name TEXT        the server's name as the server-info query tells it (up to 24 characters the game's font draws)\n  \
          --no-query         do not answer the server-info query (players' Servers screen then cannot see this server without joining)\n  \
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
-         --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)"
+         --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)\n  \
+         --no-chat          offer no typed chat in the rooms\n  \
+         --chat-ban FP      refuse chat from the key with this fingerprint (as the log writes it); repeat for more"
     );
     std::process::exit(2)
 }
@@ -228,6 +230,16 @@ fn main() {
                     usage()
                 }
                 cfg.countdown_us = (s * 1.0e6) as u64;
+            }
+            "--no-chat" => cfg.chat = false,
+            "--chat-ban" => {
+                let fp = val().to_ascii_lowercase();
+                // The fingerprint as the operator kit and the logs write it: four groups of four hex digits.
+                let ok = fp.len() == 19 && fp.split('-').count() == 4 && fp.split('-').all(|g| g.len() == 4 && g.bytes().all(|b| b.is_ascii_hexdigit()));
+                if !ok {
+                    usage()
+                }
+                cfg.chat_bans.push(fp);
             }
             _ => usage(),
         }

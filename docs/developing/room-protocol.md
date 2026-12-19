@@ -3,11 +3,11 @@
 The wire protocol between a game and the server of a room it joins: the server a game runs when it hosts, or a
 standalone `ob-server`. Players, rooms, the lobby, races, the host's handover and the car poses. It is written from the
 code (`crates/ob-net-proto/src/msg.rs`, `validate.rs`, `codec.rs`, `lib.rs`; the client in `crates/ob-net/src/client.rs`;
-the server in `crates/ob-server/src/hub.rs`, `lobby.rs`, `race.rs`, `handover.rs`) and tested against it:
+the server in `crates/ob-server/src/hub.rs`, `lobby.rs`, `chat.rs`, `race.rs`, `handover.rs`) and tested against it:
 `crates/ob-net-proto/tests/room_spec.rs` holds a golden vector for every message, a second encoder written from the
 rules below that must give the same bytes, the check that fails when a message changes without a version bump, and
 the schema check. `tests/fuzz.rs` throws random, mutated and cut bytes at every decoder and holds the lobby's fuzz
-cases; `crates/ob-server/tests/lobby.rs` holds the lobby's rules. Verified play is a different protocol with its own
+cases; `crates/ob-server/tests/lobby.rs` holds the lobby's rules and `crates/ob-server/tests/chat.rs` the chat's. Verified play is a different protocol with its own
 version: [verified-protocol.md](verified-protocol.md). The room code's join exchange (before the first message below)
 is `crates/ob-net/src/pake.rs`.
 
@@ -18,7 +18,7 @@ is `crates/ob-net/src/pake.rs`.
 | 1 | 0.10.0 | `overbright/1` | (before this spec) |
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
-| 4 | 0.13 | `overbright/1` | sha256:e21477b622061e7c674c01fbace9afe46266e4f60c37d215bb5fa977f1326500 |
+| 4 | 0.13 | `overbright/1` | sha256:1787a2be77ee749ab3711a731a0014581026c089e4918533769da42ef662946c |
 
 Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
 ride on its feature bits.
@@ -54,7 +54,11 @@ and its bytes, in the test's order).
 | `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
 
-This build offers `SERVER_QUERY` (`features::THIS_BUILD`); each feature's change sets its bit. A server run with `--no-query` does not offer it and does not answer the query.
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY` and `CHAT`; each feature's change sets its bit. A server run
+with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
+(`ServerConfig::chat`, `ob-server --no-chat`); a client takes it when its game asks for it (`ClientOptions::chat`).
+The client keeps the server's bits from the hello (`Client::server_features`) and the bits both sides have
+(`Client::features`, `Client::chat_on`); the server keeps each player's.
 
 ### What changed in version 4 (0.13, the lobby)
 
@@ -66,6 +70,9 @@ This build offers `SERVER_QUERY` (`features::THIS_BUILD`); each feature's change
   `state: LobbyState` (`in_race()` is now Loading or Racing).
 - All remote text follows the native font's rule (below); a room state, a race's load and its results hold at most
   `MAX_ROOM_PLAYERS`.
+- Typed chat behind the `CHAT` bit (#756): `ClientMsg::Chat { text }` (17), `ChatKey(KeyProof)` (18),
+  `ChatMute { player, muted }` (19); `ServerMsg::Chat { player, text }` (16), `ChatRefused(ChatRefusal)` (17),
+  `ChatMuted { players }` (18); all appended.
 
 ## Transport and framing
 
@@ -118,6 +125,8 @@ constants.
 | `MAX_COUNTDOWN_TICKS` | 1800 | the Start's countdown, 1/60 s ticks (30 s) |
 | `MAX_RACE_MS` | 3600000 | a reported finish time |
 | `MAX_SCORE` | 100000000 | a reported score |
+| `CHAT_CHARS` | 120 | a chat line, characters |
+| `MAX_MUTED` | 8 | players a room's mute list names |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -150,8 +159,8 @@ array past 32 bytes (keys, tokens and fingerprints are 16 or 32), and on any tex
 3. The client sends `Join { room, profile, resume, features }`. The server answers `Joined { player, token }` and
    the room state, or `Refused(..)` (full, name taken, bad name, removed) and closes. The first player in a room is its
    host; when the host leaves, the next in join order is.
-4. In the room: profile changes, quick chat, the lobby, races, the handover messages; poses and clock pings as
-   datagrams. `Leave` goes back to step 3 on the same connection.
+4. In the room: profile changes, quick chat, typed chat (a chat game proves its key first, `ChatKey`), the lobby,
+   races, the handover messages; poses and clock pings as datagrams. `Leave` goes back to step 3 on the same connection.
 
 ## The lobby (version 4)
 
@@ -224,6 +233,48 @@ is a different format on a different port; the two never answer each other.
   every check: the name follows the remote-text rule (as `LobbySetup`'s validator checks it), the size is 2 to 8,
   racers 1 to the size, the port not 0, and the length matches the name's. One game per address and port, at most
   32. The game drops a game whose track its own data does not have.
+
+## Chat (version 4, the `CHAT` feature bit)
+
+Typed chat in a room. Every rule is the server's (a game's own server when it hosts, and `ob-server`, run the same
+code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size, mutes or bans.
+
+- **Both sides.** Chat is used only when the server's hello and the player's join both have `CHAT`. A player without it
+  never receives a chat line or a mute list, and its `Chat` is refused (`ChatRefused(Off)`); so is every `Chat` on a
+  server that offers no chat.
+- **The line.** `Chat { text }`: 1 to `CHAT_CHARS` (120) characters, each one the native font draws (the remote text
+  rule above) and not `^`, the native text's line break (the front end's string drawing, 0x51C110, starts a new line
+  at `^` as at a line break): one line of text, no codes. No space at either end, no two spaces in a row. The decoder
+  refuses anything else (a malformed message: a strike, and `max_strikes` of them remove the client), so the server
+  relays only clean lines. A game cleans what its player typed before sending (`ob_net_proto::chat_clean`: control
+  characters, line breaks, direction marks, zero-width and other characters the font does not draw are dropped, runs
+  of spaces made one, the line cut to 120 characters); a receiver never cleans for the sender, it refuses. A line is
+  drawn as text only: never a link, a command, an image or markup.
+- **The key.** Mutes and bans hold a key, not a name (a name can change). After `Joined`, a game that takes chat sends
+  `ChatKey(KeyProof { key, sig_r, sig_s })`: an Ed25519 public key and its signature (R, S) of the connection's
+  binding, `"overbright room chat key v4"`, a zero byte and 32 bytes the TLS exporter of this QUIC connection gives
+  for the label `EXPORTER-overbright-room-chat-key` (`ob_net::player_key::prove_room_key`). Only an end of this
+  connection can make that signature, so a key cannot be replayed on another connection or claimed for somebody
+  else (a stolen key could otherwise take over the real holder's mutes, or get the real holder banned). A bad signature is a strike;
+  a second, different key on the same connection is ignored. Until a key is proven, `Chat` is
+  `ChatRefused(NoKey)`. The key is never shown to the other players (`Chat` names the sender by its player number),
+  so it does not follow a player from room to room. A game may make a new key per connection or keep one per server
+  (the verified-play key store); a player with a new key is a new player to bans and mutes.
+- **Rate.** Each player has a chat allowance of its own (`chat_burst` 4 lines per `chat_window_us` 8 s, refilling
+  evenly): past it, `ChatRefused(TooFast)`. It is separate from the lobby's allowance, so chatting never takes a
+  ready mark's or a Start's turn, and chat is also under the connection's general limit (15 control messages a
+  second, a burst of 30; a client that keeps sending past it is removed).
+- **Mute.** `ChatMute { player, muted }` from the host only (`Error(NotHost)`), for another player of the room. The
+  server holds the mute by the player's number and its key (a muted player that leaves and comes back under the same
+  key stays muted); a muted player's lines are refused (`ChatRefused(Muted)`) and reach nobody. The room's chat
+  players get `ChatMuted { players }` (the muted players now in the room) when it changes; a joiner gets it when it
+  is not empty. A room keeps at most 32 muted keys (the oldest goes); mutes end with the room and do not move with a
+  handover. Hiding another player's lines for oneself only is the receiving game's business, not the server's.
+- **Ban.** The server's operator bans keys from chat (`ServerConfig::chat_bans`, `ob-server --chat-ban
+  FINGERPRINT`, the fingerprint as `ob_net::player_key::fingerprint_of` writes it): a banned key's lines are refused
+  (`ChatRefused(Banned)`) and reach nobody; the player can still race.
+- **Privacy.** The server keeps no chat line: it relays it and forgets it. It logs the key fingerprint a player chats under,
+  mutes and ban hits (player number and key fingerprint: what an operator bans by), never the text.
 
 ## The join code's lockout
 
@@ -300,6 +351,10 @@ prints them.
 | `up-set-ready` | 2 | `0f01` |
 | `up-set-not-ready` | 2 | `0f00` |
 | `up-start` | 1 | `10` |
+| `up-chat` | 10 | `11086767205a6fc3ab21` |
+| `up-chat-key` | 97 | `12` then 32 × `05`, 32 × `06`, 32 × `07` |
+| `up-chat-mute` | 3 | `130201` |
+| `up-chat-unmute` | 4 | `13ac0200` |
 | `down-hello` | 8 | `0004c096b1021e01` |
 | `down-joined` | 18 | `010301010101010101010101010101010101` |
 | `refused-version` | 3 | `020004` |
@@ -335,6 +390,14 @@ prints them.
 | `down-roster` | 46 | `0e056c6f62627901b42489cf15050102045a6fc3ab078090fe070404040404040404040404040404040401026379` |
 | `down-race-carry` | 60 | `0f0101b51f03010280dac4090180bbb02101c0bfed21010201010000cb8703a0c8b6210000010000803f000000400000404080bbb02100509a440103` |
 | `down-race-carry-none` | 2 | `0f00` |
+| `down-chat` | 11 | `1002086767205a6fc3ab21` |
+| `down-chat-muted` | 5 | `120202ac02` |
+| `down-chat-muted-none` | 2 | `1200` |
+| `chat-refused-off` | 2 | `1100` |
+| `chat-refused-no-key` | 2 | `1101` |
+| `chat-refused-too-fast` | 2 | `1102` |
+| `chat-refused-muted` | 2 | `1103` |
+| `chat-refused-banned` | 2 | `1104` |
 | `dg-up-pose` | 82 | `00ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |
 | `dg-up-ping` | 3 | `010964` |
 | `dg-down-pose` | 83 | `0002ac02c0843d01010000803f00000040000040400000003f00000000000000bf0000000000000000000000000000803f000000000000000000000000000000bf0000803f0000000000409c4500004041ff03` |

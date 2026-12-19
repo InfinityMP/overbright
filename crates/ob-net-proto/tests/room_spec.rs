@@ -229,6 +229,14 @@ fn vectors() -> Vec<V> {
         up("up-set-ready", ClientMsg::SetReady(true), W::default().u(15).b(true)),
         up("up-set-not-ready", ClientMsg::SetReady(false), W::default().u(15).b(false)),
         up("up-start", ClientMsg::Start, W::default().u(16)),
+        up("up-chat", ClientMsg::Chat { text: "gg Zoë!".into() }, W::default().u(17).s("gg Zoë!")),
+        up(
+            "up-chat-key",
+            ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
+            W::default().u(18).raw(&[5; 32]).raw(&[6; 32]).raw(&[7; 32]),
+        ),
+        up("up-chat-mute", ClientMsg::ChatMute { player: 2, muted: true }, W::default().u(19).u(2).b(true)),
+        up("up-chat-unmute", ClientMsg::ChatMute { player: 300, muted: false }, W::default().u(19).u(300).b(false)),
         // Server to client.
         down(
             "down-hello",
@@ -417,6 +425,9 @@ fn vectors() -> Vec<V> {
         ),
         down("down-race-carry", ServerMsg::RaceCarry(Some(carry)), carry_hand),
         down("down-race-carry-none", ServerMsg::RaceCarry(None), W::default().u(15).u(0)),
+        down("down-chat", ServerMsg::Chat { player: 2, text: "gg Zoë!".into() }, W::default().u(16).u(2).s("gg Zoë!")),
+        down("down-chat-muted", ServerMsg::ChatMuted { players: vec![2, 300] }, W::default().u(18).u(2).u(2).u(300)),
+        down("down-chat-muted-none", ServerMsg::ChatMuted { players: vec![] }, W::default().u(18).u(0)),
         // Datagrams.
         V {
             name: "dg-up-pose",
@@ -445,6 +456,9 @@ fn vectors() -> Vec<V> {
     ];
     for (i, e) in ALL_ERRORS.iter().enumerate() {
         v.push(error(ERROR_NAMES[i], *e, i as u64));
+    }
+    for (i, r) in ALL_CHAT_REFUSALS.iter().enumerate() {
+        v.push(down(CHAT_REFUSAL_NAMES[i], ServerMsg::ChatRefused(*r), W::default().u(17).u(i as u64)));
     }
     for (i, s) in ALL_STATES.iter().enumerate() {
         let (room, hand) = state(*s, i as u64);
@@ -520,6 +534,10 @@ const ERROR_NAMES: [&str; 17] = [
     "error-too-many-players",
     "error-too-fast",
 ];
+const ALL_CHAT_REFUSALS: [ChatRefusal; 5] =
+    [ChatRefusal::Off, ChatRefusal::NoKey, ChatRefusal::TooFast, ChatRefusal::Muted, ChatRefusal::Banned];
+const CHAT_REFUSAL_NAMES: [&str; 5] =
+    ["chat-refused-off", "chat-refused-no-key", "chat-refused-too-fast", "chat-refused-muted", "chat-refused-banned"];
 const ALL_STATES: [LobbyState; 5] =
     [LobbyState::NotReady, LobbyState::Ready, LobbyState::Loading, LobbyState::Racing, LobbyState::Results];
 const STATE_NAMES: [&str; 5] = ["state-not-ready", "state-ready", "state-loading", "state-racing", "state-results"];
@@ -543,9 +561,12 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::StageSetup(_) => 14,
         ClientMsg::SetReady(_) => 15,
         ClientMsg::Start => 16,
+        ClientMsg::Chat { .. } => 17,
+        ClientMsg::ChatKey(_) => 18,
+        ClientMsg::ChatMute { .. } => 19,
     }
 }
-const UP_VARIANTS: usize = 17;
+const UP_VARIANTS: usize = 20;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -565,9 +586,12 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::HandoverReady { .. } => 13,
         ServerMsg::Roster(_) => 14,
         ServerMsg::RaceCarry(_) => 15,
+        ServerMsg::Chat { .. } => 16,
+        ServerMsg::ChatRefused(_) => 17,
+        ServerMsg::ChatMuted { .. } => 18,
     }
 }
-const DOWN_VARIANTS: usize = 16;
+const DOWN_VARIANTS: usize = 19;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -620,6 +644,15 @@ fn event_index(e: &RaceEvent) -> usize {
         RaceEvent::Aborted => 3,
     }
 }
+fn chat_refusal_index(r: &ChatRefusal) -> usize {
+    match r {
+        ChatRefusal::Off => 0,
+        ChatRefusal::NoKey => 1,
+        ChatRefusal::TooFast => 2,
+        ChatRefusal::Muted => 3,
+        ChatRefusal::Banned => 4,
+    }
+}
 fn state_index(s: &LobbyState) -> usize {
     match s {
         LobbyState::NotReady => 0,
@@ -650,7 +683,7 @@ fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
     let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 4], [0; 5]);
-    let (mut dg_up, mut dg_down) = ([0; 2], [0; 2]);
+    let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
     for x in &v {
         match &x.msg {
             M::Up(m) => up[up_index(m)] += 1,
@@ -662,6 +695,7 @@ fn every_message_has_a_vector() {
                     ServerMsg::Error(e) => errs[error_index(e)] += 1,
                     ServerMsg::Race(e) => events[event_index(e)] += 1,
                     ServerMsg::Room(r) => r.players.iter().for_each(|p| states[state_index(&p.state)] += 1),
+                    ServerMsg::ChatRefused(r) => chat[chat_refusal_index(r)] += 1,
                     _ => {}
                 }
             }
@@ -680,6 +714,7 @@ fn every_message_has_a_vector() {
         ("ErrorCode", &errs[..]),
         ("RaceEvent", &events[..]),
         ("LobbyState", &states[..]),
+        ("ChatRefusal", &chat[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {
@@ -783,6 +818,8 @@ fn the_spec_limits_table_equals_the_constants() {
         ("MAX_COUNTDOWN_TICKS", u64::from(MAX_COUNTDOWN_TICKS)),
         ("MAX_RACE_MS", u64::from(MAX_RACE_MS)),
         ("MAX_SCORE", u64::from(MAX_SCORE)),
+        ("CHAT_CHARS", CHAT_CHARS as u64),
+        ("MAX_MUTED", MAX_MUTED as u64),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
@@ -838,7 +875,16 @@ fn no_message_carries_a_blob_url_or_path() {
     }
     // Text fields: `name: String` style and tuple variants holding a String.
     let known =
-        ["name: String", "room: String", "build: String", "Other(String)", "names: Vec<String>", "barred: Vec<String>"];
+        [
+        "name: String",
+        "room: String",
+        "build: String",
+        "Other(String)",
+        "names: Vec<String>",
+        "barred: Vec<String>",
+        // Chat (#756): capped to CHAT_CHARS chat glyphs by the validators.
+        "text: String",
+    ];
     let mut seen = Vec::new();
     for l in code.lines() {
         if l.contains("String") && !l.starts_with("impl") && !l.contains("fn ") {

@@ -27,7 +27,7 @@ pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
-pub use validate::{Validate, native_glyph};
+pub use validate::{Validate, chat_clean, chat_glyph, native_glyph};
 
 /// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
 /// exchange carries it too), with words that say which side is older ([`version_words`]).
@@ -37,7 +37,8 @@ pub use validate::{Validate, native_glyph};
 /// `Reach`, `SuccessorKey`, `SuccessorAck`, `BeSuccessor`, `Successor`, `HandoverToken`, `HandoverReady`). 4: 0.13 (the
 /// lobby, #743: `StageSetup`, `SetReady`, `Start`, the lobby in the room state, each player's slot and lobby state,
 /// feature bits in the server's hello and the join, the native font's characters only in remote text, at most
-/// [`limits::MAX_ROOM_PLAYERS`] players in a room state). Planned: 5 in 0.14 (the shared world room).
+/// [`limits::MAX_ROOM_PLAYERS`] players in a room state; typed chat behind [`features::CHAT`], #756: `Chat`,
+/// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down). Planned: 5 in 0.14 (the shared world room).
 pub const PROTOCOL_VERSION: u16 = 4;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -51,7 +52,7 @@ pub mod features {
     /// Every bit this version defines.
     pub const DEFINED: u32 = SERVER_QUERY | CHAT;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT;
 }
 
 /// Which side of a version refusal is older.
@@ -126,6 +127,10 @@ pub mod limits {
     /// Players in one room a server lets in, whatever its settings say: a race grid has eight slots
     /// (`ForwardStartingPosition` x8, slots 0..7), and a ninth car would share a slot with another.
     pub const MAX_ROOM_PLAYERS: usize = 8;
+    /// A typed chat line, characters ([`crate::chat_clean`] cuts a line to it; the decoder refuses a longer one).
+    pub const CHAT_CHARS: usize = 120;
+    /// Players a room's mute list names at once ([`crate::ServerMsg::ChatMuted`]).
+    pub const MAX_MUTED: usize = MAX_ROOM_PLAYERS;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

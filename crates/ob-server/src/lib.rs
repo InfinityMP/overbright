@@ -14,6 +14,7 @@
 //! garbage or floods is removed.
 
 pub mod failover;
+mod chat;
 mod handover;
 mod hub;
 mod lobby;
