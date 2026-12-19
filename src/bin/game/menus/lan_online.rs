@@ -24,6 +24,10 @@ pub(crate) enum LanPage {
     Notice,
     /// Create Game's name box (#748): UI_PC_LAN, its label "Game name".
     Name,
+    /// The Servers screen's Add server box (#766): UI_PC_LAN, its label "Server address".
+    Address,
+    /// The Servers screen's Remove question (#766).
+    Remove,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +52,8 @@ pub(crate) struct LanOnline {
     pub(crate) create: bool,
     /// The lobby game Create Game's screens set up (#748); None: the lobby's default game.
     pub(crate) setup: Option<ob_net_proto::LobbySetup>,
+    /// The Servers list this box or question stands over (#766).
+    pub(crate) servers: Option<Box<screens::Servers>>,
 }
 
 impl LanOnline {
@@ -64,6 +70,7 @@ impl LanOnline {
             create: false,
             setup: None,
             pending: None,
+            servers: None,
         }
     }
 }
@@ -140,6 +147,7 @@ impl Game {
     /// Back from the dialog: to the lobby it stands over, else the server list.
     pub(crate) fn lan_back(&self, now: f32) -> Mode {
         match &self.mode {
+            Mode::Menu(Menu::LanOnline(l)) if l.servers.is_some() => Mode::Menu(Menu::Servers(l.servers.clone().expect("checked"))),
             Mode::Menu(Menu::LanOnline(l)) if l.lobby.is_some() => {
                 Mode::Menu(Menu::LanLobby(l.lobby.clone().expect("checked")))
             }
@@ -189,7 +197,8 @@ impl Game {
             }
             LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
             // Drawn as UI_PC_LAN (`lan_create_name_quads`); a dialog only for the mouse's buttons (none).
-            LanPage::Name => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
+            LanPage::Name | LanPage::Address => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
+            LanPage::Remove => (self.servers_remove_text(l), vec![tx::get("servers.remove_yes"), tx::get("dialog.back")]),
             LanPage::Code => {
                 let caret = if l.in_box { "_" } else { "" };
                 let code = format!("{}{caret}", l.field.text);
@@ -210,9 +219,13 @@ impl Game {
         if l.page == LanPage::Name {
             return self.lan_create_name_quads(l, now);
         }
-        let mut quads = match &l.lobby {
-            Some(lobby) => lobby.quads(&self.game_data.assets, now),
-            None => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
+        if l.page == LanPage::Address {
+            return self.servers_address_quads(l, now);
+        }
+        let mut quads = match (&l.lobby, &l.servers) {
+            (_, Some(s)) => self.servers_quads(s, now),
+            (Some(lobby), _) => lobby.quads(&self.game_data.assets, now),
+            (None, None) => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
         };
         quads.extend(self.lan_online_dialog(l, now).quads(&self.game_data.assets, now));
         if l.page == LanPage::Code
@@ -322,6 +335,7 @@ impl Game {
                 }
             }
             LanPage::Name => self.lan_name_key(key, now),
+            LanPage::Address | LanPage::Remove => self.servers_page_key(key, now),
             LanPage::Code => {
                 // The on-screen keys, when up, take the directions.
                 if l.field.keys.is_some() {
@@ -380,7 +394,7 @@ impl Game {
     /// Typed text and Backspace on the join code page (any keyboard; the box's rules drop what it does not take).
     pub(crate) fn lan_online_type(&mut self, backspace: bool, text: Option<&str>) {
         let Some(l) = self.lan_online_mut() else { return };
-        let name = l.page == LanPage::Name;
+        let name = matches!(l.page, LanPage::Name | LanPage::Address);
         if (l.page != LanPage::Code || !l.in_box) && !name {
             return;
         }
@@ -397,7 +411,7 @@ impl Game {
     /// Ctrl+V / Shift+Insert on the join code page (the setting on).
     pub(crate) fn lan_online_paste(&mut self, clipboard: &str) {
         let Some(l) = self.lan_online_mut() else { return };
-        if matches!(l.page, LanPage::Code | LanPage::Name) {
+        if matches!(l.page, LanPage::Code | LanPage::Name | LanPage::Address) {
             l.in_box = true;
             l.field.paste(clipboard);
             l.notice = None;
@@ -407,7 +421,7 @@ impl Game {
     /// Tab (the setting on) shows or hides the on-screen keys on the join code page.
     pub(crate) fn lan_online_toggle_keys(&mut self) {
         let Some(l) = self.lan_online_mut() else { return };
-        if matches!(l.page, LanPage::Code | LanPage::Name) {
+        if matches!(l.page, LanPage::Code | LanPage::Name | LanPage::Address) {
             l.in_box = true;
             l.field.toggle_keys();
         }

@@ -53,6 +53,9 @@ impl Game {
         if matches!(self.mode, Mode::Menu(Menu::OnlineServer(_))) {
             self.online_server_poll();
         }
+        if self.online_play.servers_refresh.is_some() {
+            self.servers_poll();
+        }
         if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             self.lan_room_tick();
         } else if self.lan_room_editing() {

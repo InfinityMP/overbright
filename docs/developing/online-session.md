@@ -52,6 +52,11 @@ started the game with a room, as before #745). The session file is written only 
   the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`;
   Create Game (#748): `lan_create_name`, `lan_create_name_keys`, `lan_create_mode`, `lan_create_track`, `lan_create_options`,
   `lan_create_refused`.
+- The Servers screen (#766, `src/bin/game/menus/servers.rs`, `screens::Servers`; it reuses the lobby's package PC_OL_Lobby: Type = version mark,
+  Racers = players, Course = address, Connection = answer time): shots `servers_empty`, `servers_list`, `servers_add`, `servers_add_keys`,
+  `servers_add_refused`, `servers_remove` at the resolution matrix; tests in `src/bin/game/tests/servers.rs` (online off: the original's
+  connect screen and no socket; add/remove/persist with no socket; Refresh asks once per row against loopback servers; keyboard, pad, mouse).
+  The list is read from and written to `online.txt` beside the identity file, other lines kept. Connect calls #768's `online_server_connect` (a test checks it reaches the key check and that Back returns to the list); `online_servers_back` opens the list with `last_server` preselected.
 - `src/bin/game/tests/lan_lobby.rs` (#747, needs the game files): online off, UI_Main's LAN is the original's list and
   opens nothing; online on, the tab is the lobby and asks once; a created game is listed in a second game (the real
   query over loopback), joined from the list and by Join code, the host's list counts both and names no joiner; tracks

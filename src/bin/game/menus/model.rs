@@ -76,6 +76,8 @@ pub(crate) enum Menu {
     OnlineServer(Box<crate::menus::online_server::OnlineServer>),
     /// PC_OL_Lobby, the LAN tab with online play on (#747): the games on this network.
     LanLobby(Box<screens::LanLobby>),
+    /// The Servers screen (#766): the player's own list, from UI_Main's Online with online play on.
+    Servers(Box<screens::Servers>),
     /// Event Results after a race from the LAN lobby (#752): UI_PostRaceResults in its online form.
     // Opened by the end of a race from the lobby (#751, `online_lobby_results`), the tests and the shots.
     #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]

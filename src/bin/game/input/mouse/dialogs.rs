@@ -106,8 +106,8 @@ impl Game {
         let text_entry = self.settings.enh.pad.text_entry;
         let Mode::Menu(Menu::LanOnline(l)) = &self.mode else { return Ok(()) };
         let page = l.page;
-        let name = page == crate::menus::lan_online::LanPage::Name;
-        if matches!(page, crate::menus::lan_online::LanPage::Code | crate::menus::lan_online::LanPage::Name)
+        let name = matches!(page, crate::menus::lan_online::LanPage::Name | crate::menus::lan_online::LanPage::Address);
+        if matches!(page, crate::menus::lan_online::LanPage::Code | crate::menus::lan_online::LanPage::Name | crate::menus::lan_online::LanPage::Address)
             && let Some(keys) = &l.field.keys
         {
             let at = keys.key_at(p);

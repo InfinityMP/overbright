@@ -25,6 +25,11 @@ impl Game {
             },
             // Online (0x4AECB0 → UI_Main's 0xD05FC3A3, 0x4F98B0): game
             // mode 8 and the online flow's first screen, UI_OLISPConnect.
+            // Online play on (the launcher's switch): the player's own list of servers (#766).
+            Action::Online if self.online_on() => {
+                self.race_flow.game_mode = 8;
+                self.servers_open(now)
+            }
             Action::Online => {
                 self.race_flow.game_mode = 8;
                 Mode::Menu(Menu::IspConnect(now))

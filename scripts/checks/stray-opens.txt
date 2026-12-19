@@ -118,3 +118,4 @@ crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen pa
 crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders
+src/bin/game/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)

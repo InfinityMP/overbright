@@ -178,6 +178,9 @@ pub(crate) struct OnlinePlay {
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
     pub(crate) sat_out_lines: Vec<crate::menus::lobby_results::SatOutLine>,
     /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
+    /// The Servers screen's Refresh running (#766): one question per listed server, answers still to come.
+    pub(crate) servers_refresh: Option<crate::menus::servers::RefreshRun>,
+    /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
