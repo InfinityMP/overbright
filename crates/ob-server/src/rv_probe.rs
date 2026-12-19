@@ -13,6 +13,17 @@
 //!   ob-rv-probe relay-join RV_ADDR ROOM_CODE N    looks the room part up, then N players join through the relay only
 //!                                             (the code's address is not used) and sync their clocks with the host
 //!   ob-rv-probe relay-nolookup RV_ADDR ROOM_CODE  asks the relay for a channel without a lookup (must be refused)
+//!
+//! Game rooms on `ob-server --game-rooms` (#763, case `room-relay`): a player of a game room through the server, which
+//! relays the lobby and every pose. JOIN_CODE is the server's join code; FPS the frame rate the player's poses are paced
+//! at (as the game's client does: at most the server's pose rate, whatever the frame rate).
+//!   ob-rv-probe room-host JOIN_CODE SECONDS FPS            creates a game (prints `GAME code=TEXT`), races SECONDS
+//!   ob-rv-probe room-join JOIN_CODE GAME_CODE SECONDS FPS  joins it by its code, races SECONDS
+//!   ob-rv-probe room-flood JOIN_CODE GAME_CODE SECONDS     joins and sends everything the message limits let through
+//!   ob-rv-probe room-silent JOIN_CODE GAME_CODE SECONDS    joins and then sends nothing (not even clock pings)
+//!   ob-rv-probe room-create JOIN_CODE                      tries to create one more game (prints `CREATE-REFUSED why`)
+//! Each prints `ROOM-STATS` at the end: poses sent, poses received from each other player, its bytes on the wire up and
+//! down (QUIC's count), and how it ended (`end=stayed`, or the server's `Kicked` reason).
 
 use ob_net::{JoinCode, JoinTarget};
 use ob_server::{RvStatus, Server};
@@ -38,6 +49,11 @@ fn main() {
         ["flood", rv, code, n] => flood(rv, code, n),
         ["join", rv, code] => join(rv, code),
         ["look", rv, code] => look(rv, code),
+        ["room-host", jc, secs, fps] => room(jc, None, secs, Some(fps), Role::Race),
+        ["room-join", jc, game, secs, fps] => room(jc, Some(game), secs, Some(fps), Role::Race),
+        ["room-flood", jc, game, secs] => room(jc, Some(game), secs, None, Role::Flood),
+        ["room-silent", jc, game, secs] => room(jc, Some(game), secs, None, Role::Silent),
+        ["room-create", jc] => room(jc, None, "0", None, Role::CreateOnly),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
 }
@@ -212,4 +228,188 @@ fn relay_nolookup(rv: &str, code: &str) {
         }
         Err(e) => println!("RELAY-REFUSED {e}"),
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Race,
+    Flood,
+    Silent,
+    CreateOnly,
+}
+
+fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role) {
+    use ob_net_proto::codec::{FrameReader, decode_control, decode_datagram, encode_control, encode_datagram};
+    use ob_net_proto::*;
+    let JoinTarget::Direct(code) = parse_room(jc) else { die("not the server's join code") };
+    let secs: u64 = secs.parse().unwrap_or_else(|_| die("bad seconds"));
+    let fps: u64 = fps.map_or(60, |f| f.parse().unwrap_or_else(|_| die("bad fps")));
+    let game = game.map(|g| ob_net_proto::game_code::GameCode::parse(g).unwrap_or_else(|_| die("bad game code")).bits());
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    rt.block_on(async move {
+        let (ep, conn) = match ob_net::connect_raw(&code, None, Duration::from_secs(15)).await {
+            Ok(c) => c,
+            Err(e) => die(&format!("connect: {e}")),
+        };
+        let (mut send, mut recv) = conn.open_bi().await.unwrap_or_else(|e| die(&format!("stream: {e}")));
+        let frame = |m: &ClientMsg| encode_control(m).unwrap_or_else(|_| die("encode"));
+        // Every probe runs as process 1 in its container: a random name, so the room takes them all.
+        let mut r = [0u8; 2];
+        getrandom::fill(&mut r).unwrap_or_else(|_| die("no randomness"));
+        let profile = Profile { name: format!("probe{}", u16::from_le_bytes(r)), car: 2, color: 0x336699 };
+        let mut first = frame(&ClientMsg::Hello { version: PROTOCOL_VERSION, build: "rv-probe".into() });
+        first.extend(frame(&match game {
+            None => ClientMsg::CreateGame {
+                profile,
+                setup: LobbySetup {
+                    name: "Relay case".into(),
+                    race: RaceSetup { mode: RaceMode::Sprint, track: 4001, laps: 1, options: 0 },
+                    max_players: 8,
+                    access: Access::Code,
+                },
+                features: features::THIS_BUILD,
+            },
+            Some(code) => ClientMsg::JoinGame { target: GameTarget::Code { code }, profile, features: features::THIS_BUILD },
+        }));
+        send.write_all(&first).await.unwrap_or_else(|e| die(&format!("write: {e}")));
+        let mut frames = FrameReader::new();
+        let mut buf = vec![0u8; 8192];
+        let start = Instant::now();
+        let end = start + Duration::from_secs(secs);
+        let mut pose_hz = 30u64;
+        let mut joined = false;
+        let mut ended = String::from("stayed");
+        let mut got: std::collections::BTreeMap<u32, u64> = Default::default();
+        let (mut sent, mut seq) = (0u64, 0u16);
+        let frame_dt = Duration::from_micros(1_000_000 / fps.max(1));
+        let mut next_frame = Instant::now();
+        let mut last_pose: Option<Instant> = None;
+        let mut next_ping = Instant::now();
+        // The longest chat line (two-byte characters): the largest message a game sends in a room.
+        let big = ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) };
+        'outer: loop {
+            let now = Instant::now();
+            if now >= end && joined {
+                break;
+            }
+            if now >= start + Duration::from_secs(secs + 20) {
+                ended = "no-join".into();
+                break;
+            }
+            if joined && role != Role::Silent && now >= next_ping {
+                let b = encode_datagram(&DatagramUp::ClockPing { id: sent as u16, client_us: 0 }).expect("ping");
+                let _ = conn.send_datagram(b.into());
+                next_ping = now + Duration::from_millis(if role == Role::Flood { 100 } else { 500 });
+            }
+            if joined && role == Role::Race && now >= next_frame {
+                next_frame += frame_dt;
+                let gap = Duration::from_secs_f64(0.95 / pose_hz as f64);
+                if last_pose.is_none_or(|l| now.duration_since(l) >= gap) {
+                    last_pose = Some(now);
+                    let t = start.elapsed().as_secs_f32();
+                    let p = Pose { seq, sent_us: start.elapsed().as_micros() as u32, position: [60.0 * t, 0.0, 0.0], velocity: [60.0, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], speed: 60.0, ..Pose::default() };
+                    seq = seq.wrapping_add(1);
+                    if let Ok(b) = encode_datagram(&DatagramUp::Pose(p)) {
+                        let _ = conn.send_datagram(b.into());
+                        sent += 1;
+                    }
+                }
+            }
+            if joined && role == Role::Flood && now >= next_frame {
+                // Every 5 ms a valid pose with every field filled (the server takes 37 a second), every 70 ms the longest
+                // chat line (within the control rate): about 6.5 kB/s that the message limits let through.
+                next_frame += Duration::from_millis(5);
+                let v = 999.25f32;
+                let p = Pose {
+                    seq,
+                    sent_us: u32::MAX - u32::from(seq),
+                    epoch: 200,
+                    position: [v, -v, v],
+                    velocity: [512.5, -400.25, 300.75],
+                    orientation: [0.5, 0.5, 0.5, 0.5],
+                    spin: [1.25, -1.5, 0.75],
+                    steer: 0.3,
+                    throttle: 0.9,
+                    brake: 0.1,
+                    rpm: 7000.5,
+                    speed: 61.5,
+                    gear: 4,
+                    ..Pose::default()
+                };
+                seq = seq.wrapping_add(1);
+                let _ = conn.send_datagram(encode_datagram(&DatagramUp::Pose(p)).expect("pose").into());
+                sent += 1;
+                if seq % 14 == 0 && send.write_all(&frame(&big)).await.is_err() {
+                    ended = "closed".into();
+                    break;
+                }
+            }
+            let wait = tokio::time::sleep(Duration::from_millis(2));
+            tokio::select! {
+                _ = wait => {}
+                r = recv.read(&mut buf) => match r {
+                    Ok(Some(n)) => {
+                        frames.push(&buf[..n]);
+                        while let Ok(Some(f)) = frames.next_frame() {
+                            match decode_control::<ServerMsg>(&f) {
+                                Ok(ServerMsg::Hello { pose_hz: hz, .. }) => pose_hz = u64::from(hz.max(1)),
+                                Ok(ServerMsg::Joined { player, .. }) => {
+                                    joined = true;
+                                    println!("JOINED player={player}");
+                                }
+                                Ok(ServerMsg::GameCreated { code, .. }) => {
+                                    let text = ob_net_proto::game_code::GameCode::new(code).map(|c| c.text()).unwrap_or_default();
+                                    println!("GAME code={text}");
+                                }
+                                Ok(ServerMsg::GameRefused(why)) => {
+                                    println!("CREATE-REFUSED {why:?}");
+                                    ended = format!("refused-{why:?}");
+                                    break 'outer;
+                                }
+                                Ok(ServerMsg::Refused(why)) => {
+                                    ended = format!("refused-{why:?}");
+                                    break 'outer;
+                                }
+                                Ok(ServerMsg::Kicked(why)) => {
+                                    ended = format!("kicked-{why:?}");
+                                    println!("KICKED {why:?} after {} ms", start.elapsed().as_millis());
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {
+                        if ended == "stayed" {
+                            ended = "closed".into();
+                        }
+                        break;
+                    }
+                },
+                d = conn.read_datagram() => match d {
+                    Ok(b) => {
+                        if let Ok(DatagramDown::Pose { player, .. }) = decode_datagram::<DatagramDown>(&b) {
+                            *got.entry(player).or_default() += 1;
+                        }
+                    }
+                    Err(_) => {
+                        if ended == "stayed" {
+                            ended = "closed".into();
+                        }
+                        break;
+                    }
+                },
+            }
+        }
+        let st = conn.stats();
+        let secs_run = start.elapsed().as_secs_f64();
+        println!(
+            "ROOM-STATS sent={sent} got={} up_bytes={} down_bytes={} secs={secs_run:.1} end={ended}",
+            got.iter().map(|(p, n)| format!("{p}:{n}")).collect::<Vec<_>>().join(","),
+            st.udp_tx.bytes,
+            st.udp_rx.bytes,
+        );
+        let _ = send.write_all(&frame(&ClientMsg::Leave)).await;
+        conn.close(0u32.into(), b"");
+        let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
+    });
 }

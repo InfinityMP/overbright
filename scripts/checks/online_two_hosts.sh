@@ -53,6 +53,12 @@
 #   relay-cone-symmetric  the same with the client behind a symmetric router: the race runs through the relay
 #   relay-symmetric  host (30 fps) and client (200 fps) both behind symmetric routers: the race runs through the relay
 #   punch-wine       nat-cone-punch with the Windows client under Wine (60 fps)
+#   room-relay       game rooms on ob-server --game-rooms (#763) with its limits set low: four players (30, 60, 120 and
+#                    200 fps; behind a cone router, a symmetric one, another cone one and on the public network) race
+#                    in one game room for 30 s, everything relayed by the server: each gets the others' poses, the
+#                    server's log shows nothing of theirs dropped for the bandwidth; a flooder in the room is closed for the rate while the others
+#                    keep racing, a silent player is closed by the idle timeout, and the host's address cannot open a
+#                    second room
 #   lan-short-code   host and client on one network, no meeting server: the room code alone finds the host (the local
 #                    "who hosts here" answer) and the race runs on the direct path
 #   nat-upnp         the host behind a router that runs miniupnpd (UPnP and NAT-PMP, rootless in the router
@@ -110,7 +116,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace lan-lobby}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay routers socket-trace lan-lobby}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -124,7 +130,7 @@ say() { echo "$*" | tee -a "$REP"; }
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
 RV_ONLY=1
-for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay) ;; *) RV_ONLY=0 ;; esac; done
+for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay | room-relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay | room-relay) ;; *) RV_ONLY=0 ;; esac; done
 if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
   # Only the meeting server and its probe are needed: a build of those alone (no game).
   B=${ONLINE_BUILD:-$O/build}
@@ -808,6 +814,84 @@ run_relay() {
   fi
 }
 
+# ---- game rooms relayed by the server (#763) ------------------------------------------------------------------------
+# ob-server --game-rooms on the public network (.20) with low limits: 4 KiB/s per player, 1024-byte messages, a 10 s
+# idle timeout, one room per address. The players are ob-rv-probe room-* (the room protocol as the game speaks it, with
+# poses paced as the game's client paces them at its frame rate); none can reach another, all go through the server.
+run_room_relay() {
+  local name=room-relay d=$O/room-relay; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-rv-probe" ] || { fail "$name" "no ob-server / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local sp=27033 why=() pub="10.$NB.0" x secs=30 kib=4
+  for x in srv host j1 j2 j3 flood silent again; do CONTAINERS+=("ob-online-$$-$N-$x"); done
+  say "$name: ob-server --game-rooms on $pub.20:$sp, $kib KiB/s per player, idle 10 s, one room per address"
+  rv_ctr "ob-online-$$-$N-srv" pub $pub.20 : /ob/ob-server --game-rooms --port $sp --advertise $pub.20 --player-bandwidth $kib \
+    --max-message 1024 --idle-timeout 10 --rooms-per-address 1 > "$d/server.log" 2>&1 &
+  rv_wait "$d/server.log" '^join code: ' 60 || { fail "$name" "the server did not start ($d/server.log)"; return; }
+  local jc; jc=$(sed -n 's/^join code: //p' "$d/server.log" | head -1)
+  router_up "ob-online-$$-$N-rh" "$pub.43" lh "10.$NB.3.2" cone || { fail "$name" "the host's router did not start"; return; }
+  router_up "ob-online-$$-$N-r1" "$pub.41" lc1 "10.$NB.1.2" symmetric || { fail "$name" "a router did not start"; return; }
+  router_up "ob-online-$$-$N-r2" "$pub.42" lc2 "10.$NB.2.2" cone || { fail "$name" "a router did not start"; return; }
+  local hgw="ip route replace default via 10.$NB.3.2" g1="ip route replace default via 10.$NB.1.2" g2="ip route replace default via 10.$NB.2.2"
+  rv_ctr "ob-online-$$-$N-host" lh 10.$NB.3.10 "$hgw" /ob/ob-rv-probe room-host "$jc" $((secs + 6)) 30 > "$d/host.log" 2>&1 &
+  local hpid=$!
+  rv_wait "$d/host.log" '^GAME code=' 30 || { fail "$name" "no game was created ($d/host.log)"; return; }
+  local gc; gc=$(sed -n 's/^GAME code=//p' "$d/host.log" | head -1)
+  rv_ctr "ob-online-$$-$N-j1" lc1 10.$NB.1.10 "$g1" /ob/ob-rv-probe room-join "$jc" "$gc" $secs 60 > "$d/p60.log" 2>&1 &
+  local p1=$!
+  rv_ctr "ob-online-$$-$N-j2" lc2 10.$NB.2.10 "$g2" /ob/ob-rv-probe room-join "$jc" "$gc" $secs 120 > "$d/p120.log" 2>&1 &
+  local p2=$!
+  rv_ctr "ob-online-$$-$N-j3" pub $pub.30 : /ob/ob-rv-probe room-join "$jc" "$gc" $secs 200 > "$d/p200.log" 2>&1 &
+  local p3=$!
+  sleep 3
+  # The host's address has its one room: a second is refused.
+  rv_ctr "ob-online-$$-$N-again" lh 10.$NB.3.11 "$hgw" /ob/ob-rv-probe room-create "$jc" > "$d/again.log" 2>&1
+  grep -q '^CREATE-REFUSED TooManyGames' "$d/again.log" || why+=("a second room from the host's address was not refused ($d/again.log)")
+  # A flooder and a silent player join the race.
+  rv_ctr "ob-online-$$-$N-flood" pub $pub.31 : /ob/ob-rv-probe room-flood "$jc" "$gc" 20 > "$d/flood.log" 2>&1 &
+  local pf=$!
+  rv_ctr "ob-online-$$-$N-silent" pub $pub.32 : /ob/ob-rv-probe room-silent "$jc" "$gc" 20 > "$d/silent.log" 2>&1 &
+  local ps=$!
+  wait "$hpid" "$p1" "$p2" "$p3" "$pf" "$ps" 2> /dev/null
+  grep -q 'KICKED RateLimit' "$d/flood.log" || why+=("the flooder was not closed for the rate ($d/flood.log)")
+  grep -q 'KICKED Timeout' "$d/silent.log" || why+=("the silent player was not closed by the idle timeout ($d/silent.log)")
+  local f st sum="" players
+  # The honest players' numbers: each got each other honest player's poses, each stayed to the end; their QUIC bytes
+  # up (acknowledgements of the relayed poses included) are shown.
+  for f in host p60 p120 p200; do
+    st=$(grep '^ROOM-STATS' "$d/$f.log" | tail -1)
+    [ -n "$st" ] || { why+=("$f wrote no numbers ($d/$f.log)"); continue; }
+    local sent up s end got n_from
+    sent=$(sed -n 's/.* sent=\([0-9]*\).*/\1/p' <<< "$st"); up=$(sed -n 's/.* up_bytes=\([0-9]*\).*/\1/p' <<< "$st")
+    s=$(sed -n 's/.* secs=\([0-9.]*\).*/\1/p' <<< "$st"); end=$(sed -n 's/.* end=\(.*\)/\1/p' <<< "$st")
+    got=$(sed -n 's/.* got=\([^ ]*\).*/\1/p' <<< "$st")
+    [ "$end" = stayed ] || why+=("$f did not stay to the end ($end)")
+    # Poses from at least the three other honest players, each at least 20 s worth at about 30 a second.
+    n_from=$(tr ',' '\n' <<< "$got" | awk -F: '$2 >= 500' | wc -l)
+    [ "$n_from" -ge 3 ] || why+=("$f got fewer than three players' poses through the server (got $got)")
+    local rate; rate=$(awk -v u="${up:-0}" -v s="${s:-0}" 'BEGIN { if (s > 0) printf "%d", u / s; else print 0 }')
+    sum="$sum; $f: sent $sent poses, $rate B/s up on the wire, got $got"
+  done
+  players=$(grep -c '^traffic: ' "$d/server.log")
+  [ "$players" -ge 2 ] || why+=("the server printed no traffic lines ($d/server.log)")
+  stop_ctr "ob-online-$$-$N-srv"
+  # The server's own count when each connection went: the four racers (and the second room's try) lost nothing to the
+  # bandwidth allowance, the flooder did.
+  local clean dropped
+  clean=$(grep -c 'gone: .* 0 dropped for the bandwidth' "$d/server.log"); dropped=$(grep 'gone: ' "$d/server.log" | grep -vc ' 0 dropped for the bandwidth')
+  [ "$clean" -ge 5 ] || why+=("fewer than five connections went without a drop for the bandwidth ($clean; $d/server.log)")
+  [ "$dropped" = 1 ] || why+=("$dropped connections lost messages to the bandwidth allowance, expected the flooder's alone ($d/server.log)")
+  sum="$sum; server: $clean connections without a drop, the flooder's: $(grep 'gone: ' "$d/server.log" | grep -v ' 0 dropped for the bandwidth' | sed 's/.*gone: //' | head -1)"
+  sum="$sum; server's busiest line: $(grep '^traffic: ' "$d/server.log" | sort -k2,2n -k7,7n | tail -1)"
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (second room refused; flooder closed for the rate; silent player closed after the idle timeout${sum})"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")${sum}"
+  fi
+}
+
 # ---- online off: not one socket call -------------------------------------------------------------------------------
 # The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
 # parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
@@ -1075,6 +1159,7 @@ for c in $CASES; do
     host-leaves-mid-race) run_leave "$c" 1 30 200 ;;
     rendezvous) run_rendezvous ;;
     relay) run_relay ;;
+    room-relay) run_room_relay ;;
     nat-upnp)
       run_case "$c-upnp" 60 mapped:upnp 0 race linux:60:cone
       run_case "$c-natpmp" 60 mapped:natpmp 0 race linux:60:cone ;;

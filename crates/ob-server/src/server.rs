@@ -394,6 +394,10 @@ struct LiveStats {
     rooms: AtomicUsize,
     conns: AtomicUsize,
     kicks: AtomicUsize,
+    /// Bytes of messages written to players, control and datagrams (#763: what the server relays).
+    bytes_out: std::sync::atomic::AtomicU64,
+    /// Bytes of messages players sent, as they arrived (before the limits).
+    bytes_in: std::sync::atomic::AtomicU64,
     /// The lobby game the local network's query is answered with (#744), as of the last tick.
     lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
 }
@@ -493,6 +497,12 @@ impl ServerHandle {
         self.stats.kicks.load(Ordering::Relaxed)
     }
 
+    /// Bytes of messages players sent the server, and bytes it wrote to them (relayed poses and control messages),
+    /// since the start (#763; without QUIC's own bytes).
+    pub fn traffic(&self) -> (u64, u64) {
+        (self.stats.bytes_in.load(Ordering::Relaxed), self.stats.bytes_out.load(Ordering::Relaxed))
+    }
+
     /// Tells everybody and stops; returns when the server thread has ended.
     pub fn stop(mut self) {
         self.stop_inner();
@@ -519,8 +529,9 @@ enum Ev {
     /// The last field: the connection's chat-key binding (`ob_net::player_key::room_binding`).
     /// The address the connection comes from closes it (game rooms count by it, #762).
     Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>, IpAddr),
-    Control(ConnId, ClientMsg),
-    Datagram(ConnId, DatagramUp),
+    /// A message and its size on the wire (the frame's payload, the datagram), which the bandwidth allowance counts.
+    Control(ConnId, ClientMsg, usize),
+    Datagram(ConnId, DatagramUp, usize),
     Malformed(ConnId, bool),
     Disconnect(ConnId),
 }
@@ -608,8 +619,14 @@ async fn serve(
                         if let Some(b) = binding { hub.bind(cid, b) }
                         hub.peer(cid, ip);
                     }
-                    Ev::Control(cid, m) => hub.control(cid, m, t),
-                    Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
+                    Ev::Control(cid, m, len) => {
+                        stats.bytes_in.fetch_add(len as u64, Ordering::Relaxed);
+                        hub.control_sized(cid, m, len, t)
+                    }
+                    Ev::Datagram(cid, d, len) => {
+                        stats.bytes_in.fetch_add(len as u64, Ordering::Relaxed);
+                        hub.datagram_sized(cid, d, len, t)
+                    }
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
                     Ev::Disconnect(cid) => { outs.remove(&cid); hub.disconnect(cid, t); }
                 }
@@ -656,6 +673,7 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
                     stats.kicks.fetch_add(1, Ordering::Relaxed);
                 }
                 if let (Some(tx), Ok(f)) = (outs.get(&cid), encode_control(&m)) {
+                    stats.bytes_out.fetch_add(f.len() as u64, Ordering::Relaxed);
                     // A client that does not drain its control stream is dropped rather than buffered for.
                     if tx.try_send(ConnOut::Frame(f)).is_err() {
                         outs.remove(&cid);
@@ -664,6 +682,7 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
             }
             Out::Datagram(cid, d) => {
                 if let (Some(tx), Ok(b)) = (outs.get(&cid), encode_datagram(&d)) {
+                    stats.bytes_out.fetch_add(b.len() as u64, Ordering::Relaxed);
                     let _ = tx.try_send(ConnOut::Datagram(b)); // datagrams may be lost
                 }
             }
@@ -758,7 +777,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
                         match frames.next_frame() {
                             Ok(Some(p)) => {
                                 let e = match decode_control::<ClientMsg>(&p) {
-                                    Ok(m) => Ev::Control(cid, m),
+                                    Ok(m) => Ev::Control(cid, m, p.len()),
                                     Err(_) => Ev::Malformed(cid, false),
                                 };
                                 if ev.send(e).await.is_err() { break 'main; }
@@ -776,7 +795,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
             d = conn.read_datagram() => match d {
                 Ok(b) => {
                     let e = match decode_datagram::<DatagramUp>(&b) {
-                        Ok(m) => Ev::Datagram(cid, m),
+                        Ok(m) => Ev::Datagram(cid, m, b.len()),
                         Err(_) => Ev::Malformed(cid, false),
                     };
                     if ev.send(e).await.is_err() { break 'main; }

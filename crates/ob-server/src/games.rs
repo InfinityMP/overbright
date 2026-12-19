@@ -29,7 +29,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 /// The limits of game rooms; [`GameLimits::default`] is what `ob-server --game-rooms` runs with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameLimits {
-    /// Games one address may hold open at once (the ones it created).
+    /// Rooms one address may hold open at once (#763): the games it created and the named rooms its legacy joins
+    /// opened (`ob-server --rooms-per-address`).
     pub per_addr: usize,
     /// Creations one address may make at once, and how many more a minute.
     pub create_burst: u32,
@@ -104,7 +105,6 @@ struct AddrState {
 struct Game {
     room: String,
     code: u64,
-    owner: AddrKey,
 }
 
 /// What the Hub keeps for game rooms.
@@ -112,6 +112,8 @@ pub(crate) struct GameRooms {
     games: BTreeMap<u32, Game>,
     by_code: HashMap<u64, u32>,
     by_room: HashMap<String, u32>,
+    /// The address that opened each room (#763: rooms per address).
+    owners: HashMap<String, AddrKey>,
     next: u32,
     peers: HashMap<ConnId, AddrKey>,
     addrs: HashMap<AddrKey, AddrState>,
@@ -130,6 +132,7 @@ impl GameRooms {
             games: BTreeMap::new(),
             by_code: HashMap::new(),
             by_room: HashMap::new(),
+            owners: HashMap::new(),
             next: 1,
             peers: HashMap::new(),
             addrs: HashMap::new(),
@@ -155,8 +158,21 @@ impl GameRooms {
         None
     }
 
+    /// A room was opened by this connection's address.
+    pub(crate) fn room_opened(&mut self, room: &str, cid: ConnId) {
+        let key = self.key(cid);
+        self.owners.insert(room.to_string(), key);
+    }
+
+    /// Rooms open now that this connection's address opened.
+    pub(crate) fn rooms_held(&self, cid: ConnId) -> usize {
+        let key = self.key(cid);
+        self.owners.values().filter(|&&k| k == key).count()
+    }
+
     /// The room closed: its game and its code end.
     pub(crate) fn room_closed(&mut self, room: &str) {
+        self.owners.remove(room);
         if let Some(id) = self.by_room.remove(room) {
             if let Some(g) = self.games.remove(&id) {
                 self.by_code.remove(&g.code);
@@ -266,7 +282,7 @@ impl Hub {
         }
         let key = self.games.key(cid);
         let lim = self.cfg.game_limits.clone();
-        let held = self.games.games.values().filter(|g| g.owner == key).count();
+        let held = self.games.rooms_held(cid);
         if held >= lim.per_addr || self.rooms.len() >= self.cfg.max_rooms {
             return self.game_refused(cid, GameRefusal::TooManyGames);
         }
@@ -290,7 +306,7 @@ impl Hub {
         };
         let room = format!("game {id}");
         self.games.pending = Some((room.clone(), Lobby { setup, countdown: None }));
-        self.games.games.insert(id, Game { room: room.clone(), code, owner: key });
+        self.games.games.insert(id, Game { room: room.clone(), code });
         self.games.by_code.insert(code, id);
         self.games.by_room.insert(room.clone(), id);
         self.games.admitting = Some(cid);
