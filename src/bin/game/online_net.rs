@@ -511,12 +511,6 @@ impl Net {
                 let id = ServerIdentity::load_or_create(identity).map_err(|e| format!("online: {e}"))?;
                 let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), *port));
                 s.identity = Some(id);
-                // Tests host on any free port (0): their LAN discovery answers then take any free port too, not the fixed
-                // one other test runs on this machine would meet. The shipped game always answers on 27021.
-                #[cfg(test)]
-                if *port == 0 {
-                    s.discovery = Some(0);
-                }
                 // The room code is kept beside the identity: the launcher showed it, and makes a new one when the hosted
                 // session is over.
                 s.code = Some(
@@ -534,6 +528,13 @@ impl Net {
                 s.config = ServerConfig { tracks, prepare_handover: true, ..ServerConfig::default() };
                 // The local network's questions (#744, #747): on the discovery port (tests: one of their own).
                 s.discovery = Some(crate::menus::lan_lobby::discovery_port());
+                // Tests host on any free port (0): unless the test named a discovery port of its own, their LAN discovery
+                // answers take any free port too, not the fixed one other test runs on this machine would meet. The
+                // shipped game always answers on 27021.
+                #[cfg(test)]
+                if *port == 0 && crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.get()).is_none() {
+                    s.discovery = Some(0);
+                }
                 if let Some(rv) = cfg.rendezvous {
                     // Registered from the listening socket, which also punches and serves the relay on the meeting
                     // server's port.
@@ -989,6 +990,12 @@ impl Net {
         let successor = self.name_of(info.player);
         let mut server = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), self.standby.unwrap_or(DEFAULT_PORT)));
         server.config = ServerConfig { tracks: self.tracks.clone(), prepare_handover: true, ..ServerConfig::default() };
+        // Tests: the successor's LAN discovery answers on any free port, not the fixed one other test runs on this
+        // machine would meet. The shipped game's successor answers on 27021 like any host.
+        #[cfg(test)]
+        {
+            server.discovery = Some(0);
+        }
         let req = ob_server::failover::Request {
             state,
             me,
