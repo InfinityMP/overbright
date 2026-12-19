@@ -105,8 +105,10 @@ kept `Net::is_host` after its connection ended, so its free-roam pause menu stil
 that was gone: the menu had one entry more than offline. `Net::is_host` and `Net::barred` now answer for a live
 session only (`Net::live`: not `Link::Closed`), so a game whose connection ended has the offline menus.
 
-Still open (#739): Free Nitrous Purge and Outrun Road Gap stay held off after the connection ended
-(`online.active()` stays true while the remote players' feed is attached) until the player leaves the session.
+A connection that ends with nobody carrying the room on (`NetEvent::Closed`) also drops the remote players' feed
+(`online.detach()`; a takeover keeps it), and `update_world` holds Free Nitrous Purge and Outrun Road Gap off for a
+live session only (`Net::live`), so the player's own choice of both is back in the next ticks
+(`the_opt_ins_held_off_online_come_back_when_the_connection_ends`).
 
 ## The lobby race start (#751)
 

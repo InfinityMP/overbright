@@ -557,7 +557,13 @@ impl Game {
                     self.online_after_race();
                 }
             }
-            NetEvent::Notice(t) | NetEvent::Closed(t) => self.online_play.note(t),
+            NetEvent::Notice(t) => self.online_play.note(t),
+            // The connection ended and nobody carries the room on (a takeover keeps the feed): the session is over,
+            // the remote players' feed with it, so the player plays on offline (#786).
+            NetEvent::Closed(t) => {
+                self.online_play.note(t);
+                self.online.detach();
+            }
         }
     }
 

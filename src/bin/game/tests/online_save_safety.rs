@@ -191,3 +191,63 @@ fn the_save_is_the_offline_one_when_the_server_stops_right_before_an_autosave() 
     );
     check(hz, durable, &off, &on, &plan);
 }
+
+/// A connection that ended is no session (#786): Free Nitrous Purge and Outrun Road Gap, held off while in the room,
+/// are the player's own choice again a tick after the room's server stopped, and the remote players' feed is gone.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_opt_ins_held_off_online_come_back_when_the_connection_ends() {
+    use crate::online_net::{Link, OnlineConfig, Role};
+    use crate::*;
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::time::Duration;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    std::thread::scope(|sc| {
+        sc.spawn(|| {
+            let mut game = Game::new().unwrap();
+            game.quick.car = Some("350Z".into());
+            game.profile = Some(Profile::new("Guest"));
+            game.explore(None).unwrap();
+            let own = game.settings.enh;
+            assert!(game.settings.enh.parse("enh.free_purge", "1") && game.settings.enh.parse("enh.outrun_road_gap", "1"));
+            game.settings.apply_enhancements();
+            let held = |g: &Game| (g.pacing.tick_settings.free_purge, g.pacing.tick_settings.outrun_road_gap);
+            // One step of 0.1 s holds several ticks (a 1/60 s step may hold none: the tick clock carries the rest).
+            let tick = |g: &mut Game| g.step_for(0.1).unwrap();
+            tick(&mut game);
+            assert_eq!(held(&game), (true, true), "the player's own choice offline");
+            let mut room = Room::open();
+            let code = room.server.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            game.online_net_begin(OnlineConfig {
+                name: "Guest".into(),
+                role: Role::Join(ob_net::JoinTarget::Direct(code)),
+                rendezvous: None,
+                relay: true,
+                connection_file: None,
+            });
+            let end = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online && n.player_count() == 3) {
+                tick(&mut game);
+                room.pump();
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "joined");
+            tick(&mut game);
+            assert_eq!(held(&game), (false, false), "held off in the room");
+            let Room { server, ann, cid, .. } = room;
+            server.stop();
+            drop((ann, cid));
+            let end = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < end && !game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))) {
+                tick(&mut game);
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            assert!(game.online_play.net.as_ref().is_some_and(|n| matches!(n.link, Link::Closed(_))), "the connection ended");
+            tick(&mut game);
+            assert_eq!(held(&game), (true, true), "the player's own choice is back in the ticks after the connection ended");
+            assert!(!game.online.active(), "the remote players' feed is gone");
+            game.settings.enh = own;
+            game.settings.apply_enhancements();
+        });
+    });
+}
