@@ -18,7 +18,7 @@ is `crates/ob-net/src/pake.rs`.
 | 1 | 0.10.0 | `overbright/1` | (before this spec) |
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
-| 4 | 0.13 | `overbright/1` | sha256:d4044d4d4682caf5a3dff835bbaad1dd7ec6f293f333f53c8a963eda2427c7f5 |
+| 4 | 0.13 | `overbright/1` | sha256:e21477b622061e7c674c01fbace9afe46266e4f60c37d215bb5fa977f1326500 |
 
 Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
 ride on its feature bits.
@@ -54,7 +54,7 @@ and its bytes, in the test's order).
 | `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
 
-This build offers and takes none of them yet (`features::THIS_BUILD` is 0); each feature's change sets its bit.
+This build offers `SERVER_QUERY` (`features::THIS_BUILD`); each feature's change sets its bit. A server run with `--no-query` does not offer it and does not answer the query.
 
 ### What changed in version 4 (0.13, the lobby)
 
@@ -233,6 +233,46 @@ gets no more for 10 minutes; 5 wrong tries from all addresses together renew the
 taking tries from here right now (too many wrong codes): try again in 10 minutes and ask the host for the current
 code".
 
+## The server-info query (version 4, feature `SERVER_QUERY`)
+
+A question to a server that is asked outside the join: is it there, does it speak this version, how full is it, what
+does its operator call it. It is not on the control stream (nothing has been joined) and not QUIC: one UDP datagram asks
+and one answers, on the server's own port, taken out before the QUIC layer reads it (`crates/ob-net/src/query.rs`).
+The layout is fixed-width, little-endian and not postcard; the code is `crates/ob-net-proto/src/query.rs` and the
+vectors are the last three of the table below (`query-*`, in the version's digest).
+
+| Datagram | Layout |
+|---|---|
+| question | `0x30`, `"OBQ"`, asker's protocol version `u16`, kind `u8` (1 = info), nonce 8 bytes, zero padding to at least 96 bytes (at most `MAX_DATAGRAM`) |
+| answer | `0x31`, `"OBQ"`, the server's protocol version `u16`, its feature bits `u32`, the question's nonce, players `u16`, most players `u16`, name length `u8`, the name (UTF-8) |
+
+- **No amplification.** The question is padded to 96 bytes; a shorter one gets no answer. The longest possible answer
+  (a 24-character name of two-byte characters, 71 bytes) is shorter than that, `answer()` never returns more bytes
+  than the question had, and the socket layer checks it once more before it sends. So a forged source address can make
+  the server send no more bytes than it was sent.
+- **Protocol values only.** Version, feature bits, players now (never above the most), the most, and the name when the
+  operator set one (`ob-server --name`; native-font text of at most 24 characters, else none). No address, key, room
+  name or player name. A received answer is checked the same way (length, nonce, name text, counts) before a screen
+  shows any of it.
+- **Silence for everything else.** Anything that is not exactly a well-formed padded question (wrong length, magic,
+  kind, non-zero padding) gets no answer and costs no allowance.
+- **Rate limit per source address.** An address (an IPv6 one by its /64) may ask 5 times at once and earns one back a
+  second; past it the question is dropped without an answer. All addresses together share 200 answers a second, and the
+  table of addresses is capped at 4096 (a full table drops new addresses before it forgets known ones).
+- **First bytes.** 0x30 and 0x31 are below 0x40 (QUIC always sets that bit), above the relay's types and outside the
+  hole-punch range 0x20 to 0x2F.
+- **Compatibility** is read from the version: the same version is compatible (and the shared feature bits are the ones
+  both have), another one is told in the same words as a version refusal ([`version_words`]: which side is older).
+  A server that does not answer is unreachable, an older build or one run with `--no-query`; the screen cannot tell
+  these apart and says "no answer".
+- **Asking** (`ob_net::query::ask`) sends the question up to three times within its wait and takes the first answer
+  from the address asked that repeats the nonce. It opens no QUIC connection and joins nothing.
+
+Tests: `crates/ob-net-proto/tests/query_fuzz.rs` (random and mutated bytes through both decoders and the server's
+whole rule, every question length from 0 to the datagram cap, name rules, the size rule), `crates/ob-server/tests/query.rs`
+(a real server on loopback: content, size on the wire, silence, the rate limit, the operator's switch, a join beside
+queries) and `src/query.rs` of both crates.
+
 ## Messages and vectors
 
 Every message, error, refusal, kick reason, race event and lobby state with its golden bytes and size (the payload,
@@ -321,3 +361,6 @@ prints them.
 | `state-loading` | 20 | `030172010101045a6fc3ab078090fe0702020000` |
 | `state-racing` | 20 | `030172010101045a6fc3ab078090fe0702030000` |
 | `state-results` | 20 | `030172010101045a6fc3ab078090fe0702040000` |
+| `query-question` | 96 | `304f42510400010102030405060708` followed by 81 zero bytes |
+| `query-answer-named` | 32 | `314f4251040001000000010203040506070803004000094e696768742052756e` |
+| `query-answer-bare` | 23 | `314f425104000000000001020304050607080000080000` |

@@ -21,6 +21,7 @@
 
 pub mod codec;
 mod msg;
+pub mod query;
 mod validate;
 pub mod verified;
 
@@ -50,7 +51,7 @@ pub mod features {
     /// Every bit this version defines.
     pub const DEFINED: u32 = SERVER_QUERY | CHAT;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = 0;
+    pub const THIS_BUILD: u32 = SERVER_QUERY;
 }
 
 /// Which side of a version refusal is older.

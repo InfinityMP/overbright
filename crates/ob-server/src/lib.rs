@@ -21,6 +21,7 @@ mod lobby;
 pub mod kit;
 pub mod operator;
 mod plausible;
+pub mod query;
 mod race;
 mod race_carry;
 pub mod relay;
@@ -35,6 +36,7 @@ pub mod verified;
 pub mod witness;
 
 pub use hub::{ALL_MODES, ConnId, Hub, Out, ServerConfig, TrackRules, TrackTable, mode_bit, native_race_type};
+pub use query::{QueryLimiter, QueryLimits, QueryState};
 pub use relay::{RelayConfig, RelayState, RelayStats};
 pub use rendezvous::{Registry, Rendezvous, RendezvousHandle, RvConfig};
 pub use server::{RvStatus, Server, ServerError, ServerHandle};

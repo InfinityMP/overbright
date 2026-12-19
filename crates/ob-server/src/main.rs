@@ -1,6 +1,6 @@
 //! `ob-server`: Overbright's own online server as a program.
 //!
-//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]
+//!   ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS]
 //!
 //! `--rendezvous` runs a meeting server instead (no rooms of its own): hosts register the room part of their code with
 //! it and joiners look it up. It never learns the secret part of a code; only `--port`, `--bind`, `--identity` and
@@ -75,7 +75,7 @@ fn sandbox_check(mut args: impl Iterator<Item = String>, mut game_dir: Option<st
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS]\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -100,6 +100,8 @@ fn usage() -> ! {
          --weak-sandbox     verify even where the kernel lacks a sandbox layer (Landlock); not recommended\n  \
          --max-rooms N      with --rendezvous: most room parts held at once (default 4096)\n  \
          --no-long-codes    long codes only take a dropped player's slot back (a long code lets in anybody who\n                     can reach the server; the room code's secret is checked only without them)\n  \
+         --name TEXT        the server's name as the server-info query tells it (up to 24 characters the game's font draws)\n  \
+         --no-query         do not answer the server-info query (players' Servers screen then cannot see this server without joining)\n  \
          --max-players N    most players at once (default 64)\n  --room-capacity N  most players in a room (default and highest 8)\n  \
          --countdown SECS   seconds from \"everyone is ready\" to the green (default 14; the start scene needs about 11)"
     );
@@ -183,6 +185,15 @@ fn main() {
             "--identity" => identity = Some(val().into()),
             "--game-dir" => game_dir = Some(val().into()),
             "--no-long-codes" => long_codes = false,
+            "--name" => {
+                let n = val();
+                if !ob_net_proto::query::ServerInfo::name_ok(&n) {
+                    eprintln!("ob-server: --name takes 1 to {} characters the game's font draws (no control characters, no space at either end)", ob_net_proto::limits::ROOM_CHARS);
+                    std::process::exit(2);
+                }
+                cfg.name = Some(n);
+            }
+            "--no-query" => cfg.server_query = false,
             "--rendezvous" => rendezvous = true,
             "--verified" => verified = true,
             "--store" => store = Some(val().into()),
