@@ -25,8 +25,12 @@ Online race (`src/bin/game/online_race.rs`):
 2. `online_event(NetEvent::Load { setup, racers })` asks `online_free_roam()` first. Today that is true only in free
    roam or its pause, map and statistics screens (`online_doing()` names the activity: free roam, paused, the room's
    race, a career race, a shop, a scene or other menus; `Doing::busy` is the rule, and the busy player's note names
-   the activity, #767); in the front end the game sits the race out and the server counts
-   it out after its load time-out (`ob-server` `load_timeout_us`, 30 s).
+   the activity, #767). Each game also tells the server what it is doing (`SetActivity`, `Doing::activity`); the
+   server loads a pick only for players in free roam or its pause and sends the room a `SatOut` note for each other
+   one (docs/developing/room-protocol.md, "Busy players"), so in the front end (`Menus`) the player is left out of
+   the load at once; with the lobby's opt-in (`from_front_end`) the game tells `FreeRoam` there instead
+   (`Game::online_activity`), so the server loads it as the game's own check does. A game whose activity had not reached the server yet still ignores the load, and the server
+   counts it out after its load time-out (`ob-server` `load_timeout_us`, 30 s), as before.
 3. `online_begin_race` writes the pick into the mode's Quick Race record (track, laps, direction; `opponents = 0`,
    `traffic = 0`, no lap knock-out), builds the event with `quick_event`, takes the car from the drive or, with no
    drive, from `quick.car`, drops the drive and calls `start_race(event, true, false)`: the same call as above.

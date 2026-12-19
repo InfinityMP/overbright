@@ -18,7 +18,7 @@ is `crates/ob-net/src/pake.rs`.
 | 1 | 0.10.0 | `overbright/1` | (before this spec) |
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
-| 4 | 0.13 | `overbright/1` | sha256:1787a2be77ee749ab3711a731a0014581026c089e4918533769da42ef662946c |
+| 4 | 0.13 | `overbright/1` | sha256:ee67d3ab8cb72dbf2669a7cc24884d8e6ceba123718ca511eb4797af0e747bbc |
 
 Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
 ride on its feature bits.
@@ -73,6 +73,9 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - Typed chat behind the `CHAT` bit (#756): `ClientMsg::Chat { text }` (17), `ChatKey(KeyProof)` (18),
   `ChatMute { player, muted }` (19); `ServerMsg::Chat { player, text }` (16), `ChatRefused(ChatRefusal)` (17),
   `ChatMuted { players }` (18); all appended.
+- What each player is doing (#767): `Activity` gains `CareerRace` (3), `Shop` (4), `Scene` (5), `Menus` (6);
+  `ClientMsg::SetActivity(Activity)` (20) and `RaceEvent::SatOut { player, activity }` (4), appended; `PlayerInfo`
+  gains `activity: Activity` at its end (below, "Busy players").
 
 ## Transport and framing
 
@@ -196,8 +199,36 @@ says.
   its game has not said `RaceReady`), `Racing` (loaded, counting down or driving), `Results` (its race ended; it stays
   there until it marks itself ready or not ready). After a race every racer's ready mark is cleared.
 - **Rate.** `StageSetup`, `SetReady` and `Start` share an allowance per player (`lobby_burst` 8 per `lobby_window_us`
-  4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. All
+  4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. The room
+  states of `SetActivity` take from the same allowance (below). All
   control messages are also under the connection's general limit (15 a second, a burst of 30).
+
+## Busy players (version 4, #767)
+
+A host's race pick never pulls a player out of what it is doing: only players in free roam are loaded.
+
+- **Activity.** Each game says what its player is doing with `SetActivity(Activity)` on the control stream, once after
+  the join and whenever it changes (the pose carries it too, for drawing): `FreeRoam`; `Racing` (in the room's own
+  race); `Paused` (free roam's own pause, its map or statistics); `CareerRace` (a race of its own: a career event, a
+  challenge, Quick Race, with its pause, results and reward); `Shop` (a shop, the garage, a car lot and their
+  screens); `Scene` (a shop's drive-in, a story scene, a movie, a magazine shoot); `Menus` (any other screen). The
+  server keeps the newest value and shows it in the room state (`PlayerInfo::activity`); a player is `FreeRoam` until
+  it says otherwise. A game sends a change at most every 15 ticks of its 1/60 s step (a quarter second), the newest
+  value, so it is the same at any frame rate.
+- **The pick.** When a race is loaded (the host's `PickRace`, or a lobby countdown that ran out), only the players in
+  `FreeRoam` or `Paused` are in `Load.racers`. Right after the load the whole room gets `RaceEvent::SatOut { player,
+  activity }` once for each other one; the race does not wait for them (no load time-out) and the results do not
+  list them. With nobody left to load there is no race; the room still gets the `SatOut` notes. A game that is busy
+  when a load comes does not answer it either (its own check), and says so to its player.
+- **No `FinishStatus` for it.** A player that sat out is not a racer, so it has no line in the results (it is never
+  shown as "left"); the `SatOut` note is where the room learns why.
+- **Rate.** The value is kept at once, every time. The room state a change makes for everybody takes from the
+  player's lobby allowance (`lobby_burst`, shared with `StageSetup`, `SetReady` and `Start`); past it the value goes
+  out with the next room state, at the latest when the allowance has a message again. No error is sent. A repeat of
+  the value it has makes nothing. All control messages are also under the connection's general limit.
+- **Trust.** The activity is the player's claim about itself: a wrong one only costs that player the race (it sits
+  out) or a load its game does not answer (counted out after the load time-out, as before). It cannot make anybody
+  else sit out. A game shows a `SatOut` note only for a player in its room state, with the words of a known activity.
 
 ## The local network's questions (port 27021)
 
@@ -326,7 +357,7 @@ queries) and `src/query.rs` of both crates.
 
 ## Messages and vectors
 
-Every message, error, refusal, kick reason, race event and lobby state with its golden bytes and size (the payload,
+Every message, error, refusal, kick reason, race event, lobby state and activity with its golden bytes and size (the payload,
 without the frame's 2-byte header). `PRINT_VECTORS=1 cargo test -p ob-net-proto --test room_spec -- --nocapture`
 prints them.
 
@@ -355,6 +386,13 @@ prints them.
 | `up-chat-key` | 97 | `12` then 32 × `05`, 32 × `06`, 32 × `07` |
 | `up-chat-mute` | 3 | `130201` |
 | `up-chat-unmute` | 4 | `13ac0200` |
+| `up-activity-free-roam` | 2 | `1400` |
+| `up-activity-racing` | 2 | `1401` |
+| `up-activity-paused` | 2 | `1402` |
+| `up-activity-career-race` | 2 | `1403` |
+| `up-activity-shop` | 2 | `1404` |
+| `up-activity-scene` | 2 | `1405` |
+| `up-activity-menus` | 2 | `1406` |
 | `down-hello` | 8 | `0004c096b1021e01` |
 | `down-joined` | 18 | `010301010101010101010101010101010101` |
 | `refused-version` | 3 | `020004` |
@@ -365,8 +403,8 @@ prints them.
 | `refused-protocol` | 2 | `0205` |
 | `refused-other` | 9 | `020606636c6f736564` |
 | `refused-removed` | 2 | `0207` |
-| `down-room-lobby` | 53 | `030172010201045a6fc3ab078090fe0700010202426f030101000001094a6f27732067616d6501b51f030104010102c0a8a504ac02` |
-| `down-room-race` | 29 | `030172010101045a6fc3ab078090fe0700030201b51f0301c0a8a50400` |
+| `down-room-lobby` | 55 | `030172010201045a6fc3ab078090fe070001020202426f03010100040001094a6f27732067616d6501b51f030104010102c0a8a504ac02` |
+| `down-room-race` | 30 | `030172010101045a6fc3ab078090fe070003010201b51f0301c0a8a50400` |
 | `down-room-loading` | 11 | `030000000101b51f030100` |
 | `down-room-running` | 12 | `030000000301b51f03010100` |
 | `down-said` | 3 | `04020e` |
@@ -374,6 +412,7 @@ prints them.
 | `down-race-countdown` | 6 | `0501c0a8a504` |
 | `down-race-results` | 31 | `050201b51f0301040101000100e80700020201000103030200000404030000` |
 | `down-race-aborted` | 2 | `0503` |
+| `down-race-sat-out` | 5 | `0504ac0203` |
 | `kicked-malformed` | 2 | `0700` |
 | `kicked-rate-limit` | 2 | `0701` |
 | `kicked-timeout` | 2 | `0702` |
@@ -419,11 +458,11 @@ prints them.
 | `error-bad-laps` | 2 | `060e` |
 | `error-too-many-players` | 2 | `060f` |
 | `error-too-fast` | 2 | `0610` |
-| `state-not-ready` | 20 | `030172010101045a6fc3ab078090fe0702000000` |
-| `state-ready` | 20 | `030172010101045a6fc3ab078090fe0702010000` |
-| `state-loading` | 20 | `030172010101045a6fc3ab078090fe0702020000` |
-| `state-racing` | 20 | `030172010101045a6fc3ab078090fe0702030000` |
-| `state-results` | 20 | `030172010101045a6fc3ab078090fe0702040000` |
+| `state-not-ready` | 21 | `030172010101045a6fc3ab078090fe070200000000` |
+| `state-ready` | 21 | `030172010101045a6fc3ab078090fe070201000000` |
+| `state-loading` | 21 | `030172010101045a6fc3ab078090fe070202000000` |
+| `state-racing` | 21 | `030172010101045a6fc3ab078090fe070203000000` |
+| `state-results` | 21 | `030172010101045a6fc3ab078090fe070204000000` |
 | `query-question` | 96 | `304f42510400010102030405060708` followed by 81 zero bytes |
 | `query-answer-named` | 32 | `314f4251040001000000010203040506070803004000094e696768742052756e` |
 | `query-answer-bare` | 23 | `314f425104000000000001020304050607080000080000` |

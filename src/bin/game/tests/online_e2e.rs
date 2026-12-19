@@ -1047,8 +1047,9 @@ fn a_game_without_online_ticks_without_a_network_attempt() {
 }
 
 /// A player busy in a career race, a shop or a shop scene is never pulled into the host's online race: its game does
-/// not load it, its screen and its career stay as they were, the server counts it out after the load time-out, the
-/// race runs with the others (the results show who sat out), and back in free roam the same player loads the next one.
+/// not load it, its screen and its career stay as they were, the server leaves it out of the load and tells the room
+/// (#767), the race runs with the others at once (the results list only them), and back in free roam the same player
+/// loads the next one.
 fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> bool) {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
@@ -1078,6 +1079,20 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "all three are in the room");
     enter(&mut game);
     assert!(busy_still(&game), "the guest is busy");
+    // The busy guest's game tells the room (a `step` also pumps the host and the third player); its message and the
+    // host's pick travel on different connections, so the pick waits until the host's room state shows it.
+    let mut n = 0;
+    while n < 1200 {
+        let me = game.online_play.net.as_ref().and_then(|n| n.me);
+        if ann.net.room.as_ref().is_some_and(|r| r.players.iter().any(|p| Some(p.id) == me && !p.activity.loadable())) {
+            break;
+        }
+        step(&mut game, &mut ann, &mut cid);
+        n += 1;
+    }
+    let me = game.online_play.net.as_ref().and_then(|n| n.me).expect("joined");
+    let told = ann.net.room.as_ref().and_then(|r| r.players.iter().find(|p| p.id == me).map(|p| p.activity));
+    assert!(told.is_some_and(|a| !a.loadable()), "the host sees the guest busy: {told:?}");
     let before = format!("{:?}", game.profile);
     let track = game.quick_track_select(screens::QrMode::Circuit, 0.0).unwrap().tracks[0].number;
     let setup = RaceSetup { mode: RaceMode::Circuit, track: u32::from(track), laps: 2, options: 0 };
@@ -1097,6 +1112,12 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
         go = ann.events[na..].iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
     }
     let go = go.expect("the race goes ahead without the guest");
+    let load = ann.events[na..].iter().find_map(|e| if let NetEvent::Load { racers, .. } = e { Some(racers.clone()) } else { None });
+    assert!(load.is_some_and(|r| !r.contains(&me)), "the guest is not in the load");
+    assert!(
+        ann.events[na..].iter().any(|e| matches!(e, NetEvent::SatOut { name, activity } if name == "Guest" && Some(*activity) == told)),
+        "the host is told the guest sat out and why"
+    );
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end && ann.net.server_time_us() < go + 2_000_000 {
         step(&mut game, &mut ann, &mut cid);
@@ -1112,16 +1133,19 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
             .find_map(|e| if let NetEvent::Results { lines, .. } = e { Some(lines.clone()) } else { None })
             .unwrap_or_default();
     }
-    assert_eq!(lines.len(), 3, "{lines:?}");
-    let sat = lines.iter().find(|l| l.name == "Guest").expect("the guest is listed");
-    assert_eq!(sat.status, FinishStatus::Left, "shown as having sat out");
+    assert_eq!(lines.len(), 2, "only the racers are listed: {lines:?}");
     assert_eq!(lines.iter().filter(|l| l.status == FinishStatus::Finished).count(), 2);
     assert_eq!(game.online_play.stage, Stage::None);
     assert!(busy_still(&game));
     assert_eq!(format!("{:?}", game.profile), before, "the guest's career is untouched");
 
-    // Back in free roam it joins the next race.
+    // Back in free roam it joins the next race (once the room knows it is back).
     game.explore(None).unwrap();
+    let mut n = 0;
+    while n < 1200 && !ann.net.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == me && p.activity.loadable())) {
+        step(&mut game, &mut ann, &mut cid);
+        n += 1;
+    }
     let nc = cid.events.len();
     ann.net.pick_race(setup);
     let end = Instant::now() + Duration::from_secs(60);

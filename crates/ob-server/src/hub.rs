@@ -180,8 +180,9 @@ pub struct ServerConfig {
     /// The host's Start counts down this many 1/60 s ticks before the room loads the race (1 to
     /// `limits::MAX_COUNTDOWN_TICKS`). Default 300 (5 s).
     pub lobby_countdown_ticks: u16,
-    /// Lobby messages (`StageSetup`, `SetReady`, `Start`) a player may send per `lobby_window_us`: each one makes a
-    /// room state for everybody in the room, so a player toggling ready cannot flood the others.
+    /// Lobby messages (`StageSetup`, `SetReady`, `Start`, and the room states of `SetActivity` changes) a player may
+    /// send per `lobby_window_us`: each one makes a room state for everybody in the room, so a player toggling ready
+    /// or flipping screens cannot flood the others.
     pub lobby_burst: u32,
     pub lobby_window_us: u64,
     /// The server's name as the server-info query (#758) says it, when the operator sets one: native-font text of at
@@ -326,6 +327,10 @@ pub(crate) struct Player {
     pub features: u32,
     /// Chat lines it may still send.
     pub chat: Bucket,
+    /// What it is doing, as its game last said ([`ClientMsg::SetActivity`], #767); free roam until it says.
+    pub activity: Activity,
+    /// A changed activity waits for the lobby allowance before it goes out in a room state.
+    pub activity_unsent: bool,
 }
 
 /// The handover a room has prepared (#718).
@@ -567,6 +572,7 @@ impl Hub {
             self.kick(cid, KickReason::Timeout, now);
         }
         self.reservations.retain(|_, r| r.until_us > now);
+        self.flush_activities(now);
         self.release_countdowns(now);
         self.advance_races(now);
         self.carry_tick(now);
@@ -746,6 +752,8 @@ impl Hub {
                 lobby,
                 features,
                 chat,
+                activity: Activity::FreeRoam,
+                activity_unsent: false,
             },
         );
         // The features it takes ([`ClientMsg::Join`]); the server-info query (`SERVER_QUERY`) is asked outside the
@@ -799,6 +807,7 @@ impl Hub {
                     profile: p.profile.clone(),
                     slot: p.slot,
                     state: Self::lobby_state(r, p),
+                    activity: p.activity,
                 })
                 .collect(),
             race: r.race.as_ref().map(|x| x.phase()).unwrap_or_default(),
@@ -872,6 +881,7 @@ impl Hub {
             ClientMsg::Chat { text } => self.chat(cid, pid, &room, text, now),
             ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
             ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
+            ClientMsg::SetActivity(a) => self.set_activity(cid, pid, &room, a, now),
         }
     }
 
