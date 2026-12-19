@@ -190,6 +190,41 @@ says.
   4 s): each makes a room state for everybody, so toggling ready cannot flood the room. Past it: `TooFast`. All
   control messages are also under the connection's general limit (15 a second, a burst of 30).
 
+## The local network's questions (port 27021)
+
+Not part of the room protocol's stream: plain UDP datagrams on `DISCOVERY_PORT` (27021), answered by a server that
+has discovery on (a game that hosts; `Server::discovery`). Written from `crates/ob-net/src/discovery.rs` and tested
+there (sizes, the private-address rule, floods, fuzz) and in `crates/ob-server/tests/network.rs` and `lobby.rs`.
+The original game's LAN search (UDP 9999, 384-byte packets, [lan-online-flow.md](../notes/front-end/lan-online-flow.md))
+is a different format on a different port; the two never answer each other.
+
+| Datagram | Bytes |
+|---|---|
+| Room-part question | `OBJ?2`, nonce (4), room part (3, big-endian): exactly 12 |
+| Room-part answer | `OBJ!2`, the question's nonce (4), listening port (`u16` big-endian): 11 |
+| Lobby query (#744) | `OBL?4`, nonce (4), zeros to exactly 64 bytes |
+| Lobby answer | `OBL!4`, the query's nonce (4), listening port (`u16` BE), state (1), mode (1), track (`u32` BE), racers (1), size (1), name length (1), the name (one byte a character, Latin-1): 20 to 44 |
+
+- **State byte**: bits 0-1 the phase (0 waiting in the room, 1 the Start's countdown, 2 a race loading or running;
+  3 is malformed), bit 7 set when joining needs the join code (`Access::Code`); any other bit is malformed. **Mode**:
+  `RaceMode`'s order (0 Sprint, 1 Circuit, 2 URL, 3 Street X, 4 Drag, 5 Drift); anything else is malformed.
+- **What is said**: the first room (by name) with a lobby game and at least one player: its name, mode, track,
+  racers (players in the room) and size (the lobby's size within the server's own cap), the phase and the access.
+  Nothing about the players. Without a lobby game the query has no answer; the server updates what it answers every
+  tick (50 ms).
+- **Sizes**: a question of another length (truncated or oversized, by even one byte) is not a question; the query's
+  padding must be zero. The longest lobby answer is 44 bytes, the query 64: an answer is never larger than its
+  question (a compile-time check, and a test with the longest name).
+- **Who is answered**: private addresses only (IPv4 10/8, 172.16/12, 192.168/16, loopback, link-local; IPv6
+  unique-local, link-local, loopback; port not 0). Both questions share one limiter: per address a burst of 4 and
+  then 1 a second, in all a burst of 32 and 16 a second, at most 64 addresses remembered (one quiet for 10 s is
+  forgotten). A datagram that is not a question uses no allowance.
+- **The asker** (`find_games`) opens one socket (counted by `ob_net::network_attempts`), sends the one query to the
+  broadcast address and to this machine, and keeps answers only from private addresses, with its nonce, that pass
+  every check: the name follows the remote-text rule (as `LobbySetup`'s validator checks it), the size is 2 to 8,
+  racers 1 to the size, the port not 0, and the length matches the name's. One game per address and port, at most
+  32. The game drops a game whose track its own data does not have.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries

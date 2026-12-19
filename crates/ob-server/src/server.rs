@@ -146,6 +146,7 @@ impl Server {
         let stats = Arc::new(LiveStats::default());
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (bind, cfg, link, per_ip, st) = (self.bind, self.config, self.link, self.max_per_ip, stats.clone());
+        let stats2 = stats.clone();
         let (auth2, discovery) = (auth.clone(), self.discovery);
         let rv_list = self.rendezvous;
         let (takeover, seed) = (self.takeover, (self.seed, self.race_seed, self.clock_base_us));
@@ -183,7 +184,7 @@ impl Server {
                         let port = addr.as_ref().ok().map(|a| a.port());
                         let _ = ready_tx.send(addr.map_err(ob_net::NetError::from));
                         let disc = match (discovery, port) {
-                            (Some(p), Some(a)) => answer_discovery(p, a, auth2.clone()),
+                            (Some(p), Some(a)) => answer_discovery(p, a, auth2.clone(), stats2.lan.clone()),
                             _ => None,
                         };
                         let _ = disc_tx.send(disc.as_ref().map(|d| d.0));
@@ -224,15 +225,34 @@ struct Auth {
 
 /// Answers "who hosts room R here" questions for the current room part on a UDP port of its own. Returns the port and
 /// the task (to stop it), or None when the port is taken.
-fn answer_discovery(port: u16, listen_port: u16, auth: Arc<Auth>) -> Option<(u16, tokio::task::JoinHandle<()>)> {
-    let std_sock = std::net::UdpSocket::bind(("0.0.0.0", port)).ok()?;
+/// The lobby query (#744) is answered from `lan`, the room's lobby game as the server's last tick saw it; both
+/// questions go through one [`ob_net::discovery::AnswerLimiter`] and are answered to private addresses only.
+fn answer_discovery(
+    port: u16,
+    listen_port: u16,
+    auth: Arc<Auth>,
+    lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
+) -> Option<(u16, tokio::task::JoinHandle<()>)> {
+    let std_sock = ob_net::discovery::bind_answering(port).ok()?;
     std_sock.set_nonblocking(true).ok()?;
     let bound = std_sock.local_addr().ok()?.port();
     let sock = tokio::net::UdpSocket::from_std(std_sock).ok()?;
+    use std::io::ErrorKind;
     let task = tokio::spawn(async move {
-        let mut buf = [0u8; 64];
-        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
-            if let Some(a) = ob_net::discovery::answer_for(&buf[..n], auth.guard.code().room, listen_port) {
+        let mut buf = [0u8; ob_net::discovery::READ_LEN];
+        let mut limiter = ob_net::discovery::AnswerLimiter::new(Instant::now());
+        loop {
+            let (n, from) = match sock.recv_from(&mut buf).await {
+                Ok(x) => x,
+                // An ICMP error for an earlier answer (the asker went away) is not the socket's end.
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) => continue,
+                Err(_) => break,
+            };
+            let game = lan.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let room = auth.guard.code().room;
+            let now = Instant::now();
+            let (game, port) = (game.as_ref(), listen_port);
+            if let Some(a) = ob_net::discovery::answer(&buf[..n], from, room, game, port, &mut limiter, now) {
                 let _ = sock.send_to(&a, from).await;
             }
         }
@@ -366,6 +386,8 @@ struct LiveStats {
     rooms: AtomicUsize,
     conns: AtomicUsize,
     kicks: AtomicUsize,
+    /// The lobby game the local network's query is answered with (#744), as of the last tick.
+    lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
 }
 
 /// A running server.
@@ -592,6 +614,11 @@ async fn serve(
                 hub.set_handover_code(Some((code.room.bits(), code.secret.bits())));
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats);
+                let lan = hub.lan_game();
+                let mut slot = stats.lan.lock().unwrap_or_else(|e| e.into_inner());
+                if *slot != lan {
+                    *slot = lan;
+                }
             }
         }
     }

@@ -26,6 +26,35 @@ impl Hub {
         (0..MAX_ROOM_PLAYERS as u8).find(|s| used & 1 << s == 0).unwrap_or(0)
     }
 
+    /// What the local network's lobby query is answered with (#744): the first room (by name) with a lobby game, its
+    /// name, mode, track, racers and state; nothing about the players. None while no room has one, and while the
+    /// server is closing.
+    pub fn lan_game(&self) -> Option<ob_net::discovery::LanGame> {
+        use ob_net::discovery::{LanGame, LanPhase};
+        if self.closing {
+            return None;
+        }
+        let r = self.rooms.values().find(|r| r.lobby.is_some() && !r.players.is_empty())?;
+        let lobby = r.lobby.as_ref()?;
+        let phase = if r.race.is_some() {
+            LanPhase::Racing
+        } else if lobby.countdown.is_some() {
+            LanPhase::Countdown
+        } else {
+            LanPhase::Waiting
+        };
+        let max = self.capacity(r).max(1) as u8;
+        Some(LanGame {
+            name: lobby.setup.name.clone(),
+            mode: lobby.setup.race.mode,
+            track: lobby.setup.race.track,
+            racers: (r.players.len() as u8).min(max),
+            max_players: max,
+            phase,
+            access: lobby.setup.access,
+        })
+    }
+
     /// Where a player is in the lobby's round, as the room state shows it.
     pub(crate) fn lobby_state(r: &Room, p: &Player) -> LobbyState {
         if let Some(s) = r.race.as_ref().and_then(|x| x.lobby_state(p.id)) {
