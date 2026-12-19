@@ -104,7 +104,8 @@ The game shows this once for each profile, before the first time you host or joi
    paste the host's **room code**. Press **Play**, then start free roam. You see the host and the other players there.
    When the host picks a race, your game loads it and the race starts on its own. If you are busy (in a career race,
    a shop or a scene) when it is picked, you sit that one out and join the next from free roam. A note says why ("you
-   are in a career race, so you sit this one out"); your career race goes on exactly as it would offline.
+   are in a career race, so you sit this one out"); your career race goes on exactly as it would offline. The host and
+   the others see a note too ("Mia is in a career race"), and their race starts without waiting for you.
 
 To play offline again, switch **Online play** off on the same page.
 
@@ -407,7 +408,8 @@ be driven. A result that fails is marked **(flagged)** in the results list, and 
 session (three by default) the server removes that player from the room. The host can let the player back in from the pause menu
 (**Let Player Back In**). A player who is busy when a race is picked (in a
 career race, a shop, the garage or a scene) is never pulled into it: that game sits the race out and joins the
-next one from free roam.
+next one from free roam. Each game tells the room what its player is doing, so the room's race does not wait for a
+busy player, the others are told who sat out and why, and the results list only the players who raced.
 
 ## Good to know
 

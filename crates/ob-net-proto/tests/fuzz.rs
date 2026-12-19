@@ -72,6 +72,12 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) },
         ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
         ClientMsg::ChatMute { player: u32::MAX, muted: true },
+        ClientMsg::SetActivity(Activity::FreeRoam),
+        ClientMsg::SetActivity(Activity::Paused),
+        ClientMsg::SetActivity(Activity::CareerRace),
+        ClientMsg::SetActivity(Activity::Shop),
+        ClientMsg::SetActivity(Activity::Scene),
+        ClientMsg::SetActivity(Activity::Menus),
     ]
 }
 
@@ -89,7 +95,13 @@ fn lobby_room(n: usize) -> RoomState {
         room: "lobby".into(),
         host: 1,
         players: (0..n)
-            .map(|i| PlayerInfo { id: i as u32 + 1, profile: profile(&format!("P{i}")), slot: i as u8, state: LobbyState::Ready })
+            .map(|i| PlayerInfo {
+                id: i as u32 + 1,
+                profile: profile(&format!("P{i}")),
+                slot: i as u8,
+                state: LobbyState::Ready,
+                activity: Activity::Menus,
+            })
             .collect(),
         race: RacePhase::Idle,
         lobby: Some(Lobby {
@@ -103,7 +115,13 @@ fn server_msgs() -> Vec<ServerMsg> {
     let room = RoomState {
         room: "lobby".into(),
         host: 1,
-        players: vec![PlayerInfo { id: 1, profile: profile("Ann"), slot: 0, state: LobbyState::Racing }],
+        players: vec![PlayerInfo {
+            id: 1,
+            profile: profile("Ann"),
+            slot: 0,
+            state: LobbyState::Racing,
+            activity: Activity::CareerRace,
+        }],
         race: RacePhase::Countdown { setup: RaceSetup::sprint(3), go_at_us: 5_000_000 },
         lobby: None,
     };
@@ -136,6 +154,8 @@ fn server_msgs() -> Vec<ServerMsg> {
             ],
         }),
         ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(3), racers: vec![1, 2] }),
+        ServerMsg::Race(RaceEvent::SatOut { player: 3, activity: Activity::CareerRace }),
+        ServerMsg::Race(RaceEvent::SatOut { player: u32::MAX, activity: Activity::Scene }),
         ServerMsg::Error(ErrorCode::BadRace),
         ServerMsg::Error(ErrorCode::NotHost),
         ServerMsg::Kicked(KickReason::RateLimit),
@@ -611,11 +631,11 @@ fn lobby_messages_out_of_range_are_refused() {
     };
     // More than 8 players, each with its own slot up to 8 (a ninth slot).
     let mut r = lobby_room(8);
-    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 8, state: LobbyState::NotReady });
+    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 8, state: LobbyState::NotReady, activity: Activity::FreeRoam });
     bad_room(r, "9 players");
     let mut r = lobby_room(8);
     r.lobby = None;
-    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 7, state: LobbyState::NotReady });
+    r.players.push(PlayerInfo { id: 9, profile: profile("P8"), slot: 7, state: LobbyState::NotReady, activity: Activity::Shop });
     bad_room(r, "9 players in a room without a lobby");
     let mut r = lobby_room(2);
     r.players[1].slot = 8;
@@ -751,5 +771,40 @@ fn chat_lines_are_capped_clean_and_one_line() {
         let b = encode_control(&ClientMsg::Chat { text: line.clone() }).unwrap();
         assert_eq!(decode_control::<ClientMsg>(&b[2..]).unwrap(), ClientMsg::Chat { text: line.clone() }, "{s:?}");
         assert_eq!(chat_clean(&line), line, "cleaning is idempotent");
+    }
+}
+
+/// What each player is doing (#767): an activity past the last one is not a message (up, in the room state and in a
+/// sit-out note), nothing may follow it, and a cut message is an error, never a panic.
+#[test]
+fn activities_out_of_range_are_refused() {
+    let set = postcard::to_stdvec(&ClientMsg::SetActivity(Activity::Menus)).unwrap();
+    assert_eq!(set, [20, 6]);
+    for bad in [7u8, 8, 0x7F] {
+        assert!(decode_control::<ClientMsg>(&[20, bad]).is_err(), "activity {bad}");
+    }
+    assert_eq!(decode_control::<ClientMsg>(&[20, 3, 0]), Err(DecodeError::Trailing), "a byte after the activity");
+    assert!(decode_control::<ClientMsg>(&[20]).is_err(), "no activity");
+    let sat = postcard::to_stdvec(&ServerMsg::Race(RaceEvent::SatOut { player: 2, activity: Activity::Shop })).unwrap();
+    assert_eq!(sat, [5, 4, 2, 4]);
+    let mut b = sat.clone();
+    *b.last_mut().unwrap() = 7;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "a sit-out note for an unknown activity");
+    for cut in 0..sat.len() {
+        assert!(decode_control::<ServerMsg>(&sat[..cut]).is_err(), "cut at {cut}");
+    }
+    // A room state whose player claims an unknown activity: the activity is the player's last byte before the race.
+    let mut r = lobby_room(1);
+    r.lobby = None;
+    let mut b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
+    let at = b.len() - 3; // activity, race Idle, lobby None
+    assert_eq!(b[at], 6, "Menus");
+    b[at] = 9;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "a room state with an unknown activity");
+    // Every activity the room state may carry reads back.
+    for a in [Activity::FreeRoam, Activity::Racing, Activity::Paused, Activity::CareerRace, Activity::Shop, Activity::Scene, Activity::Menus] {
+        r.players[0].activity = a;
+        let b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
+        assert_eq!(decode_control::<ServerMsg>(&b).unwrap(), ServerMsg::Room(r.clone()));
     }
 }

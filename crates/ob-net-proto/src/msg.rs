@@ -2,13 +2,33 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What the player is doing (as the game's presence code knows it).
+/// What the player is doing, as its own game says ([`ClientMsg::SetActivity`], and the pose for drawing). Only
+/// [`FreeRoam`](Activity::FreeRoam) and [`Paused`](Activity::Paused) (free roam's own pause, map or statistics) can be
+/// loaded into the room's race: a player doing anything else sits a picked race out ([`RaceEvent::SatOut`]), so a race
+/// pick never pulls it out of a career race, a shop or a scene (#767). New activities are appended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Activity {
     #[default]
     FreeRoam,
+    /// In the room's own race.
     Racing,
+    /// Free roam's own pause, its map or its statistics: free roam is held under it.
     Paused,
+    /// A race of its own (a career event, a challenge, Quick Race), its pause, results and reward (#767).
+    CareerRace,
+    /// A shop, the garage or a car lot, and their screens (#767).
+    Shop,
+    /// A scene: a shop's drive-in, a story scene, a movie, a magazine shoot (#767).
+    Scene,
+    /// Any other screen: a dialog, a message, the front end (#767).
+    Menus,
+}
+
+impl Activity {
+    /// Whether a race the host picks can be loaded for this player: free roam and its pause only.
+    pub fn loadable(self) -> bool {
+        matches!(self, Activity::FreeRoam | Activity::Paused)
+    }
 }
 
 /// Bits of [`Pose::lights`].
@@ -198,6 +218,11 @@ pub enum ClientMsg {
     /// The host mutes or unmutes a player of the room for chat (version 4, chat): the server relays none of its lines
     /// until the host unmutes it, also when it comes back under its key.
     ChatMute { player: u32, muted: bool },
+    /// What this player is doing now (version 4, #767): sent when it changes, and once after the join. The server keeps
+    /// it for the room state ([`PlayerInfo::activity`]) and loads a picked race only for players in free roam or its
+    /// pause ([`Activity::loadable`]). The server keeps every change; the room state it makes for everybody takes from
+    /// the lobby's allowance.
+    SetActivity(Activity),
 }
 
 /// A key and its Ed25519 signature (the signature's two 32-byte halves, R and S) of what the receiver names.
@@ -403,6 +428,9 @@ pub struct PlayerInfo {
     /// starts the race from and the row the Game Room shows it on. Kept while the player stays.
     pub slot: u8,
     pub state: LobbyState,
+    /// What the player is doing, as its game last said ([`ClientMsg::SetActivity`], version 4, #767); free roam until
+    /// it says. The server fills it in.
+    pub activity: Activity,
 }
 
 impl PlayerInfo {
@@ -523,6 +551,13 @@ pub enum RaceEvent {
         entries: Vec<ResultEntry>,
     },
     Aborted,
+    /// A player of the room sits the picked race out because it is busy (version 4, #767): sent to the whole room
+    /// right after the [`Load`](RaceEvent::Load), once for each player that is not in free roam or its pause. It is not
+    /// in the load's racers, so the race does not wait for it and the results do not list it.
+    SatOut {
+        player: u32,
+        activity: Activity,
+    },
 }
 
 /// Server to client, on the control stream.

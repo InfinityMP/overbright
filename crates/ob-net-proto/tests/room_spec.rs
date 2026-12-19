@@ -1,7 +1,7 @@
 //! The room protocol's spec check (docs/developing/room-protocol.md, #743), as `verified_spec.rs` is verified play's.
 //!
 //! - Every message of [`ClientMsg`], [`ServerMsg`], [`DatagramUp`] and [`DatagramDown`], every refusal, kick reason,
-//!   error code, race event and lobby state has a golden vector. The `index` functions match without a wildcard, so a
+//!   error code, race event, lobby state and activity has a golden vector. The `index` functions match without a wildcard, so a
 //!   new variant does not compile until it has a vector.
 //! - A second encoder (`W`, below) writes each vector from the spec's rules alone and must give the same bytes as
 //!   `postcard`; the decoder must read every vector back.
@@ -189,11 +189,11 @@ fn vectors() -> Vec<V> {
         let room = RoomState {
             room: "r".into(),
             host: 1,
-            players: vec![PlayerInfo { id: 1, profile: profile(), slot: 2, state: s }],
+            players: vec![PlayerInfo { id: 1, profile: profile(), slot: 2, state: s, activity: Activity::FreeRoam }],
             race: RacePhase::Idle,
             lobby: None,
         };
-        (room, profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(2).u(i).u(0).u(0))
+        (room, profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(2).u(i).u(0).u(0).u(0))
     };
     let mut v = vec![
         // Client to server.
@@ -258,12 +258,19 @@ fn vectors() -> Vec<V> {
                 room: "r".into(),
                 host: 1,
                 players: vec![
-                    PlayerInfo { id: 1, profile: profile(), slot: 0, state: LobbyState::Ready },
+                    PlayerInfo {
+                        id: 1,
+                        profile: profile(),
+                        slot: 0,
+                        state: LobbyState::Ready,
+                        activity: Activity::Paused,
+                    },
                     PlayerInfo {
                         id: 2,
                         profile: Profile { name: "Bo".into(), car: 3, color: 1 },
                         slot: 1,
                         state: LobbyState::NotReady,
+                        activity: Activity::Shop,
                     },
                 ],
                 race: RacePhase::Idle,
@@ -277,11 +284,13 @@ fn vectors() -> Vec<V> {
                     .byte(0)
                     .u(1)
                     .u(2)
+                    .u(2)
                     .s("Bo")
                     .u(3)
                     .u(1)
                     .byte(1)
                     .u(0)
+                    .u(4)
                     .u(0)
                     .u(1),
             )
@@ -295,11 +304,17 @@ fn vectors() -> Vec<V> {
             ServerMsg::Room(RoomState {
                 room: "r".into(),
                 host: 1,
-                players: vec![PlayerInfo { id: 1, profile: profile(), slot: 0, state: LobbyState::Racing }],
+                players: vec![PlayerInfo {
+                    id: 1,
+                    profile: profile(),
+                    slot: 0,
+                    state: LobbyState::Racing,
+                    activity: Activity::Racing,
+                }],
                 race: RacePhase::Countdown { setup: setup(), go_at_us: 9_000_000 },
                 lobby: None,
             }),
-            setup_hand(profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(0).u(3).u(2)).u(9_000_000).u(0),
+            setup_hand(profile_hand(W::default().u(3).s("r").u(1).u(1).u(1)).byte(0).u(3).u(1).u(2)).u(9_000_000).u(0),
         ),
         down(
             "down-room-loading",
@@ -383,6 +398,11 @@ fn vectors() -> Vec<V> {
                 .b(false),
         ),
         down("down-race-aborted", ServerMsg::Race(RaceEvent::Aborted), W::default().u(5).u(3)),
+        down(
+            "down-race-sat-out",
+            ServerMsg::Race(RaceEvent::SatOut { player: 300, activity: Activity::CareerRace }),
+            W::default().u(5).u(4).u(300).u(3),
+        ),
         kicked("kicked-malformed", KickReason::Malformed, W::default().u(0)),
         kicked("kicked-rate-limit", KickReason::RateLimit, W::default().u(1)),
         kicked("kicked-timeout", KickReason::Timeout, W::default().u(2)),
@@ -459,6 +479,9 @@ fn vectors() -> Vec<V> {
     }
     for (i, r) in ALL_CHAT_REFUSALS.iter().enumerate() {
         v.push(down(CHAT_REFUSAL_NAMES[i], ServerMsg::ChatRefused(*r), W::default().u(17).u(i as u64)));
+    }
+    for (i, a) in ALL_ACTIVITIES.iter().enumerate() {
+        v.push(up(ACTIVITY_NAMES[i], ClientMsg::SetActivity(*a), W::default().u(20).u(i as u64)));
     }
     for (i, s) in ALL_STATES.iter().enumerate() {
         let (room, hand) = state(*s, i as u64);
@@ -538,6 +561,24 @@ const ALL_CHAT_REFUSALS: [ChatRefusal; 5] =
     [ChatRefusal::Off, ChatRefusal::NoKey, ChatRefusal::TooFast, ChatRefusal::Muted, ChatRefusal::Banned];
 const CHAT_REFUSAL_NAMES: [&str; 5] =
     ["chat-refused-off", "chat-refused-no-key", "chat-refused-too-fast", "chat-refused-muted", "chat-refused-banned"];
+const ALL_ACTIVITIES: [Activity; 7] = [
+    Activity::FreeRoam,
+    Activity::Racing,
+    Activity::Paused,
+    Activity::CareerRace,
+    Activity::Shop,
+    Activity::Scene,
+    Activity::Menus,
+];
+const ACTIVITY_NAMES: [&str; 7] = [
+    "up-activity-free-roam",
+    "up-activity-racing",
+    "up-activity-paused",
+    "up-activity-career-race",
+    "up-activity-shop",
+    "up-activity-scene",
+    "up-activity-menus",
+];
 const ALL_STATES: [LobbyState; 5] =
     [LobbyState::NotReady, LobbyState::Ready, LobbyState::Loading, LobbyState::Racing, LobbyState::Results];
 const STATE_NAMES: [&str; 5] = ["state-not-ready", "state-ready", "state-loading", "state-racing", "state-results"];
@@ -564,9 +605,10 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::Chat { .. } => 17,
         ClientMsg::ChatKey(_) => 18,
         ClientMsg::ChatMute { .. } => 19,
+        ClientMsg::SetActivity(_) => 20,
     }
 }
-const UP_VARIANTS: usize = 20;
+const UP_VARIANTS: usize = 21;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -642,6 +684,18 @@ fn event_index(e: &RaceEvent) -> usize {
         RaceEvent::Countdown { .. } => 1,
         RaceEvent::Results { .. } => 2,
         RaceEvent::Aborted => 3,
+        RaceEvent::SatOut { .. } => 4,
+    }
+}
+fn activity_index(a: &Activity) -> usize {
+    match a {
+        Activity::FreeRoam => 0,
+        Activity::Racing => 1,
+        Activity::Paused => 2,
+        Activity::CareerRace => 3,
+        Activity::Shop => 4,
+        Activity::Scene => 5,
+        Activity::Menus => 6,
     }
 }
 fn chat_refusal_index(r: &ChatRefusal) -> usize {
@@ -682,11 +736,17 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 4], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 8], [0; 6], [0; 17], [0; 5], [0; 5]);
+    let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 2], [0; 2], [0; 5]);
     for x in &v {
         match &x.msg {
-            M::Up(m) => up[up_index(m)] += 1,
+            M::Up(m) => {
+                up[up_index(m)] += 1;
+                if let ClientMsg::SetActivity(a) = m {
+                    activities[activity_index(a)] += 1;
+                }
+            }
             M::Down(m) => {
                 down[down_index(m)] += 1;
                 match m {
@@ -714,6 +774,7 @@ fn every_message_has_a_vector() {
         ("ErrorCode", &errs[..]),
         ("RaceEvent", &events[..]),
         ("LobbyState", &states[..]),
+        ("Activity", &activities[..]),
         ("ChatRefusal", &chat[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),

@@ -38,7 +38,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph};
 /// lobby, #743: `StageSetup`, `SetReady`, `Start`, the lobby in the room state, each player's slot and lobby state,
 /// feature bits in the server's hello and the join, the native font's characters only in remote text, at most
 /// [`limits::MAX_ROOM_PLAYERS`] players in a room state; typed chat behind [`features::CHAT`], #756: `Chat`,
-/// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down). Planned: 5 in 0.14 (the shared world room).
+/// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down; what each player is doing, #767: `Activity`'s
+/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). Planned: 5 in 0.14 (the shared world room).
 pub const PROTOCOL_VERSION: u16 = 4;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])

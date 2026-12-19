@@ -77,6 +77,14 @@ fn the_front_end_loads_the_rooms_race_and_starts_it_on_the_go_time() {
     let (mut game, mut bot, dir) = host_in_front_end("on");
     game.online_play.from_front_end = true;
     let setup = circuit(&mut game);
+    // The room learns that this game can be loaded from the front end (#767: the server loads only those).
+    assert!(
+        play_until(&mut game, &mut bot, 10.0, |g, _| {
+            let n = g.online_play.net.as_ref().unwrap();
+            n.room.as_ref().is_some_and(|r| r.players.iter().any(|p| Some(p.id) == n.me && p.activity.loadable()))
+        }),
+        "the room knows the front end can be loaded"
+    );
     game.online_play.net.as_ref().unwrap().pick_race(setup);
     let asked = Instant::now();
     assert!(

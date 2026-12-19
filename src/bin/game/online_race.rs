@@ -94,6 +94,32 @@ impl Doing {
             Doing::Menus => "in the menus",
         }
     }
+
+    /// What the room is told (#767): the room's own race is `Racing`, the rest one for one.
+    pub(crate) fn activity(self) -> Activity {
+        match self {
+            Doing::FreeRoam => Activity::FreeRoam,
+            Doing::Paused => Activity::Paused,
+            Doing::OnlineRace => Activity::Racing,
+            Doing::CareerRace => Activity::CareerRace,
+            Doing::Shop => Activity::Shop,
+            Doing::Scene => Activity::Scene,
+            Doing::Menus => Activity::Menus,
+        }
+    }
+
+    /// What a player of the room is doing, from the activity it told (the words of a note about it).
+    pub(crate) fn of_activity(a: Activity) -> Doing {
+        match a {
+            Activity::FreeRoam => Doing::FreeRoam,
+            Activity::Paused => Doing::Paused,
+            Activity::Racing => Doing::OnlineRace,
+            Activity::CareerRace => Doing::CareerRace,
+            Activity::Shop => Doing::Shop,
+            Activity::Scene => Doing::Scene,
+            Activity::Menus => Doing::Menus,
+        }
+    }
 }
 
 /// The online part of the game (a field of [`Game`]).
@@ -139,6 +165,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) hold: Option<crate::online_session::SessionHold>,
     /// When the session file was last refreshed.
     pub(crate) last_beat: Option<Instant>,
+    /// The other players that sat the last picked race out, as the note says them (#767).
+    sat_out: Vec<String>,
 }
 
 impl OnlinePlay {
@@ -216,11 +244,8 @@ impl Game {
     fn local_car(&self) -> Option<LocalCar> {
         let d = self.sim.drive.as_ref()?;
         let s = &d.state;
-        let activity = match &self.mode {
-            Mode::Race(_) => Activity::Racing,
-            Mode::Menu(_) => Activity::Paused,
-            Mode::Explore => Activity::FreeRoam,
-        };
+        // The same activity the room is told (#767); the receivers do not blend across a change.
+        let activity = self.online_activity();
         let gear = match s.drivetrain.as_ref().map(|t| t.gear) {
             Some(0) => -1,
             Some(g) if g <= ob_assets::handling::NEUTRAL => 0,
@@ -256,8 +281,10 @@ impl Game {
         self.online_session_beat();
         let car = self.local_car();
         let idx = self.local_car_index();
+        let doing = self.online_activity();
         let events = {
             let net = self.online_play.net.as_mut().expect("checked");
+            net.set_activity(doing);
             if let Some(i) = idx.filter(|i| Some(*i) != self.online_play.car) {
                 net.set_car(i);
                 self.online_play.car = Some(i);
@@ -337,6 +364,14 @@ impl Game {
         !self.online_doing().busy()
     }
 
+    /// What the room is told this player is doing (#767): `online_doing`'s activity, except that the front end counts
+    /// as free roam while the room's race may be loaded from it (`from_front_end`, the lobby's opt-in), so the server
+    /// loads it there as the game's own check does.
+    pub(crate) fn online_activity(&self) -> Activity {
+        let doing = self.online_doing();
+        if doing.busy() && self.online_free_roam() { Activity::FreeRoam } else { doing.activity() }
+    }
+
     /// What this player is doing, as the room's busy rule and the notes name it. Reads the mode and the screen only:
     /// nothing of the simulation is changed or read for it beyond what is shown.
     pub(crate) fn online_doing(&self) -> Doing {
@@ -395,10 +430,28 @@ impl Game {
             // answer the load, the server counts it out after the load time-out as any non-loader, and the results
             // list shows who sat out. Back in free roam the player joins the next race.
             NetEvent::Load { .. } if !self.online_free_roam() => {
+                self.online_play.sat_out.clear();
                 let doing = self.online_doing().words();
                 self.online_play.note(format!("A race was picked: you are {doing}, so you sit this one out"));
             }
-            NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => self.online_begin_race(setup, racers),
+            // The server left this player out (it had it as busy): nothing to load.
+            NetEvent::Load { ref racers, .. }
+                if self.online_play.net.as_ref().and_then(|n| n.me).is_some_and(|me| !racers.contains(&me)) =>
+            {
+                self.online_play.sat_out.clear();
+            }
+            NetEvent::Load { setup, racers } if qr_mode(setup.mode).is_some() => {
+                self.online_play.sat_out.clear();
+                self.online_begin_race(setup, racers);
+            }
+            // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
+            // pick in one note.
+            NetEvent::SatOut { name, activity } => {
+                let words = Doing::of_activity(activity).words();
+                self.online_play.sat_out.push(format!("{name} is {words}"));
+                let text = self.online_play.sat_out.join(", ");
+                self.online_play.note(text);
+            }
             // Another mode comes with its own slice: this game does not answer the load, so the server counts it out
             // of that race.
             NetEvent::Load { .. } => self.online_play.note("This game cannot race that mode online yet"),

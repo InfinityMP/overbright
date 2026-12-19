@@ -256,6 +256,11 @@ pub(crate) enum NetEvent {
         lines: Vec<ResultLine>,
     },
     Aborted,
+    /// Another player of the room sits the picked race out because it is busy (#767): its name and what it is doing.
+    SatOut {
+        name: String,
+        activity: Activity,
+    },
     /// The server turned a request down (words for the player).
     Notice(String),
     Closed(String),
@@ -379,6 +384,9 @@ pub(crate) struct Net {
     epoch: u8,
     last_sent: Option<([f32; 3], Activity)>,
     ticks: u32,
+    /// What this game last told the room it is doing ([`ClientMsg::SetActivity`], #767), and the tick it did; `None`
+    /// until it says it on this connection (a join or a new host forgets it).
+    activity_told: Option<(Activity, u32)>,
     out: Vec<NetEvent>,
     /// The last race phase the room reported (to tell a new one).
     phase: RacePhase,
@@ -440,6 +448,9 @@ pub(crate) struct PoseSeen {
 
 /// The most poses kept for the game to take (about 16 players at 30 Hz for a second).
 const SEEN_MAX: usize = 512;
+
+/// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
+pub(crate) const ACTIVITY_TICKS: u32 = 15;
 
 impl Net {
     /// Starts the run's online part: the server first when hosting, then the connection. Returns the feed's
@@ -645,6 +656,7 @@ impl Net {
             clocks: HashMap::new(),
             epoch: 0,
             last_sent: None,
+            activity_told: None,
             ticks: 0,
             out: Vec::new(),
             phase: RacePhase::Idle,
@@ -820,6 +832,30 @@ impl Net {
         self.client.finish(value);
     }
 
+    /// What this player is doing (#767), once per simulation tick: the room is told when it changed, the newest value
+    /// at most every [`ACTIVITY_TICKS`] ticks (so a screen that flips quickly costs at most four messages a second),
+    /// and once after every join. Counted in ticks, so it is the same at any frame rate.
+    pub(crate) fn set_activity(&mut self, a: Activity) {
+        if !matches!(self.link, Link::Online) || self.failover.is_some() {
+            return;
+        }
+        let due = match self.activity_told {
+            None => true,
+            Some((told, _)) if told == a => false,
+            Some((_, at)) => self.ticks.wrapping_sub(at) >= ACTIVITY_TICKS,
+        };
+        if due {
+            self.client.send(ClientMsg::SetActivity(a));
+            self.activity_told = Some((a, self.ticks));
+        }
+    }
+
+    /// What this game last told the room it is doing (tests).
+    #[cfg(test)]
+    pub(crate) fn activity_told(&self) -> Option<Activity> {
+        self.activity_told.map(|t| t.0)
+    }
+
     /// The next pose is a jump (the car was placed: a reset, a new race): the receivers do not blend across it.
     pub(crate) fn bump_epoch(&mut self) {
         self.epoch = self.epoch.wrapping_add(1);
@@ -938,12 +974,14 @@ impl Net {
                 self.standby = None;
                 self.out.push(NetEvent::Notice(format!("The host left. You are hosting now. Code: {}", self.code.clone().unwrap_or_default())));
                 let _ = f.me;
+                self.activity_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
             Ok(Outcome::Joined { client, events }) => {
                 self.client = client;
                 self.out.push(NetEvent::Notice(format!("The host left. {} is hosting now.", f.successor)));
+                self.activity_told = None;
                 self.say_race_again();
                 self.on_client_events(events);
             }
@@ -1004,6 +1042,8 @@ impl Net {
             ServerMsg::Joined { player, .. } => {
                 self.me = Some(player);
                 self.link = Link::Online;
+                // A new room (or a new host after a failover) knows nothing of what this player is doing.
+                self.activity_told = None;
             }
             ServerMsg::Refused(r) => {
                 let why = match r {
@@ -1148,6 +1188,14 @@ impl Net {
             RaceEvent::Aborted => {
                 self.race_over();
                 self.out.push(NetEvent::Aborted);
+            }
+            // A busy player sits the race out (#767). Untrusted: only a player of the room state, never this game
+            // itself (its own note comes from its own check of the load), and the name is the room state's.
+            RaceEvent::SatOut { player, activity } => {
+                let in_room = self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == player));
+                if Some(player) != self.me && in_room {
+                    self.out.push(NetEvent::SatOut { name: self.name_of(player), activity });
+                }
             }
             RaceEvent::Results { setup, entries } => {
                 self.race_over();

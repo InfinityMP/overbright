@@ -2,12 +2,15 @@
 //! bot), a third player (Cid, a bot) and a real `Game` (Guest) driving a career sprint when the host picks a race. The
 //! guest's career race is run twice with the same inputs, alone and with the room attached; per tick its state hashes
 //! and at its end the save bytes must be the same, at 30, 60, 120 and 200 fps. The host and the third player race.
+//! The guest's game tells the room it is in a career race (protocol version 4's `SetActivity`); the server leaves it
+//! out of the load and tells the room (`SatOut`), so the host's note names it and the race does not wait for the
+//! guest's load time-out.
 
 use super::online_e2e::{Bot, SERIAL, car_at};
 use crate::online_net::{Link, NetEvent, OnlineConfig, ResultLine, Role};
 use crate::online_race::{Doing, Stage};
 use crate::*;
-use ob_net_proto::{FinishStatus, RaceMode, RaceSetup, RaceValue};
+use ob_net_proto::{Activity, FinishStatus, RaceMode, RaceSetup, RaceValue};
 use ob_world::ai::autopilot::Autopilot;
 use ob_world::race::EXPLORE_REGION;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -51,6 +54,12 @@ pub(super) struct Room {
 #[derive(Default)]
 struct BotRace {
     picked: bool,
+    /// When the host picked, when the host saw the load and when it learned the go time (wall clock).
+    picked_at: Option<Instant>,
+    go_seen_at: Option<Instant>,
+    /// The load's racers and the sit-out notes as the host's game got them.
+    load: Option<Vec<u32>>,
+    sat_out: Vec<(String, Activity)>,
     ready: [bool; 2],
     go: Option<u64>,
     finished: bool,
@@ -86,6 +95,16 @@ impl Room {
         if !r.picked {
             return;
         }
+        if r.load.is_none() {
+            r.load = self.ann.events.iter().find_map(|e| if let NetEvent::Load { racers, .. } = e { Some(racers.clone()) } else { None });
+        }
+        for e in &self.ann.events {
+            if let NetEvent::SatOut { name, activity } = e
+                && !r.sat_out.iter().any(|(n, _)| n == name)
+            {
+                r.sat_out.push((name.clone(), *activity));
+            }
+        }
         for (i, b) in [&mut self.ann, &mut self.cid].into_iter().enumerate() {
             if !r.ready[i] && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. })) {
                 b.net.race_ready();
@@ -94,6 +113,9 @@ impl Room {
         }
         if r.go.is_none() {
             r.go = self.ann.events.iter().find_map(|e| if let NetEvent::Go { go_at_us } = e { Some(*go_at_us) } else { None });
+            if r.go.is_some() {
+                r.go_seen_at = Some(Instant::now());
+            }
         }
         if let Some(go) = r.go
             && !r.finished
@@ -180,8 +202,30 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
         if let Some(room) = room.as_deref_mut() {
             assert_eq!(game.online_play.stage, Stage::None, "{hz} fps: the busy guest is not pulled into the room's race");
             if !bots.picked && matches!(&game.mode, Mode::Race(r) if r.timing.clock > 2.0) {
+                let me = game.online_play.net.as_ref().and_then(|n| n.me).expect("the guest joined");
+                assert_eq!(
+                    game.online_play.net.as_ref().and_then(|n| n.activity_told()),
+                    Some(Activity::CareerRace),
+                    "{hz} fps: the guest's game told the room it is in a career race"
+                );
+                // The host's game sees it in the room state before it picks (the guest's message and the host's pick
+                // travel on different connections; the guest's game is not stepped while this waits).
+                let end = Instant::now() + Duration::from_secs(10);
+                let shown = |room: &Room| {
+                    room.ann.net.room.as_ref().is_some_and(|r| {
+                        r.players.iter().any(|p| p.id == me && p.activity == Activity::CareerRace)
+                    })
+                };
+                while Instant::now() < end && !shown(room) {
+                    room.pump();
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+                assert!(shown(room), "{hz} fps: the host's room state shows the guest in a career race");
+                room.ann.events.clear();
+                room.cid.events.clear();
                 room.ann.net.pick_race(room.setup);
                 bots.picked = true;
+                bots.picked_at = Some(Instant::now());
             }
             room.step(&mut bots);
             // Wall time for the room's race while the career race runs (the server's load time-out, the countdown,
@@ -209,13 +253,23 @@ fn career_race(hz: u32, mut room: Option<&mut Room>) -> CareerRun {
             std::thread::sleep(Duration::from_millis(8));
         }
         let lines = bots.results.clone().unwrap_or_else(|| panic!("{hz} fps: the host and the third player raced to the results"));
-        assert_eq!(lines.len(), 3, "{lines:?}");
+        // Only the two racers: the guest was never loaded, so it has no line (not "left", not "timed out").
+        assert_eq!(lines.len(), 2, "{hz} fps: {lines:?}");
         for (name, place) in [("Ann", 1), ("Cid", 2)] {
             let l = lines.iter().find(|l| l.name == name).expect("listed");
             assert_eq!((l.status, l.place), (FinishStatus::Finished, place), "{hz} fps: {name} raced: {lines:?}");
         }
-        let guest = lines.iter().find(|l| l.name == "Guest").expect("the guest is listed");
-        assert_eq!(guest.status, FinishStatus::Left, "{hz} fps: the guest sat the race out");
+        assert!(!lines.iter().any(|l| l.name == "Guest"), "{hz} fps: the guest sat the race out: {lines:?}");
+        // The load named the host and the third player only, and the host's game was told who sat out and why: its
+        // note says "Guest is in a career race".
+        let ids = [room.ann.net.me.expect("Ann"), room.cid.net.me.expect("Cid")];
+        assert_eq!(bots.load.as_deref(), Some(&ids[..]), "{hz} fps: the load's racers");
+        assert_eq!(bots.sat_out, [("Guest".to_string(), Activity::CareerRace)], "{hz} fps: the host's sit-out notes");
+        let words = Doing::of_activity(bots.sat_out[0].1).words();
+        assert_eq!(format!("{} is {words}", bots.sat_out[0].0), "Guest is in a career race");
+        // Counted out at once: the countdown followed the two loads, long before the guest's 3 s load time-out.
+        let waited = bots.go_seen_at.expect("go") - bots.picked_at.expect("picked");
+        assert!(waited < Duration::from_millis(2_500), "{hz} fps: the race waited {waited:?} for the busy guest");
         assert!(
             notes.iter().any(|n| n == "A race was picked: you are in a career race, so you sit this one out"),
             "{hz} fps: the guest is told why it sits out: {notes:?}"
@@ -317,4 +371,22 @@ fn each_activity_is_named_and_only_free_roam_and_its_pause_are_loaded() {
     let event = career_sprint(&game);
     game.start_race(event, false, false).unwrap();
     check(&mut game, Doing::CareerRace);
+    // What the room is told for each, and back.
+    for d in [Doing::FreeRoam, Doing::Paused, Doing::OnlineRace, Doing::CareerRace, Doing::Shop, Doing::Scene, Doing::Menus] {
+        assert_eq!(Doing::of_activity(d.activity()), d);
+        // The server's rule is the game's, but for the room's own race: the game ignores a second load itself, the
+        // server never loads a racer twice (a pick while its race runs is `RaceBusy`).
+        if d != Doing::OnlineRace {
+            assert_eq!(d.activity().loadable(), !d.busy(), "{d:?}: the server's rule is the game's");
+        }
+    }
+    // The host's note when others sit out (#767): one line for all of the pick's busy players, a new pick starts over.
+    let mut game = Game::new().unwrap();
+    game.online_event(NetEvent::SatOut { name: "Mia".into(), activity: Activity::CareerRace });
+    assert_eq!(game.online_play.notice(), Some("Mia is in a career race"));
+    game.online_event(NetEvent::SatOut { name: "Bo".into(), activity: Activity::Shop });
+    assert_eq!(game.online_play.notice(), Some("Mia is in a career race, Bo is in a shop"));
+    game.online_event(NetEvent::Load { setup, racers: vec![1, 2] });
+    game.online_event(NetEvent::SatOut { name: "Cy".into(), activity: Activity::Scene });
+    assert_eq!(game.online_play.notice(), Some("Cy is in a scene"));
 }
