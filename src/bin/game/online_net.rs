@@ -839,6 +839,18 @@ impl Net {
         self.client.pick_race(setup);
     }
 
+    /// This player marks itself ready or not ready for the staged race (the Game Room's Ready, #749).
+    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
+    pub(crate) fn set_ready(&self, ready: bool) {
+        self.client.send(ClientMsg::SetReady(ready));
+    }
+
+    /// The host's Start: the server counts the room's countdown down and then loads the staged race (#750, #751).
+    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
+    pub(crate) fn lobby_start(&self) {
+        self.client.send(ClientMsg::Start);
+    }
+
     /// The host picks the sprint everybody loads.
     #[cfg(test)]
     pub(crate) fn pick_sprint(&self, sprint: u32) {

@@ -108,9 +108,64 @@ session only (`Net::live`: not `Link::Closed`), so a game whose connection ended
 Still open (#739): Free Nitrous Purge and Outrun Road Gap stay held off after the connection ended
 (`online.active()` stays true while the remote players' feed is attached) until the player leaves the session.
 
+## The lobby race start (#751)
+
+Built on the spike (`src/bin/game/online_lobby.rs`); the protocol is version 4's lobby as it was (no change, the
+digest is unchanged):
+
+- `OnlinePlay::lobby` replaces the spike's `from_front_end`. `Game::online_lobby_enter` sets it (the Game Room calls
+  it when it opens, #749), `online_lobby_exit` and the session's end clear it. `Game::online_lobby_screen` is the
+  rule: in the lobby, no race stage, no world, no paused race, on a lobby screen. Today that screen is the LAN tab's
+  online screen (`Menu::LanOnline`); the Game Room and the LAN Lobby list add theirs there. Every other front-end
+  screen stays busy (the main menu after a quit too). The room is told `FreeRoam` there (`online_activity`), inside
+  protocol 4's activities, so the server's lobby countdown loads the ready player.
+- Entry points for the Game Room (#749/#750): `online_lobby_stage(LobbySetup)` (host), `online_lobby_ready(bool)`,
+  and **`online_lobby_start()`, the Start button**. The server checks every other player is ready, counts its countdown
+  down and loads the race; `online_lobby_tick` follows that countdown on the simulation ticks
+  (`online_lobby_countdown()`: ticks left, seconds to show, released on the first tick at or after its end).
+- The load is the spike's (`online_begin_race`, Quick Race's loader, `quick.car`); `OnlinePlay::from_lobby` marks the
+  race. While it is held (`Ready`, `Armed`) the Waiting panel (`online_waiting_quads`, rows from
+  `online_waiting_rows`: number = grid slot + 1, name, car, status Loading / Ready / Left from the room state) is
+  drawn over the grid in place of the free-roam race's waiting line. Its look follows the observed frame (title
+  "Waiting", NAME, Car, Status); the package's own source was not found (inferred).
+- **The race-end hook: `Game::online_after_race`.** Every end of the room's race (finish, did not finish, cancelled,
+  a failed load) calls it once. A lobby race this player finished or is out of waits on its race with the original's
+  "Waiting for final race results..." line (`online_lobby_waits_for_results`; a repeated finish of the world returns
+  at once, never the offline post-race screens); the room's results then open #752's Event Results
+  (`online_lobby_results` → `lobby_results_open`, the racers and the players that sat out, as `SatOutLine`s from
+  `NetEvent::SatOut`), and its Continue leaves the room for the LAN lobby. A cancelled race (also while waiting) or a
+  failed load goes to `online_lobby_home` (the race and world dropped, `quick.car` kept, the lobby's screen). A
+  free-roam race goes to free roam as before.
+- Leave detection: `online_left_race` is true while a stage is held or running and the game is in free roam, or in
+  a front-end screen with no drive and no paused race (a Quit to Main Menu from the race's pause). The race's own
+  pause, photo mode and menus keep the race. The room is told "did not finish" (`online_race_left`): at once from
+  the go time on, otherwise when the go time comes (the server takes the report from its countdown on). This holds
+  for free-roam races too: before, a quit to the front end left the stage running and the room was never told.
+- Tests (`src/bin/game/tests/online_lobby_race.rs`, need the game files): the lobby race from a room set up by code
+  (stage, guest ready, Start, countdown, load, Waiting rows, held, released) starts as the free-roam race at 30, 60,
+  120 and 200 fps (`check_starts`, the same checks as the free-roam rate tests) with the countdown released on its
+  tick; a quit while running and a quit while loading both reach the results as "did not finish"; the race's end
+  waits on the race, opens Event Results with both racers when the room's results come, and Continue lands on the
+  LAN lobby out of the room; a cancel goes back to the lobby's screen with the car kept; outside the lobby the same
+  screen stays busy.
+
 ## What is missing
 
-For the lobby race start (#751):
+Left for after the Game Room (#749/#750) and with #752:
+
+- The Game Room calls `online_lobby_enter` when it opens and adds its screen to `online_lobby_screen`; its Start calls
+  `online_lobby_start`, its Ready `online_lobby_ready`, its settings `online_lobby_stage`; it shows
+  `online_lobby_countdown()`.
+- `online_lobby_home` opens the Game Room or the LAN Lobby list (native: the LAN Lobby, screens 8 and 9 of
+  docs/notes/front-end/lan-online-flow.md) instead of the LAN tab's screen.
+- The race pause's single "Quit to LAN Main Menu" of the original (screen 8) for a lobby race.
+- Event Results' host Restart (`RESTART_WIRED` stays false): the original restarts the same race for everybody
+  still in the room, but the server's Start needs every other player's ready mark, which a race clears; it needs a
+  restart rule in the protocol or the Game Room's ready flow (#750).
+- The race world behind Event Results: the race's world is dropped when the screen opens, so it is drawn on black
+  (as #752's shots).
+
+The spike's list, as it was:
 
 - The lobby sets `from_front_end` while the player is in the Game Room (or the rule names the lobby screens), not a
   test flag; any other front-end screen stays busy.
@@ -136,10 +191,8 @@ For the lobby race end (#752): built ahead of #751, waiting for it at the places
 - Continue (Accept, the help bar's Continue) leaves the room's session and opens what UI_Main's LAN opens
   (`Action::Lan`): the LAN tab's lobby, never the game room (observed in the original). The screen counts as the
   room's race for the busy rule (`Doing::OnlineRace`) until then. No Back.
-- Left for #751: `online_race.rs`'s `NetEvent::Results` arm calls `lobby_results_open` for a race the room started
-  from the lobby, in place of the HUD list and the return to free roam; `online_race_finished` and
-  `online_report_did_not_finish` wait on the race (not in free roam) for it; the original's "Waiting for final race
-  results..." line while others still race; the host's Restart (`RESTART_WIRED`, hidden until then: the original
+- Wired by #751 (see "The lobby race start" above): the results arm, the wait on the race and the "Waiting for
+  final race results..." line. Still open: the host's Restart (`RESTART_WIRED`, hidden until then: the original
   restarts the same race for the room, "The host has requested to restart the race."); the race world behind the
   screen (the shots draw it on black, as the offline `results` shot).
 - Tests: `tests/lobby_results.rs` (the protocol's results from an in-process server and three bots fill the rows;

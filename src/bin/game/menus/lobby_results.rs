@@ -7,15 +7,16 @@
 //! the LAN tab's lobby is (with online play on, the lobby of #747). The original's "Connecting to lobby..." step is
 //! its reconnect to the lobby server, which Overbright's LAN lobby does not have.
 //!
-//! What is left for the race start (#751), marked `HOOK(#751)`:
-//! - calling [`Game::lobby_results_open`] when the room's results of a race started from the lobby arrive
-//!   (`NetEvent::Results` in `online_race.rs`), with the players that sat that race out;
+//! The race start (#751) opens it: `Game::online_lobby_results` (`online_lobby.rs`) calls [`Game::lobby_results_open`]
+//! when the room's results of a race started from the lobby arrive (`NetEvent::Results` in `online_race.rs`), with the
+//! players that sat that race out; until then the player waits on its race ("Waiting for final race results...").
+//! Still open, marked `HOOK(#751)`:
 //! - the host's Restart ([`RESTART_WIRED`]): the original restarts the same race for everybody still in the room
 //!   ("The host has requested to restart the race."); it needs #751's start and is not shown until then.
 //!
 //! Online off (the default) never reaches this screen: only an online race's results open it.
 
-// HOOK(#751): nothing in the shipping game calls this yet; the race start does.
+// The host's Restart is not wired yet (below).
 #![cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
 
 use crate::online_net::ResultLine;
@@ -81,7 +82,8 @@ pub(crate) fn sat_out_words(a: Activity) -> String {
 }
 
 impl Game {
-    /// HOOK(#751): the room's results of a race started from the lobby arrived. Opens Event Results over the race.
+    /// The room's results of a race started from the lobby arrived (`Game::online_lobby_results`, #751): opens Event
+    /// Results.
     pub(crate) fn lobby_results_open(&mut self, lines: &[ResultLine], sat_out: &[SatOutLine], now: f32) {
         let (me, host) = match &self.online_play.net {
             Some(n) => (n.me, n.is_host()),

@@ -226,6 +226,8 @@ mod update;
 mod online_presence;
 #[path = "game/online_net.rs"]
 mod online_net;
+#[path = "game/online_lobby.rs"]
+mod online_lobby;
 #[path = "game/online_race.rs"]
 mod online_race;
 #[path = "game/online_session.rs"]
