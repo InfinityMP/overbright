@@ -364,9 +364,14 @@ if [ "$SET" != shots ]; then
   # The online-off check (online_off.sh, docs/developing/checks.md "Online off", #746): this game under the socket tracer on
   # the play and on the two tabs of the LAN and Online menus makes no socket call (witnessed by a planted socket and the game
   # with online on). The gate adds ONLINE_OFF_BASE-less runs of its own against master's build (shots byte for byte).
+  # CK_NO_ONLINE_OFF=1 (selfcheck.sh's stub cases): not run; the stub game is a shell script the tracer cannot follow, so the
+  # step would always fail on it. It says nothing about a stub; one selfcheck case runs it on purpose and expects the FAIL.
+  if [ -n "${CK_NO_ONLINE_OFF:-}" ]; then say "online_off: skipped (CK_NO_ONLINE_OFF, a selfcheck stub case)"
+  else
   run online_off 900 "$HERE/online_off.sh" "$O/online_off" "$BIN" ${ONLINE_OFF_BASE:-}
   say "online_off rc=$RC ${STEP_S[online_off]} s: $(tail -1 "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-200)"
   [ $RC = 0 ] || { grep -E 'FAIL' "$O/online_off/online_off.txt" 2> /dev/null | cut -c1-400 | head -5 | tee -a "$OUT"; fail online_off; }
+  fi
 fi
 
 # ---- the game on a generated test set (test_set.sh, docs/developing/checks.md "The test city", issue #92) ----
