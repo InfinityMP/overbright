@@ -4,7 +4,7 @@
 //! autosave) runs twice with the same inputs: offline, and inside a room on a loopback server whose two other players
 //! (bots) drive circles round the guest's car the whole time. Per tick its state hashes and at its end every file in
 //! its data folder (the save, the options) must be the same, at 30, 60, 120 and 200 fps. The offline run opens no
-//! socket (`ob_net::network_attempts_here`). The third run, online off against master's build, is the sim gate's
+//! socket (`ob_net::network_attempts_here`). The offline runs of the four rates equal each other too (tick hashes, files). The third run, online off against master's build, is the sim gate's
 //! `--flow career` (scripts/perf/perf.sh, base against new).
 
 use super::online_busy::Room;
@@ -162,6 +162,7 @@ fn segment_here(hz: u32, room: Option<Room>) -> (Run, Option<Room>) {
 fn a_career_segment_with_a_room_attached_equals_it_offline_at_30_60_120_and_200_fps() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut room = Some(Room::open());
+    let mut first: Option<(u32, Run)> = None;
     for hz in [30u32, 60, 120, 200] {
         let t = Instant::now();
         let (offline, _) = segment(hz, None);
@@ -194,6 +195,23 @@ fn a_career_segment_with_a_room_attached_equals_it_offline_at_30_60_120_and_200_
         assert!(offline.files.iter().any(|f| f.1.len() > 10_000), "{hz} fps: the career's save is among them: {:?}", names(&offline));
         for (a, b) in offline.files.iter().zip(&online.files) {
             assert!(a.1 == b.1, "{hz} fps: {} differs", a.0);
+        }
+        // Across the rates: the bot's steps are whole ticks at every rate (`playthrough::LONG_STEP`), so the world's
+        // ticks and the files are the same at 30, 60, 120 and 200 fps (docs/playing/native-deviations.md "World
+        // update rate"): the first differing tick and its columns name a frame-rate bug of the game.
+        match first.as_ref() {
+            None => first = Some((hz, offline)),
+            Some((hz0, base)) => {
+                if let Some(i) = (0..base.ticks.len().min(offline.ticks.len())).find(|&i| base.ticks[i] != offline.ticks[i]) {
+                    panic!("{hz0} vs {hz} fps: the state differs at tick {i}: {hz0} fps {:x?}, {hz} fps {:x?}", base.ticks[i], offline.ticks[i]);
+                }
+                assert_eq!(base.ticks.len(), offline.ticks.len(), "{hz0} vs {hz} fps: the same number of ticks");
+                assert_eq!(base.covered, offline.covered, "{hz0} vs {hz} fps: the same steps covered at the same bot steps");
+                assert_eq!(base.files.len(), offline.files.len(), "{hz0} vs {hz} fps: the same number of files");
+                for (a, b) in base.files.iter().zip(&offline.files) {
+                    assert!(a.0 == b.0 && a.1 == b.1, "{hz0} vs {hz} fps: {} differs", a.0);
+                }
+            }
         }
         // The guest leaves the room before the next rate's run joins it again.
         room.as_mut().unwrap().server_forget_guest();
