@@ -184,6 +184,11 @@ pub struct ServerConfig {
     /// room state for everybody in the room, so a player toggling ready cannot flood the others.
     pub lobby_burst: u32,
     pub lobby_window_us: u64,
+    /// The server's name as the server-info query (#758) says it, when the operator sets one: native-font text of at
+    /// most `limits::ROOM_CHARS` characters (a name that is not is not told). Default none.
+    pub name: Option<String>,
+    /// Answer the server-info query and offer its feature bit (`features::SERVER_QUERY`). Default on.
+    pub server_query: bool,
 }
 
 impl Default for ServerConfig {
@@ -221,6 +226,8 @@ impl Default for ServerConfig {
             lobby_countdown_ticks: 300,
             lobby_burst: 8,
             lobby_window_us: 4_000_000,
+            name: None,
+            server_query: true,
         }
     }
 }
@@ -596,7 +603,7 @@ impl Hub {
                     c.progress_us = now;
                 }
                 let pose_hz = self.cfg.pose_hz;
-                let features = features::THIS_BUILD;
+                let features = if self.cfg.server_query { features::THIS_BUILD } else { features::THIS_BUILD & !features::SERVER_QUERY };
                 self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz, features });
             }
             (Stage::New, _) | (Stage::Greeted | Stage::Joined(_), ClientMsg::Hello { .. }) => {
@@ -695,8 +702,8 @@ impl Hub {
                 lobby,
             },
         );
-        // The features it takes ([`ClientMsg::Join`]); none is offered yet (`features::THIS_BUILD`), so none is
-        // kept: chat (#756) keeps the bits it needs.
+        // The features it takes ([`ClientMsg::Join`]); the server-info query (`SERVER_QUERY`) is asked outside the
+        // join and needs nothing kept: a feature that works inside the room (chat, #756) keeps the bits it needs.
         log::debug!("player {id} takes features {features:#x}");
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);

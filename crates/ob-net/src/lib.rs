@@ -30,6 +30,7 @@ pub mod link;
 pub mod pake;
 pub mod player_key;
 pub mod punch;
+pub mod query;
 pub mod relay;
 pub mod rendezvous;
 pub mod portmap;
@@ -144,10 +145,34 @@ pub fn listen_as(
     link: Option<LinkProfile>,
     rendezvous: bool,
 ) -> Result<quinn::Endpoint, NetError> {
+    listen_as_q(addr, identity, link, rendezvous, None)
+}
+
+/// [`listen`] for a game's server that also answers the server-info query ([`query`]) with `query`.
+pub fn listen_queryable(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    query: Option<query::QueryHook>,
+) -> Result<quinn::Endpoint, NetError> {
+    listen_as_q(addr, identity, link, false, query)
+}
+
+fn listen_as_q(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    rendezvous: bool,
+    query: Option<query::QueryHook>,
+) -> Result<quinn::Endpoint, NetError> {
     note_attempt();
     let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
     let socket = std::net::UdpSocket::bind(addr)?;
     let socket = link::wrap_socket(socket, link, &*runtime)?;
+    let socket = match query {
+        Some(hook) if !rendezvous => query::QuerySocket::new(socket, hook),
+        _ => socket,
+    };
     endpoint_on(socket, identity, if rendezvous { tls::Service::Meeting } else { tls::Service::Game })
 }
 
@@ -184,8 +209,23 @@ pub fn listen_relayed(
     link: Option<LinkProfile>,
     relay: SocketAddr,
 ) -> Result<(quinn::Endpoint, RelayHandle), NetError> {
+    listen_relayed_q(addr, identity, link, relay, None)
+}
+
+/// [`listen_relayed`] that also answers the server-info query.
+pub fn listen_relayed_q(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    relay: SocketAddr,
+    query: Option<query::QueryHook>,
+) -> Result<(quinn::Endpoint, RelayHandle), NetError> {
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
+    let socket = match query {
+        Some(hook) => query::QuerySocket::new(socket, hook),
+        None => socket,
+    };
     let (socket, handle) = relay::RelaySocket::new(socket, relay, false)?;
     Ok((endpoint_on(socket, identity, tls::Service::Game)?, handle))
 }
@@ -200,9 +240,24 @@ pub fn listen_meeting(
     link: Option<LinkProfile>,
     relay: Option<SocketAddr>,
 ) -> Result<(quinn::Endpoint, PunchHandle, Option<RelayHandle>), NetError> {
+    listen_meeting_q(addr, identity, link, relay, None)
+}
+
+/// [`listen_meeting`] that also answers the server-info query.
+pub fn listen_meeting_q(
+    addr: SocketAddr,
+    identity: &ServerIdentity,
+    link: Option<LinkProfile>,
+    relay: Option<SocketAddr>,
+    query: Option<query::QueryHook>,
+) -> Result<(quinn::Endpoint, PunchHandle, Option<RelayHandle>), NetError> {
     note_attempt();
     let socket = link::wrap_socket_plain(std::net::UdpSocket::bind(addr)?, link)?;
     let (socket, punch) = punch::PunchSocket::new(socket)?;
+    let socket = match query {
+        Some(hook) => query::QuerySocket::new(socket, hook),
+        None => socket,
+    };
     let (socket, relay) = match relay {
         Some(r) => {
             let (s, h) = relay::RelaySocket::new(socket, r, false)?;

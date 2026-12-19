@@ -58,6 +58,9 @@ enum M {
     Down(ServerMsg),
     DgUp(DatagramUp),
     DgDown(DatagramDown),
+    /// The server-info query (#758): not postcard, its own fixed layout (`ob_net_proto::query`).
+    QueryQ(ob_net_proto::query::Question),
+    QueryA(ob_net_proto::query::Answer),
 }
 
 struct V {
@@ -447,7 +450,36 @@ fn vectors() -> Vec<V> {
         let (room, hand) = state(*s, i as u64);
         v.push(down(STATE_NAMES[i], ServerMsg::Room(room), hand));
     }
+    v.extend(query_vectors());
     v
+}
+
+/// The server-info query's vectors (#758), kept in their own block at the end: the question (padded to 96 bytes) and
+/// two answers. The hand-written bytes follow the spec's layout and nothing of the crate's encoder.
+fn query_vectors() -> Vec<V> {
+    use ob_net_proto::query::{encode_answer, encode_question, Answer, Question, ServerInfo};
+    let nonce = [1u8, 2, 3, 4, 5, 6, 7, 8];
+    let q = Question { version: 4, nonce };
+    let mut qh = vec![0x30, b'O', b'B', b'Q', 4, 0, 1];
+    qh.extend_from_slice(&nonce);
+    qh.resize(96, 0);
+    let named = Answer {
+        nonce,
+        info: ServerInfo { version: 4, features: 1, players: 3, max_players: 64, name: Some("Night Run".into()) },
+    };
+    let mut nh = vec![0x31, b'O', b'B', b'Q', 4, 0, 1, 0, 0, 0];
+    nh.extend_from_slice(&nonce);
+    nh.extend_from_slice(&[3, 0, 64, 0, 9]);
+    nh.extend_from_slice(b"Night Run");
+    let bare = Answer { nonce, info: ServerInfo { version: 4, features: 0, players: 0, max_players: 8, name: None } };
+    let mut bh = vec![0x31, b'O', b'B', b'Q', 4, 0, 0, 0, 0, 0];
+    bh.extend_from_slice(&nonce);
+    bh.extend_from_slice(&[0, 0, 8, 0, 0]);
+    vec![
+        V { name: "query-question", bytes: encode_question(&q), msg: M::QueryQ(q), hand: qh },
+        V { name: "query-answer-named", bytes: encode_answer(&named).unwrap(), msg: M::QueryA(named), hand: nh },
+        V { name: "query-answer-bare", bytes: encode_answer(&bare).unwrap(), msg: M::QueryA(bare), hand: bh },
+    ]
 }
 
 const ALL_ERRORS: [ErrorCode; 17] = [
@@ -637,6 +669,7 @@ fn every_message_has_a_vector() {
             M::DgUp(DatagramUp::ClockPing { .. }) => dg_up[1] += 1,
             M::DgDown(DatagramDown::Pose { .. }) => dg_down[0] += 1,
             M::DgDown(DatagramDown::ClockPong { .. }) => dg_down[1] += 1,
+            M::QueryQ(_) | M::QueryA(_) => {}
         }
     }
     for (what, counts) in [
@@ -663,6 +696,8 @@ fn the_second_encoder_writes_the_same_bytes_and_the_decoder_reads_them_back() {
             M::Down(m) => assert_eq!(&decode_control::<ServerMsg>(&x.hand).unwrap(), m, "{}", x.name),
             M::DgUp(m) => assert_eq!(&decode_datagram::<DatagramUp>(&x.hand).unwrap(), m, "{}", x.name),
             M::DgDown(m) => assert_eq!(&decode_datagram::<DatagramDown>(&x.hand).unwrap(), m, "{}", x.name),
+            M::QueryQ(m) => assert_eq!(&ob_net_proto::query::decode_question(&x.hand).unwrap(), m, "{}", x.name),
+            M::QueryA(m) => assert_eq!(&ob_net_proto::query::decode_answer(&x.hand).unwrap(), m, "{}", x.name),
         }
     }
 }

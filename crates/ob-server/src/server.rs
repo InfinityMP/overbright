@@ -91,6 +91,8 @@ pub struct Server {
     /// What this server's clock reads when it starts, microseconds (default 0). A successor sets the previous host's
     /// clock here, so go times and reports keep their meaning (#720).
     pub clock_base_us: u64,
+    /// The limits on server-info questions (#758); answered only with [`ServerConfig::server_query`] on.
+    pub query_limits: crate::query::QueryLimits,
 }
 
 /// How the registration with the meeting server stands.
@@ -125,6 +127,7 @@ impl Server {
             seed: None,
             race_seed: None,
             clock_base_us: 0,
+            query_limits: crate::query::QueryLimits::default(),
         }
     }
 
@@ -158,6 +161,8 @@ impl Server {
         let relay_slot: Arc<Mutex<Option<ob_net::RelayHandle>>> = Arc::default();
         let relay_slot2 = relay_slot.clone();
         let (disc_tx, disc_rx) = std::sync::mpsc::channel();
+        let query_state = crate::query::QueryState::with_counter(stats.query_players.clone(), cfg.max_players, cfg.name.clone());
+        let query_hook = cfg.server_query.then(|| crate::query::hook(query_state, self.query_limits));
         let thread = std::thread::Builder::new().name("ob-server".into()).spawn(move || {
             rt.block_on(async move {
                 // With a meeting server, the listening socket also punches (and relays when a relay is set); without
@@ -165,14 +170,14 @@ impl Server {
                 let mut punch: Option<ob_net::PunchHandle> = None;
                 let listened = if rv_list.is_empty() {
                     match relay_via {
-                        None => ob_net::listen(bind, &identity, link),
-                        Some(via) => ob_net::listen_relayed(bind, &identity, link, via).map(|(ep, h)| {
+                        None => ob_net::listen_queryable(bind, &identity, link, query_hook.clone()),
+                        Some(via) => ob_net::listen_relayed_q(bind, &identity, link, via, query_hook.clone()).map(|(ep, h)| {
                             *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = Some(h);
                             ep
                         }),
                     }
                 } else {
-                    ob_net::listen_meeting(bind, &identity, link, relay_via).map(|(ep, p, h)| {
+                    ob_net::listen_meeting_q(bind, &identity, link, relay_via, query_hook.clone()).map(|(ep, p, h)| {
                         *relay_slot2.lock().unwrap_or_else(|e| e.into_inner()) = h;
                         punch = Some(p);
                         ep
@@ -383,6 +388,8 @@ async fn keep_registered(
 #[derive(Default)]
 struct LiveStats {
     players: AtomicUsize,
+    /// The players now, as the server-info query says it.
+    query_players: Arc<std::sync::atomic::AtomicU16>,
     rooms: AtomicUsize,
     conns: AtomicUsize,
     kicks: AtomicUsize,
@@ -663,6 +670,7 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
         }
     }
     stats.players.store(hub.player_count(), Ordering::Relaxed);
+    stats.query_players.store(hub.player_count().min(u16::MAX as usize) as u16, Ordering::Relaxed);
     stats.rooms.store(hub.room_count(), Ordering::Relaxed);
     stats.conns.store(hub.conn_count(), Ordering::Relaxed);
 }
