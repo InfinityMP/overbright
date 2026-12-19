@@ -237,6 +237,7 @@ fn vectors() -> Vec<V> {
         ),
         up("up-chat-mute", ClientMsg::ChatMute { player: 2, muted: true }, W::default().u(19).u(2).b(true)),
         up("up-chat-unmute", ClientMsg::ChatMute { player: 300, muted: false }, W::default().u(19).u(300).b(false)),
+        up("up-kick", ClientMsg::Kick { player: 300 }, W::default().u(21).u(300)),
         // Server to client.
         down(
             "down-hello",
@@ -410,6 +411,7 @@ fn vectors() -> Vec<V> {
         kicked("kicked-server-closing", KickReason::ServerClosing, W::default().u(4)),
         kicked("kicked-other", KickReason::Other("bye".into()), W::default().u(5).s("bye")),
         down("down-removed", ServerMsg::Removed(RemovedReason::Flagged), W::default().u(8).u(0)),
+        down("down-removed-kicked", ServerMsg::Removed(RemovedReason::Kicked), W::default().u(8).u(1)),
         down("down-barred", ServerMsg::Barred { names: vec!["cy".into()] }, W::default().u(9).u(1).s("cy")),
         down("down-be-successor", ServerMsg::BeSuccessor, W::default().u(10)),
         down(
@@ -606,9 +608,10 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::ChatKey(_) => 18,
         ClientMsg::ChatMute { .. } => 19,
         ClientMsg::SetActivity(_) => 20,
+        ClientMsg::Kick { .. } => 21,
     }
 }
-const UP_VARIANTS: usize = 21;
+const UP_VARIANTS: usize = 22;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {

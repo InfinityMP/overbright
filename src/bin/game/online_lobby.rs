@@ -207,22 +207,21 @@ impl Game {
     }
 
     /// Back to the lobby after a race that was cancelled or did not load: the race and its world go, the car of the
-    /// lobby stays (`quick.car`). Still in the room, this game opens the Game Room again (#749; **inferred**: the
-    /// original's cancelled lobby race was not observed); with the session gone, the LAN tab's screen. A race that ran
-    /// to its results leaves the room for the LAN Lobby from Event Results instead (#752, observed).
+    /// lobby stays (`quick.car`), the session is left and the LAN Lobby opens with the reason on its list, as the
+    /// original's Quit to LAN Main Menu and a lost connection end at the LAN Lobby (docs/notes/front-end/
+    /// lan-online-flow.md, screen 8; that a cancel ends there too is **inferred**). A race that ran to its results
+    /// leaves the room for the LAN Lobby from Event Results instead (#752, observed).
     pub(crate) fn online_lobby_home(&mut self) {
         self.online_end_race();
         self.online_play.back_to = None;
         self.drop_drive();
         self.sim.paused_race = None;
+        let notice = self.online_play.notice().map(str::to_string);
+        self.online_session_leave();
         let now = self.now();
-        if self.online_play.net.is_some() {
-            self.lan_room_open(Box::new(screens::LanLobby::new(now)), now);
-        } else {
-            self.mode = self.lan_online_open(now);
-        }
-        if let Some(n) = self.online_play.net.as_mut() {
-            n.bump_epoch();
+        self.mode = self.lan_lobby_open(now);
+        if let (Some(n), Mode::Menu(Menu::LanLobby(l))) = (notice, &mut self.mode) {
+            l.notice = Some(n);
         }
     }
 

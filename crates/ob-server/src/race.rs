@@ -361,7 +361,7 @@ impl Hub {
         self.send_barred(room);
     }
 
-    fn send_barred(&mut self, room: &str) {
+    pub(crate) fn send_barred(&mut self, room: &str) {
         let Some(r) = self.rooms.get(room) else { return };
         let names: Vec<String> = r.barred.iter().map(|(n, _)| n.clone()).collect();
         let Some(host) = self.players.get(&r.host).map(|p| p.conn) else { return };

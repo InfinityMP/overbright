@@ -273,6 +273,9 @@ pub(crate) enum NetEvent {
     /// The server turned a request down (words for the player).
     Notice(String),
     Closed(String),
+    /// The host took this player out of the room (#750): the connection is over, as for [`NetEvent::Closed`], and the
+    /// game says so with the original's own words ("The host has removed you from the game.").
+    Kicked,
 }
 
 /// A chat line from the connection, cleaned again here whatever the server checked (#757): only characters the native font
@@ -426,6 +429,7 @@ pub(crate) struct Net {
     seen: Vec<PoseSeen>,
     /// The players the server removed for flagged results, as it last told the host.
     barred: Vec<String>,
+    /// The players whose chat this game hides (the Game Room's local Mute, #750).
     /// The port this game would host on if the host left (#719): kept free while it is a joiner, and what it reports as
     /// its address. `None`: this game hosts (its server is the session), or no address on the network is known.
     standby: Option<u16>,
@@ -485,6 +489,8 @@ const TICK_HZ: f32 = 60.0;
 /// A pose this much farther than its speed could take it since the last one is a jump (metres): a restart on the
 /// grid a few metres back snaps too.
 const JUMP_SLACK_M: f32 = 2.0;
+/// What a kicked game's connection ends with (the original's 0x7D162708; the game shows the player's own language's).
+pub(crate) const KICKED_WORDS: &str = "The host has removed you from the game.";
 
 /// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
 pub(crate) const ACTIVITY_TICKS: u32 = 15;
@@ -905,6 +911,14 @@ impl Net {
         self.pick_race(RaceSetup::sprint(sprint));
     }
 
+    /// Host: takes another player out of the room for the room's life (the Game Room's Kick Player, #750). Nothing for a
+    /// guest (the server would refuse it) or for this game's own player.
+    pub(crate) fn kick(&self, player: u32) {
+        if self.is_host() && Some(player) != self.me {
+            self.client.send(ClientMsg::Kick { player });
+        }
+    }
+
     /// The removed players the host can let back in (empty for a guest).
     pub(crate) fn barred(&self) -> &[String] {
         if self.live() { &self.barred } else { &[] }
@@ -1164,7 +1178,8 @@ impl Net {
                     RefuseReason::NameTaken => "that name is taken there: pick another".to_string(),
                     RefuseReason::BadName => "that name is not allowed".to_string(),
                     RefuseReason::Protocol => "protocol error".to_string(),
-                    RefuseReason::Removed => "the host's server removed you from that room for flagged results".to_string(),
+                    // A removal for flagged results or the host's Kick (#750): the room keeps the name out for its life.
+                    RefuseReason::Removed => "you were removed from that room and cannot come back while it lasts".to_string(),
                     RefuseReason::Other(s) => s,
                 };
                 self.link = Link::Closed(why.clone());
@@ -1182,6 +1197,13 @@ impl Net {
                 self.link = Link::Closed(why.clone());
                 self.forget_all();
                 self.out.push(NetEvent::Closed(why));
+            }
+            ServerMsg::Removed(ob_net_proto::RemovedReason::Kicked) => {
+                // Out of the room for the room's life (#750): the session is over for this game.
+                self.link = Link::Closed(KICKED_WORDS.to_string());
+                self.forget_all();
+                self.room = None;
+                self.out.push(NetEvent::Kicked);
             }
             ServerMsg::Removed(ob_net_proto::RemovedReason::Flagged) => {
                 // Out of the room, still connected: the host can let this player in again.

@@ -918,6 +918,14 @@ run_lan_lobby() {
   [ "$(kv "$hr" chat_ok)" = 1 ] && [ "$(kv "$gr" chat_ok)" = 1 ] || why+=("chat: host $(kv "$hr" host_chat); guest $(kv "$gr" guest_chat)")
   [ "$(kv "$hr" chat_log_has_both)" = 1 ] || why+=("the host's chat log (Keep chat log on) lacks the lines")
   [ "$(kv "$gr" chat_log_dir)" = 0 ] || why+=("the guest wrote a chat log with Keep chat log off")
+  # Part 2 (#750): Start Race's countdown seen by both and stopped by the guest's Cancel Ready (no race), then the
+  # host's Kick Player: the host alone with the guest's name barred, the guest told with the original's words, and its
+  # Join code refused.
+  [ "$(kv "$hr" countdown)" = 1 ] && [ "$(kv "$gr" guest_countdown)" = 1 ] || why+=("the countdown was not seen by both")
+  [ "$(kv "$hr" stopped)" = 1 ] && [ "$(kv "$gr" guest_stopped)" = 1 ] || why+=("Cancel Ready did not stop the countdown")
+  [ "$(kv "$hr" kicked)" = guest ] || why+=("the host's kick: $(kv "$hr" kicked)")
+  [ "$(kv "$gr" kicked_dialog)" = "The host has removed you from the game." ] || why+=("the kicked guest saw: $(kv "$gr" kicked_dialog)")
+  [ -n "$(kv "$gr" rejoin_refused)" ] || why+=("the kicked guest's Join code was not refused")
   [[ "$(kv "$hr" host_row0)" == "Friday Sprint|"*"|2/6|"* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
   grep -q 'Guest' <(grep -E '^(host|guest)_row' "$hr" "$gr") && why+=("a joiner's name is listed")
   local v

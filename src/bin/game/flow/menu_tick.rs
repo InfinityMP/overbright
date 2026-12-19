@@ -52,6 +52,8 @@ impl Game {
         }
         if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             self.lan_room_tick();
+        } else if self.lan_room_editing() {
+            self.lan_room_edit_tick();
         }
         match &mut self.mode {
             // UI_OLISPConnect's tick (0xC98356BA → 0x4B97D0 → 0x49DF20):

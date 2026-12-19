@@ -72,6 +72,7 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) },
         ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
         ClientMsg::ChatMute { player: u32::MAX, muted: true },
+        ClientMsg::Kick { player: u32::MAX },
         ClientMsg::SetActivity(Activity::FreeRoam),
         ClientMsg::SetActivity(Activity::Paused),
         ClientMsg::SetActivity(Activity::CareerRace),

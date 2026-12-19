@@ -140,6 +140,21 @@ impl Game {
             }
         }
         let Mode::Menu(Menu::LanRoom(r)) = &mut self.mode else { return Ok(()) };
+        // The player options panel (#750) takes the mouse while it is open: a move over a row focuses it, a click on
+        // the focused row takes it.
+        if let Some(o) = r.open_options(&view) {
+            use ob_menus::frontend::screens::{CLIENT_OPTIONS_PACKAGE, HOST_OPTIONS_PACKAGE, option_band, option_text};
+            let pk = if view.host { HOST_OPTIONS_PACKAGE } else { CLIENT_OPTIONS_PACKAGE };
+            let (n, was) = (o.items.len(), o.selected);
+            let h = view.host;
+            if let Some(i) = (0..n).find(|&i| c.hit(pk, option_band(h, i)) || c.drawn(pk, option_text(h, i))) {
+                r.hover_option(&view, i, now);
+                if c.m.pressed && was == i {
+                    return self.mouse_key(Key::Accept);
+                }
+            }
+            return Ok(());
+        }
         if c.drawn(P, ROOM_BUTTON_GROUP) || c.drawn(P, ROOM_BUTTON) {
             r.hover_button(now);
             if c.m.pressed {

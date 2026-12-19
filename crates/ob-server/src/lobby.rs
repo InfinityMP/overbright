@@ -202,4 +202,36 @@ impl Hub {
             self.start_race(&room, setup, racers, now);
         }
     }
+
+    /// The host's Kick (#750): the player is taken out of the room and told so ([`RemovedReason::Kicked`]); the room
+    /// refuses it by its name and its connection until the room ends or the host lets it in again
+    /// ([`ClientMsg::LetRejoin`], the same list as a removal for flags). From the host only (`NotHost`), never the host
+    /// itself; a player not in the room is ignored. A kick takes from the host's lobby allowance (it makes a room state
+    /// for everybody). In a running race the player's result is "left", as for any leave.
+    pub(crate) fn host_kick(&mut self, cid: ConnId, pid: u32, room: &str, target: u32, now: u64) {
+        let Some(r) = self.rooms.get(room) else { return };
+        if r.host != pid {
+            return self.send(cid, ServerMsg::Error(ErrorCode::NotHost));
+        }
+        if target == pid || !r.players.contains(&target) {
+            return;
+        }
+        if !self.lobby_allowance(cid, pid, now) {
+            return;
+        }
+        let Some(p) = self.players.get(&target) else { return };
+        let (tcid, name) = (p.conn, p.profile.name.to_lowercase());
+        log::info!("lobby: the host of {room} took player {target} out of the room");
+        self.send(tcid, ServerMsg::Removed(RemovedReason::Kicked));
+        if let Some(r) = self.rooms.get_mut(room) {
+            r.barred.retain(|(n, _)| *n != name);
+            r.barred.push((name, tcid));
+            // The host's list holds at most `MAX_PLAYERS` names (`ServerMsg::Barred`): the oldest goes.
+            let extra = r.barred.len().saturating_sub(ob_net_proto::limits::MAX_PLAYERS);
+            r.barred.drain(..extra);
+        }
+        self.remove_player(target, now, false);
+        self.greeted_again(tcid);
+        self.send_barred(room);
+    }
 }

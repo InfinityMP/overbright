@@ -889,6 +889,7 @@ impl Hub {
             ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
             ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
             ClientMsg::SetActivity(a) => self.set_activity(cid, pid, &room, a, now),
+            ClientMsg::Kick { player } => self.host_kick(cid, pid, &room, player, now),
         }
     }
 

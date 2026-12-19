@@ -38,3 +38,7 @@ create.mode = that race mode is not raced in a lobby yet.
 create.laps = the laps are out of range for this race mode.
 create.players = a game takes 2 to 8 players.
 create.other = {why}.
+#
+# The Game Room's player options (#750): the local Mute hides a player's chat on this game only.
+room.mute = Mute Chat
+room.unmute = Unmute Chat

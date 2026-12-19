@@ -168,9 +168,25 @@ The original game's own room screen, **Created Game Room**, for the game you hos
   car from a career). The car you pick shows on your row in every player's room; **Back** keeps the one you had.
 - **Ready**: a guest's top button is **Ready**; pressed, it reads **Cancel Ready** and the light turns green. The host's
   button is **Start Race**: it stays grey until every other player is ready.
+- **Start**: the host's Start Race starts the room's countdown ("Race Countdown: 5", 4, ...); when it runs out the race
+  loads for every ready player. A guest who presses Cancel Ready stops it; the next Start Race starts it again from the
+  beginning. The countdown and the race's start run on the game's 1/60 s steps, so they come at the same moment at any
+  frame rate.
+- **Player options**: **Select** on another player's row opens the original's options panel. The host's has **Kick
+  Player**: that player is taken out of the room and sees "The host has removed you from the game."; they cannot come
+  back under that name while the room lasts.
+  Everybody has **Mute Chat** (**Unmute Chat** once muted), the same mute as the chat's **Mute** button: the host's
+  mutes the player for the whole room, a guest's hides that player's lines on the guest's own game only.
+- **Changing the game** (host): Select on your own row opens **Select Car** and **Online Race Mode Options**. The second
+  runs Create Game's screens again (name, mode, track, options) with the game as it is; Continue on the options changes
+  the game for everybody, Back on the name box leaves it as it was. A changed race takes every Ready mark back, so
+  everybody confirms the new one. Not while the countdown runs.
 - **Leaving**: **Back** asks first ("Leaving this room now will end this game session" for the host, "Are you sure you
   want to exit this game session?" for a guest; **Cancel** is selected). A guest who is ready presses Cancel Ready
   first. Leaving, or a host that goes away, brings you back to the lobby.
+- **After the race**: a finished race (or one you did not finish) shows Event Results, and **Continue** takes you to
+  the LAN Lobby. A race that is cancelled or does not load ends your game session too: you are back on the LAN Lobby
+  with the reason on its list.
 
 ### Chat
 
@@ -187,8 +203,8 @@ font can draw: no control characters, no `^`, 120 characters to a line, 24 to a 
   second one the keys.
 - **Mute**: on another player's row, **Button 3** (the pad's fourth button, **.** on the keyboard). As the host it
   mutes the player for the whole room (the server then drops their lines, and the player is told); as a guest it hides
-  that player's lines for you alone. The row reads "(muted)"; the same button undoes it. (Kick comes with the host's
-  controls, #750.)
+  that player's lines for you alone. The row reads "(muted)"; the same button undoes it. The player options' **Mute
+  Chat** does the same.
 - **Too fast**: the server limits each player to four lines in eight seconds; a refused line shows a note in the box.
 - **Privacy**: what you say is visible to everyone in the room and to the server's operator. Nothing keeps it beyond
   the session unless you switch on **Keep chat log** in the launcher's Online page (off by default): the game then
@@ -197,7 +213,7 @@ font can draw: no control characters, no `^`, 120 characters to a line, 24 to a 
   folder. The server keeps no line: it relays it and forgets it.
 
 The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
-button or opens your car; the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
+button or opens a row's options (Back closes them); the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
 retail-only panels are not shown: they showed EA's online ranks. A race run from the room uses the car shown on your
 row as a stock car; it never writes your career save.
 
