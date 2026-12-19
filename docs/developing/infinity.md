@@ -116,10 +116,13 @@ What the live services need before players can use this is in [deploy/infinity](
 ## Releases
 
 The Launcher installs a published release of this fork. `.github/workflows/infinity-release.yml` makes it on GitHub, never
-on somebody's computer: a tag `v<upstream version>-infinity.<n>` builds the Linux and Windows archives with
+on somebody's computer: a version tag (`v0.12.0`) builds the Linux and Windows archives with
 `scripts/release/package.sh` ([building-releases.md](building-releases.md)), checks them and puts them, with
 `SHA256SUMS`, in a draft release that a person looks at and publishes. Started by hand (`workflow_dispatch`) it builds and
 checks the same and publishes nothing. It has no game files, so the checks that need them are skipped.
 
 The Launcher reads the installed release from `VERSION` in the package and offers Join only for lobbies of that version.
-Lobbies are for one release: raise `<n>` for every release, and every player needs the new one to play together.
+Lobbies are for one release: every release has a new version, and every player needs the new one to play together.
+
+The version tags are this fork's own. Upstream has tags of the same names on other commits, so fetch upstream with
+`--no-tags`, and never move a published tag.

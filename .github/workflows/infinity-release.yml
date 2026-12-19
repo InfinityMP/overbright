@@ -6,7 +6,7 @@ name: Infinity release
 
 on:
   push:
-    tags: ["v*-infinity.*"]
+    tags: ["v[0-9]*"]
   workflow_dispatch:
 
 permissions:
