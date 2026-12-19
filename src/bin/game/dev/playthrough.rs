@@ -42,6 +42,11 @@ use ob_world::progress::race_lines;
 use ob_world::race::Race;
 
 const DT: f32 = 1.0 / 30.0;
+/// The race bot's long step (a teleport's wait, a challenge's wait). 0.3 s is 3 × 1/10 s = 10 800
+/// `frame_clock::UNITS`: a whole drawn frame at 30, 60, 120 and 200 fps (frames of 1 200, 600, 300 and 180
+/// units) and 18 whole race ticks, so the bot's actions land at the same tick at every rate. (0.25 s is 7.5
+/// frames at 30 fps: that rate's teleports landed a tick later than the others'.)
+const LONG_STEP: f32 = 0.3;
 
 /// The seeds `--playthrough-all` runs without a list.
 pub(super) const ALL_SEEDS: &str = "1,2,3,4,5,6,7,8";
@@ -1232,7 +1237,7 @@ fn explore_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         bot.challenge_wait = false;
         bot.say(game, "world challenge: waiting for its clock to run out");
         for _ in 0..4000 {
-            bot.step(game, 0.25)?;
+            bot.step(game, LONG_STEP)?;
             if !matches!(game.mode, Mode::Explore) || game.career_world.challenge.is_none_or(|c| c.state != 1) {
                 break;
             }
@@ -1649,7 +1654,7 @@ fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
     // A race to lose: the car stands until a rival is home (a drift
     // race: no points added), then goes on as usual.
     if bot.lose_this && r.scoring.drift.is_none() && !r.timing.first_done && bot.race_frames < 2400 {
-        return bot.step(game, 0.25);
+        return bot.step(game, LONG_STEP);
     }
     if let Some(to) = bot.drive_to {
         if r.racers.me.progress() < to && bot.race_frames < bot.race_frames_limit() {
@@ -1735,7 +1740,7 @@ fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         }
     }
     let t = Instant::now();
-    bot.step(game, 0.25)?;
+    bot.step(game, LONG_STEP)?;
     if std::env::var_os("NFSU2_PLAYTHROUGH_DEBUG").is_some() && bot.race_frames % 400 > 390 {
         let pos = game.sim.drive.as_ref().map(|d| d.state.position);
         if let Mode::Race(r) = &game.mode {
