@@ -196,7 +196,7 @@ trial) leaves it usable. "Ends" below is what the code does, and a client must e
 | 8 | `UnknownTrial` | none | no trials on this server, or no trial of that id is open now | no |
 | 9 | `NoAttempt` | none | the run's header has no `attempt=` and the server keeps trial attempts only | no |
 | 10 | `AttemptUnknown` | none | the token is not one this server gave this key | no |
-| 11 | `AttemptUsed` | none | an earlier submission used the token | no |
+| 11 | `AttemptUsed` | none | an earlier submission used the token for another run | no |
 | 12 | `AttemptExpired` | none | the attempt's time is over (a daily run's attempt ends with its day plus a grace) | no |
 | 13 | `NotTheTrial` | `why: String` (at most `NOTE_CHARS`) | the header is not the trial the token is for (route, track, laps, car class, clock, settings, free roam, no inputs) | no |
 | 14 | `NoGhost` | none | no ghost of that hash (only a board's verified runs have one) | no |
@@ -229,7 +229,8 @@ No message carries a signature over itself; two byte strings are built by the pr
   trial, used once, valid until `expires`. The run names it in its header as `attempt=` and 64 lowercase hex digits
   (`attempt_word`; exactly one such word, else the run is refused as `NotTheTrial`). The server checks, in this
   order: the header reads and names one token (`NoAttempt`); the token is this key's (`AttemptUnknown`); it is
-  unused (`AttemptUsed`); it is not past its end (`AttemptExpired`); the header is the token's trial
+  unused (`AttemptUsed`; the same run sent again under its own token is answered `RunStored { new: false }`, so a
+  submission repeated after a broken link learns the run is in); it is not past its end (`AttemptExpired`); the header is the token's trial
   (`NotTheTrial`); only then is the run stored, the token marked used and the run queued for the worker. A full
   verify queue gives the token back and answers `SlowDown { retry_ms: 30000 }`.
 - `RunStatus { hash }` is answered `Queued` until the worker has a verdict, then `Verified` (with the re-simulation's
@@ -261,7 +262,9 @@ server's clock.
    **witnessed** when the stream was kept, by the same key, and the run's `I` lines are exactly the lines that came
    live (same count, same hash). It is then re-simulated as before; a verified, witnessed run has `Mark::Witnessed` in
    `RunState::Verified` and on its board row. Any other run of the attempt (no stream, a stream not kept, other
-   inputs, a server restarted in between) is `Mark::Verified` if it verifies.
+   inputs, a server restarted in between) is `Mark::Verified` if it verifies. The stream is used up only when its
+   attempt takes the run: an upload refused on the way (a full verify queue, or the same run already in through another
+   connection) leaves the mark to the upload that gets the run in.
 
 A client whose link fails on the way stops streaming but keeps recording; the run is submitted as before (a new
 connection when the old one is gone) and verifies without the mark. The game never waits on the stream: the lines go
