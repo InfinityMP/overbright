@@ -2,7 +2,7 @@
   "id": "overbright",
   "name": "Need for Speed Underground 2",
   "short_name": "Underground 2",
-  "version": "RELEASE",
+  "version": "0.12.0-infinity.1",
   "server_game": "overbright",
   "tile_seed": "#7",
   "accent": "#b7e34c",
@@ -21,11 +21,11 @@
   "update_rebuilds": false,
   "packages": {
     "windows-x64": [
-      { "repo": "InfinityMP/overbright", "tag": "RELEASE", "name": "RELEASE", "size": 0, "sha256": "RELEASE",
+      { "repo": "InfinityMP/overbright", "tag": "v0.12.0-infinity.1", "name": "overbright-0.12.0-infinity.1-windows-x86_64.zip", "size": 51409445, "sha256": "a07b5d9639e2fbd68f5b50fad2f27db403c45fb1b1828abbbf82d00ce1381064",
         "kind": "zip", "strip": "*/", "avx2": false }
     ],
     "linux-x64": [
-      { "repo": "InfinityMP/overbright", "tag": "RELEASE", "name": "RELEASE", "size": 0, "sha256": "RELEASE",
+      { "repo": "InfinityMP/overbright", "tag": "v0.12.0-infinity.1", "name": "overbright-0.12.0-infinity.1-linux-x86_64.zip", "size": 59943781, "sha256": "d09446023459f5c70758ffb0ebfa30f390e3fa2b278533251e186b51d201885e",
         "kind": "zip", "strip": "*/", "avx2": false }
     ]
   }
