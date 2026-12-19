@@ -16,7 +16,7 @@
 //! Leaving (Back, with the original's questions, 0x4E5557): the session ends and the lobby opens again. A session that
 //! ends by itself (the host gone, the connection lost) also returns to the lobby, with the reason over it.
 //!
-//! The chat line of the package ("Chat Here", 0x759898CB) is left as the original draws it: the chat itself is #757's.
+//! The chat under the player list is `menus::room_chat` (#757); with chat off the package's "Chat Here" line is hidden.
 
 use crate::*;
 use ob_menus::frontend::screens::{GameRoom, RoomAction, RoomSlot, RoomView};
@@ -122,11 +122,24 @@ impl Game {
         } else {
             view.max_players = ob_net_proto::limits::MAX_ROOM_PLAYERS as u8;
         }
+        view.chat = self.lan_room_chat_mode();
+        // A player the chat hides or the host muted is marked on its row.
+        for p in &room.players {
+            if self.lan_room_chat_muted(p.id) && Some(p.id) != me {
+                if let Some(Some(slot)) = view.slots.get_mut(usize::from(p.slot)) {
+                    slot.name = format!("{} (muted)", slot.name);
+                }
+            }
+        }
         view.countdown = self.online_lobby_countdown().filter(|c| !c.released).map(|c| c.seconds());
         view
     }
 
     pub(crate) fn lan_room_key(&mut self, key: Key, now: f32) -> Result<()> {
+        // The chat box (#757) first: it has the focus while typing, and takes Mute, the triggers and its own button.
+        if self.lan_room_chat_key(key) {
+            return Ok(());
+        }
         let view = self.lan_room_view();
         let Mode::Menu(Menu::LanRoom(r)) = &mut self.mode else { return Ok(()) };
         let Some(action) = r.key(&view, key, now) else { return Ok(()) };

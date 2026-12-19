@@ -139,6 +139,9 @@ pub struct RoomView {
     pub laps: String,
     /// The Start's countdown, whole seconds left (#750 owns its rules).
     pub countdown: Option<u32>,
+    /// The chat box (#757, `room_chat`): `Off` hides the package's "Chat Here" line (no chat in this room), `Idle`
+    /// leaves it as the package draws it, `Typing` replaces it by the typing line the chat box draws.
+    pub chat: super::room_chat::ChatMode,
 }
 
 impl RoomView {
@@ -280,6 +283,9 @@ impl GameRoom {
         // INIT → HIDE goes on for the button's highlight box and the chat's text area (nothing in the room's code shows
         // them; the chat is #757's).
         state.chained.extend([0xABC0_8912, 0xA949_C6E9]);
+        if view.chat != super::room_chat::ChatMode::Idle {
+            state.hidden.insert(super::room_chat::CHAT_HERE);
+        }
         // The countdown's line, only while one runs.
         match view.countdown {
             Some(s) => {

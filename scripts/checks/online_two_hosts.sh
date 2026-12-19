@@ -878,11 +878,13 @@ run_lan_lobby() {
   [ -z "$busy" ] || { fail "$name" "UDP $rport/$dport in use on this machine ($busy)"; return; }
   local code=$d/room-code.txt; rm -f "$code"
   one() { # one ROLE NAME: a game of the case (its PID in $!)
-    local r=$1 who=$2 g=$d/$1
+    local r=$1 who=$2 g=$d/$1 keep=()
+    # Keep chat log (#757): on for the host only, so the guest's folder shows that off writes nothing.
+    [ "$r" = host ] && keep=(OVERBRIGHT_ONLINE_CHAT_LOG=on)
     env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_HEADLESS_ONLY=1 \
       NFSU2_AUDIO_HOST=none NFSU2_CACHE_DIR="$g/cache" XDG_DATA_HOME="$g/data" RUST_LOG=info \
       OVERBRIGHT_ONLINE_ON=1 OVERBRIGHT_ONLINE_NAME="$who" OVERBRIGHT_ONLINE_IDENTITY="$g/id/host.id" \
-      OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" \
+      OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" "${keep[@]}" \
       OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROOM_PORT="$rport" OB_LOBBY_DISCOVERY_PORT="$dport" OB_LOBBY_ROLE="$r" OB_LOBBY_CODE_FILE="$code" OB_LOBBY_EXPECT="Friday Sprint" \
       OB_LOBBY_CREATE="Friday Sprint|sprint|6|code" OB_LOBBY_WRONG_CODE=1 \
       OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-90}" \
@@ -911,6 +913,11 @@ run_lan_lobby() {
   [ "$(kv "$hr" host_room)" = "$(kv "$gr" guest_room)" ] || why+=("the rooms differ: host $(kv "$hr" host_room), guest $(kv "$gr" guest_room)")
   [ "$(kv "$hr" host_can_start)" = 1 ] || why+=("the host's Start Race did not open with the guest ready")
   [ "$(kv "$gr" left_room)" = 1 ] || why+=("the guest did not leave the room through Back")
+  # Chat (#757): each game typed a line with a control character and a ^ in it through the keyboard path and showed the
+  # other's cleaned; the log exists on the host (Keep chat log on) with both lines and not at all on the guest.
+  [ "$(kv "$hr" chat_ok)" = 1 ] && [ "$(kv "$gr" chat_ok)" = 1 ] || why+=("chat: host $(kv "$hr" host_chat); guest $(kv "$gr" guest_chat)")
+  [ "$(kv "$hr" chat_log_has_both)" = 1 ] || why+=("the host's chat log (Keep chat log on) lacks the lines")
+  [ "$(kv "$gr" chat_log_dir)" = 0 ] || why+=("the guest wrote a chat log with Keep chat log off")
   [[ "$(kv "$hr" host_row0)" == "Friday Sprint|"*"|2/6|"* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
   grep -q 'Guest' <(grep -E '^(host|guest)_row' "$hr" "$gr") && why+=("a joiner's name is listed")
   local v

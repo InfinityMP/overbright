@@ -101,6 +101,8 @@ pub struct OnlinePrefs {
     pub address: String,
     /// Host: ask the router to forward the port (UPnP / NAT-PMP). Off by default.
     pub portmap: bool,
+    /// Keep a text file of the room's chat on this computer (#757). Off by default.
+    pub chat_log: bool,
     /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
@@ -114,7 +116,7 @@ pub struct OnlinePrefs {
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -124,7 +126,7 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -134,6 +136,7 @@ impl OnlinePrefs {
             one_line(&self.rendezvous),
             if self.relay { "on" } else { "off" },
             if self.verified { "on" } else { "off" },
+            if self.chat_log { "on" } else { "off" },
         );
         for sv in &self.servers {
             out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
@@ -154,6 +157,7 @@ impl OnlinePrefs {
                 Some(("rendezvous", v)) => p.rendezvous = v.trim().chars().take(64).collect(),
                 Some(("relay", v)) => p.relay = v.trim() != "off",
                 Some(("verified", v)) => p.verified = v.trim() == "on",
+                Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
                 Some(("server", v)) => {
                     let mut it = v.split_whitespace();
                     if let Some(a) = it.next().and_then(|a| check_server_address(a).ok()).map(|a| a.to_string())
@@ -277,6 +281,7 @@ impl OnlinePrefs {
             rendezvous: self.rendezvous.trim().to_string(),
             relay: self.relay,
             portmap: self.portmap,
+            chat_log: self.chat_log,
             address: self.address.trim().to_string(),
             identity: identity.to_path_buf(),
             session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),

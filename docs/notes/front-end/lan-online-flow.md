@@ -212,13 +212,22 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   Challenge's line); each row shows its player's car after the name for everybody; the host's row shows its
   `STATUS_n` arrow; eight players at most, the six rows scroll; Accept on the own row opens Quick Race's car select with
   the stock cars only (the original opens Client Options there), its pick or Back returning to the room. Connection
-  shows the LAN mode's three good dots (as traced). The chat line ("Chat Here") is left for #757. **Inferred**: the
+  shows the LAN mode's three good dots (as traced). The chat box under the list is #757 (`room_chat.rs`, below). **Inferred**: the
   leave question's Cancel is focused (observed for the host, frame 15; the client's question was not observed).
   A race from the room writes no profile file and brings up no save point (test `a_lobby_race_never_writes_a_career_save`);
   the profile's race totals and records in memory still move as for any race loaded (0x541A60 / 0x515990), so the
   next career save holds them. **Open**: whether the original's LAN race moves them (not observed under Wine).
   After a race the room is left as #752 observed (Event Results, Continue to the LAN Lobby); a race cancelled before
   its results, with the session still up, opens the Game Room again (**inferred**: not observed in the original).
+
+- **Overbright, chat** (#757, `crates/ob-menus/src/frontend/screens/room_chat.rs`, `src/bin/game/menus/room_chat.rs`):
+  the package's chat area is the image 0xA949C6E9 (542 × 95, left 38, top 322 on the 640 × 480 canvas; the room's INIT →
+  HIDE chain hides it) with the string 0x759898CB "Chat Here" (label 0xA94D67F4, scale 0.6) as the typing prompt
+  (**traced** in the dumped package: object list, positions and scripts). The original's chat behaviour was not traced
+  or observed (open point 4), so the box is **inferred** and Overbright's own: a dark panel over the area with the
+  history (four rows, speaker in the lime of the room's labels, newest at the bottom) and the typing line in the place
+  of "Chat Here"; with chat off the "Chat Here" string is hidden (no chat UI). Text is the protocol's (#756): native-font
+  characters only, no `^`.
 
 ### 7. Race start (`UI_OLPreRaceStart.fng`)
 
@@ -298,7 +307,7 @@ xdotool, shots through the session's window; nothing was audible.
 1. LAN Main's Back and the exit-LAN questions (screen 3).
 2. The lobby's own refresh timer and why a second game stayed unlisted (screen 4).
 3. The room countdown: length, when it shows, and its abort path (screen 6).
-4. Chat in the room and Send Private Message (screen 6).
+4. The original's chat in the room and Send Private Message (screen 6); Overbright's chat box is its own (#757).
 5. The pre-race Waiting panel: its package source and release rule (screen 7).
 6. Restart on the host's results and the results timer (screen 9); a normal finish's screens.
 7. Three or four players; a client leaving the room; the host leaving the room with clients in it.

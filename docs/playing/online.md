@@ -57,6 +57,8 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 
 Your player name, your car and your IP address are visible to the host and to anyone in the same lobby. A server or rendezvous host also sees your address. The Overbright project runs no server.
 
+What you say in a room's chat is visible to everyone in the room and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)).
+
 The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
 
 ## Host a game
@@ -169,6 +171,30 @@ The original game's own room screen, **Created Game Room**, for the game you hos
 - **Leaving**: **Back** asks first ("Leaving this room now will end this game session" for the host, "Are you sure you
   want to exit this game session?" for a guest; **Cancel** is selected). A guest who is ready presses Cancel Ready
   first. Leaving, or a host that goes away, brings you back to the lobby.
+
+### Chat
+
+Under the player list a chat box shows what the players of the room say, with a line when somebody joins or leaves. It is
+there only when the server offers chat (a server run with `--no-chat` offers none: the room then has no chat box at
+all). The words and everything about who says them are other players' text, so the box only draws what the game's own
+font can draw: no control characters, no `^`, 120 characters to a line, 24 to a name, the last 200 lines kept.
+
+- **Keyboard**: **Tab** (or a click on the box) puts the typing in the box; every key is then a letter, **Enter** sends,
+  **Esc** leaves the box (the typed text stays), **Page Up / Page Down** or the wheel over the box scroll the history.
+- **Pad**: **Button 1** (the pad's customise button, **C** on the keyboard) opens the on-screen keys (no setting needed
+  for these in chat): the d-pad moves, **Select** types a key, the top button erases, **Done** sends, **Back** closes the
+  keys and keeps the text. The shoulder buttons scroll the history. **Mouse**: a click on the box shows the focus, a
+  second one the keys.
+- **Mute**: on another player's row, **Button 3** (the pad's fourth button, **.** on the keyboard). As the host it
+  mutes the player for the whole room (the server then drops their lines, and the player is told); as a guest it hides
+  that player's lines for you alone. The row reads "(muted)"; the same button undoes it. (Kick comes with the host's
+  controls, #750.)
+- **Too fast**: the server limits each player to four lines in eight seconds; a refused line shows a note in the box.
+- **Privacy**: what you say is visible to everyone in the room and to the server's operator. Nothing keeps it beyond
+  the session unless you switch on **Keep chat log** in the launcher's Online page (off by default): the game then
+  writes each line, join and leave of the session into one text file on your computer
+  (`chat-logs/chat-<time>.txt` beside your online identity file). With it off the game writes no file and makes no
+  folder. The server keeps no line: it relays it and forgets it.
 
 The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
 button or opens your car; the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
@@ -506,7 +532,6 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
   not verified.
-- Text chat in the game: #756, #757.
 - No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
   opening: #616.
 

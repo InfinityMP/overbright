@@ -194,7 +194,11 @@ impl Game {
             }
             Menu::LanOnline(l) => self.lan_online_quads(l, now),
             Menu::LanLobby(l) => l.quads(&self.game_data.assets, now),
-            Menu::LanRoom(r) => r.quads(&self.game_data.assets, &self.lan_room_view(), now),
+            Menu::LanRoom(r) => {
+                let mut quads = r.quads(&self.game_data.assets, &self.lan_room_view(), now);
+                quads.extend(self.lan_room_chat_quads(now));
+                quads
+            }
             Menu::TrialBoard(b) => b.quads(&self.game_data.assets, now),
             Menu::EaLogin(login, connecting) => {
                 let mut quads = login.quads(&self.game_data.assets, now);
