@@ -52,6 +52,19 @@ fn a_question_gets_the_servers_protocol_values() {
     h.stop();
 }
 
+/// The answer says the features the server offers, as its hello does: a server run with `--no-chat` does not claim
+/// chat (#758).
+#[test]
+fn the_answer_says_only_the_features_the_server_offers() {
+    let h = start(ServerConfig { chat: false, ..ServerConfig::default() }, QueryLimits::default());
+    let s = sock();
+    let a = decode_answer(&ask_raw(&s, h.local_addr(), &question(9)).expect("answered")).unwrap();
+    assert_eq!(a.info.features & features::CHAT, 0, "a server without chat does not claim it");
+    assert_ne!(a.info.features & features::SERVER_QUERY, 0);
+    assert_eq!(a.info.features, ServerConfig { chat: false, ..ServerConfig::default() }.offered_features());
+    h.stop();
+}
+
 #[test]
 fn the_asking_side_finds_a_server_and_reports_it_unreachable_when_it_is_not() {
     let h = start(ServerConfig::default(), QueryLimits::default());

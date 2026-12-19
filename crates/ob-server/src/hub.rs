@@ -199,6 +199,20 @@ pub struct ServerConfig {
     pub chat_bans: Vec<String>,
 }
 
+impl ServerConfig {
+    /// The features a server with this configuration offers: its hello and the server-info query's answer say them.
+    pub fn offered_features(&self) -> u32 {
+        let mut bits = features::THIS_BUILD;
+        if !self.chat {
+            bits &= !features::CHAT;
+        }
+        if !self.server_query {
+            bits &= !features::SERVER_QUERY;
+        }
+        bits
+    }
+}
+
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
@@ -503,14 +517,7 @@ impl Hub {
 
     /// The features this server offers in its hello.
     pub fn offered_features(&self) -> u32 {
-        let mut bits = features::THIS_BUILD;
-        if !self.cfg.chat {
-            bits &= !features::CHAT;
-        }
-        if !self.cfg.server_query {
-            bits &= !features::SERVER_QUERY;
-        }
-        bits
+        self.cfg.offered_features()
     }
 
     /// The connection is gone (closed, lost, or removed by [`Out::Close`]).

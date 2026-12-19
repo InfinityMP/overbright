@@ -117,6 +117,7 @@ pub struct QueryState {
     players: Arc<AtomicU16>,
     max_players: u16,
     name: Option<String>,
+    features: u32,
 }
 
 impl QueryState {
@@ -128,7 +129,14 @@ impl QueryState {
     /// As [`QueryState::new`], reading the players now from `counter` (the server keeps it current).
     pub fn with_counter(counter: Arc<AtomicU16>, max_players: usize, name: Option<String>) -> Self {
         let name = name.filter(|n| ServerInfo::name_ok(n));
-        Self { players: counter, max_players: max_players.min(u16::MAX as usize) as u16, name }
+        Self { players: counter, max_players: max_players.min(u16::MAX as usize) as u16, name, features: features::THIS_BUILD }
+    }
+
+    /// Says these feature bits (the server's offered ones, `ServerConfig::offered_features`) instead of every bit
+    /// this build has.
+    pub fn with_features(mut self, features: u32) -> Self {
+        self.features = features;
+        self
     }
 
     pub fn set_players(&self, n: usize) {
@@ -140,7 +148,7 @@ impl QueryState {
         let max = self.max_players;
         ServerInfo {
             version: PROTOCOL_VERSION,
-            features: features::THIS_BUILD,
+            features: self.features,
             players: self.players.load(Ordering::Relaxed).min(max),
             max_players: max,
             name: self.name.clone(),
