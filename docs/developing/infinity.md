@@ -100,7 +100,8 @@ The stand-ins answer as the services' code did when they were written. `crates/o
 own programs instead: sign-in, friends, a listed lobby, an invitation, a token, a record. Run on this computer Beholder
 (`BEHOLDER_BIND`, `BEHOLDER_GAMES=deploy/infinity/beholder-game.toml`), the Identity Provider (`server identity`, with a
 new registry file) and `ob-records`, give their addresses in `OB_LIVE_BEHOLDER`, `OB_LIVE_IDENTITY` and `OB_LIVE_RECORDS`, and
-run `cargo test --release -p ob-infinity --test live -- --ignored`. It makes up gamertags, so it refuses any address
-that is not local.
+run `cargo test --release -p ob-infinity --test live -- --ignored`. With `ob-records --meeting` and its address in
+`OB_LIVE_MEETING`, two whole games do the same from their menus: the game's test `a_lobby_on_the_services_themselves`,
+run with `--ignored`. Both make up gamertags, so they refuse any address that is not local.
 
 What the live services need before players can use this is in [deploy/infinity](../../deploy/infinity/README.md).

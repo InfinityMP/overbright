@@ -1,0 +1,54 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Overbright",
+  "repo": "InfinityMP/overbright",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Need for Speed Underground 2 folder (PC, any release, patched to version 1.2).",
+      "help": "Overbright reads the game's data files from your own install. Nothing is copied.",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "overbright.exe",
+      "overbright"
+    ],
+    "env": {
+      "NFSU2_ROOT": "{input:game}",
+      "NFSU2_DATA_DIR": "{data}"
+    }
+  },
+  "saves": [
+    "{data}/NFS Underground 2",
+    "{data}/options.txt"
+  ],
+  "folders": {
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ],
+  "system": {
+    "windows": {
+      "version": "10"
+    },
+    "linux": {
+      "glibc": "2.28"
+    }
+  }
+}

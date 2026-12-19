@@ -11,7 +11,8 @@ How it works is in [docs/developing/infinity.md](../../docs/developing/infinity.
 4. **Privacy**: `privacy.md` is a draft for the network's privacy text. The owner approves it before records are kept.
 5. **A release** of this fork, since the Launcher installs a published package with its size and SHA-256.
 6. **The Launcher**: a `data/games/overbright/` entry from `launcher/infinity.json` (fill in what is in capitals, and
-   the size) and this repository's `recomplauncher.json`, whose `repo` becomes the fork's. It also needs the art
-   (`cover`, `hero`, `logo`, `square`) and the texts in the Launcher's languages (`tools/i18n/game_texts.py`).
+   the size) and `launcher/recomplauncher.json`. That one is this repository's own without the game language row, which
+   Overbright's launcher has too, so it has no settings to translate; `tools/i18n/game_texts.py` writes its `en.lang`. It
+   also needs the art (`cover`, `hero`, `logo`, `square`). The Launcher refuses the entry until size and SHA-256 are real.
 
 Step 3 must come before 6: without a meeting server the game can make no lobbies.

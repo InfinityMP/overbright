@@ -129,24 +129,29 @@ fn game_of(name: &str, url: &str, meeting: SocketAddr) -> Game {
 }
 
 fn game_with(name: &str, url: &str, meeting: SocketAddr, records: Option<&str>) -> Game {
+    game_on(name, "123456", [url, url], meeting, records)
+}
+
+/// `at`: the Identity Provider and Beholder.
+fn game_on(name: &str, pin: &str, at: [&str; 2], meeting: SocketAddr, records: Option<&str>) -> Game {
     let mut game = Game::new().unwrap();
     game.profile = None;
     let cfg = Config {
-        identity: url.into(),
-        beholder: url.into(),
+        identity: at[0].into(),
+        beholder: at[1].into(),
         meeting: Some(meeting.to_string()),
         relay: true,
         records: records.map(Into::into),
         home: std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())),
     };
     let ask = service::Config {
-        identity: url.into(),
-        beholder: url.into(),
+        identity: at[0].into(),
+        beholder: at[1].into(),
         version: ob_core::build_info::VERSION.into(),
         records: cfg.records.clone(),
         records_file: Some(cfg.home.join("records.json")),
     };
-    let service = Service::start_as(&ask, name, "123456").unwrap();
+    let service = Service::start_as(&ask, name, pin).unwrap();
     game.infinity = Some(Infinity::new(cfg, Some(service)));
     game.mode = game.icon_menu(MenuKind::Main);
     game
@@ -434,4 +439,63 @@ fn a_lobby_that_cannot_be_joined_says_why() {
     ann.icons_back(MenuKind::Infinity, 0).unwrap();
     assert!(matches!(ann.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main))), "{}", shown(&ann));
     ann.infinity_end();
+}
+
+/// Two whole games on the services' own programs, run on this computer (docs/developing/infinity.md, "Tests").
+#[test]
+#[ignore = "needs OB_LIVE_IDENTITY, OB_LIVE_BEHOLDER, OB_LIVE_RECORDS and OB_LIVE_MEETING: the programs, run locally"]
+fn a_lobby_on_the_services_themselves() {
+    use ob_infinity::http::{Http, Method, is_local};
+    let _ = env_logger::builder().is_test(true).try_init();
+    let _one = online_e2e::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+    let [identity, beholder, records] = ["OB_LIVE_IDENTITY", "OB_LIVE_BEHOLDER", "OB_LIVE_RECORDS"].map(var);
+    assert!([&identity, &beholder, &records].iter().all(|u| is_local(u)), "local services only");
+    let meeting: SocketAddr = var("OB_LIVE_MEETING").parse().unwrap();
+    let start = |name: &str| {
+        let (url, body) = (format!("{identity}/identity/v1/profiles"), json!({ "name": name }).to_string());
+        let r = Http::default().send(Method::Post, &url, &[], Some(body.as_bytes()), Duration::from_secs(5)).unwrap();
+        assert!(r.ok(), "{}", r.body);
+        game_on(name, r.body["pin"].as_str().unwrap(), [&identity, &beholder], meeting, Some(&records))
+    };
+    let (mut ann, mut bob) = (start("GameAnn"), start("GameBob"));
+    let picks_car = |g: &Game| matches!(g.mode, Mode::Menu(Menu::CarLot(_)));
+    let joinable = |r: &Row| matches!(r, Row::Join { public: true, .. });
+    let seen = |g: &Game| g.infinity.as_ref().unwrap().service.as_ref().unwrap().snapshot();
+    ann.act(Action::Online, MenuKind::Main).unwrap();
+    bob.act(Action::Online, MenuKind::Main).unwrap();
+    pump(&mut [&mut ann, &mut bob], "both signed in", |g| {
+        find(g[0], |r| *r == Row::Create { public: true }).is_some()
+            && find(g[1], |r| *r == Row::Go(Page::Lobbies)).is_some()
+    });
+    choose(&mut ann, |r| *r == Row::Create { public: true });
+    pump(&mut [&mut ann, &mut bob], "the lobby", |g| picks_car(g[0]));
+    pump(&mut [&mut ann, &mut bob], "Beholder's yes", |g| seen(g[0]).listed.is_some());
+    assert_eq!(seen(&ann).listed, Some(Ok(())));
+    choose(&mut bob, |r| *r == Row::Go(Page::Lobbies));
+    pump(&mut [&mut ann, &mut bob], "the list", |g| find(g[1], joinable).is_some());
+    choose(&mut bob, joinable);
+    pump(&mut [&mut ann, &mut bob], "Bob in", |g| picks_car(g[1]) && players(g[0]) == 2);
+    let names: Vec<String> = ann.online_play.net.as_ref().unwrap().others().into_iter().map(|o| o.1).collect();
+    assert_eq!(names, ["GameBob"]);
+    // Both stay a moment, so that the stay is one to record, and leave.
+    let end = Instant::now() + Duration::from_secs(3);
+    pump(&mut [&mut ann, &mut bob], "a moment", |_| Instant::now() > end);
+    bob.act(Action::Online, MenuKind::Main).unwrap();
+    choose(&mut bob, |r| *r == Row::Leave);
+    pump(&mut [&mut ann, &mut bob], "Bob out", |g| players(g[0]) == 1);
+    let mut asked = Instant::now();
+    pump(&mut [&mut ann, &mut bob], "the stay in Bob's record", |g| {
+        if asked.elapsed() > Duration::from_secs(2) {
+            asked = Instant::now();
+            g[1].infinity.as_ref().unwrap().service.as_ref().unwrap().refresh_stats();
+        }
+        matches!(seen(g[1]).stats, Some(Ok(s)) if s.lobby_seconds >= 3)
+    });
+    ann.infinity_end();
+    bob.infinity_end();
+    for name in ["GameAnn", "GameBob"] {
+        let _ =
+            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+    }
 }
