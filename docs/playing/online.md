@@ -425,7 +425,15 @@ checks them. It is off by default. With it off (or Online play off) the launcher
 opens no connection, and the game is told no server.
 
 - **Add a server** by its address (`IP:PORT`, for example `203.0.113.5:27040`). The game holds no server address of its
-  own: only the ones you list are used (up to six). Adding opens no connection.
+  own: only the ones you list are used (up to six). Adding opens no connection. An address is an IP address and a
+  port; names are not taken (a name would need a lookup). The same server written two ways (for example an IPv4
+  address carried in IPv6) is kept once, port 0, "all addresses", broadcast and multicast addresses are refused, and
+  the list is kept as plain `server` lines in `online.txt`. A list entry that cannot be used is skipped when the file is
+  read; the rest stays.
+- **Refresh** is the only thing that asks a listed server anything on its own: once per row, one small question that
+  says whether the server is there and which online version it speaks. It sends no name, key or join. Nothing else
+  (opening the page, adding, removing, starting the game) contacts a listed server, so your address reaches a server
+  only when you press Test or Refresh yourself. Test is your own action: it connects and signs in.
 - **Test** connects, makes your key for that server if this is the first use, signs in and says plainly how it went
   (signed in and new there, signed in and known, no answer, the server refused and why).
 - **The server's fingerprint** (the first 16 bytes of its certificate's SHA-256, in groups of four) is pinned the first

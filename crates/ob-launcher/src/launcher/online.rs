@@ -63,30 +63,10 @@ fn hex32(b: &[u8; 32]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn parse_hex32(t: &str) -> Option<[u8; 32]> {
-    if t.len() != 64 || !t.is_ascii() {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(out)
-}
-
-/// Checks a server address as typed: the address (`IP:PORT`) when it is usable, else what is wrong.
+/// Checks a server address as typed: the address (`IP:PORT`) when it is usable, else what is wrong
+/// ([`super::servers::normalize_address`]).
 pub fn check_server_address(typed: &str) -> Result<std::net::SocketAddr, String> {
-    let t = typed.trim();
-    if t.is_empty() {
-        return Err("Type the server's address first.".into());
-    }
-    t.parse::<std::net::SocketAddr>().map_err(|_| {
-        if t.parse::<std::net::IpAddr>().is_ok() {
-            "The server needs a port: 203.0.113.5:27040.".to_string()
-        } else {
-            "The server is an IP address and a port, like 203.0.113.5:27040.".to_string()
-        }
-    })
+    super::servers::normalize_address(typed).map(|a| a.parse().expect("a normalised address parses"))
 }
 
 /// The Online page's choices.
@@ -144,6 +124,7 @@ impl OnlinePrefs {
         out
     }
 
+    /// Reads the file's text (untrusted: bad lines are skipped, the server list is rebuilt by [`super::servers::from_lines`]).
     pub fn parse(t: &str) -> OnlinePrefs {
         let mut p = OnlinePrefs::default();
         for l in t.lines().map(str::trim) {
@@ -158,18 +139,10 @@ impl OnlinePrefs {
                 Some(("relay", v)) => p.relay = v.trim() != "off",
                 Some(("verified", v)) => p.verified = v.trim() == "on",
                 Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
-                Some(("server", v)) => {
-                    let mut it = v.split_whitespace();
-                    if let Some(a) = it.next().and_then(|a| check_server_address(a).ok()).map(|a| a.to_string())
-                        && p.servers.len() < MAX_SERVERS
-                        && !p.servers.iter().any(|s| s.addr == a)
-                    {
-                        p.servers.push(VpServer { addr: a, cert: it.next().and_then(parse_hex32) });
-                    }
-                }
                 _ => {}
             }
         }
+        p.servers = super::servers::from_lines(t.lines().map(str::trim).filter_map(|l| l.split_once(' ')).map(|(k, v)| (k, v.trim())));
         p
     }
 
@@ -550,6 +523,20 @@ mod tests {
         let p = OnlinePrefs::parse(&junk);
         assert_eq!(p.servers.len(), MAX_SERVERS);
         assert_eq!(p.servers[0], VpServer { addr: "1.2.3.4:5".into(), cert: None });
+    }
+
+    /// The list in `online.txt` (#765): written in one form, read back the same;
+    /// hostile text cannot grow it or smuggle an entry in.
+    #[test]
+    fn the_saved_list_round_trips() {
+        let p = OnlinePrefs { servers: vec![VpServer { addr: "203.0.113.5:27040".into(), cert: Some([7; 32]) }, VpServer { addr: "[2001:db8::1]:1".into(), cert: None }], ..Default::default() };
+        let back = OnlinePrefs::parse(&p.text());
+        assert_eq!(back.servers, p.servers);
+        assert_eq!(back.text(), p.text());
+        // A value with a newline or other lines inside one entry cannot add a second entry.
+        let mut p2 = p.clone();
+        p2.servers[0].addr = "203.0.113.5:27040\nserver 10.0.0.1:1".into();
+        assert!(OnlinePrefs::parse(&p2.text()).servers.iter().all(|s| s.addr != "10.0.0.1:1"));
     }
 
     #[test]
