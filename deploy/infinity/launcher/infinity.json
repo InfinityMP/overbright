@@ -4,6 +4,8 @@
   "short_name": "Underground 2",
   "version": "0.12.0-infinity.1",
   "server_game": "overbright",
+  "rooms": { "join": { "OVERBRIGHT_INFINITY_JOIN": "{room}" }, "records": "https://overbright.infinitymp.dev" },
+  "reads_copy": true,
   "tile_seed": "#7",
   "accent": "#b7e34c",
   "repo": "InfinityMP/overbright",
