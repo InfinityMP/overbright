@@ -879,3 +879,59 @@ fn the_client_waits_like_the_server_and_can_be_cancelled() {
     drop(c);
     assert!(t.elapsed() < Duration::from_secs(2), "cancelling took {:?}", t.elapsed());
 }
+
+/// The lobby query over real sockets (#744): a host answers only while it hosts a lobby game, with that game and the
+/// port to connect to; truncated and oversized queries get nothing, and a flood from one socket gets its burst.
+#[test]
+fn the_lobby_query_finds_a_hosted_game_and_a_flood_gets_its_burst() {
+    use ob_net::discovery::{AnswerLimiter, GAMES_QUESTION_LEN, find_games, games_question};
+    let (h, code) = start_hosted(ob_net::Limits { handshake_burst: 1000, ..ob_net::Limits::default() });
+    let dport = h.discovery_port().expect("discovery is on");
+    let before = ob_net::network_attempts();
+    assert!(find_games(dport, Duration::from_millis(400)).unwrap().is_empty(), "no lobby game, no answer");
+    assert_eq!(ob_net::network_attempts(), before + 1, "the query's socket is counted");
+    let mut host = Bot::join(&code, "ann", "lobby", None, None);
+    assert!(wait(&mut [&mut host], 10, |x| x[0].player.is_some()));
+    let setup = LobbySetup {
+        name: "Friday Night".into(),
+        race: RaceSetup { mode: RaceMode::Sprint, track: 4001, laps: 1, options: 0 },
+        max_players: 6,
+        access: Access::Open,
+    };
+    host.c.send(ClientMsg::StageSetup(setup));
+    assert!(wait(&mut [&mut host], 10, |x| x[0].room.as_ref().is_some_and(|r| r.lobby.is_some())));
+    std::thread::sleep(Duration::from_millis(150)); // the server's tick publishes it
+    let found = find_games(dport, Duration::from_millis(600)).unwrap();
+    let mine: Vec<_> = found.iter().filter(|f| f.addr.port() == code.addr.port()).collect();
+    assert!(!mine.is_empty(), "the host answers: {found:?}");
+    let g = &mine[0].game;
+    let seen = (g.name.as_str(), g.mode, g.track, g.racers, g.max_players);
+    assert_eq!(seen, ("Friday Night", RaceMode::Sprint, 4001, 1, 6));
+    // Truncated and oversized queries over the wire: no answer.
+    let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    let to = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), dport);
+    let q = games_question([1, 2, 3, 4]);
+    let mut big = q.to_vec();
+    big.resize(1200, 0);
+    for bad in [&q[..GAMES_QUESTION_LEN - 1], &q[..9], &big[..GAMES_QUESTION_LEN + 1], &big[..]] {
+        s.send_to(bad, to).unwrap();
+    }
+    let mut buf = [0u8; 2048];
+    assert!(s.recv_from(&mut buf).is_err(), "a query of the wrong size is not answered");
+    // A flood from one address (this machine: every socket here shares 127.0.0.1): its burst, then one a second.
+    std::thread::sleep(Duration::from_millis(AnswerLimiter::PER_SOURCE_BURST as u64 * 1000 + 100));
+    for _ in 0..500 {
+        s.send_to(&q, to).unwrap();
+    }
+    let mut got = 0;
+    while let Ok((n, _)) = s.recv_from(&mut buf) {
+        assert!(n <= q.len(), "never larger than the question");
+        got += 1;
+    }
+    assert!(
+        got >= 1 && got <= AnswerLimiter::PER_SOURCE_BURST as usize + 1,
+        "{got} answers to 500 questions from one address"
+    );
+    h.stop();
+}

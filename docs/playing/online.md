@@ -197,6 +197,26 @@ broadcast on port 27021 with the room part). Only the host of that room answers,
 answer is never larger than the question. The joiner then proves the secret to it as above, so an answer from a
 wrong machine only costs the joiner a refused connection.
 
+**Games on this network.** A game opening the lobby list asks the local network once which lobby games are there (a
+UDP broadcast on port 27021, the same port). A host answers only while it hosts a lobby game, and only with the
+game's name, its mode, its track, how many racers are in it and how many it takes, whether it waits, counts down or
+races, and whether it needs the join code: no player's name, no code, no secret. Every answer is checked before the
+list shows it (the name follows the same rule as player names, an unknown mode or a number out of range drops the
+answer). The answer is never larger than the question, it goes only to addresses of a local network (never to an
+address on the internet, even when the port is reachable from there), and a host answers each address a few times
+and then about once a second, so a flood of questions cannot turn a host into a flood of answers. Overbright's
+questions are its own: the original game's LAN search uses UDP port 9999 with packets of its own, and the two never
+answer each other.
+
+**The Windows firewall.** The first time the game hosts or looks for games on the network, Windows may show
+"Windows Defender Firewall has blocked some features of this app" for the game, with the boxes **Private networks**
+and **Public networks** and the buttons **Allow access** and **Cancel**. Tick **Private networks** (your home or LAN
+party network), leave **Public networks** unticked, and press **Allow access**. With **Cancel** other games on the
+network cannot find or reach this one; you can still join others by their code with the address. Windows shows it
+once; to change the answer later, open **Windows Security > Firewall & network protection > Allow an app through
+firewall**. (The wording is Windows' own and can differ between Windows versions; checking it on real Windows is
+tracked in #691.)
+
 **Long codes of 0.10.0.** Codes of 39 characters (IPv4) hold the host's key fingerprint and no secret. They prove the
 host, not the joiner: whoever can reach a host that takes long codes may join, as in 0.10.0. A game that hosts does
 not offer long codes and takes no new player with one. The dedicated server still takes them unless started with

@@ -433,3 +433,41 @@ fn random_lobby_traffic_keeps_the_rules() {
     }
     assert!(loads > 10 && countdowns > 10, "the traffic reached races ({loads} loads, {countdowns} countdown states)");
 }
+
+/// The local network's lobby query (#744) is answered with the game's name, mode, track, racers and state only, and
+/// follows the room: nothing without a lobby game, the countdown, the race, the players coming and going.
+#[test]
+fn the_lan_answer_names_only_the_game_and_follows_the_room() {
+    use ob_net::discovery::{LanPhase, answer_games, games_question};
+    let mut t = T::new(cfg());
+    assert_eq!(t.hub.lan_game(), None, "no room, no answer");
+    t.join(1, "p1");
+    t.join(2, "p2");
+    assert_eq!(t.hub.lan_game(), None, "a room without a lobby game is not announced");
+    t.ctl(1, ClientMsg::StageSetup(setup()));
+    let g = t.hub.lan_game().expect("announced");
+    let seen = (g.name.as_str(), g.mode, g.track, g.racers, g.max_players);
+    assert_eq!(seen, ("Jo's game", RaceMode::Circuit, 4021, 2, 4));
+    assert_eq!((g.phase, g.access), (LanPhase::Waiting, Access::Open));
+    // The answer carries no player's name (names stay in the room, for those who joined).
+    let a = answer_games(&games_question([0; 4]), &g, 27020).unwrap();
+    for n in ["p1", "p2"] {
+        assert!(!a.windows(2).any(|w| w == n.as_bytes()), "{n} leaked");
+    }
+    t.join(3, "p3");
+    assert_eq!(t.hub.lan_game().unwrap().racers, 3);
+    t.ctl(2, ClientMsg::SetReady(true));
+    t.ctl(3, ClientMsg::SetReady(true));
+    t.ctl(1, ClientMsg::Start);
+    assert_eq!(t.hub.lan_game().unwrap().phase, LanPhase::Countdown);
+    t.advance(6 * S);
+    assert_eq!(t.hub.lan_game().unwrap().phase, LanPhase::Racing);
+    // A code game says so; the size follows the server's own cap.
+    let mut t = T::new(ServerConfig { room_capacity: 3, ..cfg() });
+    t.join(1, "p1");
+    t.ctl(1, ClientMsg::StageSetup(LobbySetup { access: Access::Code, max_players: 3, ..setup() }));
+    let g = t.hub.lan_game().unwrap();
+    assert_eq!((g.access, g.max_players, g.racers), (Access::Code, 3, 1));
+    t.hub.disconnect(1, t.now);
+    assert_eq!(t.hub.lan_game(), None, "an empty room is not announced");
+}
