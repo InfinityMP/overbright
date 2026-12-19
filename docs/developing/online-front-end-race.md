@@ -73,6 +73,41 @@ The bot's actions fall on its own 1/30 s steps, so 30 fps (one frame a step) and
 is 7.5 frames at 30 fps) differ in when a teleport lands; 60, 120 and 200 fps give the same run. That is the bot's
 timing, not the game's (the rate gate covers the game across rates).
 
+## The save when the connection fails (#786)
+
+`src/bin/game/tests/online_save_safety.rs` runs the same segment (`online_career::segment_with`) offline, then in a
+room with the guest's connection cut at the worst moments the offline run shows: the middle of the first career race,
+the middle of the first shop visit, the tick right before the first save after that race (the autosave falls in the
+cut) and free roam after it. The guest joins through a UDP wire the test cuts (`online_career::Wire`: every packet both
+ways dropped, the sockets left open), so the real QUIC stack sees the silence. Three cuts:
+
+- a network kill: dropped for good; the guest's game gives up (QUIC idle time-out, 6 s), shows the reason as its note
+  and plays on offline; the test then joins it again for the next cut;
+- a socket stalled for 10 s: dropped for 10 s, then carried again (the connection has ended by then, as with a kill);
+- the host's game dying with its server inside (`Lobby::hosted`): each time the room carries on at the next
+  successor's (#719), with the guest in it.
+- once, the room's server stopping right before the autosave (`ServerMsg::Kicked(ServerClosing)`, no successor).
+
+Each faulted run must equal its offline run tick for tick (state hashes and the activity, so the game never left its
+mode), write the save at the same ticks, each write whole when the next tick looks (it parses, no temporary file
+beside it), and leave every file of the data folder byte for byte the same. The autosave after the cut is written in
+the very next tick, while the cut is still on and the connection still open: the save never waits for the network.
+Kill and stall run with Durable Saves off at 30 fps and on at 120 fps, the host's death with it on and the server's
+stop with it off at 60 fps. About 3 minutes in all.
+
+Why it holds: the career's save is written on the game thread (`Profile::save`, `profiles::write`: a temporary file
+renamed over the old one) and nothing online is on that path; the connection runs on its own thread
+(`ob_net::Client`) and the game only polls its queue once a tick. A connection that ends leaves `Net` in
+`Link::Closed` with its reason as the note and the status line; nothing of the career is touched.
+
+What the server-stop run found: a guest the room had made its host (the room's host left before the server stopped)
+kept `Net::is_host` after its connection ended, so its free-roam pause menu still offered **Online Race** for a room
+that was gone: the menu had one entry more than offline. `Net::is_host` and `Net::barred` now answer for a live
+session only (`Net::live`: not `Link::Closed`), so a game whose connection ended has the offline menus.
+
+Still open (#739): Free Nitrous Purge and Outrun Road Gap stay held off after the connection ended
+(`online.active()` stays true while the remote players' feed is attached) until the player leaves the session.
+
 ## What is missing
 
 For the lobby race start (#751):

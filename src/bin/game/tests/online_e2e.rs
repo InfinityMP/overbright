@@ -64,6 +64,25 @@ impl Bot {
     }
 }
 
+/// A game hosting a room with its server inside (a host bot: its server's death is the host game dying), the server
+/// ready to hand the room over (#719).
+pub(super) fn hosting(name: &str) -> (Bot, JoinCode) {
+    let lo = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut s = ob_server::Server::new(SocketAddr::new(lo, 0));
+    s.discovery = None;
+    s.max_per_ip = 16;
+    s.config.prepare_handover = true;
+    let h = s.start().unwrap();
+    let code = h.join_code(lo);
+    let text = code.to_text();
+    let (net, rx) = Net::connect(name, code, 0, 0, names(), Some((h, lo)), Some(text)).unwrap();
+    let mut players = RemotePlayers::default();
+    players.attach(rx);
+    let mut host = Bot { net, players, events: Vec::new(), t0: Instant::now() };
+    assert!(run(&mut [&mut host], 10, |b| b[0].net.link == Link::Online), "{name} hosts");
+    (host, code)
+}
+
 /// Ticks every bot at 60 Hz until `done` or `secs` pass.
 fn run(bots: &mut [&mut Bot], secs: u64, mut done: impl FnMut(&mut [&mut Bot]) -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);

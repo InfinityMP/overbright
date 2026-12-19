@@ -17,6 +17,7 @@ mod online_busy;
 mod lobby_results;
 #[cfg(test)]
 mod online_career;
+mod online_save_safety;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;

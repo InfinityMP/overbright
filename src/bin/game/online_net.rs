@@ -705,7 +705,13 @@ impl Net {
     }
 
     pub(crate) fn is_host(&self) -> bool {
-        matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+        self.live() && matches!((self.me, &self.room), (Some(m), Some(r)) if r.host == m)
+    }
+
+    /// The session goes on: connected, or connecting (a join, a takeover). A connection that ended is no session any
+    /// more (#786): the player plays offline, its menus the offline ones, whatever the room was when it ended.
+    pub(crate) fn live(&self) -> bool {
+        !matches!(self.link, Link::Closed(_))
     }
 
     /// Host, in the room: sets up the room's lobby game (#747: what the local network's lobby query is answered with).
@@ -841,7 +847,7 @@ impl Net {
 
     /// The removed players the host can let back in (empty for a guest).
     pub(crate) fn barred(&self) -> &[String] {
-        &self.barred
+        if self.live() { &self.barred } else { &[] }
     }
 
     /// Host: lets a player the server removed for flagged results join the room again.
