@@ -24,11 +24,16 @@
 //!   ob-rv-probe room-create JOIN_CODE                      tries to create one more game (prints `CREATE-REFUSED why`)
 //! Each prints `ROOM-STATS` at the end: poses sent, poses received from each other player, its bytes on the wire up and
 //! down (QUIC's count), and how it ended (`end=stayed`, or the server's `Kicked` reason).
-//!   ob-rv-probe world JOIN_CODE N SECONDS [PREFIX]  N simulated players enter the server's shared world (#759), each
-//!                                             driving a lane and sending its pose at the server's rate; after a
+//!   ob-rv-probe world JOIN_CODE N SECONDS [PREFIX [SPACING_M]]  N simulated players enter the server's shared
+//!                                             world (#759), each driving its own 400 m lane (lanes SPACING_M apart,
+//!                                             default 10) and sending its pose at the server's rate; after a
 //!                                             3 s warm-up (from the last entry) the traffic of SECONDS is measured; prints one `WORLD` line
-//!                                             (instances, counts seen, per-player bandwidth and poses) and
+//!                                             (instances, counts seen, per-player bandwidth and poses, mean and
+//!                                             most) and
 //!                                             `WORLD-OK` when every player saw every other one
+//!   ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP  the same against a world server of its own on loopback
+//!                                             (one instance of N, `--world-pose-cap POSE_CAP`; the per-address limits
+//!                                             opened for one address): the interest management measure (#770)
 
 use ob_net::{JoinCode, JoinTarget};
 use ob_server::{RvStatus, Server};
@@ -59,8 +64,10 @@ fn main() {
         ["room-flood", jc, game, secs] => room(jc, Some(game), secs, None, Role::Flood),
         ["room-silent", jc, game, secs] => room(jc, Some(game), secs, None, Role::Silent),
         ["room-create", jc] => room(jc, None, "0", None, Role::CreateOnly),
-        ["world", code, n, secs] => world(code, n, secs, "sim"),
-        ["world", code, n, secs, prefix] => world(code, n, secs, prefix),
+        ["world", code, n, secs] => world(code, n, secs, "sim", "10"),
+        ["world", code, n, secs, prefix] => world(code, n, secs, prefix, "10"),
+        ["world", code, n, secs, prefix, spacing] => world(code, n, secs, prefix, spacing),
+        ["world-local", n, secs, spacing, cap] => world_local(n, secs, spacing, cap),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
 }
@@ -421,15 +428,36 @@ fn room(jc: &str, game: Option<&str>, secs: &str, fps: Option<&str>, role: Role)
     });
 }
 
+/// A world server of its own on loopback, then [`world`] against it (#770's measure: one machine, real QUIC).
+fn world_local(n: &str, secs: &str, spacing: &str, cap: &str) {
+    let players: usize = n.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| die("bad count"));
+    let cap: u32 = cap.parse().unwrap_or_else(|_| die("bad cap"));
+    let mut s = Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.config.world = true;
+    s.config.world_capacity = players;
+    s.config.max_players = players + 8;
+    s.config.interest.max_per_s = cap;
+    // Every player comes from 127.0.0.1: the per-address limits would stop the run.
+    s.max_per_ip = players + 8;
+    s.limits = ob_net::Limits { handshake_burst: 1000, handshakes_per_minute: 60_000, ..ob_net::Limits::default() };
+    s.discovery = None;
+    let h = s.start().unwrap_or_else(|e| die(&format!("could not start: {e}")));
+    let code = h.join_code(IpAddr::V4(Ipv4Addr::LOCALHOST)).to_text();
+    println!("WORLD-LOCAL n={players} pose_cap={cap} spacing={spacing}");
+    world(&code, n, secs, "p", spacing);
+    h.stop();
+}
+
 /// The simulated players of the shared-world measure (#759): real QUIC clients, one thread each (the client's own),
 /// sending poses as a game in free roam does (the server's pose rate) and counting what they receive.
-fn world(code: &str, n: &str, secs: &str, prefix: &str) {
+fn world(code: &str, n: &str, secs: &str, prefix: &str, spacing: &str) {
     use ob_net::{Client, ClientEvent, ClientOptions, WorldJoin};
     use ob_net_proto::{Pose, ServerMsg};
     use std::collections::{BTreeMap, BTreeSet};
     let jc = JoinCode::parse(code).unwrap_or_else(|e| die(&format!("bad join code: {e}")));
     let n: usize = n.parse().ok().filter(|n| *n > 0).unwrap_or_else(|| die("bad count"));
     let secs: u64 = secs.parse().ok().filter(|s| *s > 0).unwrap_or_else(|| die("bad seconds"));
+    let spacing: f32 = spacing.parse().ok().filter(|s: &f32| s.is_finite() && *s >= 0.0).unwrap_or_else(|| die("bad spacing"));
     struct Bot {
         c: Client,
         me: Option<u32>,
@@ -488,13 +516,13 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str) {
             }
             if b.me.is_some() {
                 // Up and down a 400 m lane at 20 m/s, each player in its own lane (no trigonometry: the checks keep
-                // standard math out of the code, ob_core::detmath).
+                // standard math out of the code, ob_core::detmath). The game's world is Z up: the lanes lie in X and Y.
                 let d = (t.as_secs_f32() * 20.0 + i as f32 * 37.0) % 800.0;
-                let (z, v) = if d < 400.0 { (d, 20.0) } else { (800.0 - d, -20.0) };
+                let (y, v) = if d < 400.0 { (d, 20.0) } else { (800.0 - d, -20.0) };
                 let pose = Pose {
                     activity: ob_net_proto::Activity::FreeRoam,
-                    position: [i as f32 * 10.0, 0.0, z],
-                    velocity: [0.0, 0.0, v],
+                    position: [i as f32 * spacing, y, 0.0],
+                    velocity: [0.0, v, 0.0],
                     orientation: [0.0, 0.0, 0.0, 1.0],
                     throttle: 0.6,
                     rpm: 4000.0,
@@ -528,12 +556,15 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str) {
         } else if let Some((at, b0)) = &base {
             if at.elapsed() >= Duration::from_secs(secs) {
                 let span = at.elapsed().as_secs_f64();
-                let (mut down, mut up, mut poses) = (0f64, 0f64, 0f64);
+                let (mut down, mut up, mut poses, mut down_max, mut poses_max) = (0f64, 0f64, 0f64, 0f64, 0f64);
                 for (i, b) in bots.iter().enumerate() {
                     let s = b.c.stats();
-                    down += (s.bytes_received - b0[i].bytes_received) as f64;
+                    let (d, p) = ((s.bytes_received - b0[i].bytes_received) as f64, (b.poses - base_poses[i]) as f64);
+                    down += d;
                     up += (s.bytes_sent - b0[i].bytes_sent) as f64;
-                    poses += (b.poses - base_poses[i]) as f64;
+                    poses += p;
+                    down_max = down_max.max(d);
+                    poses_max = poses_max.max(p);
                 }
                 let per = |x: f64| x / n as f64 / span;
                 let mut inst: BTreeMap<u16, usize> = BTreeMap::new();
@@ -545,14 +576,16 @@ fn world(code: &str, n: &str, secs: &str, prefix: &str) {
                     b.known.len() == usize::from(b.count) && b.known.iter().all(|k| Some(*k) == b.me || b.posed.contains(k))
                 });
                 println!(
-                    "WORLD n={n} secs={span:.1} instances={:?} capacity={} count_seen={}..{} down_bytes_per_player_s={:.0} up_bytes_per_player_s={:.0} poses_in_per_player_s={:.1}",
+                    "WORLD n={n} secs={span:.1} instances={:?} capacity={} count_seen={}..{} down_bytes_per_player_s={:.0} up_bytes_per_player_s={:.0} poses_in_per_player_s={:.1} down_bytes_most_s={:.0} poses_in_most_s={:.1}",
                     inst,
                     bots[0].capacity,
                     bots.iter().map(|b| b.count).min().unwrap_or(0),
                     bots.iter().map(|b| b.count).max().unwrap_or(0),
                     per(down),
                     per(up),
-                    per(poses)
+                    per(poses),
+                    down_max / span,
+                    poses_max / span
                 );
                 if full {
                     println!("WORLD-OK every player saw the others of its instance and their poses");

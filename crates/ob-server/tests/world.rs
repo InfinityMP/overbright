@@ -362,7 +362,7 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
     };
     let big = ClientMsg::Chat { text: "é".repeat(limits::CHAT_CHARS) };
     let start = t.now;
-    let (mut flood_closed, mut quiet_closed, mut honest_got) = (None, None, 0usize);
+    let (mut flood_closed, mut quiet_closed, mut honest_got) = (None, None, [0usize; 2]);
     // 30 s in 1 ms steps: Ann drives honestly (a pose every 33 ms and pings), Bob floods past his allowance, Cy is silent.
     for ms in 0..30_000u64 {
         t.now = start + ms * MS;
@@ -390,7 +390,7 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
             match o {
                 Out::Close(2) if flood_closed.is_none() => flood_closed = Some(ms),
                 Out::Close(3) if quiet_closed.is_none() => quiet_closed = Some(ms),
-                Out::Datagram(2 | 3, DatagramDown::Pose { player: 1, .. }) => honest_got += 1,
+                Out::Datagram(c @ (2 | 3), DatagramDown::Pose { player: 1, .. }) => honest_got[c as usize - 2] += 1,
                 o => t.log.push(o),
             }
         }
@@ -400,7 +400,11 @@ fn the_relay_limits_hold_for_world_players_and_world_instances_are_not_held_room
     assert!(t.take(3).contains(&ServerMsg::Kicked(KickReason::Timeout)), "the silent world player is closed");
     assert!(quiet_closed.is_some_and(|ms| (10_000..12_000).contains(&ms)), "after the idle timeout: {quiet_closed:?}");
     assert_eq!(t.hub.traffic(1).expect("Ann stays").bytes_dropped, 0, "the honest driver lost nothing");
-    assert!(honest_got > 300, "the others had Ann's poses: {honest_got}");
+    // Ann's poses reached the others (interest management, #770): Bob, near her, every one until he was closed;
+    // silent Cy, whose place is not known (no pose), as the farthest: about one a second until the idle timeout.
+    let bob_in = flood_closed.unwrap_or(0) / 33;
+    assert!(honest_got[0] + 2 >= bob_in as usize, "Bob had Ann's poses: {} of {bob_in}", honest_got[0]);
+    assert!((9..=13).contains(&honest_got[1]), "Cy had Ann's poses about once a second: {}", honest_got[1]);
     // A world instance is no room an address holds: with a room cap of one, a game can still be made beside it.
     t.greet(9);
     t.ctl(9, ClientMsg::CreateGame {
