@@ -112,8 +112,9 @@ impl Game {
         // and the mouse in `tick_input`. An option changed by any of them
         // is in force in this same tick.
         self.pacing.tick_settings = crate::sim::TickSettings::take(&self.settings.custom);
-        // Free Nitrous Purge and Outrun Road Gap are never in force in an online session.
-        if self.online_play.net.is_some() || self.online.active() {
+        // Free Nitrous Purge and Outrun Road Gap are never in force in an online session; one whose connection
+        // ended is none (#786): the player's own choice is back.
+        if self.online_play.net.as_ref().is_some_and(|n| n.live()) || self.online.active() {
             self.pacing.tick_settings.free_purge = false;
             self.pacing.tick_settings.outrun_road_gap = false;
         }

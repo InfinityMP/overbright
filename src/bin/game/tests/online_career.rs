@@ -446,6 +446,8 @@ fn settle(g: &mut Game, way: &Way, tr: &mut Track, players: usize) -> anyhow::Re
             })?;
             // The players after the new host say again where they would host (a test's loopback standby is not
             // carried over to the new server), so the room has a successor for the next death.
+            // A takeover keeps the remote players' feed: only a connection that ended drops it.
+            anyhow::ensure!(g.online.active(), "the remote players' feed was dropped in a takeover");
             if !tr.faults.is_empty() {
                 way.room.borrow_mut().standby_again();
                 way.wait(g, 40, "ready for the next host's death", |g, way| {
