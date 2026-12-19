@@ -284,6 +284,8 @@ pub fn help_mask(package: &str) -> Option<u32> {
         | "EA_Trax_Jukebox" => 0x401,
         "UI_Options_PC_Controller" => 0xC01,
         "UI_PC_LAN_ServerSelect" => 0x4000_0405,
+        // Record 0x7F8DF8.
+        "PC_OL_Lobby" => 0x4401,
         "UI_CareerWorldMap" => 0x8401,
         "UI_Status_Master" | "UI_InGame_WorldMap" => 0x1_8400,
         "UI_QRCarSelect" | "UI_OLCarSelect" => 0x1405,

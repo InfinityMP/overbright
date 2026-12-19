@@ -3,6 +3,7 @@ use crate::*;
 impl Game {
     pub(super) fn quick_race_key(&mut self, key: Key, now: f32) -> Result<()> {
         let real = self.real_now();
+        let creating = self.lan_creating();
         let Mode::Menu(Menu::QuickRace(qr)) = &mut self.mode else { unreachable!() };
         if key == Key::Back {
             // An online pick goes back to its own mode strip (the modes that race online).
@@ -12,6 +13,14 @@ impl Game {
         // The track, then UI_QRModeOptions (0x498240, every type).
         let ty = ob_menus::frontend::quick_race::race_type(qr.mode);
         if qr.key(key, &mut self.settings.qr[ty], now, real).is_some() {
+            if creating {
+                // Create Game (#748): Race Mode Options, with the lobby game's own rows.
+                let mode = qr.mode;
+                self.quick.tracks = Some(qr.clone());
+                let _ = self.settings.save();
+                self.mode = self.lan_create_options(mode, now);
+                return Ok(());
+            }
             if self.online_play.picking {
                 // The options of the pick (laps, direction), when the track has any; else the pick is done.
                 let mode = qr.mode;
@@ -50,6 +59,11 @@ impl Game {
                     }
                     None => self.icon_menu(MenuKind::QrMode),
                 };
+            }
+            ob_menus::frontend::quick_race::QrOptionsKey::Continue if self.lan_creating() => {
+                let _ = self.settings.save();
+                let mode = o.mode;
+                self.lan_create_finish(mode, o);
             }
             ob_menus::frontend::quick_race::QrOptionsKey::Continue if self.online_play.picking => {
                 let _ = self.settings.save();

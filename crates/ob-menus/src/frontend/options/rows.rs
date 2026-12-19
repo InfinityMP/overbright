@@ -115,6 +115,7 @@ pub enum RowId {
     PadKbSteer,
     PadPauseControls,
     PadStickShift,
+    PadTextEntry,
     /// docs/notes/performance/overlay.md: the performance overlay's rows.
     PerfOverlay,
     OverlayPosition,
@@ -244,6 +245,9 @@ pub enum RowId {
     QrOpponents,
     QrDifficulty,
     QrCatchUp,
+    /// Create Game's own rows (#748): Access (open or by join code) and Maximum Players.
+    LobbyAccess,
+    LobbyMaxPlayers,
 }
 
 pub(crate) fn on_off(v: bool) -> Option<Value> {

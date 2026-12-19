@@ -143,6 +143,7 @@ impl Game {
             }
             Menu::Paint(p) => p.quads(&self.game_data.assets, profile, now),
             Menu::Results(r, _) => r.quads(&self.game_data.assets, now),
+            Menu::LobbyResults(r) => r.quads(&self.game_data.assets, now),
             Menu::Stats(s) => s.quads(&self.game_data.assets, self.settings.metric, now),
             Menu::Options(o) => o.quads(&self.game_data.assets, &self.settings, profile.map(|p| p.cash), self.platform.pads.force_feedback(), now),
             Menu::Cover(v) => v.quads_hover(&self.game_data.assets, now, self.fe.fe_hover),
@@ -189,6 +190,13 @@ impl Game {
                         .quads(&self.game_data.assets, now),
                     );
                 }
+                quads
+            }
+            Menu::LanOnline(l) => self.lan_online_quads(l, now),
+            Menu::LanLobby(l) => l.quads(&self.game_data.assets, now),
+            Menu::LanRoom(r) => {
+                let mut quads = r.quads(&self.game_data.assets, &self.lan_room_view(), now);
+                quads.extend(self.lan_room_chat_quads(now));
                 quads
             }
             Menu::TrialBoard(b) => b.quads(&self.game_data.assets, now),

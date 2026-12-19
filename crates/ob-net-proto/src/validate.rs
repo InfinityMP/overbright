@@ -20,6 +20,106 @@ pub(crate) fn text_ok(s: &str, max_chars: usize, allow_empty: bool) -> Result<()
     Ok(())
 }
 
+/// Whether the native front-end fonts draw `c`. Traced from the shipped fonts (LANGUAGES/English.bin, chunk 0x30201:
+/// font_arial, conduitmditc_tt14i and font_conduitmditctt38bi hold glyphs for U+0020 to U+007E and U+00A0 to U+00FF).
+/// The no-break space (U+00A0, a space that looks like none) and the soft hyphen (U+00AD, drawn as nothing) are left
+/// out: a name made of them could pass for another.
+pub fn native_glyph(c: char) -> bool {
+    matches!(c, '\u{20}'..='\u{7E}' | '\u{A1}'..='\u{FF}') && c != '\u{AD}'
+}
+
+/// Whether `c` may stand in any remote text: a [`native_glyph`] that is not `^`. The front end's string drawing
+/// (0x51C110) starts a new line at `^` as at `\n`, so a remote name holding one would break the line wherever it is
+/// drawn. The original's own text boxes cannot type `^` either (traced: the entry's character filter, 0x4FF310, takes
+/// letters and digits, a few punctuation marks per kind and the table at 0x7FA3D0, none of them `^`), so no native
+/// name holds one and the rule costs nothing.
+pub fn remote_glyph(c: char) -> bool {
+    native_glyph(c) && c != '^'
+}
+
+/// Remote text of the room protocol (version 4): at most `max_chars` characters, each one a [`remote_glyph`]; no
+/// control characters, no line breaks (and no `^`, the native line break), nothing outside Latin-1.
+pub(crate) fn remote_text_ok(s: &str, max_chars: usize, allow_empty: bool) -> Result<(), &'static str> {
+    // Each allowed character is at most 2 bytes: a longer string is out without counting.
+    if s.len() > max_chars * 2 {
+        return Err("text length");
+    }
+    let n = s.chars().count();
+    if n > max_chars || (!allow_empty && n == 0) {
+        return Err("text length");
+    }
+    if !s.chars().all(remote_glyph) {
+        return Err("character the native font does not draw");
+    }
+    Ok(())
+}
+
+/// Whether `c` may stand in a chat line: the protocol's one rule for remote text ([`remote_glyph`]).
+pub fn chat_glyph(c: char) -> bool {
+    remote_glyph(c)
+}
+
+/// A chat line as the protocol takes it: every character a [`chat_glyph`] (control characters, line breaks and
+/// characters the native font does not draw are dropped, a tab or line break becomes a space), runs of spaces made
+/// one, no space at either end, cut to [`CHAT_CHARS`] characters. Empty when nothing is left. A sender cleans with
+/// this; a receiver refuses what is not clean, it never cleans for the sender.
+pub fn chat_clean(s: &str) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    let mut space = false;
+    for c in s.chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        if !chat_glyph(c) {
+            continue;
+        }
+        if c == ' ' {
+            space = !out.is_empty();
+            continue;
+        }
+        if space {
+            if n + 2 > CHAT_CHARS {
+                break;
+            }
+            out.push(' ');
+            n += 1;
+            space = false;
+        }
+        if n + 1 > CHAT_CHARS {
+            break;
+        }
+        out.push(c);
+        n += 1;
+    }
+    out
+}
+
+/// A chat line: 1 to [`CHAT_CHARS`] [`chat_glyph`]s, no space at either end, no two spaces in a row.
+pub(crate) fn chat_text_ok(s: &str) -> Result<(), &'static str> {
+    if s.len() > CHAT_CHARS * 2 {
+        return Err("text length");
+    }
+    let n = s.chars().count();
+    if n == 0 || n > CHAT_CHARS {
+        return Err("text length");
+    }
+    if !s.chars().all(chat_glyph) {
+        return Err("character a chat line may not hold");
+    }
+    if s.trim() != s || s.contains("  ") {
+        return Err("spaces in a chat line");
+    }
+    Ok(())
+}
+
+/// A name (player, game): remote text, not empty, no space at either end.
+pub(crate) fn name_ok(s: &str, max_chars: usize) -> Result<(), &'static str> {
+    remote_text_ok(s, max_chars, false)?;
+    if s.trim() != s {
+        return Err("space at the end of a name");
+    }
+    Ok(())
+}
+
 /// Printable ASCII, no space (ids, car names, settings words).
 pub(crate) fn ascii_ok(s: &str, max: usize, allow_empty: bool) -> Result<(), &'static str> {
     if s.len() > max || (!allow_empty && s.is_empty()) {
@@ -68,7 +168,7 @@ impl Validate for Pose {
 
 impl Validate for Profile {
     fn validate(&self) -> Result<(), &'static str> {
-        text_ok(&self.name, NAME_CHARS, false)?;
+        name_ok(&self.name, NAME_CHARS)?;
         if self.color > 0xFF_FFFF {
             return Err("colour");
         }
@@ -85,6 +185,32 @@ impl Validate for RaceSetup {
             return Err("race options");
         }
         Ok(())
+    }
+}
+
+impl Validate for LobbySetup {
+    fn validate(&self) -> Result<(), &'static str> {
+        name_ok(&self.name, GAME_NAME_CHARS)?;
+        self.race.validate()?;
+        // The lapped modes take the native Quick Race's 1 to 10 laps; the others one.
+        let laps = if self.race.mode.lapped() { 1..=LOBBY_MAX_LAPS } else { 1..=1 };
+        if !laps.contains(&self.race.laps) {
+            return Err("laps");
+        }
+        if !(2..=MAX_ROOM_PLAYERS as u8).contains(&self.max_players) {
+            return Err("max players");
+        }
+        Ok(())
+    }
+}
+
+impl Validate for Lobby {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.setup.validate()?;
+        match self.countdown {
+            Some(c) if !(1..=MAX_COUNTDOWN_TICKS).contains(&c.ticks) => Err("countdown"),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -118,17 +244,21 @@ impl Validate for RacePhase {
 impl Validate for ClientMsg {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
+            // The hello's rule is the one of every version (any text without control characters): a build of
+            // another version must reach the version check, not fail here.
             ClientMsg::Hello { build, .. } => text_ok(build, TEXT_CHARS, true),
             ClientMsg::Join { room, profile, .. } => {
-                text_ok(room, ROOM_CHARS, true)?;
+                remote_text_ok(room, ROOM_CHARS, true)?;
                 profile.validate()
             }
+            ClientMsg::StageSetup(setup) => setup.validate(),
             ClientMsg::SetProfile(p) => p.validate(),
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
             ClientMsg::PickRace(setup) => setup.validate(),
             ClientMsg::FinishReport(v) => v.validate(),
-            ClientMsg::LetRejoin { name } => text_ok(name, NAME_CHARS, false),
+            ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
+            ClientMsg::Chat { text } => chat_text_ok(text),
             _ => Ok(()),
         }
     }
@@ -136,14 +266,14 @@ impl Validate for ClientMsg {
 
 impl Validate for HandoverRoster {
     fn validate(&self) -> Result<(), &'static str> {
-        text_ok(&self.room, NAME_CHARS, false)?;
+        remote_text_ok(&self.room, NAME_CHARS, false)?;
         if self.players.len() > MAX_PLAYERS {
             return Err("too many players");
         }
         if self.barred.len() > MAX_PLAYERS {
             return Err("too many names");
         }
-        self.barred.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false))?;
+        self.barred.iter().try_for_each(|n| remote_text_ok(n, NAME_CHARS, false))?;
         self.players.iter().try_for_each(|p| p.profile.validate())
     }
 }
@@ -203,21 +333,44 @@ impl Validate for DatagramDown {
 
 impl Validate for RoomState {
     fn validate(&self) -> Result<(), &'static str> {
-        text_ok(&self.room, ROOM_CHARS, true)?;
-        if self.players.len() > MAX_PLAYERS {
+        remote_text_ok(&self.room, ROOM_CHARS, true)?;
+        // A race grid has eight slots: a ninth player has no place.
+        if self.players.len() > MAX_ROOM_PLAYERS {
             return Err("too many players");
         }
         self.race.validate()?;
-        self.players.iter().try_for_each(|p| p.profile.validate())
+        let mut slots = 0u32;
+        let mut ids = Vec::with_capacity(self.players.len());
+        for p in &self.players {
+            p.profile.validate()?;
+            if usize::from(p.slot) >= MAX_ROOM_PLAYERS || slots & 1 << p.slot != 0 {
+                return Err("slot");
+            }
+            slots |= 1 << p.slot;
+            if ids.contains(&p.id) {
+                return Err("player twice");
+            }
+            ids.push(p.id);
+        }
+        if !self.players.is_empty() && !ids.contains(&self.host) {
+            return Err("host not in the room");
+        }
+        if let Some(l) = &self.lobby {
+            l.validate()?;
+            if self.players.len() > usize::from(l.setup.max_players) {
+                return Err("more players than the game takes");
+            }
+        }
+        Ok(())
     }
 }
 
 impl Validate for RaceEvent {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
-            RaceEvent::Load { racers, .. } if racers.len() > MAX_PLAYERS => Err("too many racers"),
+            RaceEvent::Load { racers, .. } if racers.len() > MAX_ROOM_PLAYERS => Err("too many racers"),
             RaceEvent::Load { setup, .. } => setup.validate(),
-            RaceEvent::Results { entries, .. } if entries.len() > MAX_PLAYERS => Err("too many results"),
+            RaceEvent::Results { entries, .. } if entries.len() > MAX_ROOM_PLAYERS => Err("too many results"),
             RaceEvent::Results { setup, entries } => {
                 setup.validate()?;
                 entries.iter().try_for_each(Validate::validate)
@@ -228,7 +381,7 @@ impl Validate for RaceEvent {
 }
 
 fn reason_text(s: &str) -> Result<(), &'static str> {
-    text_ok(s, TEXT_CHARS, true)
+    remote_text_ok(s, TEXT_CHARS, true)
 }
 
 impl Validate for ServerMsg {
@@ -240,8 +393,10 @@ impl Validate for ServerMsg {
             ServerMsg::RaceCarry(Some(c)) => c.validate(),
             ServerMsg::Successor(Some(i)) if i.addrs.len() > MAX_REACH_ADDRS => Err("too many addresses"),
             ServerMsg::Barred { names } if names.len() > MAX_PLAYERS => Err("too many names"),
-            ServerMsg::Barred { names } => names.iter().try_for_each(|n| text_ok(n, NAME_CHARS, false)),
+            ServerMsg::Barred { names } => names.iter().try_for_each(|n| remote_text_ok(n, NAME_CHARS, false)),
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
+            ServerMsg::Chat { text, .. } => chat_text_ok(text),
+            ServerMsg::ChatMuted { players } if players.len() > MAX_MUTED => Err("too many muted players"),
             _ => Ok(()),
         }
     }

@@ -8,6 +8,8 @@ pub(crate) mod mouse;
 mod pads;
 mod pairs;
 mod queue;
+#[cfg(test)]
+pub(crate) use queue::TEST_CLIPBOARD;
 mod replay_keys;
 
 pub(crate) use dispatch::reset_roads;

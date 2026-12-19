@@ -1662,8 +1662,9 @@ Part of [docs/formats.md](../formats.md), the traced behaviour of `SPEED2.EXE`; 
   path dismisses it once now > +0x900 (0x4FB8AE). Under wined3d the game
   clock runs at ~13 % of real time, which is why gaps120 saw the dialog
   "stay": with the clock read live it went after 5 s of game time. **Inferred**: that the network opens offline (no
-  server answers). **Open**: the hosting screen's class and handler
-  (UI_PC_LAN.fng), and joining.
+  server answers). The rest of the flow (UI_PC_LAN's handler 0x4A2E20, which
+  serves host and client, LAN Main, the lobby, the game room, the race and the
+  way back) is in [the LAN flow note](../notes/front-end/lan-online-flow.md).
 
 ## Career progression: what opens events, ends stages and unlocks, and the limits a career pack must keep
 

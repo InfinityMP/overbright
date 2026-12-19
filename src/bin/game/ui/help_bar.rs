@@ -70,6 +70,7 @@ impl Game {
                 }),
                 r.opened,
             ),
+            Menu::LobbyResults(r) => (Some(r.help_mask()), r.opened),
             Menu::Reward(r) => (screens::help_mask("UI_PostRaceReward"), r.opened),
             Menu::Stats(st) => (screens::help_mask("UI_PostRaceStats"), st.opened),
             Menu::SponsorPopup(opened) => (screens::help_mask("UI_SponsorPopup"), *opened),
@@ -94,6 +95,12 @@ impl Game {
             // The search dialog (GenericDialog, pushed by the constructor)
             // stands over the bar (Wine).
             Menu::LanServers(opened, false) => (screens::help_mask("UI_PC_LAN_ServerSelect"), *opened),
+            Menu::LanLobby(l) => Self::lan_lobby_help(l),
+            Menu::LanRoom(r) => (screens::help_mask(screens::ROOM_PACKAGE), r.opened),
+            // Create Game's name box (#748): UI_PC_LAN's own bar (Back, Continue, Quit Game; observed, frame 03).
+            Menu::LanOnline(l) if l.page == crate::menus::lan_online::LanPage::Name => {
+                (screens::help_mask("UI_PC_LAN"), l.opened)
+            }
             // In game mode 8 with the network up (0x8654A4 = 3) 0x54E6F0
             // turns bit 0x1 (Quit Game) into 0x2 (Logoff): Back, Continue,
             // Logoff under Wine. The connect dialog hides the bar; the

@@ -43,11 +43,15 @@ mod ingame_map;
 mod dialog;
 mod memcard;
 mod trial_board;
+mod lan_lobby;
+mod game_room;
+mod room_chat;
 mod qr_track;
 mod engage;
 #[cfg(test)]
 mod engage_wrap_tests;
 mod post_race;
+pub mod online_results;
 mod online;
 mod credits;
 mod controls;
@@ -60,6 +64,12 @@ pub use world_map::{MapView, MapWidget, WorldMap, map_window_uv, map_zoom, map_z
 pub use ingame_map::{InGameWorldMap, MAP_ICON_NAMES, MapIcon, WORLD_MAP_HELP, WORLD_MAP_ZOOMS, map_event_kind, map_group, map_label, map_shop_kind, world_map_max_zoom};
 pub use dialog::{DIM_HANDLER, DIM_PAINT_SLOT, Dialog, Loading, dialog_package, dialog_size, help_dialog_package};
 pub use trial_board::{BoardKey, BoardText, TrialBoard};
+pub use game_room::{
+    CLIENT_OPTIONS_PACKAGE, GameRoom, HOST_OPTIONS_PACKAGE, OPTION_ROWS, ROOM_BUTTON, ROOM_BUTTON_GROUP, ROOM_PACKAGE, ROOM_ROWS, RoomAction,
+    RoomFocus, RoomOption, RoomOptions, RoomSlot, RoomView, option_band, option_text, room_arrow, room_band, room_light, room_name,
+};
+pub use room_chat::{AREA as CHAT_AREA, CHAT_HERE, CHAT_LINE_CHARS, ChatKind, ChatLine, ChatMode, HISTORY as CHAT_HISTORY, NAME_CHARS as CHAT_NAME_CHARS, RoomChat, chat_glyph, chat_safe};
+pub use lan_lobby::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE, LOBBY_ROWS, LanLobby, LobbyAction, LobbyFocus, LobbyMode, LobbyRow, lobby_band, lobby_field};
 pub use memcard::{MC_MAIN_GROUPS, McList, McMain, McMessage, McOp, McOutcome, McStep, mc_background_quads, mc_list};
 #[cfg(test)]
 pub(crate) use memcard::caret_on;
@@ -67,7 +77,8 @@ pub use qr_track::{QuickRace};
 pub use engage::{ChallengeDialog, ChallengeDialogKind, DialogFocus, Engage, ReplayBar, ShopEngage, challenge_message_range, message_set, replay_control_quads, reward_quads, sponsor_popup_quads};
 pub use post_race::{PostRaceResults, PostRaceStats, RacerStats, ResultsKind, race_points, results_behind};
 pub(crate) use post_race::{master_box};
-pub use online::{EaLogin, isp_connect_quads, lan_servers_quads};
+pub use online::{EaLogin, LAN_NAME_CURSOR, LAN_NAME_FIELD, isp_connect_quads, lan_name_quads, lan_servers_quads};
+pub use online_results::{BLOWN_ENGINE, DISCONNECTED, OnlineResultRow, OnlineResults, OnlineTime, TOTALED};
 pub use credits::{Credits};
 pub use controls::{CONTROL_ROWS, ControlsPage, ControlsScreen, controls_visible};
 #[cfg(test)]

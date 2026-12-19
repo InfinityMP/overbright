@@ -42,6 +42,11 @@ use ob_world::progress::race_lines;
 use ob_world::race::Race;
 
 const DT: f32 = 1.0 / 30.0;
+/// The race bot's long step (a teleport's wait, a challenge's wait). 0.3 s is 3 × 1/10 s = 10 800
+/// `frame_clock::UNITS`: a whole drawn frame at 30, 60, 120 and 200 fps (frames of 1 200, 600, 300 and 180
+/// units) and 18 whole race ticks, so the bot's actions land at the same tick at every rate. (0.25 s is 7.5
+/// frames at 30 fps: that rate's teleports landed a tick later than the others'.)
+const LONG_STEP: f32 = 0.3;
 
 /// The seeds `--playthrough-all` runs without a list.
 pub(super) const ALL_SEEDS: &str = "1,2,3,4,5,6,7,8";
@@ -162,6 +167,72 @@ struct Bot {
     counts: std::collections::BTreeMap<&'static str, u32>,
     /// Odd states met on the way (not blockers): logged and summed up.
     findings: Vec<String>,
+    /// A career segment's drawn frame (`career_segment`): each bot step
+    /// runs as frames of this many `frame_clock::UNITS` (1/hz s), the
+    /// time owed carried to the next step. None (`--playthrough`): each
+    /// bot step is one span of its own length, as always.
+    frame_units: Option<i64>,
+    owed: i64,
+    hooks: Option<SegmentHooks>,
+    /// A career segment's list of what it has done (`career_segment`).
+    segment: Option<Coverage>,
+    /// The log lines are not printed (a segment in a test).
+    quiet: bool,
+}
+
+/// A career segment's callbacks: after every tick, and after every drawn
+/// frame.
+pub(crate) struct SegmentHooks {
+    pub(crate) tick: Box<dyn FnMut(&mut Game) -> Result<()>>,
+    pub(crate) frame: Box<dyn FnMut(&mut Game) -> Result<()>>,
+}
+
+/// What a career segment covers before it ends (#784): an event of each
+/// local kind, an outrun, a shop purchase, the garage, a car lot, a
+/// sponsor pick, a story scene, an SMS, a magazine shoot, a World Map
+/// jump and an autosave.
+pub(crate) const SEGMENT_COVERS: [&str; 16] = [
+    "circuit",
+    "sprint",
+    "drag",
+    "drift",
+    "street x",
+    "url",
+    "outrun",
+    "purchase",
+    "garage",
+    "car lot",
+    "sponsor",
+    "scene",
+    "sms",
+    "shoot",
+    "world map",
+    "autosave",
+];
+
+/// Each covered item and the bot step it was first done at.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Coverage {
+    pub(crate) done: std::collections::BTreeMap<&'static str, u64>,
+    /// The save file's bytes at the last look (for the autosave).
+    save_seen: Option<Vec<u8>>,
+    /// The World Map's Accept was given: the race that starts is its jump.
+    map_pick: bool,
+    outrun_tries: u32,
+    map_tries: u32,
+    jump_tries: u32,
+    /// The bank at the last look (a drop in a shop is a purchase).
+    cash: Option<u32>,
+}
+
+impl Coverage {
+    pub(crate) fn complete(&self) -> bool {
+        SEGMENT_COVERS.iter().all(|c| self.done.contains_key(c))
+    }
+
+    pub(crate) fn missing(&self) -> Vec<&'static str> {
+        SEGMENT_COVERS.iter().copied().filter(|c| !self.done.contains_key(c)).collect()
+    }
 }
 
 /// What a race's planned break does.
@@ -173,6 +244,56 @@ enum RaceBreak {
 }
 
 impl Bot {
+    fn new(log: Option<std::fs::File>, style: Style) -> Bot {
+        Bot {
+            t0: Instant::now(),
+            log,
+            frames: 0,
+            last_state: String::new(),
+            since: 0,
+            last_career: String::new(),
+            idle: 0,
+            checked_stage: 0,
+            races: 0,
+            wins: 0,
+            losses: 0,
+            shops: 0,
+            shoots: 0,
+            reloads: 0,
+            fruitless_shop: HashMap::new(),
+            explored: HashSet::new(),
+            last_event: None,
+            ending_seen: false,
+            ending_skipped: false,
+            blockers: Vec::new(),
+            race_key: None,
+            shop_kind: None,
+            along: None,
+            race_frames: 0,
+            misses: 0,
+            careful: 0,
+            drive_to: None,
+            style,
+            lose_this: false,
+            race_break: None,
+            left_at: HashSet::new(),
+            tries: HashMap::new(),
+            want_switch: false,
+            browse: false,
+            challenge_wait: false,
+            lot_want: None,
+            want_nitrous: false,
+            fruitless_car: String::new(),
+            counts: Default::default(),
+            findings: Vec::new(),
+            frame_units: None,
+            owed: 0,
+            hooks: None,
+            segment: None,
+            quiet: false,
+        }
+    }
+
     fn race_frames_limit(&self) -> u64 {
         3500
     }
@@ -205,7 +326,9 @@ impl Bot {
             p.map_or(0, |p| p.completed.len()),
             p.map_or(0, |p| p.open.len()),
         );
-        println!("{line}");
+        if !self.quiet {
+            println!("{line}");
+        }
         if let Some(f) = self.log.as_mut() {
             use std::io::Write;
             let _ = writeln!(f, "{line}");
@@ -214,11 +337,41 @@ impl Bot {
 
     fn step(&mut self, game: &mut Game, dt: f32) -> Result<()> {
         game.pacing.clock = game.pacing.clock.map(|c| c + f64::from(dt));
-        // The ticks the span holds (1/30 s is two race ticks, one
-        // scene tick).
-        game.advance_for(dt)?;
+        let Some(frame) = self.frame_units else {
+            // The ticks the span holds (1/30 s is two race ticks, one
+            // scene tick).
+            game.advance_for(dt)?;
+            self.frames += 1;
+            return Ok(());
+        };
+        // A segment: the step's time as drawn frames of 1/hz s (the
+        // part of a frame past the step's end counted against the next).
+        self.owed += (f64::from(dt) * ob_core::frame_clock::UNITS as f64).round() as i64;
+        while self.owed > 0 {
+            match self.hooks.as_mut() {
+                Some(h) => {
+                    game.advance_units_each(frame, |g, _| (h.tick)(g))?;
+                    (h.frame)(game)?;
+                }
+                None => {
+                    game.advance_units_each(frame, |_, _| Ok(()))?;
+                }
+            }
+            self.owed -= frame;
+        }
         self.frames += 1;
         Ok(())
+    }
+
+    /// A segment's item done (first time: logged).
+    fn covered(&mut self, game: &Game, what: &'static str) {
+        let frames = self.frames;
+        let Some(c) = self.segment.as_mut() else { return };
+        if c.done.contains_key(what) {
+            return;
+        }
+        c.done.insert(what, frames);
+        self.say(game, &format!("segment: {what} covered"));
     }
 
     fn steps(&mut self, game: &mut Game, n: usize) -> Result<()> {
@@ -400,48 +553,7 @@ fn summary_diff(a: &[(&'static str, String)], b: &[(&'static str, String)]) -> V
 
 pub(crate) fn playthrough(game: &mut Game) -> Result<()> {
     let log = std::env::var("NFSU2_PLAYTHROUGH_LOG").ok().map(std::fs::File::create).transpose()?;
-    let mut bot = Bot {
-        t0: Instant::now(),
-        log,
-        frames: 0,
-        last_state: String::new(),
-        since: 0,
-        last_career: String::new(),
-        idle: 0,
-        checked_stage: 0,
-        races: 0,
-        wins: 0,
-        losses: 0,
-        shops: 0,
-        shoots: 0,
-        reloads: 0,
-        fruitless_shop: HashMap::new(),
-        explored: HashSet::new(),
-        last_event: None,
-        ending_seen: false,
-        ending_skipped: false,
-        blockers: Vec::new(),
-        race_key: None,
-        shop_kind: None,
-        along: None,
-        race_frames: 0,
-        misses: 0,
-        careful: 0,
-        drive_to: None,
-        style: Style::from_env(),
-        lose_this: false,
-        race_break: None,
-        left_at: HashSet::new(),
-        tries: HashMap::new(),
-        want_switch: false,
-        browse: false,
-        challenge_wait: false,
-        lot_want: None,
-        want_nitrous: false,
-        fruitless_car: String::new(),
-        counts: Default::default(),
-        findings: Vec::new(),
-    };
+    let mut bot = Bot::new(log, Style::from_env());
     game.pacing.clock = Some(0.0);
     if bot.style.seed != 0 {
         // A bot setting: the game's draws (events, rivals) from the seed.
@@ -567,6 +679,16 @@ fn run(game: &mut Game, bot: &mut Bot) -> Result<()> {
             bot.checked_stage = stage;
             bot.say(game, &format!("stage {stage} begun"));
             continue;
+        }
+        if bot.segment.is_some() {
+            segment_look(game, bot);
+            if bot.segment.as_ref().is_some_and(Coverage::complete)
+                && matches!(game.mode, Mode::Explore)
+                && game.sim.scene.is_none()
+                && !game.career_world.dday.running()
+            {
+                break;
+            }
         }
         let done = game.profile.as_ref().is_some_and(|p| p.stage >= 6);
         if done
@@ -875,6 +997,9 @@ enum Goal {
     ChallengeGoal(MarkerTarget, Vec3),
     /// An encounter car challenged (variant `outrun`).
     Outrun,
+    /// A segment's World Map jump: Jump to Garage from the pause, then
+    /// the garage's World Map.
+    WorldMap,
 }
 
 /// The newest open shop of a kind (0 garage, 1 graphics, 2 body, 3
@@ -916,6 +1041,29 @@ fn next_goal(game: &mut Game, bot: &mut Bot) -> Option<Goal> {
         return Some(Goal::Shoot(*h, t.position));
     }
     let stage = p.stage;
+    // A segment's outrun (once, a few tries), as the variant's, after the
+    // stage's first races (the encounters have had their time to come).
+    if stage >= 1
+        && p.intro.is_none()
+        && let Some(c) = bot.segment.as_mut()
+        && c.done.contains_key("street x")
+        && !c.done.contains_key("outrun")
+        && c.outrun_tries < 3
+    {
+        c.outrun_tries += 1;
+        return Some(Goal::Outrun);
+    }
+    // A segment's World Map jump once the map lists open events (stage 2
+    // on, the city's open list filled).
+    if stage >= 2
+        && !p.open.is_empty()
+        && let Some(c) = bot.segment.as_mut()
+        && !c.done.contains_key("world map")
+        && c.jump_tries < 3
+    {
+        c.jump_tries += 1;
+        return Some(Goal::WorldMap);
+    }
     // The variants' side trips.
     if stage >= 1 {
         let (free, cars, cash) = (p.free_slot().is_some(), p.car_slots().len(), p.cash);
@@ -1089,7 +1237,7 @@ fn explore_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         bot.challenge_wait = false;
         bot.say(game, "world challenge: waiting for its clock to run out");
         for _ in 0..4000 {
-            bot.step(game, 0.25)?;
+            bot.step(game, LONG_STEP)?;
             if !matches!(game.mode, Mode::Explore) || game.career_world.challenge.is_none_or(|c| c.state != 1) {
                 break;
             }
@@ -1142,6 +1290,13 @@ fn explore_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
     };
     let (target, at, what) = match goal {
         Goal::Outrun => return outrun(game, bot),
+        Goal::WorldMap => {
+            bot.say(game, "pause: Jump to Garage (for the World Map)");
+            game.mode = game.icon_menu(MenuKind::ExplorePause);
+            bot.steps(game, 6)?;
+            game.act(Action::JumpToGarage, MenuKind::ExplorePause)?;
+            return bot.step(game, DT);
+        }
         Goal::Shop(s, at, what) => (MarkerTarget::Shop(s), at, format!("{what} {}", game.game_data.career.shops[s].name)),
         Goal::Shoot(h, at) => (
             MarkerTarget::Shoot(h),
@@ -1343,6 +1498,9 @@ fn outrun(game: &mut Game, bot: &mut Bot) -> Result<()> {
         bot.step(game, DT)?;
     }
     let result = game.sim.encounters.as_ref().and_then(|e| e.result);
+    if result.is_some() {
+        bot.covered(game, "outrun");
+    }
     let after = game.profile.as_ref().map(|p| (p.cash, p.inbox.entries.len())).unwrap_or_default();
     bot.count(if result.is_some_and(|r| r.0) { "outrun won" } else { "outrun lost" });
     if !ended || result.is_none_or(|r| r.0 != win) {
@@ -1399,6 +1557,23 @@ fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
             r.racers.rivals.len()
         );
         bot.races += 1;
+        if bot.segment.is_some() {
+            let (kind, category) = (e.kind, e.category);
+            match kind {
+                career::EventKind::Circuit => bot.covered(game, "circuit"),
+                career::EventKind::Sprint => bot.covered(game, "sprint"),
+                career::EventKind::Drag => bot.covered(game, "drag"),
+                career::EventKind::Drift => bot.covered(game, "drift"),
+                career::EventKind::StreetX => bot.covered(game, "street x"),
+                _ => {}
+            }
+            if category == career::Category::Url {
+                bot.covered(game, "url");
+            }
+            if bot.segment.as_mut().is_some_and(|c| std::mem::take(&mut c.map_pick)) {
+                bot.covered(game, "world map");
+            }
+        }
         // The variants: lose it, or break off part way.
         let stage = game.profile.as_ref().map_or(0, |p| p.stage);
         bot.lose_this = bot.style.chance("lose", 0.12);
@@ -1479,7 +1654,7 @@ fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
     // A race to lose: the car stands until a rival is home (a drift
     // race: no points added), then goes on as usual.
     if bot.lose_this && r.scoring.drift.is_none() && !r.timing.first_done && bot.race_frames < 2400 {
-        return bot.step(game, 0.25);
+        return bot.step(game, LONG_STEP);
     }
     if let Some(to) = bot.drive_to {
         if r.racers.me.progress() < to && bot.race_frames < bot.race_frames_limit() {
@@ -1565,7 +1740,7 @@ fn race_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         }
     }
     let t = Instant::now();
-    bot.step(game, 0.25)?;
+    bot.step(game, LONG_STEP)?;
     if std::env::var_os("NFSU2_PLAYTHROUGH_DEBUG").is_some() && bot.race_frames % 400 > 390 {
         let pos = game.sim.drive.as_ref().map(|d| d.state.position);
         if let Mode::Race(r) = &game.mode {
@@ -1686,6 +1861,7 @@ fn menu_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
         Menu::Challenge(c) => match c.kind {
             screens::ChallengeDialogKind::Milestone { milestone } => {
                 bot.say(game, &format!("photo shoot dialog {:08X}: Continue", milestone));
+                bot.covered(game, "shoot");
                 bot.shoots += 1;
                 bot.menu(game, Key::Accept)
             }
@@ -1826,6 +2002,9 @@ fn menu_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
                 MenuKind::Sponsor => {
                     let signs: Vec<usize> =
                         (0..actions.len()).filter(|&i| matches!(actions[i], Action::Sign(_))).collect();
+                    if !signs.is_empty() {
+                        bot.covered(game, "sponsor");
+                    }
                     if bot.style.has("sponsor") && !signs.is_empty() {
                         bot.count("sponsor drawn");
                         Some(signs[bot.style.below(signs.len())])
@@ -1909,6 +2088,18 @@ fn menu_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
                     }
                 }
                 MenuKind::Crib if std::mem::take(&mut bot.want_switch) => pick(&|a| matches!(a, Action::CarSelect)),
+                // A segment's World Map jump: from the garage once the map
+                // is offered (stage 2 on).
+                MenuKind::Crib
+                    if actions.contains(&Action::WorldMap)
+                        && game.profile.as_ref().is_some_and(|p| !p.open.is_empty())
+                        && bot.segment.as_ref().is_some_and(|c| !c.done.contains_key("world map") && c.map_tries < 3) =>
+                {
+                    if let Some(c) = bot.segment.as_mut() {
+                        c.map_tries += 1;
+                    }
+                    pick(&|a| matches!(a, Action::WorldMap))
+                }
                 MenuKind::Crib => pick(&|a| matches!(a, Action::Explore)),
                 // A shop's own option menus (rim brands): each open
                 // option in turn, then Back.
@@ -1945,6 +2136,28 @@ fn menu_step(game: &mut Game, bot: &mut Bot) -> Result<()> {
                 );
             }
             Ok(())
+        }
+        // A segment's World Map (from the garage): it lists the finished
+        // stages' events (stage record +0xFC, `world_map_stage`); the
+        // first circuit among them (else the first), Down to it from the
+        // region entry the list opens on, Accept; the race question is
+        // answered Yes.
+        Menu::WorldMap(map) if bot.segment.is_some() => {
+            let kind = |i: usize| game.game_data.career.events[i].kind;
+            let first = map.events.iter().position(|&i| kind(i) == career::EventKind::Circuit);
+            let Some(pick) = first.or((!map.events.is_empty()).then_some(0)) else {
+                bot.say(game, "World Map: no event listed: Back");
+                return bot.menu(game, Key::Back);
+            };
+            let name = game.game_data.career.events[map.events[pick]].name.clone();
+            bot.say(game, &format!("World Map: {name}, Accept"));
+            for _ in 0..=pick {
+                bot.menu(game, Key::Down)?;
+            }
+            if let Some(c) = bot.segment.as_mut() {
+                c.map_pick = true;
+            }
+            bot.menu(game, Key::Accept)
         }
         other => anyhow::bail!(
             "a screen the bot does not know: {}",
@@ -2303,5 +2516,110 @@ pub(crate) fn playthrough_all(seeds: Option<&str>) -> Result<()> {
         dir.display()
     );
     anyhow::ensure!(failed.is_empty(), "seeds {failed:?} did not pass");
+    Ok(())
+}
+
+/// A career segment's look after each bot step: what the screen and the
+/// career show done (the garage, a car lot, a scene, an SMS, a shoot, a
+/// purchase, an autosave).
+fn segment_look(game: &Game, bot: &mut Bot) {
+    match &game.mode {
+        Mode::Menu(Menu::Icons(_, MenuKind::Crib)) => bot.covered(game, "garage"),
+        Mode::Menu(Menu::CarLot(_)) => bot.covered(game, "car lot"),
+        Mode::Menu(Menu::Movie(_)) => bot.covered(game, "scene"),
+        Mode::Menu(Menu::SmsViewer(_) | Menu::SmsMailbox(_)) => bot.covered(game, "sms"),
+        Mode::Menu(Menu::Cover(_)) => bot.covered(game, "shoot"),
+        _ => {}
+    }
+    if game.sim.scene.is_some() {
+        bot.covered(game, "scene");
+    }
+    let Some(p) = game.profile.as_ref() else { return };
+    // A drop of the bank in a shop's screens (not the car lots'): a part,
+    // a package or a paint bought.
+    let last = bot.segment.as_mut().and_then(|c| c.cash.replace(p.cash));
+    if last.is_some_and(|c| p.cash < c)
+        && matches!(&game.mode, Mode::Menu(Menu::Parts(_) | Menu::Icons(..) | Menu::Paint(_) | Menu::BrandSelect(..)))
+    {
+        bot.covered(game, "purchase");
+    }
+    // Autosave on: the save on disk rewritten in free roam after a save
+    // point that asked nothing.
+    if game.settings.autosave && matches!(game.mode, Mode::Explore) {
+        let now = std::fs::read(profiles::file(&profiles::sanitize(&p.name))).ok();
+        let before = bot.segment.as_mut().and_then(|c| std::mem::replace(&mut c.save_seen, now.clone()));
+        if before.is_some() && now.is_some() && before != now {
+            bot.covered(game, "autosave");
+        }
+    }
+}
+
+/// How a career segment ended (`career_segment`).
+pub(crate) struct SegmentEnd {
+    pub(crate) coverage: Coverage,
+    /// Bot steps and the log of the run.
+    pub(crate) steps: u64,
+}
+
+/// A career segment (#784): the bot's fixed path from Start New Career,
+/// with autosave on, until it has done everything [`SEGMENT_COVERS`]
+/// lists, the game stepped in drawn frames of 1/`hz` s (`hooks` after
+/// every tick and frame). The same inputs give the same career at any
+/// `hz`'s own run: the bot's steps are game time, its inputs keyed on
+/// ticks. `log`: the bot's lines are printed (else kept quiet).
+pub(crate) fn career_segment(game: &mut Game, hz: u32, hooks: Option<SegmentHooks>, log: bool) -> Result<SegmentEnd> {
+    anyhow::ensure!(hz > 0 && ob_core::frame_clock::UNITS % i64::from(hz) == 0, "{hz} fps is not a whole number of tick-clock units");
+    // The fixed path (no variants), its draws as `--playthrough` without a seed.
+    let mut bot = Bot::new(None, Style { seed: 0, state: 0xD1B5_4A32_D192_ED03, on: HashSet::new() });
+    bot.quiet = !log;
+    bot.frame_units = Some(ob_core::frame_clock::UNITS / i64::from(hz));
+    bot.hooks = hooks;
+    bot.segment = Some(Coverage::default());
+    game.pacing.clock = Some(0.0);
+    game.settings.autosave = true;
+    // As every scripted mode (`--flow`, `--playthrough`): an icon menu's
+    // accept and Back act at once, here also inside the test binary.
+    let instant = crate::dev::hooks::INSTANT_FORWARD_HERE.replace(true);
+    let r = run(game, &mut bot);
+    crate::dev::hooks::INSTANT_FORWARD_HERE.set(instant);
+    let coverage = bot.segment.take().unwrap_or_default();
+    if let Err(e) = r {
+        anyhow::bail!("career segment at {hz} fps: {e:#} (covered {:?}, missing {:?})", coverage.done, coverage.missing());
+    }
+    anyhow::ensure!(
+        coverage.complete(),
+        "career segment at {hz} fps ended without {:?} (covered {:?})",
+        coverage.missing(),
+        coverage.done
+    );
+    Ok(SegmentEnd { coverage, steps: bot.frames })
+}
+
+/// `--flow career` (#784; the sim gate, scripts/perf/perf.sh): the career
+/// segment ([`career_segment`]) at `NFSU2_CAREER_HZ` drawn frames a second
+/// (default 60), online off. Fails when the game made any network attempt
+/// (`ob_net::network_attempts`); prints the save file's hash and copies it
+/// to `NFSU2_CAREER_SAVE` (a file name) when set, so two builds' saves are
+/// compared byte for byte.
+pub(crate) fn flow_career(game: &mut Game) -> Result<()> {
+    let hz = std::env::var("NFSU2_CAREER_HZ").ok().map_or(Ok(60), |v| v.parse::<u32>()).context("NFSU2_CAREER_HZ")?;
+    let before = ob_net::network_attempts();
+    let t0 = Instant::now();
+    let end = career_segment(game, hz, None, true)?;
+    let attempts = ob_net::network_attempts() - before;
+    let p = game.profile.as_ref().context("the career's profile")?;
+    let save = std::fs::read(profiles::file(&profiles::sanitize(&p.name))).context("the career's save file")?;
+    println!(
+        "career segment at {hz} fps: {} bot steps, covered {:?}; save {} bytes, xxh3 {:016x}; network attempts {attempts} ({:.1} s)",
+        end.steps,
+        end.coverage.done,
+        save.len(),
+        xxhash_rust::xxh3::xxh3_64(&save),
+        t0.elapsed().as_secs_f32()
+    );
+    if let Some(out) = std::env::var_os("NFSU2_CAREER_SAVE") {
+        std::fs::write(&out, &save).with_context(|| format!("writing {}", std::path::Path::new(&out).display()))?;
+    }
+    anyhow::ensure!(attempts == 0, "online off made {attempts} network attempt(s)");
     Ok(())
 }

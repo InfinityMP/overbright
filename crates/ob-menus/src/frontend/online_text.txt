@@ -1,0 +1,44 @@
+# The words of the LAN tab's online screens (the lobby list, its dialogs, the join code box), one per line:
+# key = text. The screens read them by key (`online_text::get`); a key the screens use and this file lacks fails
+# the test `every_key_the_screens_use_is_here`. Words the original's own string table has (the lobby's title, its
+# buttons and columns) are not here: the screens take those from the game's language file.
+#
+# The lobby list (PC_OL_Lobby)
+lobby.join_code = Join code
+lobby.searching = Looking for games on this network ...
+lobby.empty.1 = No games on this network yet.
+lobby.empty.2 = Create Game to host one, or Join code to join a game by its code.
+lobby.racing = Racing
+lobby.pick_row = Pick a game in the list first.
+lobby.search_failed = The search did not run: {why}
+lobby.ping_unknown = -
+#
+# The dialogs over the lobby
+dialog.choose = Host a game on this network, or join one with its code.
+dialog.host = Host Game
+dialog.join = Join Game
+dialog.leave = Leave Game
+dialog.back = Back
+dialog.join_button = Join
+dialog.hosting_code = Hosting a game. Players join with {code}
+dialog.hosting = Hosting a game.
+dialog.joined = You joined a game.
+dialog.no_game = No game is running.
+dialog.code = Join code: {code}
+dialog.code_for = Join {name}. Join code: {code}
+#
+# Create Game (#748): the game name box, and why a game cannot be created with what was picked
+create.name_empty = Type a name for the game first.
+create.name_glyphs = The name has a character the game's font cannot draw.
+create.refused = This game cannot be created: {why}
+create.no_track = your game does not have this track.
+create.not_for_mode = this track does not run that race mode.
+create.no_reverse = this track does not run the other way.
+create.mode = that race mode is not raced in a lobby yet.
+create.laps = the laps are out of range for this race mode.
+create.players = a game takes 2 to 8 players.
+create.other = {why}.
+#
+# The Game Room's player options (#750): the local Mute hides a player's chat on this game only.
+room.mute = Mute Chat
+room.unmute = Unmute Chat

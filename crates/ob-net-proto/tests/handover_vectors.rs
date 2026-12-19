@@ -77,7 +77,8 @@ const GOLDEN: &[(&str, &str)] = &[
 
 #[test]
 fn handover_wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 3);
+    // Version 4 (the lobby) kept these layouts: the handover messages are unchanged.
+    assert!(PROTOCOL_VERSION >= 3 && PROTOCOL_VERSION <= 4);
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
         for (n, b) in &v {

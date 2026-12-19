@@ -26,16 +26,20 @@ in **Join a game** mode. The first player in the room is its host: that game's f
 | `--game-dir DIR` | none (or `OVERBRIGHT_SERVER_GAME_DIR`) | The folder of your own copy of the game: the server then has track data ([The server's game data](operator-data.md)). A bad folder is a plain error and the server does not start. |
 | `--identity FILE` | none | Keeps the server's key and certificate in FILE (made if missing) and the room code (room part and secret) in `FILE.secret`, so the codes stay the same across restarts (a renewed code is written there). Without it every start makes a new key and a new code. |
 | `--no-long-codes` | off | A long code (pinned certificate) then only takes a dropped player's slot back with its resume token. Without this option long codes join as new players without the secret, so anybody who can reach the server can join; use it when the room code's secret should protect the server. |
+| `--name TEXT` | none | The server's name in the answer to the server-info query (up to 24 characters the game's font draws: Latin letters with accents, digits, punctuation; no space at either end). The query says nothing else about you. |
+| `--no-query` | off | Do not answer the server-info query and do not offer its feature bit. Players' Servers screen then shows "no answer" for this server until they join. |
 | `--max-players N` | 64 | Most players connected at once. |
 | `--room-capacity N` | 8 | Most players in a room. 8 is also the highest: a race grid has eight slots, so the server refuses a larger value at start and a room never takes a ninth player (the joining game says "the room is full (8 players at most)"). `--max-players` counts all rooms together. |
 | `--countdown SECS` | 14 | Seconds from "everyone is ready" to the green. A game plays the sprint's start scene and countdown (about 11 s) before the green, so a value under about 12 starts the race late. Range 1 to 120. |
+| `--no-chat` | off | Offer no typed chat: the hello leaves the `CHAT` feature bit out and every chat line is refused. With chat on, a room's host can mute players; the server relays a line and keeps none ([room protocol, Chat](room-protocol.md#chat-version-4-the-chat-feature-bit)). |
+| `--chat-ban FINGERPRINT` | none | Refuse chat from the key with this fingerprint (four groups of four hex digits, as the log writes it when the key tries to chat or is muted); repeat for more keys. The player can still race. A player with a new key is a new player. |
 
 Nothing is stored except the identity file (a verified-play server also keeps its store, below). Logging follows `RUST_LOG` (default `info`).
 
 ## Network
 
-- UDP only (QUIC). Open or forward the chosen port; nothing else is needed.
-- The certificate is self-signed. A short code proves the server by a secret (SPAKE2 whose confirmations cover the TLS session's exported key and the certificate: `crates/ob-net/src/pake.rs`; new connections are rate-limited per address, 3 wrong tries per address, and after 5 wrong tries in all the code is renewed while the players in stay; see [How the code keeps the wrong host out](../playing/online.md#how-the-code-keeps-the-wrong-host-out)); a 0.10.0 long code carries the certificate's fingerprint and the client accepts only that one. UDP port 27021 answers the local network's "who hosts room R" broadcast with the listening port, for the current room part only.
+- UDP only (QUIC). Open or forward the chosen port; nothing else is needed. The same port also answers the server-info query (a single padded UDP packet, rate limited per address, never answered with more bytes than it was asked with: [the room protocol](room-protocol.md#the-server-info-query-version-4-feature-server_query)); `--no-query` turns that off.
+- The certificate is self-signed. A short code proves the server by a secret (SPAKE2 whose confirmations cover the TLS session's exported key and the certificate: `crates/ob-net/src/pake.rs`; new connections are rate-limited per address, 3 wrong tries per address, and after 5 wrong tries in all the code is renewed while the players in stay; see [How the code keeps the wrong host out](../playing/online.md#how-the-code-keeps-the-wrong-host-out)); a 0.10.0 long code carries the certificate's fingerprint and the client accepts only that one. UDP port 27021 answers the local network's "who hosts room R" broadcast with the listening port, for the current room part only, and the lobby query with the room's lobby game (name, mode, track, racers, state; #744); both answers go to private addresses only, are rate limited and never larger than the question ([room-protocol.md](room-protocol.md#the-local-networks-questions-port-27021)).
 - A join has a step budget, not one fixed time: `ServerConfig::hello_timeout_us` (default 5 s) is how long each step (QUIC handshake, the code's proof, the hello and join) may take, plus 8 round trips of the joiner's measured link; each completed step starts a fresh budget, so a slow or lossy link that keeps progressing is not cut off, while a joiner that stalls is dropped after about one step. The QUIC handshake, whose link is not measured yet, gets three steps. `ServerConfig::join_cap_us` (default 30 s) caps the whole join however well the steps go. Per-address handshake limits are unchanged. The client waits to match: `ClientOptions::connect_timeout` defaults to `ob_net::CONNECT_TIMEOUT` (30 s, the cap) for each wait while the link keeps progressing, a host that does not answer at all is given up on after QUIC's idle timeout (6 s) with "could not reach the host", and dropping the client while it connects cancels at once. The game's host (`ServerConfig::default()`) uses the same numbers; the meeting server and relay forward packets or answer lookups and have their own limits.
 - The server keeps its own clock; clients sync to it, and the sprint's go time and finish times are on it. A
   finish is accepted when its reported time is within a drift allowance of the server's own measure
@@ -52,7 +56,15 @@ Nothing is stored except the identity file (a verified-play server also keeps it
   driver) sends `DidNotFinish`: accepted from the countdown on, once per racer, and listed as `FinishStatus::DidNotFinish`
   with no value, after the finishers in the order the reports came. With everybody out before the green and a
   `DidNotFinish` among them the room gets results; with only leavers it is cancelled as before.
-  A build speaking another protocol version is refused at the hello with the server's version.
+  A build speaking another protocol version is refused at the hello with the server's version; the game's dialog says
+  which side is older.
+- The lobby (protocol version 4, #743; the full rules in [the room protocol](room-protocol.md#the-lobby-version-4)):
+  the host stages a game (`StageSetup`: name, race, 2 to 8 players, open or by code), players mark themselves ready
+  (`SetReady`), the host's `Start` counts down in 1/60 s ticks (`lobby_countdown_ticks`, default 300) and then loads
+  the staged race for the ready players. The room state carries each player's slot (0 to 7) and lobby state (not
+  ready, ready, loading, racing, results). With track data the staged track must be one the server has and one that
+  runs the mode (the Quick Race list's flags). Lobby messages share a per-player allowance (`lobby_burst`,
+  `lobby_window_us`). A host's handover does not carry the lobby: a successor's room comes back without it (#751).
 - Plausibility checks (#724) run on the poses a racer sends while a race runs, on the server's own clock (the
   moment a pose arrived), and need no track data. A pose claiming more than `max_speed_mps` (150) is flagged; so is a
   car farther from its reference position than `max_speed_mps` times the time passed plus `jump_slack_m` (30 m)

@@ -28,6 +28,10 @@ impl Game {
         if key == Key::Start && self.pause_start()? {
             return Ok(());
         }
+        // The Game Room's Mute (#757): no menu sound, and the room takes the key itself.
+        if key == Key::Button3 && matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
+            return self.lan_room_key(key, now);
+        }
         if !self.menu_key_sound(key) {
             return Ok(());
         }
@@ -96,6 +100,10 @@ impl Game {
             // clears the search timer); Back from the list goes to UI_Main
             // (0x4FB740: the network closed, 0x5031B0(0)).
             Menu::LanServers(..) => self.lan_servers_key(key)?,
+            Menu::LanOnline(..) => self.lan_online_key(key, now)?,
+            Menu::LanLobby(..) => self.lan_lobby_key(key, now)?,
+            Menu::LobbyResults(..) => self.lobby_results_key(key, now)?,
+            Menu::LanRoom(..) => self.lan_room_key(key, now)?,
             Menu::TrialBoard(..) => self.trial_board_key(key)?,
             // Credits (0x4B87B0): Back → UI_OptionsMain.
             Menu::Credits(..) => self.credits_key(key)?,

@@ -723,7 +723,8 @@ mod tests {
                 RowId::PadSafeBind,
                 RowId::PadSticksQuit,
                 RowId::PadPauseControls,
-                RowId::PadStickShift
+                RowId::PadStickShift,
+                RowId::PadTextEntry
             ]
         );
         let value = |s: &Settings| qol_rows(s).into_iter().find(|r| r.id == RowId::ListsOpenInstalled).unwrap().value;

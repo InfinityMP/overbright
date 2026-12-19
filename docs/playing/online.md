@@ -11,6 +11,12 @@ writes no online files and the game plays exactly as without this feature. It is
 
 - The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
+- What the others are doing, in a small tag under their name: **Career race** or **Paused** over their car; **In a
+  shop** or **In a scene** where they went in, with no car there (a player in a shop, the garage, a car lot or a scene
+  is not drawn, and has no lights, sound or minimap dot). When a player jumps (the World Map, Jump to Garage, a
+  restart), their car appears at the new place at once instead of sliding across the map.
+- Your own career races look and sound as offline: while you race one, the other players, their names and their
+  minimap dots are not shown. They are back as soon as you are in free roam again.
 - A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
   picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
@@ -46,6 +52,14 @@ writes no online files and the game plays exactly as without this feature. It is
 
 The connection is encrypted, and a game only plays with the host whose code it was given. How that works, in plain
 words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-wrong-host-out).
+
+## What others can see
+
+Your player name, your car and your IP address are visible to the host and to anyone in the same lobby. A server or rendezvous host also sees your address. The Overbright project runs no server.
+
+What you say in a room's chat is visible to everyone in the room and to the server's operator, and is not kept beyond the session unless you turn on **Keep chat log** (see [Chat](#chat)).
+
+The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
 
 ## Host a game
 
@@ -97,9 +111,123 @@ words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-
 5. If your group runs a meeting server, type its address into **Meeting server** (the same one the host used) and
    paste the host's **room code**. Press **Play**, then start free roam. You see the host and the other players there.
    When the host picks a race, your game loads it and the race starts on its own. If you are busy (in a career race,
-   a shop or a scene) when it is picked, you sit that one out and join the next from free roam.
+   a shop or a scene) when it is picked, you sit that one out and join the next from free roam. A note says why ("you
+   are in a career race, so you sit this one out"); your career race goes on exactly as it would offline. The host and
+   the others see a note too ("Mia is in a career race"), and their race starts without waiting for you.
 
 To play offline again, switch **Online play** off on the same page.
+
+## Host or join from the game's LAN tab
+
+With **Online play** switched on in the launcher, the game's own **LAN** tab can host and join too, with the same
+choices: your name, the meeting server and the router setting come from the Online page. With it off (the default)
+the LAN tab is the original's, and the game opens no connection.
+
+1. Start the game from the launcher with Online play on (whatever Mode is set to; the game then also starts that room,
+   as before).
+2. Open **LAN** on the main menu. The tab is the original's own **LAN Lobby**: the games on your network, with their
+   name, type, racers, course and how fast their host answered (Connection). A lock marks a game that needs its join
+   code; a game whose race is on reads **Racing** under Racers. Only games on a track your game has are listed, and the
+   list never shows who is in a game, only how many. Opening the tab asks your network once; **Refresh** asks again.
+3. The buttons along the top: **Create Game** sets up a game and hosts it, then shows the code to give out. Its screens
+   are the original game's own: the **Game name** box (it starts with the name you go by online; type another if you
+   like), **Race Mode Select** (Circuit, Sprint, URL or Street X), **Track Select** (only the tracks your game has that
+   run that mode, as in Quick Race) and **Race Mode Options**: **Access** (Open, or Join Code: the list shows a lock and
+   players need your join code), Track Direction and Laps where the race has them, and **Maximum Players** (2 to 8, 4 at
+   first). **Continue** hosts the game; something your game cannot run (a track it lacks, a track that does not run the
+   mode) is refused with a message saying why, and nothing starts. **Back** goes one screen back each time, from the
+   name box to the lobby. The track, laps and direction you pick are kept as your Quick Race choices for that mode.
+   **Join Game** (or **Select** on a game in the list) asks for that game's join code: type or paste it (with Settings →
+   Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a pad's Select for the
+   on-screen keys; off, typing only, as in the profile name box), then **Join**. **Join code** asks for a code without
+   a game picked: a room code finds its host on your network, a code with an address goes straight to it.
+4. The first time a profile hosts or joins, a note says what others can see first; **Continue** goes on, **Back**
+   returns to the lobby (or the code) with nothing started.
+5. Hosting or joining opens the **Game Room** (below). Back in the lobby, a game you are still in shows in a dialog
+   with **Leave Game**.
+
+The arrow keys, the d-pad and the mouse move between the buttons and the list (Down goes into the list, Up from its top
+back to the buttons); **Select** / Enter or a click presses a button or picks a game; the wheel scrolls the list.
+
+Good to know in the lobby:
+
+- **Codes**: a wrong code is refused with a message; after three wrong codes from your address the host tells you how
+  long to wait ([When something does not work](#when-something-does-not-work)). A game with another online version is
+  refused with a message that says which side is older. A full room says "the room is full (8 players at most)", and a
+  host that has gone away shows as a stale row, then drops off the list.
+- **Busy players**: if you are in a career race, a shop or a scene when the host starts a race, you sit that one out: a
+  note says why, your career carries on as offline, and the host and the others see who is busy and why
+  ([Join a game](#join-a-game)). Event Results lists those players below the racers with what they were doing.
+- **Online off**: with Online play off the LAN tab is the original's own server search: no lobby, no Create Game, nothing
+  stored and no network connection.
+
+There is **one session at a time**, whichever entry started it. If the launcher's Play already started your game as host
+or joiner, the LAN tab shows that and Create Game and Join Game are refused, naming who holds the session; if you started one in the LAN tab, the
+launcher's Online page shows it ("A game started from the game menu is hosting a game") and its Play starts the game
+without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
+crashed is let go of after ten seconds.
+
+## The Game Room
+
+The original game's own room screen, **Created Game Room**, for the game you host or joined:
+
+- **Left**: the top button, then one row per player in their place on the grid: the name, the car and a light: green
+  when the player is ready, red when not. The host's row is marked by an arrow and its light is always green. Rows up to
+  the game's size read **OPEN SLOT**; with seven or eight players the rows scroll.
+- **Right**: the game's **Game Mode**, **Track**, **Track Direction** and **Laps** (N/A for a race without laps), then the
+  **Car** and **Connection** of the player whose row is selected.
+- **Your car**: **Select** on your own row opens the Quick Race car select with the stock cars (no customized cars, no
+  car from a career). The car you pick shows on your row in every player's room; **Back** keeps the one you had.
+- **Ready**: a guest's top button is **Ready**; pressed, it reads **Cancel Ready** and the light turns green. The host's
+  button is **Start Race**: it stays grey until every other player is ready.
+- **Start**: the host's Start Race starts the room's countdown ("Race Countdown: 5", 4, ...); when it runs out the race
+  loads for every ready player. A guest who presses Cancel Ready stops it; the next Start Race starts it again from the
+  beginning. The countdown and the race's start run on the game's 1/60 s steps, so they come at the same moment at any
+  frame rate.
+- **Player options**: **Select** on another player's row opens the original's options panel. The host's has **Kick
+  Player**: that player is taken out of the room and sees "The host has removed you from the game."; they cannot come
+  back under that name while the room lasts.
+  Everybody has **Mute Chat** (**Unmute Chat** once muted), the same mute as the chat's **Mute** button: the host's
+  mutes the player for the whole room, a guest's hides that player's lines on the guest's own game only.
+- **Changing the game** (host): Select on your own row opens **Select Car** and **Online Race Mode Options**. The second
+  runs Create Game's screens again (name, mode, track, options) with the game as it is; Continue on the options changes
+  the game for everybody, Back on the name box leaves it as it was. A changed race takes every Ready mark back, so
+  everybody confirms the new one. Not while the countdown runs.
+- **Leaving**: **Back** asks first ("Leaving this room now will end this game session" for the host, "Are you sure you
+  want to exit this game session?" for a guest; **Cancel** is selected). A guest who is ready presses Cancel Ready
+  first. Leaving, or a host that goes away, brings you back to the lobby.
+- **After the race**: a finished race (or one you did not finish) shows Event Results, and **Continue** takes you to
+  the LAN Lobby. A race that is cancelled or does not load ends your game session too: you are back on the LAN Lobby
+  with the reason on its list.
+
+### Chat
+
+Under the player list a chat box shows what the players of the room say, with a line when somebody joins or leaves. It is
+there only when the server offers chat (a server run with `--no-chat` offers none: the room then has no chat box at
+all). The words and everything about who says them are other players' text, so the box only draws what the game's own
+font can draw: no control characters, no `^`, 120 characters to a line, 24 to a name, the last 200 lines kept.
+
+- **Keyboard**: **Tab** (or a click on the box) puts the typing in the box; every key is then a letter, **Enter** sends,
+  **Esc** leaves the box (the typed text stays), **Page Up / Page Down** or the wheel over the box scroll the history.
+- **Pad**: **Button 1** (the pad's customise button, **C** on the keyboard) opens the on-screen keys (no setting needed
+  for these in chat): the d-pad moves, **Select** types a key, the top button erases, **Done** sends, **Back** closes the
+  keys and keeps the text. The shoulder buttons scroll the history. **Mouse**: a click on the box shows the focus, a
+  second one the keys.
+- **Mute**: on another player's row, **Button 3** (the pad's fourth button, **.** on the keyboard). As the host it
+  mutes the player for the whole room (the server then drops their lines, and the player is told); as a guest it hides
+  that player's lines for you alone. The row reads "(muted)"; the same button undoes it. The player options' **Mute
+  Chat** does the same.
+- **Too fast**: the server limits each player to four lines in eight seconds; a refused line shows a note in the box.
+- **Privacy**: what you say is visible to everyone in the room and to the server's operator. Nothing keeps it beyond
+  the session unless you switch on **Keep chat log** in the launcher's Online page (off by default): the game then
+  writes each line, join and leave of the session into one text file on your computer
+  (`chat-logs/chat-<time>.txt` beside your online identity file). With it off the game writes no file and makes no
+  folder. The server keeps no line: it relays it and forgets it.
+
+The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
+button or opens a row's options (Back closes them); the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
+retail-only panels are not shown: they showed EA's online ranks. A race run from the room uses the car shown on your
+row as a stock car; it never writes your career save.
 
 ## The connection status
 
@@ -189,12 +317,32 @@ connection only to give a dropped player its slot back: knowing the fingerprint 
 fingerprint is no secret (every game that connects sees the certificate).
 
 **Other versions.** The exchange starts with the protocol version. A game of another version is refused with words
-that say both players need the same version, and that costs no try.
+that say which side is older (this game, or the host), and that costs no try.
 
 **On the same network.** A joiner who has only the room code asks the local network who hosts that room (a UDP
 broadcast on port 27021 with the room part). Only the host of that room answers, with its port and nothing else; the
 answer is never larger than the question. The joiner then proves the secret to it as above, so an answer from a
 wrong machine only costs the joiner a refused connection.
+
+**Games on this network.** A game opening the lobby list asks the local network once which lobby games are there (a
+UDP broadcast on port 27021, the same port). A host answers only while it hosts a lobby game, and only with the
+game's name, its mode, its track, how many racers are in it and how many it takes, whether it waits, counts down or
+races, and whether it needs the join code: no player's name, no code, no secret. Every answer is checked before the
+list shows it (the name follows the same rule as player names, an unknown mode or a number out of range drops the
+answer). The answer is never larger than the question, it goes only to addresses of a local network (never to an
+address on the internet, even when the port is reachable from there), and a host answers each address a few times
+and then about once a second, so a flood of questions cannot turn a host into a flood of answers. Overbright's
+questions are its own: the original game's LAN search uses UDP port 9999 with packets of its own, and the two never
+answer each other.
+
+**The Windows firewall.** The first time the game hosts or looks for games on the network, Windows may show
+"Windows Defender Firewall has blocked some features of this app" for the game, with the boxes **Private networks**
+and **Public networks** and the buttons **Allow access** and **Cancel**. Tick **Private networks** (your home or LAN
+party network), leave **Public networks** unticked, and press **Allow access**. With **Cancel** other games on the
+network cannot find or reach this one; you can still join others by their code with the address. Windows shows it
+once; to change the answer later, open **Windows Security > Firewall & network protection > Allow an app through
+firewall**. (The wording is Windows' own and can differ between Windows versions; checking it on real Windows is
+tracked in #691.)
 
 **Long codes of 0.10.0.** Codes of 39 characters (IPv4) hold the host's key fingerprint and no secret. They prove the
 host, not the joiner: whoever can reach a host that takes long codes may join, as in 0.10.0. A game that hosts does
@@ -234,6 +382,11 @@ changes:
   for it until then.
 - The new host judges times on a clock that goes on from the old host's, so a time is the same at any frame rate.
 - Players removed for flagged results by the old host are not barred any more at the new one.
+
+**Your career save is never at risk.** Whatever happens to the connection (the host leaves, the server stops, your
+network drops or stalls) while you are in free roam, a career race, a shop or an autosave, your game stays where you
+are and saves exactly as it would offline: the save is written at once on your own machine and never waits for the
+network. If the room cannot carry on, the status line says why and you play on offline.
 
 **Limits.**
 
@@ -359,7 +512,8 @@ be driven. A result that fails is marked **(flagged)** in the results list, and 
 session (three by default) the server removes that player from the room. The host can let the player back in from the pause menu
 (**Let Player Back In**). A player who is busy when a race is picked (in a
 career race, a shop, the garage or a scene) is never pulled into it: that game sits the race out and joins the
-next one from free roam.
+next one from free roam. Each game tells the room what its player is doing, so the room's race does not wait for a
+busy player, the others are told who sat out and why, and the results list only the players who raced.
 
 ## Good to know
 
@@ -371,8 +525,8 @@ next one from free roam.
   which only matters when many players share one public address.
 - A game that has not been joined by anybody else has nobody to take over: when the host leaves a room of one,
   the session simply ends.
-- All players need a release with the same online protocol; a game with another one is refused with a message
-  that names the server's version.
+- All players need a release with the same online protocol (0.13 speaks version 4; 0.12 spoke 3); a game with
+  another one is refused with a message that says which side is older and needs the update.
 - Behind routers that change the port for each destination (symmetric routers) or a provider that shares one
   public address among many customers (carrier-grade NAT), hole punching cannot work. Those players are carried by
   the meeting server's relay, still encrypted end to end; with **Relay as a last resort** off they cannot join.
@@ -399,13 +553,13 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- The list of games on your network, and lobby races started from the game's LAN tab: #717, #6 (0.13). A list of
-  servers, Quick match and an Online tab: #738.
+- Lobby races started from the game's LAN tab (Create Game's own screens, the Game Room, the race and back): #748–#752.
+  Every game in the list asks for its join code today, open or not. A list of servers, Quick match and an Online tab:
+  #738.
 - Many players at once, beyond eight: #793, #794.
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are
   not verified.
-- Text chat in the game: #756, #757.
 - No collisions between players, no spectating, no voice chat, no shared traffic and no PCP or IPv6 port
   opening: #616.
 
@@ -425,9 +579,10 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 - **"the join code has a typo"**: copy the code again; it is checked for typing errors.
 - **"the code is wrong"**: the secret was wrong (a typo the check did not catch), the host started a new game since,
   or somebody tried too many wrong codes and the host's game made a new one. Ask the host for the current code.
-- **"the host is not taking tries from here right now"**: three wrong codes came from your address; wait ten minutes
-  and use the host's current code.
-- **"the host runs another Overbright version"**: both players need the same release.
+- **"the host is not taking tries from here right now"**: three wrong codes came from your address; the message says
+  how long to wait (ten minutes after the last wrong try). Then use the host's current code.
+- **"This game is older than the host"** or **"The host is older than this game"** (from 0.13 on; older releases
+  say "the host runs another Overbright version"): both players need the same release; the older side updates.
 - **"no game with this room code is hosting on this network"**: the host is not on the same network, or its game is
   not running yet. Use the code with the address.
 - **Paste does nothing**: the page says why. Type the code, or install `wl-clipboard` (Wayland) or `xclip` (X11).
@@ -455,6 +610,16 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
   `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
+- What others see (#785): each pose carries its sender's activity (`Pose::activity`, handed to `ob_presence` as
+  `PoseSample::activity` with the pose, so a drawn pose always has the activity of its own epoch). `online_presence`'s
+  `seen_as` turns it into the tag and the hidden car; `RemoteCars::step_at` shows nobody during the local player's own
+  career race (`online_doing() == CareerRace`). The sender bumps the epoch on an activity change and on any place its
+  speed could not have reached since the last pose (2 m of slack; in the room's own race the old 20 m rule, since the
+  server counts every epoch change as a reset). Tests: `ob-presence`
+  `a_jump_snaps_and_never_glides_at_any_frame_rate`, the game's
+  `each_activity_is_tagged_hidden_in_shops_and_scenes_and_nobody_shows_in_the_own_race`,
+  `a_jump_reaches_the_other_player_as_a_snap_never_a_glide` (loopback) and the #784 equivalence test, which also
+  counts remote draws in the career race (zero) and in free roam. Shot: `online_tags` (in the resolution matrix).
 - Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,

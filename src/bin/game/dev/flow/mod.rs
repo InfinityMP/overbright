@@ -3,6 +3,7 @@ use crate::*;
 pub(crate) mod common;
 pub(crate) mod engine;
 pub(crate) mod intro_nag;
+pub(crate) mod lan_lobby;
 pub(crate) mod lift;
 pub(crate) mod online;
 pub(crate) mod outrun;
@@ -26,6 +27,12 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
     use common::flow_tap as tap;
     if what == "online" {
         return online::flow_online(game);
+    }
+    if what == "lan-lobby" {
+        return lan_lobby::flow_lan_lobby(game);
+    }
+    if what == "career" {
+        return super::playthrough::flow_career(game);
     }
     if what == "parity" {
         let plan = std::env::args().nth(3).context("--flow parity <plan> (tools/parity/parity.py writes it)")?;
@@ -52,7 +59,7 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
                 | "scenes"
                 | "movie"
         ),
-        "flows: newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes, movie"
+        "flows: career, newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes, movie"
     );
     if let Some(r) = super::rate::name() {
         println!("rate run: schedule {r}");

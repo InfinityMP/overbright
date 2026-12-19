@@ -8,7 +8,7 @@ crates/ob-asset-format/src/graduate.rs	6	the import and the base set itself (the
 crates/ob-asset-format/src/import.rs	8	the import and the base set itself (the game folder is the import's source)
 crates/ob-asset-format/src/modpack.rs	4	the player's packs, mods and importers (user-chosen paths)
 crates/ob-asset-format/src/modpack/items.rs	2	the player's packs, mods and importers (user-chosen paths)
-crates/ob-asset-format/src/mount.rs	7	the import and the base set itself (the game folder is the import's source), and the game-folder stamps the mount keeps in the cache folder
+crates/ob-asset-format/src/mount.rs	6	the import and the base set itself (the game folder is the import's source), and the game-folder stamps the mount keeps in the cache folder
 crates/ob-asset-format/src/records.rs	1	the player's packs, mods and importers (user-chosen paths)
 crates/ob-core/src/cache/bytes.rs	2	the layer's own folder side or its stamp/cache files
 crates/ob-core/src/cache/file.rs	2	the asset cache, shader cache and cache verification (own data)
@@ -100,6 +100,7 @@ crates/ob-assets/src/engine_sounds.rs	2	the player's packs, mods and importers (
 crates/ob-audio/src/audio/trax/own.rs	6	the program's own data: settings, saves, logs, launcher state, the player's folders (the own-music folder)
 crates/ob-asset-format/src/cooked.rs	1	the asset cache and shader cache (own data: the cooked entries)
 src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tables and strings files, read only in a run started with --studio-link
+crates/ob-net/src/chat_log.rs	1	own data: the chat log the player switched on (Keep chat log, #757), appended in the game's data folder; nothing is opened while it is off
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
@@ -115,3 +116,4 @@ crates/ob-assets/src/media/audio.rs	2	the player's mod packs (user-chosen paths)
 crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
+crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders

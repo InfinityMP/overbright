@@ -6,7 +6,7 @@ use crate::stats::NetStats;
 use crate::{JoinCode, LinkProfile, NetError};
 use ob_net_proto::codec::{decode_control, decode_datagram, encode_control, encode_datagram};
 use ob_net_proto::*;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc as tmpsc;
@@ -44,6 +44,11 @@ pub struct ClientOptions {
     /// of). Checked before anything is sent; a short or room code's secret proves the host too, but a secret is
     /// known to every player in the room, so a player could pose as the successor with it: the pin is what stops that.
     pub pin: Option<[u8; crate::FINGERPRINT_LEN]>,
+    /// Take typed chat ([`features::CHAT`]) when the server offers it. Off by default: a game asks for it.
+    pub chat: bool,
+    /// The key to chat under (its proof for this connection is sent after the join). `None`: a key made for this
+    /// client alone, in memory, so mutes and bans by key last only as long as the client.
+    pub chat_key: Option<Arc<crate::player_key::PlayerKey>>,
 }
 
 /// A room code joined through a meeting server.
@@ -57,7 +62,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, chat_key: None }
     }
 }
 
@@ -106,6 +111,10 @@ pub(crate) struct Shared {
     secret: Option<crate::Secret>,
     /// The meeting server this client found the host through.
     meet: Option<Meet>,
+    /// The features the server's hello offered.
+    server_features: AtomicU32,
+    /// The features both the server and this client's join have (set when the join is sent).
+    features: AtomicU32,
 }
 
 /// What the server told this client about the host's handover.
@@ -178,6 +187,8 @@ impl Client {
                 (crate::Auth::Fingerprint(_), None) => None,
             },
             meet: opts.meet,
+            server_features: AtomicU32::new(0),
+            features: AtomicU32::new(0),
         });
         let (cmd, cmd_rx) = tmpsc::unbounded_channel();
         let (ev_tx, ev_rx) = mpsc::channel();
@@ -225,6 +236,42 @@ impl Client {
 
     pub fn say(&self, phrase: u16) {
         self.send(ClientMsg::Say { phrase });
+    }
+
+    /// The features the server's hello offered (0 until it said hello).
+    pub fn server_features(&self) -> u32 {
+        self.shared.server_features.load(Ordering::Relaxed)
+    }
+
+    /// The features both this client and the server have: what may be used (0 until the join was sent).
+    pub fn features(&self) -> u32 {
+        self.shared.features.load(Ordering::Relaxed)
+    }
+
+    /// Typed chat is on: the server offers it and this client took it ([`ClientOptions::chat`]).
+    pub fn chat_on(&self) -> bool {
+        self.features() & features::CHAT != 0
+    }
+
+    /// Sends what the player typed as a chat line, cleaned first ([`chat_clean`]: only characters the native font
+    /// draws, one line, at most [`limits::CHAT_CHARS`]). `false`: chat is not on, or nothing was left to send. The
+    /// server answers with the line ([`ServerMsg::Chat`]) or why not ([`ServerMsg::ChatRefused`]).
+    pub fn chat(&self, typed: &str) -> bool {
+        let text = chat_clean(typed);
+        if !self.chat_on() || text.is_empty() {
+            return false;
+        }
+        self.send(ClientMsg::Chat { text });
+        true
+    }
+
+    /// Host: mutes or unmutes another player's chat for the whole room. `false`: chat is not on.
+    pub fn chat_mute(&self, player: u32, muted: bool) -> bool {
+        if !self.chat_on() {
+            return false;
+        }
+        self.send(ClientMsg::ChatMute { player, muted });
+        true
     }
 
     /// Host: pick the race everybody loads.
@@ -450,6 +497,7 @@ async fn run(
     let mut slow_pings_from = Instant::now();
     let mut pose_dgrams = 0u64;
     let mut result: Result<(), String> = Ok(());
+    let mut chat_key = opts.chat_key.clone();
 
     'main: loop {
         tokio::select! {
@@ -489,11 +537,23 @@ async fn run(
                             Ok(Some(p)) => match decode_control::<ServerMsg>(&p) {
                                 Ok(m) => {
                                     match &m {
-                                        ServerMsg::Hello { server_time_us, pose_hz, .. } => {
+                                        ServerMsg::Hello { server_time_us, pose_hz, features: offered, .. } => {
                                             let l = sh.origin.elapsed().as_micros() as u64;
                                             lock(&sh.clock).note_hello(*server_time_us, l);
                                             sh.pose_hz.store((*pose_hz).clamp(1, 120), Ordering::Relaxed);
-                                            let j = ClientMsg::Join { room: join.room.clone(), profile: join.profile.clone(), resume: join.resume };
+                                            // A feature is used only when both sides have its bit.
+                                            let mut take = features::THIS_BUILD;
+                                            if !opts.chat {
+                                                take &= !features::CHAT;
+                                            }
+                                            sh.server_features.store(*offered, Ordering::Relaxed);
+                                            sh.features.store(take & *offered, Ordering::Relaxed);
+                                            let j = ClientMsg::Join {
+                                                room: join.room.clone(),
+                                                profile: join.profile.clone(),
+                                                resume: join.resume,
+                                                features: take,
+                                            };
                                             if let Err(e) = write_frame(&mut send, &j).await {
                                                 result = Err(e);
                                                 break 'main;
@@ -506,6 +566,20 @@ async fn run(
                                                 if let Err(e) = write_frame(&mut send, &ClientMsg::Reach(r)).await {
                                                     result = Err(e);
                                                     break 'main;
+                                                }
+                                            }
+                                            // Chat: prove the key for this connection before the first line.
+                                            if sh.features.load(Ordering::Relaxed) & features::CHAT != 0 {
+                                                if chat_key.is_none() {
+                                                    chat_key = crate::player_key::PlayerKey::generate().ok().map(Arc::new);
+                                                }
+                                                let proof = chat_key.as_ref().zip(crate::player_key::room_binding(&conn));
+                                                if let Some((k, b)) = proof {
+                                                    let m = ClientMsg::ChatKey(crate::player_key::prove_room_key(k, &b));
+                                                    if let Err(e) = write_frame(&mut send, &m).await {
+                                                        result = Err(e);
+                                                        break 'main;
+                                                    }
                                                 }
                                             }
                                         }

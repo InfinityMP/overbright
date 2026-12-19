@@ -46,6 +46,7 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("explore", explore),
     Target::name("race", explore),
     Target::name("online_roam", online_roam),
+    Target::name("online_tags", online_tags),
     Target::name("online_results", online_results),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
@@ -1217,10 +1218,32 @@ pub(super) fn online_roam(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let own = d.car.car_type.name.clone();
     let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(2).collect();
     anyhow::ensure!(cars.len() == 2, "two other car types");
-    game.online.shot_feed(&cars, origin, fwd, side, 2.0);
+    game.online.shot_feed(&cars, &[], origin, fwd, side, 2.0);
     let root = game.game_data.root.clone();
     game.online.load_models_now(&root);
     anyhow::ensure!(game.online.drawn().count() == 2, "both remote cars drawn");
+    Ok(mode)
+}
+
+/// `online_tags` (#785): free roam with four remote players from a bot feed, one in each activity others are told
+/// about: a career race and paused (their cars drawn with the tag under the name), in a shop and in a scene (no car,
+/// only the name and tag where they went in).
+pub(super) fn online_tags(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_net_proto::Activity;
+    let mode = explore(game, cx)?;
+    let d = game.sim.drive.as_ref().context("the drive")?;
+    let (origin, fwd, side) = (d.state.position, d.state.orientation * Vec3::X, d.state.orientation * Vec3::Y);
+    let own = d.car.car_type.name.clone();
+    let cars: Vec<String> = game.game_data.car_types.iter().map(|t| t.name.clone()).filter(|n| *n != own).take(4).collect();
+    anyhow::ensure!(cars.len() == 4, "four other car types");
+    let doing = [Activity::CareerRace, Activity::Paused, Activity::Shop, Activity::Scene];
+    game.online.shot_feed(&cars, &doing, origin, fwd, side, 2.0);
+    let root = game.game_data.root.clone();
+    game.online.load_models_now(&root);
+    anyhow::ensure!(game.online.drawn().count() == 2, "the career racer's and the paused player's cars drawn, no other");
+    anyhow::ensure!(game.online.labelled().count() == 4, "all four names");
+    let tags: Vec<_> = game.online.cars.values().filter_map(|c| c.tag).collect();
+    anyhow::ensure!(tags == ["Career race", "Paused", "In a shop", "In a scene"], "the tags: {tags:?}");
     Ok(mode)
 }
 
@@ -1230,7 +1253,7 @@ pub(super) fn online_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     use crate::online_net::ResultLine;
     use ob_net_proto::FinishStatus;
     let mode = online_roam(game, cx)?;
-    let line = |name: &str, place, status, time_ms: Option<u32>| ResultLine { name: name.into(), place, status, value: time_ms.map(ob_net_proto::RaceValue::Time), time_ms, flagged: false };
+    let line = |name: &str, place, status, time_ms: Option<u32>| ResultLine { player: u32::from(place), name: name.into(), car: None, place, status, value: time_ms.map(ob_net_proto::RaceValue::Time), time_ms, flagged: false };
     game.online_play.results = Some((
         vec![
             line("Night Rider", 1, FinishStatus::Finished, Some(61_240)),

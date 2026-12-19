@@ -174,7 +174,7 @@ impl Game {
 
     /// A key pressed: the typed text to the screens that take it, the key
     /// itself (not its auto-repeats) to the game, then held.
-    fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
+    pub(crate) fn key_down(&mut self, code: KeyCode, text: Option<&str>, repeat: bool) {
         // Alt+Enter toggles the Screen Mode anywhere (clone option). Only
         // the keyboard's Enter with the system's Alt modifier: a
         // controller's Select (which presses Enter on the menus, `pad_frame`)
@@ -190,11 +190,58 @@ impl Game {
             return;
         }
         ob_settings::pad::extras::set_prompt(None);
+        // The Game Room's chat box (#757): Tab focuses it, typed text goes into its line while it has the focus (the
+        // letters' own key events must not act on the room), Ctrl+V pastes with On-Screen Keys and Paste on, Page Up /
+        // Down scroll the history.
+        if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
+            let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+            let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+            if paste && self.settings.enh.pad.text_entry && !repeat && self.lan_room_chat_on() {
+                if let Some(t) = clipboard_text() {
+                    self.lan_room_chat_paste(&t);
+                }
+                self.platform.keys.insert(code);
+                return;
+            }
+            if (code == KeyCode::PageUp || code == KeyCode::PageDown) && self.lan_room_chat_on() {
+                self.lan_room_chat_scroll(code == KeyCode::PageUp, 3);
+                self.platform.keys.insert(code);
+                return;
+            }
+            if code == KeyCode::Tab && !repeat && self.lan_room_chat_tab() {
+                self.platform.keys.insert(code);
+                return;
+            }
+            let took = if code == KeyCode::Backspace { self.lan_room_chat_type(true, None) } else { text.is_some_and(|t| self.lan_room_chat_type(false, Some(t))) };
+            if took {
+                self.platform.keys.insert(code);
+                return;
+            }
+        }
         // MC_Main's name editor takes the typed text (0x551280); Backspace
         // edits there.
         if let Mode::Menu(Menu::McMain(m)) = &mut self.mode
             && m.step == McStep::Name
         {
+            // On-Screen Keys and Paste (opt-in): Tab shows or hides the keys, Ctrl+V and Shift+Insert paste.
+            if self.settings.enh.pad.text_entry && !repeat {
+                let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+                let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                    || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+                if code == KeyCode::Tab {
+                    m.toggle_osk();
+                    self.platform.keys.insert(code);
+                    return;
+                }
+                if paste {
+                    if let Some(t) = clipboard_text() {
+                        m.paste(&t);
+                    }
+                    self.platform.keys.insert(code);
+                    return;
+                }
+            }
             if code == KeyCode::Backspace {
                 m.char('\u{8}');
                 return;
@@ -202,6 +249,31 @@ impl Game {
             if let Some(text) = text {
                 text.chars().for_each(|c| m.char(c));
             }
+        }
+        // The LAN tab's join code box (online play on): typed text, and with On-Screen Keys and Paste on, Tab and paste.
+        if matches!(self.mode, Mode::Menu(Menu::LanOnline(_))) {
+            if self.settings.enh.pad.text_entry && !repeat {
+                let held = |a: KeyCode, b: KeyCode| self.platform.keys.contains(&a) || self.platform.keys.contains(&b);
+                let paste = (code == KeyCode::KeyV && held(KeyCode::ControlLeft, KeyCode::ControlRight))
+                    || (code == KeyCode::Insert && held(KeyCode::ShiftLeft, KeyCode::ShiftRight));
+                if code == KeyCode::Tab {
+                    self.lan_online_toggle_keys();
+                    self.platform.keys.insert(code);
+                    return;
+                }
+                if paste {
+                    if let Some(t) = clipboard_text() {
+                        self.lan_online_paste(&t);
+                    }
+                    self.platform.keys.insert(code);
+                    return;
+                }
+            }
+            if code == KeyCode::Backspace {
+                self.lan_online_type(true, None);
+                return;
+            }
+            self.lan_online_type(false, text);
         }
         // UG_LS_Splash: WM_CHAR (0x5CCD7B) goes to the cheat codes' input
         // (0x55DBE0 → 0x57B8C0).
@@ -216,6 +288,19 @@ impl Game {
         }
         self.platform.keys.insert(code);
     }
+}
+
+/// The clipboard's text for a paste (the tests put theirs in `TEST_CLIPBOARD`: no test reads the player's).
+fn clipboard_text() -> Option<String> {
+    #[cfg(test)]
+    return TEST_CLIPBOARD.with(|c| c.borrow().clone());
+    #[cfg(not(test))]
+    ob_menus::diag::clipboard::paste_text()
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]

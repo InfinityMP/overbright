@@ -5,6 +5,10 @@
 #                                     of the player's folders that exists is replaced by an empty folder under MASKDIR
 #                                     (a bind mount, visible to CMD and its children only: the real folders are never
 #                                     opened). CMD gets the same HOME and environment as without the mask.
+#                                     HOME_MASK_NET=private: CMD also gets a network namespace of its own (unshare -n):
+#                                     loopback plus a dummy LAN (10.213.0.1/24, the default route: broadcasts loop back
+#                                     like on a real LAN), nothing outside. Tests that bind fixed ports (27020, 27021)
+#                                     or broadcast then never meet another run's. No network namespace: exit 97.
 #   home_mask.sh verify MASKDIR       after the run: prints one line per folder and exits 1 when anything was written:
 #                                     an entry in a mask folder, a changed folder time (an entry made and removed
 #                                     again), or a folder that was missing before and exists now.
@@ -36,15 +40,21 @@ if [ "$mode" = run ]; then
       printf '%s\t%s\tabsent\t-\n' "$n" "$f" >> "$M/folders.tsv"
     fi
   done
-  if ! unshare -rm --propagation private true 2>/dev/null; then
+  ns=-rm; [ "${HOME_MASK_NET:-}" = private ] && ns=-rmn
+  if ! unshare $ns --propagation private true 2>/dev/null; then
+    [ "$ns" = -rm ] || { echo "home mask: no private network namespace here (unshare -rmn failed)" >&2; exit 97; }
     echo unavailable > "$M/status"
     exec "$@"
   fi
   echo masked > "$M/status"
   # Inside: bind each mask folder over its real folder, check that every one took, then become CMD (exec: a timeout's
   # signal reaches CMD itself).
-  exec unshare -rm --propagation private bash -c '
+  exec unshare $ns --propagation private bash -c '
     M=$1; shift
+    if [ "${HOME_MASK_NET:-}" = private ]; then
+      { ip link set lo up && ip link add ob0 type dummy && ip addr add 10.213.0.1/24 brd + dev ob0 && ip link set ob0 up \
+        && ip route add default dev ob0; } || { echo "home mask: could not set up the private network" >&2; exit 97; }
+    fi
     while IFS=$(printf "\t") read -r n f how _; do
       [ "$how" = masked ] || continue
       mount --bind "$M/$n" "$f" || { echo "home mask: could not mask $f" >&2; exit 97; }

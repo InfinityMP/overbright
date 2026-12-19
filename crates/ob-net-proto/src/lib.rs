@@ -1,5 +1,6 @@
-//! Overbright's online wire protocol, version 3 (0.12; 0.11's race messages, and the room code's join exchange before them,
-//! see ob-net's `pake`).
+//! Overbright's online wire protocol, version 4 (0.13: the lobby; 0.12's race and handover messages, 0.11's race
+//! messages, and the room code's join exchange before them, see ob-net's `pake`). The spec, with a vector for every
+//! message: docs/developing/room-protocol.md (`tests/room_spec.rs` checks it).
 //!
 //! Two channels carry it (the transport, `ob-net`, is not this crate's business):
 //! - one reliable ordered stream for control: [`ClientMsg`] up, [`ServerMsg`] down, each as a frame (a `u16`
@@ -20,20 +21,79 @@
 
 pub mod codec;
 mod msg;
+pub mod query;
 mod validate;
 pub mod verified;
 
 pub use codec::{DecodeError, FrameError, FrameReader};
 pub use msg::*;
-pub use validate::Validate;
+pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph};
 
 /// The protocol version both sides must speak. The server refuses another one in the first message (the room code's
-/// exchange carries it too), with the words to update.
+/// exchange carries it too), with words that say which side is older ([`version_words`]).
 ///
 /// 1: 0.10.0. 2: 0.11 (the race messages, and the room code: the join exchange covers the certificate and starts with
 /// this version). 3: 0.12 (a racer's "did not finish" report and result; the host's handover to a successor, #718:
-/// `Reach`, `SuccessorKey`, `SuccessorAck`, `BeSuccessor`, `Successor`, `HandoverToken`, `HandoverReady`).
-pub const PROTOCOL_VERSION: u16 = 3;
+/// `Reach`, `SuccessorKey`, `SuccessorAck`, `BeSuccessor`, `Successor`, `HandoverToken`, `HandoverReady`). 4: 0.13 (the
+/// lobby, #743: `StageSetup`, `SetReady`, `Start`, the lobby in the room state, each player's slot and lobby state,
+/// feature bits in the server's hello and the join, the native font's characters only in remote text, at most
+/// [`limits::MAX_ROOM_PLAYERS`] players in a room state; typed chat behind [`features::CHAT`], #756: `Chat`,
+/// `ChatKey`, `ChatMute` up, `Chat`, `ChatRefused`, `ChatMuted` down; what each player is doing, #767: `Activity`'s
+/// `CareerRace`, `Shop`, `Scene`, `Menus`, `SetActivity` up, `PlayerInfo::activity`, `RaceEvent::SatOut`). Planned: 5 in 0.14 (the shared world room).
+pub const PROTOCOL_VERSION: u16 = 4;
+
+/// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
+/// on top of the version. A feature is used only when both sides have its bit; a bit a side does not know is ignored
+/// (it is a feature of a later build of the same version). A version bump may reuse no bit.
+pub mod features {
+    /// The server answers the unauthenticated server-info query (#758).
+    pub const SERVER_QUERY: u32 = 1 << 0;
+    /// Typed chat in the room, with the server's limits (#756).
+    pub const CHAT: u32 = 1 << 1;
+    /// Every bit this version defines.
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT;
+    /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT;
+}
+
+/// Which side of a version refusal is older.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OlderSide {
+    /// This game is older: it needs the update.
+    ThisGame,
+    /// The other side (the server, the host) is older.
+    Other,
+}
+
+/// Which side is older when the other side speaks `theirs` (`None`: the same version).
+pub fn older_side(theirs: u16) -> Option<OlderSide> {
+    match theirs.cmp(&PROTOCOL_VERSION) {
+        std::cmp::Ordering::Less => Some(OlderSide::Other),
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some(OlderSide::ThisGame),
+    }
+}
+
+/// The words of a version refusal for a dialog: which side is older and what to do. `other` names the other side
+/// ("the server", "the host").
+pub fn version_words(other: &str, theirs: u16) -> String {
+    let ours = PROTOCOL_VERSION;
+    match older_side(theirs) {
+        Some(OlderSide::ThisGame) => format!(
+            "This game is older than {other} (online version {ours} here, {theirs} there): update Overbright to play with it."
+        ),
+        Some(OlderSide::Other) => format!(
+            "{} is older than this game (online version {theirs} there, {ours} here): it needs an update to Overbright's current version.",
+            capitalised(other)
+        ),
+        None => format!("{} speaks the same online version ({ours}).", capitalised(other)),
+    }
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
 
 /// The ALPN name of a QUIC connection with a pinned certificate (a long code, or a resume). It names the transport,
 /// not the message layout, and stays `overbright/1` across protocol versions: an older build then reaches the hello,
@@ -57,11 +117,21 @@ pub mod limits {
     pub const TEXT_CHARS: usize = 120;
     /// Addresses one player reports where it would listen as a successor.
     pub const MAX_REACH_ADDRS: usize = 4;
-    /// Players in one room (the server's own limit may be lower).
+    /// A lobby game's name, characters (version 4).
+    pub const GAME_NAME_CHARS: usize = 24;
+    /// The most laps a lobby race may have: the native Quick Race's Laps row (1 to 10).
+    pub const LOBBY_MAX_LAPS: u8 = 10;
+    /// The longest Start countdown, in 1/60 s ticks (30 s).
+    pub const MAX_COUNTDOWN_TICKS: u16 = 1800;
+    /// Players in a handover roster or a barred list (the server's own room limit is [`MAX_ROOM_PLAYERS`]).
     pub const MAX_PLAYERS: usize = 16;
     /// Players in one room a server lets in, whatever its settings say: a race grid has eight slots
     /// (`ForwardStartingPosition` x8, slots 0..7), and a ninth car would share a slot with another.
     pub const MAX_ROOM_PLAYERS: usize = 8;
+    /// A typed chat line, characters ([`crate::chat_clean`] cuts a line to it; the decoder refuses a longer one).
+    pub const CHAT_CHARS: usize = 120;
+    /// Players a room's mute list names at once ([`crate::ServerMsg::ChatMuted`]).
+    pub const MAX_MUTED: usize = MAX_ROOM_PLAYERS;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

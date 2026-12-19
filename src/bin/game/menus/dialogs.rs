@@ -58,6 +58,8 @@ pub(crate) fn menu_package(m: &Menu) -> Option<&'static str> {
         // UI_CareerWorldMap under "Would you like to race this event?"
         // (Wine, the finished-career save: the map stays, dimmed).
         Menu::WorldMap(_) => Some("UI_CareerWorldMap"),
+        // The Game Room under its leave question (Wine, the room's frame 15: the room stays, dimmed).
+        Menu::LanRoom(_) => Some(screens::ROOM_PACKAGE),
         _ => None,
     }
 }
@@ -77,6 +79,7 @@ pub(crate) fn settle_screen(m: &mut Mode, at: f32) {
     let opened = match m {
         Mode::Menu(Menu::Icons(i, _)) => &mut i.opened,
         Mode::Menu(Menu::CarLot(l)) => &mut l.opened,
+        Mode::Menu(Menu::LanRoom(r)) => &mut r.opened,
         Mode::Menu(Menu::Parts(b)) => &mut b.opened,
         Mode::Menu(Menu::Paint(p)) => &mut p.opened,
         Mode::Menu(Menu::Options(o)) => &mut o.opened,

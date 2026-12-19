@@ -404,6 +404,20 @@ expect fail homemask-written homemask homemask-written 'echo x > ~/.local/share/
 expect fail homemask-made-and-removed homemask homemask-made-and-removed 'f=~/.local/share/overbright/start-marker.txt; echo 1 > $f; rm $f'
 expect fail homemask-cache-written homemask homemask-cache-written 'mkdir ~/.cache/overbright/driver'
 expect fail homemask-absent-made homemask homemask-absent-made 'mkdir ~/".local/share/NFS Underground 2"'
+# HOME_MASK_NET=private: a fixed UDP port held outside is free inside (another run's tests never meet these), and a
+# broadcast to 255.255.255.255 comes back like on a LAN (the LAN discovery tests ask by broadcast).
+netmask() {
+  local holder
+  python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("0.0.0.0",0)); print(s.getsockname()[1], flush=True); time.sleep(30)' > "$O/netmask.port" &
+  holder=$!
+  for _ in $(seq 50); do [ -s "$O/netmask.port" ] && break; sleep 0.1; done
+  HOME_MASK_NET=private "$HERE/home_mask.sh" run "$O/netmask.mask" python3 -c 'import socket,sys
+p=int(sys.argv[1]); r=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); r.bind(("0.0.0.0",p)); r.settimeout(2)
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
+s.sendto(b"ask",("255.255.255.255",p)); d,a=r.recvfrom(16); assert d==b"ask", d; print("broadcast came back from", a)' "$(cat "$O/netmask.port")"
+  local rc=$?; kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null; return $rc
+}
+expect pass homemask-private-net netmask
 
 # ---- bench, perfstat, perfgate ---------------------------------------------------
 bench() { local c=$1; shift; stub "$O/$c/b" "$@"; CONFIGS="racing-orig-64x64 explore-orig-64x64" REPS=2 FRAMES=3 "$PERF" bench "$O/$c/out" new="$O/$c/b/game"; }
@@ -877,7 +891,15 @@ expect pass scope-build-script-all scope_case crates/ob-sim/build.rs -- '^SCOPE_
 expect pass scope-shader-all scope_case crates/ob-render/src/shaders/x.wgsl -- '^SCOPE_MODE=all'
 expect pass scope-fixture-all scope_case tests/fixtures/a.bin -- '^SCOPE_MODE=all'
 expect pass scope-checks-script-all scope_case scripts/checks/checks.sh crates/ob-studio/src/lib.rs -- '^SCOPE_MODE=all'
-expect pass scope-doc-all scope_case docs/testing.md -- '^SCOPE_MODE=all'
+# Documentation no code reads (scope.py doc_kind): no affected crate, no build and no test (SCOPE_NONE); a page a test reads
+# counts for the crates that name it; a data folder, a text file or a page named nowhere else stays "all".
+expect pass scope-doc-unread-none scope_case docs/developing/checks.md ARCHITECTURE.md README.md -- '^SCOPE_MODE=scoped' '^SCOPE_NONE=1' "^SCOPE_TEST=''" "^SCOPE_RUN=''" 'scope: none \(only documentation'
+expect pass scope-doc-read-by-test scope_case docs/modding/studio.md -- '^SCOPE_NONE=0' '^SCOPE_TEST=.*ob-studio-gui' '!^SCOPE_TEST=.*ob-sim'
+expect pass scope-doc-image-none scope_case docs/screenshots/x.png docs/chase-240sx.png -- '^SCOPE_NONE=1'
+expect pass scope-doc-with-code scope_case docs/developing/checks.md crates/ob-studio/src/lib.rs -- '^SCOPE_NONE=0' "^SCOPE_TEST='ob-studio ob-studio-gui'"
+expect pass scope-doc-evidence-all scope_case docs/evidence/x/notes.md -- '^SCOPE_MODE=all'
+expect pass scope-doc-text-file-all scope_case docs/playing/x.txt -- '^SCOPE_MODE=all'
+expect pass scope-doc-with-script-all scope_case docs/developing/checks.md scripts/checks/gate.sh -- '^SCOPE_MODE=all'
 expect pass scope-unknown-file-all scope_case somewhere/else.rs -- '^SCOPE_MODE=all'
 expect pass scope-empty-diff-all scope_case -- '^SCOPE_MODE=all'
 # CHECKS_SCOPE=all forces the full run, whatever the diff.

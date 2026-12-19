@@ -71,8 +71,11 @@ impl Game {
     /// each setup item fitted, a vinyl over a fitted unique clearing the
     /// four layers first), UI_Paint adding its highlighted swatch
     /// (0x55C200, on the ride as it is). The trunk layout also empties the
-    // prov: open game.preview_ride
-    /// component slots (0x547480). **Open**: the vinyl colours' swatches.
+    /// component slots (0x547480). The vinyl colours (UI_Paint mode 1) show
+    /// the colours confirmed so far (0x53C170's list at screen +0x160, one
+    /// per slot) on the ride too: 0x55CEA0 → 0x55C470 fits each (0x631D30)
+    /// after the setup, and 0x55D2E0 → 0x55C200 puts the highlighted swatch
+    /// on the ride as it is.
     pub(crate) fn preview_ride(
         &self,
         installed: &std::collections::BTreeMap<u8, u32>,
@@ -133,6 +136,16 @@ impl Game {
                 .filter(|&h| self.unique_vinyl(h))
                 .collect();
             self.shop.setup.apply(&mut ride, &|h| uniques.contains(&h));
+        }
+        // The vinyl being coloured (UI_Paint mode 1) shows the colours
+        // already confirmed but not yet in the setup (`vinyl_pending`,
+        // 0x53C170's list; they go in the setup on Back), under the
+        // highlighted swatch (0x55C470 fits each list entry, 0x55C200 the
+        // swatch).
+        if matches!(self.preview_menu(), Some(Menu::Paint(p)) if p.vinyl.is_some()) {
+            for &(slot, hash) in &self.shop.vinyl_pending {
+                ride.insert(slot, hash);
+            }
         }
         if vinyl && let Some((_, hash)) = item {
             let unique = graphics::VINYL_LAYERS.iter().filter_map(|l| ride.get(l)).any(|&h| self.unique_vinyl(h))

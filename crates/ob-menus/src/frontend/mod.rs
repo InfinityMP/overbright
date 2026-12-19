@@ -20,6 +20,7 @@ pub mod graphics;
 pub mod graphics_table;
 pub mod hud;
 pub mod mouse;
+pub mod online_text;
 pub mod options;
 pub mod profiles;
 pub mod quick_race;
@@ -29,6 +30,7 @@ pub mod settings;
 pub mod settings_page;
 pub mod sms;
 pub mod status;
+pub mod text_entry;
 pub mod widgets;
 use ob_assets::frontend::assets;
 pub mod font {

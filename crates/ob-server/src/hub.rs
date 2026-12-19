@@ -23,6 +23,45 @@ pub struct TrackRules {
     pub length_m: u32,
     /// The track runs both ways.
     pub reversible: bool,
+    /// The race modes the track runs: bit `mode as u8` of [`RaceMode`] ([`TrackRules::modes_of`] makes it from the
+    /// game's track table; [`ALL_MODES`] for a table that does not say).
+    pub modes: u8,
+}
+
+/// Every [`RaceMode`]'s bit in [`TrackRules::modes`].
+pub const ALL_MODES: u8 = (1 << 6) - 1;
+
+/// The native race type (g_RaceOptions +0x00) a mode runs as: 0 Circuit, 1 Sprint, 2 Drag, 3 Drift, 4 URL, 10
+/// Street X (the Quick Race mode select, `ob_menus::frontend::quick_race::race_type`).
+pub fn native_race_type(mode: RaceMode) -> usize {
+    match mode {
+        RaceMode::Circuit => 0,
+        RaceMode::Sprint => 1,
+        RaceMode::Drag => 2,
+        RaceMode::Drift => 3,
+        RaceMode::Url => 4,
+        RaceMode::StreetX => 10,
+    }
+}
+
+/// A mode's bit in [`TrackRules::modes`].
+pub fn mode_bit(mode: RaceMode) -> u8 {
+    1 << mode as u8
+}
+
+impl TrackRules {
+    /// The modes bits of a track of the game's table: the modes whose native race type the track's flags give it
+    /// (`runs`: `ob_map`'s `Track::runs_race_type`, the Quick Race list's test 0x4987C0), none for a track the
+    /// Quick Race lists hide (+0x88).
+    pub fn modes_of(hidden: bool, runs: impl Fn(usize) -> bool) -> u8 {
+        if hidden {
+            return 0;
+        }
+        [RaceMode::Sprint, RaceMode::Circuit, RaceMode::Url, RaceMode::StreetX, RaceMode::Drag, RaceMode::Drift]
+            .into_iter()
+            .filter(|&m| runs(native_race_type(m)))
+            .fold(0, |bits, m| bits | mode_bit(m))
+    }
 }
 
 /// The tracks a server has data for, by the game's track number.
@@ -42,6 +81,20 @@ impl TrackTable {
         }
         let lap = u64::from(self.0.get(&setup.track)?.length_m) * 1000 / u64::from(Self::FASTEST_LAP_MPS);
         Some((lap * u64::from(setup.laps)).min(u64::from(u32::MAX)) as u32)
+    }
+
+    /// Whether this table's game can run the race: the track is in it ([`ErrorCode::TrackNotInstalled`]), it runs
+    /// the mode ([`ErrorCode::TrackNotForMode`]) and, for the reverse option, both ways ([`ErrorCode::BadRace`]). A
+    /// game receiving a staged race checks it with its own table the same way.
+    pub fn check(&self, setup: &RaceSetup) -> Result<(), ErrorCode> {
+        let t = self.0.get(&setup.track).ok_or(ErrorCode::TrackNotInstalled)?;
+        if t.modes & mode_bit(setup.mode) == 0 {
+            return Err(ErrorCode::TrackNotForMode);
+        }
+        if setup.options & race_options::REVERSE != 0 && !t.reversible {
+            return Err(ErrorCode::BadRace);
+        }
+        Ok(())
     }
 }
 
@@ -124,6 +177,40 @@ pub struct ServerConfig {
     /// every player, and pass it the meeting server's handover token. A game that hosts turns this on (the session
     /// must outlive it); a standalone `ob-server` stays up and leaves it off (the default).
     pub prepare_handover: bool,
+    /// The host's Start counts down this many 1/60 s ticks before the room loads the race (1 to
+    /// `limits::MAX_COUNTDOWN_TICKS`). Default 300 (5 s).
+    pub lobby_countdown_ticks: u16,
+    /// Lobby messages (`StageSetup`, `SetReady`, `Start`, and the room states of `SetActivity` changes) a player may
+    /// send per `lobby_window_us`: each one makes a room state for everybody in the room, so a player toggling ready
+    /// or flipping screens cannot flood the others.
+    pub lobby_burst: u32,
+    pub lobby_window_us: u64,
+    /// The server's name as the server-info query (#758) says it, when the operator sets one: native-font text of at
+    /// most `limits::ROOM_CHARS` characters (a name that is not is not told). Default none.
+    pub name: Option<String>,
+    /// Answer the server-info query and offer its feature bit (`features::SERVER_QUERY`). Default on.
+    pub server_query: bool,
+    /// Offer typed chat ([`features::CHAT`]); `ob-server --no-chat` turns it off.
+    pub chat: bool,
+    /// Chat lines a player may send per `chat_window_us` (its own allowance, beside the lobby's).
+    pub chat_burst: u32,
+    pub chat_window_us: u64,
+    /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
+    pub chat_bans: Vec<String>,
+}
+
+impl ServerConfig {
+    /// The features a server with this configuration offers: its hello and the server-info query's answer say them.
+    pub fn offered_features(&self) -> u32 {
+        let mut bits = features::THIS_BUILD;
+        if !self.chat {
+            bits &= !features::CHAT;
+        }
+        if !self.server_query {
+            bits &= !features::SERVER_QUERY;
+        }
+        bits
+    }
 }
 
 impl Default for ServerConfig {
@@ -158,6 +245,15 @@ impl Default for ServerConfig {
             progress_permille: 500,
             max_score_per_s: DEFAULT_MAX_SCORE_PER_S,
             prepare_handover: false,
+            lobby_countdown_ticks: 300,
+            lobby_burst: 8,
+            lobby_window_us: 4_000_000,
+            name: None,
+            server_query: true,
+            chat: true,
+            chat_burst: 4,
+            chat_window_us: 8_000_000,
+            chat_bans: Vec::new(),
         }
     }
 }
@@ -215,6 +311,10 @@ pub(crate) struct Conn {
     /// The connection was not proven by the room code's secret (a pinned certificate on a server that takes no long
     /// codes): it may only take an old slot back with its resume token.
     resume_only: bool,
+    /// The connection's chat-key binding ([`Hub::bind`]); `None`: no key can be proven on it.
+    pub(crate) binding: Option<[u8; 32]>,
+    /// The chat key proven on this connection ([`ClientMsg::ChatKey`]).
+    pub(crate) key: Option<[u8; 32]>,
 }
 
 pub(crate) struct Player {
@@ -229,6 +329,22 @@ pub(crate) struct Player {
     pub last_flag_us: u64,
     /// What the player said about being reachable ([`ClientMsg::Reach`]).
     pub reach: Option<Reach>,
+    /// The player's place in the room (0 to 7, unique in the room).
+    pub slot: u8,
+    /// Marked ready in the lobby.
+    pub ready: bool,
+    /// Looking at the last race's results (until it marks itself ready or not).
+    pub results: bool,
+    /// Lobby messages it may still send.
+    pub lobby: Bucket,
+    /// The features both this player's join and the server have.
+    pub features: u32,
+    /// Chat lines it may still send.
+    pub chat: Bucket,
+    /// What it is doing, as its game last said ([`ClientMsg::SetActivity`], #767); free roam until it says.
+    pub activity: Activity,
+    /// A changed activity waits for the lobby allowance before it goes out in a room state.
+    pub activity_unsent: bool,
 }
 
 /// The handover a room has prepared (#718).
@@ -256,6 +372,12 @@ pub(crate) struct Room {
     /// Players the server removed for flags: (lower-case name, connection) until the host lets them in.
     pub barred: Vec<(String, ConnId)>,
     pub handover: Option<Handover>,
+    /// The lobby game the host set up (version 4), and the Start's countdown while it runs.
+    pub lobby: Option<Lobby>,
+    /// The last countdown's number ([`Countdown::number`]).
+    pub countdowns: u32,
+    /// The host's chat mutes, oldest first: the player's number and the key it chatted under.
+    pub muted: Vec<(u32, Option<[u8; 32]>)>,
 }
 
 pub(crate) struct Reservation {
@@ -271,7 +393,7 @@ pub(crate) struct Reservation {
 /// The server's state. See the crate docs.
 pub struct Hub {
     pub(crate) cfg: ServerConfig,
-    conns: HashMap<ConnId, Conn>,
+    pub(crate) conns: HashMap<ConnId, Conn>,
     pub(crate) players: HashMap<u32, Player>,
     pub(crate) rooms: BTreeMap<String, Room>,
     pub(crate) reservations: HashMap<u32, Reservation>,
@@ -371,6 +493,8 @@ impl Hub {
             ping: Bucket::new(20.0, 10.0, now),
             pose_drops: (0, now),
             resume_only: false,
+            binding: None,
+            key: None,
         };
         self.conns.insert(cid, conn);
     }
@@ -381,6 +505,19 @@ impl Hub {
         if let Some(c) = self.conns.get_mut(&cid) {
             c.resume_only = true;
         }
+    }
+
+    /// The connection's chat-key binding (`ob_net::player_key::room_binding`): a [`ClientMsg::ChatKey`] must sign it.
+    /// The transport sets it right after [`Hub::connect_with_rtt`]; a connection without one proves no key.
+    pub fn bind(&mut self, cid: ConnId, binding: [u8; 32]) {
+        if let Some(c) = self.conns.get_mut(&cid) {
+            c.binding = Some(binding);
+        }
+    }
+
+    /// The features this server offers in its hello.
+    pub fn offered_features(&self) -> u32 {
+        self.cfg.offered_features()
     }
 
     /// The connection is gone (closed, lost, or removed by [`Out::Close`]).
@@ -442,6 +579,8 @@ impl Hub {
             self.kick(cid, KickReason::Timeout, now);
         }
         self.reservations.retain(|_, r| r.until_us > now);
+        self.flush_activities(now);
+        self.release_countdowns(now);
         self.advance_races(now);
         self.carry_tick(now);
     }
@@ -520,12 +659,15 @@ impl Hub {
                     c.progress_us = now;
                 }
                 let pose_hz = self.cfg.pose_hz;
-                self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz });
+                let features = self.offered_features();
+                self.send(cid, ServerMsg::Hello { version: PROTOCOL_VERSION, server_time_us: now, pose_hz, features });
             }
             (Stage::New, _) | (Stage::Greeted | Stage::Joined(_), ClientMsg::Hello { .. }) => {
                 self.refuse(cid, RefuseReason::Protocol, now);
             }
-            (Stage::Greeted, ClientMsg::Join { room, profile, resume }) => self.join(cid, room, profile, resume, now),
+            (Stage::Greeted, ClientMsg::Join { room, profile, resume, features }) => {
+                self.join(cid, room, profile, resume, features & self.offered_features(), now)
+            }
             (Stage::Joined(_), ClientMsg::Join { .. }) => self.refuse(cid, RefuseReason::Protocol, now),
             (Stage::Greeted, ClientMsg::Leave) => {}
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
@@ -533,7 +675,7 @@ impl Hub {
         }
     }
 
-    fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, now: u64) {
+    fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, features: u32, now: u64) {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
             return self.refuse(cid, RefuseReason::BadName, now);
         }
@@ -577,7 +719,7 @@ impl Hub {
             return self.refuse(cid, RefuseReason::ServerFull, now);
         }
         if let Some(r) = self.rooms.get(&room) {
-            if r.players.len() >= self.cfg.room_capacity.min(ob_net_proto::limits::MAX_ROOM_PLAYERS) {
+            if r.players.len() >= self.capacity(r) {
                 return self.refuse(cid, RefuseReason::RoomFull, now);
             }
             let lower = profile.name.to_lowercase();
@@ -596,7 +738,35 @@ impl Hub {
         let token = fresh_token();
         let c = &self.cfg;
         let say = Bucket::new(c.say_burst as f64, c.say_burst as f64 * 1e6 / c.say_window_us as f64, now);
-        self.players.insert(id, Player { id, conn: cid, token, profile, room: room.clone(), say, flags: self.carried_flags.remove(&id).unwrap_or(0), last_flag_us: 0, reach: None });
+        let lobby = Bucket::new(c.lobby_burst as f64, c.lobby_burst as f64 * 1e6 / c.lobby_window_us.max(1) as f64, now);
+        let chat = Bucket::new(c.chat_burst as f64, c.chat_burst as f64 * 1e6 / c.chat_window_us.max(1) as f64, now);
+        let slot = self.free_slot(&room);
+        self.players.insert(
+            id,
+            Player {
+                id,
+                conn: cid,
+                token,
+                profile,
+                room: room.clone(),
+                say,
+                flags: self.carried_flags.remove(&id).unwrap_or(0),
+                last_flag_us: 0,
+                reach: None,
+                slot,
+                ready: false,
+                results: false,
+                lobby,
+                features,
+                chat,
+                activity: Activity::FreeRoam,
+                activity_unsent: false,
+            },
+        );
+        // The features it takes ([`ClientMsg::Join`]); the server-info query (`SERVER_QUERY`) is asked outside the
+        // join and needs nothing kept: a feature that works inside the room (chat, #756) keeps the bits it needs.
+        // The features both have: what the join took of what this server offers.
+        log::debug!("player {id} takes features {features:#x}");
         if let Some(c) = self.conns.get_mut(&cid) {
             c.stage = Stage::Joined(id);
         }
@@ -607,6 +777,9 @@ impl Hub {
             race: None,
             barred: Vec::new(),
             handover: None,
+            lobby: None,
+            countdowns: 0,
+            muted: Vec::new(),
         });
         r.players.push(id);
         if self.seed_host == Some(id) {
@@ -623,6 +796,7 @@ impl Hub {
         }
         self.send(cid, ServerMsg::Joined { player: id, token });
         self.send_room(&room);
+        self.chat_joined(&room, id);
         self.handover_joined(&room, id, cid);
     }
 
@@ -638,10 +812,13 @@ impl Hub {
                 .map(|p| PlayerInfo {
                     id: p.id,
                     profile: p.profile.clone(),
-                    in_race: r.race.as_ref().is_some_and(|x| x.is_racing(p.id)),
+                    slot: p.slot,
+                    state: Self::lobby_state(r, p),
+                    activity: p.activity,
                 })
                 .collect(),
             race: r.race.as_ref().map(|x| x.phase()).unwrap_or_default(),
+            lobby: r.lobby.clone(),
         })
     }
 
@@ -705,6 +882,14 @@ impl Hub {
             ClientMsg::Reach(r) => self.reach(pid, &room, r),
             ClientMsg::SuccessorKey { fingerprint } => self.successor_key(cid, pid, &room, fingerprint),
             ClientMsg::SuccessorAck { fingerprint } => self.successor_ack(pid, &room, fingerprint),
+            ClientMsg::StageSetup(setup) => self.stage_setup(cid, pid, &room, setup, now),
+            ClientMsg::SetReady(ready) => self.set_ready(cid, pid, &room, ready, now),
+            ClientMsg::Start => self.lobby_start(cid, pid, &room, now),
+            ClientMsg::Chat { text } => self.chat(cid, pid, &room, text, now),
+            ClientMsg::ChatKey(proof) => self.chat_key(cid, pid, &room, proof, now),
+            ClientMsg::ChatMute { player, muted } => self.chat_mute(cid, pid, &room, player, muted, now),
+            ClientMsg::SetActivity(a) => self.set_activity(cid, pid, &room, a, now),
+            ClientMsg::Kick { player } => self.host_kick(cid, pid, &room, player, now),
         }
     }
 
@@ -745,6 +930,10 @@ impl Hub {
         }
         if r.host == pid {
             r.host = r.players[0];
+            // The new host did not press Start.
+            if let Some(l) = r.lobby.as_mut() {
+                l.countdown = None;
+            }
         }
         self.send_room(&room);
         self.handover_plan(&room);

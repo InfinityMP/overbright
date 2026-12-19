@@ -91,3 +91,86 @@ impl Game {
         Ok(())
     }
 }
+
+impl Game {
+    /// PC_OL_Lobby (#747): a move over a button focuses it and a click presses it; a move over a game's row selects it,
+    /// a click on the selected row joins it; the wheel and the scroll bar's arrows step the list.
+    pub(super) fn mouse_lan_lobby(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use ob_menus::frontend::screens::{LOBBY_ARROWS, LOBBY_BUTTONS, LOBBY_LABELS, LOBBY_PACKAGE as P, LOBBY_ROWS, LobbyFocus, lobby_band, lobby_field};
+        let now = self.now();
+        let Mode::Menu(Menu::LanLobby(l)) = &mut self.mode else { return Ok(()) };
+        if let Some(i) = (0..4).find(|&i| c.drawn(P, LOBBY_BUTTONS[i]) || c.drawn(P, LOBBY_LABELS[i])) {
+            l.hover_button(i, now);
+            if c.m.pressed {
+                return self.mouse_key(Key::Accept);
+            }
+            return Ok(());
+        }
+        if c.m.pressed && let Some(a) = (0..2).find(|&a| c.drawn(P, LOBBY_ARROWS[a])) {
+            l.step(a == 1, now);
+            return Ok(());
+        }
+        let row = (0..LOBBY_ROWS).find(|&r| c.hit(P, lobby_band(r)) || c.drawn(P, lobby_field("text", r)));
+        let Some(r) = row else { return Ok(()) };
+        if c.wheel.is_some() {
+            l.step(c.m.wheel < 0.0, now);
+            return Ok(());
+        }
+        let was = (l.focus, l.selected);
+        if l.hover_row(r, now) && c.m.pressed && was == (LobbyFocus::List, l.selected) {
+            return self.mouse_key(Key::Accept);
+        }
+        Ok(())
+    }
+
+    /// PC_OL_GameRoom by the mouse: a move over the button or a row focuses it, a click presses it (a click on a
+    /// focused row as Accept); the wheel over the rows scrolls them.
+    pub(super) fn mouse_lan_room(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use ob_menus::frontend::screens::{ROOM_BUTTON, ROOM_BUTTON_GROUP, ROOM_PACKAGE as P, ROOM_ROWS, RoomFocus, room_band, room_name};
+        let now = self.now();
+        let view = self.lan_room_view();
+        // The chat box (#757) first.
+        {
+            use crate::menus::room_chat::ChatMouse;
+            let p = c.canvas() + glam::Vec2::new(320.0, 240.0);
+            match self.lan_room_chat_mouse(p, c.m.pressed, c.m.wheel) {
+                ChatMouse::Taken => return Ok(()),
+                ChatMouse::Press => return self.mouse_key(Key::Accept),
+                ChatMouse::Free => {}
+            }
+        }
+        let Mode::Menu(Menu::LanRoom(r)) = &mut self.mode else { return Ok(()) };
+        // The player options panel (#750) takes the mouse while it is open: a move over a row focuses it, a click on
+        // the focused row takes it.
+        if let Some(o) = r.open_options(&view) {
+            use ob_menus::frontend::screens::{CLIENT_OPTIONS_PACKAGE, HOST_OPTIONS_PACKAGE, option_band, option_text};
+            let pk = if view.host { HOST_OPTIONS_PACKAGE } else { CLIENT_OPTIONS_PACKAGE };
+            let (n, was) = (o.items.len(), o.selected);
+            let h = view.host;
+            if let Some(i) = (0..n).find(|&i| c.hit(pk, option_band(h, i)) || c.drawn(pk, option_text(h, i))) {
+                r.hover_option(&view, i, now);
+                if c.m.pressed && was == i {
+                    return self.mouse_key(Key::Accept);
+                }
+            }
+            return Ok(());
+        }
+        if c.drawn(P, ROOM_BUTTON_GROUP) || c.drawn(P, ROOM_BUTTON) {
+            r.hover_button(now);
+            if c.m.pressed {
+                return self.mouse_key(Key::Accept);
+            }
+            return Ok(());
+        }
+        let Some(v) = (0..ROOM_ROWS).find(|&v| c.hit(P, room_band(v)) || c.drawn(P, room_name(v))) else { return Ok(()) };
+        if c.wheel.is_some() {
+            r.scroll(&view, c.m.wheel < 0.0);
+            return Ok(());
+        }
+        let was = r.focus;
+        if r.hover_row(&view, v, now) && c.m.pressed && was == RoomFocus::Row(r.top + v) {
+            return self.mouse_key(Key::Accept);
+        }
+        Ok(())
+    }
+}

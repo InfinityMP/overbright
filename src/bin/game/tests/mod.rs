@@ -11,6 +11,28 @@ mod trials_e2e;
 
 #[cfg(test)]
 mod online_drift;
+// #767: a busy player stays in its career race while the room races.
+#[cfg(test)]
+mod online_busy;
+mod lobby_results;
+#[cfg(test)]
+mod online_career;
+mod online_save_safety;
+// Spike #741: the room's race loaded from the front end.
+#[cfg(test)]
+mod online_front_end;
+mod lan_create;
+mod lan_lobby;
+#[cfg(test)]
+mod lan_room;
+// #754: the lobby's failure cases (wrong code, full room, host gone) and its screens with online off.
+mod lan_lobby_checks;
+mod room_chat;
+mod lan_room_host;
+// #751: the race from the lobby: start, leave, end.
+#[cfg(test)]
+mod online_lobby_race;
+mod online_session;
 mod dyno_audio;
 mod engine_assign;
 mod own_engine;
@@ -24,6 +46,7 @@ mod enh_ticks;
 mod fe_real_time_clock;
 mod fe_ticks;
 mod frontend;
+mod text_entry;
 #[cfg(test)]
 mod game_side_fixes;
 mod hud_texture_list;

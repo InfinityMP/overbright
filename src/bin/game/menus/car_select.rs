@@ -211,7 +211,13 @@ impl Game {
     /// (`Game::sponsor_cars`); Career 4 and Ranked 0x10 have no records here.
     /// `event` None is Free Run.
     pub(crate) fn quick_car_select(&self, event: Option<usize>) -> Mode {
-        let cars = self.qr_cars(self.quick.filter);
+        self.quick_car_select_filtered(event, self.quick.filter)
+    }
+
+    /// [`Game::quick_car_select`] with the list of one filter (the Game Room's, #749: Stock Cars), the profile's own
+    /// filter left as it is.
+    pub(crate) fn quick_car_select_filtered(&self, event: Option<usize>, filter: u32) -> Mode {
+        let cars = self.qr_cars(filter);
         let selected = self.quick.car.as_ref().and_then(|c| cars.iter().position(|x| &x.name == c)).unwrap_or(0);
         let mode = match event {
             Some(e) => self.game_data.career.events[e].kind.label().to_string(),
@@ -224,7 +230,7 @@ impl Game {
             opened: self.now(),
             state: LotState::QuickRace(event),
             stock: None,
-            filter: self.quick.filter,
+            filter,
             arrows: Default::default(),
         }))
     }

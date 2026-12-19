@@ -3,10 +3,17 @@ use crate::{TrackRules, TrackTable};
 use ob_operator::{CopyError, OperatorCopy, OperatorData};
 use std::path::Path;
 
-/// The track data of the game's tables: the route length and whether a track runs both ways, for the minimum lap time
-/// and the route progress checks.
+/// The track data of the game's tables: the route length, whether a track runs both ways and the modes it runs, for the
+/// minimum lap time, the route progress checks and the lobby's staged race.
 pub fn track_table(data: &OperatorData) -> TrackTable {
-    TrackTable(data.tracks().map(|t| (u32::from(t.number), TrackRules { length_m: t.length_m, reversible: t.reversible })).collect())
+    TrackTable(
+        data.tracks()
+            .map(|t| {
+                let modes = data.track(t.number).map_or(0, |g| TrackRules::modes_of(g.hidden, |rt| g.runs_race_type(rt)));
+                (u32::from(t.number), TrackRules { length_m: t.length_m, reversible: t.reversible, modes })
+            })
+            .collect(),
+    )
 }
 
 /// Checks the operator's folder and reads the game's tables from it (`ob-server prepare`, and at the start of a server

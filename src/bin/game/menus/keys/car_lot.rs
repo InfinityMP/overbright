@@ -46,6 +46,10 @@ impl Game {
     }
 
     pub(super) fn car_lot_quick_race_key(&mut self, key: Key, now: f32) -> Result<()> {
+        // The Game Room's car select (#749): stock cars, back to the room.
+        if let Some(r) = self.lan_room_car_key(key, now) {
+            return r;
+        }
         let Mode::Menu(Menu::CarLot(lot)) = &mut self.mode else { unreachable!() };
         let LotState::QuickRace(event) = lot.state else { unreachable!() };
         if key == Key::Back {

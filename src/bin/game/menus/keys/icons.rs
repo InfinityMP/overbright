@@ -143,6 +143,8 @@ impl Game {
             MenuKind::TrialCars if self.trials.as_ref().is_some_and(|t| t.ghost.is_some()) => self.trial_board_mode(),
             MenuKind::TrialCars => self.icon_menu(MenuKind::TrialActions),
             // The host's Online Race pick goes back to the pause menu it came from.
+            // Create Game's Race Mode Select (#748) goes back to its name box.
+            MenuKind::QrMode if self.lan_creating() => self.lan_create_back_to_name(self.now()),
             MenuKind::QrMode if std::mem::take(&mut self.online_play.picking) => self.icon_menu(MenuKind::ExplorePause),
             MenuKind::Career | MenuKind::QrMode | MenuKind::Profile => self.icon_menu(MenuKind::Main),
             MenuKind::Rewards => self.icon_menu(MenuKind::Crib),

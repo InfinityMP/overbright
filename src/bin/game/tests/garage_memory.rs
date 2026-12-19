@@ -5,7 +5,52 @@
 //! growth (it was not seen on Linux offscreen); it pins what was ruled out:
 //! the shop's own scene, a part list's close view and part changes built on
 //! threads, with the reporter's Enhancements and sound on.
+//!
+//! Both tests measure the process's memory, so each runs in a process of its
+//! own ([`alone`]): in the test binary's process every other test that runs
+//! at the same time (the ones without a `Game` are not held off by
+//! `test_isolation::exclusive`), the threads earlier tests left running and
+//! the memory the allocator keeps from them all counted too (a gate under
+//! load: +423 MB where the garage itself held its bytes flat).
 use super::*;
+
+/// Set in the process [`alone`] starts: the test measures there.
+const ALONE: &str = "OB_TEST_MEMORY_ALONE";
+
+/// Whether the calling test measures in this process: true in the process
+/// of its own [`alone`] started for it (the test binary run again with only
+/// this test, the game's allocation count on). Otherwise starts that process
+/// (in this test's memory slot), shows its output, checks it passed and
+/// returns false.
+fn alone(test: &str) -> bool {
+    if std::env::var_os(ALONE).is_some() {
+        return true;
+    }
+    // The other process's game takes this test's memory slot.
+    super::test_isolation::slot();
+    let name = format!("{}::{test}", module_path!().split_once("::").map_or(module_path!(), |m| m.1));
+    // Its sandbox inside this process's (`Game::new`'s data folder).
+    let tmp = std::env::temp_dir().join(format!("nfsu2-unittest-{}", std::process::id())).join(test);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture", "--test-threads=1"])
+        .env(ALONE, "1")
+        .env("NFSU2_ALLOC_COUNT", "1")
+        .env("TMPDIR", &tmp)
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    eprintln!("{text}");
+    assert!(out.status.success(), "{name} in a process of its own failed (output above)");
+    assert!(text.contains("test result: ok. 1 passed"), "{name} did not run in its own process (output above)");
+    false
+}
+
+/// The bytes the game holds (MB; the allocator's count, without what the
+/// allocator keeps for reuse).
+fn held_mb() -> i64 {
+    nfsu2::allocator::counting::live().expect("the allocation count (NFSU2_ALLOC_COUNT=1)") >> 20
+}
 
 /// The #678 reporter's Enhancements (their support file's options.txt).
 const REPORTER: &str = "enh.post_aa 2
@@ -53,6 +98,9 @@ fn live(game: &Game) -> Vec<(&'static str, usize)> {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn the_body_shop_garage_keeps_its_memory_bounded() {
+    if !alone("the_body_shop_garage_keeps_its_memory_bounded") {
+        return;
+    }
     super::test_isolation::exclusive();
     let mut game = Game::new().unwrap();
     let mut p = Profile::new("GARAGE_MEMORY");
@@ -94,7 +142,7 @@ fn the_body_shop_garage_keeps_its_memory_bounded() {
     let built = |game: &Game| game.render.garage.as_ref().and_then(|g| g.car.as_ref().map(|c| c.1.clone()));
     // Settled: the scene, its car, the cars built ahead and the pipelines.
     frames(&mut game, 300);
-    let (rss0, live0) = (rss_mb(), live(&game));
+    let (rss0, held0, live0) = (rss_mb(), held_mb(), live(&game));
     // Shown for a while, then a buy after another (every part listed).
     frames(&mut game, 300);
     let first = built(&game);
@@ -104,13 +152,16 @@ fn the_body_shop_garage_keeps_its_memory_bounded() {
     }
     frames(&mut game, 120);
     assert_ne!(built(&game), first, "the part changes built other cars");
-    let (rss1, live1) = (rss_mb(), live(&game));
-    eprintln!("resident {rss0} -> {rss1} MB; {live0:?} -> {live1:?}");
+    let (rss1, held1, live1) = (rss_mb(), held_mb(), live(&game));
+    eprintln!("resident {rss0} -> {rss1} MB; held {held0} -> {held1} MB; {live0:?} -> {live1:?}");
     for ((name, a), (_, b)) in live0.iter().zip(&live1) {
         // The shown car and up to GARAGE_READY + GARAGE_PREFETCH others are
         // kept; each holds a few dozen objects of a kind at most.
         assert!(*b <= a + 120, "{name}: {a} -> {b}");
     }
+    // The bytes the game holds: the shown car and the kept ones replaced,
+    // not added (flat when measured: 379 -> 378 MB).
+    assert!(held1 < held0 + 128, "held memory {held0} -> {held1} MB");
     assert!(rss1 < rss0 + 400, "resident memory {rss0} -> {rss1} MB");
 }
 
@@ -146,6 +197,9 @@ fn gpu_mb(game: &Game) -> u64 {
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn a_minute_in_the_shops_keeps_memory_flat() {
+    if !alone("a_minute_in_the_shops_keeps_memory_flat") {
+        return;
+    }
     super::test_isolation::exclusive();
     let mut game = Game::new().unwrap();
     let mut p = Profile::new("SHOP_MINUTE");

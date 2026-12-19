@@ -11,7 +11,7 @@ impl Game {
         if selected.is_none() && p.selected.is_none() && p.slot != slot {
             p.arrows.step(p.slot > slot, now, false);
         }
-        let (paint_arrows, paint_opened) = (p.arrows, p.opened);
+        let motion = p.motion();
         match key_result {
             // Back from the swatches to the slots: FadeOut (0x55CF35).
             screens::PaintKey::None if selected.is_some() && p.selected.is_none() => p.swatch_fade = Some((false, now)),
@@ -32,12 +32,15 @@ impl Game {
                     None => self.graphics_menu(0),
                 };
             }
+            // The same screen refilled (a step along the strip, or the
+            // finish changed in a slot): it stays open, so its opening
+            // does not play again, and the strip eases to the new slot.
             screens::PaintKey::Refill => {
-                let (slot, finish, selected, arrows) = (p.slot, p.finish, p.selected, p.arrows);
-                self.mode = self.paint_shop_in(vinyl, slot, Some(finish), selected);
-                // The strip's blink carries on (absolute times).
-                if let Mode::Menu(Menu::Paint(p)) = &mut self.mode {
-                    p.arrows = arrows;
+                let (slot, finish, selected) = (p.slot, p.finish, p.selected);
+                let new = self.paint_shop_in(vinyl, slot, Some(finish), selected);
+                self.mode = new;
+                if let Mode::Menu(Menu::Paint(q)) = &mut self.mode {
+                    q.carry_over(motion, now);
                 }
             }
             // A slot (0x406415E3): its swatches when it can be
@@ -61,15 +64,13 @@ impl Game {
                     if vinyl.is_none() {
                         let part = self.effective(part_slot);
                         let own = part.and_then(|h| self.part_attr(part_slot, h, 0xEBB0_3E66)).unwrap_or(finish);
-                        let (arrows, opened) = (paint_arrows, paint_opened);
                         let mut m = self.paint_shop_in(None, slot, Some(own), None);
                         let empty = matches!(&m, Mode::Menu(Menu::Paint(q)) if q.swatches.is_empty());
                         if (part_slot == 0x3F && empty) || (part_slot == 0x45 && own != screens::GLOSS) {
                             m = self.paint_shop_in(None, slot, Some(screens::GLOSS), None);
                         }
                         if let Mode::Menu(Menu::Paint(q)) = &mut m {
-                            q.arrows = arrows;
-                            q.opened = opened;
+                            q.carry_over(motion, now);
                         }
                         self.mode = m;
                     }

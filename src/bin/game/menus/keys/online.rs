@@ -84,9 +84,13 @@ impl Game {
     }
 
     pub(super) fn lan_servers_key(&mut self, key: Key) -> Result<()> {
+        let now = self.now();
+        let on = self.online_on();
         let Mode::Menu(Menu::LanServers(_, searching)) = &mut self.mode else { unreachable!() };
         match key {
             Key::Accept | Key::Back if *searching => *searching = false,
+            // Online play on (the launcher's switch): Accept on the list opens Host Game / Join Game. Off, nothing.
+            Key::Accept if on => self.mode = self.lan_online_open(now),
             Key::Back => self.mode = self.icon_menu(MenuKind::Main),
             _ => {}
         }

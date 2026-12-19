@@ -267,6 +267,7 @@ fn every_ui_value_is_kept_by_the_table() {
         RowId::PadSticksQuit,
         RowId::PadPauseControls,
         RowId::PadStickShift,
+        RowId::PadTextEntry,
         RowId::HdUi,
         RowId::ReloadPacks,
         RowId::OwnMusic,
