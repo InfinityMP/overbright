@@ -292,7 +292,7 @@ checks() {
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   [ $# -gt 0 ] && { shift; envs=("$@"); }
   stub "$O/$c/t/$CK_PDIR" $f; mkdir -p "$O/$c/t/$CK_PDIR/examples"; ln -sf "$PIXDIFF" "$O/$c/t/$CK_PDIR/examples/pixdiff"
-  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CROSSBUILD=off "${envs[@]}" \
+  env CARGO_TARGET_DIR="$O/$c/t" SKIP_BUILD=1 SKIP_TESTS=1 HISTORY="$O/$c/history.jsonl" JOBS=2 CK_NO_QUALITY="${CK_NO_QUALITY:-1}" CK_NO_FEATURES=1 CK_NO_ONLINE_OFF="${CK_NO_ONLINE_OFF:-1}" CROSSBUILD=off "${envs[@]}" \
     "$HERE/checks.sh" "$set" "$O/$c/out" "${args[@]}"
 }
 : > "$O/empty-shots.txt"; printf 'explore\nrace\n' > "$O/two-shots.txt"
@@ -308,6 +308,8 @@ expect fail checks-shots-sink-opened checks checks-shots-sink-opened "sinkalways
 expect fail checks-shots-nondet checks checks-shots-nondet "nondet:race" shots explore race -- DET=1
 expect fail checks-shots-nopng-det checks checks-shots-nopng-det "noshot:race" shots explore race -- DET=1
 expect pass checks-fast-good checks checks-fast-good "" fast -- FAST_SHOTS_FILE="$O/two-shots.txt"
+# The online-off step is skipped on stubs (CK_NO_ONLINE_OFF); with it switched on the tracer cannot follow the stub and the set must fail on online_off.
+expect fail checks-fast-online-off-on-stub checks checks-fast-online-off-on-stub "" fast -- FAST_SHOTS_FILE="$O/two-shots.txt" CK_NO_ONLINE_OFF=
 expect fail checks-fast-testset-rates-differ checks checks-fast-testset-rates-differ "lapdiff" fast -- FAST_SHOTS_FILE="$O/two-shots.txt"
 expect fail checks-fast-empty-list checks checks-fast-empty-list "" fast -- FAST_SHOTS_FILE="$O/empty-shots.txt"
 expect fail checks-fast-no-list checks checks-fast-no-list "" fast -- FAST_SHOTS_FILE="$O/nonexistent.txt"
