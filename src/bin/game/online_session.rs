@@ -106,6 +106,11 @@ impl Game {
         if let Some(p) = TEST_PORT.with(|c| c.get()) {
             vars.push((crate::online_net::env::PORT.to_string(), p.to_string()));
         }
+        // The developer harness's two-process lobby check hosts on a port of its own (a dev-harness build only).
+        #[cfg(feature = "dev-harness")]
+        if let Some(p) = std::env::var("OB_LOBBY_ROOM_PORT").ok().and_then(|v| v.trim().parse::<u16>().ok()) {
+            vars.push((crate::online_net::env::PORT.to_string(), p.to_string()));
+        }
         let cfg = match OnlineConfig::from_vars(|k| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())) {
             Some(Ok(cfg)) => cfg,
             Some(Err(e)) => return Err(StartError::Failed(e)),

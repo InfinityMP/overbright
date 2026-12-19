@@ -25,6 +25,8 @@ mod lan_create;
 mod lan_lobby;
 #[cfg(test)]
 mod lan_room;
+// #754: the lobby's failure cases (wrong code, full room, host gone) and its screens with online off.
+mod lan_lobby_checks;
 // #751: the race from the lobby: start, leave, end.
 #[cfg(test)]
 mod online_lobby_race;

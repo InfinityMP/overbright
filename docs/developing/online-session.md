@@ -48,7 +48,7 @@ started the game with a room, as before #745). The session file is written only 
   and names it, a second game-menu start is refused, Leave frees it, the launcher's claim is shown in the menu and adopted
   by the game; join by a typed code; the code box's paste and keys follow the setting; the privacy notice (#746) holds the
   first Host Game / Join of a profile back, once per profile, with online off never due and nothing stored.
-- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746);
+- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746), `lan_online_in_game` and `lan_lobby_refused` (#754);
   the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`;
   Create Game (#748): `lan_create_name`, `lan_create_name_keys`, `lan_create_mode`, `lan_create_track`, `lan_create_options`,
   `lan_create_refused`.
@@ -63,7 +63,15 @@ started the game with a room, as before #745). The session file is written only 
   on and off; online off leaves the Quick Race screens as they were.
 - `scripts/checks/online_two_hosts.sh OUT lan-lobby`: the same between two game processes (`--flow lan-lobby`); the host
   goes through Create Game's screens (`OB_LOBBY_CREATE`, here a Sprint for six by join code) and the other game's list
-  shows that game with its lock.
+  shows that game with its lock. The case uses ports of its own (`OB_LOBBY_ROOM_PORT`, `OB_LOBBY_DISCOVERY_PORT`, read by
+  dev-harness builds only), never 27020/27021, and a wrong code is tried before the right one (refused, no session).
+  The race itself (Start Race, an AI-driven race in both processes, back, race again) is not run in the case yet: it prints a `SKIP`, never a pass.
+- `src/bin/game/tests/lan_lobby_checks.rs` (#754, needs the game files): the failure cases through the lobby's screens
+  over loopback: a malformed code and a wrong secret join nothing and the right code then joins; a room of two refuses the
+  third with "full" words; a host that quit is no longer listed and its code joins nothing. Version mismatch is checked
+  below the screens (`ob-net` pake `another_protocol_version_is_refused_with_words_and_not_counted`, `ob-net-proto`
+  `compatibility_says_which_side_is_older_in_the_version_words`) and a host gone mid-race by the `host-leaves-mid-race`
+  container case and `online_e2e.rs`; both get a lobby-screen check with the Game Room (TODO(#754 follow-up)).
 
 ## Not in this slice
 

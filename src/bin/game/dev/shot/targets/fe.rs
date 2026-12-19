@@ -64,6 +64,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_online_code_keys", lan_online),
     Target::name("lan_online_busy", lan_online),
     Target::name("lan_online_notice", lan_online),
+    Target::name("lan_online_in_game", lan_online),
+    Target::name("lan_lobby_refused", lan_lobby),
     Target::name("lan_lobby", lan_lobby),
     Target::name("lan_lobby_empty", lan_lobby),
     Target::name("lan_lobby_list", lan_lobby),
@@ -276,6 +278,8 @@ pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online
             l.pending = Some(ob_net::session::Room::Host);
             l
         }
+        // A session of this game's own is held: Leave Game, no notice (#754).
+        "lan_online_in_game" => LanOnline::new(0.0, LanPage::InGame),
         "lan_online_busy" => {
             let mut l = LanOnline::new(0.0, LanPage::InGame);
             l.notice = Some("A game started from the launcher is hosting a game. Leave it first.".into());
@@ -459,6 +463,12 @@ pub(crate) fn lan_lobby_shot(game: &Game, screen: &str, at: f32) -> screens::Lan
     let mut l = screens::LanLobby::new(0.0);
     l.focus_since = lit_dialog_opened(at);
     if screen == "lan_lobby" {
+        return l;
+    }
+    // The empty list with a refusal's words over it (#754): what a joiner reads after a full room or a wrong code.
+    if screen == "lan_lobby_refused" {
+        l.found(Vec::new());
+        l.notice = Some("The room is full (2 players at most).".into());
         return l;
     }
     let tracks: Vec<u32> = {
@@ -948,7 +958,7 @@ mod tests {
     #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
     fn lan_online_shots_show_the_selected_label() {
         let game = Game::new().unwrap();
-        for screen in ["lan_online_choose", "lan_online_notice", "lan_online_code", "lan_online_code_keys", "lan_online_busy"] {
+        for screen in ["lan_online_choose", "lan_online_notice", "lan_online_code", "lan_online_code_keys", "lan_online_busy", "lan_online_in_game"] {
             for at in [5000.0, 2000.0, 12345.0] {
                 let l = lan_online_shot(screen, at);
                 let a = highlight_alpha(&game.lan_online_dialog(&l, at).quads(&game.game_data.assets, at));
