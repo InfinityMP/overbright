@@ -149,6 +149,15 @@ pub(crate) fn io_err(what: &str, p: &Path, e: std::io::Error) -> Refusal {
 
 /// Lists the content folders of `root` (§2). Reads only.
 pub fn scan(root: &Path) -> Result<Scan, Refusal> {
+    scan_with(root, true)
+}
+
+/// [`scan`] for a reader that only needs the files: the executable's SHA-256 (`Scan::exe`) is not made.
+pub fn scan_files(root: &Path) -> Result<Scan, Refusal> {
+    scan_with(root, false)
+}
+
+fn scan_with(root: &Path, hash_exe: bool) -> Result<Scan, Refusal> {
     let top = ob_core::dir_order::read_dir(root).map_err(|e| io_err("cannot read the game folder", root, e))?;
     let mut files = Vec::new();
     let mut skipped = Vec::new();
@@ -166,7 +175,9 @@ pub fn scan(root: &Path) -> Result<Scan, Refusal> {
             found += 1;
             walk(&path, &name, &mut files, &mut skipped)?;
         } else if !is_dir && name.eq_ignore_ascii_case(EXE) {
-            exe = hash_file(&path).ok();
+            if hash_exe {
+                exe = hash_file(&path).ok();
+            }
         } else {
             skipped.push((name, "not game content".to_string()));
         }
@@ -198,9 +209,9 @@ fn walk(
         let name = e.file_name().to_string_lossy().into_owned();
         let path = e.path();
         let rel = format!("{rel}/{name}");
-        let link = std::fs::symlink_metadata(&path).map(|m| m.file_type().is_symlink()).unwrap_or(false);
         let meta = std::fs::metadata(&path).map_err(|e| io_err("cannot read", &path, e))?;
         if meta.is_dir() {
+            let link = std::fs::symlink_metadata(&path).map(|m| m.file_type().is_symlink()).unwrap_or(false);
             if link {
                 skipped.push((rel, "a linked folder".to_string()));
             } else {
@@ -1048,6 +1059,11 @@ impl UnitRecord {
 
 /// Reads `<set>/import.toml`.
 pub fn read_record(set: &Path) -> Result<Record, Refusal> {
+    read_record_doc(set).map(|(r, _)| r)
+}
+
+/// [`read_record`] with the parsed `import.toml` too (a mount reads its checks from it without a second parse).
+pub fn read_record_doc(set: &Path) -> Result<(Record, toml::Table), Refusal> {
     let p = set.join("import.toml");
     let text = std::fs::read_to_string(&p).map_err(|e| Refusal::new(Rule::Lay5, format!("{}: {e}", p.display())))?;
     let doc: toml::Table = text.parse().map_err(|e| Refusal::new(Rule::Lay3, format!("{}: {e}", p.display())))?;
@@ -1110,14 +1126,10 @@ pub fn read_record(set: &Path) -> Result<Record, Refusal> {
             },
         );
     }
-    Ok(Record {
-        id,
-        identity,
-        scan: Scan { root: PathBuf::new(), files, skipped, exe: None },
-        bundles,
-        epoch,
-        units,
-    })
+    Ok((
+        Record { id, identity, scan: Scan { root: PathBuf::new(), files, skipped, exe: None }, bundles, epoch, units },
+        doc,
+    ))
 }
 
 /// Re-checks every bundle of a finished base set (`base verify`): size, digest, CRCs and every kept file's SHA-256.

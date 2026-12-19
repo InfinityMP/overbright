@@ -54,7 +54,14 @@ pub fn mount(spec: &str, base: &Path, root: &Path) -> Result<String, ob_asset_fo
     let set = ob_asset_format::mount::resolve(spec, base)?;
     let t = std::time::Instant::now();
     let stamps = ob_core::cache::dir();
-    let mut s = ob_asset_format::mount::BaseSet::open(&set, stamps.as_deref())?;
+    // The game folder's listing is made while the set's bundles are opened (they do not depend on each other).
+    let scan = std::thread::scope(|sc| {
+        let listing = sc.spawn(|| ob_asset_format::mount::scan_folder(root));
+        let opened = ob_asset_format::mount::BaseSet::open(&set, stamps.as_deref());
+        (opened, listing.join().ok().flatten())
+    });
+    let (opened, scan) = scan;
+    let mut s = opened?;
     #[cfg(feature = "dev-harness")]
     if std::env::var_os("NFSU2_BASE_PARTIAL").is_some() {
         s.set_partial();
@@ -68,7 +75,7 @@ pub fn mount(spec: &str, base: &Path, root: &Path) -> Result<String, ob_asset_fo
     );
     // A mod installed into the game folder after the import (a sound pack's engine banks and GINs, an HD sky's
     // TRACKS/LOC4DYNTEX.BIN): the original reads the folder, so the folder's files win where they differ.
-    let found = s.follow_folder(root, stamps.as_deref());
+    let found = s.follow_scanned(root, stamps.as_deref(), scan);
     for (what, list) in [("changed", &found.changed), ("added", &found.added)] {
         if !list.is_empty() {
             log::info!(
