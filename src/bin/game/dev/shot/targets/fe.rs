@@ -180,9 +180,15 @@ pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 /// The LAN tab's online dialog (online play on): Host Game / Join Game, the join code box with a code typed (with
 /// the keys up in `lan_online_code_keys`) and the notice a second start gets.
 pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
-    use crate::menus::lan_online::{LanOnline, LanPage};
     game.settings.enh.pad.text_entry = true;
-    let mut l = match cx.screen {
+    Ok(Mode::Menu(Menu::LanOnline(Box::new(lan_online_shot(cx.screen, shot_ms())))))
+}
+
+/// The dialog state a `lan_online_*` shot draws at `at` ms: opened by `lit_dialog_opened`, so the selected button's
+/// label is lit in the frame.
+pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online::LanOnline {
+    use crate::menus::lan_online::{LanOnline, LanPage};
+    let mut l = match screen {
         "lan_online_choose" => LanOnline::new(0.0, LanPage::Choose),
         "lan_online_busy" => {
             let mut l = LanOnline::new(0.0, LanPage::InGame);
@@ -192,14 +198,29 @@ pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         _ => {
             let mut l = LanOnline::new(0.0, LanPage::Code);
             l.field.paste("K7Q2-9XMB-RT47-AB");
-            if cx.screen == "lan_online_code_keys" {
+            if screen == "lan_online_code_keys" {
                 l.field.toggle_keys();
             }
             l
         }
     };
-    l.opened = 0.0;
-    Ok(Mode::Menu(Menu::LanOnline(Box::new(l))))
+    l.opened = lit_dialog_opened(at);
+    l
+}
+
+/// The shot's front-end time, ms (NFSU2_SHOT_MS, default 5000).
+fn shot_ms() -> f32 {
+    std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0)
+}
+
+/// When a dialog shot at `at` ms opens its dialog. The selected button's label runs the dialog's HIGHLIGHT script
+/// (GenericDialog_* labels, 0x249DB7B7: 1200 package ms, looping): its alpha goes 0 → 255 by 440, holds to 760 and
+/// fades back to 0 at 1200, once a second of real time. The original does the same (observed under Wine on the
+/// Quick Race Transmission question: "Auto" is gone at the trough). Opened at 0, the default 5000 ms is 6000 package
+/// ms = 5 × 1200, exactly the trough, and the label is not drawn; opened 400 ms before the frame (480 package ms) it
+/// is fully lit whatever NFSU2_SHOT_MS is.
+pub(crate) fn lit_dialog_opened(at: f32) -> f32 {
+    (at - 400.0).max(0.0)
 }
 
 pub(super) fn controls(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
@@ -489,6 +510,10 @@ pub(super) fn qrtrans(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     game.garage_request();
     game.menu_key(Key::Accept)?;
     anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::Dialog(..))), "the Transmission question");
+    // The selected button's label blinks: see `lit_dialog_opened`.
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = lit_dialog_opened(shot_ms());
+    }
     Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }
 
@@ -580,10 +605,8 @@ pub(super) fn trial_verdict(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     trials_sample(game);
     let text = "Your time 0:48.866 is on the board, verified: the server re-drove your inputs and got the same run.";
     let ok = game.label(0x0639, "OK");
-    // The selected button's label blinks (the original's highlight script, about once a second): opened 400 ms
-    // before the frame, the label is in its lit half whatever NFSU2_SHOT_MS is.
-    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
-    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], (at - 400.0).max(0.0));
+    // The selected button's label blinks: see `lit_dialog_opened`.
+    let d = Dialog::new(screens::dialog_package(&game.game_data.assets, text), text, &[&ok], lit_dialog_opened(shot_ms()));
     Ok(dialog_over(Mode::Menu(Menu::Dialog(d, vec![game.trial_board_mode()])), true, None))
 }
 
@@ -592,10 +615,9 @@ pub(super) fn trial_verdict(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 pub(super) fn trial_notice(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     trials_sample(game);
     let mut m = if cx.screen.ends_with("_kept") { game.notice_second() } else { game.notice_first() };
-    // The selected button's label blinks: opened 400 ms before the frame, it is in its lit half whatever NFSU2_SHOT_MS is.
-    let at: f32 = std::env::var("NFSU2_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(5000.0);
+    // The selected button's label blinks: see `lit_dialog_opened`.
     if let Mode::Menu(Menu::Dialog(d, _)) = &mut m {
-        d.opened = (at - 400.0).max(0.0);
+        d.opened = lit_dialog_opened(shot_ms());
     }
     Ok(m)
 }
@@ -620,4 +642,41 @@ pub(super) fn trial_board_long(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
         b.opened = 0.0;
     }
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strongest alpha of a dialog's quads in its highlight colour (HIGHLIGHT's base, B 0x8A G 0xF4 R 0xCC):
+    /// the selected button's label.
+    fn highlight_alpha(quads: &[Quad]) -> f32 {
+        let near = |a: f32, b: u8| (a - b as f32 / 255.0).abs() < 0.02;
+        quads
+            .iter()
+            .filter(|q| near(q.color[0], 0xCC) && near(q.color[1], 0xF4) && near(q.color[2], 0x8A))
+            .map(|q| q.color[3])
+            .fold(0.0, f32::max)
+    }
+
+    /// Every `lan_online_*` shot draws its selected button's label lit, at the default moment and others: the
+    /// label blinks fully out once a second as in the original (`lit_dialog_opened`), and a dialog opened at the
+    /// shot's clock zero met the default 5000 ms exactly at the trough (the Host Game button drawn without its label).
+    #[test]
+    #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+    fn lan_online_shots_show_the_selected_label() {
+        let game = Game::new().unwrap();
+        for screen in ["lan_online_choose", "lan_online_code", "lan_online_code_keys", "lan_online_busy"] {
+            for at in [5000.0, 2000.0, 12345.0] {
+                let l = lan_online_shot(screen, at);
+                let a = highlight_alpha(&game.lan_online_dialog(&l, at).quads(&game.game_data.assets, at));
+                assert!(a > 0.95, "{screen} at {at} ms: the selected label's alpha {a}");
+            }
+        }
+        // The native trough the shots avoid: opened at 0, 5000 ms is 5 × 1200 package ms into HIGHLIGHT.
+        let mut l = lan_online_shot("lan_online_choose", 5000.0);
+        l.opened = 0.0;
+        let a = highlight_alpha(&game.lan_online_dialog(&l, 5000.0).quads(&game.game_data.assets, 5000.0));
+        assert!(a < 0.05, "the trough's alpha {a}");
+    }
 }
