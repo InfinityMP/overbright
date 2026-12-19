@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! probe=1
-//! version=Overbright 0.13.0 (commit unknown, linux-x86_64)
+//! version=Overbright 0.12.0 (commit unknown, linux-x86_64)
 //! adapter.name=Example GPU (driver name)
 //! adapter.backend=Vulkan
 //! adapter.type=DiscreteGpu

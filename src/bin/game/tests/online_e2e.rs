@@ -36,6 +36,13 @@ impl Slots {
         Slots { used: std::sync::Mutex::new(0), freed: std::sync::Condvar::new(), max }
     }
     pub(super) fn lock(&self) -> Result<Slot<'_>, std::sync::PoisonError<Slot<'_>>> {
+        // A test that holds the settings alone runs with no other game test beside it, so it needs no slot; and a
+        // slot's other holders may be waiting for a shared hold it excludes (the 2026-12-18 hang).
+        assert!(
+            !super::test_isolation::is_exclusive(),
+            "a test holding test_isolation::exclusive() must not take an online slot (it deadlocks with the slots' holders)"
+        );
+        HELD_HERE.with(|h| h.set(h.get() + 1));
         let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
         while *used >= self.max {
             used = self.freed.wait(used).unwrap_or_else(|e| e.into_inner());
@@ -45,8 +52,19 @@ impl Slots {
     }
 }
 
+thread_local! {
+    /// Online slots this thread holds ([`online_slots_held`]).
+    static HELD_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Online slots the calling thread holds: `test_isolation::exclusive` refuses to wait while it holds one.
+pub(super) fn online_slots_held() -> usize {
+    HELD_HERE.with(std::cell::Cell::get)
+}
+
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
+        HELD_HERE.with(|h| h.set(h.get().saturating_sub(1)));
         *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
         self.0.freed.notify_one();
     }
