@@ -784,6 +784,12 @@ scripts/checks/loadgate.sh selftest                      # the statistics on gen
   checked by the self-test on 500 generated A/A gates). Shift > limit without that p: "slower, not proven"
   (reported, passes: repeat with more runs). A stage only one arm has counts 0 in the other, so new work (an
   asset layer's mount) is judged too.
+- **Source against source.** An `original` arm against an arm that reads a base set (`orig=BIN@original open=BIN@set=DIR`)
+  differs in how every game file reaches the loader: the original's read costs a stage that has no counterpart (the
+  parse stages), the open files' read costs `rebuild original` (the original's bytes made from the items for a loader
+  that still reads that encoding). The totals (`boot start -> title`, the explore load) are what must not be slower;
+  a stage only the open arm has is the work that replaced the original's read, so read it as a cost, not as a
+  second verdict. The mount's own cost is in `boot start -> entry` (the set is opened before the game starts).
 - **Verdict.** One line per mode (`loadgate: cold: SLOWER: totals: …; slower stage: explore World::load: from the
   cache +20.1 ms (+…%)`), then `LOADGATE: PASS|FAIL: …`; `loadgate.md` holds every measure's medians, shift,
   interval, noise, limit and p. A run that failed (rc ≠ 0, a panic line, no JSON or trace, a `base` arm without

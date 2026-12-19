@@ -820,6 +820,22 @@ pub fn check_content(map: &FileMap, content: &[u8]) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// [`check_content`] without the original's SHA-256 pass: the size and the map's own content digest (a fast one for a
+/// plain file). For the reader of a mounted set, whose bundles were verified at the mount and whose unit was proved
+/// against the original's SHA-256 when it was graduated; the full check stays in [`check_content`] (graduate, verify).
+pub fn check_content_mounted(map: &FileMap, content: &[u8]) -> Result<(), Refusal> {
+    if content.len() as u64 != map.content_size {
+        return Err(res(Rule::Res3, format!("rebuilt {} bytes, the map says {}", content.len(), map.content_size))
+            .at_path(&map.original));
+    }
+    let got = map.content_digest.alg().of(content);
+    if got != map.content_digest {
+        return Err(res(Rule::Res3, format!("rebuilt content has digest {got}, the map says {}", map.content_digest))
+            .at_path(&map.original));
+    }
+    Ok(())
+}
+
 /// A copy chain over several files' maps (`RES.5`): refuses a cycle and a source range outside its file.
 pub fn check_copies(maps: &[&FileMap]) -> Result<(), Refusal> {
     for m in maps {

@@ -167,7 +167,7 @@ impl Rebuilt {
                     return None;
                 }
                 let t = std::time::Instant::now();
-                let bytes = crate::graduate::rebuild_original(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
+                let bytes = crate::graduate::rebuild_mounted(self.kind, &self.unit, &self.bundle, &self.original).ok()?;
                 log::debug!("asset layer: rebuilt {} in {:.1} ms", self.original, t.elapsed().as_secs_f64() * 1e3);
                 let mut m = memmap2::MmapMut::map_anon(bytes.len().max(1)).ok()?;
                 m[..bytes.len()].copy_from_slice(&bytes);
@@ -175,6 +175,47 @@ impl Rebuilt {
                 ob_core::game_fs::Mapped::new(m, 0..bytes.len())
             })
             .clone()
+    }
+}
+
+/// The mesh items of one graduated unit: its bundle's `meshes/` entries as slices of the mapped bundle, keyed by
+/// upper-case logical path. Made on the first lookup of the unit, so a mount does not walk the entries of every car.
+struct MeshUnit {
+    bundle: std::sync::Arc<Bundle>,
+    /// The car folder of a unit the meshes kind graduated (`CARS/<dir>/MESHES/<file>...`).
+    cars_dir: Option<String>,
+    /// The (upper-case file name, folder) of the files of a unit a solid-list kind graduated.
+    list_names: Option<Vec<(String, String)>>,
+    cell: std::sync::OnceLock<std::collections::BTreeMap<String, ob_core::game_fs::Mapped>>,
+}
+
+impl MeshUnit {
+    fn items(&self) -> &std::collections::BTreeMap<String, ob_core::game_fs::Mapped> {
+        self.cell.get_or_init(|| {
+            let mut out = std::collections::BTreeMap::new();
+            let Some(map) = self.bundle.shared_map() else { return out };
+            if let Some(dir) = &self.cars_dir {
+                for e in self.bundle.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                    let start = e.data_offset as usize;
+                    if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                        out.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
+                    }
+                }
+            }
+            if let Some(names) = &self.list_names {
+                for e in self.bundle.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
+                    let rest = e.path["meshes/".len()..].to_ascii_uppercase();
+                    let Some((_, dir)) = names.iter().find(|(n, _)| rest.starts_with(&format!("{n}."))) else {
+                        continue;
+                    };
+                    let start = e.data_offset as usize;
+                    if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
+                        out.insert(format!("{dir}/MESHES/{rest}").to_ascii_uppercase(), m);
+                    }
+                }
+            }
+            out
+        })
     }
 }
 
@@ -325,7 +366,10 @@ pub struct BaseSet {
     items: std::collections::HashSet<String>,
     /// The mesh items of the graduated car units by their upper-case logical path
     /// (`CARS/<NAME>/MESHES/<FILE>.<list>.GLTF`, `.BIN`, `.TAB`): slices of the mapped bundles.
-    mesh_items: std::collections::BTreeMap<String, ob_core::game_fs::Mapped>,
+    /// Made per unit on its first use (a mount only records which units hold them).
+    mesh_units: Vec<MeshUnit>,
+    /// The index in `mesh_units` of a unit (lower-case name).
+    mesh_unit_ix: HashMap<String, usize>,
     /// The track files of the units the collision kind graduated (upper-case key): their open items
     /// (`<n>.toml`, `<n>.bin`, `shared.toml`, as slices of the mapped bundle), served only when the kind took every
     /// chunk of its ids in the file.
@@ -407,12 +451,42 @@ fn whole_kept(b: &std::sync::Arc<Bundle>, path: &str, size: u64) -> Option<ob_co
     ob_core::game_fs::Mapped::new(b.shared_map()?, start..start + size as usize)
 }
 
+/// The game folder's content files with their sizes and modification stamps: what [`BaseSet::follow_folder`] compares.
+pub struct FolderScan {
+    files: Vec<(import::SourceFile, u64)>,
+}
+
+/// Lists the game folder `root` for [`BaseSet::follow_scanned`]; None when it cannot be scanned. Independent of the
+/// set, so a mount runs it while the set's bundles are opened.
+pub fn scan_folder(root: &Path) -> Option<FolderScan> {
+    let scan = import::scan_files(root).ok()?;
+    let files = scan
+        .files
+        .into_iter()
+        .map(|f| {
+            let mtime = std::fs::metadata(root.join(&f.path)).map(|md| file_stamp(&md).1).unwrap_or(0);
+            (f, mtime)
+        })
+        .collect();
+    Some(FolderScan { files })
+}
+
 impl BaseSet {
+    /// The mesh items of the unit that holds the game file `key` (upper case), made on the first call for that unit.
+    fn mesh_of(&self, key: &str) -> Option<&std::collections::BTreeMap<String, ob_core::game_fs::Mapped>> {
+        let unit = match self.files.get(key) {
+            Some(Held::Rebuilt(r)) => r.unit.to_ascii_lowercase(),
+            _ => unit_of(key).to_ascii_lowercase(),
+        };
+        self.mesh_unit_ix.get(&unit).map(|&i| self.mesh_units[i].items())
+    }
+
     /// Whether the set holds solid-list items of the game file `key` (upper case).
     fn has_mesh_items(&self, key: &str) -> bool {
         let Some((dir, name)) = key.rsplit_once('/') else { return false };
         let prefix = format!("{dir}/MESHES/{name}.");
-        self.mesh_items.range(prefix.clone()..).next().is_some_and(|(k, _)| k.starts_with(&prefix))
+        self.mesh_of(key)
+            .is_some_and(|m| m.range(prefix.clone()..).next().is_some_and(|(k, _)| k.starts_with(&prefix)))
     }
 
     /// Opens and verifies the finished base set in `set` (`<base>/<id>/`). `stamps`: the folder for the
@@ -434,12 +508,8 @@ impl BaseSet {
                 format!("a graduation of {} is under way or was interrupted", set.display()),
             ));
         }
-        let rec = import::read_record(set)?;
+        let (rec, doc) = import::read_record_doc(set)?;
         let p = set.join("import.toml");
-        let doc: toml::Table = std::fs::read_to_string(&p)
-            .ok()
-            .and_then(|t| t.parse().ok())
-            .ok_or_else(|| Refusal::new(Rule::Lay3, format!("{}: unreadable", p.display())))?;
         let epoch = doc.get("importer").and_then(|t| t.get("epoch")).and_then(|v| v.as_integer()).unwrap_or(-1);
         if epoch < 0 {
             return Err(Refusal::new(Rule::Lay3, format!("{}: no importer.epoch", p.display())).in_pack(&rec.id));
@@ -533,21 +603,37 @@ impl BaseSet {
         let mut files = HashMap::new();
         let mut digests = HashMap::new();
         let mut items = std::collections::HashSet::new();
-        let mut mesh_items = std::collections::BTreeMap::new();
+        let mut mesh_units: Vec<MeshUnit> = Vec::new();
+        let mut mesh_unit_ix: HashMap<String, usize> = HashMap::new();
         let mut collision_files = HashMap::new();
         let mut world_files = HashMap::new();
+        // The scan's files by unit, grouped once (not one pass over every file per unit).
+        let mut by_unit: HashMap<String, Vec<&import::SourceFile>> = HashMap::new();
+        for f in &rec.scan.files {
+            by_unit.entry(unit_of(&f.path)).or_default().push(f);
+        }
         for (unit, ur) in rec.units.iter().filter(|(_, u)| u.decoded) {
             if let Some(b) = bundles.get(unit) {
-                if ur.has_kind(crate::graduate::Kind::name(&crate::meshes::MESHES))
-                    && let Some(dir) = unit.strip_prefix("cars-")
-                    && let Some(map) = b.shared_map()
-                {
-                    for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
-                        let start = e.data_offset as usize;
-                        if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
-                            mesh_items.insert(format!("CARS/{dir}/{}", e.path).to_ascii_uppercase(), m);
-                        }
-                    }
+                let cars_dir = ur
+                    .has_kind(crate::graduate::Kind::name(&crate::meshes::MESHES))
+                    .then(|| unit.strip_prefix("cars-").map(str::to_string))
+                    .flatten();
+                // The solid lists of the other files: by the folder of the original file that holds them.
+                let list_names = crate::meshes::LIST_KINDS.iter().any(|k| ur.has_kind(k)).then(|| {
+                    by_unit
+                        .get(unit)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|f| {
+                            let p = f.path.replace('\\', "/");
+                            let (dir, name) = p.rsplit_once('/')?;
+                            Some((name.to_ascii_uppercase(), dir.to_string()))
+                        })
+                        .collect::<Vec<_>>()
+                });
+                if (cars_dir.is_some() || list_names.is_some()) && b.shared_map().is_some() {
+                    mesh_unit_ix.insert(unit.to_ascii_lowercase(), mesh_units.len());
+                    mesh_units.push(MeshUnit { bundle: b.clone(), cars_dir, list_names, cell: Default::default() });
                 }
                 if ur.has_kind(crate::graduate::Kind::name(&crate::collision::COLLISION))
                     && let Some(region) = unit.strip_prefix("world-")
@@ -560,32 +646,6 @@ impl BaseSet {
                             file.to_ascii_uppercase(),
                             CollisionFile { bundle: b.clone(), original: file, ids, whole: std::sync::OnceLock::new() },
                         );
-                    }
-                }
-                // The solid lists of the other files: by the folder of the original file that holds them.
-                if crate::meshes::LIST_KINDS.iter().any(|k| ur.has_kind(k)) {
-                    let names: Vec<(String, String)> = rec
-                        .scan
-                        .files
-                        .iter()
-                        .filter(|f| unit_of(&f.path) == *unit)
-                        .filter_map(|f| {
-                            let p = f.path.replace('\\', "/");
-                            let (dir, name) = p.rsplit_once('/')?;
-                            Some((name.to_ascii_uppercase(), dir.to_string()))
-                        })
-                        .collect();
-                    if let Some(map) = b.shared_map() {
-                        for e in b.entries().iter().filter(|e| e.mapped() && e.path.starts_with("meshes/")) {
-                            let rest = e.path["meshes/".len()..].to_ascii_uppercase();
-                            let Some((_, dir)) = names.iter().find(|(n, _)| rest.starts_with(&format!("{n}."))) else {
-                                continue;
-                            };
-                            let start = e.data_offset as usize;
-                            if let Some(m) = ob_core::game_fs::Mapped::new(map.clone(), start..start + e.size as usize) {
-                                mesh_items.insert(format!("{dir}/MESHES/{rest}").to_ascii_uppercase(), m);
-                            }
-                        }
                     }
                 }
                 if ur.has_kind(crate::graduate::Kind::name(&crate::world::WORLD))
@@ -604,6 +664,31 @@ impl BaseSet {
         // The files of the units a textures kind graduated, by the folder their items are in. Two files with one
         // folder (the compressed copy of a file next to it) are not told apart: neither is served from items.
         let mut texture_files: HashMap<(String, String), Option<(String, std::sync::Arc<Bundle>)>> = HashMap::new();
+        // The files a kind keeps whole (each needs its map read and parsed): found on all cores before the walk.
+        let mut whole: HashMap<&str, ob_core::game_fs::Mapped> = {
+            let cands: Vec<(&import::SourceFile, &std::sync::Arc<Bundle>)> = by_unit
+                .iter()
+                .filter(|(u, _)| rec.units.get(*u).is_some_and(|ur| ur.decoded))
+                .filter_map(|(u, fs)| bundles.get(u).map(|b| fs.iter().map(move |f| (*f, b))))
+                .flatten()
+                .filter(|(f, b)| b.get(&kept_path(&f.path)).is_some_and(|e| e.mapped() && e.size == f.size))
+                .collect();
+            let n = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8);
+            let per = cands.len().div_ceil(n).max(1);
+            std::thread::scope(|s| {
+                let hs: Vec<_> = cands
+                    .chunks(per)
+                    .map(|c| {
+                        s.spawn(move || {
+                            c.iter()
+                                .filter_map(|(f, b)| Some((f.path.as_str(), whole_kept(b, &f.path, f.size)?)))
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                hs.into_iter().flat_map(|h| h.join().expect("a whole-kept check panicked")).collect()
+            })
+        };
         let mut camera_files = HashMap::new();
         let mut ui_files = HashMap::new();
         let mut anim_files = HashMap::new();
@@ -679,7 +764,7 @@ impl BaseSet {
                     }
                 }
                 // A file the kind keeps whole is the bundle's own stored copy: mapped, not rebuilt into memory.
-                if let Some(m) = whole_kept(b, &f.path, f.size) {
+                if let Some(m) = whole.remove(f.path.as_str()) {
                     files.insert(key, Held::Kept(m));
                     continue;
                 }
@@ -742,7 +827,8 @@ impl BaseSet {
             skipped,
             dirs: std::sync::OnceLock::new(),
             items,
-            mesh_items,
+            mesh_units,
+            mesh_unit_ix,
             collision_files,
             texture_files,
             camera_files,
@@ -791,9 +877,15 @@ impl BaseSet {
     /// the last mount's stamp (`base-sources-<id>.txt` in `stamps`, the cache folder). Without a stamp (the first
     /// mount, or no cache folder) a same-size file is taken as the set's. Returns what it found.
     pub fn follow_folder(&mut self, root: &Path, stamps: Option<&Path>) -> FolderChanges {
-        let Ok(scan) = import::scan(root) else { return FolderChanges::default() };
-        let kept: HashMap<String, (u64, u64, bool)> = stamps
-            .and_then(|d| std::fs::read_to_string(source_stamp_path(d, &self.id)).ok())
+        self.follow_scanned(root, stamps, scan_folder(root))
+    }
+
+    /// [`BaseSet::follow_folder`] over a scan made earlier ([`scan_folder`]; a mount makes it while the set opens).
+    pub fn follow_scanned(&mut self, root: &Path, stamps: Option<&Path>, scan: Option<FolderScan>) -> FolderChanges {
+        let Some(scan) = scan else { return FolderChanges::default() };
+        let old_stamp = stamps.and_then(|d| std::fs::read_to_string(source_stamp_path(d, &self.id)).ok());
+        let kept: HashMap<String, (u64, u64, bool)> = old_stamp
+            .as_deref()
             .map(|t| {
                 t.lines()
                     .filter_map(|l| {
@@ -806,7 +898,7 @@ impl BaseSet {
             .unwrap_or_default();
         let mut out = FolderChanges::default();
         let mut lines = String::new();
-        for f in &scan.files {
+        for (f, mtime) in &scan.files {
             let key = f.path.replace('\\', "/").to_ascii_uppercase();
             let Some(m) = self.files.get(&key) else {
                 out.added.push(key);
@@ -817,7 +909,7 @@ impl BaseSet {
                 continue;
             }
             let path = root.join(&f.path);
-            let mtime = std::fs::metadata(&path).map(|md| file_stamp(&md).1).unwrap_or(0);
+            let mtime = *mtime;
             let same = match kept.get(&key) {
                 Some(&(s, t, same)) if s == f.size && t == mtime => same,
                 // Touched since the last mount: compare the bytes.
@@ -834,7 +926,8 @@ impl BaseSet {
                 out.changed.push(key);
             }
         }
-        if let Some(d) = stamps {
+        // The stamp is rewritten only when it changed (a mount with nothing new writes nothing).
+        if let Some(d) = stamps.filter(|_| old_stamp.as_deref() != Some(lines.as_str())) {
             let _ = std::fs::create_dir_all(d);
             let tmp = d.join(format!(".base-sources-{}.{}", self.id, ob_core::unique_tag()));
             if std::fs::write(&tmp, &lines).is_ok() && std::fs::rename(&tmp, source_stamp_path(d, &self.id)).is_err() {
@@ -972,7 +1065,12 @@ impl ob_core::game_fs::Layer for BaseSet {
     fn has_item(&self, item: &str) -> bool {
         // The career is read from GLOBALB.BUN: a copy in the game folder that replaced the set's wins.
         (self.items.contains(item) && self.files.contains_key("GLOBAL/GLOBALB.BUN"))
-            || (item.starts_with("cars/") && self.mesh_items.contains_key(&item.to_ascii_uppercase()))
+            || (item.starts_with("cars/")
+                && item.split('/').nth(1).is_some_and(|d| {
+                    self.mesh_unit_ix
+                        .get(&format!("cars-{}", d.to_ascii_lowercase()))
+                        .is_some_and(|&i| self.mesh_units[i].items().contains_key(&item.to_ascii_uppercase()))
+                }))
     }
     fn items_of(&self, key: &str, folder: &str) -> Vec<(String, ob_core::game_fs::Mapped)> {
         let Some((dir, name)) = key.rsplit_once('/') else { return Vec::new() };
@@ -1015,11 +1113,12 @@ impl ob_core::game_fs::Layer for BaseSet {
             return if held(key) && held(&stream) && w.whole() { w.items() } else { Vec::new() };
         }
         // A copy in the game folder that replaced the file wins.
-        if self.mesh_items.is_empty() || !self.files.contains_key(key) || self.added.contains(key) {
+        if self.mesh_units.is_empty() || !self.files.contains_key(key) || self.added.contains(key) {
             return Vec::new();
         }
+        let Some(mesh_items) = self.mesh_of(key) else { return Vec::new() };
         let prefix = format!("{dir}/{}/{name}.", folder.to_ascii_uppercase());
-        self.mesh_items
+        mesh_items
             .range(prefix.clone()..)
             .take_while(|(k, _)| k.starts_with(&prefix))
             .map(|(k, m)| (k[prefix.len()..].to_string(), m.clone()))
