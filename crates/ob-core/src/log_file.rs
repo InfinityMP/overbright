@@ -13,6 +13,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,13 @@ enum Msg {
 }
 
 static SINK: OnceLock<Sender<Msg>> = OnceLock::new();
+/// Set by the writer once the file is open (or opening failed for good).
+static OPENED: AtomicBool = AtomicBool::new(false);
+
+/// How long [`flush`] waits for the file to open at most (a busy or slow
+/// disk makes the folder and file late; a broken one must not hang the
+/// process's end for ever).
+pub const OPEN_WAIT: Duration = Duration::from_secs(5);
 
 /// Whether a run with these arguments (the program name left out) writes
 /// a log file: the plain game run (no arguments but `--no-boot`, `--vr` and
@@ -103,13 +111,27 @@ pub fn note_sound_output(what: &str) {
     }
 }
 
-/// Wait until the lines sent so far are in the file, at most `timeout`
-/// (the panic hook, before the process may end).
+/// Wait until the lines sent so far are in the file (the panic hook and the
+/// error exits, before the process may end). `timeout` bounds the write
+/// itself; while the writer thread has not opened the file yet (a slow
+/// disk), the wait goes on for [`OPEN_WAIT`] at most, so an error exit
+/// still leaves its lines. Returns at once when the file is open and the
+/// lines are written.
 pub fn flush(timeout: Duration) {
     if let Some(tx) = SINK.get() {
         let (ack, done) = std::sync::mpsc::channel();
         if tx.send(Msg::Flush(ack)).is_ok() {
-            let _ = done.recv_timeout(timeout);
+            let start = Instant::now();
+            let slice = Duration::from_millis(10);
+            loop {
+                if done.recv_timeout(slice).is_ok() {
+                    return;
+                }
+                let limit = if OPENED.load(Ordering::Acquire) { timeout } else { timeout.max(OPEN_WAIT) };
+                if start.elapsed() >= limit {
+                    return;
+                }
+            }
         }
     }
 }
@@ -145,7 +167,14 @@ fn open(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
 
 fn writer(dir: &Path, started: Instant, rx: Receiver<Msg>) {
     let homes = crate::platform::dirs::home_tokens(&|name| std::env::var(name).ok());
-    let (path, file) = match open(dir) {
+    // Check aid (dev harness only): a slow disk, to prove `flush` waits for the open.
+    #[cfg(feature = "dev-harness")]
+    if let Some(ms) = std::env::var("NFSU2_LOG_OPEN_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    let opened = open(dir);
+    OPENED.store(true, Ordering::Release);
+    let (path, file) = match opened {
         Ok(f) => f,
         Err(e) => {
             eprintln!("log file not written in {}: {e}", scrub_homes(&dir.display().to_string(), &homes));
