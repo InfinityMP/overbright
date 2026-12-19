@@ -32,6 +32,12 @@ pub(crate) fn discovery_port() -> u16 {
     if let Some(p) = TEST_DISCOVERY.with(|c| c.get()) {
         return p;
     }
+    // The developer harness's two-process check (scripts/checks/online_two_hosts.sh, case lan-lobby) names a port of its
+    // own, so it never takes the game's. Without the harness build the variable is not read.
+    #[cfg(feature = "dev-harness")]
+    if let Some(p) = std::env::var("OB_LOBBY_DISCOVERY_PORT").ok().and_then(|v| v.trim().parse::<u16>().ok()) {
+        return p;
+    }
     ob_net::discovery::DISCOVERY_PORT
 }
 

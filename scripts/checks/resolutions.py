@@ -83,6 +83,8 @@ SCREENS = {
     "lan_online_code_keys": ("lan_online_code_keys", "fe"),
     "lan_online_busy": ("lan_online_busy", "fe"),
     "lan_online_notice": ("lan_online_notice", "fe"),
+    "lan_online_in_game": ("lan_online_in_game", "fe"),
+    "lan_lobby_refused": ("lan_lobby_refused", "fe"),
     "lan_lobby": ("lan_lobby", "fe"),
     "lan_lobby_empty": ("lan_lobby_empty", "fe"),
     "lan_lobby_list": ("lan_lobby_list", "fe"),

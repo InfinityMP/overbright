@@ -300,6 +300,9 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     let code = std::fs::read_to_string(code_file)?.trim().to_string();
     // Join Game from the list: down into it, onto the host's row, Accept, the code typed, Join.
     let at = lobby(game).and_then(|l| l.rows.iter().position(|r| r.name == expect)).context("the row")?;
+    if std::env::var("OB_LOBBY_WRONG_CODE").is_ok_and(|v| v == "1") {
+        wrong_code(game, run, at, &code)?;
+    }
     join_row(game, run, at, &code)?;
     room_car_and_ready(game, run)?;
     // Leave (Cancel Ready first: a ready guest's Back does nothing), then Join code alone.
@@ -324,10 +327,59 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));
     wait(game, run, "the room", |g| players(g) == 2)?;
     run.say("joined_by_code=2".into());
+    // TODO(#754 follow-up): Start Race, an AI-driven race in both processes, back to the room, race again. Reported, so the check
+    // prints a SKIP instead of passing silently.
+    run.say("race=skipped (start, race and a second race are not run in the two-process case yet)".into());
     // The host refreshes its list now; let it see the guest in the room for a while.
     let t = Instant::now();
     wait(game, run, "the host's refresh", |_| t.elapsed() > Duration::from_secs(3))?;
     let _ = std::fs::remove_file(code_file);
+    Ok(())
+}
+
+/// Joins from the list with the room's code changed in its last character: refused, no session, and the lobby again.
+/// Reports `wrong_code=refused|<words>`.
+fn wrong_code(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()> {
+    let mut bad = code.to_string();
+    let last = bad.pop().context("an empty code")?;
+    bad.push(if last == 'A' { 'B' } else { 'A' });
+    game.menu_key(Key::Down)?;
+    for _ in 0..at {
+        game.menu_key(Key::Down)?;
+    }
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Accept on the row did not open the join code box");
+    game.key_down(KeyCode::KeyA, Some(&bad), false);
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?; // Join
+    through_notice(game, run)?;
+    let refused = |g: &Game| match g.online_play.net.as_ref() {
+        None => Some(String::new()),
+        Some(n) => match &n.link {
+            crate::online_net::Link::Closed(why) => Some(why.clone()),
+            _ => None,
+        },
+    };
+    let mut why = None;
+    wait(game, run, "the wrong code's refusal", |g| {
+        why = refused(g);
+        why.is_some() || players(g) >= 2
+    })?;
+    anyhow::ensure!(players(game) < 2, "lan-lobby: a wrong code joined the room");
+    run.say(format!("wrong_code=refused|{}", why.unwrap_or_default()));
+    game.online_session_leave();
+    for _ in 0..3 {
+        if matches!(&game.mode, Mode::Menu(Menu::LanOnline(_))) {
+            game.menu_key(Key::Back)?;
+        }
+    }
+    anyhow::ensure!(lobby(game).is_some(), "lan-lobby: not back in the lobby after the refusal");
+    for _ in 0..2 {
+        game.menu_key(Key::Up)?;
+    }
+    for _ in 0..4 {
+        game.menu_key(Key::Left)?;
+    }
     Ok(())
 }
 

@@ -17,7 +17,7 @@ use ob_pad::pad::host::Btn;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-fn dir(tag: &str) -> PathBuf {
+pub(super) fn dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("ob-lan-create-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -25,7 +25,7 @@ fn dir(tag: &str) -> PathBuf {
 }
 
 /// A game with Online on (no room), going by `name` online, its lobby open on a port nobody answers.
-fn in_lobby(dir: &std::path::Path, name: &str) -> Game {
+pub(super) fn in_lobby(dir: &std::path::Path, name: &str) -> Game {
     let mut game = Game::new().unwrap();
     let p = OnlinePrefs { on: true, name: name.into(), address: "127.0.0.1".into(), ..Default::default() };
     game.online_play.settings = Some(p.settings(&identity_file(dir)));
@@ -35,11 +35,11 @@ fn in_lobby(dir: &std::path::Path, name: &str) -> Game {
     game
 }
 
-fn quiet_port() -> u16 {
+pub(super) fn quiet_port() -> u16 {
     std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
-fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
+pub(super) fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while !done(game) {
         assert!(Instant::now() < end, "timed out waiting for {what}");
@@ -48,7 +48,7 @@ fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
     }
 }
 
-fn key(game: &mut Game, k: Key) {
+pub(super) fn key(game: &mut Game, k: Key) {
     game.menu_key(k).unwrap();
 }
 
@@ -65,7 +65,7 @@ fn leave_room(game: &mut Game) {
     game.step_for(1.0 / 60.0).unwrap();
 }
 
-fn page(game: &Game) -> Option<LanPage> {
+pub(super) fn page(game: &Game) -> Option<LanPage> {
     match &game.mode {
         Mode::Menu(Menu::LanOnline(o)) => Some(o.page),
         _ => None,
@@ -119,7 +119,7 @@ fn pick_mode(game: &mut Game, mode: screens::QrMode) {
 
 /// From the lobby (Create Game focused) through every screen by keys: the notice when it shows, the name typed over
 /// (None: the online name kept), the mode, the track Quick Race has for it, Access and Maximum Players, Continue.
-fn create(game: &mut Game, name: Option<&str>, mode: screens::QrMode, by_code: bool, players: u8) {
+pub(super) fn create(game: &mut Game, name: Option<&str>, mode: screens::QrMode, by_code: bool, players: u8) {
     key(game, Key::Accept);
     if page(game) == Some(LanPage::Notice) {
         key(game, Key::Accept);
