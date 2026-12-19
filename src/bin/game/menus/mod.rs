@@ -15,6 +15,7 @@ pub(crate) mod lan_room;
 pub(crate) mod room_chat;
 pub(crate) mod lan_online;
 pub(crate) mod online_server;
+pub(crate) mod servers;
 pub(crate) mod lobby_results;
 
 use crate::*;

@@ -418,6 +418,22 @@ Each game drives its own car on its own lane, with no rival and no traffic; the 
   refused and flagged ([Fair play](#fair-play)).
 - The live order at the top left shows your place (without a lap, a drag has none), as in the other timed races.
 
+## The Servers screen
+
+With Online play on, **Online** in the main menu opens **Servers**, your own list of servers, in the list look of the
+game's lobby. The game ships no server and no list. The list is the one the launcher keeps ([Verified play](#verified-play-servers-and-your-key)).
+
+- **Add server** opens a box for the address (`IP:PORT`; typing, paste with Ctrl+V and the on-screen keys). A usable address is
+  kept in one form; a name, a missing or zero port, an address already listed and a seventh server are refused with the
+  reason. Adding never connects, and a list from a server or a file is never taken in silently.
+- **Remove** asks first, then forgets the address and its pin.
+- **Refresh** asks every listed server once: whether it is there, its name, how many players it has, how long it took and
+  whether it speaks this game's online version (**OK**, **Other version**, or **-** when it did not answer). Nothing else asks a listed server anything.
+- **Connect** (or Accept on a row) goes on to the server's key check and Choose profile. A server that Refresh found on another
+  version says which side needs the update instead. The server you connected to last is preselected when the list opens, and
+  Back from the connect steps returns to the list.
+- With Online play off the Online tab is the original's connect and account-login screens.
+
 ## Verified play: servers and your key
 
 Settings › Advanced › Online (experimental) › **Verified play** is for a server that keeps your time-trial runs and

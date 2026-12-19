@@ -49,7 +49,7 @@ fn said(game: &Game) -> String {
 }
 
 fn at_main(game: &Game) -> bool {
-    matches!(game.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main)))
+    matches!(game.mode, Mode::Menu(Menu::Servers(_)))
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn a_changed_key_stops_at_a_blocking_question_and_back_keeps_nothing() {
         key(&mut game, Key::Down);
         assert!(matches!(flow(&game).page, ServerPage::KeyChanged { .. }));
         key(&mut game, back);
-        assert!(at_main(&game), "Back returns to the servers");
+        assert!(at_main(&game), "Back returns to the Servers screen");
         let r = Remembered::load(&d);
         assert_eq!(r.pin_for(ADDR, Some(OLD)), Some(OLD), "Back pins nothing");
         assert!(!d.join(KEYS_DIR).read_dir().unwrap().any(|f| f.unwrap().file_name().to_string_lossy().starts_with("c4c4")));

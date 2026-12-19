@@ -513,6 +513,7 @@ impl Game {
                 Menu::LanOnline { .. } => "LanOnline".to_string(),
                 Menu::OnlineServer { .. } => "OnlineServer".to_string(),
                 Menu::LanLobby { .. } => "LanLobby".to_string(),
+                Menu::Servers { .. } => "Servers".to_string(),
                 Menu::LobbyResults { .. } => "LobbyResults".to_string(),
                 Menu::LanRoom { .. } => "LanRoom".to_string(),
                 Menu::TrialBoard { .. } => "TrialBoard".to_string(),
@@ -782,6 +783,7 @@ impl Game {
             Mode::Menu(Menu::LanOnline(_)) => self.mouse_lan_online(c),
             Mode::Menu(Menu::OnlineServer(_)) => self.mouse_online_server(c),
             Mode::Menu(Menu::LanLobby(_)) => self.mouse_lan_lobby(c),
+            Mode::Menu(Menu::Servers(_)) => self.mouse_servers(c),
             Mode::Menu(Menu::LanRoom(_)) => self.mouse_lan_room(c),
             _ => Ok(()),
         }

@@ -23,7 +23,6 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 /// How long the key question waits for the server.
-#[allow(dead_code, reason = "used by online_server_connect, which the Servers screen's Connect (#766) calls")]
 const ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// A listed server as the Servers screen hands it over.
@@ -105,7 +104,6 @@ impl OnlineServer {
 
 impl Game {
     /// Connect on a listed server: the key question goes out on a worker thread.
-    #[allow(dead_code, reason = "the Servers screen's Connect (#766) calls it")]
     pub(crate) fn online_server_connect(&mut self, server: ServerEntry, now: f32) -> Mode {
         let mut s = OnlineServer::new(server, ob_core::platform::dirs::config(), now);
         let (tx, rx) = mpsc::channel();
@@ -121,9 +119,9 @@ impl Game {
         Mode::Menu(Menu::OnlineServer(Box::new(s)))
     }
 
-    /// Where the flow's Back goes: the Servers screen (#766; the main menu until it is there).
-    pub(crate) fn online_servers_back(&mut self, _now: f32) -> Mode {
-        self.icon_menu(MenuKind::Main)
+    /// Where the flow's Back goes: the Servers screen (#766).
+    pub(crate) fn online_servers_back(&mut self, now: f32) -> Mode {
+        self.servers_open(now)
     }
 
     /// The connect went through: on to the Server Lobby (#769). Until the lobby is there, a message says who is ready

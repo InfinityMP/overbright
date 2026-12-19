@@ -76,6 +76,12 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_list", lan_lobby),
     Target::name("lan_lobby_join", lan_lobby),
     Target::name("lan_lobby_code", lan_lobby),
+    Target::name("servers_empty", servers),
+    Target::name("servers_list", servers),
+    Target::name("servers_add", servers),
+    Target::name("servers_add_keys", servers),
+    Target::name("servers_add_refused", servers),
+    Target::name("servers_remove", servers),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
@@ -344,6 +350,64 @@ pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online
     };
     l.opened = lit_dialog_opened(at);
     l
+}
+
+/// The Servers screen (#766) with made-up servers (no socket opens): the empty list (`servers_empty`), six servers
+/// after a Refresh (answered, other version, no answer, not asked) with one selected (`servers_list`), the address box
+/// (`servers_add`, with the on-screen keys `servers_add_keys`), its refusal of a name (`servers_add_refused`) and Remove's
+/// question (`servers_remove`).
+pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::lan_online::{LanOnline, LanPage};
+    use ob_menus::frontend::screens::{Mark, ServerRow, Servers, ServersFocus};
+    use ob_menus::frontend::text_entry::{TextField, TextRules};
+    let at = shot_ms();
+    let mut s = Servers::new(0.0, Vec::new());
+    s.focus_since = lit_dialog_opened(at);
+    if cx.screen != "servers_empty" && cx.screen != "servers_add" && cx.screen != "servers_add_keys" && cx.screen != "servers_add_refused" {
+        let row = |a: &str, name: Option<&str>, players: Option<(u16, u16)>, ping: Option<u32>, mark: Mark| ServerRow {
+            addr: a.into(),
+            name: name.map(Into::into),
+            players,
+            ping_ms: ping,
+            mark,
+            cert: None,
+        };
+        s.set_rows(vec![
+            row("203.0.113.5:27040", Some("Bayview Nights"), Some((12, 64)), Some(23), Mark::Fits),
+            row("198.51.100.7:27040", Some("Old Town Club"), Some((3, 16)), Some(88), Mark::Other("it speaks an older version".into())),
+            row("[2001:db8::10]:27040", None, None, None, Mark::NoAnswer("No answer".into())),
+            row("192.0.2.44:27041", None, None, None, Mark::Unknown),
+        ]);
+        s.focus = ServersFocus::List;
+        s.selected = 1;
+    }
+    let mode = Mode::Menu(Menu::Servers(Box::new(s.clone())));
+    Ok(match cx.screen {
+        "servers_add" | "servers_add_keys" | "servers_add_refused" => {
+            game.mode = mode;
+            let mut o = LanOnline::new(lit_dialog_opened(at), LanPage::Address);
+            o.field = TextField::new(TextRules::ADDRESS);
+            o.field.paste(if cx.screen == "servers_add_refused" { "play.example:27040" } else { "203.0.113.9:27040" });
+            if cx.screen == "servers_add_keys" {
+                o.field.toggle_keys();
+            }
+            o.servers = Some(Box::new(s));
+            game.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+            if cx.screen == "servers_add_refused" {
+                let _ = game.menu_key(Key::Accept);
+                if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                    d.opened = lit_dialog_opened(at);
+                }
+            }
+            take_mode(game)
+        }
+        "servers_remove" => {
+            let mut o = LanOnline::new(lit_dialog_opened(at), LanPage::Remove);
+            o.servers = Some(Box::new(s));
+            Mode::Menu(Menu::LanOnline(Box::new(o)))
+        }
+        _ => mode,
+    })
 }
 
 /// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
