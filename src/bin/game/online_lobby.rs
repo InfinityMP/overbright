@@ -42,7 +42,6 @@ pub(crate) struct LobbyCountdown {
 
 impl LobbyCountdown {
     /// The seconds to show ("Race Countdown: %d", rounded up; 0 once released).
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn seconds(&self) -> u32 {
         self.ticks_left.div_ceil(60)
     }
@@ -80,7 +79,6 @@ impl WaitStatus {
 impl Game {
     /// The Game Room opened (#749 calls this): the room's race may now be loaded from the lobby's screens. Needs a car
     /// for the race in `quick.car` (the Game Room's car select, as Quick Race's leaves it).
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn online_lobby_enter(&mut self) {
         if self.online_play.net.is_some() {
             self.online_play.lobby = true;
@@ -88,7 +86,6 @@ impl Game {
     }
 
     /// The lobby was left (back out of the Game Room, or the session ended): the front end is busy again.
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn online_lobby_exit(&mut self) {
         self.online_play.lobby = false;
         self.online_play.lobby_countdown = None;
@@ -102,7 +99,7 @@ impl Game {
             && self.online_play.stage == Stage::None
             && self.sim.drive.is_none()
             && self.sim.paused_race.is_none()
-            && matches!(self.mode, Mode::Menu(Menu::LanOnline(_)))
+            && matches!(self.mode, Mode::Menu(Menu::LanOnline(_) | Menu::LanRoom(_)))
     }
 
     /// Host: sets up or edits the lobby's game (the Game Room's settings). Sent as Create Game's is (#747): at once
@@ -115,7 +112,6 @@ impl Game {
     }
 
     /// This player's Ready mark (the Game Room's Ready / Cancel Ready).
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn online_lobby_ready(&mut self, ready: bool) {
         if let Some(n) = self.online_play.net.as_ref() {
             n.set_ready(ready);
@@ -126,7 +122,6 @@ impl Game {
     /// other player is ready, counts its countdown down, then loads the race for the ready players; this game loads it
     /// from the lobby's screen (`online_begin_race`). A refusal comes back as a notice (`NotAllReady`,
     /// `CountdownRunning`, `NotHost`).
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn online_lobby_start(&mut self) {
         if let Some(n) = self.online_play.net.as_ref() {
             n.lobby_start();
@@ -134,7 +129,6 @@ impl Game {
     }
 
     /// The lobby's countdown now (`None` when none runs).
-    #[allow(dead_code, reason = "the Game Room (#749/#750) calls it; until then only the tests do")]
     pub(crate) fn online_lobby_countdown(&self) -> Option<LobbyCountdown> {
         self.online_play.lobby_countdown
     }
@@ -212,17 +206,21 @@ impl Game {
         }
     }
 
-    /// Back to the lobby after its race: the race and its world go, the car of the lobby stays (`quick.car`), and the
-    /// lobby's screen opens. Today that is the LAN tab's online screen; the native return goes to the LAN Lobby list
-    /// (docs/notes/front-end/lan-online-flow.md, screens 8 and 9), and the Game Room / LAN Lobby (#747, #749, #752)
-    /// replace it here.
+    /// Back to the lobby after a race that was cancelled or did not load: the race and its world go, the car of the
+    /// lobby stays (`quick.car`). Still in the room, this game opens the Game Room again (#749; **inferred**: the
+    /// original's cancelled lobby race was not observed); with the session gone, the LAN tab's screen. A race that ran
+    /// to its results leaves the room for the LAN Lobby from Event Results instead (#752, observed).
     pub(crate) fn online_lobby_home(&mut self) {
         self.online_end_race();
         self.online_play.back_to = None;
         self.drop_drive();
         self.sim.paused_race = None;
         let now = self.now();
-        self.mode = self.lan_online_open(now);
+        if self.online_play.net.is_some() {
+            self.lan_room_open(Box::new(screens::LanLobby::new(now)), now);
+        } else {
+            self.mode = self.lan_online_open(now);
+        }
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
         }

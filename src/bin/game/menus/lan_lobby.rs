@@ -40,7 +40,7 @@ thread_local! {
     pub(crate) static TEST_DISCOVERY: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
 }
 
-fn lobby_mode(m: RaceMode) -> LobbyMode {
+pub(crate) fn lobby_mode(m: RaceMode) -> LobbyMode {
     match m {
         RaceMode::Sprint => LobbyMode::Sprint,
         RaceMode::Circuit => LobbyMode::Circuit,
@@ -68,6 +68,15 @@ impl Game {
             let _ = tx.send(r);
         });
         self.online_play.lan_search = spawned.is_ok().then_some(rx);
+    }
+
+    /// Refresh on the lobby shown now: a new search, the list marked searching.
+    pub(crate) fn lan_lobby_refresh(&mut self) {
+        self.lan_lobby_search();
+        if let Some(l) = self.lan_lobby_mut() {
+            l.searching = true;
+            l.notice = None;
+        }
     }
 
     /// The lobby shown now: the screen itself, or the one under its dialog.
@@ -166,13 +175,7 @@ impl Game {
                 self.online_play.lan_search = None;
                 self.mode = self.icon_menu(MenuKind::Main);
             }
-            LobbyAction::Refresh => {
-                self.lan_lobby_search();
-                if let Some(l) = self.lan_lobby_mut() {
-                    l.searching = true;
-                    l.notice = None;
-                }
-            }
+            LobbyAction::Refresh => self.lan_lobby_refresh(),
             // Create Game's screens (#748): the notice when due, the name box, the race, the options.
             LobbyAction::Create => self.lan_create_open(lobby, now),
             LobbyAction::JoinCode => {

@@ -181,6 +181,10 @@ pub(crate) struct OnlinePlay {
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
+    /// The Game Room the car select was opened from (#749): the select's pick or Back returns to it.
+    pub(crate) room_car: Option<Box<screens::GameRoom>>,
+    /// A fixed room and the player it is shown to, for a Game Room drawn with no session (the shots).
+    pub(crate) room_shot: Option<(ob_net_proto::RoomState, u32)>,
     /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
     pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
 }

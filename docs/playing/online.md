@@ -141,7 +141,8 @@ the LAN tab is the original's, and the game opens no connection.
    a game picked: a room code finds its host on your network, a code with an address goes straight to it.
 4. The first time a profile hosts or joins, a note says what others can see first; **Continue** goes on, **Back**
    returns to the lobby (or the code) with nothing started.
-5. While you are in a game the dialog shows it, with **Leave Game**. **Back** returns to the lobby.
+5. Hosting or joining opens the **Game Room** (below). Back in the lobby, a game you are still in shows in a dialog
+   with **Leave Game**.
 
 The arrow keys, the d-pad and the mouse move between the buttons and the list (Down goes into the list, Up from its top
 back to the buttons); **Select** / Enter or a click presses a button or picks a game; the wheel scrolls the list.
@@ -151,6 +152,28 @@ or joiner, the LAN tab shows that and Host Game and Join Game are refused; if yo
 launcher's Online page shows it ("A game started from the game menu is hosting a game") and its Play starts the game
 without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
 crashed is let go of after ten seconds.
+
+## The Game Room
+
+The original game's own room screen, **Created Game Room**, for the game you host or joined:
+
+- **Left**: the top button, then one row per player in their place on the grid: the name, the car and a light: green
+  when the player is ready, red when not. The host's row is marked by an arrow and its light is always green. Rows up to
+  the game's size read **OPEN SLOT**; with seven or eight players the rows scroll.
+- **Right**: the game's **Game Mode**, **Track**, **Track Direction** and **Laps** (N/A for a race without laps), then the
+  **Car** and **Connection** of the player whose row is selected.
+- **Your car**: **Select** on your own row opens the Quick Race car select with the stock cars (no customized cars, no
+  car from a career). The car you pick shows on your row in every player's room; **Back** keeps the one you had.
+- **Ready**: a guest's top button is **Ready**; pressed, it reads **Cancel Ready** and the light turns green. The host's
+  button is **Start Race**: it stays grey until every other player is ready.
+- **Leaving**: **Back** asks first ("Leaving this room now will end this game session" for the host, "Are you sure you
+  want to exit this game session?" for a guest; **Cancel** is selected). A guest who is ready presses Cancel Ready
+  first. Leaving, or a host that goes away, brings you back to the lobby.
+
+The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
+button or opens your car; the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and
+retail-only panels are not shown: they showed EA's online ranks. A race run from the room uses the car shown on your
+row as a stock car; it never writes your career save.
 
 ## The connection status
 

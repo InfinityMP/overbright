@@ -96,6 +96,7 @@ impl Game {
             // stands over the bar (Wine).
             Menu::LanServers(opened, false) => (screens::help_mask("UI_PC_LAN_ServerSelect"), *opened),
             Menu::LanLobby(l) => Self::lan_lobby_help(l),
+            Menu::LanRoom(r) => (screens::help_mask(screens::ROOM_PACKAGE), r.opened),
             // Create Game's name box (#748): UI_PC_LAN's own bar (Back, Continue, Quit Game; observed, frame 03).
             Menu::LanOnline(l) if l.page == crate::menus::lan_online::LanPage::Name => {
                 (screens::help_mask("UI_PC_LAN"), l.opened)

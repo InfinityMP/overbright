@@ -52,6 +52,19 @@ fn key(game: &mut Game, k: Key) {
     game.menu_key(k).unwrap();
 }
 
+/// Hosting or joining opens the Game Room (#749).
+fn in_room(game: &Game) -> bool {
+    matches!(game.mode, Mode::Menu(Menu::LanRoom(_)))
+}
+
+/// The room's Back, OK on its question: the session ends and the lobby is back.
+fn leave_room(game: &mut Game) {
+    key(game, Key::Back);
+    key(game, Key::Left);
+    key(game, Key::Accept);
+    game.step_for(1.0 / 60.0).unwrap();
+}
+
 fn page(game: &Game) -> Option<LanPage> {
     match &game.mode {
         Mode::Menu(Menu::LanOnline(o)) => Some(o.page),
@@ -211,7 +224,7 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
     assert_eq!(options(&game).lobby, Some(LobbyRows { by_code: true, max_players: 6 }));
     let track = game.settings.qr[ob_menus::frontend::quick_race::race_type(screens::QrMode::Sprint)].track;
     key(&mut game, Key::Accept);
-    assert_eq!(page(&game), Some(LanPage::InGame), "Continue hosts: {:?}", game.online_play.notice_text());
+    assert!(in_room(&game), "Continue hosts: {:?}", game.online_play.notice_text());
     assert!(game.online_play.create.is_none() && !game.online_play.picking);
     until(&mut game, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()));
     let staged = game.online_play.net.as_ref().unwrap().lobby().unwrap().setup.clone();
@@ -219,10 +232,10 @@ fn create_game_walks_the_originals_screens_and_hosts_the_game_chosen() {
         (staged.name.as_str(), staged.race.mode, staged.race.track, staged.max_players, staged.access),
         ("Ann's Sprint", RaceMode::Sprint, u32::from(track), 6, Access::Code)
     );
-    // Back from the hosting dialog: the lobby.
-    key(&mut game, Key::Back);
+    // Back from the room, OK: the lobby.
+    leave_room(&mut game);
     assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))));
-    game.online_session_leave();
+    assert!(game.online_play.net.is_none());
     TEST_PORT.with(|c| c.set(None));
     TEST_DISCOVERY.with(|c| c.set(None));
     let _ = std::fs::remove_dir_all(&d);
@@ -245,7 +258,7 @@ fn a_lobby_game_is_created_with_each_mode() {
     ] {
         let players = 2 + want as u8 % 6;
         create(&mut game, Some(&format!("{want:?} game")), mode, false, players);
-        assert_eq!(page(&game), Some(LanPage::InGame), "{want:?}: {:?}", game.online_play.notice_text());
+        assert!(in_room(&game), "{want:?}: {:?}", game.online_play.notice_text());
         until(&mut game, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()));
         let s = game.online_play.net.as_ref().unwrap().lobby().unwrap().setup.clone();
         let r = game.settings.qr[ob_menus::frontend::quick_race::race_type(mode)];
@@ -255,9 +268,8 @@ fn a_lobby_game_is_created_with_each_mode() {
         );
         assert_eq!(s.race.laps, if want.lapped() { r.laps as u8 } else { 1 });
         // Leave, back to the lobby, Create Game focused again.
-        key(&mut game, Key::Accept); // Leave Game
+        leave_room(&mut game);
         assert!(game.online_play.net.is_none());
-        key(&mut game, Key::Back);
         assert!(matches!(game.mode, Mode::Menu(Menu::LanLobby(_))));
     }
     TEST_PORT.with(|c| c.set(None));
@@ -470,7 +482,7 @@ fn a_created_game_is_listed_elsewhere_as_chosen() {
     let mut host = in_lobby(&dh, "Ann");
     TEST_DISCOVERY.with(|c| c.set(Some(0)));
     create(&mut host, Some("Friday Sprint"), screens::QrMode::Sprint, true, 6);
-    assert_eq!(page(&host), Some(LanPage::InGame), "{:?}", host.online_play.notice_text());
+    assert!(in_room(&host), "{:?}", host.online_play.notice_text());
     until(&mut host, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()));
     let port =
         host.online_play.net.as_ref().and_then(|n| n.server()).and_then(|h| h.discovery_port()).expect("answers");

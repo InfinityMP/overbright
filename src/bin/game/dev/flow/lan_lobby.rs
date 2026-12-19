@@ -10,6 +10,11 @@
 //! - `OB_LOBBY_ROLE=guest`: Refreshes until the game named `OB_LOBBY_EXPECT` is listed, joins it from the list (Down,
 //!   Accept, the code typed, Join), leaves, then joins again through Join code alone, and reports.
 //!
+//! Both games meet in the Game Room (#749): the guest picks the car `OB_LOBBY_GUEST_CAR` (default 350Z) through the
+//! room's car select and marks itself ready; the host waits until the guest's row shows that car and the Ready mark,
+//! and each reports the room's rows as it sees them (`host_room`, `guest_room`: name|car|ready|host per row). The guest
+//! then cancels Ready and leaves through Back and the leave question.
+//!
 //! The report (`OB_LOBBY_REPORT`, key=value lines) holds the rows each list showed (name|type|racers|course), how each
 //! join went and the player count the room reached. `OB_LOBBY_TIMEOUT` (seconds, default 60) bounds the run.
 
@@ -113,6 +118,26 @@ fn through_notice(game: &mut Game, run: &mut Run) -> Result<()> {
     Ok(())
 }
 
+fn in_room(game: &Game) -> bool {
+    matches!(game.mode, Mode::Menu(Menu::LanRoom(_)))
+}
+
+/// The room's rows as the report writes them: name|car|ready|host, by slot.
+fn room_rows(game: &Game) -> String {
+    let v = game.lan_room_view();
+    v.slots
+        .iter()
+        .flatten()
+        .map(|s| format!("{}|{}|{}|{}", s.name, s.car, u8::from(s.ready), u8::from(s.host)))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// The car's name as the room shows it.
+fn car_label(game: &Game, car: &str) -> String {
+    game.game_data.assets.strings.label(&format!("CAR_NAME_{car}"))
+}
+
 fn players(game: &Game) -> usize {
     game.online_play.net.as_ref().map_or(0, |n| n.player_count())
 }
@@ -208,7 +233,7 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
     press_button(game, 0)?; // Create Game
     through_notice(game, run)?;
     create_game(game, run)?;
-    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: Create Game did not host: {}", notice(game));
+    anyhow::ensure!(in_room(game), "lan-lobby: Create Game did not open the Game Room: {}", notice(game));
     wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
     let net = game.online_play.net.as_ref().expect("hosting");
     let setup = net.lobby().expect("staged").setup.clone();
@@ -218,9 +243,15 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
         setup.name, setup.race.mode, setup.race.track, setup.max_players, setup.access
     ));
     std::fs::write(code_file, &code)?;
-    game.menu_key(Key::Back)?; // the dialog: back to the lobby
     wait(game, run, "the guest", |g| players(g) == 2)?;
     run.say("joined=2".into());
+    // The guest's car and Ready mark, as this game's room shows them.
+    let car = car_label(game, &std::env::var("OB_LOBBY_GUEST_CAR").unwrap_or_else(|_| "350Z".into()));
+    let want = format!("|{car}|1|0");
+    wait(game, run, "the guest's car and Ready mark", |g| room_rows(g).split(';').any(|r| r.ends_with(&want)))?;
+    run.say(format!("host_room={}", room_rows(game)));
+    anyhow::ensure!(game.lan_room_view().can_start, "lan-lobby: Start Race is not open with the guest ready");
+    run.say("host_can_start=1".into());
     // The guest leaves and comes back by Join code.
     wait(game, run, "the guest gone", |g| players(g) == 1)?;
     wait(game, run, "the guest back", |g| players(g) == 2)?;
@@ -228,10 +259,15 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
     // The server publishes the count on its tick: a short wait, then the own list.
     let t = Instant::now();
     wait(game, run, "a moment", |_| t.elapsed() > Duration::from_millis(300))?;
-    press_button(game, 2)?; // Refresh
-    searched(game, run)?;
-    for (i, r) in rows(game).iter().enumerate() {
-        run.say(format!("host_row{i}={r}"));
+    // The host stays in its room: the lobby's own query, as Refresh runs it, from here.
+    anyhow::ensure!(in_room(game), "lan-lobby: the host left its room");
+    let found = ob_net::discovery::find_games(
+        crate::menus::lan_lobby::discovery_port(),
+        Duration::from_millis(crate::menus::lan_lobby::SEARCH_MS),
+    )?;
+    for (i, r) in game.lan_lobby_rows(&found).iter().enumerate() {
+        let label = |h: u32| game.game_data.assets.strings.get(h).unwrap_or("").to_string();
+        run.say(format!("host_row{i}={}|{}|{}/{}|{}|{}", r.name, label(r.mode.label()), r.racers, r.max_players, r.course, r.locked));
     }
     // Stay up until the guest has reported (it removes the code file).
     wait(game, run, "the guest's report", |_| !code_file.exists())?;
@@ -265,17 +301,27 @@ fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<
     // Join Game from the list: down into it, onto the host's row, Accept, the code typed, Join.
     let at = lobby(game).and_then(|l| l.rows.iter().position(|r| r.name == expect)).context("the row")?;
     join_row(game, run, at, &code)?;
-    // Leave, then Join code alone.
-    game.menu_key(Key::Accept)?; // Leave Game
-    anyhow::ensure!(game.online_play.net.is_none(), "lan-lobby: Leave Game did not leave");
+    room_car_and_ready(game, run)?;
+    // Leave (Cancel Ready first: a ready guest's Back does nothing), then Join code alone.
     game.menu_key(Key::Back)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: Back left while ready");
+    up_to_button(game)?;
+    game.menu_key(Key::Accept)?; // Cancel Ready
+    wait(game, run, "Cancel Ready", |g| !g.lan_room_view().ready)?;
+    game.menu_key(Key::Back)?; // the question, Cancel focused
+    game.menu_key(Key::Left)?;
+    game.menu_key(Key::Accept)?; // OK
+    wait(game, run, "the lobby", |g| lobby(g).is_some() && matches!(g.mode, Mode::Menu(Menu::LanLobby(_))))?;
+    anyhow::ensure!(game.online_play.net.is_none(), "lan-lobby: leaving the room did not leave");
+    run.say("left_room=1".into());
+    searched(game, run)?;
     press_button(game, 3)?; // Join code
     anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
     game.key_down(KeyCode::KeyA, Some(&code), false);
     game.menu_key(Key::Accept)?;
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
-    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: Join code did not join: {}", notice(game));
+    anyhow::ensure!(in_room(game), "lan-lobby: Join code did not join: {}", notice(game));
     wait(game, run, "the room", |g| players(g) == 2)?;
     run.say("joined_by_code=2".into());
     // The host refreshes its list now; let it see the guest in the room for a while.
@@ -298,8 +344,49 @@ fn join_row(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()>
     game.menu_key(Key::Accept)?; // out of the box
     game.menu_key(Key::Accept)?; // Join
     through_notice(game, run)?;
-    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: joining from the list failed: {}", notice(game));
+    anyhow::ensure!(in_room(game), "lan-lobby: joining from the list failed: {}", notice(game));
     wait(game, run, "the room", |g| players(g) == 2)?;
     run.say("joined_from_list=2".into());
+    Ok(())
+}
+
+fn up_to_button(game: &mut Game) -> Result<()> {
+    for _ in 0..8 {
+        game.menu_key(Key::Up)?;
+    }
+    Ok(())
+}
+
+/// In the Game Room: the own row, Accept (the car select, stock cars), onto `OB_LOBBY_GUEST_CAR`, Accept (back in the
+/// room); then the button, Ready. Reports the room's rows once the host's room state shows both.
+fn room_car_and_ready(game: &mut Game, run: &mut Run) -> Result<()> {
+    let name = std::env::var("OB_LOBBY_GUEST_CAR").unwrap_or_else(|_| "350Z".into());
+    let mine = game.lan_room_view().slots.iter().position(|s| s.as_ref().is_some_and(|s| s.me)).context("no own row")?;
+    up_to_button(game)?;
+    for _ in 0..=mine {
+        game.menu_key(Key::Down)?;
+    }
+    game.menu_key(Key::Accept)?;
+    let at = match &game.mode {
+        Mode::Menu(Menu::CarLot(l)) => l.cars.iter().position(|c| c.name == name),
+        _ => anyhow::bail!("lan-lobby: the own row did not open the car select"),
+    }
+    .with_context(|| format!("lan-lobby: {name} is not among the stock cars"))?;
+    for _ in 0..64 {
+        game.menu_key(Key::Left)?;
+    }
+    for _ in 0..at {
+        game.menu_key(Key::Right)?;
+    }
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(in_room(game), "lan-lobby: the car select did not return to the room");
+    up_to_button(game)?;
+    game.menu_key(Key::Accept)?; // Ready
+    let want = format!("|{}|1|0", car_label(game, &name));
+    wait(game, run, "the own car and Ready mark", |g| room_rows(g).split(';').any(|r| r.ends_with(&want)))?;
+    run.say(format!("guest_room={}", room_rows(game)));
+    // The host checks and reports; a moment for it.
+    let t = Instant::now();
+    wait(game, run, "the host's look", |_| t.elapsed() > Duration::from_secs(2))?;
     Ok(())
 }

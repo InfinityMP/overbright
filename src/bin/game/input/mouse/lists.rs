@@ -122,4 +122,30 @@ impl Game {
         }
         Ok(())
     }
+
+    /// PC_OL_GameRoom by the mouse: a move over the button or a row focuses it, a click presses it (a click on a
+    /// focused row as Accept); the wheel over the rows scrolls them.
+    pub(super) fn mouse_lan_room(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use ob_menus::frontend::screens::{ROOM_BUTTON, ROOM_BUTTON_GROUP, ROOM_PACKAGE as P, ROOM_ROWS, RoomFocus, room_band, room_name};
+        let now = self.now();
+        let view = self.lan_room_view();
+        let Mode::Menu(Menu::LanRoom(r)) = &mut self.mode else { return Ok(()) };
+        if c.drawn(P, ROOM_BUTTON_GROUP) || c.drawn(P, ROOM_BUTTON) {
+            r.hover_button(now);
+            if c.m.pressed {
+                return self.mouse_key(Key::Accept);
+            }
+            return Ok(());
+        }
+        let Some(v) = (0..ROOM_ROWS).find(|&v| c.hit(P, room_band(v)) || c.drawn(P, room_name(v))) else { return Ok(()) };
+        if c.wheel.is_some() {
+            r.scroll(&view, c.m.wheel < 0.0);
+            return Ok(());
+        }
+        let was = r.focus;
+        if r.hover_row(&view, v, now) && c.m.pressed && was == RoomFocus::Row(r.top + v) {
+            return self.mouse_key(Key::Accept);
+        }
+        Ok(())
+    }
 }
