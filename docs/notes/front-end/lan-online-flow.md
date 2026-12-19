@@ -118,6 +118,26 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
 - **Open**: whether the list refreshes on a timer at all (a second Drag game stayed unlisted after two
   Refresh presses, filter on Drag); the Back path from the lobby (not observed).
 
+- **Traced** (#747): the constructor 0x4F1150 sets the title 0x42ADB44C (authored "Online Lobby", label "Game
+  Session Lobby") to LAN_LOBBY (0xE50258B1) in LAN mode, empties the counters 0x04059A9C (Players Online) and
+  0x154D771C (Games Created), and focuses Create Game (0x52CEB0 with 0x626EB826). 0x4E3ED0 binds fifteen row slots
+  (`scroll_text_%d`, `scroll_type_%d`, `scroll_racers_%d`, `scroll_ping_%d`, `scroll_course_%d`, band
+  `High_Light_%d` with "Highlight" / "UnHighlight"). 0x4D1380 fills a game's row: name; type by its mode's label
+  (Circuit 0x93FDEE74, Sprint 0xDCB9F861, Drag 0x35102EDF, Drift 0xD7162CFA, Street X 0x30DA61E1, URL 0x75F903F4,
+  0x613D3106 for the last flag); racers `%d/%d`; ping `%dms`; the course by the track's name; rows past the games are
+  blank with `Lock_Icon_n` and `U2_mini_icon_n` hidden. 0x4BAFD0 runs "locked" / "unlocked" on each `Lock_Icon_n`
+  (a password game) and places the scroll bar. The screen record 0x7F8DF8 has help mask 0x4401 (Back, Quit Game, EA
+  Messenger); in LAN mode only Back and Quit Game show (observed, frame 06; what drops the messenger is not traced).
+- **Overbright** (#747, `crates/ob-menus/src/frontend/screens/lan_lobby.rs`, `src/bin/game/menus/lan_lobby.rs`): with
+  online play on, UI_Main's LAN opens this screen directly (the server select and the name box are skipped: the name
+  is the one online play goes by). The list is fed by one lobby query (#744) when the tab opens and on Refresh. Changed
+  from the original, by the issue's spec: the fourth button (Filter) is **Join code**; a game whose race runs reads
+  "Racing" in the Racers column; an empty list says what to do in its first two rows; the lock marks a game that needs
+  its join code; games on a track the player's game lacks are not listed; the counters count the listed games and
+  their racers. Inferred: the focused button runs "Init_Pulse" (the hover pulse seen on Refresh in frame 06) and its
+  label "Highlight"; keyboard and pad reach the buttons with Left / Right and the list with Down (the original's
+  buttons are clicked; its keys move the rows). Overbright's words live in `crates/ob-menus/src/frontend/online_text.txt`.
+
 ### 5. Create Game
 
 - **Observed** ([08](../../evidence/lan-menus/08-create-mode.jpg),

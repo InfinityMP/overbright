@@ -48,11 +48,17 @@ started the game with a room, as before #745). The session file is written only 
   and names it, a second game-menu start is refused, Leave frees it, the launcher's claim is shown in the menu and adopted
   by the game; join by a typed code; the code box's paste and keys follow the setting; the privacy notice (#746) holds the
   first Host Game / Join of a profile back, once per profile, with online off never due and nothing stored.
-- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746).
+- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746);
+  the lobby (#747): `lan_lobby` (searching), `lan_lobby_empty`, `lan_lobby_list`, `lan_lobby_join`, `lan_lobby_code`.
+- `src/bin/game/tests/lan_lobby.rs` (#747, needs the game files): online off, UI_Main's LAN is the original's list and
+  opens nothing; online on, the tab is the lobby and asks once; a created game is listed in a second game (the real
+  query over loopback), joined from the list and by Join code, the host's list counts both and names no joiner; tracks
+  the game lacks are not listed; every button and the list answer keyboard, pad and mouse.
+- `scripts/checks/online_two_hosts.sh OUT lan-lobby`: the same between two game processes (`--flow lan-lobby`).
 
 ## Not in this slice
 
-The lobby list of games found on the network and Create Game's options (#744, #747, #748), the Game Room (#749–#752),
+Create Game's options (#748), the Game Room (#749–#752),
 and a lobby server's list (#762–#764). The join code box is the only text box wired here (game name and server
 address wait for those screens).
 

@@ -117,12 +117,22 @@ the LAN tab is the original's, and the game opens no connection.
 
 1. Start the game from the launcher with Online play on (whatever Mode is set to; the game then also starts that room,
    as before).
-2. Open **LAN** on the main menu. When the search for games ends, press **Select** (Enter) on the list. A dialog asks
-   **Host Game** or **Join Game**. Nothing is opened until you press one.
-3. **Host Game** starts your game and shows the code to give out. **Join Game** asks for the code: type or paste it
-   (with Settings → Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a
-   pad's Select for the on-screen keys; off, typing only, as in the profile name box), then **Join**.
-4. While you are in a game the dialog shows it, with **Leave Game**.
+2. Open **LAN** on the main menu. The tab is the original's own **LAN Lobby**: the games on your network, with their
+   name, type, racers, course and how fast their host answered (Connection). A lock marks a game that needs its join
+   code; a game whose race is on reads **Racing** under Racers. Only games on a track your game has are listed, and the
+   list never shows who is in a game, only how many. Opening the tab asks your network once; **Refresh** asks again.
+3. The buttons along the top: **Create Game** hosts a game under the name you go by online (a Circuit on your Quick Race
+   track, up to four players; choosing the mode, track and players comes with #748) and shows the code to give out.
+   **Join Game** (or **Select** on a game in the list) asks for that game's join code: type or paste it (with Settings →
+   Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a pad's Select for the
+   on-screen keys; off, typing only, as in the profile name box), then **Join**. **Join code** asks for a code without
+   a game picked: a room code finds its host on your network, a code with an address goes straight to it.
+4. The first time a profile hosts or joins, a note says what others can see first; **Continue** goes on, **Back**
+   returns to the lobby (or the code) with nothing started.
+5. While you are in a game the dialog shows it, with **Leave Game**. **Back** returns to the lobby.
+
+The arrow keys, the d-pad and the mouse move between the buttons and the list (Down goes into the list, Up from its top
+back to the buttons); **Select** / Enter or a click presses a button or picks a game; the wheel scrolls the list.
 
 There is **one session at a time**, whichever entry started it. If the launcher's Play already started your game as host
 or joiner, the LAN tab shows that and Host Game and Join Game are refused; if you started one in the LAN tab, the
@@ -449,8 +459,9 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
 
 - Outrun races online are not planned yet: #616.
 - Your career online, with your own car and progress in the shared free roam: #739.
-- The list of games on your network, and lobby races started from the game's LAN tab: #717, #6 (0.13). A list of
-  servers, Quick match and an Online tab: #738.
+- Lobby races started from the game's LAN tab (Create Game's own screens, the Game Room, the race and back): #748–#752.
+  Every game in the list asks for its join code today, open or not. A list of servers, Quick match and an Online tab:
+  #738.
 - Many players at once, beyond eight: #793, #794.
 - Time trials with several servers at once: the game asks the first server of your list; choosing among the listed
   ones comes later. The trials, the daily run, boards and ghosts also come to the Online tab (#780). Free-roam runs are

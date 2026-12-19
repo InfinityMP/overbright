@@ -63,6 +63,11 @@
 #                    opened automatically and the join code made by hand still races
 #   routers          the routers themselves: the cone one keeps port 5555 to two destinations, the symmetric one does
 #                    not, and an unsolicited datagram from another echo port is dropped by both
+#   lan-lobby        the LAN tab's lobby (#747), two native games on this machine over loopback (no containers): with
+#                    online play on, one creates a game in the lobby, the other's lobby lists it (name, type, racers,
+#                    course), joins it from the list with its code, leaves, and joins again by Join code alone; the host's
+#                    own list then counts both racers and names no joiner (--flow lan-lobby; UDP 27020 and 27021 must be
+#                    free on this machine, else a FAIL with its reason)
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
 #                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
@@ -102,7 +107,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay routers socket-trace lan-lobby}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -116,7 +121,7 @@ say() { echo "$*" | tee -a "$REP"; }
 # ---- the binaries ---------------------------------------------------------------------------------------------
 RACE_CASES=0
 RV_ONLY=1
-for c in $CASES; do case $c in routers | socket-trace) ;; rendezvous | relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay) ;; *) RV_ONLY=0 ;; esac; done
+for c in $CASES; do case $c in routers | socket-trace | lan-lobby) ;; rendezvous | relay) ;; *) RACE_CASES=1 ;; esac; case $c in rendezvous | relay) ;; *) RV_ONLY=0 ;; esac; done
 if [ $RV_ONLY = 1 ] && [ -z "${LINUX_DEV_GAME:-}" ]; then
   # Only the meeting server and its probe are needed: a build of those alone (no game).
   B=${ONLINE_BUILD:-$O/build}
@@ -840,6 +845,55 @@ run_socket_trace() {
   fi
 }
 
+# ---- the LAN tab's lobby (#747) ---------------------------------------------------------------------------------
+# Two native games over loopback, each under its own home mask, data and cache folders, headless and silent.
+run_lan_lobby() {
+  local name=lan-lobby d=$O/lan-lobby; N=$((N + 1))
+  mkdir -p "$d/host" "$d/guest"
+  say "$name: a game created in one game's lobby is listed in another's, joined from the list and by Join code"
+  [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
+  local busy; busy=$(ss -Huln 2>/dev/null | awk '{print $5}' | grep -E ':(27020|27021)$' | tr '\n' ' ')
+  [ -z "$busy" ] || { fail "$name" "UDP 27020/27021 in use on this machine ($busy): the lobby uses the game's own ports"; return; }
+  local code=$d/room-code.txt; rm -f "$code"
+  one() { # one ROLE NAME: a game of the case (its PID in $!)
+    local r=$1 who=$2 g=$d/$1
+    env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" NFSU2_ROOT="$NFSU2_ROOT" NFSU2_HEADLESS_ONLY=1 \
+      NFSU2_AUDIO_HOST=none NFSU2_CACHE_DIR="$g/cache" XDG_DATA_HOME="$g/data" RUST_LOG=info \
+      OVERBRIGHT_ONLINE_ON=1 OVERBRIGHT_ONLINE_NAME="$who" OVERBRIGHT_ONLINE_IDENTITY="$g/id/host.id" \
+      OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" \
+      OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROLE="$r" OB_LOBBY_CODE_FILE="$code" OB_LOBBY_EXPECT=Host \
+      OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-90}" \
+      timeout 300 "$HERE/home_mask.sh" run "$g/mask" "$NATIVE_GAME" --flow lan-lobby > "$g/log.txt" 2>&1 &
+  }
+  mkdir -p "$d/host/id" "$d/guest/id"
+  one host Host; local hp=$!
+  one guest Guest; local gp=$!
+  wait "$gp"; local grc=$?
+  wait "$hp"; local hrc=$?
+  local hr=$d/host/report.txt gr=$d/guest/report.txt why=()
+  [ "$hrc" = 0 ] || why+=("the host's game ended with $hrc ($(kv "$hr" error) $d/host/log.txt)")
+  [ "$grc" = 0 ] || why+=("the guest's game ended with $grc ($(kv "$gr" error) $d/guest/log.txt)")
+  [ -f "$hr" ] && [ -f "$gr" ] || why+=("a report is missing")
+  [[ "$(kv "$hr" staged)" == Host\|Circuit\|* ]] || why+=("the host's lobby game: $(kv "$hr" staged)")
+  [[ "$(kv "$gr" guest_row0)" == Host\|*\|1/4\|*\|false ]] || why+=("the guest's list: $(kv "$gr" guest_row0)")
+  [ "$(kv "$hr" notice)" = 1 ] || why+=("the host's Create Game did not show the first-use notice first")
+  [ "$(kv "$gr" notice)" = 1 ] || why+=("the guest's first join did not show the first-use notice first")
+  [ "$(kv "$gr" joined_from_list)" = 2 ] || why+=("not joined from the list")
+  [ "$(kv "$gr" joined_by_code)" = 2 ] || why+=("not joined by Join code")
+  [ "$(kv "$hr" rejoined)" = 2 ] || why+=("the host did not see the guest come back")
+  [[ "$(kv "$hr" host_row0)" == Host\|*\|2/4\|* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
+  grep -q 'Guest' <(grep -E '^(host|guest)_row' "$hr" "$gr") && why+=("a joiner's name is listed")
+  local v
+  for v in host guest; do
+    "$HERE/home_mask.sh" verify "$d/$v/mask" > "$d/$v/mask-verify.txt" 2>&1 || why+=("the $v's game wrote into the player's folders")
+  done
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (guest saw $(kv "$gr" guest_row0); host saw $(kv "$hr" host_row0))"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
 # ---- the host leaves (#719, #720) -------------------------------------------------------------------------------------
 # Three games on one network (the successor is dialled at its address on it, as on a local network): the host (60 fps) and
 # two clients. Everybody holds the successor's key ("online: handover ready" in each client's log); then the host's
@@ -980,6 +1034,7 @@ for c in $CASES; do
     nat-upnp-off) run_case "$c" 60 mapoff 0 race linux:60:cone ;;
     routers) run_routers ;;
     socket-trace) run_socket_trace ;;
+    lan-lobby) run_lan_lobby ;;
     *) ck_die "unknown case $c" ;;
   esac
 done

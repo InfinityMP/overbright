@@ -8,6 +8,7 @@
 //! profile name box (off: typing only).
 
 use crate::*;
+use ob_menus::frontend::online_text as tx;
 use ob_menus::frontend::text_entry::{Pressed, TextField, TextRules};
 use ob_net::session::Room;
 
@@ -36,11 +37,29 @@ pub(crate) struct LanOnline {
     pub(crate) notice: Option<String>,
     /// The action the first-use notice holds back: Host Game, or Join with the code typed.
     pub(crate) pending: Option<Room>,
+    /// The lobby this dialog stands over (#747; None: the original's server list, the #745 entry), and where Back
+    /// returns.
+    pub(crate) lobby: Option<Box<screens::LanLobby>>,
+    /// The lobby game Join Game picked: where its host answered from, and its name. The code typed proves the host.
+    pub(crate) target: Option<(std::net::SocketAddr, String)>,
+    /// Create Game asked for this host: its lobby game is set up once the room names this game the host.
+    pub(crate) create: bool,
 }
 
 impl LanOnline {
     pub(crate) fn new(now: f32, page: LanPage) -> LanOnline {
-        LanOnline { opened: now, page, selected: 0, in_box: true, field: TextField::new(TextRules::JOIN_CODE), notice: None, pending: None }
+        LanOnline {
+            opened: now,
+            page,
+            selected: 0,
+            in_box: true,
+            field: TextField::new(TextRules::JOIN_CODE),
+            notice: None,
+            lobby: None,
+            target: None,
+            create: false,
+            pending: None,
+        }
     }
 }
 
@@ -71,6 +90,15 @@ impl Game {
     }
 
     fn lan_notice_back(&mut self) {
+        // The lobby's Create Game: back to the lobby (the dialog's own Choose page is not where it was asked).
+        if let Mode::Menu(Menu::LanOnline(l)) = &self.mode
+            && l.create
+            && l.lobby.is_some()
+            && matches!(l.pending, Some(Room::Host))
+        {
+            self.mode = self.lan_back(0.0);
+            return;
+        }
         if let Some(l) = self.lan_online_mut() {
             let join = matches!(l.pending.take(), Some(Room::Join(_)));
             l.page = if join { LanPage::Code } else { LanPage::Choose };
@@ -92,6 +120,10 @@ impl Game {
         let join = matches!(room, Room::Join(_));
         let r = self.online_session_start(room);
         let ok = r.is_ok();
+        // Create Game's host: its lobby game is staged once the room names this game the host.
+        if ok && !join && self.lan_online_mut().is_some_and(|l| l.create) {
+            self.online_play.lobby_setup = self.lan_default_lobby();
+        }
         self.lan_online_started(r);
         if join && !ok && let Some(l) = self.lan_online_mut() {
             l.page = LanPage::Code;
@@ -99,34 +131,65 @@ impl Game {
         }
     }
 
+    /// Back from the dialog: to the lobby it stands over, else the server list.
     fn lan_back(&self, now: f32) -> Mode {
-        Mode::Menu(Menu::LanServers(now, false))
+        match &self.mode {
+            Mode::Menu(Menu::LanOnline(l)) if l.lobby.is_some() => {
+                Mode::Menu(Menu::LanLobby(l.lobby.clone().expect("checked")))
+            }
+            _ => Mode::Menu(Menu::LanServers(now, false)),
+        }
+    }
+
+    /// Host Game (or the lobby's Create Game): held back by the first-use notice the first time, like a join.
+    pub(crate) fn lan_online_host(&mut self) {
+        self.lan_online_go(Room::Host);
+    }
+
+    /// The join code typed, as the session takes it: for a game picked in the lobby, the code's secret with the
+    /// address the game answered from; else the code as typed (a room code finds its host on the network).
+    fn lan_join_room(l: &LanOnline) -> Room {
+        let typed = l.field.text.clone();
+        if let Some((addr, _)) = l.target
+            && let Ok(ob_net::JoinTarget::Room(rc)) = ob_net::JoinTarget::parse(&typed)
+        {
+            return Room::Join(ob_net::JoinCode::with_secret(addr, rc.secret).to_text());
+        }
+        Room::Join(typed)
     }
 
     /// The dialog a page shows.
     pub(crate) fn lan_online_dialog(&self, l: &LanOnline, now: f32) -> Dialog {
         let (text, buttons): (String, Vec<&str>) = match l.page {
             LanPage::Choose => (
-                l.notice.clone().unwrap_or_else(|| "Host a game on this network, or join one with its code.".into()),
-                vec!["Host Game", "Join Game"],
+                l.notice.clone().unwrap_or_else(|| tx::get("dialog.choose").into()),
+                vec![tx::get("dialog.host"), tx::get("dialog.join")],
             ),
             LanPage::InGame => {
                 let mine = self.online_session_is_mine();
                 let text = match (&self.online_play.net, self.online_session_view()) {
                     (Some(n), _) if n.code.is_some() => match &n.code {
-                        Some(c) => format!("Hosting a game. Players join with {c}"),
-                        None => "Hosting a game.".to_string(),
+                        Some(c) => tx::fill("dialog.hosting_code", &[("code", c)]),
+                        None => tx::get("dialog.hosting").to_string(),
                     },
-                    (Some(_), _) => "You joined a game.".to_string(),
+                    (Some(_), _) => tx::get("dialog.joined").to_string(),
                     (None, Some(i)) => i.describe(),
-                    (None, None) => "No game is running.".to_string(),
+                    (None, None) => tx::get("dialog.no_game").to_string(),
                 };
-                (l.notice.clone().unwrap_or(text), if mine { vec!["Leave Game", "Back"] } else { vec!["Back"] })
+                (
+                    l.notice.clone().unwrap_or(text),
+                    if mine { vec![tx::get("dialog.leave"), tx::get("dialog.back")] } else { vec![tx::get("dialog.back")] },
+                )
             }
             LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
             LanPage::Code => {
                 let caret = if l.in_box { "_" } else { "" };
-                (l.notice.clone().unwrap_or_else(|| format!("Join code: {}{caret}", l.field.text)), vec!["Join", "Back"])
+                let code = format!("{}{caret}", l.field.text);
+                let text = match &l.target {
+                    Some((_, name)) => tx::fill("dialog.code_for", &[("name", name), ("code", &code)]),
+                    None => tx::fill("dialog.code", &[("code", &code)]),
+                };
+                (l.notice.clone().unwrap_or(text), vec![tx::get("dialog.join_button"), tx::get("dialog.back")])
             }
         };
         let mut d = Dialog::new(screens::dialog_package(&self.game_data.assets, &text), &text, &buttons, l.opened);
@@ -136,7 +199,10 @@ impl Game {
     }
 
     pub(crate) fn lan_online_quads(&self, l: &LanOnline, now: f32) -> Vec<Quad> {
-        let mut quads = screens::lan_servers_quads(&self.game_data.assets, l.opened, now);
+        let mut quads = match &l.lobby {
+            Some(lobby) => lobby.quads(&self.game_data.assets, now),
+            None => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
+        };
         quads.extend(self.lan_online_dialog(l, now).quads(&self.game_data.assets, now));
         if l.page == LanPage::Code
             && let Some(keys) = &l.field.keys
@@ -188,7 +254,7 @@ impl Game {
                 Key::Accept => {
                     l.notice = None;
                     if l.selected == 0 {
-                        self.lan_online_go(Room::Host);
+                        self.lan_online_host();
                     } else {
                         l.page = LanPage::Code;
                         l.in_box = true;
@@ -252,6 +318,8 @@ impl Game {
                 let text_entry = self.settings.enh.pad.text_entry;
                 let Some(l) = self.lan_online_mut() else { return Ok(()) };
                 match (l.in_box, key) {
+                    // Over the lobby the box was opened from the lobby (Join Game, Join code): Back returns there.
+                    (_, Key::Back) if l.lobby.is_some() => self.mode = self.lan_back(now),
                     (_, Key::Back) => {
                         l.page = LanPage::Choose;
                         l.selected = 1;
@@ -265,13 +333,14 @@ impl Game {
                     (false, Key::Up) | (false, Key::Left) if l.selected == 0 => l.in_box = true,
                     (false, Key::Left | Key::Up) => l.selected = 0,
                     (false, Key::Right | Key::Down) => l.selected = 1,
+                    (false, Key::Accept) if l.selected == 1 && l.lobby.is_some() => self.mode = self.lan_back(now),
                     (false, Key::Accept) if l.selected == 1 => {
                         l.page = LanPage::Choose;
                         l.selected = 1;
                     }
                     (false, Key::Accept) => {
-                        let code = l.field.text.clone();
-                        self.lan_online_go(Room::Join(code));
+                        let room = Self::lan_join_room(l);
+                        self.lan_online_go(room);
                     }
                     _ => {}
                 }

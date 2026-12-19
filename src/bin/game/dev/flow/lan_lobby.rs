@@ -1,0 +1,235 @@
+//! `--flow lan-lobby` (#747): one game of the LAN lobby check (`scripts/checks/online_two_hosts.sh`, case `lan-lobby`),
+//! headless, keyed as a player keys it. The game reads online play from the environment as a launcher start without a
+//! room does (`OVERBRIGHT_ONLINE_ON=1`, name, identity, session and connection files), opens the LAN tab and:
+//!
+//! - `OB_LOBBY_ROLE=host`: presses Create Game, writes the room code to `OB_LOBBY_CODE_FILE` once the room's lobby game
+//!   is set up, waits for a second player in the room (and for it to leave and come back), Refreshes its own list and
+//!   reports it;
+//! - `OB_LOBBY_ROLE=guest`: Refreshes until the game named `OB_LOBBY_EXPECT` is listed, joins it from the list (Down,
+//!   Accept, the code typed, Join), leaves, then joins again through Join code alone, and reports.
+//!
+//! The report (`OB_LOBBY_REPORT`, key=value lines) holds the rows each list showed (name|type|racers|course), how each
+//! join went and the player count the room reached. `OB_LOBBY_TIMEOUT` (seconds, default 60) bounds the run.
+
+use crate::menus::lan_online::LanPage;
+use crate::*;
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+struct Run {
+    began: Instant,
+    timeout: Duration,
+    out: String,
+}
+
+impl Run {
+    fn say(&mut self, line: String) {
+        println!("lan-lobby: {line}");
+        let _ = writeln!(self.out, "{line}");
+    }
+}
+
+/// Steps the game in real time (the network threads run) until `done`; an error at the time-out.
+fn wait(game: &mut Game, run: &Run, what: &str, mut done: impl FnMut(&mut Game) -> bool) -> Result<()> {
+    while !done(game) {
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "lan-lobby: timed out waiting for {what}");
+        game.step_for(1.0 / 60.0)?;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+fn lobby(game: &Game) -> Option<&screens::LanLobby> {
+    match &game.mode {
+        Mode::Menu(Menu::LanLobby(l)) => Some(l),
+        Mode::Menu(Menu::LanOnline(o)) => o.lobby.as_deref(),
+        _ => None,
+    }
+}
+
+fn page(game: &Game) -> Option<LanPage> {
+    match &game.mode {
+        Mode::Menu(Menu::LanOnline(o)) => Some(o.page),
+        _ => None,
+    }
+}
+
+fn notice(game: &Game) -> String {
+    match &game.mode {
+        Mode::Menu(Menu::LanOnline(o)) => o.notice.clone().unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// The list's rows as the report writes them.
+fn rows(game: &Game) -> Vec<String> {
+    let label = |h: u32| game.game_data.assets.strings.get(h).unwrap_or("").to_string();
+    lobby(game)
+        .map(|l| {
+            l.rows
+                .iter()
+                .map(|r| {
+                    format!(
+                        "{}|{}|{}/{}|{}|{}",
+                        r.name,
+                        label(r.mode.label()),
+                        r.racers,
+                        r.max_players,
+                        r.course,
+                        r.locked
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn searched(game: &mut Game, run: &Run) -> Result<()> {
+    wait(game, run, "the search", |g| g.online_play.lan_search.is_none() && lobby(g).is_some_and(|l| !l.searching))
+}
+
+/// Focus the nth button from wherever the focus is (Up leaves the list; Left to the first), and press it.
+fn press_button(game: &mut Game, n: usize) -> Result<()> {
+    for _ in 0..2 {
+        game.menu_key(Key::Up)?;
+    }
+    for _ in 0..4 {
+        game.menu_key(Key::Left)?;
+    }
+    for _ in 0..n {
+        game.menu_key(Key::Right)?;
+    }
+    game.menu_key(Key::Accept)
+}
+
+/// The first-use notice (#746), when it holds the action back: Continue.
+fn through_notice(game: &mut Game, run: &mut Run) -> Result<()> {
+    if page(game) == Some(LanPage::Notice) {
+        run.say("notice=1".into());
+        game.menu_key(Key::Accept)?;
+    }
+    Ok(())
+}
+
+fn players(game: &Game) -> usize {
+    game.online_play.net.as_ref().map_or(0, |n| n.player_count())
+}
+
+pub(crate) fn flow_lan_lobby(game: &mut Game) -> Result<()> {
+    let role = std::env::var("OB_LOBBY_ROLE").unwrap_or_default();
+    let secs = std::env::var("OB_LOBBY_TIMEOUT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(60u64);
+    let mut run = Run { began: Instant::now(), timeout: Duration::from_secs(secs), out: String::new() };
+    let code_file =
+        std::env::var_os("OB_LOBBY_CODE_FILE").map(std::path::PathBuf::from).context("OB_LOBBY_CODE_FILE")?;
+    game.online_play.settings = ob_net::session::Settings::from_vars(|k| std::env::var(k).ok());
+    anyhow::ensure!(game.online_on(), "lan-lobby: online play is off (OVERBRIGHT_ONLINE_ON=1 and the name)");
+    run.say(format!("role={role}"));
+    game.act(Action::Lan, MenuKind::Main)?;
+    anyhow::ensure!(lobby(game).is_some(), "lan-lobby: the LAN tab is not the lobby");
+    searched(game, &run)?;
+    run.say(format!("first_rows={}", rows(game).len()));
+    let result = match role.as_str() {
+        "host" => host(game, &mut run, &code_file),
+        "guest" => guest(game, &mut run, &code_file),
+        _ => Err(anyhow::anyhow!("lan-lobby: OB_LOBBY_ROLE is host or guest")),
+    };
+    if let Err(e) = &result {
+        run.say(format!("error={e}"));
+    }
+    run.say(format!("done={}", u8::from(result.is_ok())));
+    if let Some(p) = std::env::var_os("OB_LOBBY_REPORT") {
+        std::fs::write(p, &run.out)?;
+    }
+    game.online_session_leave();
+    result
+}
+
+fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
+    press_button(game, 0)?; // Create Game
+    through_notice(game, run)?;
+    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: Create Game did not host: {}", notice(game));
+    wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
+    let net = game.online_play.net.as_ref().expect("hosting");
+    let setup = net.lobby().expect("staged").setup.clone();
+    let code = net.room_code().context("no room code")?;
+    run.say(format!("staged={}|{:?}|{}|{}", setup.name, setup.race.mode, setup.race.track, setup.max_players));
+    std::fs::write(code_file, &code)?;
+    game.menu_key(Key::Back)?; // the dialog: back to the lobby
+    wait(game, run, "the guest", |g| players(g) == 2)?;
+    run.say("joined=2".into());
+    // The guest leaves and comes back by Join code.
+    wait(game, run, "the guest gone", |g| players(g) == 1)?;
+    wait(game, run, "the guest back", |g| players(g) == 2)?;
+    run.say("rejoined=2".into());
+    // The server publishes the count on its tick: a short wait, then the own list.
+    let t = Instant::now();
+    wait(game, run, "a moment", |_| t.elapsed() > Duration::from_millis(300))?;
+    press_button(game, 2)?; // Refresh
+    searched(game, run)?;
+    for (i, r) in rows(game).iter().enumerate() {
+        run.say(format!("host_row{i}={r}"));
+    }
+    // Stay up until the guest has reported (it removes the code file).
+    wait(game, run, "the guest's report", |_| !code_file.exists())?;
+    Ok(())
+}
+
+fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
+    let expect = std::env::var("OB_LOBBY_EXPECT").unwrap_or_else(|_| "Host".into());
+    // Refresh until the host's game is listed.
+    loop {
+        if rows(game).iter().any(|r| r.split('|').next() == Some(expect.as_str())) {
+            break;
+        }
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "lan-lobby: {expect:?} never listed");
+        let t = Instant::now();
+        wait(game, run, "a moment", |_| t.elapsed() > Duration::from_millis(500))?;
+        press_button(game, 2)?;
+        searched(game, run)?;
+    }
+    for (i, r) in rows(game).iter().enumerate() {
+        run.say(format!("guest_row{i}={r}"));
+    }
+    wait(game, run, "the room code", |_| code_file.exists())?;
+    let code = std::fs::read_to_string(code_file)?.trim().to_string();
+    // Join Game from the list: down into it, onto the host's row, Accept, the code typed, Join.
+    let at = lobby(game).and_then(|l| l.rows.iter().position(|r| r.name == expect)).context("the row")?;
+    join_row(game, run, at, &code)?;
+    // Leave, then Join code alone.
+    game.menu_key(Key::Accept)?; // Leave Game
+    anyhow::ensure!(game.online_play.net.is_none(), "lan-lobby: Leave Game did not leave");
+    game.menu_key(Key::Back)?;
+    press_button(game, 3)?; // Join code
+    anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Join code did not open the box");
+    game.key_down(KeyCode::KeyA, Some(&code), false);
+    game.menu_key(Key::Accept)?;
+    game.menu_key(Key::Accept)?; // Join
+    through_notice(game, run)?;
+    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: Join code did not join: {}", notice(game));
+    wait(game, run, "the room", |g| players(g) == 2)?;
+    run.say("joined_by_code=2".into());
+    // The host refreshes its list now; let it see the guest in the room for a while.
+    let t = Instant::now();
+    wait(game, run, "the host's refresh", |_| t.elapsed() > Duration::from_secs(3))?;
+    let _ = std::fs::remove_file(code_file);
+    Ok(())
+}
+
+fn join_row(game: &mut Game, run: &mut Run, at: usize, code: &str) -> Result<()> {
+    // Down into the list (its first row is selected on a fresh list), onto the row.
+    anyhow::ensure!(lobby(game).is_some_and(|l| l.selected == 0), "lan-lobby: the list's selection moved");
+    game.menu_key(Key::Down)?;
+    for _ in 0..at {
+        game.menu_key(Key::Down)?;
+    }
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(page(game) == Some(LanPage::Code), "lan-lobby: Accept on the row did not open the join code box");
+    game.key_down(KeyCode::KeyA, Some(code), false);
+    game.menu_key(Key::Accept)?; // out of the box
+    game.menu_key(Key::Accept)?; // Join
+    through_notice(game, run)?;
+    anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: joining from the list failed: {}", notice(game));
+    wait(game, run, "the room", |g| players(g) == 2)?;
+    run.say("joined_from_list=2".into());
+    Ok(())
+}

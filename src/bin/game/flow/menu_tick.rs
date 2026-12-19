@@ -47,6 +47,9 @@ impl Game {
             Mode::Menu(Menu::QuickRace(qr)) => qr.widget.step(real, dt, track),
             _ => {}
         }
+        if self.online_play.lan_search.is_some() {
+            self.lan_lobby_poll();
+        }
         match &mut self.mode {
             // UI_OLISPConnect's tick (0xC98356BA → 0x4B97D0 → 0x49DF20):
             // 0x49DF20 returns only 0 or 1 (0x49DF80 / 0x49DF9F / 0x49DFB4),

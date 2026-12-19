@@ -31,6 +31,11 @@ impl Game {
             }
             // LAN (0x4AEDE0): game mode 0x200, UI_PC_LAN_ServerSelect, whose
             // constructor (0x4FB4C0) opens the network and searches.
+            // Online play on (the launcher's switch): the original's own lobby with the games on this network (#747).
+            Action::Lan if self.online_on() => {
+                self.race_flow.game_mode = 0x200;
+                self.lan_lobby_open(now)
+            }
             Action::Lan => {
                 self.race_flow.game_mode = 0x200;
                 self.fe.lan_search_until = crate::menus::keys::online::lan_search_until(self.real_now());

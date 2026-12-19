@@ -167,6 +167,10 @@ pub(crate) struct OnlinePlay {
     pub(crate) last_beat: Option<Instant>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
+    /// The LAN lobby's search running (#747): one lobby query on a thread of its own, its games or why it failed.
+    pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
+    /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
+    pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
 }
 
 impl OnlinePlay {
@@ -311,6 +315,12 @@ impl Game {
         }
         for e in events {
             self.online_event(e);
+        }
+        // Create Game's lobby game goes to the room once the room names this game the host (#747).
+        if let Some(setup) = self.online_play.lobby_setup.clone()
+            && self.online_play.net.as_ref().is_some_and(|n| n.stage_lobby(setup))
+        {
+            self.online_play.lobby_setup = None;
         }
         if self.online_play.setup.is_some() {
             self.online_order_tick();

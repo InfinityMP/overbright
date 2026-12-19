@@ -20,6 +20,7 @@ pub mod graphics;
 pub mod graphics_table;
 pub mod hud;
 pub mod mouse;
+pub mod online_text;
 pub mod options;
 pub mod profiles;
 pub mod quick_race;
