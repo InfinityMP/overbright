@@ -69,6 +69,12 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_lobby_list", lan_lobby),
     Target::name("lan_lobby_join", lan_lobby),
     Target::name("lan_lobby_code", lan_lobby),
+    Target::name("lan_create_name", lan_create),
+    Target::name("lan_create_name_keys", lan_create),
+    Target::name("lan_create_mode", lan_create),
+    Target::name("lan_create_track", lan_create),
+    Target::name("lan_create_options", lan_create),
+    Target::name("lan_create_refused", lan_create),
     Target::name("quickrace", quickrace),
     Target::name("qropts", qropts),
     Target::name("online_pick_modes", online_pick_modes),
@@ -301,6 +307,71 @@ pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         }
         _ => Mode::Menu(Menu::LanLobby(Box::new(lobby))),
     })
+}
+
+/// Create Game (#748), each screen as the player reaches it from the lobby: the name box (`lan_create_name`; with the
+/// on-screen keys up, `lan_create_name_keys`), Race Mode Select (`lan_create_mode`), Track Select on a Sprint
+/// (`lan_create_track`), Race Mode Options of a Circuit with Access "Join Code" and six players (`lan_create_options`)
+/// and the dialog refusing a race the game cannot run (`lan_create_refused`). No socket opens.
+pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::qr_options::LobbyRows;
+    let at = shot_ms();
+    let lobby = Box::new(lan_lobby_shot(game, "lan_lobby_empty", at));
+    // The name as the player would have it: the online name, then typed over.
+    game.online_play.notice_seen = true;
+    game.lan_create_name(lobby, 0.0);
+    if let Some(c) = game.online_play.create.as_mut() {
+        c.name = "Bayview Night".into();
+    }
+    if let Mode::Menu(Menu::LanOnline(l)) = &mut game.mode {
+        l.field.text = "Bayview Night".into();
+        if cx.screen == "lan_create_name_keys" {
+            l.field.toggle_keys();
+        }
+    }
+    match cx.screen {
+        "lan_create_name" | "lan_create_name_keys" => return Ok(take_mode(game)),
+        _ => {}
+    }
+    game.online_play.picking = true;
+    if cx.screen == "lan_create_mode" {
+        return Ok(game.icon_menu(MenuKind::QrMode));
+    }
+    if cx.screen == "lan_create_track" {
+        let mut qr = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("no sprint track")?;
+        qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
+        return Ok(Mode::Menu(Menu::QuickRace(qr)));
+    }
+    let mut qr = game.quick_track_select(screens::QrMode::Circuit, 0.0).context("no circuit track")?;
+    qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
+    game.quick.tracks = Some(qr);
+    if let Some(c) = game.online_play.create.as_mut() {
+        c.rows = LobbyRows { by_code: true, max_players: 6 };
+    }
+    let mut options = game.lan_create_options(screens::QrMode::Circuit, 0.0);
+    if cx.screen == "lan_create_options" {
+        // The selected row's highlight pulses as a dialog's button does: lit 400 ms after the focus came.
+        if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
+            o.opened = lit_dialog_opened(at);
+            o.moved = o.opened;
+        }
+        return Ok(options);
+    }
+    // A Circuit on a track this game does not have (as a record from another game's data would name).
+    let ty = ob_menus::frontend::quick_race::race_type(screens::QrMode::Circuit);
+    game.settings.qr[ty].track = 9999;
+    let Mode::Menu(Menu::QrOptions(o)) = options else { anyhow::bail!("no options screen") };
+    game.lan_create_finish(screens::QrMode::Circuit, o);
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = lit_dialog_opened(at);
+    }
+    Ok(take_mode(game))
+}
+
+/// The screen a shot's set-up left up (the shot puts it back as its mode).
+fn take_mode(game: &mut Game) -> Mode {
+    let placeholder = game.icon_menu(MenuKind::Main);
+    std::mem::replace(&mut game.mode, placeholder)
 }
 
 /// The lobby a `lan_lobby_*` shot draws at `at` ms (the focused button's pulse started 400 ms before).

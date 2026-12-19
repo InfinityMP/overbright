@@ -20,6 +20,7 @@ mod online_career;
 // Spike #741: the room's race loaded from the front end.
 #[cfg(test)]
 mod online_front_end;
+mod lan_create;
 mod lan_lobby;
 mod online_session;
 mod dyno_audio;

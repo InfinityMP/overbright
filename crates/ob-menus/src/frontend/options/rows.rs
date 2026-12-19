@@ -245,6 +245,9 @@ pub enum RowId {
     QrOpponents,
     QrDifficulty,
     QrCatchUp,
+    /// Create Game's own rows (#748): Access (open or by join code) and Maximum Players.
+    LobbyAccess,
+    LobbyMaxPlayers,
 }
 
 pub(crate) fn on_off(v: bool) -> Option<Value> {

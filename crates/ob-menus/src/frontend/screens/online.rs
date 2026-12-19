@@ -19,6 +19,25 @@ pub fn isp_connect_quads(assets: &Assets, opened: f32, now: f32) -> Vec<Quad> {
     layout(assets, package, &state, now - opened)
 }
 
+/// UI_PC_LAN, the original's name box of the LAN flow ("Enter name:", observed under Wine, frame 03 of
+/// docs/notes/front-end/lan-online-flow.md), as Create Game's name box (#748): the title (0x42ADB44C, authored "Enter
+/// server name") reads `label` ("Game name"), the field (0x5B9D88B9, authored "WWWWWWW") the name being typed with its
+/// caret. The help bar (Back, Continue, Quit Game) is the game's.
+pub fn lan_name_quads(assets: &Assets, label: &str, name: &str, opened: f32, now: f32) -> Vec<Quad> {
+    let Some(package) = assets.package("UI_PC_LAN") else { return Vec::new() };
+    let mut state = ScreenState::default();
+    state.text.insert(fe_ids::UI_MAIN_TITLE, label.to_string());
+    state.text.insert(LAN_NAME_FIELD, format!("{name}_"));
+    // The field's cursor image (0x557FE993, at the text's start as authored): the caret is the text's own "_", as in
+    // the join code box. **Inferred**: the original shows a cursor only while editing (frame 03, at rest, has none).
+    state.hidden.insert(LAN_NAME_CURSOR);
+    layout(assets, package, &state, now - opened)
+}
+
+/// UI_PC_LAN's name field and its cursor image.
+pub const LAN_NAME_FIELD: u32 = 0x5B9D_88B9;
+pub const LAN_NAME_CURSOR: u32 = 0x557F_E993;
+
 /// UI_PC_LAN_ServerSelect (UI_Main's LAN, 0x4AEDE0: game mode 0x200;
 /// class 0x4FB4C0). The server list (0x542CB0) starts empty: its rows'
 /// "999999" counts and names stay blank. The constructor's 0x4F2EE0 binds

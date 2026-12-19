@@ -121,8 +121,14 @@ the LAN tab is the original's, and the game opens no connection.
    name, type, racers, course and how fast their host answered (Connection). A lock marks a game that needs its join
    code; a game whose race is on reads **Racing** under Racers. Only games on a track your game has are listed, and the
    list never shows who is in a game, only how many. Opening the tab asks your network once; **Refresh** asks again.
-3. The buttons along the top: **Create Game** hosts a game under the name you go by online (a Circuit on your Quick Race
-   track, up to four players; choosing the mode, track and players comes with #748) and shows the code to give out.
+3. The buttons along the top: **Create Game** sets up a game and hosts it, then shows the code to give out. Its screens
+   are the original game's own: the **Game name** box (it starts with the name you go by online; type another if you
+   like), **Race Mode Select** (Circuit, Sprint, URL or Street X), **Track Select** (only the tracks your game has that
+   run that mode, as in Quick Race) and **Race Mode Options**: **Access** (Open, or Join Code: the list shows a lock and
+   players need your join code), Track Direction and Laps where the race has them, and **Maximum Players** (2 to 8, 4 at
+   first). **Continue** hosts the game; something your game cannot run (a track it lacks, a track that does not run the
+   mode) is refused with a message saying why, and nothing starts. **Back** goes one screen back each time, from the
+   name box to the lobby. The track, laps and direction you pick are kept as your Quick Race choices for that mode.
    **Join Game** (or **Select** on a game in the list) asks for that game's join code: type or paste it (with Settings →
    Enhancements → Controller → **On-Screen Keys and Paste** on: Ctrl+V, Shift+Insert, Tab or a pad's Select for the
    on-screen keys; off, typing only, as in the profile name box), then **Join**. **Join code** asks for a code without

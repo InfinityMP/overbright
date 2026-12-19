@@ -2,7 +2,9 @@
 //! headless, keyed as a player keys it. The game reads online play from the environment as a launcher start without a
 //! room does (`OVERBRIGHT_ONLINE_ON=1`, name, identity, session and connection files), opens the LAN tab and:
 //!
-//! - `OB_LOBBY_ROLE=host`: presses Create Game, writes the room code to `OB_LOBBY_CODE_FILE` once the room's lobby game
+//! - `OB_LOBBY_ROLE=host`: presses Create Game and goes through its screens (#748) as `OB_LOBBY_CREATE` says
+//!   (`name|mode|players|access`: the name typed over the online name, empty keeps it; circuit, sprint, url or streetx;
+//!   2 to 8; open or code; default `|circuit|4|open`), writes the room code to `OB_LOBBY_CODE_FILE` once the room's lobby game
 //!   is set up, waits for a second player in the room (and for it to leave and come back), Refreshes its own list and
 //!   reports it;
 //! - `OB_LOBBY_ROLE=guest`: Refreshes until the game named `OB_LOBBY_EXPECT` is listed, joins it from the list (Down,
@@ -144,15 +146,77 @@ pub(crate) fn flow_lan_lobby(game: &mut Game) -> Result<()> {
     result
 }
 
+/// Create Game's screens (#748), keyed: the name box, Race Mode Select, Track Select (Quick Race's track for the mode),
+/// Race Mode Options (Access, Maximum Players), Continue.
+fn create_game(game: &mut Game, run: &mut Run) -> Result<()> {
+    let spec = std::env::var("OB_LOBBY_CREATE").unwrap_or_else(|_| "|circuit|4|open".into());
+    let f: Vec<&str> = spec.split('|').collect();
+    anyhow::ensure!(f.len() == 4, "lan-lobby: OB_LOBBY_CREATE is name|mode|players|access");
+    let mode = match f[1] {
+        "circuit" => screens::QrMode::Circuit,
+        "sprint" => screens::QrMode::Sprint,
+        "url" => screens::QrMode::Url,
+        "streetx" => screens::QrMode::StreetX,
+        m => anyhow::bail!("lan-lobby: no lobby mode {m:?}"),
+    };
+    let players: u8 = f[2].parse().context("lan-lobby: players")?;
+    anyhow::ensure!(page(game) == Some(LanPage::Name), "lan-lobby: Create Game did not open the name box");
+    if !f[0].is_empty() {
+        for _ in 0..32 {
+            game.key_down(KeyCode::Backspace, None, false);
+        }
+        game.key_down(KeyCode::KeyA, Some(f[0]), false);
+    }
+    game.menu_key(Key::Accept)?;
+    let at = match &game.mode {
+        Mode::Menu(Menu::Icons(m, MenuKind::QrMode)) => m.options.iter().position(|o| o.action == Action::QrMode(mode)),
+        _ => None,
+    }
+    .context("lan-lobby: Race Mode Select did not offer the mode")?;
+    for _ in 0..8 {
+        game.menu_key(Key::Left)?;
+    }
+    for _ in 0..at {
+        game.menu_key(Key::Right)?;
+    }
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "Track Select", |g| matches!(g.mode, Mode::Menu(Menu::QuickRace(_))))?;
+    game.menu_key(Key::Accept)?;
+    let lobby = |g: &Game| match &g.mode {
+        Mode::Menu(Menu::QrOptions(o)) => o.lobby,
+        _ => None,
+    };
+    anyhow::ensure!(lobby(game).is_some(), "lan-lobby: Race Mode Options did not open");
+    if f[3] == "code" {
+        game.menu_key(Key::Right)?; // Access, the first row
+    }
+    for _ in 0..8 {
+        game.menu_key(Key::Down)?; // Maximum Players, the last row
+    }
+    for _ in 0..8 {
+        if lobby(game).is_some_and(|l| l.max_players == players) {
+            break;
+        }
+        game.menu_key(Key::Right)?;
+    }
+    game.menu_key(Key::Accept)?;
+    run.say(format!("created={spec}"));
+    Ok(())
+}
+
 fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
     press_button(game, 0)?; // Create Game
     through_notice(game, run)?;
+    create_game(game, run)?;
     anyhow::ensure!(page(game) == Some(LanPage::InGame), "lan-lobby: Create Game did not host: {}", notice(game));
     wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
     let net = game.online_play.net.as_ref().expect("hosting");
     let setup = net.lobby().expect("staged").setup.clone();
     let code = net.room_code().context("no room code")?;
-    run.say(format!("staged={}|{:?}|{}|{}", setup.name, setup.race.mode, setup.race.track, setup.max_players));
+    run.say(format!(
+        "staged={}|{:?}|{}|{}|{:?}",
+        setup.name, setup.race.mode, setup.race.track, setup.max_players, setup.access
+    ));
     std::fs::write(code_file, &code)?;
     game.menu_key(Key::Back)?; // the dialog: back to the lobby
     wait(game, run, "the guest", |g| players(g) == 2)?;
@@ -176,10 +240,16 @@ fn host(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<(
 
 fn guest(game: &mut Game, run: &mut Run, code_file: &std::path::Path) -> Result<()> {
     let expect = std::env::var("OB_LOBBY_EXPECT").unwrap_or_else(|_| "Host".into());
-    // Refresh until the host's game is listed.
+    // Refresh until the host's game is listed (each new list reported, for a run that never sees it).
+    let mut seen = String::new();
     loop {
         if rows(game).iter().any(|r| r.split('|').next() == Some(expect.as_str())) {
             break;
+        }
+        let now = format!("{:?} {:?}", rows(game), lobby(game).and_then(|l| l.notice.clone()));
+        if now != seen {
+            run.say(format!("seen={now}"));
+            seen = now;
         }
         anyhow::ensure!(run.began.elapsed() < run.timeout, "lan-lobby: {expect:?} never listed");
         let t = Instant::now();

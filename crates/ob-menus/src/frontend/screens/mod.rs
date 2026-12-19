@@ -70,7 +70,7 @@ pub use qr_track::{QuickRace};
 pub use engage::{ChallengeDialog, ChallengeDialogKind, DialogFocus, Engage, ReplayBar, ShopEngage, challenge_message_range, message_set, replay_control_quads, reward_quads, sponsor_popup_quads};
 pub use post_race::{PostRaceResults, PostRaceStats, RacerStats, ResultsKind, race_points, results_behind};
 pub(crate) use post_race::{master_box};
-pub use online::{EaLogin, isp_connect_quads, lan_servers_quads};
+pub use online::{EaLogin, LAN_NAME_CURSOR, LAN_NAME_FIELD, isp_connect_quads, lan_name_quads, lan_servers_quads};
 pub use online_results::{BLOWN_ENGINE, DISCONNECTED, OnlineResultRow, OnlineResults, OnlineTime, TOTALED};
 pub use credits::{Credits};
 pub use controls::{CONTROL_ROWS, ControlsPage, ControlsScreen, controls_visible};

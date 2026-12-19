@@ -375,6 +375,8 @@ pub fn change(id: RowId, s: &mut Settings, player: usize, right: bool, has_profi
         | RowId::QrTraffic
         | RowId::QrOpponents
         | RowId::QrDifficulty
-        | RowId::QrCatchUp => {}
+        | RowId::QrCatchUp
+        | RowId::LobbyAccess
+        | RowId::LobbyMaxPlayers => {}
     }
 }

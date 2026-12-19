@@ -138,6 +138,14 @@ fn a_created_game_is_listed_elsewhere_and_joined_from_the_list_and_by_code() {
     key(&mut host, Key::Accept);
     assert_eq!(dialog(&host).page, LanPage::Notice);
     key(&mut host, Key::Accept); // Continue
+    // Create Game's screens (#748), each as it opens: the name box (the online name), Race Mode Select (Circuit
+    // first), Track Select, Race Mode Options (open, four players).
+    assert_eq!(dialog(&host).page, LanPage::Name);
+    key(&mut host, Key::Accept);
+    key(&mut host, Key::Accept);
+    until(&mut host, "Track Select", |g| matches!(g.mode, Mode::Menu(Menu::QuickRace(_))));
+    key(&mut host, Key::Accept);
+    key(&mut host, Key::Accept);
     assert_eq!(dialog(&host).page, LanPage::InGame, "{:?} {:?}", dialog(&host).notice, host.online_play.notice_text());
     until(&mut host, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()));
     let net = host.online_play.net.as_ref().unwrap();

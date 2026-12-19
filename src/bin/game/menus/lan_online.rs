@@ -22,6 +22,8 @@ pub(crate) enum LanPage {
     InGame,
     /// What others can see, before the first Host Game or Join Game of this profile (#746).
     Notice,
+    /// Create Game's name box (#748): UI_PC_LAN, its label "Game name".
+    Name,
 }
 
 #[derive(Clone, Debug)]
@@ -44,6 +46,8 @@ pub(crate) struct LanOnline {
     pub(crate) target: Option<(std::net::SocketAddr, String)>,
     /// Create Game asked for this host: its lobby game is set up once the room names this game the host.
     pub(crate) create: bool,
+    /// The lobby game Create Game's screens set up (#748); None: the lobby's default game.
+    pub(crate) setup: Option<ob_net_proto::LobbySetup>,
 }
 
 impl LanOnline {
@@ -58,6 +62,7 @@ impl LanOnline {
             lobby: None,
             target: None,
             create: false,
+            setup: None,
             pending: None,
         }
     }
@@ -122,7 +127,8 @@ impl Game {
         let ok = r.is_ok();
         // Create Game's host: its lobby game is staged once the room names this game the host.
         if ok && !join && self.lan_online_mut().is_some_and(|l| l.create) {
-            self.online_play.lobby_setup = self.lan_default_lobby();
+            let chosen = self.lan_online_mut().and_then(|l| l.setup.clone());
+            self.online_play.lobby_setup = chosen.or_else(|| self.lan_default_lobby());
         }
         self.lan_online_started(r);
         if join && !ok && let Some(l) = self.lan_online_mut() {
@@ -132,7 +138,7 @@ impl Game {
     }
 
     /// Back from the dialog: to the lobby it stands over, else the server list.
-    fn lan_back(&self, now: f32) -> Mode {
+    pub(crate) fn lan_back(&self, now: f32) -> Mode {
         match &self.mode {
             Mode::Menu(Menu::LanOnline(l)) if l.lobby.is_some() => {
                 Mode::Menu(Menu::LanLobby(l.lobby.clone().expect("checked")))
@@ -182,6 +188,8 @@ impl Game {
                 )
             }
             LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
+            // Drawn as UI_PC_LAN (`lan_create_name_quads`); a dialog only for the mouse's buttons (none).
+            LanPage::Name => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
             LanPage::Code => {
                 let caret = if l.in_box { "_" } else { "" };
                 let code = format!("{}{caret}", l.field.text);
@@ -199,6 +207,9 @@ impl Game {
     }
 
     pub(crate) fn lan_online_quads(&self, l: &LanOnline, now: f32) -> Vec<Quad> {
+        if l.page == LanPage::Name {
+            return self.lan_create_name_quads(l, now);
+        }
         let mut quads = match &l.lobby {
             Some(lobby) => lobby.quads(&self.game_data.assets, now),
             None => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
@@ -271,9 +282,17 @@ impl Game {
                 Key::Accept if l.selected == 1 => self.lan_notice_back(),
                 Key::Accept => {
                     let room = l.pending.take();
+                    // The lobby's Create Game (#748): the notice comes before its screens; the name box follows.
+                    let naming = l.create && l.setup.is_none() && matches!(room, Some(Room::Host));
+                    let lobby = l.lobby.clone();
                     self.lan_notice_confirmed();
-                    if let Some(room) = room {
-                        self.lan_online_go(room);
+                    match (naming, lobby) {
+                        (true, Some(lobby)) => self.lan_create_name(lobby, now),
+                        _ => {
+                            if let Some(room) = room {
+                                self.lan_online_go(room);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -294,6 +313,7 @@ impl Game {
                     _ => {}
                 }
             }
+            LanPage::Name => self.lan_name_key(key, now),
             LanPage::Code => {
                 // The on-screen keys, when up, take the directions.
                 if l.field.keys.is_some() {
@@ -352,7 +372,8 @@ impl Game {
     /// Typed text and Backspace on the join code page (any keyboard; the box's rules drop what it does not take).
     pub(crate) fn lan_online_type(&mut self, backspace: bool, text: Option<&str>) {
         let Some(l) = self.lan_online_mut() else { return };
-        if l.page != LanPage::Code || !l.in_box {
+        let name = l.page == LanPage::Name;
+        if (l.page != LanPage::Code || !l.in_box) && !name {
             return;
         }
         if backspace {
@@ -368,7 +389,7 @@ impl Game {
     /// Ctrl+V / Shift+Insert on the join code page (the setting on).
     pub(crate) fn lan_online_paste(&mut self, clipboard: &str) {
         let Some(l) = self.lan_online_mut() else { return };
-        if l.page == LanPage::Code {
+        if matches!(l.page, LanPage::Code | LanPage::Name) {
             l.in_box = true;
             l.field.paste(clipboard);
             l.notice = None;
@@ -378,9 +399,42 @@ impl Game {
     /// Tab (the setting on) shows or hides the on-screen keys on the join code page.
     pub(crate) fn lan_online_toggle_keys(&mut self) {
         let Some(l) = self.lan_online_mut() else { return };
-        if l.page == LanPage::Code {
+        if matches!(l.page, LanPage::Code | LanPage::Name) {
             l.in_box = true;
             l.field.toggle_keys();
+        }
+    }
+
+    /// Create Game's name box (#748), as the profile name box takes keys (#742): typing edits, Select / Enter goes on,
+    /// Back returns to the lobby; with On-Screen Keys and Paste on, Tab, the pad's Select or a click shows the keys, whose
+    /// Done goes on as Enter does.
+    fn lan_name_key(&mut self, key: Key, now: f32) {
+        let Some(l) = self.lan_online_mut() else { return };
+        if let Some(keys) = l.field.keys.as_mut() {
+            match key {
+                Key::Up => keys.step(0),
+                Key::Down => keys.step(1),
+                Key::Left => keys.step(2),
+                Key::Right => keys.step(3),
+                Key::Accept => {
+                    l.notice = None;
+                    if l.field.press_key() == Some(Pressed::Done) {
+                        l.field.keys = None;
+                        self.lan_create_named(now);
+                    }
+                }
+                Key::Back => l.field.keys = None,
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            Key::Back => {
+                self.online_play.create = None;
+                self.mode = self.lan_back(now);
+            }
+            Key::Accept => self.lan_create_named(now),
+            _ => {}
         }
     }
 }

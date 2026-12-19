@@ -26,3 +26,15 @@ dialog.joined = You joined a game.
 dialog.no_game = No game is running.
 dialog.code = Join code: {code}
 dialog.code_for = Join {name}. Join code: {code}
+#
+# Create Game (#748): the game name box, and why a game cannot be created with what was picked
+create.name_empty = Type a name for the game first.
+create.name_glyphs = The name has a character the game's font cannot draw.
+create.refused = This game cannot be created: {why}
+create.no_track = your game does not have this track.
+create.not_for_mode = this track does not run that race mode.
+create.no_reverse = this track does not run the other way.
+create.mode = that race mode is not raced in a lobby yet.
+create.laps = the laps are out of range for this race mode.
+create.players = a game takes 2 to 8 players.
+create.other = {why}.
