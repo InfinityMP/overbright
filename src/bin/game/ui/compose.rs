@@ -193,6 +193,7 @@ impl Game {
                 quads
             }
             Menu::LanOnline(l) => self.lan_online_quads(l, now),
+            Menu::OnlineServer(s) => self.online_server_quads(s, now),
             Menu::LanLobby(l) => l.quads(&self.game_data.assets, now),
             Menu::LanRoom(r) => {
                 let mut quads = r.quads(&self.game_data.assets, &self.lan_room_view(), now);

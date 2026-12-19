@@ -447,6 +447,28 @@ opens no connection, and the game is told no server.
   server, so keep it private. **Delete key** removes it after you confirm and cannot be undone: the server would know
   you as a new player. **Remove server** forgets the address and its pin and leaves any key in place.
 
+## Connecting to a server from the Online tab: its key and your profile
+
+With Online play on, **Connect** on a server of your list in the game's Online tab goes through two short steps before
+the Server Lobby. With Online play off the Online tab is the original's and none of this happens.
+
+- **The server's key.** The game asks the server once for its key and compares it with the one pinned for that server
+  (the fingerprint the launcher's page shows). The first time, the key is pinned. If the server shows **another key**,
+  the game stops at a question that names both fingerprints: **Connect anyway** pins the new key and goes on, **Back**
+  (focused, and what the Back key does) returns to the server list and changes nothing. Its operator may have renewed
+  the key; then your key there is new and your old runs stay under the old one. Or something else answers at that
+  address: connect only if the operator told you. A key you pin this way is the one the launcher's page shows next
+  time; a key you trust on the page later wins.
+- **Choose profile.** Pick the career profile you bring, from the same list Load shows. A profile brings your name, car
+  and colour; money, owned cars and upgrades stay on your computer. The step is skipped when you have one profile, or
+  when the profile you brought to this server last time is still there. Picking a profile other than the loaded one
+  asks the original's load question first ("loss of any unsaved changes"); No returns to the list.
+- **Your key there.** Once both are settled, the game reads or makes your key for this server and shows its short
+  fingerprint (for example `3f2a-9c01-77de-4b10`), which you can read out to the operator.
+
+The game remembers the server you connected to last and the profile you brought to each server in
+`online-choices.txt` beside `online.txt` (readable by you only; addresses, key hashes and profile names, no secret).
+
 ## What a verified-play server gets and keeps
 
 The first time you open **Time Trials** the game shows two dialogs before it connects to anything: what it sends (your

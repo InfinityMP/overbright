@@ -153,3 +153,45 @@ impl Game {
         Ok(())
     }
 }
+
+impl Game {
+    /// The mouse on the Online tab's server connect (#768): on its dialogs a move over a button focuses it and a click
+    /// accepts it, as on every dialog; on Choose profile a move over a row selects it, the wheel steps and a click on a
+    /// row picks it (the screen is not the original's: its Load list takes no click, this one does).
+    pub(super) fn mouse_online_server(&mut self, c: &MouseCtx) -> anyhow::Result<()> {
+        use crate::menus::online_server::ServerPage;
+        use ob_menus::frontend::screens::mc_list;
+        let Mode::Menu(Menu::OnlineServer(s)) = &self.mode else { return Ok(()) };
+        if let Some(d) = self.online_server_dialog(s) {
+            let over = d.button_groups().iter().position(|&g| c.drawn(d.package, g));
+            if let Some(i) = over {
+                if let Mode::Menu(Menu::OnlineServer(s)) = &mut self.mode {
+                    s.selected = i;
+                }
+                if c.m.pressed {
+                    return self.mouse_key(Key::Accept);
+                }
+            }
+            return Ok(());
+        }
+        let ServerPage::Choose(l) = &s.page else { return Ok(()) };
+        let (top, n) = (l.top, l.names.len());
+        let row = (0..mc_list::ROWS)
+            .filter(|&r| top + r < n)
+            .find(|&r| c.drawn("MC_List", mc_list::BACKING + r as u32) || c.drawn("MC_List", mc_list::NAME + r as u32));
+        if let Some(r) = row {
+            if c.wheel.is_some() {
+                return self.mouse_key(if c.m.wheel < 0.0 { Key::Down } else { Key::Up });
+            }
+            if let Mode::Menu(Menu::OnlineServer(s)) = &mut self.mode
+                && let ServerPage::Choose(l) = &mut s.page
+            {
+                l.selected = top + r;
+            }
+            if c.m.pressed {
+                return self.mouse_key(Key::Accept);
+            }
+        }
+        Ok(())
+    }
+}

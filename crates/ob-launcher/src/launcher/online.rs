@@ -50,7 +50,15 @@ pub const MAX_SERVERS: usize = 6;
 
 /// The folder of the player's keys inside the game's data folder.
 pub fn keys_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("online-keys")
+    data_dir.join(ob_net::server_choice::KEYS_DIR)
+}
+
+/// Puts the server keys the game's Online tab pinned (`ob_net::server_choice`, #768) in force on the listed servers: a
+/// game pin counts only while the list still holds the pin it replaced, so a key trusted on this page later wins.
+pub fn apply_game_pins(p: &mut OnlinePrefs, game: &ob_net::server_choice::Remembered) {
+    for s in &mut p.servers {
+        s.cert = game.pin_for(&s.addr, s.cert);
+    }
 }
 
 /// The fingerprint of a server certificate as the operator's `ob-server` prints it (the first 16 bytes of the hash, hex),
@@ -537,6 +545,24 @@ mod tests {
         let mut p2 = p.clone();
         p2.servers[0].addr = "203.0.113.5:27040\nserver 10.0.0.1:1".into();
         assert!(OnlinePrefs::parse(&p2.text()).servers.iter().all(|s| s.addr != "10.0.0.1:1"));
+    }
+
+    #[test]
+    fn the_games_pins_are_in_force_until_the_page_trusts_another() {
+        let mut r = ob_net::server_choice::Remembered::default();
+        r.accept_pin("203.0.113.5:27040", Some([1; 32]), [2; 32]);
+        r.accept_pin("198.51.100.7:27040", None, [5; 32]);
+        let mut p = OnlinePrefs {
+            servers: vec![
+                VpServer { addr: "203.0.113.5:27040".into(), cert: Some([1; 32]) },
+                VpServer { addr: "198.51.100.7:27040".into(), cert: Some([9; 32]) },
+                VpServer { addr: "192.0.2.1:1".into(), cert: None },
+            ],
+            ..Default::default()
+        };
+        apply_game_pins(&mut p, &r);
+        let certs: Vec<_> = p.servers.iter().map(|s| s.cert).collect();
+        assert_eq!(certs, vec![Some([2; 32]), Some([9; 32]), None]);
     }
 
     #[test]

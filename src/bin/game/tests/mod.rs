@@ -32,6 +32,7 @@ mod lan_room_host;
 // #751: the race from the lobby: start, leave, end.
 #[cfg(test)]
 mod online_lobby_race;
+mod online_server;
 mod online_session;
 mod dyno_audio;
 mod engine_assign;

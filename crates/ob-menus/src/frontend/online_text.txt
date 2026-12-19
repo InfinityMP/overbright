@@ -42,3 +42,15 @@ create.other = {why}.
 # The Game Room's player options (#750): the local Mute hides a player's chat on this game only.
 room.mute = Mute Chat
 room.unmute = Unmute Chat
+#
+# Connecting to a listed server from the Online tab (#768): the server's key check and Choose profile.
+server.connecting = Connecting to {server} ...
+server.cancel = Cancel
+server.key_changed = The key of {server} changed.^It showed {seen},^you trusted {pinned}.^Connect only if its operator renewed it: your key there is then new.
+server.connect_anyway = Connect anyway
+server.back = Back
+server.choose_profile = Choose profile
+server.no_profile = You need a career profile to bring to a server. Make one in the Profile Manager first.
+server.ready = {profile} is ready for {server}.^Your key on this server: {key}
+server.key_unusable = Your key for this server could not be read or made. See the log.
+server.ok = OK

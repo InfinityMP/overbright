@@ -66,6 +66,16 @@ pub const KEYS: &[&str] = &[
     "create.other",
     "room.mute",
     "room.unmute",
+    "server.connecting",
+    "server.cancel",
+    "server.key_changed",
+    "server.connect_anyway",
+    "server.back",
+    "server.choose_profile",
+    "server.no_profile",
+    "server.ready",
+    "server.key_unusable",
+    "server.ok",
 ];
 
 #[cfg(test)]

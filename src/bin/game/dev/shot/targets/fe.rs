@@ -65,6 +65,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_online_busy", lan_online),
     Target::name("lan_online_notice", lan_online),
     Target::name("lan_online_in_game", lan_online),
+    Target::name("online_server_connecting", online_server),
+    Target::name("online_server_key_changed", online_server),
+    Target::name("online_server_profile", online_server),
+    Target::name("online_server_load_ask", online_server),
+    Target::name("online_server_ready", online_server),
     Target::name("lan_lobby_refused", lan_lobby),
     Target::name("lan_lobby", lan_lobby),
     Target::name("lan_lobby_empty", lan_lobby),
@@ -275,6 +280,39 @@ pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
 pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     game.settings.enh.pad.text_entry = true;
     Ok(Mode::Menu(Menu::LanOnline(Box::new(lan_online_shot(cx.screen, shot_ms())))))
+}
+
+/// Connecting to a listed server from the Online tab (#768): the key question out (`online_server_connecting`), a
+/// changed key's question (`online_server_key_changed`), Choose profile (`online_server_profile`), its load question
+/// (`online_server_load_ask`) and the hand-over's message (`online_server_ready`). Made up: no socket opens and no file
+/// is read or written.
+pub(super) fn online_server(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::online_server::{OnlineServer, ServerEntry, ServerPage};
+    let server = ServerEntry { addr: "203.0.113.5:27040".parse().expect("an address"), cert: Some([0x3F; 32]) };
+    let at = shot_ms();
+    let list = || {
+        let mut l = screens::McList::new(screens::McOp::Load, vec!["ANN".into(), "BOB".into(), "CY".into()], lit_dialog_opened(at));
+        l.heading = Some(ob_menus::frontend::online_text::get("server.choose_profile").into());
+        l.selected = 1;
+        l
+    };
+    let (page, selected) = match cx.screen {
+        "online_server_connecting" => (ServerPage::Connecting, 0),
+        "online_server_key_changed" => (ServerPage::KeyChanged { pinned: [0x3F; 32], seen: [0xC4; 32] }, 1),
+        "online_server_profile" => (ServerPage::Choose(list()), 0),
+        "online_server_load_ask" => (ServerPage::LoadAsk("BOB".into(), list()), 1),
+        _ => (
+            ServerPage::Said(ob_menus::frontend::online_text::fill(
+                "server.ready",
+                &[("profile", "BOB"), ("server", "203.0.113.5:27040"), ("key", "3f2a-9c01-77de-4b10")],
+            )),
+            0,
+        ),
+    };
+    let mut s = OnlineServer::showing(server, page, lit_dialog_opened(at));
+    s.selected = selected;
+    let _ = game;
+    Ok(Mode::Menu(Menu::OnlineServer(Box::new(s))))
 }
 
 /// The dialog state a `lan_online_*` shot draws at `at` ms: opened by `lit_dialog_opened`, so the selected button's
