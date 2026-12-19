@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Run `cargo test`'s test binaries side by side (docs/developing/checks.md "Test binaries side by side").
+
+    test_par.py [--jobs N] [--work DIR] -- cargo test ARGS...
+
+`cargo test` runs its test binaries one after another. This runs the same `cargo test` command with a runner
+(CARGO_TARGET_<host>_RUNNER) that only records each binary's command line, working folder and environment, exactly as
+cargo would start it, and returns at once; the recorded binaries then run here, up to N at a time (TEST_JOBS, default
+4), the longest first (by the times of the last run in the target folder, else by file size). Each binary still runs
+as one process with its own libtest harness and RUST_TEST_THREADS, as under cargo. Doc tests run in cargo as before
+(rustdoc runs them itself), side by side with the binaries.
+
+The log on stdout is cargo's own, in cargo's order: after each "Running ..." line the whole output of that binary, then,
+for a binary that failed, cargo's own "error: test failed" lines; so the result accounting of checks.sh ("N test
+binaries, N results", the data-test count) reads it unchanged. Exit status: cargo's when it failed (a build error, a
+doc test), else 101 when any binary failed (cargo's code for a failed test), else 0.
+TEST_JOBS=1 runs one binary at a time (still through the runner); TEST_JOBS=0 runs plain `cargo test` (no runner).
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ME = os.path.abspath(__file__)
+
+
+def host_triple():
+    out = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    for line in out.splitlines():
+        if line.startswith("host: "):
+            return line[6:].strip()
+    raise RuntimeError("rustc -vV names no host")
+
+
+def runner_var(triple):
+    return "CARGO_TARGET_" + triple.upper().replace("-", "_").replace(".", "_") + "_RUNNER"
+
+
+def record(spool, argv):
+    """The runner side: write one job file (atomic rename) and return at once, printing nothing. Only cargo's test
+    binaries (in a target folder's deps/) are recorded; anything else cargo or rustdoc starts through the runner (the
+    doc tests, from a temporary folder of rustdoc's) runs here and now, as without a runner."""
+    if os.path.basename(os.path.dirname(os.path.abspath(argv[0]))) != "deps":
+        # rustdoc sets this for a merged doc-test binary only when no runner is configured (the binary then runs each
+        # doc test in a process of its own); set as rustdoc does without one, so the doc tests run exactly as before.
+        os.environ.setdefault("RUSTDOC_DOCTEST_BIN_PATH", argv[0])
+        os.execv(argv[0], argv)
+    job = {"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ), "t": time.time_ns()}
+    name = "%020d-%d" % (job["t"], os.getpid())
+    tmp = os.path.join(spool, "." + name)
+    with open(tmp, "w") as f:
+        json.dump(job, f)
+    os.rename(tmp, os.path.join(spool, name + ".json"))
+    return 0
+
+
+def key_of(path):
+    # target/gate/deps/ob_world-2c11a561b9db335f -> ob_world (the hash changes with every build)
+    b = os.path.basename(path)
+    return b.rsplit("-", 1)[0] if "-" in b else b
+
+
+def main(argv):
+    jobs = int(os.environ.get("TEST_JOBS", "4") or "4")
+    work = None
+    while argv and argv[0] != "--":
+        a = argv.pop(0)
+        if a == "--jobs":
+            jobs = int(argv.pop(0))
+        elif a == "--work":
+            work = argv.pop(0)
+        else:
+            print("test_par.py: unknown option %s" % a, file=sys.stderr)
+            return 2
+    if not argv or argv[0] != "--" or len(argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd = argv[1:]
+    if jobs <= 0:
+        os.execvp(cmd[0], cmd)
+    triple = host_triple()
+    rv = runner_var(triple)
+    if os.environ.get(rv):
+        # A runner of the caller's own (an emulator, a wrapper): cargo's plain order, nothing recorded.
+        print("test_par: %s is set (%s): plain cargo test" % (rv, os.environ[rv]), flush=True)
+        os.execvp(cmd[0], cmd)
+    if work is None:
+        work = tempfile.mkdtemp(prefix="test-par-", dir=os.environ.get("TMPDIR"))
+    os.makedirs(work, exist_ok=True)
+    work = os.path.abspath(work)
+    spool = os.path.join(work, "spool")
+    outd = os.path.join(work, "out")
+    os.makedirs(spool, exist_ok=True)
+    os.makedirs(outd, exist_ok=True)
+    if any(c.isspace() for c in ME + spool + sys.executable):
+        print("test_par: a path holds a space (%s, %s): plain cargo test" % (ME, spool), flush=True)
+        os.execvp(cmd[0], cmd)
+    tdir = os.environ.get("CARGO_TARGET_DIR", "target")
+    hist_path = os.path.join(tdir, ".test-par-times.json")
+    try:
+        with open(hist_path) as f:
+            hist = json.load(f)
+    except (OSError, ValueError):
+        hist = {}
+
+    env = dict(os.environ)
+    env[rv] = "%s -I %s record %s" % (sys.executable, ME, spool)
+    t0 = time.time()
+    cargo = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    lines = []
+    head_done = [False]
+    in_doc = [False]
+
+    def pump():
+        # cargo's build output goes out live up to the first "Running" line; the rest is put together at the end.
+        for raw in cargo.stdout:
+            line = raw.decode("utf-8", "replace")
+            lines.append(line)
+            if line.lstrip().startswith("Doc-tests "):
+                in_doc[0] = True
+            if not head_done[0]:
+                if line.lstrip().startswith(("Running ", "Doc-tests ")):
+                    head_done[0] = True
+                else:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+
+    pt = threading.Thread(target=pump, daemon=True)
+    pt.start()
+
+    seen = set()
+    pending = []          # job dicts not started yet
+    running = {}          # pid -> (job, Popen, start)
+    done = {}             # basename -> job (with rc, secs, out)
+    lock = threading.Lock()
+    stop = [False]
+    last_new = [time.time()]
+
+    def on_term(sig, _frm):
+        # The step's timeout (or a kill from outside): pass it on to the binaries started here, by their PIDs.
+        stop[0] = True
+        for pid in list(running):
+            try:
+                os.kill(pid, sig)
+            except OSError:
+                pass
+        try:
+            cargo.send_signal(sig)
+        except OSError:
+            pass
+
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+
+    def scan():
+        for n in sorted(os.listdir(spool)):
+            if n.startswith(".") or not n.endswith(".json") or n in seen:
+                continue
+            seen.add(n)
+            with open(os.path.join(spool, n)) as f:
+                job = json.load(f)
+            exe = job["argv"][0]
+            k = key_of(exe)
+            try:
+                size = os.path.getsize(exe)
+            except OSError:
+                size = 0
+            job["key"] = k
+            # Longest first: the last run's seconds, else the file size as a stand-in (bigger binaries hold more tests).
+            job["prio"] = (1, hist[k]) if k in hist else (0, size)
+            job["env"].pop(rv, None)
+            pending.append(job)
+            last_new[0] = time.time()
+
+    def start(job):
+        out = os.path.join(outd, os.path.basename(job["argv"][0]) + ".log")
+        f = open(out, "wb")
+        p = subprocess.Popen(job["argv"], cwd=job["cwd"], env=job["env"], stdout=f, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL)
+        f.close()
+        job["out"] = out
+        running[p.pid] = (job, p, time.time())
+
+    while True:
+        scan()
+        # Reap.
+        for pid, (job, p, st) in list(running.items()):
+            rc = p.poll()
+            if rc is not None:
+                job["rc"] = rc
+                job["secs"] = time.time() - st
+                done[os.path.basename(job["argv"][0])] = job
+                del running[pid]
+        cargo_done = cargo.poll() is not None
+        if cargo_done and not os.path.exists(os.path.join(work, "cargo-done")):
+            # cargo (its builds and the doc tests) has ended and freed the build folder: checks.sh's lanes go on.
+            open(os.path.join(work, "cargo-done"), "w").close()
+        # Start: once cargo has run through its binaries (it is in its doc tests, which come after every binary, or done;
+        # or no new job for 5 s), so the longest is known before the first starts.
+        settled = cargo_done or in_doc[0] or (pending and time.time() - last_new[0] > 5.0)
+        if settled and not stop[0]:
+            pending.sort(key=lambda j: j["prio"], reverse=True)
+            while pending and len(running) < jobs:
+                start(pending.pop(0))
+        if cargo_done and not running and (not pending or stop[0]):
+            scan()
+            if not pending or stop[0]:
+                break
+        time.sleep(0.2)
+    pt.join()
+    crc = cargo.wait()
+    wall = time.time() - t0
+
+    # The log in cargo's order, each binary's output after its "Running" line.
+    used = set()
+    nfail = 0
+    out = sys.stdout
+    started = False
+    for line in lines:
+        s = line.lstrip()
+        if not started:
+            if s.startswith(("Running ", "Doc-tests ")):
+                started = True
+            else:
+                continue
+        out.write(line)
+        if s.startswith("Running ") and line.rstrip().endswith(")") and "(" in line:
+            path = line.rstrip()[:-1].rsplit("(", 1)[1]
+            b = os.path.basename(path)
+            job = done.get(b)
+            if job is None:
+                out.write("test_par: %s was not run (%s)\n" % (b, "stopped" if stop[0] else "no job recorded"))
+                nfail += 1
+                continue
+            used.add(b)
+            with open(job["out"], "rb") as f:
+                out.write(f.read().decode("utf-8", "replace"))
+            if job["rc"] != 0:
+                nfail += 1
+                why = ("signal: %d, %s" % (-job["rc"], signal.Signals(-job["rc"]).name) if job["rc"] < 0
+                       else "exit status: %d" % job["rc"])
+                out.write("error: test failed\n\nCaused by:\n  process didn't exit successfully: `%s` (%s)\n"
+                          % (" ".join(job["argv"]), why))
+    for b, job in sorted(done.items()):
+        if b not in used:
+            # A binary that ran but whose "Running" line cargo did not print: shown, and a failure.
+            out.write("     Running %s (unmatched)\n" % job["argv"][0])
+            with open(job["out"], "rb") as f:
+                out.write(f.read().decode("utf-8", "replace"))
+            nfail += 1
+    failed = sorted(j["key"] for j in done.values() if j["rc"] != 0)
+    if failed:
+        out.write("error: %d test binaries failed:\n%s" % (len(failed), "".join("    %s\n" % k for k in failed)))
+    if any("No rustdoc doctest environment variable provided" in l for l in lines):
+        # The doc tests would have run differently from cargo without a runner (all in one process): a failure here.
+        out.write("error: test_par: a merged doc-test binary ran without RUSTDOC_DOCTEST_BIN_PATH\n")
+        nfail += 1
+    busy = sum(j["secs"] for j in done.values())
+    slow = sorted(done.values(), key=lambda j: -j["secs"])[:5]
+    out.write("test_par: %d binaries, %d failed, %d at a time; %.0f s wall, %.0f s of binaries; slowest: %s\n" % (
+        len(done), nfail, jobs, wall, busy, ", ".join("%s %.0f s" % (j["key"], j["secs"]) for j in slow)))
+    out.flush()
+    for j in done.values():
+        hist[j["key"]] = round(j["secs"], 1)
+    try:
+        tmp = hist_path + ".%d" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(hist, f, indent=0, sort_keys=True)
+        os.replace(tmp, hist_path)
+    except OSError:
+        pass
+    if crc != 0:
+        return crc
+    return 101 if nfail else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "record":
+        sys.exit(record(sys.argv[2], sys.argv[3:]))
+    sys.exit(main(sys.argv[1:]))
