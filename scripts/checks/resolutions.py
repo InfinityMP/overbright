@@ -52,6 +52,7 @@ KNOWN = {
     ("1080x1920", "stretched", "freeroam_hud"): "flat",
     ("1080x1920", "stretched", "race_hud"): "flat",
     ("1080x1920", "stretched", "pause"): "flat",
+    ("1080x1920", "stretched", "online_tags"): "flat",
     ("1080x1920", "stretched", "hdr_calibration_pause"): "flat",
     # The calibration page's help line quotes the HDR pass's cost at the shot's own size ("+0.56 ms at
     # 1600x1200"), so its text differs from the 640x480 reference's (no layout change).
@@ -104,6 +105,7 @@ SCREENS = {
     "race_hud": ("lapko", "game"),
     "drift_hud": ("drift_angle", "game"),
     "freeroam_hud": ("explore", "game"),
+    "online_tags": ("online_tags", "game"),
     "pause": ("pause", "game"),
     "loading": ("loading", "pillar"),
     "dialog": ("dialog", "fe"),
@@ -123,7 +125,7 @@ SCREEN_ENV = {
 }
 HDR_SCREENS = set(SCREEN_ENV)
 HDR_RE = re.compile(r"^hdr pattern: (none|px ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+))$", re.M)
-HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo"}
+HUD_SCREENS = {"race_hud", "drift_hud", "freeroam_hud", "photo", "online_tags"}
 # Options the settings offer for the display: Aspect Ratio (Wide = the clone's default, Stretched = the
 # original's behaviour) and, for the HUD, HUD Layout Full Width (Enhancements).
 OPTIONS = {

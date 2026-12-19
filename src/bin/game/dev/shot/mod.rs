@@ -514,6 +514,8 @@ struct Offscreen {
     rear_image: Option<wgpu::TextureView>,
     cleared: bool,
     garage_drawn: bool,
+    /// The world shot's camera, for the remote players' name labels over it.
+    label_camera: Option<ob_render::render::camera::Camera>,
 }
 
 /// The 3D frame: the world scene (`draw_world_scene`) or the garage, then
@@ -567,6 +569,7 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
     let hud_at: f32 = env.ms.unwrap_or(5000.0);
     let overlay = game.overlay_quads(hud_at);
     let mut rear_image = None;
+    let mut label_camera = None;
     let over_world = game.tuning_menu_over_world() || world_under(&game.mode, game.sim.drive.is_some());
     let aid_target = game.gps_aid_target();
     let rollers = game.dyno.rollers.as_ref().filter(|_| game.on_dyno_track()).map(|r| r.transforms());
@@ -689,6 +692,7 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
             path: ScenePath::Still { on_rear_view: &mut rear_png },
         };
         let out = draw_world_scene(ctx, &inputs)?;
+        label_camera = Some(camera);
         game_frame = out.game_frame;
         ssao = out.ssao;
         ssr = out.ssr;
@@ -782,14 +786,14 @@ fn render_offscreen(game: &mut Game, s: &Setup, env: &ShotEnv) -> Result<Offscre
         );
         gpu.queue.submit([encoder.finish()]);
     }
-    Ok(Offscreen { target, view, post, hud_at, overlay, rear_image, cleared, garage_drawn })
+    Ok(Offscreen { target, view, post, hud_at, overlay, rear_image, cleared, garage_drawn, label_camera })
 }
 
 /// The front end's quads over the frame, the PNG (and the HDR outputs).
 fn write_outputs(game: &mut Game, s: Setup, keys: Keys, drawn: Offscreen, out: &str) -> Result<()> {
     let Setup { gpu, format, mut ui, width, height, .. } = s;
     let Keys { keys_at, after_keys, help_start } = keys;
-    let Offscreen { target, view, mut post, hud_at, overlay, rear_image, cleared, garage_drawn } = drawn;
+    let Offscreen { target, view, mut post, hud_at, overlay, rear_image, cleared, garage_drawn, label_camera } = drawn;
     for t in game.platform.ui_uploads.drain(..) {
         ui.add_texture(&gpu, &t);
     }
@@ -822,6 +826,10 @@ fn write_outputs(game: &mut Game, s: Setup, keys: Keys, drawn: Offscreen, out: &
     ob_render::render::native::ui::geom_dump::begin_layout();
     quads.extend(game.menu_quads(at));
     quads.extend(game.loading_quads(at));
+    // The remote players' names and tags over their cars (nothing without a feed; `online_roam`, `online_tags`).
+    if let Some(cam) = label_camera.as_ref() {
+        game.online_labels(cam, (width, height), &mut quads);
+    }
     // Online status and results (nothing without Online state; the `online_results` target sets it).
     game.online_hud((width, height), &mut quads);
     // NFSU2_SHOT_FPS=1 (minimal) / standard / full: the performance

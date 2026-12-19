@@ -34,6 +34,10 @@ struct Run {
     /// Drawn frames in which the guest's game showed both other players' cars.
     seen_both: u64,
     frames: u64,
+    /// Free roam frames (with the room's two cars drawn in `seen_both` of them), and the guest's own career race
+    /// frames, in which nobody of the room may be shown (#785).
+    roam_frames: u64,
+    race_frames: u64,
 }
 
 /// A player of the room driving a circle of radius `r` round `centre` at 25 m/s.
@@ -101,7 +105,7 @@ fn segment_here(hz: u32, room: Option<Room>) -> (Run, Option<Room>) {
         assert!(game.online_play.net.as_ref().is_some_and(|n| n.player_count() == 3), "{hz} fps: all three are in the room");
     }
     let ticks: Rc<RefCell<Vec<Tick>>> = Rc::default();
-    let seen = Rc::new(RefCell::new((0u64, 0u64)));
+    let seen = Rc::new(RefCell::new((0u64, 0u64, 0u64, 0u64)));
     let t0 = Instant::now();
     let hooks = SegmentHooks {
         tick: Box::new({
@@ -127,8 +131,24 @@ fn segment_here(hz: u32, room: Option<Room>) -> (Run, Option<Room>) {
                     let (a, c) = (circling(centre, 12.0, t, 0.0), circling(centre, 18.0, t, 2.0));
                     room.ann.pump(Some(&a));
                     room.cid.pump(Some(&c));
-                    if g.online.drawn().count() == 2 {
-                        seen.0 += 1;
+                    // #785: in the guest's own career race nobody of the room is shown (no car, label, engine or minimap
+                    // dot: all of them come from `cars`); in free roam both cars are.
+                    match g.online_doing() {
+                        crate::online_race::Doing::CareerRace => {
+                            seen.3 += 1;
+                            anyhow::ensure!(
+                                g.online.cars.is_empty() && g.online.drawn().count() == 0 && g.remote_voices().is_empty(),
+                                "{hz} fps: a remote player shown in the guest's own career race"
+                            );
+                            anyhow::ensure!(g.online.map_dots(centre).is_empty(), "{hz} fps: a remote dot in the own career race");
+                        }
+                        crate::online_race::Doing::FreeRoam => {
+                            seen.2 += 1;
+                            if g.online.drawn().count() == 2 {
+                                seen.0 += 1;
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 Ok(())
@@ -143,7 +163,7 @@ fn segment_here(hz: u32, room: Option<Room>) -> (Run, Option<Room>) {
     let dir = ob_menus::frontend::profiles::sandbox::enter(std::path::Path::new("unused: the thread's sandbox exists"));
     let mut files = Vec::new();
     files_under(&dir, &dir, &mut files);
-    let (seen_both, frames) = *seen.borrow();
+    let (seen_both, frames, roam_frames, race_frames) = *seen.borrow();
     let run = Run {
         ticks: std::mem::take(&mut *ticks.borrow_mut()),
         files,
@@ -151,6 +171,8 @@ fn segment_here(hz: u32, room: Option<Room>) -> (Run, Option<Room>) {
         attempts: ob_net::network_attempts_here() - attempts0,
         seen_both,
         frames,
+        roam_frames,
+        race_frames,
     };
     drop(game);
     let room = room.map(|r| Rc::try_unwrap(r).ok().expect("the hooks are gone").into_inner());
@@ -170,20 +192,23 @@ fn a_career_segment_with_a_room_attached_equals_it_offline_at_30_60_120_and_200_
         let (online, back) = segment(hz, room.take());
         room = back;
         eprintln!(
-            "{hz} fps: {} ticks, {} frames, {} files ({} bytes), covered {:?}; remote cars both drawn in {} of {} frames \
-             ({t_off:.1} s offline, {:.1} s in the room)",
+            "{hz} fps: {} ticks, {} frames, {} files ({} bytes), covered {:?}; remote cars both drawn in {} of {} free \
+             roam frames, none in {} career race frames ({t_off:.1} s offline, {:.1} s in the room)",
             offline.ticks.len(),
             offline.frames,
             offline.files.len(),
             offline.files.iter().map(|f| f.1.len()).sum::<usize>(),
             offline.covered,
             online.seen_both,
-            online.frames,
+            online.roam_frames,
+            online.race_frames,
             t.elapsed().as_secs_f32() - t_off
         );
         assert_eq!(offline.attempts, 0, "{hz} fps: online off opened no socket");
         assert_eq!(offline.covered.len(), SEGMENT_COVERS.len());
-        assert!(online.seen_both > online.frames / 4, "{hz} fps: the room's two cars were in the guest's world");
+        assert!(online.seen_both > online.roam_frames / 4, "{hz} fps: the room's two cars were in the guest's free roam");
+        assert!(online.race_frames > 0 && online.roam_frames > 0, "{hz} fps: both a career race and free roam were seen");
+        assert!(online.frames >= online.roam_frames + online.race_frames);
         // The first differing tick (its columns name the part), then the length.
         if let Some(i) = (0..offline.ticks.len().min(online.ticks.len())).find(|&i| online.ticks[i] != offline.ticks[i]) {
             panic!("{hz} fps: the state differs at tick {i}: offline {:x?}, online {:x?}", offline.ticks[i], online.ticks[i]);

@@ -11,6 +11,12 @@ writes no online files and the game plays exactly as without this feature. It is
 
 - The other players' cars in your free roam, with their name above the car, their lights and engine sound, and
   a dot on the minimap. They pass through your car: there are no collisions between players.
+- What the others are doing, in a small tag under their name: **Career race** or **Paused** over their car; **In a
+  shop** or **In a scene** where they went in, with no car there (a player in a shop, the garage, a car lot or a scene
+  is not drawn, and has no lights, sound or minimap dot). When a player jumps (the World Map, Jump to Garage, a
+  restart), their car appears at the new place at once instead of sliding across the map.
+- Your own career races look and sound as offline: while you race one, the other players, their names and their
+  minimap dots are not shown. They are back as soon as you are in free roam again.
 - A **race** between you: a Sprint, a Circuit, a URL (Underground Racing League) race, a Street X race or a Drag race. The host
   picks the mode, the track and, for the three lapped modes, the laps; every game loads it, and the race starts at
   the same moment for everybody after the usual start scene and countdown. Each game drives its own race (no AI
@@ -523,6 +529,16 @@ first. The scoring runs on the game's fixed 1/60 s step, so the score does not d
   [Running ob-server](../developing/ob-server.md)), `crates/ob-presence` (the remote cars' interpolation).
 - In the game: `src/bin/game/online_net.rs` (the adapter between the transport and the game),
   `online_presence.rs` (the other players' cars, render-only), `online_race.rs` (the race flow: pick, load, grid slot, held start, live order, finish).
+- What others see (#785): each pose carries its sender's activity (`Pose::activity`, handed to `ob_presence` as
+  `PoseSample::activity` with the pose, so a drawn pose always has the activity of its own epoch). `online_presence`'s
+  `seen_as` turns it into the tag and the hidden car; `RemoteCars::step_at` shows nobody during the local player's own
+  career race (`online_doing() == CareerRace`). The sender bumps the epoch on an activity change and on any place its
+  speed could not have reached since the last pose (2 m of slack; in the room's own race the old 20 m rule, since the
+  server counts every epoch change as a reset). Tests: `ob-presence`
+  `a_jump_snaps_and_never_glides_at_any_frame_rate`, the game's
+  `each_activity_is_tagged_hidden_in_shops_and_scenes_and_nobody_shows_in_the_own_race`,
+  `a_jump_reaches_the_other_player_as_a_snap_never_a_glide` (loopback) and the #784 equivalence test, which also
+  counts remote draws in the career race (zero) and in free roam. Shot: `online_tags` (in the resolution matrix).
 - Meeting server and status: the launcher passes `OVERBRIGHT_ONLINE_RENDEZVOUS=IP:PORT` (only when the field is filled),
   `OVERBRIGHT_ONLINE_RELAY=off` (only with a meeting server and the relay switch off; unset means allowed) and
   `OVERBRIGHT_ONLINE_CONNECTION=FILE`. The game keeps `ob_net::ConnStatus` (`crates/ob-net/src/status.rs`: phase, route,
