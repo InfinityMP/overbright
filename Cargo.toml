@@ -161,6 +161,10 @@ libc.workspace = true
 proptest.workspace = true
 # The test kit (crates/ob-testkit, docs/developing/testing.md).
 ob-testkit = { path = "crates/ob-testkit" }
+# The game's verified-play tests (src/bin/game/tests/trials_e2e.rs) run a real server with its run store; the game
+# itself uses ob-server without `store`. Named here so a test build of this crate alone (`-p nfsu2`, a narrow check
+# scope) has it too, not only a workspace build where the ob-server program turns it on.
+ob-server = { path = "crates/ob-server", default-features = false, features = ["store"] }
 
 [features]
 # Tracy: `cargo build --release --features profile-tracy`, then connect the
