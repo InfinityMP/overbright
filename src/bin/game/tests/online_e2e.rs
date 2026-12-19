@@ -11,9 +11,46 @@ use ob_presence::RemotePlayers;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-/// The loopback tests run one at a time (they share ports and timing). The Online-off tests do not need it: they read
-/// the per-thread counters, which only their own game bumps.
-pub(super) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The loopback tests' slots: at most [`ONLINE_SLOTS`] of them at once (each holds a `Game` and paces it on the wall
+/// clock). They need no more apart than that: every server binds port 0 and every client and game has its own folder;
+/// the fixed LAN-discovery port is answered by the first server that gets it and no test joins through it. (They used
+/// to run one at a time, which left the other test threads waiting on this lock for most of the online tests' 800 s.)
+/// The Online-off tests do not need a slot: they read the per-thread counters, which only their own game bumps.
+pub(super) static SERIAL: Slots = Slots::new(ONLINE_SLOTS);
+
+/// How many loopback runs go at once: the gate's test threads (`RUST_TEST_THREADS=6`), so a run with more threads
+/// does not hold more games (and their memory) than the gate does.
+const ONLINE_SLOTS: usize = 6;
+
+/// A counting lock: `lock` waits for one of `max` slots; the guard gives it back. Called like a `Mutex<()>`'s `lock`.
+pub(super) struct Slots {
+    used: std::sync::Mutex<usize>,
+    freed: std::sync::Condvar,
+    max: usize,
+}
+
+pub(super) struct Slot<'a>(&'a Slots);
+
+impl Slots {
+    const fn new(max: usize) -> Slots {
+        Slots { used: std::sync::Mutex::new(0), freed: std::sync::Condvar::new(), max }
+    }
+    pub(super) fn lock(&self) -> Result<Slot<'_>, std::sync::PoisonError<Slot<'_>>> {
+        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        while *used >= self.max {
+            used = self.freed.wait(used).unwrap_or_else(|e| e.into_inner());
+        }
+        *used += 1;
+        Ok(Slot(self))
+    }
+}
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        self.0.freed.notify_one();
+    }
+}
 
 fn names() -> Vec<String> {
     vec!["350Z".into(), "COROLLA".into(), "240SX".into()]
@@ -585,10 +622,22 @@ fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64) -> StartAt {
 /// time falls on (its length in ticks is the wait, whatever the frames did), the green comes at the go time, and the
 /// race clock reads the same afterwards.
 pub(super) fn the_start_is_the_same_at_every_rate(mode: screens::QrMode) {
-    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let mut runs: Vec<StartAt> = [30, 60, 120, 200].into_iter().map(|fps| race_start_at(mode, fps, 0)).collect();
-    // A slow frame as the go time arrives: the ticks the next frame catches up on stand for the time before it.
-    runs.push(race_start_at(mode, 60, 400));
+    // The five runs are independent (each its own game, server and folder), so they go side by side, each in its own
+    // thread holding a slot of its own (the test itself holds none, so it never waits on a slot its runs need).
+    // A slow frame as the go time arrives (the last run): the ticks the next frame catches up on stand for the time
+    // before it.
+    let runs: Vec<StartAt> = std::thread::scope(|s| {
+        let runs: Vec<_> = [(30, 0), (60, 0), (120, 0), (200, 0), (60, 400)]
+            .map(|(fps, stall_ms)| {
+                s.spawn(move || {
+                    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+                    race_start_at(mode, fps, stall_ms)
+                })
+            })
+            .into_iter()
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
     for r in &runs {
         eprintln!("{mode:?} {r:?}");
         // The wait in whole ticks: the one the go time falls in (a tick is 1/60 s on average; the native pattern
