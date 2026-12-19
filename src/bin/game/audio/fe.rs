@@ -236,7 +236,7 @@ impl Game {
                 fe::sound(if key == Key::Up { fe::event::UP } else { fe::event::DOWN }, 0)
             }
             Menu::Reward(_) => r::quiet_screen(r::QuietScreen::Reward, key),
-            Menu::Results(..) => r::quiet_screen(r::QuietScreen::Results, key),
+            Menu::Results(..) | Menu::LobbyResults(_) => r::quiet_screen(r::QuietScreen::Results, key),
             Menu::SponsorPopup(_) => r::quiet_screen(r::QuietScreen::SponsorPopup, key),
             Menu::DynoResults(_) => r::quiet_screen(r::QuietScreen::DynoResults, key),
             Menu::McList(_) | Menu::TrialBoard(_) => r::quiet_screen(r::QuietScreen::McList, key),

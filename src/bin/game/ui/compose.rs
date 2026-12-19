@@ -143,6 +143,7 @@ impl Game {
             }
             Menu::Paint(p) => p.quads(&self.game_data.assets, profile, now),
             Menu::Results(r, _) => r.quads(&self.game_data.assets, now),
+            Menu::LobbyResults(r) => r.quads(&self.game_data.assets, now),
             Menu::Stats(s) => s.quads(&self.game_data.assets, self.settings.metric, now),
             Menu::Options(o) => o.quads(&self.game_data.assets, &self.settings, profile.map(|p| p.cash), self.platform.pads.force_feedback(), now),
             Menu::Cover(v) => v.quads_hover(&self.game_data.assets, now, self.fe.fe_hover),

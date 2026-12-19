@@ -70,6 +70,7 @@ impl Game {
                 }),
                 r.opened,
             ),
+            Menu::LobbyResults(r) => (Some(r.help_mask()), r.opened),
             Menu::Reward(r) => (screens::help_mask("UI_PostRaceReward"), r.opened),
             Menu::Stats(st) => (screens::help_mask("UI_PostRaceStats"), st.opened),
             Menu::SponsorPopup(opened) => (screens::help_mask("UI_SponsorPopup"), *opened),

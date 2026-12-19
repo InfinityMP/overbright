@@ -122,7 +122,9 @@ address	kind	name	description	confidence	doc_ref
 0x4998E0	function	UI_EngageShopDialog_Ctor	UI_EngageShopDialog (descriptor 0x7F8148, factory 0x4CE6B0)	verified	formats.md
 0x499C00	function	UI_EngageRaceDialog_Handler	UI_EngageRaceDialog handler	verified	formats.md
 0x49B170	function	UI_Options_AutosaveRow	Options Autosave row	verified	formats.md
+0x4A0360	function	UI_OLPreRaceStart_FillStatus	the Waiting screen rows Time_Data_n: Ready / Waiting / Disconnected / Loading	verified	notes/front-end/lan-online-flow.md
 0x4A3100	function	FE_ScreenOperation	screen push/pop operation	verified	formats.md:4739
+0x4A4020	function	PostRace_TimeText	results TIME_DATA_n: online drag Blown Engine / Totaled, Disconnected, else the time	verified	notes/front-end/lan-online-flow.md
 0x4A5200	function	FE_HideBar	hide bar	inferred	formats.md:11112
 0x4A55E0	function	FEGarage_PickPartView	part view record	verified	formats.md:4502
 0x4A7180	function	FE_LoadPlatformScene	load/swap front-end platform scene	verified	formats.md:4429
@@ -137,6 +139,7 @@ address	kind	name	description	confidence	doc_ref
 0x4B1C00	function	UI_Status_Region	UI_Status_Region page	verified	formats.md
 0x4B1CF0	function	UI_Status_DVD	UI_Status_DVD page	verified	formats.md
 0x4B2310	function	UI_CareerCarLot_Refresh	car lot refresh	verified	formats.md:4699
+0x4BC300	function	UI_OLPreRaceStart_Ctor	the pre-race Waiting screen: Player_Data_n, Car_Data_n, Time_Data_n, Ranking_Data_n	verified	notes/front-end/lan-online-flow.md
 0x4BEE10	function	UI_PostRace_Ctor	UI_postrace screen	verified	formats.md:4788
 0x4C0050	function	UI_PostRace_TournResults	URL tournament results screen	verified	formats.md
 0x4C00C0	function	UI_PostRace_TournStandings	URL tournament standings screen	verified	formats.md
@@ -158,6 +161,7 @@ address	kind	name	description	confidence	doc_ref
 0x4CC900	function	UI_SMSMailbox_Refresh	SMS mailbox refresh	verified	formats.md:5987
 0x4CDD40	function	UI_WorldMapWidget_Tick	World Map widget frame (loads TRACKMAP)	verified	formats.md:4722
 0x4CE770	function	UI_MagazinePhoto_Ctor	magazine photo screen	inferred	formats.md:1531
+0x4D3430	function	UI_OLPreRaceStart_Factory	UI_OLPreRaceStart.fng factory (screen table 0x7F8D54)	verified	notes/front-end/lan-online-flow.md
 0x4D82D0	function	FEGarage_UpdateCarTurn	garage car turntable update	verified	formats.md:4472
 0x4DA190	function	HUD_Leaderboard_Update	leader board (one local player)	verified	formats.md:4680
 0x4DA640	function	HUD_Minimap_Update	minimap element update	verified	formats.md
@@ -170,6 +174,8 @@ address	kind	name	description	confidence	doc_ref
 0x4E0E50	function	UI_WorldMap_NewStage	world map new stage	inferred	formats.md:4719
 0x4E0F60	function	UI_CareerWorldMap_Handler	UI_CareerWorldMap messages (vtable 0x795D14 slot 2): stage arrows, SideScrollBar / wheel, MINI_MASTER held → Select	verified	formats.md (Front-end mouse)
 0x4E1BF0	function	UI_SMS_Mailbox_Factory	SMS mailbox (handler 0x4CCC10)	verified	formats.md
+0x4E9640	function	UI_PostRaceResults_Setup	UI_PostRaceResults setup: offline RESTART / online NEXT text, help mask	verified	notes/front-end/lan-online-flow.md
+0x4E97E0	function	UI_PostRaceResults_Refresh	online results refresh: host Restart (mask 0x1000000, GROUP_BUTTON1)	verified	notes/front-end/lan-online-flow.md
 0x4EC950	function	Minimap_IconTable	minimap icon table	verified	formats.md:5823
 0x4ED840	function	UI_RewardsSponsor_Factory	signed sponsor rewards screen	verified	formats.md
 0x4EE320	function	UI_WorldMap_Ctor	world map screen constructor	verified	formats.md:11593
@@ -538,6 +544,7 @@ address	kind	name	description	confidence	doc_ref
 0x5FBEE0	function	Car_PlaceOnRoad	place car on road (grid/AI resets, traffic spawns)	verified	formats.md:7039
 0x5FC2B0	function	Racer_StartProgress	racer progress start	verified	formats.md:5638
 0x5FC520	function	Race_UpdateOutrunLeader	outrun leader distance per frame	verified	formats.md:8168
+0x5FE510	function	Net_IsHost	this game hosts the network game (0x89CF48)	inferred	notes/front-end/lan-online-flow.md
 0x5FFA60	function	Collision_WorldStep	world collision step after cars move	verified	formats.md:2685
 0x5FFF60	function	Race_Over	race over (HUD, +0x24A online)	inferred	formats.md:4635
 0x6000A0	function	HUD_BuildFeatures	per-frame HUD feature mask build	verified	formats.md:4630

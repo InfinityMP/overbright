@@ -74,6 +74,10 @@ pub(crate) enum Menu {
     LanOnline(Box<crate::menus::lan_online::LanOnline>),
     /// PC_OL_Lobby, the LAN tab with online play on (#747): the games on this network.
     LanLobby(Box<screens::LanLobby>),
+    /// Event Results after a race from the LAN lobby (#752): UI_PostRaceResults in its online form.
+    // HOOK(#751): opened by the race start's end; until then only by the tests and the shots.
+    #[cfg_attr(not(any(test, feature = "dev-harness")), allow(dead_code))]
+    LobbyResults(Box<screens::OnlineResults>),
     /// A Time Trials board (#734), in MC_List's look.
     TrialBoard(screens::TrialBoard),
     /// UI_OLEALogin, and the connect helper's dialog up over it (0x4CFCB0

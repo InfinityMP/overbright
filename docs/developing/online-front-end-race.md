@@ -88,10 +88,28 @@ For the lobby race start (#751):
 - The Waiting screen (UI_OLPreRaceStart) while `Ready` and `Armed`.
 - `online_hud` draws only in free roam and races: notices sent while the player is in the front end are not shown.
 
-For the lobby race end (#752):
+For the lobby race end (#752): built ahead of #751, waiting for it at the places marked `HOOK(#751)`:
 
-- `online_race_finished` and `online_report_did_not_finish` go to free roam and show the results as HUD text; from
-  the lobby they go to the native results screen and then the Game Room.
+- The screen: `screens::OnlineResults` (crates/ob-menus, `online_results.rs`) draws the original's Event Results,
+  UI_PostRaceResults in its online form (traced, [lan-online-flow.md](../notes/front-end/lan-online-flow.md) screen
+  9). `Menu::LobbyResults` holds it; `menus/lobby_results.rs` fills it from the room's results (`NetEvent::Results`,
+  each line with its player and car) and the players that sat the race out (`NetEvent::SatOut`, #767): the racers by
+  place, then the sat-out players with no place and what they were doing. Left reads "Disconnected"; a race that
+  timed out or ended without a finish reads "--:--.--" (the protocol carries no reason, so the original's drag
+  "Blown Engine" / "Totaled" cannot be told). The package has six rows: with more players the local player's row
+  takes the sixth line when it is lower.
+- Continue (Accept, the help bar's Continue) leaves the room's session and opens what UI_Main's LAN opens
+  (`Action::Lan`): the LAN tab's lobby, never the game room (observed in the original). The screen counts as the
+  room's race for the busy rule (`Doing::OnlineRace`) until then. No Back.
+- Left for #751: `online_race.rs`'s `NetEvent::Results` arm calls `lobby_results_open` for a race the room started
+  from the lobby, in place of the HUD list and the return to free roam; `online_race_finished` and
+  `online_report_did_not_finish` wait on the race (not in free roam) for it; the original's "Waiting for final race
+  results..." line while others still race; the host's Restart (`RESTART_WIRED`, hidden until then: the original
+  restarts the same race for the room, "The host has requested to restart the race."); the race world behind the
+  screen (the shots draw it on black, as the offline `results` shot).
+- Tests: `tests/lobby_results.rs` (the protocol's results from an in-process server and three bots fill the rows;
+  Continue at 30, 60, 120 and 200 fps; with online play on a host's Continue ends its room and lands on #747's lobby), `menus/lobby_results.rs` and `online_results.rs` unit tests. Shots
+  `lobby_results_host`, `_client`, `_full`, `_eight` in the resolution matrix.
 
 Native behaviour: not traced here. Which loader the original's own LAN start calls is part of #740.
 
