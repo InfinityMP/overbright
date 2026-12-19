@@ -230,6 +230,8 @@ pub struct ServerConfig {
     /// World instances the server runs at most (`ob-server --world-instances`): when every one is full, the server is
     /// full for world joiners. Default 4. The server's `max_players` counts world players too.
     pub world_instances: usize,
+    /// Interest management in the shared world (#770): how often a player gets far players' poses and its cap.
+    pub interest: crate::interest::InterestLimits,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -310,6 +312,7 @@ impl Default for ServerConfig {
             world: false,
             world_capacity: 64,
             world_instances: 4,
+            interest: crate::interest::InterestLimits::default(),
         }
     }
 }
@@ -463,6 +466,8 @@ pub(crate) struct Room {
     pub muted: Vec<(u32, Option<[u8; 32]>)>,
     /// A shared world instance (#759) by its number: no host, no lobby, no race, no room state.
     pub world: Option<u16>,
+    /// A world instance's interest management (#770); unused in a room.
+    pub(crate) interest: crate::interest::Interest,
 }
 
 impl Room {
@@ -478,6 +483,7 @@ impl Room {
             countdowns: 0,
             muted: Vec::new(),
             world: None,
+            interest: Default::default(),
         }
     }
 }
@@ -857,6 +863,13 @@ impl Hub {
                 // by time and uses what is still useful (the rate cap above is what bounds the traffic).
                 let room = p.room.clone();
                 let Some(r) = self.rooms.get(&room) else { return };
+                // A world instance passes poses on by distance, under a cap per receiver (#770, interest.rs).
+                if r.world.is_some() {
+                    for conn in self.world_pose_targets(pid, &room, &pose, now) {
+                        self.out.push(Out::Datagram(conn, DatagramDown::Pose { player: pid, pose }));
+                    }
+                    return;
+                }
                 for &other in &r.players {
                     if other == pid {
                         continue;
@@ -1177,6 +1190,7 @@ impl Hub {
         self.player_left_race(&room, pid, now);
         let Some(r) = self.rooms.get_mut(&room) else { return };
         r.players.retain(|&x| x != pid);
+        r.interest.left(pid);
         if r.players.is_empty() {
             if let Some(w) = r.world {
                 log::info!("world {w} is empty");

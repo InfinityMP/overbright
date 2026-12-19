@@ -15,7 +15,7 @@
 //!   every running instance with its count, for the lobby, joined or not.
 //! - **Rates.** Every control message is under the connection's general limit; a changed activity or profile makes an
 //!   update for everybody in the instance and takes from the player's lobby allowance, as in a room. Poses are
-//!   relayed to the instance (interest management that thins them with distance is #770).
+//!   passed on by distance under a cap per receiver (interest management, `interest.rs`, #770).
 
 use crate::hub::{ConnId, Hub, Player, Room};
 use ob_net_proto::*;
@@ -156,6 +156,7 @@ impl Hub {
         let r = self.rooms.entry(key.clone()).or_insert_with(|| Room::new(key.clone(), 0));
         r.world = Some(instance);
         r.players.push(id);
+        r.interest.entered();
         log::info!("player {id} enters world {instance} ({} players)", r.players.len());
         self.send(cid, ServerMsg::Joined { player: id, token });
         // The joiner gets the whole instance, itself first; the others get the joiner.

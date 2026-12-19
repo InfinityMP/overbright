@@ -19,6 +19,7 @@ mod chat;
 mod games;
 mod handover;
 mod hub;
+mod interest;
 mod lobby;
 #[cfg(feature = "store")]
 pub mod kit;
@@ -40,6 +41,7 @@ pub mod verified;
 pub mod witness;
 
 pub use games::GameLimits;
+pub use interest::InterestLimits;
 pub use hub::{
     ALL_MODES, ConnId, Hub, MIN_MESSAGE_CAP, MIN_PLAYER_BYTES_PER_SEC, Out, ServerConfig, TrackRules, TrackTable, Traffic, mode_bit,
     native_race_type,

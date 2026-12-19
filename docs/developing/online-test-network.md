@@ -81,9 +81,35 @@ it runs, and more than three tries under way from one address lock that address 
 16 players behind one router entering at the same moment would not all get in. A game enters one player per
 address, so this concerns big groups behind one address (#760 and #782 look at the limits a world server needs).
 
-Every player's pose goes to every other player of the instance (no interest management yet, #770), so a player's
-download grows with the instance's size: about (players - 1) x 30 poses a second x the pose datagram. #770 caps it
-per client; #793 measures 256 players.
+These figures were taken before interest management (#770, below): every pose then went to every other player of the
+instance, so a player's download grew with the instance: about (players - 1) x 30 poses a second x the pose datagram.
+
+## Interest management measure (#770)
+
+Since #770 a world player gets near players' poses at the full rate and far ones slower, at most `--world-pose-cap`
+poses a second (default 240; the rules are in [room protocol, The shared world](room-protocol.md#the-shared-world-version-5-the-world-feature-bit-759)).
+Two measures:
+
+- **On the Hub** (`cargo test -p ob-server --test interest`, deterministic, no network): 64 simulated players for
+  20 s, spread over eight meeting points 1.2 km apart and all in one 35 m square. The test checks every player's
+  poses a second against the cap and its pose datagrams against the cap times the largest pose datagram, and that
+  every player still gets every other one.
+- **Over real QUIC on one machine** (`ob-rv-probe world-local N SECONDS SPACING_M POSE_CAP`: its own world server on
+  loopback, N players, one lane each, lanes SPACING_M apart, measured from the clients' own byte counters, QUIC headers
+  and acknowledgements included, over SECONDS after a 3 s warm-up).
+
+Recorded 2026-12-18 on one desktop PC with other work running (64 players, 20 s each):
+
+| Case | Poses in per player a second (mean, most) | Download per player (mean, most) | Upload per player |
+|---|---|---|---|
+| Crowd (lanes 2 m apart), cap 240 | 230.8, 232.1 | 23.7 KB/s, 24.1 KB/s | 5.2 KB/s |
+| Spread (lanes 40 m apart, 2.5 km wide), cap 240 | 231.8, 235.4 | 23.4 KB/s, 24.5 KB/s | 5.1 KB/s |
+| Crowd, no cap (`0`: all near, as every pose went before #770) | 1319.1, 1343.7 | 120.6 KB/s, 122.9 KB/s | 6.6 KB/s |
+
+A pose costs a player about 102 bytes of download on the wire, so the default cap holds a player's download at about
+24.5 KB/s (about 200 kbit/s) however many players its instance holds. Without the cap the 64 players' sends did not even
+reach the full 30 a second each on the one machine (about 1320 of 1890 a second came in), so the uncapped figure is a lower
+bound. The 256-player case and the server's CPU per player are #793.
 
 ## The wine image
 

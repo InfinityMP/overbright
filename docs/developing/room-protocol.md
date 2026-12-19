@@ -468,8 +468,17 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
 - **The lobby's list.** `WorldList`, joined or not (after the hello): `Worlds { capacity, instances }`, every running
   instance with its player count, ascending by number, at most `MAX_WORLD_LIST`. A server without a world answers
   `Error(NoWorld)`.
-- **Poses** go to every other player of the instance, as in a room, under the same rate cap; the interest management
-  that thins far players' poses is #770, the 256-player measure #793.
+- **Poses** go to the other players of the instance by distance (interest management, #770, no wire change; code:
+  `crates/ob-server/src/interest.rs`, tests: `crates/ob-server/tests/interest.rs`). Each receiver sorts the others by
+  their ground distance (X and Y of the last pose; Z is up): within 150 m every pose goes on (30 a second), within
+  400 m one every 100 ms, within 1 km one every 250 ms, farther one a second (the operator can turn the farthest
+  off). A receiver takes at most `--world-pose-cap` poses a second (default 240): everybody first gets one a second,
+  nearest first, so nobody vanishes from a crowd (a game hides a car after 3 s of nothing), then the nearest are raised
+  to their tier's rate while the cap allows. A player with no pose yet counts as farthest. The plan is made again every
+  quarter second, on a join or a leave and on a player's first pose, from the event times alone: the same poses in give
+  the same poses out. A receiver cannot tell a thinned sender from a slow one; the game's interpolation already takes
+  updates as sparse as 250 ms (its longest delay is 350 ms). Rooms keep passing every pose on. The 256-player measure is
+  #793.
 - **Rate.** A changed activity or profile makes an update for everybody in the instance, so it takes from the player's
   lobby allowance (as a room state would); past it the value is kept and goes out when the allowance has a message
   again. All control messages are under the connection's general limit.
