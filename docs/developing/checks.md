@@ -134,6 +134,37 @@ failed one, so the accounting above reads it unchanged; its last line `test_par:
 W s wall, S s of binaries; slowest: ...` names the slowest. Per-binary output: `chk/test-par/out/`. `TEST_JOBS=1`: one
 at a time through the runner; `TEST_JOBS=0`: plain `cargo test`.
 
+**Shards of the long binaries (`TEST_SHARDS`).** One binary, the game's own tests (~550, 700-1000 s), is longer than all
+the others together, so it sets the step's time. A binary whose last run took more than `TEST_SHARD_MIN` seconds
+(default 300; `<target>/.test-par-times.json` holds the seconds of its shards added, so it stays "long"; without
+history, a test binary over `TEST_SHARD_SIZE_MB`, default 40) is run as `TEST_SHARDS`-times-2 processes, `TEST_JOBS` at a time
+(`TEST_SHARDS` default 3; `1` = off, the binary runs whole as before; more groups than slots, longest first, so a group
+weighed wrong does not hold the step back). `test_par.py` lists its tests (`--list`), splits them into groups of about equal time
+(per-test seconds of the last run, from `--report-time`, in `<target>/.test-par-test-times.json`, a test's wait for
+`exclusive()` included; an unknown test counts as the median; the first run splits by order) and runs each group as its own process with `--exact` names, Process-wide state (settings, packs, `test_isolation::exclusive()`) is now per shard
+process; `exclusive()` still excludes only the tests of its own process, which is all it ever did. The shards' outputs are
+put together under the one `Running` line: the same `test ... ok` lines, the failure blocks, one summed `test result`
+line, so `tests: N passed, M failed, K ignored; B test binaries, R results` and the data-test counts are those of plain
+cargo. Every listed test must appear exactly once in the shards' output; a missing or doubled test, or a shard without a
+result, fails the binary (`error: test_par: shards of ...`). A binary run with arguments of its own (a filter) is not
+split. The last lines of the log name the shards (`test_par: game in 3 shards of N/N/N tests, S/S/S s each`);
+per-shard output: `chk/test-par/out/<binary>.shardN.log`. Shards run with `RUSTC_BOOTSTRAP=1` so libtest accepts
+`--report-time`; nothing in the game's tests starts cargo or rustc.
+
+**Network tests stay in one process (`TEST_SHARD_TOGETHER`).** The game's isolation (the settings lock, the memory
+slots, the lobby tests' `SERIAL` lock) lives inside one process, and LAN discovery is a broadcast that reaches every process of
+the run, so tests that host or join rooms must not run in two shards at once. The tests whose names contain one of
+`tests::online_ tests::lan_ tests::lobby_results tests::room_chat tests::trials_e2e` (about 95 of the game's 604; the
+list is `TEST_SHARD_TOGETHER`, space separated, name pieces) are always one group, which runs as one process (in the
+checks, inside the one private network of the run, as before). Only the other tests are spread over the remaining groups.
+
+**Leaving tests out (`TEST_SKIP`).** `TEST_SKIP="path::of::test other::test"` (exact full names, as `--list` prints them)
+leaves those tests out of every test binary that has them, sharded or not: they are not run and not counted (libtest
+reports them as `filtered out`), and the log says `test_par: skipped by TEST_SKIP: NAME` after that binary's output. A
+name no binary has changes nothing. The remote gate (`gate-remote.sh`) sets it for the ray-traced test
+(`tests::first_use::the_ray_traced_rows_are_ready_before_their_first_frame`), because the second PC's card has no ray
+queries; that test runs in the local gate only. A caller's own `TEST_SKIP` is kept.
+
 ### Steps side by side (lanes, `CHECKS_LANES`; parity beside the checks, `GATE_PARALLEL`)
 
 While the test binaries run, the steps that need nothing of theirs run in background lanes, each lane one step after
