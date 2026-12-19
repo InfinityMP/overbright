@@ -81,6 +81,7 @@ SCREENS = {
     "lan_online_code": ("lan_online_code", "fe"),
     "lan_online_code_keys": ("lan_online_code_keys", "fe"),
     "lan_online_busy": ("lan_online_busy", "fe"),
+    "lan_online_notice": ("lan_online_notice", "fe"),
     "online_modes": ("online_pick_modes", "fe"),
     "online_options": ("online_pick_options", "fe"),
     "parts_browser": ("parts", "fe"),

@@ -120,6 +120,28 @@ G must be 0; with the private set here (`ck_private_here`) or
 `OB_REQUIRE=private`, P and B must be 0 too, else the step fails. A public
 checkout without the set passes with P and B stated.
 
+## Online off (`online_off.sh`, #746)
+
+```
+scripts/checks/online_off.sh OUTDIR GAME [BASE_GAME]   # in fast and full (checks.sh, no base) and in every gate (against master's build)
+```
+
+The default must stay exactly the original's, so every online slice runs this. With online play off, the game
+runs the shots `explore` (the play), `lan` and `lan_list` (the LAN tab searching and finished) and `online` (the Online
+tab) under gdb with catchpoints on the `socket` and `socketpair` system calls (`socktrace.gdb`; no strace, no root).
+The check passes when:
+
+- every traced run reached its end and made **no socket call**, and the player's folders stayed untouched (home mask);
+- the tracer is not blind (three witnesses): a planted socket and a planted socketpair are both seen, and the game
+  with online **on** (a host under `--flow online`) shows a network socket;
+- with a BASE_GAME (the gate gives it its master build, `a/game`, and its own, `b/game`): the same on the base, and each
+  shot's PNG is **byte for byte** the base's (clock pinned at 0, one asset cache per side).
+
+A failing line names its file. The runs' asset caches are removed at the end (`ONLINE_OFF_KEEP_CACHE=1` keeps them). The
+gate prints `gate: online_off: PASS|FAIL` and counts it in its verdict; checks.sh prints an `online_off` line. It
+took 25 s for four shots on each of two builds plus the witnesses (a quiet machine, the cache cold).
+The socket-trace case of `online_two_hosts.sh` uses the same `socktrace.gdb`.
+
 ## A shot never draws a substitute screen
 
 `game --shot <name> <out.png>` draws the screen it names or fails. A name that is not in the shot table (after

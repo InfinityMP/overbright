@@ -55,6 +55,8 @@ fn game_with_online_on(dir: &std::path::Path) -> Game {
     let p = host_prefs();
     let settings: Settings = p.settings(&identity_file(dir));
     game.online_play.settings = Some(settings);
+    // The first-use notice has its own test below; the other tests start sessions.
+    game.online_play.notice_seen = true;
     game
 }
 
@@ -244,5 +246,78 @@ fn the_code_box_follows_the_on_screen_keys_and_paste_setting() {
     menu_key(&mut game, Key::Back); // hides the keys
     assert!(lan(&game).field.keys.is_none());
     TEST_CLIPBOARD.with(|c| *c.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// #746: the first host or join of a profile is held back by the privacy notice (the online guide's text, in the dialog
+/// look); Back starts and stores nothing; Continue stores the mark for that profile and goes on; the profile sees it
+/// once, another profile sees it again; with online off it is never due and nothing is stored.
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn the_privacy_notice_shows_once_per_profile_before_the_first_host_or_join() {
+    use ob_formats::formats::native_save as ns;
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let profile = |name: &str| {
+        let mut s = ns::NativeSave { payload: vec![0; ns::PAYLOAD_LEN] };
+        s.set_name(name);
+        ob_menus::frontend::profiles::set_current(name, s);
+    };
+    let d = dir("notice");
+    TEST_PORT.with(|c| c.set(Some(0)));
+    // Online off: never due, nothing stored. (Game::new puts the test in its own data folder: the root is read after.)
+    let mut off = Game::new().unwrap();
+    let root = ob_assets::mod_packs::sidecar::root();
+    profile("ANN");
+    assert!(!off.lan_notice_due());
+    on_the_lan_tab(&mut off);
+    menu_key(&mut off, Key::Accept);
+    assert!(!matches!(off.mode, Mode::Menu(Menu::LanOnline(_))));
+    assert!(!ob_net::privacy::seen_in(&root, "ANN") && !ob_net::privacy::path_in(&root, "ANN").exists());
+    // Online on: Host Game shows the notice first, with the guide's words, and starts nothing.
+    let mut game = game_with_online_on(&d);
+    game.online_play.notice_seen = false;
+    profile("ANN");
+    assert!(game.lan_notice_due());
+    on_the_lan_tab(&mut game);
+    menu_key(&mut game, Key::Accept);
+    menu_key(&mut game, Key::Accept); // Host Game
+    assert_eq!(lan(&game).page, LanPage::Notice);
+    let text = game.lan_online_dialog(lan(&game), 0.0).text.clone();
+    assert_eq!(text, ob_net::privacy::WHAT_OTHERS_CAN_SEE);
+    assert!(game.online_play.net.is_none() && session_file(&identity_file(&d)).current().is_none(), "nothing started");
+    // Back: nothing stored, the choice again.
+    menu_key(&mut game, Key::Back);
+    assert_eq!(lan(&game).page, LanPage::Choose);
+    assert!(!ob_net::privacy::seen_in(&root, "ANN"), "Back stores nothing");
+    // A join asks too, and Back returns to the code.
+    menu_key(&mut game, Key::Down);
+    menu_key(&mut game, Key::Accept);
+    game.lan_online_paste("K7Q2-9XMB-RT47-AB");
+    menu_key(&mut game, Key::Accept); // out of the box, onto Join
+    menu_key(&mut game, Key::Accept); // Join
+    assert_eq!(lan(&game).page, LanPage::Notice);
+    menu_key(&mut game, Key::Back);
+    assert_eq!(lan(&game).page, LanPage::Code);
+    assert_eq!(lan(&game).field.text, "K7Q2-9XMB-RT47-AB");
+    // Host again, Continue: the mark is kept and the game is hosted.
+    menu_key(&mut game, Key::Back);
+    menu_key(&mut game, Key::Up);
+    menu_key(&mut game, Key::Accept); // Host Game
+    assert_eq!(lan(&game).page, LanPage::Notice);
+    menu_key(&mut game, Key::Accept); // Continue
+    assert_eq!(lan(&game).page, LanPage::InGame, "{:?}", lan(&game).notice);
+    assert!(ob_net::privacy::seen_in(&root, "ANN") && !ob_net::privacy::seen_in(&root, "BOB"));
+    menu_key(&mut game, Key::Accept); // Leave Game
+    // The profile sees it once: the next Host Game starts at once ...
+    game.online_play.notice_seen = false;
+    assert!(!game.lan_notice_due());
+    menu_key(&mut game, Key::Accept);
+    assert_eq!(lan(&game).page, LanPage::InGame);
+    menu_key(&mut game, Key::Accept);
+    // ... another profile sees it again.
+    profile("BOB");
+    assert!(game.lan_notice_due());
+    menu_key(&mut game, Key::Accept);
+    assert_eq!(lan(&game).page, LanPage::Notice);
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -46,11 +46,22 @@ started the game with a room, as before #745). The session file is written only 
 - `src/bin/game/tests/online_session.rs` (needs the game files): online off leaves the LAN tab alone and opens no socket
   (`network_attempts_here`); no socket until the player acts; the game menu hosts, the launcher's `start_env` is refused
   and names it, a second game-menu start is refused, Leave frees it, the launcher's claim is shown in the menu and adopted
-  by the game; join by a typed code; the code box's paste and keys follow the setting.
-- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`.
+  by the game; join by a typed code; the code box's paste and keys follow the setting; the privacy notice (#746) holds the
+  first Host Game / Join of a profile back, once per profile, with online off never due and nothing stored.
+- Shots at the resolution matrix: `lan_online_choose`, `lan_online_code`, `lan_online_code_keys`, `lan_online_busy`, `lan_online_notice` (#746).
 
 ## Not in this slice
 
 The lobby list of games found on the network and Create Game's options (#744, #747, #748), the Game Room (#749–#752),
 and a lobby server's list (#762–#764). The join code box is the only text box wired here (game name and server
 address wait for those screens).
+
+## The first-use privacy notice (#746)
+
+Before a profile's first Host Game or Join (the join's code is kept), the LAN tab's dialog shows what others can see: the
+text of `ob_net::privacy::WHAT_OTHERS_CAN_SEE`, the same words as the online guide's "What others can see" (a test of
+ob-net keeps the two equal). **Continue** goes on and writes a mark for the profile, `<name>.online-notice` beside the
+save sidecars (`NFS Underground 2 Mods`, never inside the profiles' folder); **Back** returns to the choice or the code and
+stores nothing. With no profile loaded the notice shows once per run. With online off the dialog is not reachable and
+nothing is stored. The launcher's Play (which starts the game with a room) does not show it; the Online page carries the
+short hint `ob_net::privacy::HINT` next to the switch instead. Shot: `lan_online_notice`.

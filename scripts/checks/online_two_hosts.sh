@@ -788,30 +788,7 @@ run_relay() {
 # The game runs under gdb with a catchpoint on the socket and socketpair system calls (no strace here; ptrace by the
 # parent needs no root). Counted: calls on entry. The check has two witnesses so a silent tracer cannot pass: a planted
 # socket (a program that opens one) and the game with online ON must both be seen.
-cat > "$O/socktrace.gdb" <<'EOF'
-set pagination off
-set confirm off
-set debuginfod enabled off
-python
-import gdb
-def on_stop(ev):
-    if not isinstance(ev, gdb.BreakpointEvent):
-        return
-    rax = int(gdb.parse_and_eval("$rax")) & 0xFFFFFFFFFFFFFFFF
-    if rax != 0xFFFFFFFFFFFFFFDA:   # -ENOSYS: the call's entry (the stop at its return has the result)
-        return
-    nr = int(gdb.parse_and_eval("$orig_rax"))
-    print("SOCKETCALL %s domain=%d" % ("socket" if nr == 41 else "socketpair", int(gdb.parse_and_eval("$rdi")) & 0xFFFFFFFF))
-gdb.events.stop.connect(on_stop)
-end
-catch syscall socket
-catch syscall socketpair
-run
-# Keep going until the program is gone ("continue" then fails and ends the script); every stop runs the handler.
-while 1
-continue
-end
-EOF
+cp "$HERE/socktrace.gdb" "$O/socktrace.gdb"
 # trace_sockets OUTFILE CMD…: runs CMD under the tracer; prints the count of socket calls it made.
 trace_sockets() {
   local out=$1; shift

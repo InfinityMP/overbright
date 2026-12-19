@@ -47,6 +47,12 @@ writes no online files and the game plays exactly as without this feature. It is
 The connection is encrypted, and a game only plays with the host whose code it was given. How that works, in plain
 words, is under [How the code keeps the wrong host out](#how-the-code-keeps-the-wrong-host-out).
 
+## What others can see
+
+Your player name, your car and your IP address are visible to the host and to anyone in the same lobby. A server or rendezvous host also sees your address. The Overbright project runs no server.
+
+The game shows this once for each profile, before the first time you host or join from the LAN tab, and the launcher's Online page carries a short hint next to the switch. With **Online play** off (the default) the notice is never shown and nothing about it is stored; the game opens no connection.
+
 ## Host a game
 
 1. Start the launcher and open **Settings → Advanced → Online (experimental)**.

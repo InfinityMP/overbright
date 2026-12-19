@@ -74,7 +74,7 @@ fi
 echo "gate: $SCOPE_LINE"
 "$HERE/checks.sh" "${CHECKS:-fast}" "$G/chk" > "$G/checks.log" 2>&1; CRC=$?
 if [ -f "$G/chk/checks.txt" ]; then
-  grep -E '^(build|tests|data tests|selftest|prepare|shots|determinism|firstrace|firstdrag|postrace|playthrough|matrix|resolutions|lavapipe|wine_smoke|release_features|devprobes|fuzz|release|fresh|mouse[12]|wayland|selfcheck|soak|rate|player folders|FAIL|CHECKS)' "$G/chk/checks.txt"
+  grep -E '^(build|tests|data tests|selftest|online_off|prepare|shots|determinism|firstrace|firstdrag|postrace|playthrough|matrix|resolutions|lavapipe|wine_smoke|release_features|devprobes|fuzz|release|fresh|mouse[12]|wayland|selfcheck|soak|rate|player folders|FAIL|CHECKS)' "$G/chk/checks.txt"
 else
   echo "gate: checks.sh wrote no checks.txt (rc $CRC): $(tail -3 "$G/checks.log" | tr '\n' ' ')"; [ $CRC != 0 ] || CRC=1
 fi
@@ -125,6 +125,11 @@ if [ "$(md5sum < "$G/a/game")" = "$(md5sum < "$G/b/game")" ]; then
   if [ $SRC_SAME = 1 ]; then echo "gate: note: base and new binaries are identical and so are the game's sources (a change outside the game: docs, scripts, tools)"
   else echo "gate: FAIL: base and new binaries are identical although the game's sources differ ($SRC_DIFF ): a stale or wrong build; the parity would compare a binary with itself"; fi
 fi
+# The online-off check against the base (online_off.sh, #746): both builds under the socket tracer on the play and the LAN
+# and Online tabs (no socket call), and the tabs' shots byte for byte the base's. Online stays opt-in; this must always hold.
+OOC=0
+scripts/checks/online_off.sh "$G/online-off" "$G/b/game" "$G/a/game" > "$G/online-off.log" 2>&1; OOC=$?
+grep -E '^online_off: (PASS|FAIL)' "$G/online-off.log" | cut -c1-400 | sed 's/^/gate: /'
 [ -n "${3:-}" ] && export ENH_PRESETS="${GATE_ENH_PRESETS:-extreme extreme_fsr}"
 SC=${SHOT_CLOCK-0}
 NONDET=" $(awk -v wall="$([ -z "$SC" ] && echo 1)" '!/^#/ && NF && ($2 == "always" || ($2 == "wallclock" && wall == 1)) {print $1}' "$HERE/nondeterministic.txt" | tr '\n' ' ') " || { echo "gate: cannot read nondeterministic.txt"; exit 2; }
@@ -194,6 +199,7 @@ grep -q '^PARITY: ' "$G/parity.log" || { echo "gate: perf.sh parity ended withou
 fi
 rm -rf "$G/src-a" "$G/src-b" "$G/private-set" "$PW" "$GT" "$G/base"
 BRC=0; [ $SAME = 1 ] && [ $SRC_SAME = 0 ] && BRC=1
+[ "${OOC:-0}" = 0 ] || BRC=1
 if [ -n "$PLAYER_DIRS" ]; then
   ck_player_snapshot > "$G/player-after.txt"
   if D=$(ck_player_compare "$G/player-before.txt" "$G/player-after.txt"); then echo "gate: player folders unchanged"
@@ -207,5 +213,5 @@ fi
 SKC=$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["skipped"]))' "$G/chk/summary.json" 2> /dev/null || echo "?")
 SKP=$(grep -cE '^[a-z][a-z ]*: SKIP' "$G/parity.log" 2> /dev/null); SKP=${SKP:-0}
 SKN=""; [ "$SKC" = 0 ] && [ "$SKP" = 0 ] || SKN="; skipped: checks $SKC, parity $SKP (named above)"
-echo "GATE: $([ $CRC = 0 ] && [ $PRC = 0 ] && [ $BRC = 0 ] && echo PASS || echo FAIL): checks rc=$CRC parity rc=$PRC binaries ${BINTXT:-$([ $SAME = 1 ] && { [ $SRC_SAME = 1 ] && echo "identical (sources identical)" || echo "IDENTICAL WITH DIFFERENT SOURCES"; } || echo differ)}$SKN; $SCOPE_LINE"
+echo "GATE: $([ $CRC = 0 ] && [ $PRC = 0 ] && [ $BRC = 0 ] && echo PASS || echo FAIL): checks rc=$CRC parity rc=$PRC online-off rc=${OOC:-0} binaries ${BINTXT:-$([ $SAME = 1 ] && { [ $SRC_SAME = 1 ] && echo "identical (sources identical)" || echo "IDENTICAL WITH DIFFERENT SOURCES"; } || echo differ)}$SKN; $SCOPE_LINE"
 [ $CRC = 0 ] && [ $PRC = 0 ] && [ $BRC = 0 ]

@@ -28,6 +28,7 @@ pub mod identity;
 pub mod discovery;
 pub mod link;
 pub mod pake;
+pub mod privacy;
 pub mod player_key;
 pub mod punch;
 pub mod query;
