@@ -391,7 +391,8 @@ pub(crate) struct Net {
     names: HashMap<u32, String>,
     clocks: HashMap<u32, ClockUnwrap>,
     epoch: u8,
-    last_sent: Option<([f32; 3], Activity)>,
+    /// The last pose sent: its place, velocity, activity and the tick it went out on (the jump rule of [`Net::tick`]).
+    last_sent: Option<([f32; 3], [f32; 3], Activity, u32)>,
     ticks: u32,
     /// What this game last told the room it is doing ([`ClientMsg::SetActivity`], #767), and the tick it did; `None`
     /// until it says it on this connection (a join or a new host forgets it).
@@ -457,6 +458,12 @@ pub(crate) struct PoseSeen {
 
 /// The most poses kept for the game to take (about 16 players at 30 Hz for a second).
 const SEEN_MAX: usize = 512;
+
+/// The simulation's ticks per second ([`Net::tick`] runs once per tick).
+const TICK_HZ: f32 = 60.0;
+/// A pose this much farther than its speed could take it since the last one is a jump (metres): a restart on the
+/// grid a few metres back snaps too.
+const JUMP_SLACK_M: f32 = 2.0;
 
 /// The fewest simulation ticks between two activity messages (#767): a quarter of a second of the 1/60 s step.
 pub(crate) const ACTIVITY_TICKS: u32 = 15;
@@ -1274,6 +1281,8 @@ impl Net {
                 speed: p.speed,
                 gear: p.gear,
                 lights: Lights(p.lights & (Lights::HEAD | Lights::BRAKE)),
+                // The wire's activity (a checked enum) by its number; the drawing reads it back (`online_presence`).
+                activity: p.activity as u8,
             },
         });
     }
@@ -1286,14 +1295,21 @@ impl Net {
             return;
         }
         let Some(c) = car else { return };
-        // A jump (a reset, a new world) or a new activity: the receivers do not blend across it.
-        if let Some((last, act)) = self.last_sent {
-            let d = ((c.position[0] - last[0]).powi(2)
-                + (c.position[1] - last[1]).powi(2)
-                + (c.position[2] - last[2]).powi(2))
-            .sqrt();
-            let v = (c.velocity[0].powi(2) + c.velocity[1].powi(2) + c.velocity[2].powi(2)).sqrt();
-            if d > 20.0 + v * 0.2 || act != c.activity {
+        // A jump (World Map, Jump to Garage, a restart, a new world) or a new activity: the receivers do not blend
+        // across it (#785). A car moves at most its speed times the time since the last pose; a place farther than
+        // that from where the last pose would have taken it (with room for a crash's change of speed) is a jump.
+        // In the room's own race the server counts every epoch change as a reset (`ob-server` plausibility), so
+        // there only a long jump counts, as before.
+        if let Some((last, last_v, act, at)) = self.last_sent {
+            let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            let d = len([c.position[0] - last[0], c.position[1] - last[1], c.position[2] - last[2]]);
+            let gap_s = self.ticks.wrapping_sub(at).min(600) as f32 / TICK_HZ;
+            let reach = if c.activity == Activity::Racing {
+                20.0 + len(c.velocity) * 0.2
+            } else {
+                JUMP_SLACK_M + len(c.velocity).max(len(last_v)) * gap_s * 1.5
+            };
+            if d > reach || act != c.activity {
                 self.bump_epoch();
             }
         } else {
@@ -1317,7 +1333,7 @@ impl Net {
             lights: c.lights & ob_net_proto::lights::ALL,
         };
         if self.client.send_pose(pose) {
-            self.last_sent = Some((c.position, c.activity));
+            self.last_sent = Some((c.position, c.velocity, c.activity, self.ticks));
         } else {
             // Too soon for the server's cap: the next tick tries again.
             self.ticks = self.ticks.wrapping_sub(1);

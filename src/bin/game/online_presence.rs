@@ -2,6 +2,12 @@
 //! by [`RemotePlayers`], and from them the cars are drawn render-only (no collision, head and brake lights, the
 //! minimap dots, name labels, the engines through the AI racers' sound chain).
 //!
+//! What others see of a player (#785): each pose carries what its sender is doing. A player in a career race or
+//! paused gets a tag under its name ("Career race", "Paused"); a player in a shop, the garage, a car lot or a scene
+//! is not drawn (no car, lights, engine or minimap dot), only its name and tag ("In a shop", "In a scene") where it
+//! went in. During the local player's own career race nobody is shown at all, so the race looks and sounds as
+//! offline; free roam shows them again. A jump arrives with a new epoch and snaps (`ob_presence::interp`).
+//!
 //! Nothing here runs in a tick and nothing opens a network connection: the game only ever holds the receiving end
 //! of a channel. With no feed attached `active()` is false and every hook returns at once, so the frame, the sound,
 //! the minimap and the state hash are as without it. It writes only its own fields and its own car renderers; the
@@ -10,6 +16,7 @@
 use crate::*;
 use ob_presence::{DrawnPlayer, Feed, FeedSender, RemotePlayers};
 use ob_render::render::display::{Place, UiFrame};
+use ob_net_proto::Activity;
 use std::collections::BTreeMap;
 
 /// Name labels: only for cars nearer than this (metres).
@@ -20,9 +27,40 @@ const AUDIBLE_RANGE_M: f32 = 120.0;
 /// The minimap shows the nearest this many remote cars (the HUD has eight AI racer dots, shared with free roam's racers).
 pub(crate) const MAP_DOTS_MAX: usize = 8;
 
-/// A remote car as drawn this frame.
+/// How the local player sees a remote player doing `activity` (the pose's number of an [`Activity`]; an unknown
+/// number is a driving car with no tag, as an untrusted value must never hide or name more than the sender can).
+pub(crate) fn seen_as(activity: u8) -> (bool, Option<&'static str>) {
+    match activity_of(activity) {
+        Some(Activity::CareerRace) => (false, Some("Career race")),
+        Some(Activity::Paused) => (false, Some("Paused")),
+        Some(Activity::Shop) => (true, Some("In a shop")),
+        Some(Activity::Scene) => (true, Some("In a scene")),
+        _ => (false, None),
+    }
+}
+
+/// The [`Activity`] a pose's number stands for (`online_net` sends `activity as u8`).
+fn activity_of(n: u8) -> Option<Activity> {
+    [
+        Activity::FreeRoam,
+        Activity::Racing,
+        Activity::Paused,
+        Activity::CareerRace,
+        Activity::Shop,
+        Activity::Scene,
+        Activity::Menus,
+    ]
+    .into_iter()
+    .find(|a| *a as u8 == n)
+}
+
+/// A remote player as shown this frame.
 pub(crate) struct RemoteCar {
     pub(crate) name: String,
+    /// The tag under the name: what the player is doing (#785), none while driving free roam or the room's race.
+    pub(crate) tag: Option<&'static str>,
+    /// In a shop, the garage, a car lot or a scene: only the name and tag are shown, no car, light, sound or dot.
+    pub(crate) hidden: bool,
     pub(crate) car: Option<String>,
     pub(crate) state: CarState,
     /// The sender's engine rpm and throttle as drawn, for its engine sound.
@@ -35,7 +73,7 @@ pub(crate) struct RemoteCar {
 #[derive(Default)]
 pub(crate) struct RemoteCars {
     players: RemotePlayers,
-    /// This frame's drawn cars by player id.
+    /// This frame's shown players by id (none during the local player's own career race).
     pub(crate) cars: BTreeMap<u32, RemoteCar>,
     /// Car models by type name, loaded on a worker thread one at a time; a failed load stays `None`.
     pub(crate) models: HashMap<String, Option<Arc<Car>>>,
@@ -92,7 +130,7 @@ impl RemoteCars {
         if self.loading.is_some() {
             return;
         }
-        let want = self.cars.values().filter_map(|p| p.car.as_ref()).find(|m| !self.models.contains_key(*m));
+        let want = self.cars.values().filter(|p| !p.hidden).filter_map(|p| p.car.as_ref()).find(|m| !self.models.contains_key(*m));
         if let Some(name) = want.cloned() {
             let root = root.to_path_buf();
             let n = name.clone();
@@ -118,11 +156,12 @@ impl RemoteCars {
     }
 
     /// The feed's values in and each remote car's drawn state at `now`, wheels turned with the speed. Once per
-    /// drawn frame, so it follows the frame rate, not the tick.
-    fn step_at(&mut self, now: f64, listener: Vec3) {
+    /// drawn frame, so it follows the frame rate, not the tick. `own_race`: the local player is in its own career
+    /// race, and nobody is shown (the interpolators still take the feed, so free roam shows them again at once).
+    fn step_at(&mut self, now: f64, listener: Vec3, own_race: bool) {
         self.players.step(now);
         self.cars.clear();
-        for d in self.players.drawn() {
+        for d in self.players.drawn().filter(|_| !own_race) {
             let c = remote_car(&d);
             self.cars.insert(d.id, c);
         }
@@ -135,7 +174,8 @@ impl RemoteCars {
     fn choose_audible(&mut self, listener: Vec3) {
         let ok = |this: &Self, id: u32, range: f32| {
             let p = &this.cars[&id];
-            p.car.as_ref().is_some_and(|m| this.models.get(m).is_some_and(Option::is_some))
+            !p.hidden
+                && p.car.as_ref().is_some_and(|m| this.models.get(m).is_some_and(Option::is_some))
                 && p.state.position.distance(listener) <= range
         };
         let mut keep: Vec<u32> =
@@ -154,12 +194,19 @@ impl RemoteCars {
         self.audible = keep;
     }
 
-    /// The cars to draw: each remote player with a loaded model.
+    /// The cars to draw: each shown remote player with a loaded model, not in a shop or scene.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (u32, &Arc<Car>, &RemoteCar)> + '_ {
-        self.cars.iter().filter_map(|(id, p)| {
+        self.cars.iter().filter(|(_, p)| !p.hidden).filter_map(|(id, p)| {
             let model = self.models.get(p.car.as_ref()?)?.as_ref()?;
             Some((*id, model, p))
         })
+    }
+
+    /// The players with a name label: each drawn car, and each player in a shop or scene (its name and tag where it
+    /// went in).
+    pub(crate) fn labelled(&self) -> impl Iterator<Item = &RemoteCar> + '_ {
+        let drawn: Vec<u32> = self.drawn().map(|d| d.0).collect();
+        self.cars.iter().filter(move |(id, p)| p.hidden || drawn.contains(id)).map(|(_, p)| p)
     }
 
     /// The engines to play: each audible car with its model, state, engine entry's rpm and throttle.
@@ -180,6 +227,7 @@ impl RemoteCars {
         let mut v: Vec<(f32, Vec2, f32, &str)> = self
             .cars
             .values()
+            .filter(|p| !p.hidden)
             .map(|p| (p.state.position.distance(from), p.state.position.truncate(), p.state.heading(), p.name.as_str()))
             .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -200,8 +248,11 @@ fn remote_car(d: &DrawnPlayer) -> RemoteCar {
     for w in st.wheels.iter_mut() {
         w.roll = d.wheel_roll;
     }
+    let (hidden, tag) = seen_as(pose.activity);
     RemoteCar {
         name: d.name.clone(),
+        tag,
+        hidden,
         car: d.car.clone(),
         state: st,
         rpm: pose.rpm,
@@ -221,7 +272,8 @@ impl Game {
         let now = self.online.clock();
         #[cfg(feature = "dev-harness")]
         self.online.bot_feed(now, listener);
-        self.online.step_at(now, listener);
+        let own_race = self.online_doing() == crate::online_race::Doing::CareerRace;
+        self.online.step_at(now, listener, own_race);
         let root = self.game_data.root.clone();
         self.online.load_models(&root);
     }
@@ -237,7 +289,7 @@ impl Game {
         let frame = UiFrame::new(size);
         let vp = cam.view_projection(size.0 as f32 / size.1 as f32);
         let eye = cam.position;
-        for (_, _, p) in self.online.drawn() {
+        for p in self.online.labelled() {
             let top = p.state.position + Vec3::Z * 1.8;
             if top.distance(eye) > LABEL_RANGE_M {
                 continue;
@@ -251,14 +303,34 @@ impl Game {
                 continue;
             }
             let px = Vec2::new((ndc.x * 0.5 + 0.5) * size.0 as f32, (0.5 - ndc.y * 0.5) * size.1 as f32);
-            let place = label_place(&frame, px);
-            let at = frame.from_pixels(px, place);
-            let first = out.len();
-            text_quads(&self.game_data.assets, font, &p.name, 1, Vec2::splat(0.5), at, [1.0, 1.0, 1.0, 0.9], 0.0, out);
-            for q in &mut out[first..] {
-                q.place = place;
+            // The label stands on the point over the car (its last line ends there, so it never covers the car):
+            // the name, and under it the tag, smaller, in the online HUD's lime (`online_hud`).
+            let mut name_at = px;
+            if let Some(tag) = p.tag {
+                label_text(&self.game_data.assets, font, &frame, px, tag, TAG_SCALE, TAG_COLOR, out);
+                name_at.y -= (font.line_height * TAG_SCALE + 1.0) * frame.scale.1;
             }
+            label_text(&self.game_data.assets, font, &frame, name_at, &p.name, 0.5, [1.0, 1.0, 1.0, 0.9], out);
         }
+    }
+}
+
+/// The size of a tag's text against the font (the name is 0.5).
+const TAG_SCALE: f32 = 0.4;
+/// The online HUD's lime (`online_hud`'s notices), a touch softer under a name.
+const TAG_COLOR: [f32; 4] = [0.75, 0.95, 0.3, 0.9];
+
+/// One line of label text centred on target pixel `px` across and ending on it (its bottom), placed as
+/// [`label_place`] says.
+#[allow(clippy::too_many_arguments)]
+fn label_text(assets: &Assets, font: &ob_formats::formats::fe_font_data::Font, frame: &UiFrame, px: Vec2, text: &str, scale: f32, color: [f32; 4], out: &mut Vec<Quad>) {
+    let place = label_place(frame, px);
+    let at = frame.from_pixels(px, place);
+    let first = out.len();
+    // Justification 1 | 8: centred across, the line's bottom at the origin (`string_quads`).
+    text_quads(assets, font, text, 9, Vec2::splat(scale), at, color, 0.0, out);
+    for q in &mut out[first..] {
+        q.place = place;
     }
 }
 
@@ -336,10 +408,11 @@ pub(crate) struct Bot {
 #[cfg(feature = "dev-harness")]
 impl Bot {
     /// Pose of shot bot `i` at time `t`: cruising at 10 m/s along `fwd`, car 0 left and 4 m ahead, car 1 right and
-    /// 10 m ahead of `origin` at t = 0, braking if `i` is 1 (its lamps on).
+    /// 10 m ahead of `origin` at t = 0, braking if `i` is 1 (its lamps on); cars 2 and 3 further ahead and wide to
+    /// either side, so the four labels stand apart from the chase camera at every aspect.
     pub(crate) fn lane_pose(i: usize, t: f64, origin: Vec3, fwd: Vec3, side: Vec3) -> ob_presence::PoseSample {
-        let along = if i == 0 { 4.0 } else { 10.0 } + 10.0 * t as f32;
-        let across = if i == 0 { -3.0 } else { 2.0 };
+        let along = [4.0, 10.0, 20.0, 20.0][i % 4] + 10.0 * t as f32;
+        let across = [-3.0, 2.0, 14.0, -16.0][i % 4];
         let p = origin + fwd * along + side * across;
         let v = fwd * 10.0;
         let heading = fwd.y.atan2(fwd.x);
@@ -408,26 +481,27 @@ impl RemoteCars {
         }
     }
 
-    /// The dev shot: two bots driving along the player's heading beside and ahead of it (`origin`, unit `fwd` and
-    /// `side`), fed `seconds` of a 20 Hz stream on a manual clock, then stepped once (no real time in it, so the
-    /// picture repeats).
-    pub(crate) fn shot_feed(&mut self, cars: &[String], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
+    /// The dev shot: bots driving along the player's heading beside and ahead of it (`origin`, unit `fwd` and
+    /// `side`), bot `i` doing `doing[i]` (free roam where not given), fed `seconds` of a 20 Hz stream on a manual
+    /// clock, then stepped once (no real time in it, so the picture repeats).
+    pub(crate) fn shot_feed(&mut self, cars: &[String], doing: &[Activity], origin: Vec3, fwd: Vec3, side: Vec3, seconds: f64) {
         let (tx, rx) = ob_presence::feed();
         self.players.attach(rx);
         for (i, car) in cars.iter().enumerate() {
-            tx.send(Feed::Join { id: 1 + i as u32, name: ["Night Rider", "Apex"][i % 2].to_owned() });
+            tx.send(Feed::Join { id: 1 + i as u32, name: ["Night Rider", "Apex", "Mia", "Kenji"][i % 4].to_owned() });
             tx.send(Feed::Car { id: 1 + i as u32, car: car.clone() });
         }
         let mut t = 0.0;
         while t <= seconds {
             for i in 0..cars.len() {
-                tx.send(Feed::Pose { id: 1 + i as u32, sample: Bot::lane_pose(i, t, origin, fwd, side) });
+                let activity = doing.get(i).copied().unwrap_or_default() as u8;
+                tx.send(Feed::Pose { id: 1 + i as u32, sample: ob_presence::PoseSample { activity, ..Bot::lane_pose(i, t, origin, fwd, side) } });
             }
             t += 0.05;
         }
         // The feed's samples reach the interpolators with the shot's clock, then one step, later than the last.
         self.players.step(seconds);
-        self.step_at(seconds + 0.02, origin);
+        self.step_at(seconds + 0.02, origin, false);
     }
 }
 
@@ -473,14 +547,68 @@ mod tests {
             };
             tx.send(Feed::Pose { id: 7, sample });
         }
-        o.step_at(0.4, Vec3::ZERO);
+        o.step_at(0.4, Vec3::ZERO, false);
         let c = &o.cars[&7];
         assert!(c.state.brake_lights(false), "the brake lamps follow the sender's lights");
         assert!(c.state.position.is_finite());
         assert_eq!(o.map_dots(Vec3::ZERO).len(), 1, "on the minimap");
         tx.send(Feed::Gone { id: 7 });
-        o.step_at(0.5, Vec3::ZERO);
+        o.step_at(0.5, Vec3::ZERO, false);
         assert!(o.map_dots(Vec3::ZERO).is_empty());
+    }
+
+    /// What the local player sees of each activity (#785): tags, the car hidden in a shop or scene (name and tag
+    /// kept, no car, dot or engine), nobody at all during its own career race, and every player again after it.
+    #[test]
+    fn each_activity_is_tagged_hidden_in_shops_and_scenes_and_nobody_shows_in_the_own_race() {
+        let all = [
+            (Activity::FreeRoam, false, None),
+            (Activity::Racing, false, None),
+            (Activity::Paused, false, Some("Paused")),
+            (Activity::CareerRace, false, Some("Career race")),
+            (Activity::Shop, true, Some("In a shop")),
+            (Activity::Scene, true, Some("In a scene")),
+            (Activity::Menus, false, None),
+        ];
+        for (a, hidden, tag) in all {
+            assert_eq!(seen_as(a as u8), (hidden, tag), "{a:?}");
+        }
+        // An unknown number (untrusted): a car with no tag.
+        for n in 7..=u8::MAX {
+            assert_eq!(seen_as(n), (false, None));
+        }
+        let mut o = RemoteCars::default();
+        let (tx, rx) = ob_presence::feed();
+        o.attach(rx);
+        for (i, (a, ..)) in all.iter().enumerate() {
+            let id = i as u32;
+            tx.send(Feed::Join { id, name: format!("P{i}") });
+            tx.send(Feed::Car { id, car: "COROLLA".into() });
+            for k in 0..6u32 {
+                let sample = ob_presence::PoseSample {
+                    time_s: 1.0 + f64::from(k) * 0.05,
+                    position: [i as f32 * 10.0, 0.0, 0.0],
+                    activity: *a as u8,
+                    ..Default::default()
+                };
+                tx.send(Feed::Pose { id, sample });
+            }
+        }
+        // No model is loaded here (the shot `online_tags` draws them): the cars themselves are not drawn, the
+        // hidden players' names are, and the minimap dots need no model.
+        let shown = |o: &RemoteCars| {
+            let hidden = o.cars.values().filter(|c| c.hidden).count();
+            let tags = o.cars.values().filter(|c| c.tag.is_some()).count();
+            (o.cars.len(), hidden, o.labelled().count(), o.map_dots(Vec3::ZERO).len(), tags)
+        };
+        o.step_at(0.4, Vec3::ZERO, false);
+        assert_eq!(shown(&o), (7, 2, 2, 5, 4), "free roam: everybody, two hidden, five dots, four tags");
+        assert!(o.map_dots(Vec3::ZERO).iter().all(|d| d.2 != "P4" && d.2 != "P5"), "no dot for a hidden car");
+        o.step_at(0.45, Vec3::ZERO, true);
+        assert_eq!(shown(&o), (0, 0, 0, 0, 0), "the own career race: nobody");
+        assert!(o.audible.is_empty() && o.voices().is_empty() && o.drawn().count() == 0);
+        o.step_at(0.5, Vec3::ZERO, false);
+        assert_eq!(shown(&o).0, 7, "back in free roam: shown again");
     }
 
     #[test]

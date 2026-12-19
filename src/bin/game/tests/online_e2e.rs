@@ -81,6 +81,57 @@ fn run(bots: &mut [&mut Bot], secs: u64, mut done: impl FnMut(&mut [&mut Bot]) -
     false
 }
 
+/// #785 end to end: what the other player sees of a jump. Ann drives, jumps 12 m sideways (a restart on the grid
+/// beside it: too short for the receiver's own teleport guess, only Ann's epoch says it), pauses, then jumps 800 m
+/// (a World Map jump). Every pose Bob draws is on the old road or at the new place, never in between; the pause
+/// reaches Bob with the pose.
+#[test]
+fn a_jump_reaches_the_other_player_as_a_snap_never_a_glide() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (server, code) = start_server();
+    let mut a = Bot::join("Ann", &code, 0);
+    assert!(run(&mut [&mut a], 10, |b| b[0].net.link == Link::Online), "ann joined");
+    let mut b = Bot::join("Bob", &code, 1);
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x[1].net.link == Link::Online && x[0].net.player_count() == 2));
+    assert!(run(&mut [&mut a, &mut b], 10, |x| x[1].players.drawn().count() == 1), "bob sees ann");
+    // Ann's drive, by phase: (seconds, lane y, x offset, activity). 20 m/s along x throughout but the pause.
+    let phases = [(1.5, 0.0, 0.0, Activity::FreeRoam), (1.5, 12.0, 0.0, Activity::FreeRoam), (0.6, 12.0, 0.0, Activity::Paused), (1.5, 12.0, 800.0, Activity::FreeRoam)];
+    let mut x = 0.0f32;
+    let (mut drawn, mut paused_seen, mut far_seen) = (0, false, false);
+    for (secs, y, dx, activity) in phases {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            let moving = activity != Activity::Paused;
+            if moving {
+                x += 0.33;
+            }
+            let car = LocalCar {
+                position: [x + dx, y, 0.0],
+                velocity: [if moving { 20.0 } else { 0.0 }, 0.0, 0.0],
+                activity,
+                ..car_at(0.0)
+            };
+            a.pump(Some(&car));
+            b.pump(Some(&car_at(-50.0)));
+            if let Some(d) = b.players.drawn().next() {
+                let [px, py, _] = d.pose.position;
+                drawn += 1;
+                // Sideways: the old lane (y 0) or the new one (y 12), nothing between.
+                assert!(py.abs() < 0.5 || (py - 12.0).abs() < 0.5, "drawn between the lanes at y = {py} (x {px})");
+                // Along: behind Ann's newest place on the old road, or at least 800 m on.
+                let far = px > 400.0;
+                assert!(!far || px >= 800.0 - 0.5, "drawn between the places at x = {px}");
+                far_seen |= far;
+                paused_seen |= d.pose.activity == Activity::Paused as u8;
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
+    assert!(drawn > 100 && paused_seen && far_seen, "drawn {drawn}, the pause seen {paused_seen}, the new place seen {far_seen}");
+    drop((a, b));
+    server.stop();
+}
+
 #[test]
 fn two_clients_see_each_other_and_run_a_sprint_to_the_results() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
