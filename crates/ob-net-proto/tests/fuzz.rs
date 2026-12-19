@@ -601,6 +601,7 @@ fn lobby_messages_out_of_range_are_refused() {
     bad_up(stage(&|s| s.name = "\u{AD}".into()), "a soft hyphen");
     bad_up(stage(&|s| s.name = "\u{A0}Ann".into()), "a no-break space");
     bad_up(stage(&|s| s.name = "\u{4E00}".into()), "a glyph the native font lacks");
+    bad_up(stage(&|s| s.name = "a^b".into()), "the native line break in a game name");
     bad_up(stage(&|s| s.name = String::new()), "an empty name");
     bad_up(stage(&|s| s.name = " Ann".into()), "a leading space");
     bad_up(ClientMsg::SetProfile(profile(&"\u{e9}".repeat(limits::NAME_CHARS + 1))), "an oversized player name");
@@ -611,6 +612,15 @@ fn lobby_messages_out_of_range_are_refused() {
         "a NUL in a room name",
     );
     bad_up(ClientMsg::LetRejoin { name: "\u{200B}".into() }, "a zero-width space");
+    // `^` is the native text's line break: no remote name or text may hold one (one rule for all remote text).
+    bad_up(ClientMsg::SetProfile(profile("a^b")), "a ^ in a player name");
+    bad_up(ClientMsg::SetProfile(profile("^")), "a lone ^ as a player name");
+    bad_up(ClientMsg::LetRejoin { name: "a^b".into() }, "a ^ in a rejoin name");
+    bad_up(
+        ClientMsg::Join { room: "r^m".into(), profile: profile("Ann"), resume: None, features: 0 },
+        "a ^ in a room name",
+    );
+    assert!(decode_control::<ServerMsg>(&postcard::to_stdvec(&ServerMsg::Barred { names: vec!["a^b".into()] }).unwrap()).is_err());
     // Latin-1 the native font draws is fine.
     let ok = ClientMsg::StageSetup(LobbySetup { name: "Zoë's Rennen ¡Olé!".into(), ..lobby_setup() });
     assert_eq!(decode_control::<ClientMsg>(&postcard::to_stdvec(&ok).unwrap()).unwrap(), ok);

@@ -13,14 +13,14 @@
 //!   possible answer ([`MAX_REPLY_LEN`]) is shorter than that, and [`answer`] never returns more bytes than the
 //!   question had.
 //! - **Protocol values only**: version, feature bits, player counts and the operator's name. A name is native-font
-//!   text ([`crate::native_glyph`]) of at most [`limits::ROOM_CHARS`] characters. No address, key, room or player name.
+//!   text ([`crate::remote_glyph`]) of at most [`limits::ROOM_CHARS`] characters. No address, key, room or player name.
 //! - **Silence for the unexpected**: whatever is not exactly a well-formed question (wrong length, magic, kind, padding
 //!   that is not zero) gets no answer at all, so the port tells a scanner nothing it would not tell for any packet.
 //!
 //! The wire format here is part of version 4: a change of it bumps the protocol version (`tests/room_spec.rs` holds the
 //! vectors).
 
-use crate::{features, limits, native_glyph, MAX_DATAGRAM, PROTOCOL_VERSION};
+use crate::{features, limits, remote_glyph, MAX_DATAGRAM, PROTOCOL_VERSION};
 
 /// First byte of a question.
 pub const QUERY_BYTE: u8 = 0x30;
@@ -108,7 +108,7 @@ impl ServerInfo {
 
     /// Whether the server's name (when it has one) is clean native text.
     pub fn name_ok(name: &str) -> bool {
-        !name.is_empty() && name.chars().count() <= limits::ROOM_CHARS && name.chars().all(native_glyph) && name.trim() == name
+        !name.is_empty() && name.chars().count() <= limits::ROOM_CHARS && name.chars().all(remote_glyph) && name.trim() == name
     }
 }
 

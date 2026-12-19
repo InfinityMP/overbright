@@ -125,6 +125,9 @@ impl Settings {
         if self.name.trim().is_empty() {
             return Some("Type your name.".into());
         }
+        if !self.name.trim().chars().all(ob_net_proto::remote_glyph) {
+            return Some("Your name cannot hold ^ or characters the game's font does not draw.".into());
+        }
         let r = self.rendezvous.trim();
         if !r.is_empty() && r.parse::<std::net::SocketAddr>().is_err() {
             return Some(if r.parse::<std::net::IpAddr>().is_ok() {
@@ -457,6 +460,9 @@ mod tests {
         let mut bad = m.clone();
         bad.rendezvous = "203.0.113.5".into();
         assert!(bad.problem(&Room::Host).unwrap().contains("port"));
+        let mut caret = m.clone();
+        caret.name = "a^b".into();
+        assert!(caret.problem(&Room::Host).unwrap().contains('^'), "a name with ^ would break a line where it is drawn");
         assert!(s.problem(&Room::Join(String::new())).is_some());
     }
 

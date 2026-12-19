@@ -507,6 +507,7 @@ mod tests {
             LanGame { name: String::new(), ..game() },
             LanGame { name: " x".into(), ..game() },
             LanGame { name: "a\u{202E}b".into(), ..game() },
+            LanGame { name: "a^b".into(), ..game() },
             LanGame { name: "x".repeat(25), ..game() },
             LanGame { racers: 5, ..game() },
             LanGame { racers: 0, ..game() },
@@ -649,7 +650,7 @@ mod tests {
             if let Some(f) = decode_game(&a, nonce, lan(2)) {
                 decoded += 1;
                 assert!(game_ok(&f.game), "{f:?}");
-                assert!(f.game.name.chars().all(ob_net_proto::native_glyph));
+                assert!(f.game.name.chars().all(ob_net_proto::remote_glyph));
                 assert!(f.addr.port() != 0 && f.game.racers <= f.game.max_players && f.game.max_players <= 8);
                 // What decodes encodes to the same bytes.
                 let back = answer_games(&q, &f.game, f.addr.port()).unwrap();
