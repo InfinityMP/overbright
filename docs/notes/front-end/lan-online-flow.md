@@ -212,6 +212,22 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
   Engine`), the own row highlighted. The host has **Restart** and **Continue**, a client only
   **Continue**. Continue (host or client, each on its own) → "Connecting to lobby..." → **LAN Lobby**. The
   client stayed on its results while the host had already left.
+- **Traced** (#752): the screen is not a package of its own. The LAN and online game modes (0x850078 = 0x200 / 8)
+  use the offline races' **UI_PostRaceResults** (setup 0x4E9640, refresh 0x4E97E0) in an online form: the rows as
+  offline (0x4D7240: RANKING_DATA_n the place, PLAYER_DATA_n the name, CAR_DATA_n the CAR_NAME_<car> label);
+  TIME_DATA_n by 0x4A4020's online branch (0x5F0100): "Blown Engine" / "Totaled" (0x01E66364 / 0xB7B75185) for a
+  drag racer (race type 0x850088 = 2) with end status 8 / 9, "Disconnected" (0xA7DB717F) for status 0xC, else the
+  finish time (0x577250 flag 0); no "Time Behind" alternation (0x4E9B8B runs only offline); the host (0x5FE510) gets
+  help-bar bit 0x1000000 (Restart, 0x80833FC2; 0x52D180 sends it as BUTTON1), RESTART reads "Restart" and
+  GROUP_BUTTON1 shows, a client's GROUP_BUTTON1 is hidden; NEXT (0x0019DE3E) reads "Quit Race" (0xFE4B4CFA; "Next"
+  for Outrun only). Continue is the screen's help-bar bit 4. The package name `UI_OLPostRaceResults` above does not
+  occur in SPEED2.EXE; the class tag "UIOnlinePostRaceResults" (0x796114) sits in the unwind code of the
+  UI_OLPreRaceStart factory (0x4D3430, table 0x7F8D54; constructor 0x4BC300: Player_Data_n, Car_Data_n,
+  Time_Data_n with "Ready", "Waiting", "Disconnected", "Loading", 0x4A0360), i.e. it names the pre-race Waiting
+  screen's class (**inferred** from the unwind table only). That Waiting screen, on its tick with the network state
+  0x89CF48 = 5, pushes UI_OLPreRaceStart again (the Restart path, 0x4BC539) and, once the results are in and the
+  connection is gone (0x5FE380), shows "The race can not be started because ..." (0x1EB7BF0E host, 0x4E7212D8
+  client) with an OK (0x4A0200).
 - **Traced**: "Waiting %d seconds for results" (0x90599828) at 0x4E9333 and "Aborted" (0xEA6EA8DA) at
   0x4D292E belong to the result wait. **Open**: Restart (not pressed: a second game could not be listed
   in time); the results timer's length; what a normal finish shows before the results (only the blown
@@ -250,7 +266,8 @@ xdotool, shots through the session's window; nothing was audible.
 
 - Packages: `UI_PC_LAN_ServerSelect.fng`, `UI_PC_LAN.fng`, `UI_OLMAIN.fng`, `PC_OL_Lobby.fng`,
   `UI_OLFilters.fng`, `PC_OL_GameRoom.fng` + `UI_OLGameRoom_host.fng` / `UI_OLGameRoom_client.fng`,
-  `UI_OLPreRaceStart.fng`, `UI_OLPostRaceResults.fng` (InGameCommon). All but the pre-race package are in
+  `UI_OLPreRaceStart.fng`, and for the results `UI_PostRaceResults.fng` in its online form (screen 9; the
+  `UI_OLPostRaceResults.fng` in InGameCommon is not named by the game's code). All but the pre-race package are in
   FrontB or InGameCommon.
 - Titles (string labels): LAN Server Select, LAN_ENTER_NAME "Enter name:", OL_MSG_LAN_STARTING_SERVER,
   LAN_MAIN_TITLE "LAN Main", LAN_LOBBY "LAN Lobby", "Created Game Room", "Waiting", "Event Results".

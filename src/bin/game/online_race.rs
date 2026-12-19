@@ -396,6 +396,8 @@ impl Game {
                 Menu::Icons(_, MenuKind::ExplorePause | MenuKind::PauseOptions(false))
                 | Menu::InGameMap(_)
                 | Menu::Status(_) => Doing::Paused,
+                // Event Results after the room's own race (#752): still the room's race until Continue.
+                Menu::LobbyResults(_) => Doing::OnlineRace,
                 _ if self.sim.scene.is_some() => Doing::Scene,
                 Menu::Movie(_) | Menu::Cover(_) | Menu::Showcase(_) => Doing::Scene,
                 // A race's pause, its results, the reward and the statistics after it: the race is not over for the
@@ -456,7 +458,7 @@ impl Game {
             }
             // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
             // pick in one note.
-            NetEvent::SatOut { name, activity } => {
+            NetEvent::SatOut { name, activity, .. } => {
                 let words = Doing::of_activity(activity).words();
                 self.online_play.sat_out.push(format!("{name} is {words}"));
                 let text = self.online_play.sat_out.join(", ");
@@ -472,6 +474,9 @@ impl Game {
                     self.online_play.stage = Stage::Armed { go_at_us, lead, arm_us, held_s: 0.0 };
                 }
             }
+            // HOOK(#751): a race the room started from the lobby ends on the original's Event Results instead of the
+            // HUD list: `self.lobby_results_open(&lines, &sat_out, self.now())` (menus/lobby_results.rs), with the
+            // players that sat it out (`NetEvent::SatOut`) as `SatOutLine`s.
             NetEvent::Results { lines, .. } => {
                 self.online_play.results = Some((lines, Instant::now()));
                 if matches!(self.online_play.stage, Stage::Finished { .. } | Stage::DidNotFinish) {

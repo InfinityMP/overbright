@@ -25,6 +25,10 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("ealogin_cancel", ealogin_cancel),
     Target::name("lan", lan),
     Target::name("lan_list", lan_list),
+    Target::name("lobby_results_host", lobby_results),
+    Target::name("lobby_results_client", lobby_results),
+    Target::name("lobby_results_full", lobby_results),
+    Target::name("lobby_results_eight", lobby_results),
     Target::name("controls", controls),
     Target::name("controls_capture", controls_capture),
     Target::name("controls_pad", controls_pad),
@@ -181,6 +185,63 @@ pub(super) fn lan(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn lan_list(_game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::LanServers(0.0, false)))
+}
+
+/// Event Results after a race from the LAN lobby (#752), from a recorded results message: `_host` as the original's
+/// host frame (docs/evidence/lan-menus/23-results-host.jpg: the host's own row first), `_client` as its client frame
+/// (24: the client's row second), `_full` every ending (one that left, no finish, out of time, sat out),
+/// `_eight` eight players on the package's six rows. The host's Restart waits for #751, so both help bars show Continue.
+pub(super) fn lobby_results(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::lobby_results::{SatOutLine, result_rows};
+    use crate::online_net::ResultLine;
+    use ob_net_proto::{Activity, FinishStatus, RaceValue};
+    let car = |name: &str| game.game_data.car_types.iter().position(|t| t.name == name).map(|i| i as u16);
+    let line = |player: u32, name: &str, car: Option<u16>, place: u8, status: FinishStatus, ms: Option<u32>| ResultLine {
+        player,
+        name: name.into(),
+        car,
+        place,
+        status,
+        value: ms.map(RaceValue::Time),
+        time_ms: ms,
+        flagged: false,
+    };
+    let rx8 = car("RX8");
+    let (lines, sat_out, me) = match cx.screen {
+        // Every ending on the six rows: a disconnected racer, one with no finish, one out of time, one that sat out.
+        "lobby_results_full" => (
+            vec![
+                line(1, "Night Rider", car("SKYLINE"), 1, FinishStatus::Finished, Some(61_240)),
+                line(2, "Apex", car("350Z"), 2, FinishStatus::Finished, Some(63_870)),
+                line(0, "NAME", rx8, 3, FinishStatus::DidNotFinish, None),
+                line(3, "Ghost", car("SUPRA"), 4, FinishStatus::Left, None),
+                line(4, "Rosa", car("GOLF"), 5, FinishStatus::TimedOut, None),
+            ],
+            vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::CareerRace }],
+            0,
+        ),
+        // Eight players on six rows: the local player, seventh, takes the sixth line.
+        "lobby_results_eight" => (
+            (1..=6u32)
+                .map(|p| line(p, &format!("Racer {p}"), car("RX8"), p as u8, FinishStatus::Finished, Some(60_000 + p * 1_250)))
+                .chain([line(0, "NAME", rx8, 7, FinishStatus::Finished, Some(69_990))])
+                .collect(),
+            vec![SatOutLine { name: "Mia".into(), car: car("COROLLA"), activity: Activity::Shop }],
+            0,
+        ),
+        // The original's frames: two RX-8s in a drag race, both out with blown engines; the protocol carries no reason,
+        // so here they are a finish and a race without one.
+        _ => (
+            vec![line(0, "NAME", rx8, 1, FinishStatus::Finished, Some(13_420)), line(1, "JOIN", rx8, 2, FinishStatus::DidNotFinish, None)],
+            Vec::new(),
+            if cx.screen == "lobby_results_client" { 1 } else { 0 },
+        ),
+    };
+    let types = &game.game_data.car_types;
+    let (rows, player) = result_rows(&lines, &sat_out, Some(me), |c| types.get(usize::from(c)).map(|t| t.name.clone()));
+    let host = cx.screen != "lobby_results_client";
+    let r = screens::OnlineResults { rows, player, host, restart: crate::menus::lobby_results::RESTART_WIRED, opened: 0.0 };
+    Ok(Mode::Menu(Menu::LobbyResults(Box::new(r))))
 }
 
 /// The LAN tab's online dialog (online play on): Host Game / Join Game, the join code box with a code typed (with

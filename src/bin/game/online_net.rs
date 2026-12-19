@@ -219,7 +219,11 @@ pub(crate) enum Link {
 /// One line of a finished race's results.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResultLine {
+    /// The racer's player id in the room.
+    pub(crate) player: u32,
     pub(crate) name: String,
+    /// The racer's car (the game's car type number), as the room last listed it.
+    pub(crate) car: Option<u16>,
     pub(crate) place: u8,
     pub(crate) status: FinishStatus,
     /// The time or score (`Finished` only).
@@ -262,6 +266,8 @@ pub(crate) enum NetEvent {
     /// Another player of the room sits the picked race out because it is busy (#767): its name and what it is doing.
     SatOut {
         name: String,
+        /// Its car (the game's car type number), as the room lists it.
+        car: Option<u16>,
         activity: Activity,
     },
     /// The server turned a request down (words for the player).
@@ -723,6 +729,11 @@ impl Net {
     }
 
     /// The name of a player in the room, or of one that has left it.
+    /// A room player's car (the game's car type number), as the room last listed it.
+    pub(crate) fn car_of(&self, id: u32) -> Option<u16> {
+        self.room.as_ref()?.players.iter().find(|p| p.id == id).map(|p| p.profile.car)
+    }
+
     pub(crate) fn name_of(&self, id: u32) -> String {
         self.names.get(&id).cloned().unwrap_or_else(|| format!("Player {id}"))
     }
@@ -1215,7 +1226,7 @@ impl Net {
             RaceEvent::SatOut { player, activity } => {
                 let in_room = self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == player));
                 if Some(player) != self.me && in_room {
-                    self.out.push(NetEvent::SatOut { name: self.name_of(player), activity });
+                    self.out.push(NetEvent::SatOut { name: self.name_of(player), car: self.car_of(player), activity });
                 }
             }
             RaceEvent::Results { setup, entries } => {
@@ -1223,7 +1234,9 @@ impl Net {
                 let lines = entries
                     .iter()
                     .map(|e| ResultLine {
+                        player: e.player,
                         name: self.name_of(e.player),
+                        car: self.car_of(e.player),
                         place: e.place,
                         status: e.status,
                         value: e.value,

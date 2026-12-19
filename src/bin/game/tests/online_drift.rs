@@ -74,7 +74,9 @@ fn a_drift_race_reports_each_games_own_score_and_the_server_refuses_a_forged_one
 #[test]
 fn a_time_race_keeps_the_plain_results_title() {
     let line = ResultLine {
+        player: 1,
         name: "Ann".into(),
+        car: None,
         place: 1,
         status: FinishStatus::Finished,
         value: Some(RaceValue::Time(61_000)),

@@ -1115,7 +1115,7 @@ fn busy_guest_sits_out(enter: impl Fn(&mut Game), busy_still: impl Fn(&Game) -> 
     let load = ann.events[na..].iter().find_map(|e| if let NetEvent::Load { racers, .. } = e { Some(racers.clone()) } else { None });
     assert!(load.is_some_and(|r| !r.contains(&me)), "the guest is not in the load");
     assert!(
-        ann.events[na..].iter().any(|e| matches!(e, NetEvent::SatOut { name, activity } if name == "Guest" && Some(*activity) == told)),
+        ann.events[na..].iter().any(|e| matches!(e, NetEvent::SatOut { name, activity, .. } if name == "Guest" && Some(*activity) == told)),
         "the host is told the guest sat out and why"
     );
     let end = Instant::now() + Duration::from_secs(10);

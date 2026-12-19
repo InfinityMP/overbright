@@ -1406,6 +1406,7 @@ pub(crate) fn world_under(mode: &Mode, loaded: bool) -> bool {
             | Menu::Showcase(_)
             | Menu::Reward(_)
             | Menu::Results(..)
+            | Menu::LobbyResults(_)
             | Menu::Stats(_)
             | Menu::SponsorPopup(_),
         ) => loaded,

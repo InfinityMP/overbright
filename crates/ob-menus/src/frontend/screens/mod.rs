@@ -49,6 +49,7 @@ mod engage;
 #[cfg(test)]
 mod engage_wrap_tests;
 mod post_race;
+pub mod online_results;
 mod online;
 mod credits;
 mod controls;
@@ -70,6 +71,7 @@ pub use engage::{ChallengeDialog, ChallengeDialogKind, DialogFocus, Engage, Repl
 pub use post_race::{PostRaceResults, PostRaceStats, RacerStats, ResultsKind, race_points, results_behind};
 pub(crate) use post_race::{master_box};
 pub use online::{EaLogin, isp_connect_quads, lan_servers_quads};
+pub use online_results::{BLOWN_ENGINE, DISCONNECTED, OnlineResultRow, OnlineResults, OnlineTime, TOTALED};
 pub use credits::{Credits};
 pub use controls::{CONTROL_ROWS, ControlsPage, ControlsScreen, controls_visible};
 #[cfg(test)]

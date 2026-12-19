@@ -512,6 +512,7 @@ impl Game {
                 Menu::LanServers { .. } => "LanServers".to_string(),
                 Menu::LanOnline { .. } => "LanOnline".to_string(),
                 Menu::LanLobby { .. } => "LanLobby".to_string(),
+                Menu::LobbyResults { .. } => "LobbyResults".to_string(),
                 Menu::TrialBoard { .. } => "TrialBoard".to_string(),
                 Menu::EaLogin { .. } => "EaLogin".to_string(),
                 Menu::Credits { .. } => "Credits".to_string(),

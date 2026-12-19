@@ -99,7 +99,7 @@ impl Room {
             r.load = self.ann.events.iter().find_map(|e| if let NetEvent::Load { racers, .. } = e { Some(racers.clone()) } else { None });
         }
         for e in &self.ann.events {
-            if let NetEvent::SatOut { name, activity } = e
+            if let NetEvent::SatOut { name, activity, .. } = e
                 && !r.sat_out.iter().any(|(n, _)| n == name)
             {
                 r.sat_out.push((name.clone(), *activity));
@@ -382,11 +382,11 @@ fn each_activity_is_named_and_only_free_roam_and_its_pause_are_loaded() {
     }
     // The host's note when others sit out (#767): one line for all of the pick's busy players, a new pick starts over.
     let mut game = Game::new().unwrap();
-    game.online_event(NetEvent::SatOut { name: "Mia".into(), activity: Activity::CareerRace });
+    game.online_event(NetEvent::SatOut { name: "Mia".into(), car: None, activity: Activity::CareerRace });
     assert_eq!(game.online_play.notice(), Some("Mia is in a career race"));
-    game.online_event(NetEvent::SatOut { name: "Bo".into(), activity: Activity::Shop });
+    game.online_event(NetEvent::SatOut { name: "Bo".into(), car: None, activity: Activity::Shop });
     assert_eq!(game.online_play.notice(), Some("Mia is in a career race, Bo is in a shop"));
     game.online_event(NetEvent::Load { setup, racers: vec![1, 2] });
-    game.online_event(NetEvent::SatOut { name: "Cy".into(), activity: Activity::Scene });
+    game.online_event(NetEvent::SatOut { name: "Cy".into(), car: None, activity: Activity::Scene });
     assert_eq!(game.online_play.notice(), Some("Cy is in a scene"));
 }

@@ -98,6 +98,7 @@ impl Game {
             Menu::LanServers(..) => self.lan_servers_key(key)?,
             Menu::LanOnline(..) => self.lan_online_key(key, now)?,
             Menu::LanLobby(..) => self.lan_lobby_key(key, now)?,
+            Menu::LobbyResults(..) => self.lobby_results_key(key, now)?,
             Menu::TrialBoard(..) => self.trial_board_key(key)?,
             // Credits (0x4B87B0): Back → UI_OptionsMain.
             Menu::Credits(..) => self.credits_key(key)?,
