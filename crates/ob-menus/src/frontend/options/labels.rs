@@ -206,6 +206,10 @@ pub const REMOVED_PLAYER: u32 = 0xC1_04E1_04;
 pub const TIME_TRIALS: u32 = 0xC1_04E1_05;
 /// The title the trial strips give an entry before its own text is set.
 pub const TRIAL_ENTRY: u32 = 0xC1_04E1_06;
+/// Create Game's Race Mode Options (#748): who may join the game, open on this network or with its join code.
+pub const LOBBY_ACCESS: u32 = 0xC1_04E1_08;
+pub const LOBBY_OPEN: u32 = 0xC1_04E1_09;
+pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -358,6 +362,9 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         REMOVED_PLAYER => "Removed Player",
         TIME_TRIALS => "Time Trials",
         TRIAL_ENTRY => "Time Trial",
+        LOBBY_ACCESS => "Access",
+        LOBBY_OPEN => "Open",
+        LOBBY_BY_CODE => "Join Code",
         _ => return None,
     })
 }

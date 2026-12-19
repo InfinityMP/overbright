@@ -1,6 +1,6 @@
 use crate::frontend::fe_ids;
 use crate::frontend::career::CareerData;
-use crate::frontend::options::{Row, draw_rows};
+use crate::frontend::options::{Kind, LOBBY_ACCESS, LOBBY_BY_CODE, LOBBY_OPEN, Row, RowId, Value, draw_rows};
 use crate::frontend::quick_race::race_setup::*;
 use crate::frontend::screens::QrMode;
 use ob_core::input::Key;
@@ -32,6 +32,66 @@ pub struct QrOptions {
     /// The host's pick of an online race: only the rows an online race has (direction and laps), shown as for a
     /// record with Lap KO off. Never set outside the online pick.
     pub online: bool,
+    /// Create Game's Race Mode Options (#748): the online rows with Access first and Maximum Players last, titled
+    /// "Race Mode Options" as the original's LAN Create Game (observed under Wine, docs/notes/front-end/lan-online-flow.md
+    /// frame 10). Never set outside Create Game.
+    pub lobby: Option<LobbyRows>,
+}
+
+/// Create Game's own values (not in the Quick Race record): who may join, and how many players the game takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LobbyRows {
+    pub by_code: bool,
+    /// 2 to [`LOBBY_MAX_PLAYERS`].
+    pub max_players: u8,
+}
+
+/// The most players a lobby game takes (the room's limit, ob-net-proto's `MAX_ROOM_PLAYERS`).
+pub const LOBBY_MAX_PLAYERS: u8 = 8;
+/// "Maximum Players" (the original's Race Mode Options row label).
+pub const MAXIMUM_PLAYERS: u32 = 0xA409_67B0;
+/// "Race Mode Options" (the original's LAN Create Game options title).
+pub const RACE_MODE_OPTIONS: u32 = 0x2454_48DB;
+
+impl Default for LobbyRows {
+    /// Open, four players (the original's Maximum Players default, frame 10).
+    fn default() -> LobbyRows {
+        LobbyRows { by_code: false, max_players: 4 }
+    }
+}
+
+impl LobbyRows {
+    /// Access, then the race's rows, then Maximum Players (the original's order: Password protected?, Track Direction,
+    /// Laps, Maximum Players).
+    pub fn rows(self, race: Vec<Row>) -> Vec<Row> {
+        let cycle = |id, label, value| Row { id, label, kind: Kind::Cycle, value: Some(value), enabled: true };
+        let mut v = vec![cycle(
+            RowId::LobbyAccess,
+            LOBBY_ACCESS,
+            Value::Label(if self.by_code { LOBBY_BY_CODE } else { LOBBY_OPEN }),
+        )];
+        v.extend(race);
+        v.push(cycle(RowId::LobbyMaxPlayers, MAXIMUM_PLAYERS, Value::Owned(self.max_players.to_string())));
+        v
+    }
+
+    /// Left / Right on one of its rows: Access toggles, Maximum Players steps 2 to 8 and wraps. False for another row.
+    pub fn change(&mut self, id: RowId, right: bool) -> bool {
+        match id {
+            RowId::LobbyAccess => self.by_code = !self.by_code,
+            RowId::LobbyMaxPlayers => {
+                let n = self.max_players.clamp(2, LOBBY_MAX_PLAYERS);
+                self.max_players = match (right, n) {
+                    (true, LOBBY_MAX_PLAYERS) => 2,
+                    (true, n) => n + 1,
+                    (false, 2) => LOBBY_MAX_PLAYERS,
+                    (false, n) => n - 1,
+                };
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// Rows shown at once (the option list's default).
@@ -41,7 +101,7 @@ impl QrOptions {
     /// On the first enabled row (0x539660(0)).
     pub fn new(mode: QrMode, rows: &[Row], now: f32) -> QrOptions {
         let selected = rows.iter().position(|r| r.enabled).unwrap_or(0);
-        QrOptions { mode, selected, top: 0, opened: now, moved: now, left: None, blink: None, online: false }
+        QrOptions { mode, selected, top: 0, opened: now, moved: now, left: None, blink: None, online: false, lobby: None }
     }
 
     /// The options of an online race pick: the same screen with the rows an online race has (see [`online_rows`]).
@@ -49,10 +109,17 @@ impl QrOptions {
         QrOptions { online: true, ..QrOptions::new(mode, rows, now) }
     }
 
+    /// Create Game's Race Mode Options: the online rows with Access and Maximum Players; the focus on Access.
+    pub fn new_lobby(mode: QrMode, lobby: LobbyRows, now: f32) -> QrOptions {
+        QrOptions { online: true, lobby: Some(lobby), ..QrOptions::new(mode, &[], now) }
+    }
+
     /// The rows now shown for the record `r` (of the track `data` has).
     pub fn rows(&self, data: &CareerData, r: &QrRecord, open: bool) -> Vec<Row> {
         let ty = race_type(self.mode);
-        if self.online {
+        if let Some(lobby) = self.lobby {
+            lobby.rows(online_rows(ty, data.tracks.get(&r.track), open, r))
+        } else if self.online {
             online_rows(ty, data.tracks.get(&r.track), open, r)
         } else {
             rows(ty, data.tracks.get(&r.track), open, r)
@@ -92,7 +159,10 @@ impl QrOptions {
             }
             Key::Left | Key::Right => {
                 if let Some(row) = rows.get(self.selected).filter(|r| r.enabled) {
-                    change(row.id, ty, r, key == Key::Right);
+                    let right = key == Key::Right;
+                    if !self.lobby.as_mut().is_some_and(|l| l.change(row.id, right)) {
+                        change(row.id, ty, r, right);
+                    }
                     self.blink = Some((key == Key::Right, now));
                 }
                 QrOptionsKey::None
@@ -112,9 +182,11 @@ impl QrOptions {
                 state.hidden.insert(o.hash);
             }
         }
-        state
-            .text
-            .insert(fe_ids::UI_MAIN_TITLE, assets.strings.get(0x4759_7606).unwrap_or("Quick Race Game Options").to_string());
+        let title = match self.lobby {
+            Some(_) => assets.strings.get(RACE_MODE_OPTIONS).unwrap_or("Race Mode Options"),
+            None => assets.strings.get(0x4759_7606).unwrap_or("Quick Race Game Options"),
+        };
+        state.text.insert(fe_ids::UI_MAIN_TITLE, title.to_string());
         state.hidden.insert(0x4FD2_8546);
         // The list's masters only place the rows.
         state.hidden.insert(fe_ids::TITLE_MASTER);

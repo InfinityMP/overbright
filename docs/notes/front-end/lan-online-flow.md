@@ -152,6 +152,18 @@ UI_Main  --LAN-->  UI_PC_LAN_ServerSelect  --Back-->  UI_Main
 - **Inferred**: these are the Quick Race packages run in online mode (`UI_OLCreateGame.fng` is in FrontB
   and not traced). Race Breaker is 0x850099 (traced, [formats](../../formats/career-2.md), NetRace_Setup).
 - **Open**: the error path OL_MSG_GAMEROOM_ERROR_CREATING_GAME (0xAB13CAE4, pushed at 0x4E47C6).
+- **Overbright** (#748, `src/bin/game/menus/lan_create.rs`): the lobby's Create Game runs the first-use notice (#746, once
+  per profile), then UI_PC_LAN as the name box with its title "Game name" (the original's string 0xFD820BF3; the field
+  0x5B9D88B9 starts with the online name, its cursor image 0x557FE993 hidden for a "_" caret), then the Quick Race mode
+  strip, track list and options with the LAN titles the frames show: "Race Mode Select" (0x47B276EF), "Track Select"
+  (0x766A0EDF), "Race Mode Options" (0x245448DB). Changed, by the issue's spec: the strip offers Circuit, Sprint, URL and
+  Street X (Drag and Drift come with #753; the original also lists Underground Racing League and Outrun); the options are
+  **Access** (Open / Join Code, one row for the original's three password rows: the code's secret is made by the game),
+  Track Direction and Laps as Quick Race has them, and **Maximum Players** (2 to 8, 4 first, as frame 10); Collision
+  Detection, Car Performance Restrictions and Race Breaker are left out (an online race has none of them). Continue
+  checks the game as the server does (the track in this game and running the mode and direction, laps for the mode, 2 to
+  8 players, the name) and refuses what fails with a one-button dialog over the options. **Inferred**: the original's
+  name box shows its cursor only while editing.
 
 ### 6. Game room, host and client (`PC_OL_GameRoom.fng` with `UI_OLGameRoom_host.fng` / `_client.fng`)
 

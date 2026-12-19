@@ -102,6 +102,11 @@ impl Game {
             Action::QrMode(screens::QrMode::FreeRun) => self.quick_car_select(None),
             // Quick Race modes → the track list of that kind.
             Action::QrMode(m) => match self.quick_track_select(m, now) {
+                // Create Game's Track Select (#748).
+                Some(mut qr) if self.lan_creating() => {
+                    qr.title = Some(self.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
+                    Mode::Menu(Menu::QuickRace(qr))
+                }
                 Some(qr) => Mode::Menu(Menu::QuickRace(qr)),
                 None => self.icon_menu(kind),
             },

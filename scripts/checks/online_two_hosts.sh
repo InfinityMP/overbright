@@ -64,8 +64,9 @@
 #   routers          the routers themselves: the cone one keeps port 5555 to two destinations, the symmetric one does
 #                    not, and an unsolicited datagram from another echo port is dropped by both
 #   lan-lobby        the LAN tab's lobby (#747), two native games on this machine over loopback (no containers): with
-#                    online play on, one creates a game in the lobby, the other's lobby lists it (name, type, racers,
-#                    course), joins it from the list with its code, leaves, and joins again by Join code alone; the host's
+#                    online play on, one creates a game in the lobby through Create Game's screens (#748: the name
+#                    "Friday Sprint" typed, Sprint, six players, by join code), the other's lobby lists it (name, type,
+#                    racers out of six, course, the lock), joins it from the list with its code, leaves, and joins again by Join code alone; the host's
 #                    own list then counts both racers and names no joiner (--flow lan-lobby; UDP 27020 and 27021 must be
 #                    free on this machine, else a FAIL with its reason)
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
@@ -850,7 +851,7 @@ run_socket_trace() {
 run_lan_lobby() {
   local name=lan-lobby d=$O/lan-lobby; N=$((N + 1))
   mkdir -p "$d/host" "$d/guest"
-  say "$name: a game created in one game's lobby is listed in another's, joined from the list and by Join code"
+  say "$name: a game created through Create Game in one game's lobby is listed in another's, joined from the list and by Join code"
   [ -x "$NATIVE_GAME" ] || { fail "$name" "no native game: $NATIVE_GAME"; return; }
   local busy; busy=$(ss -Huln 2>/dev/null | awk '{print $5}' | grep -E ':(27020|27021)$' | tr '\n' ' ')
   [ -z "$busy" ] || { fail "$name" "UDP 27020/27021 in use on this machine ($busy): the lobby uses the game's own ports"; return; }
@@ -861,7 +862,8 @@ run_lan_lobby() {
       NFSU2_AUDIO_HOST=none NFSU2_CACHE_DIR="$g/cache" XDG_DATA_HOME="$g/data" RUST_LOG=info \
       OVERBRIGHT_ONLINE_ON=1 OVERBRIGHT_ONLINE_NAME="$who" OVERBRIGHT_ONLINE_IDENTITY="$g/id/host.id" \
       OVERBRIGHT_ONLINE_SESSION="$g/id/online-session.txt" OVERBRIGHT_ONLINE_CONNECTION="$g/id/connection.txt" \
-      OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROLE="$r" OB_LOBBY_CODE_FILE="$code" OB_LOBBY_EXPECT=Host \
+      OVERBRIGHT_ONLINE_ADVERTISE=127.0.0.1 OB_LOBBY_ROLE="$r" OB_LOBBY_CODE_FILE="$code" OB_LOBBY_EXPECT="Friday Sprint" \
+      OB_LOBBY_CREATE="Friday Sprint|sprint|6|code" \
       OB_LOBBY_REPORT="$g/report.txt" OB_LOBBY_TIMEOUT="${LOBBY_TIMEOUT:-90}" \
       timeout 300 "$HERE/home_mask.sh" run "$g/mask" "$NATIVE_GAME" --flow lan-lobby > "$g/log.txt" 2>&1 &
   }
@@ -874,14 +876,14 @@ run_lan_lobby() {
   [ "$hrc" = 0 ] || why+=("the host's game ended with $hrc ($(kv "$hr" error) $d/host/log.txt)")
   [ "$grc" = 0 ] || why+=("the guest's game ended with $grc ($(kv "$gr" error) $d/guest/log.txt)")
   [ -f "$hr" ] && [ -f "$gr" ] || why+=("a report is missing")
-  [[ "$(kv "$hr" staged)" == Host\|Circuit\|* ]] || why+=("the host's lobby game: $(kv "$hr" staged)")
-  [[ "$(kv "$gr" guest_row0)" == Host\|*\|1/4\|*\|false ]] || why+=("the guest's list: $(kv "$gr" guest_row0)")
+  [[ "$(kv "$hr" staged)" == "Friday Sprint|Sprint|"*"|6|Code" ]] || why+=("the host's lobby game: $(kv "$hr" staged)")
+  [[ "$(kv "$gr" guest_row0)" == "Friday Sprint|Sprint|1/6|"*"|true" ]] || why+=("the guest's list: $(kv "$gr" guest_row0)")
   [ "$(kv "$hr" notice)" = 1 ] || why+=("the host's Create Game did not show the first-use notice first")
   [ "$(kv "$gr" notice)" = 1 ] || why+=("the guest's first join did not show the first-use notice first")
   [ "$(kv "$gr" joined_from_list)" = 2 ] || why+=("not joined from the list")
   [ "$(kv "$gr" joined_by_code)" = 2 ] || why+=("not joined by Join code")
   [ "$(kv "$hr" rejoined)" = 2 ] || why+=("the host did not see the guest come back")
-  [[ "$(kv "$hr" host_row0)" == Host\|*\|2/4\|* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
+  [[ "$(kv "$hr" host_row0)" == "Friday Sprint|"*"|2/6|"* ]] || why+=("the host's own list: $(kv "$hr" host_row0)")
   grep -q 'Guest' <(grep -E '^(host|guest)_row' "$hr" "$gr") && why+=("a joiner's name is listed")
   local v
   for v in host guest; do

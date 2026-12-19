@@ -173,13 +173,8 @@ impl Game {
                     l.notice = None;
                 }
             }
-            LobbyAction::Create => {
-                let o = self.lan_lobby_dialog(lobby, LanPage::Choose, now);
-                if o.page == LanPage::Choose {
-                    o.create = true;
-                    self.lan_online_host();
-                }
-            }
+            // Create Game's screens (#748): the notice when due, the name box, the race, the options.
+            LobbyAction::Create => self.lan_create_open(lobby, now),
             LobbyAction::JoinCode => {
                 self.lan_lobby_dialog(lobby, LanPage::Code, now);
             }

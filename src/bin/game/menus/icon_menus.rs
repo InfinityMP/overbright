@@ -61,7 +61,13 @@ impl Game {
             MenuKind::QrMode => {
                 let mut options = screens::QR_MODE_MENU.to_vec();
                 // Clone extra: with no mod supplying a preset the strip is the original's seven.
-                if self.online_play.picking {
+                if self.lan_creating() {
+                    // Create Game (#748): Race Mode Select, the modes a lobby game races.
+                    options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::menus::lan_create::lobby_mode(m)));
+                    let title = self.label(crate::menus::lan_create::RACE_MODE_SELECT, "Race Mode Select");
+                    let m = IconMenu::new(kind.package(), Some(&title), options, now);
+                    return Mode::Menu(Menu::Icons(m, kind));
+                } else if self.online_play.picking {
                     // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
                 } else {

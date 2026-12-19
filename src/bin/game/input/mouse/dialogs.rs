@@ -106,7 +106,8 @@ impl Game {
         let text_entry = self.settings.enh.pad.text_entry;
         let Mode::Menu(Menu::LanOnline(l)) = &self.mode else { return Ok(()) };
         let page = l.page;
-        if page == crate::menus::lan_online::LanPage::Code
+        let name = page == crate::menus::lan_online::LanPage::Name;
+        if matches!(page, crate::menus::lan_online::LanPage::Code | crate::menus::lan_online::LanPage::Name)
             && let Some(keys) = &l.field.keys
         {
             let at = keys.key_at(p);
@@ -123,6 +124,14 @@ impl Game {
                 }
                 None if c.m.pressed && !over => l.field.keys = None,
                 None => {}
+            }
+            return Ok(());
+        }
+        // Create Game's name box (#748): no buttons of its own (the help bar's Back and Continue take clicks); a click
+        // shows the on-screen keys, as on the profile name box.
+        if name {
+            if c.m.pressed && text_entry {
+                self.lan_online_toggle_keys();
             }
             return Ok(());
         }

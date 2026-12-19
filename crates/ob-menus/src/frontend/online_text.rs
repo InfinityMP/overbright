@@ -54,6 +54,16 @@ pub const KEYS: &[&str] = &[
     "dialog.no_game",
     "dialog.code",
     "dialog.code_for",
+    "create.name_empty",
+    "create.name_glyphs",
+    "create.refused",
+    "create.no_track",
+    "create.not_for_mode",
+    "create.no_reverse",
+    "create.mode",
+    "create.laps",
+    "create.players",
+    "create.other",
 ];
 
 #[cfg(test)]

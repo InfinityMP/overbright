@@ -257,6 +257,15 @@ impl Game {
                 }
                 keys_open = m.osk.is_some();
             }
+            // Create Game's name box (#748), as the profile name box: Select shows the on-screen keys (the setting on).
+            if self.settings.enh.pad.text_entry
+                && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l))
+                    if l.page == crate::menus::lan_online::LanPage::Name && l.field.keys.is_none())
+                && codes.iter().any(|k| matches!(k, KeyCode::Enter | KeyCode::NumpadEnter))
+            {
+                self.lan_online_toggle_keys();
+                codes.retain(|k| !matches!(k, KeyCode::Enter | KeyCode::NumpadEnter));
+            }
             // The LAN tab's join code box, with the keys up: the top button erases (as in the name box).
             if self.settings.enh.pad.text_entry
                 && matches!(&self.mode, Mode::Menu(Menu::LanOnline(l)) if l.field.keys.is_some())

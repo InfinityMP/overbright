@@ -171,6 +171,8 @@ pub(crate) struct OnlinePlay {
     pub(crate) lan_search: Option<std::sync::mpsc::Receiver<Result<Vec<ob_net::discovery::FoundGame>, String>>>,
     /// The lobby game Create Game set up, waiting for the hosted room to name this game the host (#747).
     pub(crate) lobby_setup: Option<ob_net_proto::LobbySetup>,
+    /// Create Game's screens are up (#748): the name, the options' own rows, the lobby to return to.
+    pub(crate) create: Option<crate::menus::lan_create::CreateGame>,
 }
 
 impl OnlinePlay {
@@ -498,6 +500,7 @@ impl Game {
     /// the options (laps, direction) follow as in Quick Race.
     pub(crate) fn online_pick_open(&mut self) {
         self.online_play.picking = true;
+        self.online_play.create = None;
         self.mode = self.icon_menu(MenuKind::QrMode);
     }
 
