@@ -187,7 +187,7 @@ impl Game {
         let mut leave = stay.clone();
         leave.leaving = true;
         let text = if host {
-            self.label(LEAVE_HOST, "Leaving this room now will end this game session. Are you sure you want to leave?")
+            self.label(LEAVE_HOST, "This ends the game session for everybody. Leave the room?")
         } else {
             self.label(LEAVE_GUEST, "Are you sure you want to exit this game session?")
         };
