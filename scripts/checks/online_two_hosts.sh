@@ -63,7 +63,8 @@
 #                    opened automatically and the join code made by hand still races
 #   routers          the routers themselves: the cone one keeps port 5555 to two destinations, the symmetric one does
 #                    not, and an unsolicited datagram from another echo port is dropped by both
-#   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair), with two
+#   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
+#                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
 # Nothing is skipped: a case that cannot run (no netem, no tool, no network range) is a FAIL with its reason, because a
 # skipped network case proves nothing. A passing run needs every selected case to PASS.
@@ -846,8 +847,17 @@ run_socket_trace() {
   grep -q 'exited normally' "$d/off.txt" || why+=("the traced game did not run to its end ($d/off.txt)")
   [ "$off" = 0 ] || why+=("online off made $off socket call(s): $(grep -m3 '^SOCKETCALL' "$d/off.txt" | tr '\n' ' ')")
   "$HERE/home_mask.sh" verify "$d/mask-off" > "$d/mask-off-verify.txt" 2>&1 || why+=("the traced game wrote into the player's folders")
+  # The career segment with online off (#784: races of each kind, an outrun, shops, the garage, a car lot, a sponsor,
+  # scenes, SMS, a shoot, a World Map jump, autosaves): no socket either.
+  gcmd=("$HERE/home_mask.sh" run "$d/mask-career" gdb -q -batch -x "$O/socktrace.gdb" --args)
+  env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE XDG_RUNTIME_DIR="$O/xdg" "${genv[@]}" NFSU2_CACHE_DIR="$d/cache-off" \
+    XDG_DATA_HOME="$d/career-data" NFSU2_CAREER_HZ=60 timeout "${TRACE_TIMEOUT:-300}" "${gcmd[@]}" "$NATIVE_GAME" --flow career > "$d/career.txt" 2>&1
+  local career; career=$(grep -c '^SOCKETCALL' "$d/career.txt")
+  grep -q 'exited normally' "$d/career.txt" || why+=("the traced career segment did not run to its end ($d/career.txt)")
+  [ "$career" = 0 ] || why+=("the career segment with online off made $career socket call(s): $(grep -m3 '^SOCKETCALL' "$d/career.txt" | tr '\n' ' ')")
+  "$HERE/home_mask.sh" verify "$d/mask-career" > "$d/mask-career-verify.txt" 2>&1 || why+=("the traced career segment wrote into the player's folders")
   if [ ${#why[@]} = 0 ]; then
-    say "$name: PASS (online off: $off socket calls; witnesses: planted socket $planted, planted socketpair $planted2, online on $on)"
+    say "$name: PASS (online off: $off socket calls, career segment $career; witnesses: planted socket $planted, planted socketpair $planted2, online on $on)"
   else
     fail "$name" "$(IFS=';'; echo "${why[*]}")"
   fi

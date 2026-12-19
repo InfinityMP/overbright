@@ -82,10 +82,26 @@ impl Game {
         self.span(secs, true, &mut each)
     }
 
+    /// [`Game::advance_for_each`] for a span given exactly in the tick
+    /// clock's units (`frame_clock::UNITS` a second): a drawn frame of a
+    /// display schedule (1/200 s = 180 units) with no float rounding to
+    /// carry, so a long run's frames never drift by a unit.
+    pub(crate) fn advance_units_each(
+        &mut self,
+        units: i64,
+        mut each: impl FnMut(&mut Game, f32) -> Result<()>,
+    ) -> Result<u32> {
+        self.span_units(units, false, &mut each)
+    }
+
     /// The ticks of `secs`: the world update (`full`: `Game::step`), then
     /// `each`.
     fn span(&mut self, secs: f32, full: bool, each: &mut dyn FnMut(&mut Game, f32) -> Result<()>) -> Result<u32> {
         let units = self.pacing.cadence.units_of_secs(secs);
+        self.span_units(units, full, each)
+    }
+
+    fn span_units(&mut self, units: i64, full: bool, each: &mut dyn FnMut(&mut Game, f32) -> Result<()>) -> Result<u32> {
         self.pacing.frame_began = std::time::Instant::now();
         let mut f = self.pacing.cadence.begin(units);
         let mut n = 0;

@@ -27,6 +27,9 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
     if what == "online" {
         return online::flow_online(game);
     }
+    if what == "career" {
+        return super::playthrough::flow_career(game);
+    }
     if what == "parity" {
         let plan = std::env::args().nth(3).context("--flow parity <plan> (tools/parity/parity.py writes it)")?;
         return parity::flow_parity(game, &plan);
@@ -52,7 +55,7 @@ pub(crate) fn flow(game: &mut Game, what: &str) -> Result<()> {
                 | "scenes"
                 | "movie"
         ),
-        "flows: newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes, movie"
+        "flows: career, newcareer, soak, dday, resume, engine, lift, racelines, intro_nag, rain, outrun, firstrace, firstdrag, postrace, menus, garage, scenes, movie"
     );
     if let Some(r) = super::rate::name() {
         println!("rate run: schedule {r}");

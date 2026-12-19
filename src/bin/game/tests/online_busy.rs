@@ -40,10 +40,10 @@ fn career_sprint(g: &Game) -> usize {
 }
 
 /// The room the guest is in while it races its career: the server, the host and the third player.
-struct Room {
-    server: ob_server::ServerHandle,
-    ann: Bot,
-    cid: Bot,
+pub(super) struct Room {
+    pub(super) server: ob_server::ServerHandle,
+    pub(super) ann: Bot,
+    pub(super) cid: Bot,
     setup: RaceSetup,
 }
 
@@ -58,7 +58,7 @@ struct BotRace {
 }
 
 impl Room {
-    fn open() -> Room {
+    pub(super) fn open() -> Room {
         let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
         s.config.countdown_us = 600_000;
         s.config.load_timeout_us = 3_000_000;
@@ -75,7 +75,7 @@ impl Room {
         Room { server, ann, cid, setup: RaceSetup { mode: RaceMode::Sprint, track: 0, laps: 1, options: 0 } }
     }
 
-    fn pump(&mut self) {
+    pub(super) fn pump(&mut self) {
         self.ann.pump(Some(&car_at(5.0)));
         self.cid.pump(Some(&car_at(9.0)));
     }
@@ -260,7 +260,7 @@ fn a_career_sprint_with_a_room_attached_ends_as_offline_at_30_60_120_and_200_fps
 
 impl Room {
     /// Lets the guest's old connection go (its game was dropped) before the next run joins with the same name.
-    fn server_forget_guest(&mut self) {
+    pub(super) fn server_forget_guest(&mut self) {
         let end = Instant::now() + Duration::from_secs(20);
         while Instant::now() < end && self.ann.net.player_count() != 2 {
             self.pump();
