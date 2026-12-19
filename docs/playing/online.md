@@ -149,8 +149,20 @@ the LAN tab is the original's, and the game opens no connection.
 The arrow keys, the d-pad and the mouse move between the buttons and the list (Down goes into the list, Up from its top
 back to the buttons); **Select** / Enter or a click presses a button or picks a game; the wheel scrolls the list.
 
+Good to know in the lobby:
+
+- **Codes**: a wrong code is refused with a message; after three wrong codes from your address the host tells you how
+  long to wait ([When something does not work](#when-something-does-not-work)). A game with another online version is
+  refused with a message that says which side is older. A full room says "the room is full (8 players at most)", and a
+  host that has gone away shows as a stale row, then drops off the list.
+- **Busy players**: if you are in a career race, a shop or a scene when the host starts a race, you sit that one out: a
+  note says why, your career carries on as offline, and the host and the others see who is busy and why
+  ([Join a game](#join-a-game)). Event Results lists those players below the racers with what they were doing.
+- **Online off**: with Online play off the LAN tab is the original's own server search: no lobby, no Create Game, nothing
+  stored and no network connection.
+
 There is **one session at a time**, whichever entry started it. If the launcher's Play already started your game as host
-or joiner, the LAN tab shows that and Host Game and Join Game are refused; if you started one in the LAN tab, the
+or joiner, the LAN tab shows that and Create Game and Join Game are refused, naming who holds the session; if you started one in the LAN tab, the
 launcher's Online page shows it ("A game started from the game menu is hosting a game") and its Play starts the game
 without hosting or joining. Leave the game first to start another. The session is released when the game ends; a game that
 crashed is let go of after ten seconds.
