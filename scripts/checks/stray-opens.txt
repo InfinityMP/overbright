@@ -103,6 +103,7 @@ src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tab
 crates/ob-net/src/chat_log.rs	1	own data: the chat log the player switched on (Keep chat log, #757), appended in the game's data folder; nothing is opened while it is off
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
+crates/ob-net/src/server_choice.rs	2	own data: the Online tab's remembered server, profile per server and server-key pins (online-choices.txt beside online.txt), read and written only when the player connects to a listed server with online play on
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)

@@ -35,6 +35,7 @@ pub mod punch;
 pub mod query;
 pub mod relay;
 pub mod rendezvous;
+pub mod server_choice;
 pub mod session;
 pub mod portmap;
 pub mod status;

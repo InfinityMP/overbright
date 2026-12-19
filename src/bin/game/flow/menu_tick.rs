@@ -50,6 +50,9 @@ impl Game {
         if self.online_play.lan_search.is_some() {
             self.lan_lobby_poll();
         }
+        if matches!(self.mode, Mode::Menu(Menu::OnlineServer(_))) {
+            self.online_server_poll();
+        }
         if matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             self.lan_room_tick();
         } else if self.lan_room_editing() {

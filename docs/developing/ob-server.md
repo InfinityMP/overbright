@@ -125,6 +125,13 @@ burst, then 1,800 a minute. Per key: 10 submissions in a burst, then 60 an hour,
   protocol's own cap is 16 MiB); at most 32 runs are received at once in all, so held bytes stay bounded. The hello
   and the sign-in must come within 10 s; a signed-in connection silent for 60 s is closed.
 - **Launcher.** The Online page lists servers and drives `ob_net::verified::probe` (connect, pin, sign in) on a worker only when the player presses Test; `KeyStore::export` and `delete` back the page's Export and Delete.
+- **Game, Online tab (#768).** The Servers screen's Connect hands a row to `Game::online_server_connect`
+  (`src/bin/game/menus/online_server.rs`): one `ob_net::verified::probe` without sign-in on a worker, then
+  `ob_net::server_choice::key_check` against the pin in force (the launcher's `@CERT`, or the game's own pin from
+  `online-choices.txt` while the launcher still passes the pin it replaced). A changed key is a blocking dialog (Connect
+  anyway / Back, Back focused); Choose profile follows `server_choice::profile_step`; then `KeyStore::key_for` and the
+  hand-over `Game::online_server_entered` (the Server Lobby, #769). The launcher applies the game's pins when it reads
+  `online.txt` (`online::apply_game_pins`).
 - **Online off.** Nothing of this runs in the game: the game links `ob-server` without its `store` feature, opens no
   verified-play connection and reads or makes no key (`ob_net::player_key::key_store_uses()`, checked by the game's
   Online-off tests beside `network_attempts()`).

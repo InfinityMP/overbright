@@ -2577,7 +2577,14 @@ impl Env for RealEnv {
             std::io::Read::read_to_end(&mut std::io::Read::take(f, super::servers::FILE_MAX + 1), &mut buf).map(|_| buf)
         });
         match read {
-            Ok(b) if b.len() as u64 <= super::servers::FILE_MAX => super::online::OnlinePrefs::parse(&String::from_utf8_lossy(&b)),
+            Ok(b) if b.len() as u64 <= super::servers::FILE_MAX => {
+                let mut p = super::online::OnlinePrefs::parse(&String::from_utf8_lossy(&b));
+                // A server key the game's Online tab pinned (its first contact, or Connect anyway, #768) is the pin in force.
+                if p.on {
+                    super::online::apply_game_pins(&mut p, &ob_net::server_choice::Remembered::load(&super::dirs::data_dir()));
+                }
+                p
+            }
             _ => Default::default(),
         }
     }
