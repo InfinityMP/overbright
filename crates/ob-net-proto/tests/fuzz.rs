@@ -1372,6 +1372,56 @@ fn looks_are_capped_validated_and_fit_a_frame() {
     }
 }
 
+/// Look messages as frames and as hostile input (#791): an oversize part list in either direction, parts the receiver
+/// does not know (any hash, a slot the sender's table may not have) and every cut of both look messages. The decoder
+/// refuses what breaks a rule and nothing else: a hash it cannot judge is the receiving game's to fall back from.
+#[test]
+fn look_frames_oversize_unknown_and_truncated() {
+    use limits::*;
+    let up = |l: &CarLook| postcard::to_stdvec(&ClientMsg::SetLook(l.clone())).unwrap();
+    let down = |l: &CarLook| postcard::to_stdvec(&ServerMsg::Look { player: 9, look: l.clone() }).unwrap();
+    // A part list of any length past the table is refused in both directions, and as a frame it is cut or refused by
+    // the size cap before any decoder counts its parts.
+    for n in [MAX_LOOK_PARTS + 1, 256, 1000, 5000, 100_000] {
+        let l = CarLook { car: 1, parts: (0..n as u32).map(|i| LookPart { slot: (i % 170) as u8, hash: i }).collect(), perf: [0; 3] };
+        let (u, d) = (up(&l), down(&l));
+        assert!(decode_control::<ClientMsg>(&u).is_err(), "{n} parts up");
+        assert!(decode_control::<ServerMsg>(&d).is_err(), "{n} parts down");
+        if u.len() > MAX_CONTROL {
+            assert!(encode_control(&ClientMsg::SetLook(l.clone())).is_err(), "{n} parts: not encodable past the cap");
+            let mut r = FrameReader::new();
+            r.push(&((MAX_CONTROL + 1) as u16).to_le_bytes());
+            r.push(&u[..MAX_CONTROL + 1]);
+            assert_eq!(r.next_frame(), Err(FrameError::Oversize), "{n} parts: the frame header past the cap");
+        }
+    }
+    // Unknown parts: hashes and cars no game has are numbers like any other; the decoder passes them on unchanged.
+    for (car, hash) in [(0u16, 0u32), (u16::MAX, u32::MAX), (4242, 0xDEAD_BEEF)] {
+        let l = CarLook { car, parts: vec![LookPart { slot: 0, hash }, LookPart { slot: MAX_LOOK_PARTS as u8 - 1, hash: !hash }], perf: [u32::MAX, u32::MAX, 0xF] };
+        assert_eq!(decode_control::<ClientMsg>(&up(&l)).unwrap(), ClientMsg::SetLook(l.clone()));
+        assert_eq!(decode_control::<ServerMsg>(&down(&l)).unwrap(), ServerMsg::Look { player: 9, look: l });
+    }
+    // Truncated: every cut of the fullest look and of a short one, in both directions, never decodes (and never panics).
+    for l in [full_look(), CarLook { car: 3, parts: vec![LookPart { slot: 7, hash: 0x1234_5678 }], perf: [1, 2, 3] }] {
+        let (u, d) = (up(&l), down(&l));
+        for cut in 0..u.len() {
+            assert!(decode_control::<ClientMsg>(&u[..cut]).is_err(), "up cut at {cut}");
+        }
+        for cut in 0..d.len() {
+            assert!(decode_control::<ServerMsg>(&d[..cut]).is_err(), "down cut at {cut}");
+        }
+        // And as a stream: a frame cut anywhere is not a frame yet, and what comes after completes it.
+        let framed = encode_control(&ClientMsg::SetLook(l.clone())).unwrap();
+        for cut in 0..framed.len() {
+            let mut r = FrameReader::new();
+            r.push(&framed[..cut]);
+            assert_eq!(r.next_frame(), Ok(None), "frame cut at {cut}");
+            r.push(&framed[cut..]);
+            assert_eq!(decode_control::<ClientMsg>(&r.next_frame().unwrap().unwrap()).unwrap(), ClientMsg::SetLook(l.clone()));
+        }
+    }
+}
+
 /// Player challenges (version 6, #778): enumerated rows only, so every value out of range is refused by the decoder:
 /// the laps of the mode, an unknown mode, direction, refusal, end or verdict, challenge 0, a bool that is not 0 or 1,
 /// cut and lengthened frames, and a variant past version 6's last. The longest challenge message is tiny.

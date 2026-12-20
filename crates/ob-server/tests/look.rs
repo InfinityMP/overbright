@@ -197,6 +197,47 @@ fn hostile_looks_are_strikes_and_reach_nobody() {
     assert!(codec::decode_control::<ClientMsg>(&wire(&ClientMsg::SetLook(CarLook { car: 1, parts: vec![], perf: [0, 0, u32::MAX] }))).is_err());
 }
 
+/// The documented refusal (docs/developing/room-protocol.md, "Tuned cars"): each hostile look is a strike for its
+/// sender and reaches nobody; a flood of them is a kick at `max_strikes`, and the player next to it is untouched.
+#[test]
+fn a_flood_of_hostile_looks_kicks_the_sender_and_only_the_sender() {
+    let mut t = T::new();
+    t.join(1, "ann", 1, ALL);
+    t.join(2, "bob", 2, ALL);
+    t.take(1);
+    t.take(2);
+    let max = t.hub.config().max_strikes;
+    let oversize = wire(&ClientMsg::SetLook(CarLook { car: 1, parts: (0..400u32).map(|i| LookPart { slot: i as u8, hash: i }).collect(), perf: [0; 3] }));
+    let good = wire(&ClientMsg::SetLook(look(1, 5)));
+    let truncated = good[..good.len() - 2].to_vec();
+    let bad = [oversize, truncated];
+    for i in 0..max as usize - 1 {
+        t.raw(1, &bad[i % 2]);
+        assert!(!t.kicked(1), "strike {} is not yet a kick", i + 1);
+    }
+    t.raw(1, &bad[0]);
+    assert!(t.kicked(1), "the {max}th strike is a kick");
+    assert!(t.looks(2).is_empty() && t.hub.look_of(1).is_none(), "no hostile look reached anyone");
+    // Bob, who sent none of it, still says his look and is heard.
+    t.join(3, "cy", 3, ALL);
+    t.take(3);
+    t.ctl(2, ClientMsg::SetLook(look(2, 9)));
+    assert_eq!(t.looks(3), vec![(2, look(2, 9))]);
+}
+
+/// A part the sender's table or the receivers' game does not know is only a number to the server: it is passed on
+/// as sent (the receiving game falls back to the stock part, tested in the game).
+#[test]
+fn unknown_parts_are_passed_on_unchanged() {
+    let mut t = T::new();
+    t.join(1, "ann", 1, ALL);
+    t.join(2, "bob", 2, ALL);
+    t.take(2);
+    let odd = CarLook { car: 1, parts: vec![LookPart { slot: 0, hash: 0xDEAD_BEEF }, LookPart { slot: 0xA9, hash: 0 }], perf: [u32::MAX, u32::MAX, 0xF] };
+    t.ctl(1, ClientMsg::SetLook(odd.clone()));
+    assert_eq!(t.looks(2), vec![(1, odd)]);
+}
+
 #[test]
 fn a_look_from_a_stranger_is_not_a_look_and_everything_sent_decodes() {
     let mut t = T::new();

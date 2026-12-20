@@ -114,6 +114,13 @@
 #                    Server Lobby (--hub): all four listed; game 1 creates a lobby through Create Game's screens, game 2 joins it
 #                    from the list, they chat in the room, mark Ready and race (AI-driven); games 3 and 4 watch the lobby with its
 #                    racers appear and go; each then takes the lobby's Free roam button into the world; before that every game chats in the Server Lobby
+#   server-challenge challenges and boards on ONE server (#781, #991): a single ob-server (shared world, Server Lobby, and its store and
+#                    game folder beside them: challenges and rankings on the same address) with a seeded board, and four games
+#                    (`--flow server-world` with OB_SW_CHALLENGE=1) behind a cone router, a symmetric one, another cone one and on the
+#                    public network, at 30, 200, 60 and 120 fps; each reads Challenges (the trial list with the daily run) and
+#                    Rankings (the same board in all four, its label, an empty board) from the Online Main Menu, enters the
+#                    world, and plays a player challenge with its partner (1 with 2, 3 with 4): the first declined, the second
+#                    accepted, both drive the Sprint, the server's verdict (one winner, named alike by both) ends it in free roam
 #   socket-trace     online off: the game opens no socket (gdb catchpoints on socket/socketpair) in the explore shot
 #                    and in the career segment (--flow career, #784), with two
 #                    witnesses so a blind tracer cannot pass: a planted socket and the game with online on
@@ -153,7 +160,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 O=${1:?usage: online_two_hosts.sh OUTDIR [CASE…]}
 shift
 mkdir -p "$O"; O=$(cd "$O" && pwd)
-CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay test-server routers socket-trace lan-lobby lan-lobby-three lan-discovery server-world server-traffic server-traffic-ghost traffic-measure}
+CASES=${*:-linux-60-144 linux-30-200 circuit-30-200 drift-30-200 url-60-144 streetx-60-120 drag-60-144 wine-60-144 linux-netem three-games nat-blocked nat-forwarded nat-upnp nat-upnp-off nat-cone-punch relay-cone-symmetric relay-symmetric punch-wine lan-short-code rendezvous relay room-relay test-server routers socket-trace lan-lobby lan-lobby-three lan-discovery server-world server-challenge server-traffic server-traffic-ghost traffic-measure}
 ck_need_root
 PODMAN=${PODMAN:-podman}
 ck_need_tools "$PODMAN"
@@ -1171,6 +1178,116 @@ run_server_world() {
   fi
 }
 
+# ---- challenges and boards on one server (#781, #991) ---------------------------------------------------------------------
+# ONE ob-server process answers the lobby, the shared world, the challenges and the rankings on one address (`--store` and
+# `--game-dir` beside `--world --hub`); four games as in server-world (`--flow server-world` with OB_SW_CHALLENGE=1,
+# src/bin/game/dev/flow/server_world.rs `boards_phase` and `challenge_phase`): game 1 behind a cone router at 30 fps,
+# game 2 behind a symmetric one at 200 fps, game 3 behind another cone one at 60 fps, game 4 on the public network at 120.
+# (`--traffic local`: the games stand about for minutes, and shared traffic's removal of a game in a group, #864's open
+# finding, would end this case's world for a reason that is not its subject.) The server's store holds three seeded times for one trial (ob-rv-probe seed-board, before the server starts). Every game
+# reads Challenges (the trial list with the daily run) and Rankings (that board, the label, an empty board) from the Online
+# Main Menu, enters the world, and plays a player challenge with its partner (1 with 2, 3 with 4): the first is declined,
+# the second accepted, both drive the Sprint with the AI racer, the server's verdict reaches both.
+run_server_challenge() {
+  local name=server-challenge d=$O/server-challenge; N=$((N + 1)); reap
+  net_up || { fail "$name" "$NET_WHY"; return; }
+  mkdir -p "$d/store"
+  RV_DIR=${RV_BIN_DIR:-$(dirname "$LINUX_DEV_GAME")}
+  [ -x "$RV_DIR/ob-server" ] && [ -x "$RV_DIR/ob-verify-worker" ] && [ -x "$RV_DIR/ob-rv-probe" ] \
+    || { fail "$name" "no ob-server / ob-verify-worker / ob-rv-probe in $RV_DIR (the container build puts them in dist/linux-dev)"; return; }
+  local sp=27037 why=() pub="10.$NB.0" sctr="ob-online-$$-$N-srv" n trial=tt-4701-f.c3
+  local specs=("1 lc1 cone 30" "2 lc2 symmetric 200" "3 lh cone 60" "4 pub direct 120")
+  CONTAINERS+=("$sctr")
+  say "$name: one ob-server (world, Server Lobby, store and game folder: challenges and rankings on the same address) and four games: cone router 30 fps, symmetric router 200 fps, cone router 60 fps, public network 120 fps; the boards hold three seeded times"
+  "$PODMAN" run --rm --network none -v "$RV_DIR:/ob:ro" -v "$d/store:/store" "$IMG" /ob/ob-rv-probe seed-board /store/runs.db "$trial" BOB:59250:w ANN:61500 CY:61500 > "$d/seed.log" 2>&1 \
+    && grep -q '^SEEDED 3' "$d/seed.log" || { fail "$name" "the board could not be seeded ($d/seed.log)"; return; }
+  "$PODMAN" run --rm --stop-timeout 1 --name "$sctr" --cap-add NET_ADMIN --network "$(net pub):ip=$pub.20" -v "$RV_DIR:/ob:ro" -v "$NFSU2_ROOT:/game:ro" -v "$d/store:/store" "$IMG" \
+    /ob/ob-server --port $sp --advertise $pub.20 --name TestTrack --world --world-capacity 16 --world-instances 2 --hub --traffic local \
+      --store /store/runs.db --game-dir /game --worker /ob/ob-verify-worker --weak-sandbox > "$d/server.log" 2>&1 &
+  rv_wait "$d/server.log" '^join code' 90 || { fail "$name" "the server did not start ($d/server.log)"; return; }
+  grep -q 'challenges and rankings: on' "$d/server.log" || why+=("the server did not say challenges and rankings are on ($d/server.log)")
+  local pids=() spec
+  for spec in "${specs[@]}"; do
+    read -r n lan kind fps <<< "$spec"
+    local g=$d/game$n gnet gw=":"
+    mkdir -p "$g/id"
+    if [ "$lan" = pub ]; then
+      gnet=(--network "$(net pub):ip=$pub.3$n")
+    else
+      router_up "ob-online-$$-$N-r$n" "$pub.4$n" "$lan" "10.$NB.$(LAN_NO "$lan").2" "$kind" \
+        || { fail "$name" "game $n's $kind router did not start (podman logs ob-online-$$-$N-r$n)"; return; }
+      gnet=(--network "$(net "$lan"):ip=10.$NB.$(LAN_NO "$lan").10"); gw="ip route replace default via 10.$NB.$(LAN_NO "$lan").2"
+    fi
+    CONTAINERS+=("ob-online-$$-$N-g$n")
+    "$PODMAN" run --rm --stop-timeout 1 --name "ob-online-$$-$N-g$n" --cap-add NET_ADMIN "${gnet[@]}" \
+      -v "$NFSU2_ROOT:/game:ro" -v "$LINUX_DEV_GAME:/ob/game:ro" -v "$g:/work" \
+      -e NFSU2_ROOT=/game -e NFSU2_CACHE_DIR=/work/cache -e XDG_DATA_HOME=/work/data -e XDG_CONFIG_HOME=/work/config \
+      -e NFSU2_HEADLESS_ONLY=1 -e NFSU2_AUDIO_HOST=none -e RUST_LOG=info \
+      -e OVERBRIGHT_ONLINE_ON=1 -e OVERBRIGHT_ONLINE_NAME="Driver$n" -e OVERBRIGHT_ONLINE_IDENTITY=/work/id/host.id \
+      -e OVERBRIGHT_ONLINE_SESSION=/work/id/online-session.txt -e OVERBRIGHT_ONLINE_CONNECTION=/work/id/connection.txt \
+      -e OB_SW_SERVER="$pub.20:$sp" -e OB_SW_PLAYERS=4 -e OB_SW_FPS="$fps" -e OB_SW_CAREER=0 -e OB_SW_ROLE="" \
+      -e OB_SW_PROFILE="DRIVER$n" -e OB_SW_INDEX="$n" -e OB_SW_CHALLENGE=1 -e OB_SW_BOARD_TRIAL="$trial" \
+      -e OB_SW_HOLD="${SW_HOLD:-8}" -e OB_SW_TIMEOUT="${SW_TIMEOUT:-900}" -e OB_SW_REPORT=/work/report.txt \
+      "$IMG" sh -c "$gw; exec /ob/game --flow server-world" > "$g/log.txt" 2>&1 &
+    pids+=($!)
+  done
+  local p; for p in "${pids[@]}"; do wait "$p"; done
+  stop_ctr "$sctr"
+  local r want_rows="1|BOB|59250|Witnessed;2|ANN|61500|Verified;2|CY|61500|Verified" partner
+  for n in 1 2 3 4; do
+    r=$d/game$n/report.txt
+    [ -f "$r" ] || { why+=("game $n wrote no report ($d/game$n/log.txt)"); continue; }
+    [ "$(kv "$r" done)" = 1 ] || why+=("game $n: $(kv "$r" error) ($d/game$n/log.txt)")
+    # One address: the Online Main Menu offered Challenges and Rankings for the very server the lobby and world are on.
+    [ "$(kv "$r" strip_challenges)" = 1 ] && [ "$(kv "$r" strip_rankings)" = 1 ] || why+=("game $n: the Online Main Menu's strip lacks Challenges or Rankings")
+    awk -v n="$(kv "$r" challenges_trials)" 'BEGIN { exit !(n + 0 >= 2) }' || why+=("game $n: Challenges listed '$(kv "$r" challenges_trials)' trials")
+    [ "$(kv "$r" challenges_daily)" = 1 ] && [ "$(kv "$r" challenges_has_trial)" = 1 ] || why+=("game $n: the list lacks the daily run or $trial")
+    [ "$(kv "$r" board_label)" = "This server only, not verified worldwide" ] || why+=("game $n: the board's label '$(kv "$r" board_label)'")
+    [ "$(kv "$r" board_rows)" = "$want_rows" ] || why+=("game $n: the board's rows '$(kv "$r" board_rows)'")
+    [ "$(kv "$r" board_mine)" = 0 ] || why+=("game $n: a row of the board is marked as this player's own")
+    [ "$(kv "$r" empty_board)" = 1 ] || why+=("game $n: an empty board gave no 'Nobody' dialog")
+    [ "$(kv "$r" boards_back_on_online_main)" = 1 ] || why+=("game $n: Back from Rankings did not return to the Online Main Menu")
+    [ "$(kv "$r" entered)" = 1 ] && [ "$(kv "$r" world_players)" = 4 ] || why+=("game $n did not enter the world with four players")
+    partner=$(kv "$r" challenge_partner)
+    [ "$partner" = "$(case $n in 1) echo 2 ;; 2) echo 1 ;; 3) echo 4 ;; 4) echo 3 ;; esac)" ] || why+=("game $n: partner '$partner'")
+    local notes; notes=$(kv "$r" challenge_notes)
+    if [ "$n" = 1 ] || [ "$n" = 3 ]; then
+      [ "$(kv "$r" challenge_offered)" = 1 ] || why+=("game $n: the pause menu did not offer Challenge")
+      # (a refused try, "busy" while the other game's activity was on its way to the server, is tried again: the notes hold
+      # the decline of the first challenge that went out and the acceptance of the second; "Challenge sent" itself can be
+      # overwritten within one frame by the acceptance of a fast partner)
+      [[ "$notes" == *"DRIVER$partner declined your challenge"* ]] || why+=("game $n: no note that the first challenge was declined: '$notes'")
+      [[ "$notes" == *"Challenge accepted"* ]] || why+=("game $n: no note that the second was accepted: '$notes'")
+    else
+      [ "$(kv "$r" popup_1_from)" = "DRIVER$partner" ] && [ "$(kv "$r" popup_2_from)" = "DRIVER$partner" ] || why+=("game $n: the challenge popups came from '$(kv "$r" popup_1_from)' and '$(kv "$r" popup_2_from)', not DRIVER$partner")
+      [ "$(kv "$r" popup_1_rows)" = "$(kv "$r" popup_2_rows)" ] || why+=("game $n: the two popups' rows differ")
+    fi
+    [[ "$notes" == *"won the challenge"* ]] || why+=("game $n: the server's verdict is not a win for one of the two: '$notes'")
+    [[ "$notes" != *"not counted"* ]] || why+=("game $n: the challenge was not counted: '$notes'")
+    [ "$(kv "$r" challenge_back_in_free_roam)" = 1 ] || why+=("game $n: not back in free roam after the challenge")
+    [ "$(kv "$r" back_on_online_main)" = 1 ] && [ "$(kv "$r" session_ended)" = 1 ] && [ "$(kv "$r" logoff)" = 1 ] || why+=("game $n: Quit to Main Menu and Logoff did not complete")
+  done
+  # Each pair: exactly one winner, named the same by both.
+  local a b ya yb
+  for a in 1 3; do
+    b=$((a + 1))
+    ya=$(kv "$d/game$a/report.txt" challenge_notes); yb=$(kv "$d/game$b/report.txt" challenge_notes)
+    if [[ "$ya" == *"You won the challenge"* ]]; then [[ "$yb" == *"DRIVER$a won the challenge"* ]] || why+=("pair $a/$b: game $a won, game $b's note is '$yb'")
+    elif [[ "$yb" == *"You won the challenge"* ]]; then [[ "$ya" == *"DRIVER$b won the challenge"* ]] || why+=("pair $a/$b: game $b won, game $a's note is '$ya'")
+    else why+=("pair $a/$b: neither game's note says it won ('$ya' / '$yb')"); fi
+  done
+  [ "$(grep -c 'challenge [0-9]*: Won' "$d/server.log")" = 2 ] || why+=("the server logged $(grep -c 'challenge [0-9]*: Won' "$d/server.log") challenge verdicts, not 2 ($d/server.log)")
+  grep -q 'challenge [0-9]*: NotCounted' "$d/server.log" && why+=("the server logged a challenge that was not counted ($d/server.log)")
+  [ "$(grep -c 'enters world' "$d/server.log")" = 4 ] || why+=("the server logged $(grep -c 'enters world' "$d/server.log") entries, not 4")
+  local touched; touched=$(player_touched)
+  [ -z "$touched" ] || why+=("the player's own folders changed: $touched")
+  if [ ${#why[@]} = 0 ]; then
+    say "$name: PASS (one server for lobby, world, challenges and rankings; four games read the same board '$(kv "$d/game1/report.txt" board_rows)' with its label; two player challenges, the first declined and the second accepted and raced at 30/200 and 60/120 fps: '$(kv "$d/game1/report.txt" challenge_notes | cut -c1-120)' / '$(kv "$d/game3/report.txt" challenge_notes | cut -c1-120)')"
+  else
+    fail "$name" "$(IFS=';'; echo "${why[*]}")"
+  fi
+}
+
 # ---- shared traffic with four real games (#864) --------------------------------------------------------------------------
 # ob-server with the shared world and four games (`--flow server-world` with OB_SW_TRAFFIC, src/bin/game/dev/flow/server_world.rs
 # `traffic_phase`), the same network as server-world: game 1 behind a cone router (30 fps), game 2 behind a symmetric one (60 fps),
@@ -1733,6 +1850,7 @@ for c in $CASES; do
     world-16) run_world ;;
     test-server) run_test_server ;;
     server-world) run_server_world ;;
+    server-challenge) run_server_challenge ;;
     server-traffic) run_server_traffic shared ;;
     server-traffic-ghost) run_server_traffic ghost ;;
     traffic-measure) run_traffic_measure ;;

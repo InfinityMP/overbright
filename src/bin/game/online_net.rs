@@ -1882,7 +1882,13 @@ impl Net {
     /// room's own race phase is then not this game's (its go time comes only from the challenge's countdown).
     fn on_challenge(&mut self, ev: ob_net_proto::ChallengeEvent) {
         use ob_net_proto::{ChallengeEvent as E, ChallengeVerdict as V};
-        let known = |id: u32| Some(id) == self.me || self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == id));
+        // A player of this game's room, or of its world instance (a world session has no room: the instance's updates
+        // are the list, #771).
+        let known = |id: u32| {
+            Some(id) == self.me
+                || self.room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == id))
+                || self.world.is_some() && self.told.contains_key(&id)
+        };
         let ok = match ev {
             E::Sent { to, .. } => known(to),
             E::Offered { from, .. } => known(from) && Some(from) != self.me,
@@ -1905,8 +1911,15 @@ impl Net {
         self.live() && self.client.features() & ob_net_proto::features::CHALLENGES != 0
     }
 
-    /// The other players of the room this game can challenge: everybody but this game, as the room lists them.
+    /// The other players of the room or of the world instance this game can challenge (or report): everybody but this
+    /// game, as the room lists them, or, in the shared world (which has no room, #771), the players the instance's
+    /// updates told this game of.
     pub(crate) fn challengeable(&self) -> Vec<u32> {
+        if self.world.is_some() {
+            let mut ids: Vec<u32> = self.told.keys().copied().collect();
+            ids.sort_unstable();
+            return ids;
+        }
         let me = self.me;
         self.room.as_ref().map(|r| r.players.iter().map(|p| p.id).filter(|&id| Some(id) != me).collect()).unwrap_or_default()
     }

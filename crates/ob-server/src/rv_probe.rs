@@ -28,6 +28,12 @@
 //!   ob-rv-probe lan-find PORT SECONDS      asks as the LAN Lobby's Refresh does, once a second for SECONDS; prints
 //!                                          `LAN-FOUND ADDRESS NAME` for each game found and `LAN-FOUND-COUNT n` (the most
 //!                                          one asking found)
+//! A board for the one-server check (#781, #991, case `server-challenge`): times in the server's own store, as a verified
+//! run leaves them (the verify worker has its own end-to-end test; the check needs rows to read, not another re-drive):
+//!   ob-rv-probe seed-board STORE TRIAL NAME:MS[:w] ...   one signed-in key per name (derived from the name, no game
+//!                                          key), one attempt, run and verified result each; `:w` marks it witnessed.
+//!                                          Run before the server starts (the store is the server's file); prints
+//!                                          `SEEDED n`
 //! Each prints `ROOM-STATS` at the end: poses sent, poses received from each other player, its bytes on the wire up and
 //! down (QUIC's count), and how it ended (`end=stayed`, or the server's `Kicked` reason).
 //!   ob-rv-probe world JOIN_CODE N SECONDS [PREFIX [SPACING_M]]  N simulated players enter the server's shared
@@ -85,10 +91,42 @@ fn main() {
         ["world-local", n, secs, spacing, cap] => world_local(n, secs, spacing, cap, None, "1"),
         ["world-local", n, secs, spacing, cap, capacity] => world_local(n, secs, spacing, cap, Some(capacity), "1"),
         ["world-local", n, secs, spacing, cap, capacity, inst] => world_local(n, secs, spacing, cap, Some(capacity), inst),
+        #[cfg(feature = "store")]
+        ["seed-board", store, trial, rows @ ..] if !rows.is_empty() => seed_board(store, trial, rows),
         ["lan-host", port, secs] => lan_host(port, secs),
         ["lan-find", port, secs] => lan_find(port, secs),
         _ => die("usage: ob-rv-probe host RV_ADDR PORT SECONDS | join RV_ADDR ROOM_CODE | look RV_ADDR ROOM_CODE"),
     }
+}
+
+#[cfg(feature = "store")]
+/// `seed-board`: the rows of one trial's board, put in the store the way a verified run leaves them.
+fn seed_board(store: &str, trial: &str, rows: &[&str]) {
+    use ob_server::run_store::{RunResult, RunStore, StoreLimits};
+    use sha2::{Digest, Sha256};
+    let mut db = RunStore::open(std::path::Path::new(store), StoreLimits::default()).unwrap_or_else(|e| die(&format!("store: {e:?}")));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    for (i, row) in rows.iter().enumerate() {
+        let mut f = row.split(':');
+        let (Some(name), Some(ms)) = (f.next(), f.next().and_then(|m| m.parse::<u64>().ok())) else { die("a row is NAME:MS[:w]") };
+        let witnessed = f.next() == Some("w");
+        let key: [u8; 32] = Sha256::digest(format!("seed-board key {name}")).into();
+        let token: [u8; 32] = Sha256::digest(format!("seed-board token {name} {i}")).into();
+        let hash: [u8; 32] = Sha256::digest(format!("seed-board run {name} {i}")).into();
+        let inputs: [u8; 32] = Sha256::digest(format!("seed-board inputs {name} {i}")).into();
+        fn fail<E: std::fmt::Debug>(name: &str, e: E) -> ! {
+            die(&format!("{name}: {e:?}"))
+        }
+        db.sign_in(&key, name, now).unwrap_or_else(|e| fail(name, e));
+        db.add_attempt(&token, &key, trial, now, now + 3600, 10).unwrap_or_else(|e| fail(name, e));
+        db.put_attempt_run(&token, &key, &hash, &[0; 64], b"run", &inputs, now + 1).unwrap_or_else(|e| fail(name, e));
+        db.put_result(&hash, &RunResult { verified: true, value: Some(ms), root_hash: [0; 32], note: String::new() }, now + 2)
+            .unwrap_or_else(|e| fail(name, e));
+        if witnessed {
+            db.set_witnessed(&token).unwrap_or_else(|e| fail(name, e));
+        }
+    }
+    println!("SEEDED {}", rows.len());
 }
 
 fn host(rv: &str, port: &str, secs: &str, wish: Option<&str>, relay: bool) {

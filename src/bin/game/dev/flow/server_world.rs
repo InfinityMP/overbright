@@ -18,11 +18,19 @@
 //! game records the traffic cars it sends and receives (`dev::traffic_tap`, written to `OB_SW_TRACE`) and plays its part
 //! of the scenario (`traffic_phase`); see there.
 //!
+//! With `OB_SW_CHALLENGE=1` (#781, case `server-challenge`, one server for lobby, world, challenges and boards, #991) the
+//! game reads the server's Challenges and Rankings from the Online Main Menu (`boards_phase`: the trial list with its
+//! daily run, one trial's board in the Rankings screen with its label, an empty board's dialog) and, in the shared
+//! world, plays its part of a player challenge with its partner game (`challenge_phase`: the challenger's first one is
+//! declined, its second accepted, both drive the race, the server's verdict reaches both).
+//!
 //! The report (`OB_SW_REPORT`, key=value lines) holds each step's outcome; `OB_SW_TIMEOUT` (seconds, default 120) bounds
 //! the run and `OB_SW_FPS` (default 60) paces the frames like the window's loop.
 
 use super::lan_lobby as ll;
+use crate::online_race::Stage;
 use crate::*;
+use ob_world::ai::autopilot::Autopilot;
 use ob_menus::frontend::screens::{HubState, HubWhere, ServerLobby};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -428,6 +436,206 @@ fn hub_phase(game: &mut Game, run: &mut Run, idx: usize, players: usize) -> Resu
     Ok(())
 }
 
+fn in_strip(g: &Game, kind: MenuKind) -> bool {
+    matches!(&g.mode, Mode::Menu(Menu::Icons(_, k)) if *k == kind)
+}
+
+fn strip_actions(g: &Game) -> Vec<Action> {
+    match &g.mode {
+        Mode::Menu(Menu::Icons(m, _)) => m.options.iter().map(|o| o.action).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Frames until `done`, taking the privacy notice's two dialogs (first use of verified play, #735) as a player does,
+/// for at most `secs`; what it ends on is the caller's to check (the dialog's text is in the error then).
+fn wait_trials(game: &mut Game, run: &mut Run, what: &str, secs: u64, mut done: impl FnMut(&Game) -> bool) -> Result<()> {
+    use crate::trials::notice::{KEPT, SENT};
+    let limit = Instant::now() + Duration::from_secs(secs);
+    wait(game, run, what, |g| {
+        // The window's loop polls the verified-play client on every tick (`advance_tick`); the harness's step does not.
+        g.trials_after_tick();
+        let t = dialog_text(g);
+        if t == SENT || t == KEPT {
+            let _ = g.menu_key(Key::Accept);
+            return false;
+        }
+        done(g) || Instant::now() > limit
+    })
+}
+
+/// The Online Main Menu's Challenges and Rankings against this very server (#780, #991): the same address the lobby and
+/// the world are on. Reads the trial list (the daily run among them), a seeded trial's board in the Rankings screen (what
+/// the check put in the server's store before it started) and an empty board.
+fn boards_phase(game: &mut Game, run: &mut Run) -> Result<()> {
+    use crate::trials::Entry;
+    let trial = std::env::var("OB_SW_BOARD_TRIAL").unwrap_or_else(|_| "tt-4701-f.c3".into());
+    let acts = strip_actions(game);
+    run.say(format!("strip_challenges={}", u8::from(acts.contains(&Action::OnlineChallenges))));
+    run.say(format!("strip_rankings={}", u8::from(acts.contains(&Action::OnlineRankings))));
+    // Challenges: the server's trials as the Time Trials strip.
+    game.act(Action::OnlineChallenges, MenuKind::OnlineMain)?;
+    wait_trials(game, run, "the Challenges list", 60, |g| in_strip(g, MenuKind::Trials))?;
+    anyhow::ensure!(in_strip(game, MenuKind::Trials), "server-world: no Challenges list: dialog '{}'", dialog_text(game));
+    let t = game.trials.as_ref().context("the trials' client")?;
+    anyhow::ensure!(t.entry == Entry::Challenges, "server-world: not the Challenges entry");
+    let l = t.listing.as_ref().context("the listing")?;
+    run.say(format!("challenges_trials={}", l.trials.len()));
+    run.say(format!("challenges_daily={}", u8::from(l.trials.iter().any(|t| t.daily))));
+    run.say(format!("challenges_has_trial={}", u8::from(l.trials.iter().any(|t| t.id == trial))));
+    game.menu_key(Key::Back)?;
+    anyhow::ensure!(on_online_main(game), "server-world: Back from Challenges did not return to the Online Main Menu");
+    // Rankings: the same trials, each opening its board.
+    game.act(Action::OnlineRankings, MenuKind::OnlineMain)?;
+    wait_trials(game, run, "the Rankings strip", 60, |g| in_strip(g, MenuKind::RankTrials))?;
+    anyhow::ensure!(in_strip(game, MenuKind::RankTrials), "server-world: no Rankings strip: dialog '{}'", dialog_text(game));
+    let at = game.trials.as_ref().and_then(|t| t.listing.as_ref()).and_then(|l| l.trials.iter().position(|t| t.id == trial));
+    let at = at.with_context(|| format!("the trial {trial} is not on the server's list"))?;
+    game.act(Action::RankTrial(at), MenuKind::RankTrials)?;
+    wait_trials(game, run, "the board", 60, |g| matches!(g.mode, Mode::Menu(Menu::TrialBoard(_))))?;
+    let Mode::Menu(Menu::TrialBoard(b)) = &game.mode else { anyhow::bail!("server-world: no board: dialog '{}'", dialog_text(game)) };
+    run.say(format!("board_label={}", b.label));
+    let board = game.trials.as_ref().and_then(|t| t.board.as_ref()).context("the board")?;
+    let rows: Vec<String> = board.rows.iter().map(|r| format!("{}|{}|{}|{:?}", r.place, r.name, r.ms, r.mark)).collect();
+    run.say(format!("board_rows={}", rows.join(";")));
+    run.say(format!("board_mine={}", u8::from(board.rows.iter().any(|r| r.key == board.me))));
+    game.menu_key(Key::Back)?;
+    anyhow::ensure!(in_strip(game, MenuKind::RankTrials), "server-world: Back from the board did not return to the Rankings strip");
+    // Another trial's board: nobody is on it.
+    let other = game.trials.as_ref().and_then(|t| t.listing.as_ref()).and_then(|l| l.trials.iter().position(|t| t.id != trial && !t.daily));
+    if let Some(other) = other {
+        game.act(Action::RankTrial(other), MenuKind::RankTrials)?;
+        wait_trials(game, run, "the empty board's dialog", 60, |g| dialog_text(g).contains("Nobody"))?;
+        run.say(format!("empty_board={}", u8::from(dialog_text(game).contains("Nobody"))));
+        game.menu_key(Key::Accept)?;
+        wait(game, run, "the Rankings strip again", |g| in_strip(g, MenuKind::RankTrials))?;
+    }
+    game.menu_key(Key::Back)?;
+    anyhow::ensure!(on_online_main(game), "server-world: Back from Rankings did not return to the Online Main Menu");
+    run.say("boards_back_on_online_main=1".into());
+    Ok(())
+}
+
+/// One frame of a challenge's wait, noting every notice the game shows (they last a few seconds) in `notes`.
+fn challenge_frame(game: &mut Game, run: &Run, notes: &mut Vec<String>) -> Result<()> {
+    frame(game, run)?;
+    if let Some(t) = game.online_play.notice()
+        && notes.last().map(String::as_str) != Some(t)
+    {
+        notes.push(t.to_string());
+        // Said as it comes (the report is written at the end only): a stuck challenge can be read from the log.
+        println!("server-world: note: {t}");
+    }
+    Ok(())
+}
+
+/// A player challenge (#778, #779) from the pause menu: the game pairs with `partner` (1 with 2, 3 with 4). The
+/// challenger's pause menu offers Challenge, its strip lists the partner, a Sprint is picked and sent; the partner's
+/// popup is declined first (the challenger is told) and answered with Accept the second time; the accepted race loads for
+/// the two of them, both drive it with the AI racer, and the server's verdict ends it back in free roam.
+fn challenge_phase(game: &mut Game, run: &mut Run, idx: usize) -> Result<()> {
+    let partner = match idx {
+        1 => 2,
+        2 => 1,
+        3 => 4,
+        _ => 3,
+    };
+    let challenger = idx == 1 || idx == 3;
+    let want = format!("driver{partner}");
+    let mut notes: Vec<String> = Vec::new();
+    let mut stuck = 0.0f32;
+    let mut raced = false;
+    let mut answers = 0;
+    let mut sent = 0;
+    let mut tries = 0;
+    let mut was_open = false;
+    let mut last_try: Option<Instant> = None;
+    let began = Instant::now();
+    run.say(format!("challenge_partner={partner}"));
+    if challenger {
+        wait(game, run, "the pause menu's Challenge", |g| g.challenge_offered())?;
+        run.say("challenge_offered=1".into());
+    }
+    let dt = 1.0 / run.fps as f32;
+    // One state machine driven a frame at a time: nothing here waits on the partner except through the server.
+    loop {
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out in the challenge (sent {sent}, answered {answers}, notes {notes:?})");
+        challenge_frame(game, run, &mut notes)?;
+        let race = matches!(game.mode, Mode::Race(_));
+        raced |= race;
+        // The server passed a challenge on (its Sent): counted. A challenge refused ("busy": the other game's activity had
+        // not reached the server yet) is tried again 3 s later; the second one goes once the first's decline came back.
+        let open = game.online_play.challenges.sent.is_some();
+        if open && !was_open {
+            sent += 1;
+            run.say(format!("challenge_sent_{sent}=1"));
+        }
+        was_open = open;
+        if challenger
+            && !race
+            && matches!(game.mode, Mode::Explore)
+            && sent < 2
+            && !notes.iter().any(|n| n.starts_with("Challenge accepted"))
+            && game.challenge_offered()
+            && last_try.is_none_or(|t: Instant| t.elapsed() > Duration::from_secs(3))
+            && (sent == 0 || notes.iter().any(|n| n.contains("declined")))
+        {
+            last_try = Some(Instant::now());
+            tries += 1;
+            game.mode = game.icon_menu(MenuKind::ExplorePause);
+            game.act(Action::Challenge, MenuKind::ExplorePause)?;
+            let ids = game.challenge_candidates();
+            let names: Vec<String> = ids.iter().map(|&id| game.online_play.net.as_ref().map_or_else(String::new, |n| n.name_of(id))).collect();
+            let i = names.iter().position(|n| n.to_lowercase() == want).with_context(|| format!("{want} is not offered to challenge: {names:?}"))?;
+            game.act(Action::ChallengePlayer(i), MenuKind::ChallengePlayers)?;
+            anyhow::ensure!(game.online_play.challenges.picking_for.is_some(), "server-world: the pick did not take the player");
+            let ty = ob_menus::frontend::quick_race::race_type(screens::QrMode::Sprint);
+            game.settings.qr[ty].track = game.quick_track_select(screens::QrMode::Sprint, 0.0).context("a Sprint track")?.tracks[0].number;
+            game.online_pick_done(screens::QrMode::Sprint);
+        }
+        if !challenger && matches!(game.mode, Mode::Menu(Menu::PlayerChallenge(..))) {
+            let (name, rows) = match &game.mode {
+                Mode::Menu(Menu::PlayerChallenge(p, _)) => (p.name.clone(), format!("{:?}", p.rows)),
+                _ => unreachable!(),
+            };
+            answers += 1;
+            run.say(format!("popup_{answers}_from={name}"));
+            run.say(format!("popup_{answers}_rows={rows}"));
+            if answers == 1 {
+                game.menu_key(Key::Back)?; // Back declines
+            } else {
+                game.menu_key(Key::Accept)?;
+            }
+        }
+        if let (Mode::Race(r), Some(d)) = (&mut game.mode, game.sim.drive.as_mut())
+            && game.online_play.stage == Stage::Running
+            && r.timing.clock >= 0.0
+        {
+            if r.autopilot.is_none()
+                && let Some(routes) = r.racers.ai_routes.as_ref()
+            {
+                r.autopilot = Some(Autopilot::new(d, routes, d.car.car_type.handling.race.drift()));
+            }
+            stuck = if d.state.speed().abs() < 2.0 { stuck + dt } else { 0.0 };
+            if stuck > 8.0 {
+                ob_world::race::frame::reset_to_road(d, r);
+                stuck = 0.0;
+            }
+        }
+        // Over: the race ran, the game is back in free roam and the server's verdict note came.
+        if raced && matches!(game.mode, Mode::Explore) && game.online_play.challenges.racing.is_none() && notes.iter().any(|n| n.contains("the challenge") || n.starts_with("Challenge not counted")) {
+            break;
+        }
+    }
+    run.say(format!("challenge_tries={tries}"));
+    // What the server passed on, from the notes (a Sent and its Accepted can arrive in one frame of a fast game).
+    run.say(format!("challenge_sent_notes={}", notes.iter().filter(|n| n.starts_with("Challenge sent to")).count()));
+    run.say(format!("challenge_notes={}", notes.join(" / ")));
+    run.say(format!("challenge_seconds={:.0}", began.elapsed().as_secs_f64()));
+    run.say(format!("challenge_back_in_free_roam={}", u8::from(matches!(game.mode, Mode::Explore))));
+    Ok(())
+}
+
 pub(crate) fn flow_server_world(game: &mut Game) -> Result<()> {
     let mut run = Run {
         began: Instant::now(),
@@ -546,6 +754,11 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
     run.say(format!("status={}", game.online_main_status().unwrap_or_default()));
     run.say(format!("profile_loaded={}", profiles::current_name().unwrap_or_default()));
 
+    let challenge = std::env::var("OB_SW_CHALLENGE").is_ok_and(|v| v == "1");
+    if challenge {
+        boards_phase(game, run)?;
+    }
+
     // 3. The shared world.
     if std::env::var("OB_SW_CAREER").is_ok_and(|v| v == "1") {
         let mut p = Profile::new(&profile);
@@ -579,7 +792,7 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
     wait(game, run, "free roam", |g| matches!(g.mode, Mode::Explore) || !dialog_text(g).is_empty() && g.online_play.world.is_none())?;
     anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: refused at the entry: {}", dialog_text(game));
     run.say("entered=1".into());
-    if tw.is_none() {
+    if tw.is_none() && !challenge {
         game.hold_next(KeyCode::ArrowUp, true);
     }
     wait(game, run, "the other players", |g| others(g).len() + 1 >= players)?;
@@ -591,6 +804,15 @@ fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
         let idx: usize = var("OB_SW_INDEX", 1usize);
         run.say(format!("traffic_mode={mode}"));
         traffic_phase(game, run, mode, idx, players)?;
+    } else if challenge {
+        challenge_phase(game, run, var("OB_SW_INDEX", 1usize))?;
+        // The partner may still be reading its verdict: both stay in the world a little.
+        let until = Instant::now() + hold;
+        while Instant::now() < until {
+            anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out after the challenge");
+            frame(game, run)?;
+            anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+        }
     } else {
         let until = Instant::now() + hold;
         while Instant::now() < until {
