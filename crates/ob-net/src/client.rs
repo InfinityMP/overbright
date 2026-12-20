@@ -63,6 +63,10 @@ impl Joining {
 pub struct ClientOptions {
     /// Free text for the server's log (the game's version).
     pub build: String,
+    /// Tests: after the hello went out, the connection's thread does nothing for this long (a game whose frame or
+    /// machine is slow), so what the server sends meanwhile is read late, in one go. Default zero.
+    #[doc(hidden)]
+    pub stall_after_hello: Duration,
     /// Tests: the seeded lossy link this client sends through.
     pub link: Option<LinkProfile>,
     /// How long each wait of the connection may take (the QUIC handshake, each message of the code's proof). A slow link
@@ -129,7 +133,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, challenges: false, chat_key: None, games: None }
+        Self { build: String::new(), stall_after_hello: Duration::ZERO, link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, challenges: false, chat_key: None, games: None }
     }
 }
 
@@ -600,6 +604,9 @@ async fn run(
     let _ = ev.send(ClientEvent::Connected);
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| e.to_string())?;
     write_frame(&mut send, &ClientMsg::Hello { version: PROTOCOL_VERSION, build: opts.build.clone() }).await?;
+    if !opts.stall_after_hello.is_zero() {
+        std::thread::sleep(opts.stall_after_hello);
+    }
 
     let mut frames = FrameReader::new();
     let mut buf = vec![0u8; 8192];
@@ -611,7 +618,11 @@ async fn run(
     let mut chat_key = opts.chat_key.clone();
 
     'main: loop {
+        // Biased, the control stream before the datagrams: when the connection ended with a message (a refusal, a
+        // kick notice) still unread, both branches are ready and the message must win over the "connection lost"
+        // the datagram side reports, or the player never learns why.
         tokio::select! {
+            biased;
             cmd = cmd_rx.recv() => match cmd {
                 None | Some(Cmd::Close) => {
                     let _ = write_frame(&mut send, &ClientMsg::Leave).await;
@@ -801,6 +812,31 @@ async fn run(
                 Ok(None) => { result = Err("the server closed the connection".into()); break 'main; }
                 Err(e) => { result = Err(format!("connection lost: {e}")); break 'main; }
             },
+            _ = ping.tick() => {
+                let t0 = sh.origin.elapsed().as_micros() as u64;
+                ping_id = ping_id.wrapping_add(1);
+                if let Ok(b) = encode_datagram(&DatagramUp::ClockPing { id: ping_id, client_us: t0 }) {
+                    let _ = conn.send_datagram(b.into());
+                }
+                // Four pings a second for the first two seconds and until eight answers are in (a lossy link loses
+                // some, and the first ones queue behind the handshake), at most ten seconds; then two a second.
+                let fast_for = slow_pings_from.elapsed();
+                let answers = lock(&sh.clock).samples();
+                if (fast_for > Duration::from_secs(2) && answers >= 8) || fast_for > Duration::from_secs(10) {
+                    // Twice a second: a silent server is told from a quiet one within two seconds (#719).
+                    ping = tokio::time::interval(Duration::from_millis(500));
+                    ping.reset();
+                    slow_pings_from = Instant::now() + Duration::from_secs(100_000);
+                }
+                let s = conn.stats();
+                let mut st = lock(&sh.stats);
+                let q = s.path.rtt.as_secs_f32() * 1000.0;
+                st.rtt_ms = lock(&sh.clock).rtt_us().map(|r| r as f32 / 1000.0).unwrap_or(q);
+                st.loss = if s.path.sent_packets > 0 { s.path.lost_packets as f32 / s.path.sent_packets as f32 } else { 0.0 };
+                st.bytes_sent = s.udp_tx.bytes;
+                st.bytes_received = s.udp_rx.bytes;
+                st.connected_s = connected_at.elapsed().as_secs_f32();
+            }
             d = conn.read_datagram() => match d {
                 Ok(bytes) => {
                     sh.rx_us.store(sh.origin.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -828,31 +864,6 @@ async fn run(
                 }
                 Err(e) => { result = Err(format!("connection lost: {e}")); break 'main; }
             },
-            _ = ping.tick() => {
-                let t0 = sh.origin.elapsed().as_micros() as u64;
-                ping_id = ping_id.wrapping_add(1);
-                if let Ok(b) = encode_datagram(&DatagramUp::ClockPing { id: ping_id, client_us: t0 }) {
-                    let _ = conn.send_datagram(b.into());
-                }
-                // Four pings a second for the first two seconds and until eight answers are in (a lossy link loses
-                // some, and the first ones queue behind the handshake), at most ten seconds; then two a second.
-                let fast_for = slow_pings_from.elapsed();
-                let answers = lock(&sh.clock).samples();
-                if (fast_for > Duration::from_secs(2) && answers >= 8) || fast_for > Duration::from_secs(10) {
-                    // Twice a second: a silent server is told from a quiet one within two seconds (#719).
-                    ping = tokio::time::interval(Duration::from_millis(500));
-                    ping.reset();
-                    slow_pings_from = Instant::now() + Duration::from_secs(100_000);
-                }
-                let s = conn.stats();
-                let mut st = lock(&sh.stats);
-                let q = s.path.rtt.as_secs_f32() * 1000.0;
-                st.rtt_ms = lock(&sh.clock).rtt_us().map(|r| r as f32 / 1000.0).unwrap_or(q);
-                st.loss = if s.path.sent_packets > 0 { s.path.lost_packets as f32 / s.path.sent_packets as f32 } else { 0.0 };
-                st.bytes_sent = s.udp_tx.bytes;
-                st.bytes_received = s.udp_rx.bytes;
-                st.connected_s = connected_at.elapsed().as_secs_f32();
-            }
         }
     }
     if let Err(e) = &result {
