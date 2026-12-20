@@ -241,6 +241,10 @@ CL_LIMIT=cpu:300
 # release_features: three cargo checks of the whole workspace, cold ~710 CPU s (11 CPU minutes; 75 minutes of wall at
 # load 100 with the disk drain pausing compilers): 2400 CPU s, about three times its work.
 RF_LIMIT=cpu:2400
+# det_maps (clippy over the simulation's packages): cold ~135 CPU s (measured 2026-12-20, one clippy run from a copied folder);
+# 900 CPU s is about seven times that. It was a wall limit of 900 s, and at load 15-20 the same check hit it with no output
+# (gate 761c, rc 124) while alone it takes 47 s of wall. A hang still ends at the stall limit (guard.sh).
+DM_LIMIT=cpu:900
 # The snapshot gate runs with the tests, when they reach the world crate (scoped: ob-world among them); decided here,
 # before the tests, since it may run in a lane beside them.
 SNAP_ON=0
@@ -284,7 +288,7 @@ if [ -z "${SKIP_TESTS:-}" ] && [ "$SET" != shots ] && [ "$SCOPE_NONE" != 1 ]; th
       lane side detmath 60 "$HERE/detmath.sh" "$REPO"
       lane side reexports 60 "$HERE/reexports.sh" "$REPO"
       for r in clock dirs pin; do lane side det_$r 900 "$HERE/determinism.sh" $r "$REPO"; done
-      lane cargo det_maps 900 "$HERE/determinism.sh" maps "$REPO"
+      lane cargo det_maps "$DM_LIMIT" "$HERE/determinism.sh" maps "$REPO"
       lane side stray_opens 60 "$HERE/stray_opens.sh" "$REPO"
       lane side original_readers 60 "$HERE/original_readers.sh" "$REPO"
       lane side test_cache 60 "$HERE/test_cache.sh" "$REPO"
@@ -585,7 +589,8 @@ elif [ "$SET" != shots ]; then
   # the simulation crates, no direct directory listing in code that loads data, the release toolchain pinned, and no
   # hash-map iteration in the simulation whose order is not sorted away (clippy's disallowed_methods, a check build).
   for r in clock dirs pin maps; do
-    run det_$r 900 "$HERE/determinism.sh" $r "$REPO"
+    lim=900; [ "$r" != maps ] || lim=$DM_LIMIT   # maps compiles (clippy): CPU seconds, not wall (guard.sh)
+    run det_$r "$lim" "$HERE/determinism.sh" $r "$REPO"
     say "determinism $r rc=$RC: $(grep -E '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | cut -c14-160)"
     [ $RC = 0 ] || { grep -vE '^DETERMINISM [a-z]+: ok' "$O/det_$r.log" | head -20 | tee -a "$OUT"; fail det_$r; }
   done

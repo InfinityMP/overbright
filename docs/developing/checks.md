@@ -186,7 +186,7 @@ shipped packages' features from one workspace tree (the per-package inverted tre
 (`<target folder>/wasm32-check`, `WASM32_TARGET_DIR`): in the gate's folder it stood in line for cargo's build lock
 behind the test build, which took the whole of its limit at load although its result was fine.
 
-**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`) has a limit of CPU seconds
+**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`, `det_maps`, clippy) has a limit of CPU seconds
 of its process tree (`cpu:N`, `scripts/checks/guard.sh`), not wall seconds: at load 100 a 45 CPU-second compile takes
 a quarter of an hour, and failing it for that fails the machine, not the code. A runaway (a build script that never
 ends) hits the CPU limit; a hang (no CPU and no output for 15 minutes, `GUARD_STALL`) ends too; a starved but working
