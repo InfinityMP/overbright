@@ -9,6 +9,11 @@ impl Game {
         if m.forward.is_some() {
             return Ok(());
         }
+        // Back on the Online Main Menu asks the Logoff question (inferred, see menus/online_main.rs).
+        if key == Key::Back && kind == MenuKind::OnlineMain {
+            self.online_logoff_question();
+            return Ok(());
+        }
         if key == Key::Back {
             if self.back_plays_forward(kind) && !crate::dev_hooks::instant_forward() {
                 if let Mode::Menu(Menu::Icons(m, _)) = &mut self.mode {
@@ -120,6 +125,7 @@ impl Game {
             // Yes → the name → "Are you sure you want to save the
             // profile named NAME?" → No → the main menu, NAME.
             MenuKind::Options => {
+                let home = self.options_home();
                 let prompts = self.settings.save_prompts;
                 let entry = self.fe.options_settings.take();
                 let changed = prompts
@@ -128,13 +134,13 @@ impl Game {
                 self.drop_snapshot();
                 if prompts && (changed || self.fe.options_prompts != prompts) {
                     if self.profile.is_none() {
-                        self.save_point_create(AfterSave::Menu(MenuKind::Main));
+                        self.save_point_create(AfterSave::Menu(home));
                     } else {
-                        self.save_point(false, AfterSave::Menu(MenuKind::Main))?;
+                        self.save_point(false, AfterSave::Menu(home))?;
                     }
                     return Ok(());
                 }
-                self.icon_menu(MenuKind::Main)
+                self.icon_menu(home)
             }
             MenuKind::SavedRaces => self.leave_saved_races(),
             MenuKind::RemovedPlayers => self.icon_menu(MenuKind::ExplorePause),
@@ -147,7 +153,8 @@ impl Game {
             // Create Game's Race Mode Select (#748) goes back to its name box.
             MenuKind::QrMode if self.lan_creating() => self.lan_create_back_to_name(self.now()),
             MenuKind::QrMode if std::mem::take(&mut self.online_play.picking) => self.icon_menu(MenuKind::ExplorePause),
-            MenuKind::Career | MenuKind::QrMode | MenuKind::Profile => self.icon_menu(MenuKind::Main),
+            // (OnlineMain asks the Logoff question in `icons_key`.)
+            MenuKind::Career | MenuKind::QrMode | MenuKind::Profile | MenuKind::OnlineMain => self.icon_menu(MenuKind::Main),
             MenuKind::Rewards => self.icon_menu(MenuKind::Crib),
             MenuKind::Covers(_) | MenuKind::SignedSponsors => self.icon_menu(MenuKind::Rewards),
             MenuKind::Dyno => {

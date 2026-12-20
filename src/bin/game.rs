@@ -228,10 +228,16 @@ mod online_presence;
 mod online_net;
 #[path = "game/online_lobby.rs"]
 mod online_lobby;
+#[path = "game/online_internet.rs"]
+mod online_internet;
 #[path = "game/online_race.rs"]
 mod online_race;
 #[path = "game/online_session.rs"]
 mod online_session;
+#[path = "game/online_traffic.rs"]
+mod online_traffic;
+#[path = "game/online_world.rs"]
+mod online_world;
 #[path = "game/trials/mod.rs"]
 mod trials;
 #[path = "game/infinity/mod.rs"]

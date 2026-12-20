@@ -50,6 +50,7 @@ impl Game {
         if let Some(flow) = self.online_race_finished(time) {
             return flow;
         }
+        let name = self.racer_name();
         let Mode::Race(race) = &mut self.mode else { unreachable!("finish_race outside a race") };
         // The race's ending scene (see `play_race_ending`): its
         // marker, the start line on a circuit, else the finish
@@ -72,7 +73,6 @@ impl Game {
         let event = self.game_data.career.events[race.event].clone();
         let car = self.profile.as_ref().map_or_else(|| "240SX".to_string(), |p| p.car.clone());
         let car = self.sim.drive.as_ref().map_or(car, |d| d.car.car_type.name.clone());
-        let name = self.profile.as_ref().map_or_else(|| "Player".to_string(), |p| p.name.clone());
         // Every racer, the player first, and the finishing order.
         let mut runs: Vec<(String, String, &Progress)> = vec![(name.clone(), car.clone(), &race.racers.me)];
         runs.extend(race.racers.rivals.iter().map(|r| (r.name.clone(), r.car.car_type.name.clone(), &r.progress)));

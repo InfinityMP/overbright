@@ -18,6 +18,7 @@ use glam::{Vec2, Vec3};
 use ob_formats::formats::route_data::{RouteFile, lane, lane_offset};
 use ob_core::game_rng::GameRng;
 
+mod adopt;
 mod avoid;
 mod crossings;
 mod mover;

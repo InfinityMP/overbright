@@ -396,6 +396,10 @@ struct LiveStats {
     rooms: AtomicUsize,
     conns: AtomicUsize,
     kicks: AtomicUsize,
+    /// Bytes of messages written to players, control and datagrams (#763: what the server relays).
+    bytes_out: std::sync::atomic::AtomicU64,
+    /// Bytes of messages players sent, as they arrived (before the limits).
+    bytes_in: std::sync::atomic::AtomicU64,
     /// The lobby game the local network's query is answered with (#744), as of the last tick.
     lan: Arc<Mutex<Option<ob_net::discovery::LanGame>>>,
 }
@@ -495,6 +499,12 @@ impl ServerHandle {
         self.stats.kicks.load(Ordering::Relaxed)
     }
 
+    /// Bytes of messages players sent the server, and bytes it wrote to them (relayed poses and control messages),
+    /// since the start (#763; without QUIC's own bytes).
+    pub fn traffic(&self) -> (u64, u64) {
+        (self.stats.bytes_in.load(Ordering::Relaxed), self.stats.bytes_out.load(Ordering::Relaxed))
+    }
+
     /// Tells everybody and stops; returns when the server thread has ended.
     pub fn stop(mut self) {
         self.stop_inner();
@@ -519,9 +529,11 @@ impl Drop for ServerHandle {
 enum Ev {
     /// A proven connection; `true`: it may only take an old slot back (a pinned one on a server without long codes).
     /// The last field: the connection's chat-key binding (`ob_net::player_key::room_binding`).
-    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>),
-    Control(ConnId, ClientMsg),
-    Datagram(ConnId, DatagramUp),
+    /// The address the connection comes from closes it (game rooms count by it, #762).
+    Connect(ConnId, mpsc::Sender<ConnOut>, bool, u64, Option<[u8; 32]>, IpAddr),
+    /// A message and its size on the wire (the frame's payload, the datagram), which the bandwidth allowance counts.
+    Control(ConnId, ClientMsg, usize),
+    Datagram(ConnId, DatagramUp, usize),
     Malformed(ConnId, bool),
     Disconnect(ConnId),
 }
@@ -547,7 +559,9 @@ async fn serve(
     let max_conns = cfg.max_players * 2;
     let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
+    let ban_file = cfg.ban_file.clone();
     let mut hub = Hub::new(cfg);
+    let mut bans = BanFile::default();
     let (seed, race_seed, base) = seed;
     let now = |o: &Instant| base + o.elapsed().as_micros() as u64;
     if let Some((r, host)) = &seed {
@@ -603,13 +617,20 @@ async fn serve(
                 let Some(ev) = ev else { break };
                 let t = now(&origin);
                 match ev {
-                    Ev::Connect(cid, tx, resume_only, rtt_us, binding) => {
+                    Ev::Connect(cid, tx, resume_only, rtt_us, binding, ip) => {
                         outs.insert(cid, tx);
                         if resume_only { hub.connect_resume_only(cid, t, rtt_us) } else { hub.connect_with_rtt(cid, t, rtt_us) }
                         if let Some(b) = binding { hub.bind(cid, b) }
+                        hub.peer(cid, ip);
                     }
-                    Ev::Control(cid, m) => hub.control(cid, m, t),
-                    Ev::Datagram(cid, d) => hub.datagram(cid, d, t),
+                    Ev::Control(cid, m, len) => {
+                        stats.bytes_in.fetch_add(len as u64, Ordering::Relaxed);
+                        hub.control_sized(cid, m, len, t)
+                    }
+                    Ev::Datagram(cid, d, len) => {
+                        stats.bytes_in.fetch_add(len as u64, Ordering::Relaxed);
+                        hub.datagram_sized(cid, d, len, t)
+                    }
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
                     Ev::Disconnect(cid) => { outs.remove(&cid); hub.disconnect(cid, t); }
                 }
@@ -624,6 +645,11 @@ async fn serve(
                 hub.set_handover_token(token);
                 let code = auth.guard.code();
                 hub.set_handover_code(Some((code.room.bits(), code.secret.bits())));
+                if let Some(path) = &ban_file {
+                    if let Some(m) = bans.poll(path, now(&origin)) {
+                        hub.set_moderation(&m, now(&origin));
+                    }
+                }
                 hub.tick(now(&origin));
                 dispatch(&mut hub, &mut outs, &stats);
                 let lan = hub.lan_game();
@@ -648,6 +674,37 @@ async fn serve(
     let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
 }
 
+/// The operator's ban file as the server last read it (#760): looked at every 2 s, read again when its time or size
+/// changed. A file that does not read (or parse) leaves the last list in force and says so in the log once.
+#[derive(Default)]
+struct BanFile {
+    next_us: u64,
+    seen: Option<(Option<std::time::SystemTime>, u64)>,
+    loaded: bool,
+}
+
+impl BanFile {
+    fn poll(&mut self, path: &std::path::Path, now: u64) -> Option<crate::trust::Moderation> {
+        if self.loaded && now < self.next_us {
+            return None;
+        }
+        self.next_us = now + 2_000_000;
+        let stamp = std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()));
+        if self.loaded && stamp == self.seen {
+            return None;
+        }
+        self.seen = stamp;
+        self.loaded = true;
+        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| crate::trust::Moderation::parse(&t)) {
+            Ok(m) => Some(m),
+            Err(e) => {
+                log::warn!("ban file {}: {e} (the last list stays in force)", path.display());
+                None
+            }
+        }
+    }
+}
+
 fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats) {
     for o in hub.drain() {
         match o {
@@ -656,14 +713,24 @@ fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, st
                     stats.kicks.fetch_add(1, Ordering::Relaxed);
                 }
                 if let (Some(tx), Ok(f)) = (outs.get(&cid), encode_control(&m)) {
+                    stats.bytes_out.fetch_add(f.len() as u64, Ordering::Relaxed);
                     // A client that does not drain its control stream is dropped rather than buffered for.
-                    if tx.try_send(ConnOut::Frame(f)).is_err() {
-                        outs.remove(&cid);
+                    match tx.try_send(ConnOut::Frame(f)) {
+                        Ok(()) => {}
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            log::warn!("connection {cid} dropped: it does not take its control messages");
+                            outs.remove(&cid);
+                        }
+                        // Already closing (its writer has ended): nothing to say.
+                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                            outs.remove(&cid);
+                        }
                     }
                 }
             }
             Out::Datagram(cid, d) => {
                 if let (Some(tx), Ok(b)) = (outs.get(&cid), encode_datagram(&d)) {
+                    stats.bytes_out.fetch_add(b.len() as u64, Ordering::Relaxed);
                     let _ = tx.try_send(ConnOut::Datagram(b)); // datagrams may be lost
                 }
             }
@@ -706,6 +773,7 @@ impl JoinBudget {
 /// One connection: handshake, the control stream, then reading until it ends.
 async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>, budget: JoinBudget, auth: Arc<Auth>) {
     let start = Instant::now();
+    let ip = incoming.remote_address().ip();
     let Ok(connecting) = incoming.accept() else { return };
     let Ok(Ok(conn)) = tokio::time::timeout(budget.handshake(), connecting).await else { return };
     let rtt = conn.rtt();
@@ -742,7 +810,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
     let (out_tx, out_rx) = mpsc::channel::<ConnOut>(256);
     // The chat key's binding: only the two ends of this connection can compute it.
     let binding = ob_net::player_key::room_binding(&conn);
-    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding)).await.is_err() {
+    if ev.send(Ev::Connect(cid, out_tx, resume_only, rtt.as_micros() as u64, binding, ip)).await.is_err() {
         return;
     }
     let writer = tokio::spawn(write_loop(conn.clone(), send, out_rx));
@@ -757,7 +825,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
                         match frames.next_frame() {
                             Ok(Some(p)) => {
                                 let e = match decode_control::<ClientMsg>(&p) {
-                                    Ok(m) => Ev::Control(cid, m),
+                                    Ok(m) => Ev::Control(cid, m, p.len()),
                                     Err(_) => Ev::Malformed(cid, false),
                                 };
                                 if ev.send(e).await.is_err() { break 'main; }
@@ -775,7 +843,7 @@ async fn connection(incoming: quinn::Incoming, cid: ConnId, ev: mpsc::Sender<Ev>
             d = conn.read_datagram() => match d {
                 Ok(b) => {
                     let e = match decode_datagram::<DatagramUp>(&b) {
-                        Ok(m) => Ev::Datagram(cid, m),
+                        Ok(m) => Ev::Datagram(cid, m, b.len()),
                         Err(_) => Ev::Malformed(cid, false),
                     };
                     if ev.send(e).await.is_err() { break 'main; }

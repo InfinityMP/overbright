@@ -204,3 +204,24 @@ fn a_changed_input_or_other_data_or_another_track_is_caught() {
     let r = verify(other.as_bytes(), &here(), &mut src, &Limits::default());
     assert!(matches!(r.verdict, Verdict::Refused(Refusal::CannotHere(_)) | Verdict::Refused(Refusal::NotARun(_))), "{}", r.verdict.words());
 }
+
+/// The server's car table (#760) from a real copy: every car a player can own is in it, no traffic car is, and each
+/// top speed lies between a slow stock car's and the acceleration curve's ceiling (92 steps of 3 mph, 123 m/s). With
+/// `--nocapture` it prints the table (the evidence for the believable speeds in docs/developing/ob-server.md).
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the operator's own copy of the game)")]
+fn the_car_table_has_every_ownable_car_and_believable_speeds() {
+    let data = OperatorData::load(OperatorCopy::open(&root()).unwrap()).unwrap();
+    let names: Vec<&str> = data.car_names().collect();
+    let tops = data.car_top_speeds();
+    for (car, top) in &tops {
+        println!("{:>3} {:<14} {:6.1} m/s {:6.1} km/h", car, names[usize::from(*car)], top, top * 3.6);
+    }
+    assert!(tops.len() >= 25, "{} cars", tops.len());
+    let named = |n: &str| tops.iter().find(|(c, _)| names[usize::from(*c)] == n).map(|(_, t)| *t);
+    assert!(named("240SX").is_some() && named("GTO").is_some());
+    assert_eq!(named("TAXI"), None, "a traffic car is no player's");
+    for (car, top) in &tops {
+        assert!((40.0..=124.0).contains(top), "car {car} ({}): {top} m/s", names[usize::from(*car)]);
+    }
+}

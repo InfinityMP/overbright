@@ -12,6 +12,9 @@ You sign in to Infinity in the Launcher, once for all your games. The game has n
 account the Launcher has chosen, and your gamertag is your name in lobbies. If nobody is signed in, the Infinity entry
 says so.
 
+The name you typed for your career stays the career's: in a lobby everybody, you included, sees your gamertag, on the race
+display and in the results too.
+
 ## The menu
 
 | Entry | What it does |
@@ -34,6 +37,7 @@ that comes next. It works as in [Online play](online.md#the-game-room), with the
   Infinity's public list, *Join Code* takes it off, so that only friends you invite come in.
 - **Back** goes to the Infinity menu and you stay in the lobby. There you invite friends, leave the lobby, go back to the
   Game Room, or choose **Free roam together** to drive the city; races can be picked from free roam's pause menu too.
+  Players who drive near each other see the same traffic.
 - After a race everybody who chooses Continue is in the Game Room again, ready for the next one.
 
 The host can start once every other player has marked **Ready**. Somebody who drives around, or looks at the menus, is not

@@ -213,6 +213,10 @@ pub const INFINITY: u32 = 0xC1_04E1_F0;
 pub const LOBBY_ACCESS: u32 = 0xC1_04E1_08;
 pub const LOBBY_OPEN: u32 = 0xC1_04E1_09;
 pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
+/// Create Game's "Play On" row (#764, only with a lobby server set up): this network (the default) or the server.
+pub const LOBBY_WHERE: u32 = 0xC1_04E1_0B;
+pub const LOBBY_THIS_NETWORK: u32 = 0xC1_04E1_0C;
+pub const LOBBY_ON_SERVER: u32 = 0xC1_04E1_0D;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -369,6 +373,9 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         LOBBY_ACCESS => "Access",
         LOBBY_OPEN => "Open",
         LOBBY_BY_CODE => "Join Code",
+        LOBBY_WHERE => "Play On",
+        LOBBY_THIS_NETWORK => "This Network",
+        LOBBY_ON_SERVER => "Server",
         _ => return None,
     })
 }

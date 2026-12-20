@@ -52,8 +52,11 @@ impl Game {
                     }
                     Some(HelpMsg::Logoff) => {
                         // 0x55DE10: sound 0x4B (docs/notes/audio/sound-audit.md),
-                        // then the log-off question (online: not ported).
+                        // then the log-off question: asked on the Online Main Menu (#769), nowhere else.
                         self.fe_id(0x4B);
+                        if matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain))) {
+                            self.online_logoff_question();
+                        }
                         return Some(Ok(()));
                     }
                     None => return Some(Ok(())),

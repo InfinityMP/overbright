@@ -324,6 +324,7 @@ impl Game {
             purge,
             prefetch,
             hold,
+            fog: self.visuals.fog_row,
         };
         self.garage_fe.last = Some(request.clone());
         Some(request)
@@ -337,6 +338,7 @@ impl Game {
             Mode::Menu(Menu::Icons(_, kind)) => matches!(
                 kind,
                 MenuKind::Main
+                    | MenuKind::OnlineMain
                     | MenuKind::Career
                     | MenuKind::Options
                     | MenuKind::Profile
@@ -371,7 +373,7 @@ impl Game {
             // UI_Main's LAN and Online screens are pushed over it too
             // (GarageMain stays up, as the original under Wine
             // shows).
-            Mode::Menu(Menu::LanServers(..) | Menu::LanOnline(_) | Menu::LanLobby(_) | Menu::LanRoom(_) | Menu::IspConnect(_) | Menu::EaLogin(..) | Menu::TrialBoard(_)) => true,
+            Mode::Menu(Menu::LanServers(..) | Menu::LanOnline(_) | Menu::OnlineServer(_) | Menu::Servers(_) | Menu::ServerLobby(_) | Menu::LanLobby(_) | Menu::LanRoom(_) | Menu::IspConnect(_) | Menu::EaLogin(..) | Menu::TrialBoard(_)) => true,
             Mode::Menu(Menu::InfinityList(_)) => !self.infinity.as_ref().is_some_and(|i| i.in_city),
             // The memory card screens: over the profile manager's garage;
             // at boot (no garage up yet) over the title.
@@ -922,6 +924,9 @@ pub(crate) struct GarageRequest {
     /// car (`GarageScene::incoming`) and keeps the shown car on the front
     /// disc until the game starts the turn.
     pub(crate) hold: bool,
+    /// 0x89E850 as this game's last drive left it (`Visuals::fog_row`;
+    /// None before any: the zero struct).
+    pub(crate) fog: Option<[f32; 5]>,
 }
 
 /// A menu's call on GarageMain's view: a part slot's (0x4C2100) or back

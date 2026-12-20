@@ -15,9 +15,26 @@ for a binary that failed, cargo's own "error: test failed" lines; so the result 
 binaries, N results", the data-test count) reads it unchanged. Exit status: cargo's when it failed (a build error, a
 doc test), else 101 when any binary failed (cargo's code for a failed test), else 0.
 TEST_JOBS=1 runs one binary at a time (still through the runner); TEST_JOBS=0 runs plain `cargo test` (no runner).
+
+Long binaries run in shards (TEST_SHARDS, default 3; 1 = off): a binary whose last run took over TEST_SHARD_MIN seconds
+(default 300; with no history, one over TEST_SHARD_SIZE_MB, default 40 MB: the game test binary is 58 MB, the rest under 25) is listed (`--list`), its tests split into
+2 x TEST_SHARDS groups of about equal recorded time (per test, from the last run; longest group first), and each group
+runs as a process of its own with `--exact` names, TEST_JOBS processes at a time. The shards' outputs are put together into the one output of the binary: the same test lines,
+one summed "test result" line, so the accounting is that of plain cargo. A test missing from the shards or run twice
+makes the binary fail.
+
+Tests that talk over the network (LAN discovery by broadcast, rooms, the server's ports) must not run in two processes
+at once: their isolation (test_isolation's slots, the lobby tests' SERIAL lock) lives inside one process, and a
+broadcast reaches every process of the run. Those tests stay together in ONE group (TEST_SHARD_TOGETHER, names containing
+any of the listed pieces; default below), which runs as a single process, as the whole binary did before.
+
+TEST_SKIP="path::of::test another::test" leaves the named tests out of every libtest binary that has them (exact full
+names, as `--list` prints them; a name no binary has changes nothing). They are not run and not counted (libtest counts
+them as "filtered out", as with --skip); the log says `test_par: skipped by TEST_SKIP: NAME` after the binary's output.
 """
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -64,8 +81,141 @@ def key_of(path):
     return b.rsplit("-", 1)[0] if "-" in b else b
 
 
+def list_tests(job):
+    """The tests of a binary, in its own order, or None (it runs whole). Only a plain run is split: no arguments of
+    its own (a filter, --ignored or --skip would change what a shard runs)."""
+    if len(job["argv"]) != 1:
+        return None
+    try:
+        r = subprocess.run([job["argv"][0], "--list", "--format", "terse"], cwd=job["cwd"], env=job["env"],
+                           capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode != 0:
+        return None
+    names = []
+    for l in r.stdout.splitlines():
+        if not l.strip():
+            continue
+        if not l.endswith(": test"):
+            return None            # a benchmark or something else: not split
+        names.append(l[:-6])
+    if len(names) != len(set(names)) or not names:
+        return None
+    return names
+
+
+# The game's network tests (docs/developing/checks.md "Shards"): the LAN / online / lobby / room / trial test modules.
+TOGETHER_DEFAULT = "tests::online_ tests::lan_ tests::lobby_results tests::room_chat tests::trials_e2e"
+
+
+def split_tests(names, times, n, together=()):
+    """n groups of about equal time (greedy: longest test first onto the lightest group); a test with no recorded
+    time counts as the median of the recorded ones (1 s when none)."""
+    known = sorted(times[x] for x in names if x in times)
+    dflt = known[len(known) // 2] if known else 1.0
+    w = {x: times.get(x, dflt) for x in names}
+    tog = [x for x in names if any(t in x for t in together)]
+    names = [x for x in names if x not in set(tog)]
+    n = max(1, n - 1) if tog else n
+    groups = [[] for _ in range(n)]
+    load = [0.0] * n
+    for x in sorted(names, key=lambda x: (-w[x], x)):
+        i = min(range(n), key=lambda i: (load[i], i))
+        groups[i].append(x)
+        load[i] += w[x]
+    out = [(g, load[i]) for i, g in enumerate(groups) if g]
+    if tog:
+        out.append((tog, sum(w[x] for x in tog)))      # one process: its isolation is per process
+    return out
+
+
+TIME_RE = re.compile(r"\s<(\d+(?:\.\d+)?)s>\s*$")
+TEST_RE = re.compile(r"^test (.+?) \.\.\. (ok|FAILED|ignored)\b")
+RESULT_RE = re.compile(r"^test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;")
+RUNNING_RE = re.compile(r"^running \d+ tests?$")
+
+
+def merge_group(g):
+    """The shards of one binary are done: one output in cargo's shape, one result, and a check that every listed test
+    ran exactly once. Returns (rc, seconds of all shards, text, per-test seconds)."""
+    out = ["", "running %d tests" % len(g["names"])]
+    fails = []            # the shards' failure blocks, after all the test lines (as in one libtest run)
+    seen = []
+    times = {}
+    tot = [0, 0, 0, 0]
+    nres = 0
+    rc = 0
+    sumsecs = maxsecs = 0.0
+    for c in g["children"]:
+        sumsecs += c["secs"]
+        maxsecs = max(maxsecs, c["secs"])
+        rc = rc or c["rc"]
+        with open(c["out"], "rb") as f:
+            lines = f.read().decode("utf-8", "replace").splitlines()
+        first = next((i for i, l in enumerate(lines) if RUNNING_RE.match(l)), None)
+        last = max((i for i, l in enumerate(lines) if RESULT_RE.match(l)), default=None)
+        if last is not None:
+            m = RESULT_RE.match(lines[last])
+            nres += 1
+            for i in range(4):
+                tot[i] += int(m.group(i + 2))
+        infail = False
+        skip = {x for x in (first, last) if x is not None}
+        skip |= {x - 1 for x in skip if x > 0 and lines[x - 1] == ""}      # the blank line before each
+        for i, l in enumerate(lines):
+            if i in skip:
+                continue
+            if l == "failures:":
+                infail = True
+            if not infail:
+                t = TIME_RE.search(l)
+                if t:
+                    l = l[:t.start()]
+                tm = TEST_RE.match(l)
+                if tm:
+                    seen.append(tm.group(1))
+                    if t:
+                        times[tm.group(1)] = float(t.group(1))
+            if l == "" and not infail:
+                continue
+            (fails if infail else out).append(l)
+    out += fails
+    out.append("")
+    if nres == len(g["children"]):
+        # (a shard that died has no result line: the binary has none either, as in plain cargo)
+        out.append("test result: %s. %d passed; %d failed; %d ignored; %d measured; %d filtered out; finished in %.2fs" % (
+            "FAILED" if tot[1] or rc else "ok", tot[0], tot[1], tot[2], tot[3], g["nskip"], maxsecs))
+    cnt = {}
+    for x in seen:
+        cnt[x] = cnt.get(x, 0) + 1
+    want = set(g["names"])
+    problems = []
+    missing = [x for x in g["names"] if x not in cnt]
+    twice = sorted(x for x in cnt if cnt[x] > 1)
+    extra = sorted(x for x in cnt if x not in want)
+    if missing:
+        problems.append("%d test(s) in no shard's output, e.g. %s" % (len(missing), ", ".join(missing[:5])))
+    if twice:
+        problems.append("%d test(s) run more than once, e.g. %s" % (len(twice), ", ".join(twice[:5])))
+    if extra:
+        problems.append("%d test(s) not in the list, e.g. %s" % (len(extra), ", ".join(extra[:5])))
+    if sum(tot[:3]) != len(g["names"]) and nres == len(g["children"]):
+        problems.append("the shards' results add up to %d tests, the list has %d" % (sum(tot[:3]), len(g["names"])))
+    for p in problems:
+        out.append("error: test_par: shards of %s: %s" % (g["key"], p))
+    if problems:
+        rc = rc or 1
+    return rc, sumsecs, "\n".join(out) + "\n", times
+
+
 def main(argv):
     jobs = int(os.environ.get("TEST_JOBS", "4") or "4")
+    shards = int(os.environ.get("TEST_SHARDS", "3") or "3")
+    skip = os.environ.get("TEST_SKIP", "").split()
+    shard_min = float(os.environ.get("TEST_SHARD_MIN", "300") or "300")
+    together = os.environ.get("TEST_SHARD_TOGETHER", TOGETHER_DEFAULT).split()
+    shard_size = float(os.environ.get("TEST_SHARD_SIZE_MB", "40") or "40") * 1048576
     work = None
     while argv and argv[0] != "--":
         a = argv.pop(0)
@@ -106,6 +256,13 @@ def main(argv):
             hist = json.load(f)
     except (OSError, ValueError):
         hist = {}
+    thist_path = os.path.join(tdir, ".test-par-test-times.json")      # per test: {binary key: {test: seconds}}
+    try:
+        with open(thist_path) as f:
+            thist = json.load(f)
+    except (OSError, ValueError):
+        thist = {}
+    groups = {}           # binary file name -> its shards
 
     env = dict(os.environ)
     env[rv] = "%s -I %s record %s" % (sys.executable, ME, spool)
@@ -173,11 +330,36 @@ def main(argv):
             # Longest first: the last run's seconds, else the file size as a stand-in (bigger binaries hold more tests).
             job["prio"] = (1, hist[k]) if k in hist else (0, size)
             job["env"].pop(rv, None)
-            pending.append(job)
             last_new[0] = time.time()
+            long = shards > 1 and ((hist[k] >= shard_min) if k in hist else (size >= shard_size))
+            names = list_tests(job) if (long or skip) else None
+            hits = [x for x in skip if names and x in names]
+            if hits:
+                job["skipped"] = hits
+                names = [x for x in names if x not in hits]
+                if not (long and len(names) >= 4 * shards):
+                    # not split: the binary runs whole, with libtest's own exact skips
+                    job["argv"] = job["argv"] + [a for x in hits for a in ("--skip", x)] + ["--exact"]
+            if not long or names is None or len(names) < 4 * shards:
+                pending.append(job)
+                continue
+            # Twice as many groups as shards, longest first through the TEST_JOBS slots: a group that was weighed wrong (a
+            # test's recorded seconds include its wait for test_isolation::exclusive()) no longer holds one shard back.
+            parts = split_tests(names, thist.get(k, {}), shards * 2, together)
+            g = {"key": k, "names": names, "children": [], "left": len(parts), "job": job, "nskip": len(hits)}
+            groups[os.path.basename(exe)] = g
+            for i, (grp, _load) in enumerate(parts):
+                env = dict(job["env"])
+                env["RUSTC_BOOTSTRAP"] = "1"          # libtest's --report-time: per-test seconds for the next split
+                c = {"argv": [exe, "-Z", "unstable-options", "--report-time", "--exact"] + grp, "cwd": job["cwd"],
+                     "env": env, "key": k, "group": g, "ntests": len(grp),
+                     "outname": os.path.basename(exe) + ".shard%d.log" % (i + 1),
+                     "prio": (1, _load) if _load > 0 and k in thist else ((1, hist[k] / len(parts)) if k in hist else (0, size / len(parts)))}
+                g["children"].append(c)
+                pending.append(c)
 
     def start(job):
-        out = os.path.join(outd, os.path.basename(job["argv"][0]) + ".log")
+        out = os.path.join(outd, job.get("outname") or os.path.basename(job["argv"][0]) + ".log")
         f = open(out, "wb")
         p = subprocess.Popen(job["argv"], cwd=job["cwd"], env=job["env"], stdout=f, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL)
@@ -193,8 +375,21 @@ def main(argv):
             if rc is not None:
                 job["rc"] = rc
                 job["secs"] = time.time() - st
-                done[os.path.basename(job["argv"][0])] = job
                 del running[pid]
+                g = job.get("group")
+                if g is None:
+                    done[os.path.basename(job["argv"][0])] = job
+                    continue
+                g["left"] -= 1
+                if g["left"] == 0:
+                    j = g["job"]
+                    j["rc"], j["secs"], text, tms = merge_group(g)
+                    j["out"] = os.path.join(outd, os.path.basename(j["argv"][0]) + ".log")
+                    with open(j["out"], "w") as f:
+                        f.write(text)
+                    if tms:
+                        thist[g["key"]] = tms
+                    done[os.path.basename(j["argv"][0])] = j
         cargo_done = cargo.poll() is not None
         if cargo_done and not os.path.exists(os.path.join(work, "cargo-done")):
             # cargo (its builds and the doc tests) has ended and freed the build folder: checks.sh's lanes go on.
@@ -239,6 +434,8 @@ def main(argv):
             used.add(b)
             with open(job["out"], "rb") as f:
                 out.write(f.read().decode("utf-8", "replace"))
+            for x in job.get("skipped", []):
+                out.write("test_par: skipped by TEST_SKIP: %s\n" % x)
             if job["rc"] != 0:
                 nfail += 1
                 why = ("signal: %d, %s" % (-job["rc"], signal.Signals(-job["rc"]).name) if job["rc"] < 0
@@ -264,8 +461,21 @@ def main(argv):
     out.write("test_par: %d binaries, %d failed, %d at a time; %.0f s wall, %.0f s of binaries; slowest: %s\n" % (
         len(done), nfail, jobs, wall, busy, ", ".join("%s %.0f s" % (j["key"], j["secs"]) for j in slow)))
     out.flush()
+    for g in groups.values():
+        if g["left"] == 0:
+            out.write("test_par: %s in %d shards of %s tests, %s s each\n" % (
+                g["key"], len(g["children"]), "/".join(str(c["ntests"]) for c in g["children"]),
+                "/".join("%.0f" % c["secs"] for c in g["children"])))
+    out.flush()
     for j in done.values():
-        hist[j["key"]] = round(j["secs"], 1)
+        hist[j["key"]] = round(j["secs"], 1)      # (a sharded binary: the shards' seconds added, so it stays "long")
+    try:
+        tmp = thist_path + ".%d" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(thist, f, sort_keys=True)
+        os.replace(tmp, thist_path)
+    except OSError:
+        pass
     try:
         tmp = hist_path + ".%d" % os.getpid()
         with open(tmp, "w") as f:

@@ -105,7 +105,10 @@ src/bin/game/flow/live_apply.rs	2	own data: the Studio mod folder's records, tab
 crates/ob-net/src/chat_log.rs	1	own data: the chat log the player switched on (Keep chat log, #757), appended in the game's data folder; nothing is opened while it is off
 crates/ob-net/src/pake.rs	2	own data: the host's join-code secret file (kept beside the server identity), read and written by the server and the launcher only
 crates/ob-net/src/player_key.rs	3	own data: the player's verified-play keys (one file per server in the game's data folder), read, made, exported and deleted only when the player uses verified play
+crates/ob-net/src/server_choice.rs	2	own data: the Online tab's remembered server, profile per server and server-key pins (online-choices.txt beside online.txt), read and written only when the player connects to a listed server with online play on
+crates/ob-server/src/config.rs	2	the server operator's own config file and ban list named on the command line (--config, --chat-ban-file)
 crates/ob-server/src/run_store.rs	1	the verified-play server's store file named by the operator (--store), made owner-only before SQLite opens it
+crates/ob-server/src/rv_probe.rs	4	the test-network probe (not part of the game) reads the system's /proc: its server thread's CPU time and the load average (#793)
 crates/ob-net/src/identity.rs	2	the server identity file named by the operator (--identity): its key and certificate, read and written by the server only
 crates/ob-core/src/dir_order.rs	1	lists a folder in a fixed order for the simulation (the one sanctioned read_dir)
 crates/ob-launcher/src/launcher/online.rs	2	own data: the port-mapping and connection status files the hosting/joining game writes and the Online page reads (and marks ended)
@@ -119,3 +122,7 @@ crates/ob-assets/src/media/container.rs	2	the player's mod packs (user-chosen pa
 crates/ob-assets/src/mod_packs/movies.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-assets/src/mod_packs/sounds.rs	1	the player's mod packs (user-chosen paths): a pack's sound or movie file, read under the media limits (crates/ob-assets/src/media), never a game file
 crates/ob-net/src/session.rs	2	the program's own data: settings, saves, logs, launcher state, the player's folders
+src/bin/game/menus/servers.rs	2	the program's own data: the server list in the launcher's online.txt (read when the screen opens, read and rewritten when a server is added or removed)
+crates/ob-server/src/hub.rs	1	the test server operator's own reset-notice file named in the config (--reset-notice-file, #783), read once as the server stops
+crates/ob-server/src/main.rs	2	the operator's ban file (--ban-file) and name filter (--name-filter), read at the start (#760)
+crates/ob-server/src/server.rs	2	the operator's ban file (--ban-file): its time and size, and the file again when they change (#760)

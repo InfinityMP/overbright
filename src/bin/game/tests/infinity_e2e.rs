@@ -124,6 +124,13 @@ fn records_server(identity: &str, db: &std::path::Path) -> (String, Sender<()>, 
     (url, stop, done)
 }
 
+/// This test's own folder for this player: the tests run side by side, each on a thread named after it.
+fn home_of(name: &str) -> std::path::PathBuf {
+    let thread = std::thread::current();
+    let test = thread.name().and_then(|n| n.rsplit("::").next()).unwrap_or("test");
+    std::env::temp_dir().join(format!("ob-infinity-{}-{test}-{name}", std::process::id()))
+}
+
 fn game_of(name: &str, url: &str, meeting: SocketAddr) -> Game {
     game_with(name, url, meeting, None)
 }
@@ -142,7 +149,7 @@ fn game_on(name: &str, pin: &str, at: [&str; 2], meeting: SocketAddr, records: O
         meeting: Some(meeting.to_string()),
         relay: true,
         records: records.map(Into::into),
-        home: std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())),
+        home: home_of(name),
     };
     let ask = service::Config {
         identity: at[0].into(),
@@ -312,7 +319,7 @@ fn a_public_lobby_from_the_menus_to_the_hand_over() {
     assert!(kept.lock().unwrap().listings.is_empty());
     for name in ["Ann", "Bob"] {
         let _ =
-            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+            std::fs::remove_dir_all(home_of(name));
     }
 }
 
@@ -340,7 +347,7 @@ fn the_launcher_starts_the_game_into_a_lobby() {
     for (mut g, name) in [(ann, "Ann"), (bob, "Bob")] {
         g.infinity_end();
         let _ =
-            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+            std::fs::remove_dir_all(home_of(name));
     }
 }
 
@@ -360,7 +367,7 @@ fn the_launcher_starts_the_game_for_a_lobby_that_is_gone() {
     assert!(matches!(next[0], Mode::Menu(Menu::InfinityList(_))), "on to the list");
     assert!(cid.online_play.net.is_none() && cid.infinity.as_ref().unwrap().join.is_none());
     cid.infinity_end();
-    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-Cid", std::process::id())));
+    let _ = std::fs::remove_dir_all(home_of("Cid"));
 }
 
 /// A race between two signed-in games, from the pick to both records and the one database.
@@ -461,7 +468,7 @@ fn a_race_in_a_lobby_is_recorded() {
     }
     for name in ["Ann", "Bob"] {
         let _ =
-            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+            std::fs::remove_dir_all(home_of(name));
     }
 }
 
@@ -552,6 +559,10 @@ fn a_lobby_is_a_game_room_with_chat_and_races() {
     };
     start(&mut ann, &mut bob);
     assert!(ann.online_play.from_lobby && bob.online_play.from_lobby);
+    // Ann's own race display names her as Bob sees her, not by her career's name.
+    let career = ann.profile.replace(Profile::new("Rayo"));
+    assert_eq!(ann.racer_name(), "Ann");
+    ann.profile = career;
     let least = ann.online_track_table().min_race_ms(&race).unwrap().max(2_000) + 500;
     let go = ann.online_play.go_at_us.unwrap();
     pump(&mut [&mut ann, &mut bob], "a believable time", |g| {
@@ -589,11 +600,33 @@ fn a_lobby_is_a_game_room_with_chat_and_races() {
         assert!(in_room(g), "{}", shown(g));
     }
 
+    // A race that started without Ann's game: she is told so over the room, still in the lobby.
+    start(&mut ann, &mut bob);
+    ann.online_lobby_failed(crate::menus::lan_failure::LanFailure::LoadTimeout);
+    assert!(shown(&ann).contains("started without you") && players(&ann) == 2, "{}", shown(&ann));
+    let Mode::Menu(Menu::Dialog(_, next)) = &mut ann.mode else { panic!() };
+    ann.mode = next.remove(0);
+    assert!(in_room(&ann), "{}", shown(&ann));
+    ann.online_play.net.as_ref().unwrap().client().send(ob_net_proto::ClientMsg::AbortRace);
+    pump(&mut [&mut ann, &mut bob], "cancelled again", |g| shown(g[1]).contains("cancelled"));
+    let Mode::Menu(Menu::Dialog(_, next)) = &mut bob.mode else { panic!("{}", shown(&bob)) };
+    bob.mode = next.remove(0);
+    assert!(in_room(&bob), "{}", shown(&bob));
+
     // Kicked: out, in the original's words, and back at Infinity's menu.
     let id = bob.online_play.net.as_ref().unwrap().me.unwrap();
     ann.online_play.net.as_ref().unwrap().kick(id);
     pump(&mut [&mut ann, &mut bob], "Bob out", |g| shown(g[1]).contains("removed you") && players(g[0]) == 1);
     assert!(bob.online_play.net.is_none() && bob.infinity.as_ref().unwrap().lobby.is_none());
+
+    // A connection lost in a race ends the lobby at Infinity's menu, never at the LAN Lobby.
+    ann.online_play.net.as_mut().unwrap().link = Link::Closed("test".into());
+    ann.online_lobby_lost();
+    assert!(shown(&ann).contains("connection"), "{}", shown(&ann));
+    let Mode::Menu(Menu::Dialog(_, next)) = &mut ann.mode else { panic!() };
+    ann.mode = next.remove(0);
+    assert!(matches!(ann.mode, Mode::Menu(Menu::Icons(_, MenuKind::Infinity))), "{}", shown(&ann));
+    assert!(ann.online_play.net.is_none() && ann.infinity.as_ref().unwrap().lobby.is_none());
 
     ann.infinity_end();
     bob.infinity_end();
@@ -605,7 +638,7 @@ fn a_lobby_is_a_game_room_with_chat_and_races() {
     }
     for name in ["Ann", "Bob"] {
         let _ =
-            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+            std::fs::remove_dir_all(home_of(name));
     }
 }
 
@@ -691,6 +724,6 @@ fn a_lobby_on_the_services_themselves() {
     bob.infinity_end();
     for name in ["GameAnn", "GameBob"] {
         let _ =
-            std::fs::remove_dir_all(std::env::temp_dir().join(format!("ob-infinity-{}-{name}", std::process::id())));
+            std::fs::remove_dir_all(home_of(name));
     }
 }

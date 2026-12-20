@@ -34,6 +34,10 @@ impl Hub {
         r.muted.iter().any(|(p, k)| *p == pid || (k.is_some() && *k == key))
     }
 
+    pub(crate) fn banned_key(&self, key: &[u8; 32]) -> bool {
+        self.banned(key)
+    }
+
     fn banned(&self, key: &[u8; 32]) -> bool {
         if self.cfg.chat_bans.is_empty() {
             return false;
@@ -85,20 +89,11 @@ impl Hub {
         if !self.chat_on(pid) {
             return self.send(cid, ServerMsg::ChatRefused(ChatRefusal::Off));
         }
-        let Some(conn) = self.conns.get(&cid) else { return };
-        if conn.key.is_some() {
-            // One key per connection: a second one is ignored, so a muted key cannot be swapped for a fresh one here.
+        // One key per connection: a second one is ignored, so a muted key cannot be swapped for a fresh one here. A
+        // key on the operator's ban list or bar takes the connection off the server (#760, trust.rs).
+        if self.prove_key(cid, pid, &proof, now).is_none() {
             return;
         }
-        let proven = conn.binding.is_some_and(|b| ob_net::player_key::room_key_proven(&proof, &b));
-        if !proven {
-            log::info!("chat: player {pid} sent a key proof that does not hold");
-            return self.strike_conn(cid, now);
-        }
-        if let Some(c) = self.conns.get_mut(&cid) {
-            c.key = Some(proof.key);
-        }
-        log::info!("chat: player {pid} chats as {}", ob_net::player_key::fingerprint_of(&proof.key));
         // A player muted under this key before is muted again: everybody sees it.
         let by_key =
             self.rooms.get(room).is_some_and(|r| r.muted.iter().any(|(p, k)| *k == Some(proof.key) && *p != pid));

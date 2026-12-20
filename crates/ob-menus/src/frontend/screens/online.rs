@@ -171,3 +171,25 @@ impl EaLogin {
         layout(assets, package, &state, now - self.opened)
     }
 }
+
+/// UI_OLMAIN's server status line (#769): the server's name and how many players it holds, one line in the package's
+/// own font under the title ("Online Main Menu"). The original's package has no object for it (its Online Main Menu
+/// showed EA's news and ranks instead), so the line is the clone's own, drawn the way the package draws its strings:
+/// the title's font, the title's right edge. Nothing is drawn when the font is missing.
+pub fn online_main_status_quads(assets: &Assets, text: &str) -> Vec<Quad> {
+    let mut out = Vec::new();
+    let Some(package) = assets.package("UI_OLMAIN") else { return out };
+    let font = package
+        .object(fe_ids::UI_MAIN_TITLE)
+        .and_then(|o| package.resources.get(o.resource as usize))
+        .and_then(|r| assets.font_for(&r.name));
+    let Some(font) = font else { return out };
+    // Right-aligned (justify 2) at the strip's right edge, below the title.
+    crate::frontend::text_quads(assets, font, text, 2, Vec2::splat(STATUS_SCALE), STATUS_AT, STATUS_COLOUR, 1.0, &mut out);
+    out
+}
+
+/// Where the status line ends (canvas pixels), its size and colour (the help bar's white).
+const STATUS_AT: Vec2 = Vec2::new(600.0, 170.0);
+const STATUS_SCALE: f32 = 0.6;
+const STATUS_COLOUR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];

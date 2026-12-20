@@ -58,6 +58,8 @@ impl Game {
         let kind = match cfg.role {
             crate::online_net::Role::Host { .. } => ob_net::session::Kind::Host,
             crate::online_net::Role::Join(_) => ob_net::session::Kind::Join,
+            crate::online_net::Role::Server { ref ask, .. } if ask.hosts() => ob_net::session::Kind::Host,
+            crate::online_net::Role::Server { .. } | crate::online_net::Role::World { .. } => ob_net::session::Kind::Join,
         };
         let pid = std::process::id();
         if self.online_play.net.is_some() {
@@ -115,6 +117,38 @@ impl Game {
             Some(Ok(cfg)) => cfg,
             Some(Err(e)) => return Err(StartError::Failed(e)),
             None => return Err(StartError::Failed("Nothing to start.".into())),
+        };
+        self.online_session_begin(Entry::Game, cfg)
+    }
+
+    /// The LAN tab's internet games (#764): creates a game on the lobby server the settings name, or joins one there.
+    /// The same one session, claimed first, and the same `Net`; the connection is made through `online_internet::Route`.
+    pub(crate) fn online_session_start_server(
+        &mut self,
+        ask: crate::online_internet::ServerAsk,
+    ) -> Result<(), StartError> {
+        let Some(settings) = self.online_play.settings.clone() else {
+            return Err(StartError::Failed("Online play is off. Switch it on in the launcher.".into()));
+        };
+        // From the Online Main Menu (#769) the server and the name are the ones that screen was entered with.
+        let from_menu = self.fe.online_main.as_ref().is_some_and(|m| m.link.is_some());
+        if !from_menu && let Some(why) = settings.name_problem() {
+            return Err(StartError::Failed(why));
+        }
+        let server = match self.hub_route() {
+            Some(code) => code,
+            None => match settings.lobby_server_code() {
+                Some(Err(why)) => return Err(StartError::Failed(why)),
+                _ => return Err(StartError::Failed(ob_menus::frontend::online_text::get("internet.no_server").into())),
+            },
+        };
+        let cfg = OnlineConfig {
+            name: if from_menu { self.hub_name() } else { settings.name.trim().to_string() },
+            role: crate::online_net::Role::Server { route: crate::online_internet::Route::to(server), ask },
+            rendezvous: None,
+            relay: false,
+            connection_file: Some(settings.connection.clone()),
+            pass: None,
         };
         self.online_session_begin(Entry::Game, cfg)
     }

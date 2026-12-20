@@ -27,8 +27,21 @@ pub(crate) enum Violation {
     Speed,
     /// The car is farther from where it was than the time passed allows (a teleport).
     Jump,
-    /// More resets in one race than a driver needs.
+    /// More resets in one race (or, in the shared world, in a minute) than a driver needs.
     Resets,
+    /// Controls outside what a game sends (steering past full lock, pedals below 0 or above 1) or an orientation that
+    /// is not a rotation (#760; checked in the shared world).
+    Range,
+}
+
+/// The range checks a pose's decoder leaves to the server (#760): the game clamps steering to -1..1 and the pedals to
+/// 0..1 before it sends them, and its orientation is a unit quaternion. A little room is left for rounding.
+pub(crate) fn range_violation(p: &Pose) -> Option<Violation> {
+    let q = norm([p.orientation[0], p.orientation[1], p.orientation[2]]);
+    let q = (q * q + p.orientation[3] * p.orientation[3]).sqrt();
+    let pedal = |x: f32| (-0.001..=1.001).contains(&x);
+    let ok = (-1.001..=1.001).contains(&p.steer) && pedal(p.throttle) && pedal(p.brake) && (0.9..=1.1).contains(&q);
+    (!ok).then_some(Violation::Range)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +105,11 @@ impl Watch {
             path_m: f64::from(c.path_m),
             any_seq: true,
         }
+    }
+
+    /// The epoch of the last pose taken (`None` before the first).
+    pub fn epoch(&self) -> Option<u8> {
+        self.anchor.map(|_| self.last_epoch)
     }
 
     /// The metres driven so far.
@@ -229,6 +247,21 @@ mod tests {
         w.pose(&at(2, 6.0), 66_000, W, &LIM);
         assert_eq!(w.pose(&at(1, 3.0), 67_000, W, &LIM), None);
         assert!((w.path_m() - 6.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn range_checks_take_what_a_game_sends_and_nothing_past_it() {
+        let ok = Pose { steer: -1.0, throttle: 1.0, brake: 0.0, ..at(0, 0.0) };
+        assert_eq!(range_violation(&ok), None);
+        for bad in [
+            Pose { steer: 1.5, ..ok },
+            Pose { throttle: -0.5, ..ok },
+            Pose { brake: 1.2, ..ok },
+            Pose { orientation: [0.0; 4], ..ok },
+            Pose { orientation: [1.0, 1.0, 0.0, 0.0], ..ok },
+        ] {
+            assert_eq!(range_violation(&bad), Some(Violation::Range), "{bad:?}");
+        }
     }
 
     #[test]

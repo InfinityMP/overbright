@@ -1,0 +1,26 @@
+# Overbright lobby and world server as a system service (#782, docs/running-a-lobby-server.md "Set up on a VPS").
+#   sudo install -m 0644 ob-server-lobby.service /etc/systemd/system/ob-server.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ob-server
+# The settings are in /etc/ob-server/ob-server.conf (deploy/server/ob-server-lobby.conf is the annotated sample).
+[Unit]
+Description=Overbright lobby and world server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ob-server
+Group=ob-server
+ExecStartPre=/usr/local/bin/ob-server --config /etc/ob-server/ob-server.conf --check-config
+ExecStart=/usr/local/bin/ob-server --config /etc/ob-server/ob-server.conf
+Environment=RUST_LOG=info
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/ob-server
+ReadOnlyPaths=/etc/ob-server
+
+[Install]
+WantedBy=multi-user.target

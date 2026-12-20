@@ -27,6 +27,11 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("ealogin", ealogin),
     Target::name("ealogin_connect", ealogin_connect),
     Target::name("ealogin_lost", ealogin_lost),
+    Target::name("onlinemain", onlinemain),
+    Target::name("onlinemain_logoff", onlinemain_logoff),
+    Target::name("onlinemain_lost", onlinemain_lost),
+    Target::name("onlinemain_entering", onlinemain_world),
+    Target::name("onlinemain_refused", onlinemain_world),
     Target::name("ealogin_leave", ealogin_leave),
     Target::name("ealogin_cancel", ealogin_cancel),
     Target::name("lan", lan),
@@ -71,17 +76,48 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("lan_online_busy", lan_online),
     Target::name("lan_online_notice", lan_online),
     Target::name("lan_online_in_game", lan_online),
+    Target::name("online_server_connecting", online_server),
+    Target::name("online_server_key_changed", online_server),
+    Target::name("online_server_profile", online_server),
+    Target::name("online_server_load_ask", online_server),
+    Target::name("online_server_key_unusable", online_server),
     Target::name("lan_lobby_refused", lan_lobby),
     Target::name("lan_lobby", lan_lobby),
     Target::name("lan_lobby_empty", lan_lobby),
     Target::name("lan_lobby_list", lan_lobby),
     Target::name("lan_lobby_join", lan_lobby),
     Target::name("lan_lobby_code", lan_lobby),
+    Target::name("servers_empty", servers),
+    Target::name("servers_list", servers),
+    Target::name("servers_add", servers),
+    Target::name("servers_add_keys", servers),
+    Target::name("servers_add_refused", servers),
+    Target::name("servers_remove", servers),
+    Target::name("server_lobby_connecting", server_lobby),
+    Target::name("server_lobby_empty", server_lobby),
+    Target::name("server_lobby_list", server_lobby),
+    Target::name("server_lobby_players", server_lobby),
+    Target::name("server_lobby_players_empty", server_lobby),
+    Target::name("server_lobby_failed", server_lobby),
+    Target::name("server_lobby_chat", server_lobby),
+    Target::name("server_lobby_chat_long", server_lobby),
+    Target::name("server_lobby_chat_typing", server_lobby),
+    Target::name("server_lobby_chat_keys", server_lobby),
+    Target::name("server_lobby_invited", server_lobby),
+    Target::name("server_lobby_invite_dialog", server_lobby),
+    Target::name("server_lobby_invite_ask", server_lobby),
+    Target::name("server_lobby_invite_gone", server_lobby),
+    Target::name("server_lobby_friend_gone", server_lobby),
+    Target::name("server_lobby_friend_full", server_lobby),
+    Target::name("server_lobby_friend_locked", server_lobby),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
     Target::name("lan_create_track", lan_create),
     Target::name("lan_create_options", lan_create),
+    Target::name("lan_create_options_server", lan_create),
+    Target::name("lan_lobby_connecting", lan_lobby),
+    Target::name("lan_room_code", lan_room),
     Target::name("lan_create_refused", lan_create),
     Target::name("lan_room_host", lan_room),
     Target::name("lan_room_host_ready", lan_room),
@@ -283,6 +319,34 @@ pub(super) fn lan_online(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     Ok(Mode::Menu(Menu::LanOnline(Box::new(lan_online_shot(cx.screen, shot_ms())))))
 }
 
+/// Connecting to a listed server from the Online tab (#768): the key question out (`online_server_connecting`), a
+/// changed key's question (`online_server_key_changed`), Choose profile (`online_server_profile`), its load question
+/// (`online_server_load_ask`) and the message for a key that could not be made (`online_server_key_unusable`); a connect that goes through lands on
+/// the Online Main Menu (`onlinemain`). Made up: no socket opens and no file
+/// is read or written.
+pub(super) fn online_server(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::online_server::{OnlineServer, ServerEntry, ServerPage};
+    let server = ServerEntry { addr: "203.0.113.5:27040".parse().expect("an address"), cert: Some([0x3F; 32]) };
+    let at = shot_ms();
+    let list = || {
+        let mut l = screens::McList::new(screens::McOp::Load, vec!["ANN".into(), "BOB".into(), "CY".into()], lit_dialog_opened(at));
+        l.heading = Some(ob_menus::frontend::online_text::get("server.choose_profile").into());
+        l.selected = 1;
+        l
+    };
+    let (page, selected) = match cx.screen {
+        "online_server_connecting" => (ServerPage::Connecting, 0),
+        "online_server_key_changed" => (ServerPage::KeyChanged { pinned: [0x3F; 32], seen: [0xC4; 32] }, 1),
+        "online_server_profile" => (ServerPage::Choose(list()), 0),
+        "online_server_load_ask" => (ServerPage::LoadAsk("BOB".into(), list()), 1),
+        _ => (ServerPage::Said(ob_menus::frontend::online_text::get("server.key_unusable").into()), 0),
+    };
+    let mut s = OnlineServer::showing(server, page, lit_dialog_opened(at));
+    s.selected = selected;
+    let _ = game;
+    Ok(Mode::Menu(Menu::OnlineServer(Box::new(s))))
+}
+
 /// The dialog state a `lan_online_*` shot draws at `at` ms: opened by `lit_dialog_opened`, so the selected button's
 /// label is lit in the frame.
 pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online::LanOnline {
@@ -314,6 +378,213 @@ pub(crate) fn lan_online_shot(screen: &str, at: f32) -> crate::menus::lan_online
     l
 }
 
+/// The Servers screen (#766) with made-up servers (no socket opens): the empty list (`servers_empty`), six servers
+/// after a Refresh (answered, other version, no answer, not asked) with one selected (`servers_list`), the address box
+/// (`servers_add`, with the on-screen keys `servers_add_keys`), its refusal of a name (`servers_add_refused`) and Remove's
+/// question (`servers_remove`).
+pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use crate::menus::lan_online::{LanOnline, LanPage};
+    use ob_menus::frontend::screens::{Mark, ServerRow, Servers, ServersFocus};
+    use ob_menus::frontend::text_entry::{TextField, TextRules};
+    let at = shot_ms();
+    let mut s = Servers::new(0.0, Vec::new());
+    s.focus_since = lit_dialog_opened(at);
+    if cx.screen != "servers_empty" && cx.screen != "servers_add" && cx.screen != "servers_add_keys" && cx.screen != "servers_add_refused" {
+        let row = |a: &str, name: Option<&str>, players: Option<(u16, u16)>, ping: Option<u32>, mark: Mark| ServerRow {
+            addr: a.into(),
+            name: name.map(Into::into),
+            players,
+            ping_ms: ping,
+            mark,
+            cert: None,
+        };
+        s.set_rows(vec![
+            row("203.0.113.5:27040", Some("Bayview Nights"), Some((12, 64)), Some(23), Mark::Fits),
+            row("198.51.100.7:27040", Some("Old Town Club"), Some((3, 16)), Some(88), Mark::Other("it speaks an older version".into())),
+            row("[2001:db8::10]:27040", None, None, None, Mark::NoAnswer("No answer".into())),
+            row("192.0.2.44:27041", None, None, None, Mark::Unknown),
+        ]);
+        s.focus = ServersFocus::List;
+        s.selected = 1;
+    }
+    let mode = Mode::Menu(Menu::Servers(Box::new(s.clone())));
+    Ok(match cx.screen {
+        "servers_add" | "servers_add_keys" | "servers_add_refused" => {
+            game.mode = mode;
+            let mut o = LanOnline::new(lit_dialog_opened(at), LanPage::Address);
+            o.field = TextField::new(TextRules::ADDRESS);
+            o.field.paste(if cx.screen == "servers_add_refused" { "play.example:27040" } else { "203.0.113.9:27040" });
+            if cx.screen == "servers_add_keys" {
+                o.field.toggle_keys();
+            }
+            o.servers = Some(Box::new(s));
+            game.mode = Mode::Menu(Menu::LanOnline(Box::new(o)));
+            if cx.screen == "servers_add_refused" {
+                let _ = game.menu_key(Key::Accept);
+                if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+                    d.opened = lit_dialog_opened(at);
+                }
+            }
+            take_mode(game)
+        }
+        "servers_remove" => {
+            let mut o = LanOnline::new(lit_dialog_opened(at), LanPage::Remove);
+            o.servers = Some(Box::new(s));
+            Mode::Menu(Menu::LanOnline(Box::new(o)))
+        }
+        _ => mode,
+    })
+}
+
+/// The Server Lobby (#773) with made-up lobbies and players (no socket opens): connecting (`server_lobby_connecting`),
+/// entered with nothing in it (`server_lobby_empty`), twenty lobbies with the selection low in the list
+/// (`server_lobby_list`), the players page (`server_lobby_players`) and an empty one (`server_lobby_players_empty`), and
+/// a server that could not be entered (`server_lobby_failed`).
+pub(super) fn server_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::{Dialog, HubGame, HubPlayer, HubState, HubWhere, LobbyMode, LobbyPage, PanelFocus, ServerLobby};
+    let at = shot_ms();
+    let mut s = ServerLobby::new(0.0);
+    s.panel.focus_since = lit_dialog_opened(at);
+    let screen = cx.screen;
+    if screen != "server_lobby_connecting" {
+        s.state = HubState::In;
+        s.ping_ms = Some(23);
+    }
+    if screen == "server_lobby_failed" {
+        s.state = HubState::Failed(ob_menus::frontend::online_text::fill("internet.unreachable", &[("why", "no answer")]));
+    }
+    let modes = [LobbyMode::Circuit, LobbyMode::Sprint, LobbyMode::Drag, LobbyMode::Drift, LobbyMode::StreetX];
+    let tracks = ["Resort Loop", "Bayview Run", "Beacon Hill", "City Center", "Airport Strip"];
+    let chat = screen.starts_with("server_lobby_chat");
+    let dialogs = ["server_lobby_invite_dialog", "server_lobby_invite_ask", "server_lobby_invite_gone", "server_lobby_friend_gone", "server_lobby_friend_full", "server_lobby_friend_locked"];
+    if chat || dialogs.contains(&screen) || screen == "server_lobby_invited" {
+        // The lobby page with a few players and lobbies, the chat box (#774) on.
+        s.games = (0..3)
+            .map(|i| HubGame {
+                id: 100 + i as u32,
+                name: format!("Night {}", i + 1),
+                mode: modes[i % 5],
+                racers: 1 + (i % 4) as u8,
+                max_players: 4,
+                course: tracks[i % 5].into(),
+                locked: i == 1,
+                racing: false,
+            })
+            .collect();
+        s.players = (0..5)
+            .map(|i| HubPlayer {
+                id: i,
+                name: ["Rook", "Juno", "Vex", "Mako", "Sable"][i as usize].into(),
+                at: if i % 2 == 0 { HubWhere::InHub } else { HubWhere::InGame(Some("Night 2".into())) },
+                game: (i % 2 == 1).then_some(101),
+                invited_me: screen == "server_lobby_invited" && i == 1,
+                muted: screen == "server_lobby_invited" && i == 4,
+            })
+            .collect();
+        s.changed();
+    }
+    if screen == "server_lobby_invited" {
+        s.set_page(LobbyPage::Players, 0.0);
+        s.panel.focus_since = lit_dialog_opened(at);
+        s.panel.focus = PanelFocus::List;
+        s.panel.selected = 1;
+    }
+    if chat {
+        use ob_menus::frontend::screens::ChatKind::*;
+        game.online_play.chat.shot = true;
+        let c = &mut game.online_play.chat.chat;
+        c.push(Say, "Rook", "who is up for a sprint round Bayview?");
+        c.push(Mine, "You", "me, give me a minute");
+        c.push(Say, "Juno", "join Night 2, it is open");
+        if screen == "server_lobby_chat_long" {
+            c.push(Say, "Nightrider", "this is a very long line to see how the lobby chat wraps it onto the next rows of the box without running over the edge");
+            c.push(Say, "Eddie", &"W".repeat(70));
+            c.push(Note, "", "Sable is hidden");
+            c.scroll_by(true, 2);
+        }
+        if screen == "server_lobby_chat_typing" {
+            c.focused = true;
+            "see you on the grid".chars().for_each(|ch| {
+                c.field.type_char(ch);
+            });
+        }
+        if screen == "server_lobby_chat_keys" {
+            c.focused = true;
+            "gl hf".chars().for_each(|ch| {
+                c.field.type_char(ch);
+            });
+            c.toggle_keys();
+        }
+    }
+    if dialogs.contains(&screen) {
+        let hub = s.clone();
+        let words = match screen {
+            "server_lobby_invite_dialog" => ob_menus::frontend::online_text::fill("invite.received", &[("name", "Juno"), ("game", "Night 2")]),
+            "server_lobby_invite_ask" => ob_menus::frontend::online_text::fill("invite.ask", &[("name", "Vex")]),
+            "server_lobby_invite_gone" => ob_menus::frontend::online_text::get("invite.gone").to_string(),
+            "server_lobby_friend_gone" => ob_menus::frontend::online_text::fill("friend.gone", &[("name", "Juno")]),
+            "server_lobby_friend_full" => ob_menus::frontend::online_text::fill("friend.full", &[("name", "Juno")]),
+            _ => ob_menus::frontend::online_text::fill("friend.locked", &[("name", "Juno")]),
+        };
+        let back = Mode::Menu(Menu::ServerLobby(Box::new(hub.clone())));
+        let tx = ob_menus::frontend::online_text::get;
+        let ok = game.label(0x0639, "OK");
+        let buttons: Vec<&str> = match screen {
+            "server_lobby_invite_dialog" => vec![tx("invite.accept"), tx("invite.decline")],
+            "server_lobby_invite_ask" => vec![tx("invite.make"), tx("invite.cancel")],
+            _ => vec![ok.as_str()],
+        };
+        let d = Dialog::new(screens::dialog_package(&game.game_data.assets, &words), &words, &buttons, lit_dialog_opened(at));
+        let outcomes = if buttons.len() == 2 { vec![back, Mode::Menu(Menu::ServerLobby(Box::new(hub)))] } else { vec![back] };
+        let m = crate::menus::dialogs::dialog_over(Mode::Menu(Menu::Dialog(d, outcomes)), false, None);
+        return Ok(if screen == "server_lobby_invite_dialog" { crate::menus::dialogs::focus_no(m) } else { m });
+    }
+    if matches!(screen, "server_lobby_list" | "server_lobby_players") {
+        s.games = (0..20)
+            .map(|i| HubGame {
+                id: 100 + i as u32,
+                name: format!("Night {}", i + 1),
+                mode: modes[i % 5],
+                racers: 1 + (i % 4) as u8,
+                max_players: 4,
+                course: tracks[i % 5].into(),
+                locked: i % 4 == 1,
+                racing: i % 7 == 3,
+            })
+            .collect();
+        s.players = (0..7)
+            .map(|i| HubPlayer {
+                id: i,
+                name: ["Rook", "Juno", "Vex", "Mako", "Sable", "Dax", "Echo"][i as usize].into(),
+                at: match i % 4 {
+                    0 => HubWhere::InHub,
+                    1 => HubWhere::InGame(Some("Night 2".into())),
+                    2 => HubWhere::Racing(Some("Night 4".into())),
+                    _ => HubWhere::FreeRoam(1 + (i / 4) as u16),
+                },
+                game: None,
+                invited_me: false,
+                muted: false,
+            })
+            .collect();
+        s.changed();
+    }
+    if screen == "server_lobby_list" {
+        s.panel.focus = PanelFocus::List;
+        s.panel.selected = 17;
+        s.changed();
+    }
+    if matches!(screen, "server_lobby_players" | "server_lobby_players_empty") {
+        s.set_page(LobbyPage::Players, 0.0);
+        s.panel.focus_since = lit_dialog_opened(at);
+        if screen == "server_lobby_players" {
+            s.panel.focus = PanelFocus::List;
+            s.panel.selected = 2;
+        }
+    }
+    Ok(Mode::Menu(Menu::ServerLobby(Box::new(s))))
+}
+
 /// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with
 /// an open, a racing and a code game and a row selected (`lan_lobby_list`), the join code box for a picked game over it
 /// (`lan_lobby_join`) and the Join code box (`lan_lobby_code`). The games are made up: no socket opens.
@@ -321,6 +592,13 @@ pub(super) fn lan_lobby(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     let at = shot_ms();
     let lobby = lan_lobby_shot(game, cx.screen, at);
     Ok(match cx.screen {
+        // The status dialog over the lobby while a server game is being made (#764).
+        "lan_lobby_connecting" => {
+            use crate::menus::lan_online::{LanOnline, LanPage};
+            let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Server);
+            l.lobby = Some(Box::new(lobby));
+            Mode::Menu(Menu::LanOnline(Box::new(l)))
+        }
         "lan_lobby_join" | "lan_lobby_code" => {
             use crate::menus::lan_online::{LanOnline, LanPage};
             let mut l = LanOnline::new(lit_dialog_opened(at), LanPage::Code);
@@ -373,10 +651,24 @@ pub(super) fn lan_create(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
     qr.title = Some(game.label(crate::menus::lan_create::TRACK_SELECT, "Track Select"));
     game.quick.tracks = Some(qr);
     if let Some(c) = game.online_play.create.as_mut() {
-        c.rows = LobbyRows { by_code: true, max_players: 6 };
+        c.rows = LobbyRows { by_code: true, max_players: 6, ..Default::default() };
+    }
+    if cx.screen == "lan_create_options_server" {
+        // A lobby server is set up: Race Mode Options has the "Play On" row, set to Server (#764). No socket opens.
+        let code = ob_net::JoinCode::new("203.0.113.7:27020".parse()?, [7; ob_net::FINGERPRINT_LEN]).to_text();
+        use ob_net::session::env;
+        game.online_play.settings = ob_net::session::Settings::from_vars(|k| match k {
+            env::ON => Some("1".into()),
+            env::NAME => Some("Host".into()),
+            env::LOBBY_SERVER => Some(code.clone()),
+            _ => None,
+        });
+        if let Some(c) = game.online_play.create.as_mut() {
+            c.rows.on_server = true;
+        }
     }
     let mut options = game.lan_create_options(screens::QrMode::Circuit, 0.0);
-    if cx.screen == "lan_create_options" {
+    if matches!(cx.screen, "lan_create_options" | "lan_create_options_server") {
         // The selected row's highlight pulses as a dialog's button does: lit 400 ms after the focus came.
         if let Mode::Menu(Menu::QrOptions(o)) = &mut options {
             o.opened = lit_dialog_opened(at);
@@ -442,6 +734,10 @@ pub(super) fn lan_room(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         game.online_play.lobby_countdown = Some(c);
     }
     game.online_play.room_shot = Some((room, if guest { 11 } else { 10 }));
+    if cx.screen == "lan_room_code" {
+        // A game made on a lobby server shows the code the server made (#764).
+        game.online_play.room_shot_code = Some("7K2QM-X94DF".into());
+    }
     let mut r = GameRoom::new(lobby, 0.0);
     r.focus_since = lit_dialog_opened(at);
     r.focus = match cx.screen {
@@ -1137,4 +1433,51 @@ mod tests {
         let a = highlight_alpha(&game.lan_online_dialog(&l, 5000.0).quads(&game.game_data.assets, 5000.0));
         assert!(a < 0.05, "the trough's alpha {a}");
     }
+}
+
+/// The Online Main Menu (#769) for a server with a player count, its Logoff question, and the lost-connection notice.
+/// The server has an address (a documentation one; showing the screen opens no connection), so the strip holds the
+/// shared world's Free Run (#771).
+pub(super) fn onlinemain(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
+    let link = crate::menus::online_main::ServerLink { addr: "203.0.113.5:27040".parse()?, cert: [0; 32], key: None };
+    let state = crate::menus::online_main::OnlineMainState {
+        server: "Test Track".into(),
+        players: Some(12),
+        profile: "ANN".into(),
+        connected: true,
+        link: Some(link),
+    };
+    Ok(game.online_main_enter(state))
+}
+
+pub(super) fn onlinemain_logoff(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.mode = onlinemain(game, cx)?;
+    let _ = game.menu_key(Key::Back);
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
+}
+
+/// The shared world's entry dialogs over the Online Main Menu (#771, #775): "Entering the shared world on ..." with its
+/// Cancel (`onlinemain_entering`) and the server's refusal in the words of a server with no world
+/// (`onlinemain_refused`), made up with no socket (the entry's own dialogs, drawn without a connection).
+pub(super) fn onlinemain_world(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::online_text as tx;
+    game.mode = onlinemain(game, cx)?;
+    let server = game.fe.online_main.as_ref().map(|s| s.server.clone()).unwrap_or_default();
+    let back = game.icon_menu(MenuKind::OnlineMain);
+    let (text, button) = if cx.screen == "onlinemain_entering" {
+        (tx::fill("world.entering", &[("server", &server)]), tx::get("world.cancel"))
+    } else {
+        (tx::fill("world.failed", &[("server", &server), ("why", "this server has no shared world")]), tx::get("world.ok"))
+    };
+    let package = screens::dialog_package(&game.game_data.assets, &text);
+    let mut d = Dialog::new(package, &text, &[button], lit_dialog_opened(shot_ms()));
+    d.under = Some(0);
+    Ok(Mode::Menu(Menu::Dialog(d, vec![back])))
+}
+
+pub(super) fn onlinemain_lost(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    game.mode = onlinemain(game, cx)?;
+    game.online_main_connection_lost();
+    game.menu_tick();
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }

@@ -20,6 +20,12 @@ impl Game {
         if self.infinity_action(action)? {
             return Ok(());
         }
+        // The Online Main Menu's ways into the shared world (#771).
+        if let Action::EnterWorld(career) = action {
+            let kind = if career { crate::online_world::WorldKind::Career } else { crate::online_world::WorldKind::FreeRun };
+            self.mode = self.enter_shared_world(kind);
+            return Ok(());
+        }
         if action == Action::LetBackIn {
             self.mode = self.icon_menu(MenuKind::RemovedPlayers);
             return Ok(());
@@ -69,13 +75,16 @@ impl Game {
         }
         let next = match action {
             // Handled at the top.
-            Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) => return Ok(()),
+            Action::PhotoMode | Action::OnlineRace | Action::LetBackIn | Action::LetBackInPlayer(_) | Action::EnterWorld(_) => {
+                return Ok(());
+            }
             Action::TimeTrials | Action::Trial(_) | Action::TrialRace | Action::TrialBoard | Action::TrialCar(_) | Action::TrialRow(_) => return Ok(()),
             Action::Unavailable | Action::Inert | Action::Infinity | Action::InfinityRow(_) => return Ok(()),
             Action::Career
             | Action::QuickRace
             | Action::Online
             | Action::Lan
+            | Action::ServerLobby
             | Action::ProfileManager
             | Action::Options
             | Action::PauseSetting(_)

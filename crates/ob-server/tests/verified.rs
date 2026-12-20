@@ -297,3 +297,24 @@ fn a_store_that_stalls_longer_than_the_idle_time_does_not_stop_the_server() {
     });
     assert_eq!(h.shared().store().runs().unwrap(), 1);
 }
+
+/// A refusal is delivered on a bad line too: the server closes a connection only after the peer acknowledged the
+/// refusal, not after a fixed half second (a lost packet is sent again only after a round trip or two, and the close
+/// does not wait for it). The server's link drops everything it sends from 1.5 s to 2.2 s after it started; the
+/// refusal is sent inside that, so the old server's close (500 ms later, also dropped) left the player with nothing.
+#[test]
+fn a_refusal_reaches_a_player_on_a_line_that_drops_it() {
+    let mut s = VerifiedServer::new(SocketAddr::new(LO, 0));
+    s.config = relaxed();
+    s.link = Some(ob_net::LinkProfile::perfect(7).with_outage(1500.0, 700.0));
+    let t0 = std::time::Instant::now();
+    let h = s.start(RunStore::in_memory(relaxed().store).unwrap()).unwrap();
+    rt().block_on(async {
+        let mut c = open(&h).await;
+        let (me, victim) = (PlayerKey::generate().unwrap(), PlayerKey::generate().unwrap());
+        let sig = Signature::from_bytes(&me.sign(&c.sign_in_message(&victim.public()).unwrap()));
+        tokio::time::sleep(Duration::from_millis(1600).saturating_sub(t0.elapsed())).await;
+        c.send(&VpUp::SignIn { key: victim.public(), name: "Eve".into(), sig }).await.unwrap();
+        assert_eq!(c.recv().await.unwrap(), VpDown::Refused(VpRefusal::BadSignature));
+    });
+}

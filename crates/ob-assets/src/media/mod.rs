@@ -59,6 +59,16 @@ impl Limits {
 /// How many panics [`guarded`] has caught in this process (the tests assert none for the files they feed it).
 pub static CAUGHT_PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+std::thread_local! {
+    static CAUGHT_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many panics [`guarded`] has caught on the calling thread. A test whose decoding runs on its own thread uses this,
+/// not [`CAUGHT_PANICS`], which every test in the process (and every movie thread) raises.
+pub fn caught_panics_here() -> usize {
+    CAUGHT_HERE.with(|c| c.get())
+}
+
 /// Runs `f` so that a panic inside a decoder is an error: the thread's panic hooks stay quiet during it and the
 /// result is `Err("...")` naming `what`. Decoders of other crates are not trusted with a malformed file.
 pub fn guarded<T>(what: &str, f: impl FnOnce() -> Res<T>) -> Res<T> {
@@ -66,7 +76,29 @@ pub fn guarded<T>(what: &str, f: impl FnOnce() -> Res<T>) -> Res<T> {
         Ok(r) => r,
         Err(_) => {
             CAUGHT_PANICS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            CAUGHT_HERE.with(|c| c.set(c.get() + 1));
             Err(format!("{what}: the decoder failed on this file (it is damaged or not valid)"))
         }
+    }
+}
+
+#[cfg(test)]
+mod caught_panic_counter_tests {
+    use super::*;
+
+    /// A panic another test (or a movie thread) has caught must not show in this thread's count: the damaged-file
+    /// tests compare before/after and ran into the player test's caught Opus panics when they ran in parallel.
+    #[test]
+    fn a_panic_caught_on_another_thread_is_not_counted_here() {
+        let (here, all) = (caught_panics_here(), CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed));
+        std::thread::spawn(|| {
+            let r: Res<()> = guarded("a test", || panic!("expected: the test makes a decoder panic"));
+            assert!(r.is_err());
+            assert_eq!(caught_panics_here(), 1);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(caught_panics_here(), here);
+        assert!(CAUGHT_PANICS.load(std::sync::atomic::Ordering::Relaxed) > all);
     }
 }

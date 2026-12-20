@@ -19,9 +19,11 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
+| 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
 
-Planned, so no number is claimed twice: version 5 in 0.14 (the shared world room, #759); the hub and lobby servers of 0.14
-ride on its feature bits.
+Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762),
+the shared world room (#759), the Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
+their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -47,14 +49,21 @@ and its bytes, in the test's order).
 - **The ALPN names the transport, not the layout**: `overbright/1` stays across versions, so an older build reaches
   the hello and is refused with words instead of failing the handshake.
 
-### Feature bits (version 4)
+### Feature bits (version 4 on)
 
 | Bit | Value | What both sides then do |
 |---|---|---|
 | `SERVER_QUERY` | 1 | the server answers the unauthenticated server-info query (#758) |
 | `CHAT` | 2 | typed chat in the room, with the server's limits (#756) |
+| `GAME_ROOMS` | 4 | version 5: the server lists its lobby games, makes one for a host with a join code of its own and resolves the code for a joiner (#762) |
+| `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
+| `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
+| `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY` and `CHAT`; each feature's change sets its bit. A server run
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD` and `TRAFFIC`; each feature's change
+sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
+`ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
+game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
 (`ServerConfig::chat`, `ob-server --no-chat`); a client takes it when its game asks for it (`ClientOptions::chat`).
 The client keeps the server's bits from the hello (`Client::server_features`) and the bits both sides have
@@ -78,6 +87,36 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   gains `activity: Activity` at its end (below, "Busy players").
 - The host's Kick (#750): `ClientMsg::Kick { player }` (21) and `RemovedReason::Kicked` (1), appended (below, "The
   lobby").
+
+### What changed in version 5 (0.14, game rooms and the shared world)
+
+- `ClientMsg::ListGames { from }` (22), `CreateGame { profile, setup, features }` (23), `JoinGame { target, profile,
+  features }` (24); `ServerMsg::GameList { games, more }` (19), `GameCreated { game, code }` (20),
+  `GameRefused(GameRefusal)` (21); the types `GameTarget`, `GameEntry`, `GamePhase`, `GameRefusal`. All appended;
+  every version 4 message keeps its bytes. Rules: "Game rooms" below.
+- `ClientMsg::JoinWorld { profile, resume, instance, features }` (25) and `WorldList` (26), appended.
+- `ServerMsg::World(WorldUpdate)` (22) and `Worlds { capacity, instances }` (23), appended.
+- `RefuseReason::NoWorld` (8); `ErrorCode::InWorld` (17) and `NoWorld` (18), appended.
+- Limits `WORLD_BATCH` and `MAX_WORLD_LIST`; the feature bit `WORLD` (8). Rules: "The shared world" below.
+- Shared traffic (#864), after the world's: `ClientMsg::TrafficTake { epoch, car }` (27) and `TrafficGive { epoch,
+  cars }` (28); `ServerMsg::Traffic(TrafficRole)` (24) and `TrafficCars { epoch, cars }` (25); the datagrams
+  `DatagramUp::Traffic(TrafficBatch)` and `DatagramDown::Traffic(TrafficBatch)` (2 both); the types `TrafficMode`,
+  `TrafficRole`, `TrafficHold`, `SharedCar`, `TrafficBatch` and the flags `car_flags`. Limits `TRAFFIC_BATCH`,
+  `MAX_TRAFFIC_CARS`, `TRAFFIC_GIVE`, `MAX_TRAFFIC_GROUP`, `MAX_TRAFFIC_HELD`; the feature bit `TRAFFIC` (16). The
+  datagram enums are no longer `Copy` (a batch holds a list). Rules: "Shared traffic" below.
+- The Server Lobby (#772): `ClientMsg::EnterHub { profile, features }` (29), `Invite { player }` (30),
+  `AnswerInvite { invite, accept }` (31); `ServerMsg::HubEntered { player }` (26), `Presence(PresenceUpdate)` (27),
+  `Lobbies(LobbyUpdate)` (28), `Invited(InviteInfo)` (29), `InviteSent { invite, to }` (30),
+  `InviteEnded { invite, why }` (31), `InviteRefused(InviteRefusal)` (32), `HubRefused(RefuseReason)` (33);
+  `RefuseReason::NoHub` (9); the types `PresenceState`, `PresenceEntry`, `PresenceUpdate`, `LobbyUpdate`,
+  `InviteInfo`, `InviteEnd`, `InviteRefusal`; the limit `HUB_BATCH`; the feature bit `HUB` (32). All appended after shared traffic's.
+  Rules: "The Server Lobby" below.
+- Trust and moderation (#760), appended after the Server Lobby's: `RefuseReason::BadCar` (10); `KickReason::Banned` (6), `Barred { secs: u32 }`
+  (7), `NoKey` (8); `ErrorCode::BadName` (19), `BadCar` (20). Rules: "Trust and moderation" below.
+- A version 4 build (0.13) is refused at the hello with the version refusal every version keeps, so its own dialog says "This game is older than the server (online version 4
+  here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
+  than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
+  code's exchange and the server-info query carry the version too and say the same.
 
 ## Transport and framing
 
@@ -132,6 +171,16 @@ constants.
 | `MAX_SCORE` | 100000000 | a reported score |
 | `CHAT_CHARS` | 120 | a chat line, characters |
 | `MAX_MUTED` | 8 | players a room's mute list names |
+| `MAX_LISTED_GAMES` | 32 | games in one game list (version 5) |
+| `MAX_GAME_CODE` | 35184372088831 | a game's join code, 45 bits (version 5) |
+| `WORLD_BATCH` | 32 | players one world update names, new or changed and left each (version 5) |
+| `MAX_WORLD_LIST` | 64 | world instances one `Worlds` answer lists (version 5) |
+| `TRAFFIC_BATCH` | 9 | shared traffic cars in one datagram (version 5; the largest such datagram is 456 bytes) |
+| `MAX_TRAFFIC_CARS` | 64 | cars one `TrafficCars` hands over (version 5) |
+| `TRAFFIC_GIVE` | 16 | cars one `TrafficGive` gives back (version 5) |
+| `MAX_TRAFFIC_GROUP` | 32 | players one traffic group lists (version 5) |
+| `MAX_TRAFFIC_HELD` | 16 | cars of a group held by members (version 5) |
+| `HUB_BATCH` | 32 | players one Server Lobby presence update names, new or changed and left each (version 5) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -325,6 +374,222 @@ code: `crates/ob-server/src/chat.rs`); a sender is never trusted with rate, size
   mute is a local hide. The optional chat log is `ob_net::chat_log` (the launcher's "Keep chat log",
   `OVERBRIGHT_ONLINE_CHAT_LOG=on`): created at the first line, nothing at all when off.
 
+## Game rooms (version 5, the `GAME_ROOMS` feature bit)
+
+Lobby games that hosts create on a server players run (`ob-server --game-rooms`), each with a join code that this
+server makes and that only it resolves, and the server's list of games for the LAN tab. The code is
+`crates/ob-server/src/games.rs`; the tests are `crates/ob-server/tests/games.rs` (create, join, list, the lockout, the
+server's miss allowance, a day of guessing, a flood of creations, the code's end) and the vectors below.
+
+- **Both sides.** Used only when the server offers `GAME_ROOMS` and the request's `features` take it; else
+  `GameRefused(Off)`. A connection that may only take an old slot back (a pinned one on a server without long codes)
+  makes and joins no game (`Off`). `CreateGame` and `JoinGame` come from a connection that is not in a room (from one
+  in a room they are `Refused(Protocol)`, as a second `Join` is); `ListGames` from either.
+- **Create.** `CreateGame { profile, setup, features }`: the server checks the setup as `StageSetup` does (with track
+  data: `GameRefused(Setup(TrackNotInstalled))`, `Setup(TrackNotForMode)`, `Setup(BadRace)`), makes a room named
+  `game N` (N counts up from 1 and is not reused while the server runs) with the setup staged and the creator as its
+  host, and answers as a join does (`Joined`, the room state, the chat and handover messages), then
+  `GameCreated { game, code }` to the host alone. From there the room is a lobby like any other (staging, ready,
+  Start, races, chat).
+- **The code.** 45 bits from the system's randomness, none an open game has; never made without randomness
+  (`Busy`). Its text (`ob_net_proto::game_code`): nine characters of Crockford's base32 (`0-9 A-Z` without I, L, O,
+  U; a reader takes O as 0 and I or L as 1, any case) and one check character, `XXXXX-XXXXX`. The check is the
+  sum over GF(32) of each character times x^(position + 1): every single wrong character and every swap of two
+  neighbours is caught before anything is sent, so a typo costs no try. Ten characters: a room code has eleven.
+  The wire carries the 45 bits only.
+- **Join.** `JoinGame { target, profile, features }`: `Listed { game }` for an open game of the list (a code game:
+  `NeedsCode`, no such number: `NoSuchGame`), `Code { code }` for any game. A found game is joined as a `Join` is
+  (`Refused(RoomFull)`, `NameTaken`, `Removed` as there). A `Join` that names a game's room is refused
+  (`Refused(Other)`) unless it takes a dropped slot back with its resume token: the room's name does not go around
+  the code.
+- **Lockout.** A code no open game has is a miss against the asker's address (IPv4 whole, IPv6 by its /64). 5 misses
+  within 10 minutes lock the address out for 10 minutes: `GameRefused(LockedOut { seconds })` with the seconds
+  left, for every code, the right one too, from every connection of that address. The connection stays.
+- **The server's allowance.** All misses together: a burst of 20, then one every 2 seconds. While it is empty no code
+  is looked up for anybody (`Busy`, the right one too); a right code costs nothing. So many addresses cannot share
+  the guessing: at most about 43,000 lookups a day, and with 16 open games (the default room cap) the chance that a
+  day of guessing finds one is about 2 in 100,000 (45 bits, 3.5 × 10^13 codes; a year of it about 1 in 140). The
+  operator can lower the allowance (`ServerConfig::game_limits`) where that is too much.
+- **Floods of games.** An address holds at most 2 open rooms (the games it created and named rooms it opened, #763), and makes at most 3 at once and
+  3 more a minute; the whole server makes at most 16 at once and 1 more a second; and it holds at most
+  `max_rooms` rooms (`ob-server --max-games`, default 16). Past a hold or the room cap: `TooManyGames`; past a
+  rate: `TooFast`. At most 4096 addresses are remembered (a full table forgets idle ones; it refuses new ones, never
+  forgets locked ones).
+- **Expiry.** A game ends when its room closes (its last player left; a host that leaves hands the room to the next
+  player and the game and its code stay). Its code resolves no more, its number is no longer listed or joinable,
+  and a new game gets a new number and a freshly drawn code.
+- **The list.** `ListGames { from }`: `GameList { games, more }`, the open games from number `from` on, by number, at
+  most `MAX_LISTED_GAMES` (32); `more` when there are more (ask again from the last number + 1). Each entry: the
+  number, the staged setup (name, race, size, access: a code game shows its lock, never its code), the players in
+  it and the phase (`Waiting`, `Countdown`, `Racing`). Nothing about the players. The largest list (32 entries with
+  24 two-byte characters) fits a control message (the test measures it). Each connection may ask 4 times at once and
+  once more every 2 seconds (`TooFast`).
+- **No game data.** Tracks by the game's number; the schema check covers the new messages.
+- **Privacy.** The server logs a game's number when it is made and closed, and a lockout (without the address);
+  never a code.
+- **Relay and limits (#763).** Everything of a game room goes through the server: the lobby (room states, ready marks,
+  the countdown, chat) to everybody in the room, and each racer's poses to every other racer; players never need to
+  reach each other. The server decodes every message and sends its own, so only the room protocol's typed messages
+  cross it (no byte blobs: the schema check above; a whole game room's traffic held against the game's files:
+  `no_message_of_a_game_room_carries_game_data` in `crates/ob-server/tests/room_limits.rs`). The limits, each the
+  operator's to set (`ob-server` options in [Running ob-server](ob-server.md)), each with a test in that file:
+  - *Rooms per address* (default 2, `--rooms-per-address`): the games an address created and the named rooms its
+    `Join`s opened, together; past it `GameRefused(TooManyGames)` or `Refused(Other)`. Only with game rooms on.
+  - *Rooms in all* (`--max-games`, default 16): `TooManyGames` or `Refused(ServerFull)`.
+  - *Players per room*: the game's own size (2 to 8) and the server's `--room-capacity`, the smaller one;
+    `Refused(RoomFull)`.
+  - *Bandwidth per player* (`--player-bandwidth`, default 8 KiB/s with a burst of twice that, at least 4 KiB/s):
+    every message a connection sends that its own rate limit took (poses, pings, control messages) counts at its size
+    on the wire; one past the allowance is dropped and counts as an overflow, and 60 overflows close the connection
+    (`Kicked(RateLimit)`). The per-message limits alone let about 7 kB/s through (the longest chat lines at the control
+    rate beside the poses); an honest game sends under 2.6 kB/s (30 poses a second of about 80 bytes, two clock
+    pings), also when its frame rate is far above the pose rate (the poses past the rate are dropped by the pose limit
+    and cost nothing here). What a player receives is the others' relayed traffic, held by their allowances and the
+    room's size.
+  - *Message size* (`--max-message`, default and highest 4096 bytes, at least 1024): a longer control message is a
+    malformed one (a strike; 8 close the connection, `Kicked(Malformed)`). The longest message a game sends is under
+    half the lowest value (the test builds the longest of each kind). Datagrams keep the protocol's 512.
+  - *Idle timeout* (`--idle-timeout`, default 60 s for `ob-server`, off in a game that hosts): a connection in a room
+    (or taken out of one) that sends nothing for that long is closed (`Kicked(Timeout)`); a game pings twice a second
+    all along, so only a client that holds a place without playing gets there. Its slot is held for a resume like any
+    dropped player's.
+  A race through the server gives every pose to every other racer, in order, with nothing dropped, and the same
+  results at 30, 60, 120 and 200 frames per second, also at the lowest allowance (the client paces its poses to the
+  server's rate whatever the frame rate).
+
+## The shared world (version 5, the `WORLD` feature bit, #759)
+
+A free roam for many players that belongs to the server: no player hosts it, so it does not end when one player's game
+closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/world.rs` (the Hub),
+`crates/ob-server/tests/world_e2e.rs` (QUIC on loopback); the measure is the test network's `world-16` case
+([online-test-network.md](online-test-network.md)).
+
+- **Entering.** After the hello, `JoinWorld { profile, resume, instance, features }` instead of `Join`. The server
+  answers `Joined { player, token }` (the token takes the place back after a drop, as in a room) and the instance's
+  players, or `Refused`: `NoWorld` (the server runs none), `RoomFull` (the picked instance is full or past the
+  server's instances), `NameTaken`, `BadName`, `ServerFull` (every instance full, or the server's `max_players`).
+  `instance` 0 is malformed. `Leave` takes the player out; the connection stays greeted.
+- **Instances.** Each instance takes the operator's capacity (`ob-server --world-capacity`, default 64; no fixed cap
+  in the project, the wire carries a `u16`), and the server runs at most `--world-instances` (default 4) of them.
+  Without a pick, a joiner goes to the lowest-numbered running instance that has room and no player of its name
+  (names are unique within an instance, ignoring case); when none has, a new instance starts at the lowest free
+  number; when the server runs all it may, `ServerFull`. A pick (a friend's instance) is taken or refused, never
+  moved. A player taking its place back returns to its instance when it has room. An instance ends with its last
+  player. The server's `max_players` counts world and room players together.
+- **No host.** A world has no host, no lobby game, no race, no handover and no mute list: `PickRace`, `RaceReady`,
+  `FinishReport`, `AbortRace`, `DidNotFinish`, `LetRejoin`, `SuccessorKey`, `SuccessorAck`, `StageSetup`,
+  `SetReady`, `Start` and `ChatMute` are `Error(InWorld)`. `Reach` is taken and ignored (a game sends it after any
+  join); `ChatKey` proves the player's key (below). Typed chat in the world comes with #761: until then `Chat` is `ChatRefused(Off)`. Quick chat
+  (`Say`) reaches the instance, under the same allowance as in a room.
+- **What a player is told.** Never a room state (an instance has more players than a race grid has slots). Right
+  after `Joined`, the joiner gets the whole instance as `World(WorldUpdate)` messages of at most `WORLD_BATCH`
+  players, itself first; each other player of the instance gets one update naming the joiner. Then one update per
+  change: a player that left (`left`), a changed name, car or colour, or activity (`players`: a known number replaces
+  what the receiver had). Every update says the instance's number, its player count now and its capacity: what the
+  lobby shows. The longest update (32 players with the longest names in two-byte characters and the largest numbers,
+  and 32 left) is 2156 bytes, below `MAX_CONTROL` (`tests/fuzz.rs` measures it).
+- **The lobby's list.** `WorldList`, joined or not (after the hello): `Worlds { capacity, instances }`, every running
+  instance with its player count, ascending by number, at most `MAX_WORLD_LIST`. A server without a world answers
+  `Error(NoWorld)`.
+- **Poses** go to the other players of the instance by distance (interest management, #770, no wire change; code:
+  `crates/ob-server/src/interest.rs`, tests: `crates/ob-server/tests/interest.rs`). Each receiver sorts the others by
+  their ground distance (X and Y of the last pose; Z is up): within 150 m every pose goes on (30 a second), within
+  400 m one every 100 ms, within 1 km one every 250 ms, farther one a second (the operator can turn the farthest
+  off). A receiver takes at most `--world-pose-cap` poses a second (default 240): everybody first gets one a second,
+  nearest first, so nobody vanishes from a crowd (a game hides a car after 3 s of nothing), then the nearest are raised
+  to their tier's rate while the cap allows. When one a second for everybody would pass the cap (more than 240 others
+  at the default), that floor is stretched to the slowest cadence that fits, in whole milliseconds, but never slower
+  than one every 1.5 s (#793): a 256-player instance keeps every car drawn under the default cap (one every 1.063 s),
+  and only past 360 others at the default cap do the farthest go without. A player with no pose yet counts as farthest. The plan is made again every
+  quarter second, on a join or a leave and on a player's first pose, from the event times alone: the same poses in give
+  the same poses out. A receiver cannot tell a thinned sender from a slow one; the game's interpolation already takes
+  updates as sparse as 250 ms (its longest delay is 350 ms). Rooms keep passing every pose on. The 64- and
+  256-player measures are in [online-test-network.md](online-test-network.md#the-256-player-measure-793).
+- **Rate.** A changed activity or profile makes an update for everybody in the instance, so it takes from the player's
+  lobby allowance (as a room state would); past it the value is kept and goes out when the allowance has a message
+  again. All control messages are under the connection's general limit.
+- **Validation.** A receiver refuses an update with instance 0, a capacity of 0, a count above the capacity, more than
+  `WORLD_BATCH` players or left, a number twice, or a name outside the remote-text rule; a `Worlds` answer with a
+  capacity of 0, more than `MAX_WORLD_LIST` instances, instances not ascending or a count above the capacity.
+- **Trust and moderation (#760).** The client proves a player key (`ChatKey`) right after every world join, whether
+  or not chat is on; a player that proves none within the operator's wait (default 10 s) is `Kicked(NoKey)`. Every
+  pose is checked before it is relayed (ranges, the car's speed, teleports, resets per minute); a flagged one is not
+  relayed, and repeated flags end in `Removed(Flagged)` and a bar from the world (`Refused(Removed)` by name,
+  `Kicked(Barred { secs })` by key). A car the server's car table does not have is `Refused(BadCar)` (rooms too) and
+  a profile change to one `Error(BadCar)`; a name the operator's filter refuses is `Refused(BadName)` or
+  `Error(BadName)`. A key on the operator's ban list is `Kicked(Banned)` in any room; one the operator kicked
+  `Kicked(Barred { secs })` with the seconds left. The rules: [ob-server.md, Trust model](ob-server.md#trust-model-and-moderation-760).
+- **Keys.** A world is kept in the server under a name no client room can have (it starts with a control character,
+  which the remote-text rule refuses in a room name), so `Join` never reaches a world.
+
+## The Server Lobby (version 5, the `HUB` feature bit, #772)
+
+The server's own lobby: who is on the server and what each is doing, the lobby games, and invites. The screen is
+#773 and #774; this is the server's part. Code: `crates/ob-server/src/presence.rs`; tests:
+`crates/ob-server/tests/presence.rs` (the Hub) and the vectors and fuzz cases below.
+
+- **Both sides.** Used only when the server offers `HUB` (`ob-server --hub`; a game's own server never does) and the
+  entry's `features` take it; else `HubRefused(NoHub)`.
+- **Entering.** From a greeted connection in no room: `EnterHub { profile, features }`. The server answers
+  `HubEntered { player }` (the member's number in the presence list), then the whole presence list as
+  `Presence(PresenceUpdate)` messages of at most `HUB_BATCH` players and the whole list of lobby games as
+  `Lobbies(LobbyUpdate)` messages of at most `MAX_LISTED_GAMES` games. Names are unique in the lobby, ignoring case
+  (`HubRefused(NameTaken)`); a name outside the name rule is `HubRefused(BadName)`; members waiting in the lobby count
+  against the server's `max_players` with the players in rooms and the world (`HubRefused(ServerFull)`). A second
+  `EnterHub` in the lobby changes the look and keeps the number. `Leave` in the lobby leaves it; so does the
+  connection's end.
+- **One number.** A member plays under its presence number in the games and the world it enters from the lobby
+  (`Joined { player }` names it), so an invite, a friend's entry and the room state all name the same player.
+- **Who is listed.** Members only: a player that joined a room any other way (the LAN tab, a game's own server) is
+  never shown. Each entry: the number, the profile (the one it plays under where it is), and the state:
+  `InHub`; `InGame { game }` (the game's number, `None` for a room that is not a listed game); `Racing { game }`
+  (loading or driving its room's race); `FreeRoam { instance }`.
+- **Pushes.** A member in the lobby screen (greeted, not in a room) gets the whole lists when it enters and when it
+  comes back from a game or the world (`Leave`, or taken out of a room); then the changes: new or changed entries
+  (`players`, `games`; a known number replaces what the receiver had) and the gone ones (`left`, `closed`), with the
+  whole count, at most one round per second (`HubLimits::push_us`). A round larger than a batch goes out as several
+  updates. A member in a game or the world gets no pushes. The list of games is the one `ListGames` answers (a code
+  game shows its lock, never its code).
+- **Invites.** A member in a lobby game sends `Invite { player }` with a member's number. The server answers
+  `InviteSent { invite, to }`, and the invited member gets `Invited { invite, from, game }` wherever it is (the game
+  as the list shows it). `AnswerInvite { invite, accept }`: a decline from anywhere; an accept from the lobby screen
+  only (`InviteRefused(NotInHub)`), and it joins the game as `JoinGame` does, a code game too: the invite is the
+  admission, the room's other rules (full, a name taken there, removed) still hold. `InviteEnded { invite, why }`
+  tells the sides that are still there, but not the one that answered: `Accepted` or `NotJoined` (the accept's join
+  was refused) and `Declined` go to the inviter; `Expired` (60 s), `Left` (the inviter left its game, or either side
+  the lobby or the server) and `GameClosed` to both sides still in the lobby's list.
+- **Chat in the lobby (#774).** The lobby has a chat channel of its own, with no new message: `ClientMsg::Chat` and
+  `ChatKey` from a member in the lobby screen (greeted, not in a room) are the room's messages with the room's rules
+  (`chat.rs`): both sides must have `CHAT` (the entry's `features`), a key must be proven first (`ChatKey` on the
+  connection; the game sends it after `HubEntered` as it does after `Joined`, and the one key holds in the room it joins
+  later), the operator's bans hold, and a member's allowance is its own (`chat_burst` lines per `chat_window_us`, kept per
+  member in `Member::chat`). A line goes to every member in the lobby screen that took chat, the speaker included
+  (`ServerMsg::Chat { player }`, the presence number); a member in a game or the world hears the game's chat only. The
+  refusals are the room's (`ChatRefused`: `Off`, `NoKey`, `TooFast`, `Banned`). The lobby has no host, so `ChatMute` is
+  `Error(NotInRoom)` there: a mute is each player's own, a local hide by presence number. The server keeps no line.
+- **Refusals.** `InviteRefused`: `Off` (no lobby, or the sender is not a member), `NoSuchPlayer` (no member has the
+  number: an unknown id is never an error that closes), `Yourself`, `NotInGame`, `AlreadyThere`, `AlreadyInvited`
+  (one open invite per pair), `TooFast`, `TooMany`, `Cooldown`, `NoSuchInvite` (no open invite for this member has
+  the number). The connection stays.
+- **Limits** (`ServerConfig::hub_limits`): a member's invites, a burst of 3 and 6 more a minute (`TooFast`); 8 open
+  invites sent and 8 received per member (`TooMany`); after a decline the same inviter cannot invite that player for
+  2 minutes (`Cooldown`). Every message is under the connection's general limit, which ends a raw flood. The
+  limits of lobby games themselves are the game rooms' (games per address, creations, the server's `max_rooms`).
+- **Joins from the lobby keep the connection.** A join a member makes from the lobby screen (`CreateGame`,
+  `JoinGame`, `JoinWorld`, an accepted invite) that is refused is answered `HubRefused(reason)` with the reason a
+  `Refused` would carry, and the member stays connected and in the lobby. Outside the lobby a refused join is
+  `Refused` and closes, as before.
+- **Validation.** A receiver refuses a presence update with more than `HUB_BATCH` players or left, more players than
+  its count, a number twice (also listed and left), a name outside the name rule or instance 0; a lobby update with
+  more than `MAX_LISTED_GAMES` games or closed, more games than its count, a number twice or an entry a game list
+  refuses; an invite whose game entry a game list refuses. The longest presence update (32 players with the longest
+  names in two-byte characters, the largest numbers, the longest state, and 32 left) is 2342 bytes; the
+  longest lobby update (32 of the longest entries and 32 closed) is 2182 bytes; both below `MAX_CONTROL`
+  (`tests/fuzz.rs` measures them).
+- **No game data, no free text.** Every field is a number, an enumerated value or a name under the remote-text rule;
+  the schema check covers the new messages.
+- **Privacy.** The server logs a member's number when it enters, never its address; a code is never in an invite.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -372,6 +637,60 @@ Tests: `crates/ob-net-proto/tests/query_fuzz.rs` (random and mutated bytes throu
 whole rule, every question length from 0 to the datagram cap, name rules, the size rule), `crates/ob-server/tests/query.rs`
 (a real server on loopback: content, size on the wire, silence, the rate limit, the operator's switch, a join beside
 queries) and `src/query.rs` of both crates.
+
+## Shared traffic (version 5, the `TRAFFIC` feature bit, #864)
+
+Players driving free roam near each other see the same traffic cars at the same places. One game of a group runs the
+traffic for all (the owner); the others draw its cars. Code: `crates/ob-server/src/traffic.rs` (groups, owners,
+passing cars on), `crates/ob-world/src/traffic/shared.rs` (a game's part), `src/bin/game/online_traffic.rs` (the
+game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four games),
+`crates/ob-world/tests/test_city_shared_traffic.rs` (two games on the test city at 30, 60, 120 and 200 fps).
+
+- **Who shares.** Players that took the `TRAFFIC` bit and say `FreeRoam` in their pose. A client takes the bit only
+  when asked (`ClientOptions::traffic`): the game does, a client without a world (a probe, a test's bot) does not, so
+  it is never made the owner of cars it cannot run. Two such players of one room or
+  world instance within `join_m` (500 m) of each other are in one group, chained (A near B near C is one group); a
+  group keeps a member until it is `keep_m` (600 m) from every other member, so a pair at the edge does not flicker in
+  and out. The server looks again every `regroup` (250 ms). A player alone, racing, in a shop or a menu has no group
+  and runs its own traffic, exactly the original's.
+- **The role.** `ServerMsg::Traffic(TrafficRole { mode, group, epoch, owner, members, held })` tells a player its part
+  whenever it changes: group 0 means alone. The owner is the member with the lowest number. `epoch` counts the
+  group's changes; a take or give of an older epoch is still taken (a car is named by its identity). `held` lists
+  cars a member runs after hitting them, and who runs each.
+- **Car identity.** `id = player × 65536 + n`: the number of the game that placed the car and its own count of
+  placements. A placement is a new identity, so a car is never confused with the one that was there before.
+- **The owner's cars.** Every sixth tick of 1/60 s (10 a second) the owner sends its placed cars as
+  `DatagramUp::Traffic(TrafficBatch { group, epoch, sent_us, cars })`, nine a datagram, `sent_us` the server time of
+  the tick. The server passes each car on to each other member by distance from that member: within `near_m` (150 m)
+  every send, within `far_m` (400 m) about every 250 ms, past that not at all; nearest first, under the member's
+  allowance (`budget_per_s` 250 cars a second, a burst of 50). The owner's own sends are under an allowance of their
+  own (120 a second, a burst of 40). The server keeps the last state of every car it was sent. Cars do not go
+  through the poses' interest management (#770, "Poses" above): they use the same near and far bands, but their
+  own allowance, so a crowded instance's poses never push out the cars a member is about to meet, and a group
+  stays within `keep_m` (600 m) anyway.
+- **Drawing.** A member draws each car at the server time 0.2 s ago, between the two sends around it (cubic in place
+  from both places and speeds, the turn in between), extrapolating at most 0.15 s past the last; a car without a send
+  for 1.5 s is gone. The traffic's avoidance and placer see the other members' cars, drawn the same way. Every game
+  steps its world on the fixed 1/60 s tick, so the same sends give the same drawing at any frame rate.
+- **Hits.** A member whose car hits a shared car takes it: `ClientMsg::TrafficTake { epoch, car }`. The server lists it
+  under `held` for everybody; from then on only the holder's sends of it pass on (to the owner too), and the owner
+  draws it. The holder runs it as its own traffic runs a hit car (the MeloMvr; **choice**: a shared car is the hitter's
+  until it rests), and gives it back when it has rested (below 0.5 m/s for
+  2 s) or is 150 m behind: `TrafficGive { epoch, cars }` with its state; the server hands it to the owner in
+  `TrafficCars`, and the owner puts it back on a lane where it is. A second take of a held car changes nothing.
+- **The owner leaving, a merge.** When the owner leaves or its group splits or merges, the new owner gets
+  `TrafficCars { epoch, cars }` with every car the server last saw of the group, and takes them over where it draws
+  them: on the nearest lane its way at its speed, or rolling when no lane fits. A game that becomes alone takes over
+  every car it drew. Nothing pops: the cars are already in its world.
+- **A late joiner** near a group is told its role at the next look and gets the cars near it at the next send.
+- **Modes.** The server's `ServerConfig::traffic`: `Shared` (default), `Ghost` (the cars are shared but a player's car
+  goes through them; nobody takes a car), `Local` (every player runs its own traffic, as offline; nobody is grouped).
+- **Validation.** A receiver refuses a car with a coordinate or speed out of the world's range, an orientation that is
+  not near a unit quaternion or unknown flags; a list past its limit or with an identity twice; a batch of group 0;
+  a role whose members are not ascending, whose owner is not a member, whose holder is the owner or not a member, a
+  held car twice, or with group 0 and members, held cars or an owner, or a `Local` role with a group.
+- **Offline** nothing of this runs: a world whose traffic was never shared has no shared state, and its traffic is the
+  original's to the bit (the test city's and the parity's checks).
 
 ## Messages and vectors
 
@@ -486,3 +805,101 @@ prints them.
 | `query-question` | 96 | `304f42510400010102030405060708` followed by 81 zero bytes |
 | `query-answer-named` | 32 | `314f4251040001000000010203040506070803004000094e696768742052756e` |
 | `query-answer-bare` | 23 | `314f425104000000000001020304050607080000080000` |
+
+Version 5 (game rooms), after version 4's vectors in the digest's order:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-list-games` | 3 | `16ac02` |
+| `up-create-game` | 29 | `17045a6fc3ab078090fe07094a6f27732067616d6501b51f0301040107` |
+| `up-join-game-listed` | 14 | `180005045a6fc3ab078090fe0704` |
+| `up-join-game-code` | 19 | `1801ab939eabb424045a6fc3ab078090fe0704` |
+| `down-game-list` | 64 | `130305094a6f27732067616d6501b51f03010401010006094a6f27732067616d6501b51f030104010201ac02094a6f27732067616d6501b51f03010401040201` |
+| `down-game-list-empty` | 3 | `130000` |
+| `down-game-created` | 8 | `1405ab939eabb424` |
+| `game-refused-off` | 2 | `1500` |
+| `game-refused-no-such-game` | 2 | `1501` |
+| `game-refused-needs-code` | 2 | `1502` |
+| `game-refused-locked-out` | 4 | `1503d804` |
+| `game-refused-busy` | 2 | `1504` |
+| `game-refused-too-fast` | 2 | `1505` |
+| `game-refused-too-many-games` | 2 | `1506` |
+| `game-refused-setup` | 3 | `15070c` |
+
+Version 5 (the shared world room, #759), after the game rooms' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello-v5` | 5 | `0005026f62` |
+| `down-hello-v5` | 8 | `0005c096b1021e08` |
+| `refused-version-v5` | 3 | `020005` |
+| `up-join-world` | 15 | `19045a6fc3ab078090fe0700010208` |
+| `up-join-world-any` | 31 | `19045a6fc3ab078090fe07010309090909090909090909090909090909000a` |
+| `up-world-list` | 1 | `1a` |
+| `down-world` | 20 | `1602114001ac02045a6fc3ab078090fe07040107` |
+| `down-world-left` | 8 | `160100400001ac02` |
+| `down-worlds` | 7 | `17400201400211` |
+| `down-worlds-none` | 3 | `170800` |
+| `refused-no-world` | 2 | `0208` |
+| `error-in-world` | 2 | `0611` |
+| `error-no-world` | 2 | `0612` |
+
+Version 5 (shared traffic, #864), after the shared world's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-traffic-take` | 6 | `1bac02f0a20c` |
+| `up-traffic-give` | 49 | `1cac0201f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `down-traffic-role` | 16 | `180104ac02030203ac0201f0a20cac02` |
+| `down-traffic-alone-shared` | 7 | `18000000000000` |
+| `down-traffic-alone-local` | 7 | `18020000000000` |
+| `down-traffic-cars` | 49 | `19ad0201f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `dg-up-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+| `dg-down-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+
+Version 5 (the Server Lobby, #772), after shared traffic's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-enter-hub` | 12 | `1d045a6fc3ab078090fe0724` |
+| `up-invite` | 3 | `1eac02` |
+| `up-answer-invite-accept` | 3 | `1f0701` |
+| `up-answer-invite-decline` | 3 | `1f0700` |
+| `down-hub-entered` | 3 | `1aac02` |
+| `down-presence` | 58 | `1b280403045a6fc3ab078090fe070004045a6fc3ab078090fe07010105ac02045a6fc3ab078090fe07020006045a6fc3ab078090fe0703020109` |
+| `down-presence-left` | 5 | `1b00000103` |
+| `down-lobbies` | 25 | `1c030105094a6f27732067616d6501b51f0301040102000106` |
+| `down-lobbies-none` | 4 | `1c000000` |
+| `down-invited` | 23 | `1d070405094a6f27732067616d6501b51f030104010200` |
+| `down-invite-sent` | 4 | `1e07ac02` |
+| `invite-ended-accepted` | 3 | `1f0700` |
+| `invite-ended-declined` | 3 | `1f0701` |
+| `invite-ended-expired` | 3 | `1f0702` |
+| `invite-ended-left` | 3 | `1f0703` |
+| `invite-ended-game-closed` | 3 | `1f0704` |
+| `invite-ended-not-joined` | 3 | `1f0705` |
+| `invite-refused-off` | 2 | `2000` |
+| `invite-refused-not-in-hub` | 2 | `2001` |
+| `invite-refused-no-such-player` | 2 | `2002` |
+| `invite-refused-yourself` | 2 | `2003` |
+| `invite-refused-not-in-game` | 2 | `2004` |
+| `invite-refused-already-there` | 2 | `2005` |
+| `invite-refused-already-invited` | 2 | `2006` |
+| `invite-refused-too-fast` | 2 | `2007` |
+| `invite-refused-too-many` | 2 | `2008` |
+| `invite-refused-cooldown` | 2 | `2009` |
+| `invite-refused-no-such-invite` | 2 | `200a` |
+| `down-hub-refused-full` | 2 | `2102` |
+| `refused-no-hub` | 2 | `0209` |
+| `down-hub-refused-no-hub` | 2 | `2109` |
+
+Version 5 (trust and moderation, #760), after the Server Lobby's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `refused-bad-car` | 2 | `020a` |
+| `kicked-banned` | 2 | `0706` |
+| `kicked-barred` | 4 | `0707d804` |
+| `kicked-no-key` | 2 | `0708` |
+| `error-bad-name` | 2 | `0613` |
+| `error-bad-car` | 2 | `0614` |

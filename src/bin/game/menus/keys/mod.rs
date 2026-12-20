@@ -32,6 +32,10 @@ impl Game {
         if key == Key::Button3 && matches!(self.mode, Mode::Menu(Menu::LanRoom(_))) {
             return self.lan_room_key(key, now);
         }
+        // The Server Lobby's Hide (#774), the same.
+        if key == Key::Button3 && matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) {
+            return self.server_lobby_key(key, now);
+        }
         if !self.menu_key_sound(key) {
             return Ok(());
         }
@@ -94,6 +98,7 @@ impl Game {
             // UI_OLISPConnect: Accept or Back (0x0C407210 / 0x406415E3 →
             // 0x4A0140) leave the online flow for UI_Main.
             Menu::IspConnect(..) => self.isp_connect_key(key)?,
+            Menu::OnlineServer(..) => self.online_server_key(key, now)?,
             // UI_OLEALogin (0x4F0060) and its connect dialog (`EaLogin`).
             Menu::EaLogin(..) => self.ea_login_key(key, now)?,
             // The search dialog's Cancel (0x7345710F) closes it (0x4FB6E0
@@ -102,6 +107,8 @@ impl Game {
             Menu::LanServers(..) => self.lan_servers_key(key)?,
             Menu::LanOnline(..) => self.lan_online_key(key, now)?,
             Menu::LanLobby(..) => self.lan_lobby_key(key, now)?,
+            Menu::Servers(..) => self.servers_key(key, now)?,
+            Menu::ServerLobby(..) => self.server_lobby_key(key, now)?,
             Menu::LobbyResults(..) => self.lobby_results_key(key, now)?,
             Menu::LanRoom(..) => self.lan_room_key(key, now)?,
             Menu::TrialBoard(..) => self.trial_board_key(key)?,

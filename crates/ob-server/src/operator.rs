@@ -16,6 +16,17 @@ pub fn track_table(data: &OperatorData) -> TrackTable {
     )
 }
 
+/// The server's car table (#760): the cars a player may drive, each held to [`crate::CarTable::believable`] of its
+/// fully upgraded top speed.
+pub fn car_table(data: &OperatorData) -> crate::CarTable {
+    crate::CarTable(
+        data.car_top_speeds()
+            .into_iter()
+            .map(|(car, top)| (car, crate::CarRules { max_speed_mps: crate::CarTable::believable(top) }))
+            .collect(),
+    )
+}
+
 /// Checks the operator's folder and reads the game's tables from it (`ob-server prepare`, and at the start of a server
 /// that has `--game-dir`). The error says in plain words what is missing or different.
 pub fn read_copy(dir: &Path) -> Result<OperatorData, CopyError> {

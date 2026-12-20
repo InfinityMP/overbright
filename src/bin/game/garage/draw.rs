@@ -162,9 +162,11 @@ pub(crate) fn render_garage(
         visible_sections: None,
         far_sections: None,
         // The garage scenes have no fog maps: 0x5CAAE0's constants from
-        // 0x614310's output 0x89E850 as the last game session left it (the
-        // zero struct only before any, `Fog::frontend`).
-        fog: Some(ob_assets::fog::Fog::frontend()),
+        // 0x614310's output 0x89E850 as this game's last session left it
+        // (the zero struct only before any, `Fog::frontend_from`; the
+        // game's own copy, not the process-wide static another game in
+        // the same process writes).
+        fog: Some(ob_assets::fog::Fog::frontend_from(request.fog)),
         time: t,
         road_reflections: true,
         road_reflection_plane: None,

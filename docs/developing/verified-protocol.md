@@ -345,6 +345,12 @@ answer have their own version, independent of the network protocol's; both sides
   through `tc netem` in containers: the verified protocol has no client in the dev game for a container to run, and the
   in-process link is seeded, so a failure repeats. Not covered here: kernel-level loss on real sockets, and reordering
   (`LinkProfile::poor` and `broadband` in `witnessed_runs_on_lossy_links_at_any_frame_rate` have it).
+- Stalls of the test machine: the bots, their client and the server share one process and are judged against the
+  server's wall clock, so a machine that stops running the process for seconds (a loaded gate machine, swapping) makes
+  every stream fall behind at once, exactly as a paused game does, and the server rightly does not witness them. Both
+  live tests run a stall meter (a thread that notes each wake 250 ms or more late) and accept a bot in time with the
+  clock as verified only when the server said it fell *behind* by no more than the longest stall in its stream plus
+  1.5 s of link; a stream that falls behind with no stall to explain it still fails.
 
 The lobby protocol and the shared world room are versions of the room protocol (`PROTOCOL_VERSION`), not of this one;
 this protocol changes its version only when a message layout changes (2: witnessed runs).

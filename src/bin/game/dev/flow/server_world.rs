@@ -1,0 +1,418 @@
+//! `--flow server-world` (#775): one game of the Online tab check (`scripts/checks/online_two_hosts.sh`, case
+//! `server-world`), headless, keyed as a player keys it. The game starts with online play on (`OVERBRIGHT_ONLINE_*`, as a
+//! launcher start without a room does) and a server's address in `OB_SW_SERVER` (never a real one: the test network's):
+//!
+//! 1. UI_Main's Online, "Initializing network ...", the Servers screen (#766): Add server, the address typed, Connect;
+//! 2. the key question (#768, first sight of the server's key), Choose profile (the one profile this game wrote into its
+//!    own data folder: `OB_SW_PROFILE`), and the Online Main Menu (#769) with the server's name;
+//! 3. the shared world (#771): the strip's Career (with `OB_SW_CAREER=1`, a profile past the intro) or Free Run; the
+//!    entering dialog, free roam on the server's yes, the other players' cars (`OB_SW_PLAYERS` games in all) in the
+//!    feed, driven for `OB_SW_HOLD` seconds with the throttle held;
+//! 4. Quit to Main Menu (pause), its question: back on the Online Main Menu of the same server, the session ended;
+//!    then Logoff: the main menu, the Online state dropped.
+//!
+//! With `OB_SW_ROLE=lose` the game stays in the world after the hold until the server is gone (the check stops it) and
+//! reports the note it shows and that it keeps driving offline from the same place (#771).
+//!
+//! The report (`OB_SW_REPORT`, key=value lines) holds each step's outcome; `OB_SW_TIMEOUT` (seconds, default 120) bounds
+//! the run and `OB_SW_FPS` (default 60) paces the frames like the window's loop.
+
+use super::lan_lobby as ll;
+use crate::*;
+use ob_menus::frontend::screens::{HubState, HubWhere, ServerLobby};
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+struct Run {
+    began: Instant,
+    timeout: Duration,
+    fps: u32,
+    out: String,
+}
+
+impl Run {
+    fn say(&mut self, line: String) {
+        println!("server-world: {line}");
+        let _ = writeln!(self.out, "{line}");
+    }
+}
+
+fn var<T: std::str::FromStr>(name: &str, default: T) -> T {
+    std::env::var(name).ok().and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+}
+
+/// One frame at the run's rate, then the wall time it stands for.
+fn frame(game: &mut Game, run: &Run) -> Result<()> {
+    let t = Instant::now();
+    game.step_for(1.0 / run.fps as f32)?;
+    // The drawn frame's share of the other players' cars (the flow draws nothing): their states and names.
+    game.online_frame();
+    let slot = Duration::from_secs_f32(1.0 / run.fps as f32);
+    if let Some(left) = slot.checked_sub(t.elapsed()) {
+        std::thread::sleep(left);
+    }
+    Ok(())
+}
+
+fn wait(game: &mut Game, run: &Run, what: &str, mut done: impl FnMut(&mut Game) -> bool) -> Result<()> {
+    while !done(game) {
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out waiting for {what}");
+        frame(game, run)?;
+    }
+    Ok(())
+}
+
+fn on_online_main(g: &Game) -> bool {
+    matches!(g.mode, Mode::Menu(Menu::Icons(_, MenuKind::OnlineMain)))
+}
+
+fn on_main(g: &Game) -> bool {
+    matches!(g.mode, Mode::Menu(Menu::Icons(_, MenuKind::Main)))
+}
+
+fn dialog_text(g: &Game) -> String {
+    match &g.mode {
+        Mode::Menu(Menu::Dialog(d, _)) => d.text.clone(),
+        _ => String::new(),
+    }
+}
+
+fn others(g: &Game) -> Vec<String> {
+    let mut v: Vec<String> = g.online.cars.values().map(|c| c.name.clone()).collect();
+    v.sort();
+    v
+}
+
+/// Runs a step of the lobby flow's helpers (`lan_lobby.rs`) with this run's clock; what it reports joins this run's report.
+fn via<T>(run: &mut Run, f: impl FnOnce(&mut ll::Run) -> Result<T>) -> Result<T> {
+    let mut lr = ll::Run { began: run.began, timeout: run.timeout, out: String::new() };
+    let r = f(&mut lr);
+    run.out.push_str(&lr.out);
+    r
+}
+
+fn hub(g: &Game) -> Option<&ServerLobby> {
+    match &g.mode {
+        Mode::Menu(Menu::ServerLobby(s)) => Some(s),
+        _ => None,
+    }
+}
+
+fn hub_names(g: &Game) -> Vec<String> {
+    let mut v: Vec<String> = hub(g).map(|s| s.players.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// The Server Lobby's chat (#774): every game says a line (a control character and a `^` typed into it, which the box
+/// never takes) through the keyboard path, again every 3 s until the lines of the three others are in its box (a line is
+/// not kept by the server, so one sent before another game's chat is up would be lost).
+fn hub_chat(game: &mut Game, run: &mut Run, idx: usize, players: usize) -> Result<()> {
+    use ob_menus::frontend::screens::ChatKind;
+    wait(game, run, "the lobby's chat to be on", |g| g.online_play.hub.as_ref().is_some_and(|h| h.chat_on()))?;
+    let shown = |i: usize| format!("hub hello from {i} xy");
+    game.key_down(KeyCode::Tab, None, false);
+    anyhow::ensure!(game.lan_room_chat_focused(), "server-world: Tab did not focus the lobby's chat box");
+    let mut next = Instant::now();
+    // Once all three lines are in, the game goes on saying its own for 12 s more: another game's chat may have come up
+    // after the first, and a line is not kept.
+    let mut seen_all: Option<Instant> = None;
+    wait(game, run, "the others' chat lines", |g| {
+        if Instant::now() >= next {
+            next = Instant::now() + Duration::from_secs(3);
+            g.key_down(KeyCode::KeyA, Some(&format!("hub hello from {idx}^ x\u{7}y")), false);
+            let _ = g.menu_key(Key::Accept);
+        }
+        if seen_all.is_none()
+            && (1..=players).filter(|&i| i != idx).all(|i| g.online_play.chat.chat.lines.iter().any(|l| l.kind == ChatKind::Say && l.text == shown(i)))
+        {
+            seen_all = Some(Instant::now());
+        }
+        seen_all.is_some_and(|t| t.elapsed() > Duration::from_secs(12))
+    })?;
+    game.menu_key(Key::Back)?; // the box lets go of the focus
+    anyhow::ensure!(!game.lan_room_chat_focused(), "server-world: Back did not leave the lobby's chat box");
+    let lines = &game.online_play.chat.chat.lines;
+    let clean = lines.iter().all(|l| l.text.chars().all(ob_net_proto::remote_glyph));
+    let mine = lines.iter().any(|l| l.kind == ChatKind::Mine && l.text == shown(idx));
+    run.say(format!("hub_chat_ok={}", u8::from(clean && mine)));
+    Ok(())
+}
+
+/// The Server Lobby (#773): every game opens it from the Online Main Menu and sees the others listed; game 1 creates a
+/// lobby ("Friday Sprint", Sprint) through Create Game's screens; game 2 joins it from the list; they chat in the room
+/// (#757), game 2 picks a car and marks Ready, game 1 starts, both race (AI-driven), Event Results, Continue back to the
+/// Server Lobby; games 3 and 4 watch the lobby appear in the list with its racers and the presence list turn to "in a
+/// game" and "racing", and go once it is gone. Then all four go on to Free roam from the lobby's own button.
+fn hub_phase(game: &mut Game, run: &mut Run, idx: usize, players: usize) -> Result<()> {
+    game.act(Action::ServerLobby, MenuKind::OnlineMain)?;
+    wait(game, run, "the Server Lobby", |g| hub(g).is_some_and(|s| s.state == HubState::In))?;
+    run.say("hub_entered=1".into());
+    wait(game, run, "every player in the presence list", |g| hub_names(g).len() >= players)?;
+    run.say(format!("hub_players={}", hub_names(game).join(",")));
+    hub_chat(game, run, idx, players)?;
+    let name = "Friday Sprint";
+    match idx {
+        1 => {
+            game.menu_key(Key::Accept)?; // Create lobby
+            via(run, |r| ll::through_notice(game, r))?;
+            via(run, |r| ll::create_game(game, r))?;
+            wait(game, run, "the Game Room", |g| ll::in_room(g))?;
+            wait(game, run, "the lobby game", |g| g.online_play.net.as_ref().is_some_and(|n| n.lobby().is_some()))?;
+            wait(game, run, "the guest", |g| ll::players(g) == 2)?;
+            run.say(format!("lobby_room={}", ll::room_rows(game)));
+            via(run, |r| ll::chat_exchange(game, r, "host", "guest"))?;
+            wait(game, run, "the guest ready", |g| {
+                let v = g.lan_room_view();
+                v.slots.iter().flatten().filter(|p| !p.me).all(|p| p.ready) && v.can_start
+            })?;
+            run.say(format!("lobby_room_ready={}", ll::room_rows(game)));
+            ll::up_to_button(game)?;
+            game.menu_key(Key::Accept)?; // Start Race
+            let fps = run.fps;
+            via(run, |r| ll::drive_race(game, r, 1, fps))?;
+            let t = Instant::now();
+            wait(game, run, "the guest's results", |_| t.elapsed() > Duration::from_secs(3))?;
+        }
+        2 => {
+            wait(game, run, "the lobby in the list", |g| hub(g).is_some_and(|s| s.games.iter().any(|x| x.name == name)))?;
+            if let Some(g) = hub(game).and_then(|s| s.games.iter().find(|x| x.name == name)) {
+                run.say(format!("hub_row={}|{}/{}|{}", g.name, g.racers, g.max_players, g.locked));
+            }
+            game.menu_key(Key::Right)?; // Join
+            game.menu_key(Key::Accept)?;
+            via(run, |r| ll::through_notice(game, r))?;
+            wait(game, run, "the room", |g| ll::in_room(g) && ll::players(g) >= 2)?;
+            run.say(format!("lobby_joined={}", ll::players(game)));
+            via(run, |r| ll::chat_exchange(game, r, "guest", "host"))?;
+            via(run, |r| ll::room_car_and_ready(game, r))?;
+            let fps = run.fps;
+            via(run, |r| ll::drive_race(game, r, 1, fps))?;
+        }
+        _ => {
+            wait(game, run, "the lobby in the list", |g| hub(g).is_some_and(|s| s.games.iter().any(|x| x.name == name)))?;
+            let mut busy = false;
+            let mut racing = false;
+            let mut max_racers = 0;
+            wait(game, run, "the lobby to be gone", |g| {
+                if let Some(s) = hub(g) {
+                    busy |= s.players.iter().any(|p| matches!(p.at, HubWhere::InGame(_)));
+                    racing |= s.players.iter().any(|p| matches!(p.at, HubWhere::Racing(_)));
+                    max_racers = max_racers.max(s.games.iter().map(|x| x.racers).max().unwrap_or(0));
+                    s.state == HubState::In && busy && s.games.is_empty()
+                } else {
+                    false
+                }
+            })?;
+            run.say(format!("hub_saw_in_game={}", u8::from(busy)));
+            run.say(format!("hub_saw_racing={}", u8::from(racing)));
+            run.say(format!("hub_lobby_racers={max_racers}"));
+        }
+    }
+    // Back in the Server Lobby (the race's Continue, or the lobby's list): every player listed again, in the hub.
+    if idx <= 2 {
+        game.menu_key(Key::Accept)?; // Event Results' Continue
+    }
+    wait(game, run, "the Server Lobby again", |g| hub(g).is_some_and(|s| s.state == HubState::In))?;
+    // The lobby is over: nobody is listed in a game or racing (a game that is quicker is already on its way to the world).
+    wait(game, run, "the lobby's players out of the game", |g| {
+        hub(g).is_some_and(|s| s.games.is_empty() && !s.players.iter().any(|p| matches!(p.at, HubWhere::InGame(_) | HubWhere::Racing(_))))
+    })?;
+    run.say("hub_all_back=1".into());
+    Ok(())
+}
+
+pub(crate) fn flow_server_world(game: &mut Game) -> Result<()> {
+    let mut run = Run {
+        began: Instant::now(),
+        timeout: Duration::from_secs(var("OB_SW_TIMEOUT", 120u64)),
+        fps: var("OB_SW_FPS", 60u32).clamp(10, 1000),
+        out: String::new(),
+    };
+    let result = if std::env::var("OB_SW_OFF").is_ok_and(|v| v == "1") { off(game, &mut run) } else { steps(game, &mut run) };
+    if let Err(e) = &result {
+        run.say(format!("error={e:#}"));
+    }
+    run.say(format!("done={}", u8::from(result.is_ok())));
+    if let Some(p) = std::env::var_os("OB_SW_REPORT") {
+        std::fs::write(p, &run.out)?;
+    }
+    game.online_session_leave();
+    result
+}
+
+/// Online play off (the default; `OB_SW_OFF=1`, the online-off check's trace): the Online tab is the original's
+/// ("Initializing network ...", the EA login), no list of servers opens, and the shared world has no way in; the run
+/// opens no socket and writes nothing (the trace and the player's folders are held to that by the check).
+fn off(game: &mut Game, run: &mut Run) -> Result<()> {
+    anyhow::ensure!(!game.online_on(), "server-world: OB_SW_OFF=1 with online play on");
+    game.act(Action::Online, MenuKind::Main)?;
+    anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::IspConnect(_))), "server-world: Online did not start with 'Initializing network'");
+    wait(game, run, "the EA login", |g| matches!(g.mode, Mode::Menu(Menu::EaLogin(..))))?;
+    run.say("ea_login=1".into());
+    run.say(format!("servers_screen={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Servers(_))))));
+    for k in [Key::Accept, Key::Down, Key::Accept, Key::Back] {
+        let _ = game.menu_key(k);
+        frame(game, run)?;
+    }
+    run.say(format!("servers_screen_after_keys={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Servers(_) | Menu::OnlineServer(_))))));
+    // No Online Main Menu state, so the world's entry has nothing to go to.
+    game.act(Action::EnterWorld(false), MenuKind::OnlineMain)?;
+    run.say(format!("world_entry_dialog={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Dialog(..))))));
+    run.say(format!("net={}", u8::from(game.online_play.net.is_some() || game.online_play.world.is_some())));
+    Ok(())
+}
+
+fn steps(game: &mut Game, run: &mut Run) -> Result<()> {
+    let server = std::env::var("OB_SW_SERVER").context("OB_SW_SERVER (the test server's address)")?;
+    let players: usize = var("OB_SW_PLAYERS", 4usize);
+    let hold = Duration::from_secs(var("OB_SW_HOLD", 8u64));
+    let lose = std::env::var("OB_SW_ROLE").is_ok_and(|v| v == "lose");
+    let profile = std::env::var("OB_SW_PROFILE").unwrap_or_else(|_| "DRIVER".into());
+    game.online_play.settings = ob_net::session::Settings::from_vars(|k| std::env::var(k).ok());
+    anyhow::ensure!(game.online_on(), "server-world: online play is off (OVERBRIGHT_ONLINE_ON=1 and the name)");
+    // The game's own profile, in this game's own data folder: the one Choose profile will offer.
+    let save = ob_menus::frontend::career::fresh_save(&profile);
+    profiles::write(&profile, &save)?;
+    run.say(format!("name={}", game.online_play.settings.as_ref().map(|s| s.name.clone()).unwrap_or_default()));
+
+    // 1. The Online tab: "Initializing network ...", then the Servers screen.
+    game.act(Action::Online, MenuKind::Main)?;
+    anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::IspConnect(_))), "server-world: Online did not start with 'Initializing network'");
+    wait(game, run, "the Servers screen", |g| matches!(g.mode, Mode::Menu(Menu::Servers(_))))?;
+    run.say("servers_screen=1".into());
+    // Add server: Accept on the first button, the address typed through the keyboard path, Accept.
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(matches!(&game.mode, Mode::Menu(Menu::LanOnline(o)) if o.page == crate::menus::lan_online::LanPage::Address), "server-world: Add server did not open the address box");
+    game.lan_online_type(false, Some(&server));
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::Servers(_))), "server-world: the address was refused");
+    let rows = game.servers_read();
+    run.say(format!("listed={}", rows.iter().map(|r| r.addr.clone()).collect::<Vec<_>>().join(",")));
+    // Refresh asks the listed server once: its row shows the answer (name, players, the version mark).
+    for _ in 0..2 {
+        game.menu_key(Key::Left)?;
+    }
+    game.menu_key(Key::Right)?;
+    game.menu_key(Key::Right)?; // Refresh
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "Refresh's answer", |g| g.online_play.servers_refresh.is_none())?;
+    if let Mode::Menu(Menu::Servers(s)) = &game.mode {
+        let r = &s.rows[0];
+        run.say(format!("row={}|{}|{:?}", r.name.clone().unwrap_or_default(), r.players.map(|p| p.0).unwrap_or(0), r.mark));
+    }
+    game.menu_key(Key::Right)?; // Connect
+    game.menu_key(Key::Accept)?;
+    anyhow::ensure!(matches!(game.mode, Mode::Menu(Menu::OnlineServer(_))), "server-world: Connect did not open the key question");
+
+    // 2. The key question's answer, Choose profile, the Online Main Menu.
+    let mut chose = false;
+    let mut said = None;
+    wait(game, run, "the Online Main Menu", |g| {
+        if let Mode::Menu(Menu::OnlineServer(s)) = &g.mode {
+            use crate::menus::online_server::ServerPage;
+            match &s.page {
+                ServerPage::Choose(_) if !chose => {
+                    chose = true;
+                    let _ = g.menu_key(Key::Accept);
+                }
+                ServerPage::LoadAsk(..) => {
+                    let _ = g.menu_key(Key::Left);
+                    let _ = g.menu_key(Key::Accept);
+                }
+                ServerPage::Said(t) => said = Some(t.clone()),
+                _ => {}
+            }
+        }
+        said.is_some() || on_online_main(g)
+    })?;
+    if let Some(t) = said {
+        anyhow::bail!("server-world: the connect said: {t}");
+    }
+    run.say(format!("profile_chosen={}", u8::from(chose)));
+    run.say(format!("status={}", game.online_main_status().unwrap_or_default()));
+    run.say(format!("profile_loaded={}", profiles::current_name().unwrap_or_default()));
+
+    // 3. The shared world.
+    if std::env::var("OB_SW_CAREER").is_ok_and(|v| v == "1") {
+        let mut p = Profile::new(&profile);
+        p.skip_intro(&game.game_data.career, &game.game_data.root, "PEUGOT", &mut game.rng);
+        game.profile = Some(p);
+        game.mode = game.icon_menu(MenuKind::OnlineMain);
+    }
+    let career = game.shared_world_career();
+    run.say(format!("career={}", u8::from(career)));
+    if std::env::var("OB_SW_HUB").is_ok_and(|v| v == "1") {
+        let idx: usize = var("OB_SW_INDEX", 1usize);
+        hub_phase(game, run, idx, players)?;
+        // The lobby's Free roam button (third): the hub's connection ends, the world's opens.
+        for _ in 0..4 {
+            game.menu_key(Key::Left)?;
+        }
+        game.menu_key(Key::Right)?;
+        game.menu_key(Key::Right)?;
+        game.menu_key(Key::Accept)?;
+        run.say("free_roam_from_hub=1".into());
+    } else {
+        game.act(Action::EnterWorld(career), MenuKind::OnlineMain)?;
+    }
+    run.say(format!("entering_dialog={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Dialog(..))))));
+    wait(game, run, "free roam", |g| matches!(g.mode, Mode::Explore) || !dialog_text(g).is_empty() && g.online_play.world.is_none())?;
+    anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: refused at the entry: {}", dialog_text(game));
+    run.say("entered=1".into());
+    game.hold_next(KeyCode::ArrowUp, true);
+    wait(game, run, "the other players", |g| others(g).len() + 1 >= players)?;
+    let at = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
+    run.say(format!("others={}", others(game).join(",")));
+    run.say(format!("world_players={}", game.online_play.net.as_ref().map_or(0, |n| n.player_count())));
+    run.say(format!("instance={}", game.online_play.net.as_ref().and_then(|n| n.world).map_or(0, |w| w.instance)));
+    let until = Instant::now() + hold;
+    while Instant::now() < until {
+        anyhow::ensure!(run.began.elapsed() < run.timeout, "server-world: timed out in the world");
+        frame(game, run)?;
+        anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: left free roam on its own");
+    }
+    let after = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
+    run.say(format!("drove_m={:.1}", at.distance(after)));
+    run.say(format!("others_after={}", others(game).join(",")));
+
+    if lose {
+        // The server is stopped by the check: the player keeps driving offline from the same place, with a note.
+        wait(game, run, "the server to be lost", |g| g.online_play.net.is_none() && g.online_play.world.is_none())?;
+        anyhow::ensure!(matches!(game.mode, Mode::Explore), "server-world: not driving after the loss");
+        run.say(format!("lost_throttle_still_held={}", u8::from(game.platform.keys.contains(&KeyCode::ArrowUp))));
+        game.hold_next(KeyCode::ArrowUp, true);
+        let before = game.sim.drive.as_ref().map(|d| d.state.position).context("the car")?;
+        for _ in 0..run.fps * 2 {
+            frame(game, run)?;
+        }
+        run.say(format!("lost_note={}", game.online_play.notice_text().unwrap_or_default()));
+        run.say(format!("lost_others={}", others(game).len()));
+        run.say(format!("lost_still_driving={}", u8::from(matches!(game.mode, Mode::Explore) && game.sim.drive.is_some())));
+        run.say(format!("lost_moved_m={:.1}", before.distance(game.sim.drive.as_ref().map(|d| d.state.position).unwrap_or(before))));
+        // Quit to Main Menu now goes to the main menu: the server is gone.
+        game.mode = game.icon_menu(MenuKind::ExplorePause);
+        game.act(Action::QuitToMainMenu, MenuKind::ExplorePause)?;
+        game.menu_key(Key::Left)?;
+        game.menu_key(Key::Accept)?;
+        wait(game, run, "the main menu", |g| on_main(g))?;
+        run.say("left_to_main=1".into());
+        return Ok(());
+    }
+
+    // 4. Quit to Main Menu, its question (Cancel focused: Left, Accept), then Logoff.
+    game.mode = game.icon_menu(MenuKind::ExplorePause);
+    game.act(Action::QuitToMainMenu, MenuKind::ExplorePause)?;
+    game.menu_key(Key::Left)?;
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "the Online Main Menu again", |g| on_online_main(g))?;
+    run.say(format!("back_on_online_main={}", u8::from(game.fe.online_main.as_ref().is_some_and(|s| s.server == server))));
+    run.say(format!("session_ended={}", u8::from(game.online_play.net.is_none() && game.online_play.world.is_none() && !game.online.active())));
+    game.menu_key(Key::Back)?; // the Logoff question, No focused
+    run.say(format!("logoff_question={}", u8::from(matches!(game.mode, Mode::Menu(Menu::Dialog(..))))));
+    game.menu_key(Key::Left)?;
+    game.menu_key(Key::Accept)?;
+    wait(game, run, "the main menu", |g| on_main(g))?;
+    run.say("logoff=1".into());
+    Ok(())
+}

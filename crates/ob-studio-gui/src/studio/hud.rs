@@ -276,6 +276,24 @@ impl Page {
         self.load = Load::Reading(rx);
     }
 
+    /// Wait (at most `limit`) for a read of the game's HUD that is under way to end, so a headless frame after it
+    /// draws the read page whatever the speed of the disk; true when one ended here. (The tests and `--shot`
+    /// draw a fixed number of frames: without this the page they see depends on how fast the read ran.)
+    pub fn wait_read(&mut self, limit: std::time::Duration) -> bool {
+        let Load::Reading(rx) = &self.load else { return false };
+        let r = match rx.recv_timeout(limit) {
+            Ok(r) => r,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("the HUD did not load".to_string()),
+        };
+        self.load = match r {
+            Ok(a) => Load::Ready(Box::new(a)),
+            Err(e) => Load::Failed(e),
+        };
+        self.parts_for = None;
+        true
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
         let done = match &self.load {
             Load::Reading(rx) => match rx.try_recv() {
@@ -415,7 +433,7 @@ impl Page {
         ];
         for (i, text) in head.iter().enumerate() {
             let r = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), ROW_H));
-            let resp = ui.interact(r, ui.id().with(("hud-row", i)), egui::Sense::click());
+            let resp = draw::named(ui.interact(r, ui.id().with(("hud-row", i)), egui::Sense::click()), text.as_str());
             if resp.clicked() {
                 self.focus = i;
                 self.inside = false;
@@ -458,7 +476,7 @@ impl Page {
                 continue;
             }
             let on = self.focus == i + 3;
-            let resp = ui.interact(r.intersect(list), ui.id().with(("hud-part", part.guid)), egui::Sense::click());
+            let resp = draw::named(ui.interact(r.intersect(list), ui.id().with(("hud-part", part.guid)), egui::Sense::click()), part.label.as_str());
             if resp.clicked() {
                 self.focus = i + 3;
                 self.selected = Some(part.guid);
@@ -531,8 +549,9 @@ impl Page {
                 Field::Reset => (words::t(words::RESET), String::new()),
             };
             clip.text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, name, font("body", 14.0), rgb(t.ink));
-            clip.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, value, font("body", 14.0), rgb(t.dim));
-            let resp = ui.interact(r, ui.id().with(("hud-field", i)), egui::Sense::click());
+            clip.text(pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &value, font("body", 14.0), rgb(t.dim));
+            let said = if value.is_empty() { name.to_string() } else { format!("{name}: {value}") };
+            let resp = draw::named(ui.interact(r, ui.id().with(("hud-field", i)), egui::Sense::click()), said);
             if resp.clicked() {
                 self.inside = true;
                 self.field = i;
@@ -573,7 +592,8 @@ impl Page {
         let boxes = self.screen(&ui.painter().clone(), r, SIZES[self.size], true);
         drawn.boxes = boxes;
         // Click an element in the picture.
-        let resp = ui.interact(r, ui.id().with("hud-picture"), egui::Sense::click());
+        let said = format!("{} {}", words::t(words::HUD), size_text(SIZES[self.size]));
+        let resp = draw::named(ui.interact(r, ui.id().with("hud-picture"), egui::Sense::click()), said);
         if resp.clicked()
             && let Some(at) = resp.interact_pointer_pos()
         {
@@ -593,7 +613,7 @@ impl Page {
             let cell = Rect::from_min_size(pos2(strip.left() + i as f32 * cell_w, strip.top()), vec2(cell_w - 6.0, thumbs_h));
             let tr = fit(cell, s.0 as f32 / s.1 as f32);
             self.screen(&ui.painter().clone(), tr, *s, false);
-            let resp = ui.interact(cell, ui.id().with(("hud-thumb", i)), egui::Sense::click());
+            let resp = draw::named(ui.interact(cell, ui.id().with(("hud-thumb", i)), egui::Sense::click()), size_text(*s));
             if resp.clicked() {
                 self.size = i;
             }

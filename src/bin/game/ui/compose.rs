@@ -104,6 +104,11 @@ impl Game {
                     ),
                     None => m.quads(&self.game_data.assets, menu_profile, now),
                 };
+                if *kind == MenuKind::OnlineMain
+                    && let Some(text) = self.online_main_status()
+                {
+                    quads.extend(screens::online_main_status_quads(&self.game_data.assets, &text));
+                }
                 if *kind == MenuKind::PerfPackage
                     && m.selected == 0
                     && let Some(list) = &self.shop.perf_parts
@@ -193,7 +198,16 @@ impl Game {
                 quads
             }
             Menu::LanOnline(l) => self.lan_online_quads(l, now),
+            Menu::OnlineServer(s) => self.online_server_quads(s, now),
             Menu::LanLobby(l) => l.quads(&self.game_data.assets, now),
+            Menu::Servers(s) => self.servers_quads(s, now),
+            Menu::ServerLobby(l) => {
+                let mut quads = l.quads(&self.game_data.assets, now);
+                if l.state == screens::HubState::In {
+                    quads.extend(self.lan_room_chat_quads(now));
+                }
+                quads
+            }
             Menu::LanRoom(r) => {
                 let mut quads = r.quads(&self.game_data.assets, &self.lan_room_view(), now);
                 quads.extend(self.lan_room_chat_quads(now));

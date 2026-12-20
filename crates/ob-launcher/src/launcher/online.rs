@@ -50,7 +50,15 @@ pub const MAX_SERVERS: usize = 6;
 
 /// The folder of the player's keys inside the game's data folder.
 pub fn keys_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("online-keys")
+    data_dir.join(ob_net::server_choice::KEYS_DIR)
+}
+
+/// Puts the server keys the game's Online tab pinned (`ob_net::server_choice`, #768) in force on the listed servers: a
+/// game pin counts only while the list still holds the pin it replaced, so a key trusted on this page later wins.
+pub fn apply_game_pins(p: &mut OnlinePrefs, game: &ob_net::server_choice::Remembered) {
+    for s in &mut p.servers {
+        s.cert = game.pin_for(&s.addr, s.cert);
+    }
 }
 
 /// The fingerprint of a server certificate as the operator's `ob-server` prints it (the first 16 bytes of the hash, hex),
@@ -63,30 +71,10 @@ fn hex32(b: &[u8; 32]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn parse_hex32(t: &str) -> Option<[u8; 32]> {
-    if t.len() != 64 || !t.is_ascii() {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(out)
-}
-
-/// Checks a server address as typed: the address (`IP:PORT`) when it is usable, else what is wrong.
+/// Checks a server address as typed: the address (`IP:PORT`) when it is usable, else what is wrong
+/// ([`super::servers::normalize_address`]).
 pub fn check_server_address(typed: &str) -> Result<std::net::SocketAddr, String> {
-    let t = typed.trim();
-    if t.is_empty() {
-        return Err("Type the server's address first.".into());
-    }
-    t.parse::<std::net::SocketAddr>().map_err(|_| {
-        if t.parse::<std::net::IpAddr>().is_ok() {
-            "The server needs a port: 203.0.113.5:27040.".to_string()
-        } else {
-            "The server is an IP address and a port, like 203.0.113.5:27040.".to_string()
-        }
-    })
+    super::servers::normalize_address(typed).map(|a| a.parse().expect("a normalised address parses"))
 }
 
 /// The Online page's choices.
@@ -103,6 +91,9 @@ pub struct OnlinePrefs {
     pub portmap: bool,
     /// Keep a text file of the room's chat on this computer (#757). Off by default.
     pub chat_log: bool,
+    /// The lobby server for internet games in the game's LAN tab (#764): the join code its operator gives out (empty:
+    /// none, the default: the LAN tab is this network only, and the game holds no server address).
+    pub lobby_server: String,
     /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
@@ -116,7 +107,7 @@ pub struct OnlinePrefs {
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, lobby_server: String::new(), rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -126,7 +117,7 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nlobbyserver {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -137,6 +128,7 @@ impl OnlinePrefs {
             if self.relay { "on" } else { "off" },
             if self.verified { "on" } else { "off" },
             if self.chat_log { "on" } else { "off" },
+            one_line(&self.lobby_server),
         );
         for sv in &self.servers {
             out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
@@ -144,6 +136,7 @@ impl OnlinePrefs {
         out
     }
 
+    /// Reads the file's text (untrusted: bad lines are skipped, the server list is rebuilt by [`super::servers::from_lines`]).
     pub fn parse(t: &str) -> OnlinePrefs {
         let mut p = OnlinePrefs::default();
         for l in t.lines().map(str::trim) {
@@ -158,19 +151,17 @@ impl OnlinePrefs {
                 Some(("relay", v)) => p.relay = v.trim() != "off",
                 Some(("verified", v)) => p.verified = v.trim() == "on",
                 Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
-                Some(("server", v)) => {
-                    let mut it = v.split_whitespace();
-                    if let Some(a) = it.next().and_then(|a| check_server_address(a).ok()).map(|a| a.to_string())
-                        && p.servers.len() < MAX_SERVERS
-                        && !p.servers.iter().any(|s| s.addr == a)
-                    {
-                        p.servers.push(VpServer { addr: a, cert: it.next().and_then(parse_hex32) });
-                    }
-                }
+                Some(("lobbyserver", v)) => p.lobby_server = v.trim().chars().filter(|c| !c.is_whitespace()).take(80).collect(),
                 _ => {}
             }
         }
+        p.servers = super::servers::from_lines(t.lines().map(str::trim).filter_map(|l| l.split_once(' ')).map(|(k, v)| (k, v.trim())));
         p
+    }
+
+    /// What is wrong with the lobby server's join code, in words (`None`: fine or empty).
+    pub fn lobby_server_problem(&self) -> Option<String> {
+        self.settings(std::path::Path::new("")).lobby_server_code().and_then(Result::err)
     }
 
     /// A meeting server is set.
@@ -282,6 +273,7 @@ impl OnlinePrefs {
             relay: self.relay,
             portmap: self.portmap,
             chat_log: self.chat_log,
+            lobby_server: self.lobby_server.trim().to_string(),
             address: self.address.trim().to_string(),
             identity: identity.to_path_buf(),
             session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),
@@ -518,6 +510,22 @@ mod tests {
         assert!(game_env(&j, Path::new("/x/id")).iter().all(|(k, _)| k != ENV_PORTMAP), "only a host asks the router");
     }
 
+    /// The launcher's defaults carry no server address (#783): the file a fresh install writes has an empty code, address,
+    /// lobby server, meeting server and server list; a tester's address is a line the tester added.
+    #[test]
+    fn the_defaults_carry_no_server_address_and_a_testers_entry_is_a_line_they_added() {
+        let d = OnlinePrefs::default();
+        let text = d.text();
+        for key in ["code", "address", "rendezvous", "lobbyserver"] {
+            assert!(text.lines().any(|l| l == key || l == format!("{key} ")), "the default {key} line is empty: {text}");
+        }
+        assert!(!text.lines().any(|l| l.starts_with("server ")), "no listed server by default: {text}");
+        assert!(d.servers.is_empty() && !d.on);
+        // A server the tester adds by hand is the one `server` line in the player's own file.
+        let mine = OnlinePrefs { servers: vec![VpServer { addr: "203.0.113.9:27040".into(), cert: None }], ..OnlinePrefs::default() };
+        assert_eq!(mine.text().lines().filter(|l| l.starts_with("server ")).collect::<Vec<_>>(), ["server 203.0.113.9:27040"]);
+    }
+
     #[test]
     fn verified_play_is_off_and_empty_by_default_and_the_game_is_told_only_what_is_listed() {
         let id = Path::new("/x/id");
@@ -550,6 +558,38 @@ mod tests {
         let p = OnlinePrefs::parse(&junk);
         assert_eq!(p.servers.len(), MAX_SERVERS);
         assert_eq!(p.servers[0], VpServer { addr: "1.2.3.4:5".into(), cert: None });
+    }
+
+    /// The list in `online.txt` (#765): written in one form, read back the same;
+    /// hostile text cannot grow it or smuggle an entry in.
+    #[test]
+    fn the_saved_list_round_trips() {
+        let p = OnlinePrefs { servers: vec![VpServer { addr: "203.0.113.5:27040".into(), cert: Some([7; 32]) }, VpServer { addr: "[2001:db8::1]:1".into(), cert: None }], ..Default::default() };
+        let back = OnlinePrefs::parse(&p.text());
+        assert_eq!(back.servers, p.servers);
+        assert_eq!(back.text(), p.text());
+        // A value with a newline or other lines inside one entry cannot add a second entry.
+        let mut p2 = p.clone();
+        p2.servers[0].addr = "203.0.113.5:27040\nserver 10.0.0.1:1".into();
+        assert!(OnlinePrefs::parse(&p2.text()).servers.iter().all(|s| s.addr != "10.0.0.1:1"));
+    }
+
+    #[test]
+    fn the_games_pins_are_in_force_until_the_page_trusts_another() {
+        let mut r = ob_net::server_choice::Remembered::default();
+        r.accept_pin("203.0.113.5:27040", Some([1; 32]), [2; 32]);
+        r.accept_pin("198.51.100.7:27040", None, [5; 32]);
+        let mut p = OnlinePrefs {
+            servers: vec![
+                VpServer { addr: "203.0.113.5:27040".into(), cert: Some([1; 32]) },
+                VpServer { addr: "198.51.100.7:27040".into(), cert: Some([9; 32]) },
+                VpServer { addr: "192.0.2.1:1".into(), cert: None },
+            ],
+            ..Default::default()
+        };
+        apply_game_pins(&mut p, &r);
+        let certs: Vec<_> = p.servers.iter().map(|s| s.cert).collect();
+        assert_eq!(certs, vec![Some([2; 32]), Some([9; 32]), None]);
     }
 
     #[test]
@@ -749,5 +789,20 @@ mod tests {
         assert_eq!(host_code(&p, &id).unwrap().0, c);
         assert_eq!(ob_net::network_attempts(), before, "the launcher opens no socket");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_lobby_server_is_kept_passed_on_and_checked() {
+        let none = OnlinePrefs::default();
+        assert!(none.lobby_server.is_empty() && none.lobby_server_problem().is_none(), "none by default");
+        assert!(!none.text().contains("lobbyserver x"));
+        let code = ob_net::JoinCode::new("203.0.113.7:27020".parse().unwrap(), [9; ob_net::FINGERPRINT_LEN]).to_text();
+        let p = OnlinePrefs { on: true, name: "Ann".into(), lobby_server: format!(" {code} "), ..Default::default() };
+        assert_eq!(OnlinePrefs::parse(&p.text()).lobby_server, code, "kept without its spaces");
+        assert!(p.lobby_server_problem().is_none());
+        let vars = p.settings(std::path::Path::new("id")).to_env(None);
+        assert!(vars.iter().any(|(k, v)| k == ob_net::session::env::LOBBY_SERVER && *v == code), "the game gets it");
+        let bad = OnlinePrefs { lobby_server: "not a code".into(), ..p };
+        assert!(bad.lobby_server_problem().is_some());
     }
 }

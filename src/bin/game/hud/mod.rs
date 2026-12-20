@@ -128,7 +128,7 @@ impl Game {
             shift_light: train.is_some_and(|t| t.shift_light(h) && !t.pending),
             cash: self.profile.as_ref().map_or(0, |p| p.cash as i64),
             map,
-            name: self.profile.as_ref().map_or_else(|| "Player".to_string(), |p| p.name.clone()),
+            name: self.racer_name(),
             hud_index: self.hud_index(),
             // The fitted gauge colours (slots 0xA4 / 0xA5 / 0xA6, 0x4F5100).
             gauge_colors: [0xA4, 0xA5, 0xA6].map(|slot| self.gauge_colour(slot).map(|c| c.1)),

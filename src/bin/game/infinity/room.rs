@@ -77,6 +77,35 @@ impl Game {
         true
     }
 
+    /// A race from the room failed for this game (`menus::lan_failure`), its world put away. With the connection gone
+    /// the lobby is over too; a race that started without this game leaves it in the lobby. Said in a dialog over the
+    /// room or Infinity's menu. False: no Infinity lobby's race.
+    pub(crate) fn infinity_race_failed(&mut self, failure: &crate::menus::lan_failure::LanFailure) -> bool {
+        if !self.infinity_holds_room() {
+            return false;
+        }
+        if self.online_play.net.as_ref().is_some_and(crate::online_net::Net::live) {
+            let net = self.online_play.net.as_mut();
+            self.online_play.left_unsaid = net.is_some_and(|n| {
+                n.bump_epoch();
+                n.racing()
+            });
+        } else {
+            self.infinity_leave();
+        }
+        self.infinity_after_race(Some(failure.words().to_string()))
+    }
+
+    /// The player's name as their own race display and results show it: in an Infinity lobby the gamertag, which is
+    /// what everybody else sees; else the career profile's.
+    pub(crate) fn racer_name(&self) -> String {
+        let lobby = self.infinity.as_ref().is_some_and(|i| i.lobby.is_some());
+        match self.online_play.net.as_ref().filter(|_| lobby) {
+            Some(n) => n.my_name().to_string(),
+            None => self.profile.as_ref().map_or_else(|| "Player".to_string(), |p| p.name.clone()),
+        }
+    }
+
     /// Whether one of the room's own screens is up, which cannot stay without the lobby.
     fn infinity_room_up(&self) -> bool {
         matches!(self.mode, Mode::Menu(Menu::LanRoom(_)))

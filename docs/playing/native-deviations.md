@@ -220,6 +220,12 @@ opens no network connection, writes no online file and its pause menus are the o
 cars appear in free roam (render-only: no collisions, never in the simulation), the free-roam pause menu of the host
 gains **Online Race** (a Sprint, Circuit, URL, Street X, Drag or Drift race, with the laps; a Drift race is scored by each game and the results list says "score not checked"), and an online race runs without AI rivals and traffic, each player on a grid slot of its own.
 
+The game's **LAN** tab, with online play on only ([online.md](online.md#host-or-join-from-the-games-lan-tab); with it off the tab is the original's own server search and everything else here is native):
+
+- The tab is the original's **LAN Lobby** screen filled with the games on your network (name, type, racers, course, connection, a lock for a game that needs its join code), not the original's server search. **Create Game** runs the original's own screens (name, race mode, track, options), limited to Circuit, Sprint, URL and Street X, to tracks your game has and to two to eight players.
+- The **Game Room** is the original's, with changes: a **Game Mode** row above Track; the original's Player Status, Challenge, Ranking Class and retail-only panels are not shown (they belonged to EA's online service); every player's row shows its car, the host's row an arrow, and the rows scroll past six players; **Select** on your own row opens the Quick Race car select with stock cars only (the original opens Client Options there); the options panel of another player holds only **Kick Player** and **Mute Chat** (no View Track Map, View Car, Send Private Message or voice rows); the room has a chat box and a countdown on the game's 1/60 s steps.
+- A race started from the room runs without AI rivals and traffic, never writes your career save, and a player who is in a career race, a shop or a scene sits it out. After the race **Continue** on Event Results takes you to the LAN Lobby, and a race that is cancelled or does not load ends your game session there with the reason on the list.
+
 ## 4. Speed-ups that change neither the look nor the play
 
 These need no switch: the same pictures, sounds and simulation come out, only

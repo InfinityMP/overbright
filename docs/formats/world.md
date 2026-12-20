@@ -988,8 +988,12 @@ L4RA.BUN container 0x8003B600 holds 13 named, position-dependent tables.
   sample (**verified** in memory under Wine, 0x89E850 bit-identical
   in the main menu and the Career screen after a race and after free roam;
   the map pointers cleared): `Fog::frontend` gives the last
-  `FogState` output, zero before any. The garage view draws with it
-  (`Fog::frontend` in src/bin/game/garage/draw.rs, the shop fixes).
+  `FogState` output, zero before any. The garage view draws with it:
+  the game keeps its own copy (`Visuals::fog_row`, written after each
+  drive tick's fog step, carried to the garage by `GarageRequest::fog`;
+  `Fog::frontend_from` in src/bin/game/garage/draw.rs, the shop fixes).
+  One game per process makes that the original's process-wide struct;
+  the tests' games in one process no longer share it.
 * world.efx's vertex shader (shader text in the trace): `viewZ = dp4(v0,
   c6)` (the WorldView z row), `oFog = min(max((c8.x − viewZ)·c8.y, c8.z),
   1)`, `oT0 = v2 + c7`.

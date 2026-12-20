@@ -10,11 +10,17 @@ pub(crate) mod actions;
 pub(crate) mod garage_view;
 pub(crate) mod fe_tick;
 pub(crate) mod lan_create;
+pub(crate) mod lan_failure;
 pub(crate) mod lan_lobby;
 pub(crate) mod lan_room;
 pub(crate) mod room_chat;
+pub(crate) mod lan_internet;
 pub(crate) mod lan_online;
+pub(crate) mod online_server;
+pub(crate) mod servers;
+pub(crate) mod server_lobby;
 pub(crate) mod lobby_results;
+pub(crate) mod online_main;
 
 use crate::*;
 
@@ -109,6 +115,8 @@ pub(crate) struct FeState {
     pub(crate) hud_overlay: Option<Box<Menu>>,
     /// A "Reset to default settings?" dialog is up (UI_Options, Display).
     pub(crate) resetting_display: bool,
+    /// The Online Main Menu is up or under Options: the server it shows (#769). None outside the online flow.
+    pub(crate) online_main: Option<online_main::OnlineMainState>,
 }
 
 impl FeState {
@@ -140,6 +148,7 @@ impl FeState {
             confirmed: false,
             hud_overlay: None,
             resetting_display: false,
+            online_main: None,
         }
     }
 }

@@ -33,10 +33,9 @@ const MAX_BYTES: u64 = 32 << 20;
 fn files_of(root: &Path, unit: &[&str], end: &str) -> Vec<PathBuf> {
     let mut dir = root.to_path_buf();
     for name in unit {
-        let Ok(rd) = ob_core::dir_order::read_dir(&dir) else { return Vec::new() };
-        let found = rd.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name));
-        let Some(e) = found else { return Vec::new() };
-        dir = e.path();
+        // The exact spelling, else the smallest of the case variants: not the file system's first (#702).
+        let Some(next) = ob_core::dir_order::find_ci(&dir, name, ob_core::dir_order::Kind::Any) else { return Vec::new() };
+        dir = next;
     }
     if dir.is_file() {
         return vec![dir];

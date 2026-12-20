@@ -504,6 +504,55 @@ pub enum Probe {
     CertChanged { seen: [u8; 32] },
 }
 
+/// The Online tab's key question for a lobby and world server (#775), whose protocol is the game's own and not
+/// the verified-play one that [`probe`] speaks: one handshake on that protocol, the certificate read and the connection
+/// closed. Nothing is sent, nothing is signed and no key is made. Blocking: call it from a worker thread. The answers
+/// are [`probe`]'s (`Reached`, or `CertChanged` when `pinned` is another certificate).
+pub fn probe_game(addr: SocketAddr, pinned: Option<[u8; 32]>, wait: Duration) -> Result<Probe, VpError> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| NetError::Connect(e.to_string()))?;
+    rt.block_on(async {
+        let pin = pinned.map(|c| {
+            let mut p = [0u8; crate::FINGERPRINT_LEN];
+            p.copy_from_slice(&c[..crate::FINGERPRINT_LEN]);
+            p
+        });
+        let shake = |pin| async move {
+            crate::note_attempt();
+            let runtime = quinn::default_runtime().ok_or_else(|| NetError::Connect("no async runtime".into()))?;
+            let bind: SocketAddr = if addr.is_ipv6() { "[::]:0".parse().unwrap() } else { "0.0.0.0:0".parse().unwrap() };
+            let socket = std::net::UdpSocket::bind(bind).map_err(NetError::from)?;
+            let mut endpoint = quinn::Endpoint::new(crate::relay::endpoint_config(), None, socket, runtime)
+                .map_err(NetError::from)?;
+            endpoint.set_default_client_config(tls::game_key_client_config(pin)?);
+            let connecting = endpoint.connect(addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
+            let conn = match tokio::time::timeout(wait, connecting).await {
+                Ok(Ok(c)) => c,
+                Ok(Err(e)) => return Err(VpError::from(NetError::Connect(e.to_string()))),
+                Err(_) => return Err(VpError::from(NetError::Connect("timed out".into()))),
+            };
+            let cert = crate::pake::peer_cert(&conn).ok_or(VpError::Protocol("no certificate"))?;
+            conn.close(0u32.into(), b"key question");
+            let _ = tokio::time::timeout(Duration::from_millis(300), endpoint.wait_idle()).await;
+            Ok::<[u8; 32], VpError>(tls::cert_hash(&cert))
+        };
+        match shake(pin).await {
+            Ok(cert) => Ok(Probe::Reached { cert }),
+            Err(e) if pinned.is_some() && !matches!(&e, VpError::Net(NetError::Connect(m)) if m.contains("timed out")) => {
+                // Another certificate may be answering: ask without the pin, to tell the player what changed.
+                match shake(None).await {
+                    Ok(seen) if Some(seen) == pinned => Err(e),
+                    Ok(seen) => Ok(Probe::CertChanged { seen }),
+                    Err(_) => Err(e),
+                }
+            }
+            Err(e) => Err(e),
+        }
+    })
+}
+
 /// A player-facing line for a failure of [`probe`].
 pub fn failure_words(e: &VpError, addr: SocketAddr) -> String {
     match e {

@@ -450,7 +450,7 @@ It prints the progress lines of §9 and ends with `ok=1`, or `error=<one line>` 
   rebuilt bundle equals the recorded one).
 - **Read only.** The game folder is opened for reading only; `SPEED2.EXE` is hashed for the record only. The
   reference install imports in about 50 s from and to an NVMe SSD (1.80 GB).
-- Not yet (#97): the launcher screen, the cook step (§5 step 7), decoding units (§4.1), linked sets (§4.3), pausing
+- Not yet (#986): the launcher screen, the cook step (§5 step 7), decoding units (§4.1), linked sets (§4.3), pausing
   for the game.
 
 ### Reading through the asset layer
@@ -501,7 +501,7 @@ It prints the progress lines of §9 and ends with `ok=1`, or `error=<one line>` 
 - **Stray opens**: `scripts/checks/stray_opens.sh` fails when production code gains a direct `std::fs` open of a
   path beyond the counts of `scripts/checks/stray-opens.txt` (each file's count with its reason; the list only goes
   down). A game file goes through `game_fs`.
-- **Not yet** (#97): the game folder is still the namespace: directory listings (the lint's list names them) and existence
+- **Not yet** (#986): the game folder is still the namespace: directory listings (the lint's list names them) and existence
   checks look at it, so it must still be there, and `SPEED2.EXE` is read from it; the background re-digest; the
   launcher's switch.
 - **The gate**: `ASSET_LAYER=1 scripts/checks/gate.sh …` imports `NFSU2_ROOT` into the gate's folder and runs the

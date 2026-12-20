@@ -13,6 +13,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,18 @@ enum Msg {
 }
 
 static SINK: OnceLock<Sender<Msg>> = OnceLock::new();
+/// Set by the writer once the file is open (or opening failed for good).
+static OPENED: AtomicBool = AtomicBool::new(false);
+
+/// How long [`flush`] waits for the file to open at most (a busy or slow
+/// disk makes the folder and file late; a broken one must not hang the
+/// process's end for ever).
+pub const OPEN_WAIT: Duration = Duration::from_secs(5);
+
+/// The least [`flush`] waits for the write itself once the file is open: a
+/// busy disk can hold a first `write` for longer than the callers' few hundred
+/// milliseconds, and the error line is what the wait is for.
+pub const WRITE_WAIT: Duration = Duration::from_secs(2);
 
 /// Whether a run with these arguments (the program name left out) writes
 /// a log file: the plain game run (no arguments but `--no-boot`, `--vr` and
@@ -103,13 +116,44 @@ pub fn note_sound_output(what: &str) {
     }
 }
 
-/// Wait until the lines sent so far are in the file, at most `timeout`
-/// (the panic hook, before the process may end).
+/// Wait until the lines sent so far are in the file (the panic hook and the
+/// error exits, before the process may end). `timeout` bounds the write
+/// itself; while the writer thread has not opened the file yet (a slow
+/// disk), the wait goes on for [`OPEN_WAIT`] at most, so an error exit
+/// still leaves its lines. Returns at once when the file is open and the
+/// lines are written.
 pub fn flush(timeout: Duration) {
     if let Some(tx) = SINK.get() {
         let (ack, done) = std::sync::mpsc::channel();
         if tx.send(Msg::Flush(ack)).is_ok() {
-            let _ = done.recv_timeout(timeout);
+            wait_for_ack(&done, || OPENED.load(Ordering::Acquire), timeout.max(WRITE_WAIT), OPEN_WAIT);
+        }
+    }
+}
+
+/// Wait for `done` (the writer's acknowledgement). Until `opened` says the
+/// file is open the wait may last `open_wait`; once it is open, the write
+/// gets `timeout` counted from the moment the open was seen (not from the
+/// start: a slow open must not use up the time the write needs). Returns
+/// whether the acknowledgement came.
+fn wait_for_ack(done: &Receiver<()>, opened: impl Fn() -> bool, timeout: Duration, open_wait: Duration) -> bool {
+    let start = Instant::now();
+    let slice = Duration::from_millis(10);
+    let mut opened_at: Option<Instant> = None;
+    loop {
+        if done.recv_timeout(slice).is_ok() {
+            return true;
+        }
+        if opened_at.is_none() && opened() {
+            opened_at = Some(Instant::now());
+        }
+        let over = match opened_at {
+            Some(at) => at.elapsed() >= timeout,
+            None => start.elapsed() >= timeout.max(open_wait),
+        };
+        if over {
+            // One last look: the acknowledgement may have arrived meanwhile.
+            return done.try_recv().is_ok();
         }
     }
 }
@@ -145,7 +189,19 @@ fn open(dir: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
 
 fn writer(dir: &Path, started: Instant, rx: Receiver<Msg>) {
     let homes = crate::platform::dirs::home_tokens(&|name| std::env::var(name).ok());
-    let (path, file) = match open(dir) {
+    // Check aid (dev harness only): a slow disk, to prove `flush` waits for the open.
+    #[cfg(feature = "dev-harness")]
+    if let Some(ms) = std::env::var("NFSU2_LOG_OPEN_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    let opened = open(dir);
+    OPENED.store(true, Ordering::Release);
+    // Check aid (dev harness only): a slow first write after the open.
+    #[cfg(feature = "dev-harness")]
+    if let Some(ms) = std::env::var("NFSU2_LOG_WRITE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    let (path, file) = match opened {
         Ok(f) => f,
         Err(e) => {
             eprintln!("log file not written in {}: {e}", scrub_homes(&dir.display().to_string(), &homes));
@@ -258,6 +314,31 @@ mod tests {
         let linked = a(&["--map-file", "m.obmap", "--map-race", "r", "--studio-link", "/l"]);
         assert!(wanted(&linked, None));
         assert!(!wanted(&linked, Some("0")));
+    }
+
+    /// The write gets its time after a slow open, not what is left of the
+    /// time since the call (the error exit lost its line that way).
+    #[test]
+    fn a_slow_open_does_not_use_up_the_write_time() {
+        use std::sync::atomic::AtomicBool;
+        let opened = std::sync::Arc::new(AtomicBool::new(false));
+        let (ack, done) = std::sync::mpsc::channel();
+        let o = opened.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300)); // the slow open
+            o.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(150)); // the write itself
+            let _ = ack.send(());
+        });
+        let o = opened.clone();
+        let got = wait_for_ack(&done, move || o.load(Ordering::Acquire), Duration::from_millis(400), Duration::from_secs(5));
+        assert!(got, "acknowledged after open + write");
+        t.join().unwrap();
+        // A file that never opens ends the wait at `open_wait`.
+        let (_keep, done) = std::sync::mpsc::channel::<()>();
+        let t0 = Instant::now();
+        assert!(!wait_for_ack(&done, || false, Duration::from_millis(20), Duration::from_millis(200)));
+        assert!(t0.elapsed() >= Duration::from_millis(200));
     }
 
     #[test]

@@ -24,6 +24,12 @@ pub(crate) enum LanPage {
     Notice,
     /// Create Game's name box (#748): UI_PC_LAN, its label "Game name".
     Name,
+    /// The Servers screen's Add server box (#766): UI_PC_LAN, its label "Server address".
+    Address,
+    /// The Servers screen's Remove question (#766).
+    Remove,
+    /// Connecting to the lobby server for a created or joined game (#764): the status dialog, Cancel leaves.
+    Server,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +54,12 @@ pub(crate) struct LanOnline {
     pub(crate) create: bool,
     /// The lobby game Create Game's screens set up (#748); None: the lobby's default game.
     pub(crate) setup: Option<ob_net_proto::LobbySetup>,
+    /// The Servers list this box or question stands over (#766).
+    pub(crate) servers: Option<Box<screens::Servers>>,
+    /// The server game the first-use notice holds back (#764), started on Continue.
+    pub(crate) pending_server: Option<crate::online_internet::ServerAsk>,
+    /// The server game being made (not joined) while the status dialog is up: its failure says no game was made elsewhere.
+    pub(crate) server_create: bool,
 }
 
 impl LanOnline {
@@ -64,6 +76,9 @@ impl LanOnline {
             create: false,
             setup: None,
             pending: None,
+            servers: None,
+            pending_server: None,
+            server_create: false,
         }
     }
 }
@@ -95,6 +110,14 @@ impl Game {
     }
 
     fn lan_notice_back(&mut self) {
+        // A server game held back by the notice (#764): back to the lobby it was asked from; nothing was started.
+        if let Mode::Menu(Menu::LanOnline(l)) = &self.mode
+            && l.pending_server.is_some()
+            && l.lobby.is_some()
+        {
+            self.mode = self.lan_back(0.0);
+            return;
+        }
         // The lobby's Create Game: back to the lobby (the dialog's own Choose page is not where it was asked).
         if let Mode::Menu(Menu::LanOnline(l)) = &self.mode
             && l.create
@@ -140,8 +163,9 @@ impl Game {
     /// Back from the dialog: to the lobby it stands over, else the server list.
     pub(crate) fn lan_back(&self, now: f32) -> Mode {
         match &self.mode {
+            Mode::Menu(Menu::LanOnline(l)) if l.servers.is_some() => Mode::Menu(Menu::Servers(l.servers.clone().expect("checked"))),
             Mode::Menu(Menu::LanOnline(l)) if l.lobby.is_some() => {
-                Mode::Menu(Menu::LanLobby(l.lobby.clone().expect("checked")))
+                self.lobby_screen(l.lobby.clone().expect("checked"), now)
             }
             _ => Mode::Menu(Menu::LanServers(now, false)),
         }
@@ -188,8 +212,10 @@ impl Game {
                 )
             }
             LanPage::Notice => (ob_net::privacy::WHAT_OTHERS_CAN_SEE.to_string(), vec!["Continue", "Back"]),
+            LanPage::Server => (tx::get("internet.connecting").to_string(), vec![tx::get("internet.cancel")]),
             // Drawn as UI_PC_LAN (`lan_create_name_quads`); a dialog only for the mouse's buttons (none).
-            LanPage::Name => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
+            LanPage::Name | LanPage::Address => (l.notice.clone().unwrap_or_default(), vec![tx::get("dialog.back")]),
+            LanPage::Remove => (self.servers_remove_text(l), vec![tx::get("servers.remove_yes"), tx::get("dialog.back")]),
             LanPage::Code => {
                 let caret = if l.in_box { "_" } else { "" };
                 let code = format!("{}{caret}", l.field.text);
@@ -210,9 +236,13 @@ impl Game {
         if l.page == LanPage::Name {
             return self.lan_create_name_quads(l, now);
         }
-        let mut quads = match &l.lobby {
-            Some(lobby) => lobby.quads(&self.game_data.assets, now),
-            None => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
+        if l.page == LanPage::Address {
+            return self.servers_address_quads(l, now);
+        }
+        let mut quads = match (&l.lobby, &l.servers) {
+            (_, Some(s)) => self.servers_quads(s, now),
+            (Some(lobby), _) => lobby.quads(&self.game_data.assets, now),
+            (None, None) => screens::lan_servers_quads(&self.game_data.assets, l.opened, now),
         };
         quads.extend(self.lan_online_dialog(l, now).quads(&self.game_data.assets, now));
         if l.page == LanPage::Code
@@ -288,6 +318,15 @@ impl Game {
                 // Back goes to where the action was asked for; nothing was started or stored.
                 Key::Back => self.lan_notice_back(),
                 Key::Accept if l.selected == 1 => self.lan_notice_back(),
+                Key::Accept if l.pending_server.is_some() => {
+                    let ask = l.pending_server.take().expect("checked");
+                    let lobby = l.lobby.clone();
+                    self.lan_notice_confirmed();
+                    match lobby {
+                        Some(lobby) => self.lan_server_go(lobby, ask, now),
+                        None => self.mode = self.lan_back(now),
+                    }
+                }
                 Key::Accept => {
                     let room = l.pending.take();
                     // The lobby's Create Game (#748): the notice comes before its screens; the name box follows.
@@ -322,6 +361,13 @@ impl Game {
                 }
             }
             LanPage::Name => self.lan_name_key(key, now),
+            LanPage::Address | LanPage::Remove => self.servers_page_key(key, now),
+            // The status dialog's one button: Back or Cancel gives the session up and returns to the lobby.
+            LanPage::Server => {
+                if matches!(key, Key::Back | Key::Accept) {
+                    self.lan_server_cancel(now);
+                }
+            }
             LanPage::Code => {
                 // The on-screen keys, when up, take the directions.
                 if l.field.keys.is_some() {
@@ -366,7 +412,10 @@ impl Game {
                         l.page = LanPage::Choose;
                         l.selected = 1;
                     }
+                    // A game's join code (ten characters, #762) goes to the lobby server (#764).
+                    (false, Key::Accept) if self.lan_game_code_typed(now) => {}
                     (false, Key::Accept) => {
+                        let Some(l) = self.lan_online_mut() else { return Ok(()) };
                         let room = Self::lan_join_room(l);
                         self.lan_online_go(room);
                     }
@@ -380,7 +429,7 @@ impl Game {
     /// Typed text and Backspace on the join code page (any keyboard; the box's rules drop what it does not take).
     pub(crate) fn lan_online_type(&mut self, backspace: bool, text: Option<&str>) {
         let Some(l) = self.lan_online_mut() else { return };
-        let name = l.page == LanPage::Name;
+        let name = matches!(l.page, LanPage::Name | LanPage::Address);
         if (l.page != LanPage::Code || !l.in_box) && !name {
             return;
         }
@@ -397,7 +446,7 @@ impl Game {
     /// Ctrl+V / Shift+Insert on the join code page (the setting on).
     pub(crate) fn lan_online_paste(&mut self, clipboard: &str) {
         let Some(l) = self.lan_online_mut() else { return };
-        if matches!(l.page, LanPage::Code | LanPage::Name) {
+        if matches!(l.page, LanPage::Code | LanPage::Name | LanPage::Address) {
             l.in_box = true;
             l.field.paste(clipboard);
             l.notice = None;
@@ -407,7 +456,7 @@ impl Game {
     /// Tab (the setting on) shows or hides the on-screen keys on the join code page.
     pub(crate) fn lan_online_toggle_keys(&mut self) {
         let Some(l) = self.lan_online_mut() else { return };
-        if matches!(l.page, LanPage::Code | LanPage::Name) {
+        if matches!(l.page, LanPage::Code | LanPage::Name | LanPage::Address) {
             l.in_box = true;
             l.field.toggle_keys();
         }

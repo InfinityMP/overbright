@@ -459,7 +459,7 @@ impl Game {
 
     /// A drift race's standings at the start ([`ob_world::setup::drift_board`]).
     pub(crate) fn drift_board(&mut self, race: &Race, track: u16, _event: &career::Event) -> Vec<ob_sim::drift::BoardEntry> {
-        let name = self.profile.as_ref().map_or_else(|| "Player".to_string(), |p| p.name.clone());
+        let name = self.racer_name();
         let difficulty = self.difficulty();
         let Some(d) = self.sim.drive.as_ref() else { return Vec::new() };
         ob_world::setup::drift_board(

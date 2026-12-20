@@ -114,6 +114,9 @@ const STALE_ATTEMPT_DAYS: i64 = 7;
 /// the threads or the memory of the server.
 const MAX_STORE_JOBS: usize = 64;
 
+/// How long a connection that is ending waits for the peer to acknowledge the last answer (a refusal) before it closes.
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
+
 /// How long a status query waits for a store that is busy before it answers "not yet": the player asks again.
 const STATUS_STORE_WAIT: Duration = Duration::from_millis(1500);
 
@@ -1310,7 +1313,13 @@ async fn connection(incoming: quinn::Incoming, sh: &Arc<Shared>) {
                 log::info!("verified play: {} refused: {r:?}", conn.remote_address());
             }
             let _ = send.finish();
-            let _ = tokio::time::timeout(Duration::from_millis(500), send.stopped()).await;
+            // Closing drops what the peer has not yet acknowledged, and a lost packet is only sent again after a
+            // round trip or two: on a lossy or slow line (or a loaded PC) the reason for the refusal must get
+            // through first. Bounded, so a peer that never answers holds the connection only this long.
+            tokio::select! {
+                _ = tokio::time::timeout(CLOSE_GRACE, send.stopped()) => {}
+                _ = conn.closed() => {}
+            }
             conn.close(0u32.into(), b"");
             return;
         }

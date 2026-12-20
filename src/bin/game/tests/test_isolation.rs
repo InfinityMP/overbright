@@ -210,6 +210,13 @@ pub(crate) fn shared() {
 /// other display globals. Waits until no other game test runs; the
 /// defaults are put back when the test ends.
 pub(crate) fn exclusive() {
+    // Waiting for every shared hold while holding an online slot deadlocks: the slots' other holders run games whose
+    // shared holds wait behind this one (the 2026-12-18 hang). Take exclusive() first and no slot.
+    assert_eq!(
+        super::online_e2e::online_slots_held(),
+        0,
+        "test_isolation::exclusive() while holding an online slot (online_e2e::SERIAL) deadlocks: take exclusive() and no slot"
+    );
     slot();
     HELD.with_borrow_mut(|h| {
         if matches!(h.0, Some(Held::Exclusive(_))) {
@@ -232,7 +239,6 @@ pub(crate) fn exclusive_with_packs() -> ob_assets::mod_packs::TestLock {
 }
 
 /// Whether the calling thread holds the settings exclusively.
-#[allow(dead_code)]
 pub(crate) fn is_exclusive() -> bool {
     HELD.with_borrow(|h| matches!(h.0, Some(Held::Exclusive(_))))
 }
@@ -240,6 +246,39 @@ pub(crate) fn is_exclusive() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every game test file that puts Enhancements values in force also takes [`exclusive`] (a test that changes the
+    /// process's values in force while others run changes theirs). `online_career.rs` sets only Durable Saves, which
+    /// are read per thread (`qol::durable_saves`), and needs no exclusive hold.
+    #[test]
+    fn a_test_that_applies_enhancements_takes_the_settings_alone() {
+        const PER_THREAD_ONLY: &[&str] = &["tests/online_career.rs"];
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bin/game/tests"));
+        let mut found = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            let Ok(text) = std::fs::read_to_string(&e) else { continue };
+            let name = format!("tests/{}", e.file_name().unwrap().to_string_lossy());
+            let applies = text.contains("apply_enhancements()") || text.contains(".enh.apply()");
+            if applies && !text.contains("exclusive()") && !PER_THREAD_ONLY.contains(&name.as_str()) {
+                found.push(name);
+            }
+        }
+        assert!(found.is_empty(), "take test_isolation::exclusive() before applying Enhancements in {found:?}");
+    }
+
+    /// The two locks are never nested: asking for the settings alone while holding an online slot fails at once
+    /// (instead of waiting forever on the slots' other holders).
+    #[test]
+    fn exclusive_refuses_while_holding_an_online_slot() {
+        let r = std::thread::spawn(|| {
+            let _slot = super::super::online_e2e::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            exclusive();
+        })
+        .join();
+        let msg = r.expect_err("exclusive() inside an online slot must fail");
+        let msg = msg.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("online slot"), "{msg}");
+    }
 
     /// No game test takes the packs' lock by itself ([`exclusive_with_packs`] says why).
     #[test]

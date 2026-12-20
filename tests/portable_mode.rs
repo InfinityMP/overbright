@@ -42,6 +42,11 @@ impl Install {
     /// The game with `args`, in `cwd` (default: the test's `cwd/`), with
     /// nothing of this machine's environment but PATH.
     fn run(&self, args: &[&str], cwd: Option<&Path>) -> Output {
+        self.run_env(args, cwd, &[])
+    }
+
+    /// [`run`](Self::run) with extra environment variables.
+    fn run_env(&self, args: &[&str], cwd: Option<&Path>, env: &[(&str, &str)]) -> Output {
         Command::new(self.path("prog/game"))
             .args(args)
             .current_dir(cwd.map(Path::to_path_buf).unwrap_or_else(|| self.path("cwd")))
@@ -52,6 +57,7 @@ impl Install {
             .env("APPDATA", self.path("appdata"))
             .env("USERPROFILE", self.path("home"))
             .env("TMPDIR", self.path("tmp"))
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .output()
             .expect("run the game")
@@ -185,4 +191,22 @@ fn the_game_writes_its_log_where_the_locations_file_says() {
     let logs = p.files("portable-logs");
     assert!(logs.iter().any(|f| f.starts_with("portable-logs/game-")), "relative to the program folder: {logs:?}");
     assert!(!p.files("prog/data").iter().any(|f| f.starts_with("prog/data/logs")), "{:?}", p.files("prog/data"));
+}
+
+/// The error exit waits for a slow disk: the writer thread opens the log
+/// file 1.2 s late (more than the old 300 ms wait) and then takes 400 ms for
+/// its first write; the file still holds the error line when the process has
+/// ended. (The wait counts from the open, not from the start; a wait that
+/// ended at the open lost the line whenever the first write was not instant.)
+#[test]
+#[cfg(feature = "dev-harness")]
+fn the_error_exit_leaves_its_log_line_on_a_slow_disk() {
+    let i = Install::new("slow-log", false);
+    let out = i.run_env(&[], None, &[("NFSU2_LOG_OPEN_DELAY_MS", "1200"), ("NFSU2_LOG_WRITE_DELAY_MS", "400")]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && !stderr.contains("panicked"), "{stderr}");
+    let logs: Vec<String> = i.files("home").into_iter().filter(|f| f.contains("/logs/game-")).collect();
+    assert_eq!(logs.len(), 1, "one log file: {:?}", i.files("home"));
+    let text = std::fs::read_to_string(i.path(&logs[0])).unwrap();
+    assert!(text.contains("no usable game folder"), "the error line is in the log: {text}");
 }

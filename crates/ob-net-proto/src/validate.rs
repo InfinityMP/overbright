@@ -259,8 +259,43 @@ impl Validate for ClientMsg {
             ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
             ClientMsg::Chat { text } => chat_text_ok(text),
+            ClientMsg::CreateGame { profile, setup, .. } => {
+                profile.validate()?;
+                setup.validate()
+            }
+            ClientMsg::JoinGame { target, profile, .. } => {
+                target.validate()?;
+                profile.validate()
+            }
+            ClientMsg::EnterHub { profile, .. } => profile.validate(),
+            ClientMsg::JoinWorld { profile, instance, .. } => {
+                if *instance == Some(0) {
+                    return Err("instance 0");
+                }
+                profile.validate()
+            }
+            ClientMsg::TrafficGive { cars, .. } => shared_cars_ok(cars, TRAFFIC_GIVE),
             _ => Ok(()),
         }
+    }
+}
+
+impl Validate for GameTarget {
+    fn validate(&self) -> Result<(), &'static str> {
+        match *self {
+            GameTarget::Code { code } if code > MAX_GAME_CODE => Err("game code"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for GameEntry {
+    fn validate(&self) -> Result<(), &'static str> {
+        self.setup.validate()?;
+        if self.racers > self.setup.max_players {
+            return Err("racers");
+        }
+        Ok(())
     }
 }
 
@@ -318,6 +353,7 @@ impl Validate for DatagramUp {
         match self {
             DatagramUp::Pose(p) => p.validate(),
             DatagramUp::ClockPing { .. } => Ok(()),
+            DatagramUp::Traffic(b) => b.validate(),
         }
     }
 }
@@ -327,7 +363,89 @@ impl Validate for DatagramDown {
         match self {
             DatagramDown::Pose { pose, .. } => pose.validate(),
             DatagramDown::ClockPong { .. } => Ok(()),
+            DatagramDown::Traffic(b) => b.validate(),
         }
+    }
+}
+
+impl Validate for SharedCar {
+    fn validate(&self) -> Result<(), &'static str> {
+        if !finite_within(&self.position, MAX_COORD) {
+            return Err("position");
+        }
+        if !finite_within(&self.velocity, MAX_SPEED) {
+            return Err("velocity");
+        }
+        if !finite_within(&self.orientation, 1.5) {
+            return Err("orientation");
+        }
+        let n2: f32 = self.orientation.iter().map(|x| x * x).sum();
+        if !(0.5..=1.5).contains(&n2) {
+            return Err("orientation not a unit quaternion");
+        }
+        if self.flags & !car_flags::ALL != 0 {
+            return Err("car flags");
+        }
+        Ok(())
+    }
+}
+
+/// At most `max` cars, each valid, no identity twice.
+fn shared_cars_ok(cars: &[SharedCar], max: usize) -> Result<(), &'static str> {
+    if cars.len() > max {
+        return Err("too many cars");
+    }
+    cars.iter().try_for_each(Validate::validate)?;
+    let mut ids: Vec<u32> = cars.iter().map(|c| c.id).collect();
+    ids.sort_unstable();
+    if ids.windows(2).any(|w| w[0] == w[1]) {
+        return Err("car twice");
+    }
+    Ok(())
+}
+
+impl Validate for TrafficBatch {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.group == 0 {
+            return Err("group 0");
+        }
+        shared_cars_ok(&self.cars, TRAFFIC_BATCH)
+    }
+}
+
+impl Validate for TrafficRole {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.members.len() > MAX_TRAFFIC_GROUP || self.held.len() > MAX_TRAFFIC_HELD {
+            return Err("too many players");
+        }
+        if self.members.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("members not ascending");
+        }
+        if self.group == 0 {
+            // Alone: nobody else, nothing held.
+            if self.owner != 0 || !self.members.is_empty() || !self.held.is_empty() {
+                return Err("alone with a group");
+            }
+            return Ok(());
+        }
+        if self.mode == TrafficMode::Local {
+            return Err("a local traffic has no group");
+        }
+        if !self.members.contains(&self.owner) {
+            return Err("owner not in the group");
+        }
+        let mut cars: Vec<u32> = Vec::with_capacity(self.held.len());
+        for h in &self.held {
+            if !self.members.contains(&h.player) || h.player == self.owner {
+                return Err("held by a player outside the group");
+            }
+            cars.push(h.car);
+        }
+        cars.sort_unstable();
+        if cars.windows(2).any(|w| w[0] == w[1]) {
+            return Err("car held twice");
+        }
+        Ok(())
     }
 }
 
@@ -365,6 +483,75 @@ impl Validate for RoomState {
     }
 }
 
+impl Validate for WorldUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.instance == 0 || self.capacity == 0 || self.count > self.capacity {
+            return Err("instance");
+        }
+        if self.players.len() > WORLD_BATCH || self.left.len() > WORLD_BATCH {
+            return Err("too many players");
+        }
+        let mut ids: Vec<u32> = Vec::with_capacity(self.players.len() + self.left.len());
+        for p in &self.players {
+            p.profile.validate()?;
+            ids.push(p.id);
+        }
+        ids.extend_from_slice(&self.left);
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Err("player twice");
+        }
+        Ok(())
+    }
+}
+
+impl Validate for PresenceState {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            PresenceState::FreeRoam { instance: 0 } => Err("instance 0"),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// No number twice in `ids`.
+fn unique(mut ids: Vec<u32>) -> Result<(), &'static str> {
+    ids.sort_unstable();
+    if ids.windows(2).any(|w| w[0] == w[1]) {
+        return Err("a number twice");
+    }
+    Ok(())
+}
+
+impl Validate for PresenceUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.players.len() > HUB_BATCH || self.left.len() > HUB_BATCH {
+            return Err("too many players");
+        }
+        if self.players.len() > usize::from(self.count) {
+            return Err("more players than the count");
+        }
+        for p in &self.players {
+            p.profile.validate()?;
+            p.state.validate()?;
+        }
+        unique(self.players.iter().map(|p| p.id).chain(self.left.iter().copied()).collect())
+    }
+}
+
+impl Validate for LobbyUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.games.len() > MAX_LISTED_GAMES || self.closed.len() > MAX_LISTED_GAMES {
+            return Err("too many games");
+        }
+        if self.games.len() > usize::from(self.count) {
+            return Err("more games than the count");
+        }
+        self.games.iter().try_for_each(Validate::validate)?;
+        unique(self.games.iter().map(|g| g.game).chain(self.closed.iter().copied()).collect())
+    }
+}
+
 impl Validate for RaceEvent {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
@@ -397,6 +584,34 @@ impl Validate for ServerMsg {
             ServerMsg::Refused(RefuseReason::Other(s)) | ServerMsg::Kicked(KickReason::Other(s)) => reason_text(s),
             ServerMsg::Chat { text, .. } => chat_text_ok(text),
             ServerMsg::ChatMuted { players } if players.len() > MAX_MUTED => Err("too many muted players"),
+            ServerMsg::GameList { games, .. } if games.len() > MAX_LISTED_GAMES => Err("too many games"),
+            ServerMsg::GameList { games, .. } => games.iter().try_for_each(Validate::validate),
+            ServerMsg::GameCreated { code, .. } if *code > MAX_GAME_CODE => Err("game code"),
+            ServerMsg::GameRefused(GameRefusal::LockedOut { seconds: 0 }) => Err("lockout"),
+            ServerMsg::World(w) => w.validate(),
+            ServerMsg::Traffic(r) => r.validate(),
+            ServerMsg::TrafficCars { cars, .. } => shared_cars_ok(cars, MAX_TRAFFIC_CARS),
+            ServerMsg::Presence(p) => p.validate(),
+            ServerMsg::Lobbies(l) => l.validate(),
+            ServerMsg::Invited(i) => i.game.validate(),
+            ServerMsg::HubRefused(RefuseReason::Other(s)) => reason_text(s),
+            ServerMsg::Worlds { capacity, instances } => {
+                if *capacity == 0 {
+                    return Err("capacity");
+                }
+                if instances.len() > MAX_WORLD_LIST {
+                    return Err("too many instances");
+                }
+                let mut last = 0u16;
+                for i in instances {
+                    // Ascending and unique, numbered from 1.
+                    if i.instance <= last || i.players > *capacity {
+                        return Err("instance");
+                    }
+                    last = i.instance;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }

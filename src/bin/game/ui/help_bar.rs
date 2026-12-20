@@ -52,6 +52,8 @@ impl Game {
             Menu::Icons(m, MenuKind::Dyno) if self.dyno.tuning_session && self.sim.paused_race.is_none() => {
                 (Some(0x4), m.opened)
             }
+            // The Online Main Menu: Quit Game turns into Logoff in game mode 8 with the network up (0x54E6F0).
+            Menu::Icons(m, MenuKind::OnlineMain) => (screens::help_mask("UI_OLMAIN").map(|m| (m & !1) | 2), m.opened),
             Menu::Icons(m, kind) => (screens::help_mask(kind.package()), m.opened),
             Menu::QuickRace(qr) => (screens::help_mask("UI_QRTrackSelect"), qr.opened),
             Menu::QrOptions(o) => (screens::help_mask("UI_QRModeOptions"), o.opened),
@@ -96,9 +98,11 @@ impl Game {
             // stands over the bar (Wine).
             Menu::LanServers(opened, false) => (screens::help_mask("UI_PC_LAN_ServerSelect"), *opened),
             Menu::LanLobby(l) => Self::lan_lobby_help(l),
+            Menu::Servers(s) => Self::servers_help(s),
+            Menu::ServerLobby(l) => Self::server_lobby_help(l),
             Menu::LanRoom(r) => (screens::help_mask(screens::ROOM_PACKAGE), r.opened),
             // Create Game's name box (#748): UI_PC_LAN's own bar (Back, Continue, Quit Game; observed, frame 03).
-            Menu::LanOnline(l) if l.page == crate::menus::lan_online::LanPage::Name => {
+            Menu::LanOnline(l) if matches!(l.page, crate::menus::lan_online::LanPage::Name | crate::menus::lan_online::LanPage::Address) => {
                 (screens::help_mask("UI_PC_LAN"), l.opened)
             }
             // In game mode 8 with the network up (0x8654A4 = 3) 0x54E6F0
@@ -134,7 +138,9 @@ impl Game {
     /// take turns (0x537E70, `screens::HelpCycle`).
     pub(crate) fn help_bar_quads(&self, now: f32) -> Vec<Quad> {
         let Some((mask, opened)) = self.help_screen() else { return Vec::new() };
-        let name = self.profile.as_ref().map(|p| p.name.as_str()).or(self.fe.help_name.as_deref());
+        let in_lobby = self.infinity.as_ref().is_some_and(|i| i.lobby.is_some());
+        let gamertag = self.online_play.net.as_ref().filter(|_| in_lobby).map(|n| n.my_name());
+        let name = gamertag.or(self.profile.as_ref().map(|p| p.name.as_str())).or(self.fe.help_name.as_deref());
         let cash = self.profile.as_ref().map(|p| ob_menus::frontend::grouped(p.cash as i64)).unwrap_or_default();
         let career = self.fe.help_cycle.filter(|_| self.race_flow.game_mode == 1).map(|c| (cash.as_str(), c));
         let vinyl_layer = matches!(self.mode, Mode::Menu(Menu::Icons(_, MenuKind::VinylLayer)));
