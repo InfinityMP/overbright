@@ -82,7 +82,7 @@ const DEFAULT_IDLE_TIMEOUT_US: u64 = 60_000_000;
 
 fn usage() -> ! {
     eprintln!(
-        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
+        "usage: ob-server players|export|delete|ban|unban|bans|prune|backup --store FILE ... (the operator kit: docs/running-a-server.md)\n       ob-server sandbox-check [--worker PATH] [--game-dir DIR]   (is the verify worker's lockdown complete here?)\n       ob-server [prepare] [--game-dir DIR] [--port N] [--bind ADDR] [--advertise IP] [--identity FILE] [--verified --store FILE [--max-run BYTES] [--retain-days N] [--worker PATH] [--workers N] [--queue N] [--daily-seed HEX] [--weak-sandbox]] [--rendezvous [--max-rooms N]] [--relay [--max-channels N] [--channels-per-address N]] [--no-long-codes] [--name TEXT] [--no-query] [--max-players N] [--room-capacity N] [--countdown SECS] [--no-chat] [--chat-ban FINGERPRINT]... [--world-chat-rate N] [--report-log FILE] [--report-url URL] [--report-lines N] [--game-rooms [--max-games N] [--rooms-per-address N]] [--player-bandwidth KIB] [--max-message BYTES] [--idle-timeout SECS] [--world [--world-capacity N] [--world-instances N] [--world-pose-cap N] [--world-key-wait SECS]] [--traffic shared|ghost|local] [--hub] [--ban FINGERPRINT]... [--ban-file FILE] [--name-filter FILE] [--accept-build BUILD]... [--reset-notice-file FILE] [--no-challenges] [--store FILE [verified-play options]]\n       ob-server --config FILE [--check-config] [other options]   (lobby and world servers: docs/running-a-lobby-server.md)\n\
          \n  --port N           UDP port to listen on (default 27020)\n  --bind ADDR        address to listen on (default 0.0.0.0)\n  \
          --advertise IP     the address players reach this server at, for the join code (default: the bind address)\n  \
          --game-dir DIR     the folder of your own copy of Need for Speed Underground 2 (or OVERBRIGHT_SERVER_GAME_DIR): with it the\n                     server also refuses a finish under the track's minimum lap time and one without the route's progress\n  \
@@ -132,6 +132,8 @@ fn usage() -> ! {
          --check-config     read the settings, say what would run, and stop\n  \
          --chat-ban-file F  the ban list: one key fingerprint a line, # comments\n  \
          --chat-burst N, --chat-window-secs N  chat lines a player may send per window (default 4 per 8 s)\n  \
+         --world-chat-rate N  chat lines one world instance relays per second, all players together (default 2)\n  \
+         --report-log FILE, --report-url URL, --report-lines N  where a player's Report goes (off unless set; docs/running-a-lobby-server.md)\n  \
          --tries-per-address N, --lockout-minutes N  join code tries one address may have (default 3), lockout (default 10)\n  \
          --connections-per-address N, --handshake-burst N, --handshakes-per-minute N  (defaults 8, 8, 12)\n  \
          --game-code-misses N, --game-lockout-minutes N  with --game-rooms (defaults 5, 10)\n  \
@@ -360,6 +362,19 @@ fn main() {
             },
             "--chat-burst" => cfg.chat_burst = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--chat-window-secs" => cfg.chat_window_us = val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(1_000_000),
+            "--world-chat-rate" => cfg.world_chat_per_sec = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
+            "--report-log" => cfg.reports.log = Some(val().into()),
+            "--report-url" => match ob_server::report::ReportUrl::parse(&val()) {
+                Ok(u) => cfg.reports.url = Some(u),
+                Err(e) => {
+                    eprintln!("ob-server: {e}");
+                    std::process::exit(2);
+                }
+            },
+            "--report-lines" => {
+                cfg.reports.lines =
+                    val().parse().ok().filter(|n| (1..=ob_server::report::MAX_LINES).contains(n)).unwrap_or_else(|| usage())
+            }
             "--tries-per-address" => limits.failures_per_address = val().parse().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()),
             "--lockout-minutes" => {
                 limits.address_memory = std::time::Duration::from_secs(val().parse::<u64>().ok().filter(|n| *n >= 1).unwrap_or_else(|| usage()).saturating_mul(60))

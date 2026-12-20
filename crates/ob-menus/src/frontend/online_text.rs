@@ -188,6 +188,9 @@ pub const KEYS: &[&str] = &[
     "world.no_server",
     "world.lost",
     "world.no_answer",
+    "world.chat_hint",
+    "world.chat_prompt",
+    "world.chat_off",
 ];
 
 #[cfg(test)]

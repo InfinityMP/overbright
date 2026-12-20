@@ -572,6 +572,8 @@ async fn serve(
     let budget = JoinBudget { step: Duration::from_micros(cfg.hello_timeout_us), cap: Duration::from_micros(cfg.join_cap_us) };
     let (ev_tx, mut ev_rx) = mpsc::channel::<Ev>(4096);
     let ban_file = cfg.ban_file.clone();
+    // Chat reports (#761): a sink only when the operator named a place for them; otherwise nothing is started.
+    let reports = crate::report::ReportSink::start(&cfg.reports);
     let mut hub = Hub::new(cfg);
     let mut bans = BanFile::default();
     let (seed, race_seed, base) = seed;
@@ -647,7 +649,7 @@ async fn serve(
                     Ev::Malformed(cid, fatal) => hub.malformed(cid, fatal, t),
                     Ev::Disconnect(cid) => { outs.remove(&cid); hub.disconnect(cid, t); }
                 }
-                dispatch(&mut hub, &mut outs, &stats);
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
             }
             _ = tick.tick() => {
                 // The meeting server's handover token goes to the room's successor, so only it can take over (#718).
@@ -664,7 +666,7 @@ async fn serve(
                     }
                 }
                 hub.tick(now(&origin));
-                dispatch(&mut hub, &mut outs, &stats);
+                dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
                 let lan = hub.lan_game();
                 let mut slot = stats.lan.lock().unwrap_or_else(|e| e.into_inner());
                 if *slot != lan {
@@ -681,7 +683,7 @@ async fn serve(
         }
     }
     hub.shutdown(now(&origin));
-    dispatch(&mut hub, &mut outs, &stats);
+    dispatch(&mut hub, &mut outs, &stats, reports.as_ref());
     tokio::time::sleep(Duration::from_millis(100)).await;
     ep.close(0u32.into(), b"server closing");
     let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
@@ -718,7 +720,12 @@ impl BanFile {
     }
 }
 
-fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats) {
+fn dispatch(hub: &mut Hub, outs: &mut HashMap<ConnId, mpsc::Sender<ConnOut>>, stats: &LiveStats, reports: Option<&crate::report::ReportSink>) {
+    for r in hub.take_reports() {
+        if let Some(sink) = reports {
+            sink.push(r);
+        }
+    }
     for o in hub.drain() {
         match o {
             Out::Control(cid, m) => {

@@ -202,6 +202,11 @@ pub struct ServerConfig {
     pub look_window_us: u64,
     /// Keys the operator banned from chat, by fingerprint (`ob_net::player_key::fingerprint_of`).
     pub chat_bans: Vec<String>,
+    /// Typed chat lines one shared world instance relays per second, whoever sends them (#761): a world has many more
+    /// players than a room, so the instance holds a burst of four seconds' worth and refuses the rest as `TooFast`.
+    pub world_chat_per_sec: u32,
+    /// Reports to the operator (#761, `report.rs`): off unless the operator names a file or an address.
+    pub reports: crate::report::ReportConfig,
     /// Game rooms (version 5, #762, [`features::GAME_ROOMS`]): hosts create lobby games here with a join code this
     /// server makes and resolves, and the server lists its games. Off by default (a game that hosts runs its one room);
     /// `ob-server --game-rooms` turns it on.
@@ -425,6 +430,8 @@ impl Default for ServerConfig {
             look_burst: 3,
             look_window_us: 10_000_000,
             chat_bans: Vec::new(),
+            world_chat_per_sec: 2,
+            reports: crate::report::ReportConfig::default(),
             game_rooms: false,
             game_limits: crate::games::GameLimits::default(),
             player_bytes_per_sec: 8 * 1024,
@@ -621,6 +628,8 @@ pub(crate) struct Room {
     pub world: Option<u16>,
     /// A world instance's interest management (#770); unused in a room.
     pub(crate) interest: crate::interest::Interest,
+    /// A world instance's typed chat allowance (#761, `ServerConfig::world_chat_per_sec`), made at its first line.
+    pub(crate) chat: Option<Bucket>,
 }
 
 impl Room {
@@ -637,6 +646,7 @@ impl Room {
             muted: Vec::new(),
             world: None,
             interest: Default::default(),
+            chat: None,
         }
     }
 }
@@ -685,6 +695,8 @@ pub struct Hub {
     pub(crate) hubs: crate::presence::HubState,
     /// Bans, kicks and bars (#760, `trust.rs`).
     pub(crate) moderation: crate::trust::Mod,
+    /// Chat reports to the operator (#761, `report.rs`).
+    pub(crate) reports: crate::report::Reports,
     /// Player challenges (version 6, `challenge.rs`).
     pub(crate) challenges: crate::challenge::Challenges,
     out: Vec<Out>,
@@ -721,6 +733,7 @@ impl Hub {
             traffic: Default::default(),
             traffic_now: 0,
             hubs: crate::presence::HubState::new(),
+            reports: crate::report::Reports::new(),
             challenges: crate::challenge::Challenges::default(),
             out: Vec::new(),
         }
@@ -955,6 +968,7 @@ impl Hub {
         self.carry_tick(now);
         self.traffic_tick(now);
         self.hub_tick(now);
+        self.reports.tick(now);
     }
 
     /// Closes everything politely.

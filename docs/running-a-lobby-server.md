@@ -72,6 +72,8 @@ config: ok
 | `max-players`, `room-capacity`, `countdown` | 64 plus the world's seats, 8, 14 | The players at once (rooms and world together), the players in a room (8 is the most), seconds from "everyone ready" to the green. Without `max-players` the world's seats (`world-capacity` times `world-instances`) are added to the 64; a value you give is kept, and the server warns at its start when it is below the world's seats. |
 | `no-chat`, `chat-burst`, `chat-window-secs` | off, 4, 8 | Typed chat off; lines one player may send per window. |
 | `chat-ban-file`, `chat-ban` | none | The chat ban list (below). |
+| `world-chat-rate` | 2 | Chat lines one shared world instance relays per second, all its players together (a burst of four seconds' worth). |
+| `report-log`, `report-url`, `report-lines` | none, none, 5 | Where a player's chat Report goes, and how many of the reported player's last lines it holds (1 to 20). Off unless one of the two is set ([Chat reports](#chat-reports)). |
 | `ban-file`, `ban`, `name-filter` | none | Bans and kicks from the whole server by key, and words a player name may not contain (below). |
 | `world-key-wait` | 10 | Seconds a world player has to prove its player key after entering; 0 asks for none, and then no ban by key holds in the world. |
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
@@ -301,6 +303,40 @@ lines, read by the same rules, plus `kick FINGERPRINT [note]`: that key is taken
 The server reads this file again within seconds of every change, so a ban or a kick needs no restart; a file that does
 not read keeps the last list in force. `name-filter` names a file of words a player name may not contain, one per line
 (case, spaces and punctuation are ignored); such a name is refused with words that say why.
+
+## Chat reports
+
+Reports are **off** unless you set `report-log` or `report-url`. With both unset the server keeps no chat line: it
+relays each one and forgets it.
+
+With one set, the server keeps each player key's own last `report-lines` lines (default 5) in memory, for ten minutes
+after its last line (in a room, the shared world or the Server Lobby), and a player's Report on another player in the
+same place writes one report:
+
+```
+{"chat_report":1,"time":1767225600,"key":"<64 hex digits>","fingerprint":"0123-4567-89ab-cdef","lines":[{"secs_before":12,"text":"..."}]}
+```
+
+That is all a report holds: the reported key, its fingerprint (as the logs and the ban list write it) and its last
+lines with how many seconds before the report each was said. Never the reporter, a name, an address, the room or
+another player's words; the lines are the server's own copy of what it relayed, so a player cannot forge them.
+
+- `report-log FILE`: each report is one line appended to `FILE`, made readable by the server's user only (mode 600).
+  Rotate it with your other logs.
+- `report-url http://HOST:PORT/PATH`: each report is posted as JSON (`Content-Type: application/json`) to a program on
+  this machine or your own network (`localhost`, a loopback or private address). A public address is refused at the
+  start, because the report would cross the internet unencrypted: run a small relay on the server that forwards to
+  where you read them (a chat webhook, a mail). An answer other than 2xx is logged; a report is not retried.
+- Limits: a reporter needs a proven key and must be where the reported player is (or was, for a player who just
+  left); each reporter may report a key once in ten minutes and at most three keys in ten minutes; the server writes at
+  most 20 reports a minute and drops reports when its queue of 32 is full. A refused report is not answered.
+- A report is a pointer, not proof of a person: act on it with `chat-ban` or the server's `ban-file` by the
+  fingerprint. Reports are personal data of the reported player: keep them only as long as you need them, and list
+  them in your privacy notice (the operator kit, [#735](https://github.com/j0braun/overbright/issues/735), and
+  [what a server holds](server-privacy.md)).
+
+The game's Report button and its protocol message come in a later release (#761); until then the settings are read, the
+limits hold and nothing is ever written.
 
 ## Updates, backups and firewall
 

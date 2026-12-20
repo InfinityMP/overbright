@@ -98,6 +98,7 @@ pub(crate) fn flow_online(game: &mut Game) -> Result<()> {
             portmap: false,
             address: String::new(),
             chat_log: false,
+            chat_filter: false,
             lobby_server: String::new(),
             career_counts: true,
             identity: std::path::PathBuf::new(),

@@ -79,6 +79,7 @@ impl Game {
     pub(crate) fn update_end(&mut self, dt: f32, (world_ran, world_loaded): (bool, bool)) {
         self.online_net_tick();
         self.online_world_tick();
+        self.world_chat_tick();
         // The EA Trax caption's tick (0x4DB9C0): its GO and end on
         // the real-time clock.
         let (real, now) = (self.real_now(), self.now());

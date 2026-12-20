@@ -21,6 +21,7 @@
 //!
 //! Nothing here opens a socket until [`Client::connect`] or [`listen`] is called.
 
+pub mod chat_filter;
 pub mod chat_log;
 pub mod client;
 pub mod clock;

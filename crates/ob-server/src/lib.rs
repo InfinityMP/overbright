@@ -32,6 +32,7 @@ mod presence;
 pub mod query;
 mod race;
 mod race_carry;
+pub mod report;
 pub mod relay;
 pub mod rendezvous;
 #[cfg(feature = "store")]

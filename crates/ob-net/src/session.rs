@@ -40,6 +40,8 @@ pub mod env {
     pub const RELAY: &str = "OVERBRIGHT_ONLINE_RELAY";
     /// `on`: the player keeps a chat log (#757); unset: none.
     pub const CHAT_LOG: &str = "OVERBRIGHT_ONLINE_CHAT_LOG";
+    /// `on`: the player's own chat word filter is on (#761, `crate::chat_filter`); unset: off.
+    pub const CHAT_FILTER: &str = "OVERBRIGHT_ONLINE_CHAT_FILTER";
     pub const CAREER: &str = "OVERBRIGHT_ONLINE_CAREER";
     /// A file the game keeps its connection status in.
     pub const CONNECTION: &str = "OVERBRIGHT_ONLINE_CONNECTION";
@@ -118,6 +120,9 @@ pub struct Settings {
     pub address: String,
     /// Keep a text file of the room's chat on this machine (off by default, #757).
     pub chat_log: bool,
+    /// Hide the words of the player's own list in chat lines (off by default, #761): `chat-words.txt` beside the
+    /// identity, read on this computer only.
+    pub chat_filter: bool,
     /// The lobby server for internet games in the LAN tab (#764): a join code (its address and certificate); empty: none.
     pub lobby_server: String,
     /// "Online races count for my career" (off by default, #787): a career event the host picks may count for this
@@ -210,6 +215,9 @@ impl Settings {
         if self.chat_log {
             v.push((env::CHAT_LOG.into(), "on".into()));
         }
+        if self.chat_filter {
+            v.push((env::CHAT_FILTER.into(), "on".into()));
+        }
         if !self.lobby_server.trim().is_empty() {
             v.push((env::LOBBY_SERVER.into(), self.lobby_server.trim().to_string()));
         }
@@ -247,6 +255,7 @@ impl Settings {
             portmap: !text(env::PORTMAP).is_empty() && !text(env::PORTMAP).eq_ignore_ascii_case("off") && text(env::PORTMAP) != "0",
             address: text(env::ADVERTISE),
             chat_log: text(env::CHAT_LOG).eq_ignore_ascii_case("on"),
+            chat_filter: text(env::CHAT_FILTER).eq_ignore_ascii_case("on"),
             lobby_server: text(env::LOBBY_SERVER),
             career_counts: text(env::CAREER).eq_ignore_ascii_case("on"),
             identity: path(env::IDENTITY),
@@ -483,6 +492,7 @@ mod tests {
             portmap: false,
             address: String::new(),
             chat_log: false,
+            chat_filter: false,
             lobby_server: String::new(),
             career_counts: false,
             identity: d.join("online-host.id"),

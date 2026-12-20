@@ -1182,6 +1182,8 @@ impl Game {
             // What the race did to the career, when it counted (#788).
             lines.extend(p.career_note.as_ref().map(|n| (n.clone(), LIME)));
         }
+        // The shared world's chat strip under the lines (#761, `online_world_chat`).
+        lines.extend(self.world_chat_rows());
         if lines.is_empty() {
             return;
         }
