@@ -850,6 +850,30 @@ game's glue); tests: `crates/ob-server/tests/traffic.rs` (the Hub with four game
   held car twice, or with group 0 and members, held cars or an owner, or a `Local` role with a group.
 - **Offline** nothing of this runs: a world whose traffic was never shared has no shared state, and its traffic is the
   original's to the bit (the test city's and the parity's checks).
+- **Native basis (the original's placer with more than one human).** Traced in the original's disassembly and
+  cross-checked in Ghidra's decompiler and caller list; the one-human case is also read in memory (career free roam).
+  - *Which cars count.* Each frame the world update 0x609CF0 copies the positions of the first `+0x14` cars of the
+    world list (the human racers; the AI racers and the traffic come after them) into six slots at world `+0x80 +
+    0x10·i` (race coordinates at `+0xE0 + 4·i`) and fills the unused slots with 9999999 (0x4B18967F). In career free
+    roam the list's `+0x14` is 1: one human, and the encounter racers are not measured from.
+  - *Keeping a car.* 0x417BB0 → 0x410DE0 → 0x409840 asks 0x5F0FC0 for the least 2D distance from the car to those
+    slots and lets the car stay under 250 m (0x78429C; only while the race status 0x890118 is 4). 0x5F0FC0 always
+    measures slots 0 and 1 (a second human counts in every mode); slots 2–3 only when the online/LAN flags
+    (0x89CF69, 0x8669F4, 0x866A14) are set and `+0x14` ≥ 3, and slots 4–5 when `+0x14` ≥ 5. So the original places
+    around every human car, up to six, and never around an AI opponent. In coordinate races 0x409890 → 0x5F12B0
+    measures race coordinates from the same slots, with the same flags.
+  - *Placing a car.* Each try (0x42F800) picks one human racer at random (0x5EA4F0 over the human count 0x8900BC,
+    the car from 0x8900B4) and places ahead of that car. The pass (0x42F910) draws a spacing for each human in turn
+    (0x418240 in a loop over 0x8900BC). The placement gate 0x418110 → 0x409840 turns down a point within 250 m of
+    any human.
+  - *What the shared traffic does.* A group's owner treats the other members as more human racers in the same way:
+    it keeps a car near any of them (`think.rs`, the `peers` test), draws the human a try places for over 1 + the
+    members (`placer_try_draws`), draws a spacing per member, and turns down a point within the despawn distance of
+    any of them. With one player, or in a race, `peers` is empty and the path is the original's. Differences with
+    several players: a group can hold up to 32 players (`MAX_TRAFFIC_GROUP`), while the original measures at most six
+    slots; the other members' places are their network poses 0.2 s back (`DRAW_DELAY_S`), not live ones; and each
+    member's jam test uses its own speed (**inferred**: the original's 0x4112A0 reads the player's). A game with
+    two to six players in a group places, keeps and turns down cars by the original's rules.
 
 ## Messages and vectors
 
