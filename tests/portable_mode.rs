@@ -194,13 +194,15 @@ fn the_game_writes_its_log_where_the_locations_file_says() {
 }
 
 /// The error exit waits for a slow disk: the writer thread opens the log
-/// file 1.2 s late (more than the old 300 ms wait), and the file still holds
-/// the error line when the process has ended.
+/// file 1.2 s late (more than the old 300 ms wait) and then takes 400 ms for
+/// its first write; the file still holds the error line when the process has
+/// ended. (The wait counts from the open, not from the start; a wait that
+/// ended at the open lost the line whenever the first write was not instant.)
 #[test]
 #[cfg(feature = "dev-harness")]
 fn the_error_exit_leaves_its_log_line_on_a_slow_disk() {
     let i = Install::new("slow-log", false);
-    let out = i.run_env(&[], None, &[("NFSU2_LOG_OPEN_DELAY_MS", "1200")]);
+    let out = i.run_env(&[], None, &[("NFSU2_LOG_OPEN_DELAY_MS", "1200"), ("NFSU2_LOG_WRITE_DELAY_MS", "400")]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && !stderr.contains("panicked"), "{stderr}");
     let logs: Vec<String> = i.files("home").into_iter().filter(|f| f.contains("/logs/game-")).collect();

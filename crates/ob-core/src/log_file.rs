@@ -34,6 +34,11 @@ static OPENED: AtomicBool = AtomicBool::new(false);
 /// process's end for ever).
 pub const OPEN_WAIT: Duration = Duration::from_secs(5);
 
+/// The least [`flush`] waits for the write itself once the file is open: a
+/// busy disk can hold a first `write` for longer than the callers' few hundred
+/// milliseconds, and the error line is what the wait is for.
+pub const WRITE_WAIT: Duration = Duration::from_secs(2);
+
 /// Whether a run with these arguments (the program name left out) writes
 /// a log file: the plain game run (no arguments but `--no-boot`, `--vr` and
 /// `--language <name>`, the ones the launcher passes to a normal start) and a test
@@ -121,17 +126,34 @@ pub fn flush(timeout: Duration) {
     if let Some(tx) = SINK.get() {
         let (ack, done) = std::sync::mpsc::channel();
         if tx.send(Msg::Flush(ack)).is_ok() {
-            let start = Instant::now();
-            let slice = Duration::from_millis(10);
-            loop {
-                if done.recv_timeout(slice).is_ok() {
-                    return;
-                }
-                let limit = if OPENED.load(Ordering::Acquire) { timeout } else { timeout.max(OPEN_WAIT) };
-                if start.elapsed() >= limit {
-                    return;
-                }
-            }
+            wait_for_ack(&done, || OPENED.load(Ordering::Acquire), timeout.max(WRITE_WAIT), OPEN_WAIT);
+        }
+    }
+}
+
+/// Wait for `done` (the writer's acknowledgement). Until `opened` says the
+/// file is open the wait may last `open_wait`; once it is open, the write
+/// gets `timeout` counted from the moment the open was seen (not from the
+/// start: a slow open must not use up the time the write needs). Returns
+/// whether the acknowledgement came.
+fn wait_for_ack(done: &Receiver<()>, opened: impl Fn() -> bool, timeout: Duration, open_wait: Duration) -> bool {
+    let start = Instant::now();
+    let slice = Duration::from_millis(10);
+    let mut opened_at: Option<Instant> = None;
+    loop {
+        if done.recv_timeout(slice).is_ok() {
+            return true;
+        }
+        if opened_at.is_none() && opened() {
+            opened_at = Some(Instant::now());
+        }
+        let over = match opened_at {
+            Some(at) => at.elapsed() >= timeout,
+            None => start.elapsed() >= timeout.max(open_wait),
+        };
+        if over {
+            // One last look: the acknowledgement may have arrived meanwhile.
+            return done.try_recv().is_ok();
         }
     }
 }
@@ -174,6 +196,11 @@ fn writer(dir: &Path, started: Instant, rx: Receiver<Msg>) {
     }
     let opened = open(dir);
     OPENED.store(true, Ordering::Release);
+    // Check aid (dev harness only): a slow first write after the open.
+    #[cfg(feature = "dev-harness")]
+    if let Some(ms) = std::env::var("NFSU2_LOG_WRITE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
     let (path, file) = match opened {
         Ok(f) => f,
         Err(e) => {
@@ -287,6 +314,31 @@ mod tests {
         let linked = a(&["--map-file", "m.obmap", "--map-race", "r", "--studio-link", "/l"]);
         assert!(wanted(&linked, None));
         assert!(!wanted(&linked, Some("0")));
+    }
+
+    /// The write gets its time after a slow open, not what is left of the
+    /// time since the call (the error exit lost its line that way).
+    #[test]
+    fn a_slow_open_does_not_use_up_the_write_time() {
+        use std::sync::atomic::AtomicBool;
+        let opened = std::sync::Arc::new(AtomicBool::new(false));
+        let (ack, done) = std::sync::mpsc::channel();
+        let o = opened.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300)); // the slow open
+            o.store(true, Ordering::Release);
+            std::thread::sleep(Duration::from_millis(150)); // the write itself
+            let _ = ack.send(());
+        });
+        let o = opened.clone();
+        let got = wait_for_ack(&done, move || o.load(Ordering::Acquire), Duration::from_millis(400), Duration::from_secs(5));
+        assert!(got, "acknowledged after open + write");
+        t.join().unwrap();
+        // A file that never opens ends the wait at `open_wait`.
+        let (_keep, done) = std::sync::mpsc::channel::<()>();
+        let t0 = Instant::now();
+        assert!(!wait_for_ack(&done, || false, Duration::from_millis(20), Duration::from_millis(200)));
+        assert!(t0.elapsed() >= Duration::from_millis(200));
     }
 
     #[test]
