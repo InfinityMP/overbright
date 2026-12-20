@@ -29,6 +29,7 @@
 //! (what has been posted to the mixer), then `root`: the root hash
 //! (`ob_world::state_hash`, the run file's, the world crate's).
 //! scripts/checks/rate-columns.txt says which of them each gate counts.
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
 use std::io::Write as _;
 use ob_world::state_hash::{Feed, ai, car, traffic};
@@ -298,6 +299,7 @@ pub(crate) fn components_v2(game: &Game) -> [u64; 9] {
 }
 
 /// A front-end screen state, its maps in key order.
+#[allow(clippy::disallowed_methods, reason = "every map is sorted (by key, or as a set) before it is hashed")]
 fn screen_state(h: &mut Xxh3, s: &ob_menus::frontend::ScreenState) {
     fn sorted<K: Ord + Copy, V>(m: impl Iterator<Item = (K, V)>) -> Vec<(K, V)> {
         let mut v: Vec<_> = m.collect();

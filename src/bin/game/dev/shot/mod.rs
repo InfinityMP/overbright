@@ -1,6 +1,7 @@
 //! `--shot <screen> <out.png>` (docs/developing/checks.md): the screenshot harness.
 //! Transitional: `shot` is one long fn, moved whole (the maintainer's private notes); its
 //! target table is cut into files later.
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use crate::*;
 
 mod env;
@@ -836,8 +837,11 @@ fn write_outputs(game: &mut Game, s: Setup, keys: Keys, drawn: Offscreen, out: &
     // overlay with made-up frame figures and this machine's metrics now,
     // to check it (docs/notes/performance/overlay.md); the overlay's options from
     // NFSU2_SHOT_ENH (`overlay.position 1;overlay.scale 150`).
+    // The font: the lowest-keyed match (the map's order is not fixed from run to run).
+    #[allow(clippy::disallowed_methods, reason = "the lowest key among the matches: order-free")]
+    let overlay_font = game.game_data.assets.fonts.iter().filter(|(_, f)| f.name.contains("tt21i")).min_by_key(|(k, _)| **k).map(|(_, f)| f);
     if let Ok(layout) = std::env::var("NFSU2_SHOT_FPS")
-        && let Some(font) = game.game_data.assets.fonts.values().find(|f| f.name.contains("tt21i"))
+        && let Some(font) = overlay_font
     {
         let mut o = ob_menus::overlay::Overlay::default();
         o.shown = ob_menus::overlay::Layout::from_index(match layout.as_str() {

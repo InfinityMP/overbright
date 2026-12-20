@@ -2,6 +2,7 @@
 //! picture) and `--shot testset_lap` (the whole race on the autopilot at `NFSU2_TESTSET_HZ` frames a second, the
 //! result as one `testset lap:` line). Both need a folder made by `ob-testcity` as NFSU2_ROOT
 //! (`scripts/checks/test_set.sh`); neither is a native feature.
+#![deny(clippy::disallowed_methods)] // order audit (docs/developing/determinism.md)
 use super::shot::targets::{ShotCtx, finish_scene};
 use crate::*;
 use ob_world::ai::autopilot::Autopilot;
