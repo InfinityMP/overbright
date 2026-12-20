@@ -267,6 +267,7 @@ impl Validate for ClientMsg {
                 target.validate()?;
                 profile.validate()
             }
+            ClientMsg::EnterHub { profile, .. } => profile.validate(),
             ClientMsg::JoinWorld { profile, instance, .. } => {
                 if *instance == Some(0) {
                     return Err("instance 0");
@@ -504,6 +505,53 @@ impl Validate for WorldUpdate {
     }
 }
 
+impl Validate for PresenceState {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            PresenceState::FreeRoam { instance: 0 } => Err("instance 0"),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// No number twice in `ids`.
+fn unique(mut ids: Vec<u32>) -> Result<(), &'static str> {
+    ids.sort_unstable();
+    if ids.windows(2).any(|w| w[0] == w[1]) {
+        return Err("a number twice");
+    }
+    Ok(())
+}
+
+impl Validate for PresenceUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.players.len() > HUB_BATCH || self.left.len() > HUB_BATCH {
+            return Err("too many players");
+        }
+        if self.players.len() > usize::from(self.count) {
+            return Err("more players than the count");
+        }
+        for p in &self.players {
+            p.profile.validate()?;
+            p.state.validate()?;
+        }
+        unique(self.players.iter().map(|p| p.id).chain(self.left.iter().copied()).collect())
+    }
+}
+
+impl Validate for LobbyUpdate {
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.games.len() > MAX_LISTED_GAMES || self.closed.len() > MAX_LISTED_GAMES {
+            return Err("too many games");
+        }
+        if self.games.len() > usize::from(self.count) {
+            return Err("more games than the count");
+        }
+        self.games.iter().try_for_each(Validate::validate)?;
+        unique(self.games.iter().map(|g| g.game).chain(self.closed.iter().copied()).collect())
+    }
+}
+
 impl Validate for RaceEvent {
     fn validate(&self) -> Result<(), &'static str> {
         match self {
@@ -543,6 +591,10 @@ impl Validate for ServerMsg {
             ServerMsg::World(w) => w.validate(),
             ServerMsg::Traffic(r) => r.validate(),
             ServerMsg::TrafficCars { cars, .. } => shared_cars_ok(cars, MAX_TRAFFIC_CARS),
+            ServerMsg::Presence(p) => p.validate(),
+            ServerMsg::Lobbies(l) => l.validate(),
+            ServerMsg::Invited(i) => i.game.validate(),
+            ServerMsg::HubRefused(RefuseReason::Other(s)) => reason_text(s),
             ServerMsg::Worlds { capacity, instances } => {
                 if *capacity == 0 {
                     return Err("capacity");

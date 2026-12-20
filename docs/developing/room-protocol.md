@@ -19,10 +19,10 @@ is `crates/ob-net/src/pake.rs`.
 | 2 | 0.11 | `overbright/1` | (before this spec) |
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
-| 5 | 0.14 | `overbright/1` | sha256:a6d48c87100ac0e12f9615cdd536fbd8d39698405e94dc630431106a6699a5e4 |
+| 5 | 0.14 | `overbright/1` | sha256:017ce6fb70203962e54a838cad9ba6fdb8cf4c5a27ab591757965aff1730f70e |
 
-Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762)
-and the shared world room (#759); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
+Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762),
+the shared world room (#759) and the Server Lobby (#772); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
 their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
@@ -58,6 +58,7 @@ and its bytes, in the test's order).
 | `GAME_ROOMS` | 4 | version 5: the server lists its lobby games, makes one for a host with a join code of its own and resolves the code for a joiner (#762) |
 | `WORLD` | 8 | version 5: the server runs a shared world (#759, below) |
 | `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
+| `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
 
 `features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD` and `TRAFFIC`; each feature's change
 sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
@@ -103,6 +104,13 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   `TrafficRole`, `TrafficHold`, `SharedCar`, `TrafficBatch` and the flags `car_flags`. Limits `TRAFFIC_BATCH`,
   `MAX_TRAFFIC_CARS`, `TRAFFIC_GIVE`, `MAX_TRAFFIC_GROUP`, `MAX_TRAFFIC_HELD`; the feature bit `TRAFFIC` (16). The
   datagram enums are no longer `Copy` (a batch holds a list). Rules: "Shared traffic" below.
+- The Server Lobby (#772): `ClientMsg::EnterHub { profile, features }` (29), `Invite { player }` (30),
+  `AnswerInvite { invite, accept }` (31); `ServerMsg::HubEntered { player }` (26), `Presence(PresenceUpdate)` (27),
+  `Lobbies(LobbyUpdate)` (28), `Invited(InviteInfo)` (29), `InviteSent { invite, to }` (30),
+  `InviteEnded { invite, why }` (31), `InviteRefused(InviteRefusal)` (32), `HubRefused(RefuseReason)` (33);
+  `RefuseReason::NoHub` (9); the types `PresenceState`, `PresenceEntry`, `PresenceUpdate`, `LobbyUpdate`,
+  `InviteInfo`, `InviteEnd`, `InviteRefusal`; the limit `HUB_BATCH`; the feature bit `HUB` (32). All appended after shared traffic's.
+  Rules: "The Server Lobby" below.
 - A version 4 build (0.13) is refused at the hello with the version refusal every version keeps, so its own dialog says "This game is older than the server (online version 4
   here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
   than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
@@ -170,6 +178,7 @@ constants.
 | `TRAFFIC_GIVE` | 16 | cars one `TrafficGive` gives back (version 5) |
 | `MAX_TRAFFIC_GROUP` | 32 | players one traffic group lists (version 5) |
 | `MAX_TRAFFIC_HELD` | 16 | cars of a group held by members (version 5) |
+| `HUB_BATCH` | 32 | players one Server Lobby presence update names, new or changed and left each (version 5) |
 
 The largest room state (eight players with the longest names in two-byte characters, a full lobby and a countdown)
 is 657 bytes (`tests/fuzz.rs` measures it).
@@ -503,6 +512,65 @@ closes. Code: `crates/ob-server/src/world.rs`; tests: `crates/ob-server/tests/wo
 - **Keys.** A world is kept in the server under a name no client room can have (it starts with a control character,
   which the remote-text rule refuses in a room name), so `Join` never reaches a world.
 
+## The Server Lobby (version 5, the `HUB` feature bit, #772)
+
+The server's own lobby: who is on the server and what each is doing, the lobby games, and invites. The screen is
+#773 and #774; this is the server's part. Code: `crates/ob-server/src/presence.rs`; tests:
+`crates/ob-server/tests/presence.rs` (the Hub) and the vectors and fuzz cases below.
+
+- **Both sides.** Used only when the server offers `HUB` (`ob-server --hub`; a game's own server never does) and the
+  entry's `features` take it; else `HubRefused(NoHub)`.
+- **Entering.** From a greeted connection in no room: `EnterHub { profile, features }`. The server answers
+  `HubEntered { player }` (the member's number in the presence list), then the whole presence list as
+  `Presence(PresenceUpdate)` messages of at most `HUB_BATCH` players and the whole list of lobby games as
+  `Lobbies(LobbyUpdate)` messages of at most `MAX_LISTED_GAMES` games. Names are unique in the lobby, ignoring case
+  (`HubRefused(NameTaken)`); a name outside the name rule is `HubRefused(BadName)`; members waiting in the lobby count
+  against the server's `max_players` with the players in rooms and the world (`HubRefused(ServerFull)`). A second
+  `EnterHub` in the lobby changes the look and keeps the number. `Leave` in the lobby leaves it; so does the
+  connection's end.
+- **One number.** A member plays under its presence number in the games and the world it enters from the lobby
+  (`Joined { player }` names it), so an invite, a friend's entry and the room state all name the same player.
+- **Who is listed.** Members only: a player that joined a room any other way (the LAN tab, a game's own server) is
+  never shown. Each entry: the number, the profile (the one it plays under where it is), and the state:
+  `InHub`; `InGame { game }` (the game's number, `None` for a room that is not a listed game); `Racing { game }`
+  (loading or driving its room's race); `FreeRoam { instance }`.
+- **Pushes.** A member in the lobby screen (greeted, not in a room) gets the whole lists when it enters and when it
+  comes back from a game or the world (`Leave`, or taken out of a room); then the changes: new or changed entries
+  (`players`, `games`; a known number replaces what the receiver had) and the gone ones (`left`, `closed`), with the
+  whole count, at most one round per second (`HubLimits::push_us`). A round larger than a batch goes out as several
+  updates. A member in a game or the world gets no pushes. The list of games is the one `ListGames` answers (a code
+  game shows its lock, never its code).
+- **Invites.** A member in a lobby game sends `Invite { player }` with a member's number. The server answers
+  `InviteSent { invite, to }`, and the invited member gets `Invited { invite, from, game }` wherever it is (the game
+  as the list shows it). `AnswerInvite { invite, accept }`: a decline from anywhere; an accept from the lobby screen
+  only (`InviteRefused(NotInHub)`), and it joins the game as `JoinGame` does, a code game too: the invite is the
+  admission, the room's other rules (full, a name taken there, removed) still hold. `InviteEnded { invite, why }`
+  tells the sides that are still there, but not the one that answered: `Accepted` or `NotJoined` (the accept's join
+  was refused) and `Declined` go to the inviter; `Expired` (60 s), `Left` (the inviter left its game, or either side
+  the lobby or the server) and `GameClosed` to both sides still in the lobby's list.
+- **Refusals.** `InviteRefused`: `Off` (no lobby, or the sender is not a member), `NoSuchPlayer` (no member has the
+  number: an unknown id is never an error that closes), `Yourself`, `NotInGame`, `AlreadyThere`, `AlreadyInvited`
+  (one open invite per pair), `TooFast`, `TooMany`, `Cooldown`, `NoSuchInvite` (no open invite for this member has
+  the number). The connection stays.
+- **Limits** (`ServerConfig::hub_limits`): a member's invites, a burst of 3 and 6 more a minute (`TooFast`); 8 open
+  invites sent and 8 received per member (`TooMany`); after a decline the same inviter cannot invite that player for
+  2 minutes (`Cooldown`). Every message is under the connection's general limit, which ends a raw flood. The
+  limits of lobby games themselves are the game rooms' (games per address, creations, the server's `max_rooms`).
+- **Joins from the lobby keep the connection.** A join a member makes from the lobby screen (`CreateGame`,
+  `JoinGame`, `JoinWorld`, an accepted invite) that is refused is answered `HubRefused(reason)` with the reason a
+  `Refused` would carry, and the member stays connected and in the lobby. Outside the lobby a refused join is
+  `Refused` and closes, as before.
+- **Validation.** A receiver refuses a presence update with more than `HUB_BATCH` players or left, more players than
+  its count, a number twice (also listed and left), a name outside the name rule or instance 0; a lobby update with
+  more than `MAX_LISTED_GAMES` games or closed, more games than its count, a number twice or an entry a game list
+  refuses; an invite whose game entry a game list refuses. The longest presence update (32 players with the longest
+  names in two-byte characters, the largest numbers, the longest state, and 32 left) is 2342 bytes; the
+  longest lobby update (32 of the longest entries and 32 closed) is 2182 bytes; both below `MAX_CONTROL`
+  (`tests/fuzz.rs` measures them).
+- **No game data, no free text.** Every field is a number, an enumerated value or a name under the remote-text rule;
+  the schema check covers the new messages.
+- **Privacy.** The server logs a member's number when it enters, never its address; a code is never in an invite.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -769,3 +837,39 @@ Version 5 (shared traffic, #864), after the shared world's vectors:
 | `down-traffic-cars` | 49 | `19ad0201f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
 | `dg-up-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
 | `dg-down-traffic` | 99 | `0204ac028092f40102f0a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bff1a20c0c030000c9420000a2c10000404000000000000000000000003f0000403f0000a04100000000000000bf` |
+
+Version 5 (the Server Lobby, #772), after shared traffic's vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-enter-hub` | 12 | `1d045a6fc3ab078090fe0724` |
+| `up-invite` | 3 | `1eac02` |
+| `up-answer-invite-accept` | 3 | `1f0701` |
+| `up-answer-invite-decline` | 3 | `1f0700` |
+| `down-hub-entered` | 3 | `1aac02` |
+| `down-presence` | 58 | `1b280403045a6fc3ab078090fe070004045a6fc3ab078090fe07010105ac02045a6fc3ab078090fe07020006045a6fc3ab078090fe0703020109` |
+| `down-presence-left` | 5 | `1b00000103` |
+| `down-lobbies` | 25 | `1c030105094a6f27732067616d6501b51f0301040102000106` |
+| `down-lobbies-none` | 4 | `1c000000` |
+| `down-invited` | 23 | `1d070405094a6f27732067616d6501b51f030104010200` |
+| `down-invite-sent` | 4 | `1e07ac02` |
+| `invite-ended-accepted` | 3 | `1f0700` |
+| `invite-ended-declined` | 3 | `1f0701` |
+| `invite-ended-expired` | 3 | `1f0702` |
+| `invite-ended-left` | 3 | `1f0703` |
+| `invite-ended-game-closed` | 3 | `1f0704` |
+| `invite-ended-not-joined` | 3 | `1f0705` |
+| `invite-refused-off` | 2 | `2000` |
+| `invite-refused-not-in-hub` | 2 | `2001` |
+| `invite-refused-no-such-player` | 2 | `2002` |
+| `invite-refused-yourself` | 2 | `2003` |
+| `invite-refused-not-in-game` | 2 | `2004` |
+| `invite-refused-already-there` | 2 | `2005` |
+| `invite-refused-already-invited` | 2 | `2006` |
+| `invite-refused-too-fast` | 2 | `2007` |
+| `invite-refused-too-many` | 2 | `2008` |
+| `invite-refused-cooldown` | 2 | `2009` |
+| `invite-refused-no-such-invite` | 2 | `200a` |
+| `down-hub-refused-full` | 2 | `2102` |
+| `refused-no-hub` | 2 | `0209` |
+| `down-hub-refused-no-hub` | 2 | `2109` |

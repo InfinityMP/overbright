@@ -45,7 +45,9 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `GameCreated`, `GameRefused` down; the shared world room, #759, behind [`features::WORLD`]: `JoinWorld`, `WorldList` up, `World`, `Worlds`
 /// down, `RefuseReason::NoWorld`, `ErrorCode::InWorld` and `NoWorld`; shared traffic, #864, behind
 /// [`features::TRAFFIC`]: `TrafficTake`, `TrafficGive` up, `Traffic`, `TrafficCars` down, the datagrams
-/// `DatagramUp::Traffic` and `DatagramDown::Traffic`). Every version 4 message keeps its bytes.
+/// `DatagramUp::Traffic` and `DatagramDown::Traffic`; the Server Lobby, #772, behind [`features::HUB`]:
+/// `EnterHub`, `Invite`, `AnswerInvite` up, `HubEntered`, `Presence`, `Lobbies`, `Invited`, `InviteSent`,
+/// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`). Every version 4 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 5;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -66,10 +68,13 @@ pub mod features {
     /// of each group runs the traffic and the server passes its cars on ([`crate::ServerMsg::Traffic`],
     /// [`crate::DatagramUp::Traffic`]).
     pub const TRAFFIC: u32 = 1 << 4;
+    /// The Server Lobby (version 5, #772): presence, the pushed list of lobby games and invites
+    /// ([`crate::ClientMsg::EnterHub`], [`crate::ClientMsg::Invite`], [`crate::ClientMsg::AnswerInvite`]).
+    pub const HUB: u32 = 1 << 5;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB;
 }
 
 /// Which side of a version refusal is older.
@@ -169,6 +174,9 @@ pub mod limits {
     pub const MAX_TRAFFIC_GROUP: usize = 32;
     /// Held cars a [`crate::TrafficRole`] names (version 5).
     pub const MAX_TRAFFIC_HELD: usize = 16;
+    /// Players one Server Lobby presence update names, new or changed and left each (version 5); a bigger list goes
+    /// out in several updates.
+    pub const HUB_BATCH: usize = 32;
     /// The highest quick-chat phrase number.
     pub const MAX_PHRASE: u16 = 1023;
     /// The longest race a finish report may claim, milliseconds (one hour).

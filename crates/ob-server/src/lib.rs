@@ -25,6 +25,7 @@ mod lobby;
 pub mod kit;
 pub mod operator;
 mod plausible;
+mod presence;
 pub mod query;
 mod race;
 mod race_carry;
@@ -44,6 +45,7 @@ pub mod witness;
 pub use games::GameLimits;
 pub use interest::InterestLimits;
 pub use traffic::TrafficLimits;
+pub use presence::HubLimits;
 pub use hub::{
     ALL_MODES, ConnId, Hub, MIN_MESSAGE_CAP, MIN_PLAYER_BYTES_PER_SEC, Out, ServerConfig, TrackRules, TrackTable, Traffic, mode_bit,
     native_race_type,

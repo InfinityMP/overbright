@@ -239,6 +239,11 @@ pub struct ServerConfig {
     pub traffic: TrafficMode,
     /// Shared traffic's distances, cadences and allowances.
     pub traffic_limits: crate::traffic::TrafficLimits,
+    /// The Server Lobby (#772, [`features::HUB`]): presence, the pushed list of lobby games and invites. Off by
+    /// default; `ob-server --hub` turns it on.
+    pub hub: bool,
+    /// The Server Lobby's limits (pushes, invites).
+    pub hub_limits: crate::presence::HubLimits,
 }
 
 /// The lowest [`ServerConfig::max_message`]: the longest control message a game sends (a hello with the longest build
@@ -264,6 +269,9 @@ impl ServerConfig {
         }
         if !self.world {
             bits &= !features::WORLD;
+        }
+        if !self.hub {
+            bits &= !features::HUB;
         }
         bits
     }
@@ -350,6 +358,8 @@ impl Default for ServerConfig {
             interest: crate::interest::InterestLimits::default(),
             traffic: TrafficMode::Shared,
             traffic_limits: crate::traffic::TrafficLimits::default(),
+            hub: false,
+            hub_limits: crate::presence::HubLimits::default(),
         }
     }
 }
@@ -403,7 +413,7 @@ pub struct Traffic {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
+pub(crate) enum Stage {
     /// Connected, no hello yet.
     New,
     Greeted,
@@ -411,7 +421,7 @@ enum Stage {
 }
 
 pub(crate) struct Conn {
-    stage: Stage,
+    pub(crate) stage: Stage,
     connected_us: u64,
     /// When the last step of the join was completed (the connection, the hello).
     progress_us: u64,
@@ -565,6 +575,8 @@ pub struct Hub {
     pub(crate) traffic: crate::traffic::TrafficState,
     /// The time of the event being handled, for the traffic state.
     pub(crate) traffic_now: u64,
+    /// The Server Lobby (version 5, `presence.rs`).
+    pub(crate) hubs: crate::presence::HubState,
     out: Vec<Out>,
 }
 
@@ -597,6 +609,7 @@ impl Hub {
             games: crate::games::GameRooms::new(),
             traffic: Default::default(),
             traffic_now: 0,
+            hubs: crate::presence::HubState::new(),
             out: Vec::new(),
         }
     }
@@ -707,6 +720,7 @@ impl Hub {
         if let Stage::Joined(pid) = conn.stage {
             self.remove_player(pid, now, reserve);
         }
+        self.hub_conn_gone(cid);
     }
 
     /// Tells the client why and closes it.
@@ -786,8 +800,10 @@ impl Hub {
         let late: Vec<ConnId> = self
             .conns
             .iter()
-            .filter(|(_, c)| {
+            .filter(|(id, c)| {
+                // A member of the Server Lobby (#772) waits there greeted on purpose: no join timeout.
                 !c.parked
+                    && !self.hubs.members.contains_key(id)
                     && !matches!(c.stage, Stage::Joined(_))
                     && (now.saturating_sub(c.progress_us) > self.cfg.hello_timeout_us.saturating_add(c.link_us)
                         || now.saturating_sub(c.connected_us) > self.cfg.join_cap_us)
@@ -815,6 +831,7 @@ impl Hub {
         self.advance_races(now);
         self.carry_tick(now);
         self.traffic_tick(now);
+        self.hub_tick(now);
     }
 
     /// Closes everything politely.
@@ -983,7 +1000,7 @@ impl Hub {
             (Stage::Greeted, ClientMsg::Join { room, profile, resume, features }) => {
                 self.join(cid, room, profile, resume, features & self.offered_features(), now)
             }
-            (Stage::Joined(_), ClientMsg::Join { .. } | ClientMsg::JoinWorld { .. }) => {
+            (Stage::Joined(_), ClientMsg::Join { .. } | ClientMsg::JoinWorld { .. } | ClientMsg::EnterHub { .. }) => {
                 self.refuse(cid, RefuseReason::Protocol, now)
             }
             // Game rooms (version 5, games.rs): made and joined from outside a room; listed from anywhere.
@@ -1002,7 +1019,14 @@ impl Hub {
                 self.join_world(cid, profile, resume, instance, features & self.offered_features(), now)
             }
             (Stage::Greeted, ClientMsg::WorldList) => self.world_list(cid),
-            (Stage::Greeted, ClientMsg::Leave) => {}
+            // The Server Lobby (version 5, presence.rs): entered from outside a room; invites from anywhere.
+            (Stage::Greeted, ClientMsg::EnterHub { profile, features }) => self.enter_hub(cid, profile, features, now),
+            (Stage::Greeted | Stage::Joined(_), ClientMsg::Invite { player }) => self.invite(cid, player, now),
+            (Stage::Greeted | Stage::Joined(_), ClientMsg::AnswerInvite { invite, accept }) => {
+                self.answer_invite(cid, invite, accept, now)
+            }
+            // Leave in the Server Lobby leaves it (nothing for a connection that is not in it).
+            (Stage::Greeted, ClientMsg::Leave) => self.leave_hub(cid),
             (Stage::Greeted, _) => self.send(cid, ServerMsg::Error(ErrorCode::NotInRoom)),
             (Stage::Joined(pid), m) => self.joined_msg(cid, pid, m, now),
         }
@@ -1010,7 +1034,7 @@ impl Hub {
 
     pub(crate) fn join(&mut self, cid: ConnId, room: String, profile: Profile, resume: Option<Resume>, features: u32, now: u64) {
         if profile.name.trim() != profile.name || profile.name.is_empty() {
-            return self.refuse(cid, RefuseReason::BadName, now);
+            return self.refuse_join(cid, RefuseReason::BadName, now);
         }
         // Taking a slot back: the token must match a reservation, or a player still held by a dead connection.
         let mut reuse_id = None;
@@ -1033,10 +1057,10 @@ impl Hub {
         }
         // A game's room (version 5) takes newcomers through its list entry or its code only.
         if reuse_id.is_none() && !self.games.admits(cid, &room) {
-            return self.refuse(cid, RefuseReason::Other("join this game from the game list or with its code".into()), now);
+            return self.refuse_join(cid, RefuseReason::Other("join this game from the game list or with its code".into()), now);
         }
         if reuse_id.is_none() && self.conns.get(&cid).is_some_and(|c| c.resume_only) {
-            return self.refuse(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
+            return self.refuse_join(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
         }
         // A name a handed-over slot holds is not for a newcomer while the slot is held.
         if reuse_id.is_none() {
@@ -1045,15 +1069,16 @@ impl Hub {
                 res.hashed && res.until_us > now && res.room == room && res.name.as_ref().is_some_and(|n| *n == lower) && Some(*id) != resume.map(|r| r.player)
             });
             if held {
-                return self.refuse(cid, RefuseReason::NameTaken, now);
+                return self.refuse_join(cid, RefuseReason::NameTaken, now);
             }
         }
-        if self.players.len() >= self.cfg.max_players {
-            return self.refuse(cid, RefuseReason::ServerFull, now);
+        // Lobby members waiting in the Server Lobby count too (#772).
+        if self.occupancy(cid) >= self.cfg.max_players {
+            return self.refuse_join(cid, RefuseReason::ServerFull, now);
         }
         let exists = self.rooms.contains_key(&room);
         if !exists && self.named_rooms() >= self.cfg.max_rooms {
-            return self.refuse(cid, RefuseReason::ServerFull, now);
+            return self.refuse_join(cid, RefuseReason::ServerFull, now);
         }
         // A server with game rooms holds every address to its rooms (#763), named rooms a legacy join opens too.
         if !exists && self.cfg.game_rooms && self.games.rooms_held(cid) >= self.cfg.game_limits.per_addr {
@@ -1061,17 +1086,18 @@ impl Hub {
         }
         if let Some(r) = self.rooms.get(&room) {
             if r.players.len() >= self.capacity(r) {
-                return self.refuse(cid, RefuseReason::RoomFull, now);
+                return self.refuse_join(cid, RefuseReason::RoomFull, now);
             }
             let lower = profile.name.to_lowercase();
             if r.players.iter().any(|p| self.players.get(p).is_some_and(|p| p.profile.name.to_lowercase() == lower)) {
-                return self.refuse(cid, RefuseReason::NameTaken, now);
+                return self.refuse_join(cid, RefuseReason::NameTaken, now);
             }
             if r.barred.iter().any(|(n, c)| *n == lower || *c == cid) {
-                return self.refuse(cid, RefuseReason::Removed, now);
+                return self.refuse_join(cid, RefuseReason::Removed, now);
             }
         }
-        let id = reuse_id.unwrap_or_else(|| {
+        // A member of the Server Lobby plays under its presence number (#772).
+        let id = reuse_id.or_else(|| self.member_player_id(cid)).unwrap_or_else(|| {
             let id = self.next_player;
             self.next_player += 1;
             id
@@ -1162,12 +1188,16 @@ impl Hub {
             | ClientMsg::ListGames { .. }
             | ClientMsg::CreateGame { .. }
             | ClientMsg::JoinGame { .. }
-            | ClientMsg::JoinWorld { .. } => unreachable!("handled by the stage match"),
+            | ClientMsg::JoinWorld { .. }
+            | ClientMsg::EnterHub { .. }
+            | ClientMsg::Invite { .. }
+            | ClientMsg::AnswerInvite { .. } => unreachable!("handled by the stage match"),
             ClientMsg::Leave => {
                 self.remove_player(pid, now, false);
                 if let Some(c) = self.conns.get_mut(&cid) {
                     c.stage = Stage::Greeted;
                 }
+                self.back_in_hub(cid);
             }
             // Shared traffic (#864), in a room or a world instance alike.
             ClientMsg::TrafficTake { car, .. } => self.traffic_take(pid, car, now),
@@ -1224,6 +1254,7 @@ impl Hub {
             c.stage = Stage::Greeted;
             c.parked = true;
         }
+        self.back_in_hub(cid);
     }
 
     pub(crate) fn strike_conn(&mut self, cid: ConnId, now: u64) {

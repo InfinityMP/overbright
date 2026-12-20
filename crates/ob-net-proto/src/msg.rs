@@ -258,6 +258,18 @@ pub enum ClientMsg {
     /// the group's owner with their last states, at most [`limits::TRAFFIC_GIVE`]. The server hands them on in
     /// [`ServerMsg::TrafficCars`].
     TrafficGive { epoch: u16, cars: Vec<SharedCar> },
+    /// Enter the server's Server Lobby (version 5, [`features::HUB`](crate::features::HUB), #772): from a greeted
+    /// connection that is in no room. The player is listed in the lobby's presence under `profile` and gets
+    /// [`ServerMsg::HubEntered`], then the presence list ([`ServerMsg::Presence`]) and the open lobbies
+    /// ([`ServerMsg::Lobbies`]), then their changes. A second one in the lobby changes the profile. Refusals are
+    /// [`ServerMsg::HubRefused`] and keep the connection.
+    EnterHub { profile: Profile, features: u32 },
+    /// Invite a player of the Server Lobby's presence list (its number there) into the lobby game this player is in
+    /// (version 5, hub). The answer is [`ServerMsg::InviteSent`] or [`ServerMsg::InviteRefused`].
+    Invite { player: u32 },
+    /// Accept or decline an invite ([`ServerMsg::Invited`]) by its number (version 5, hub). Accepting joins the game as
+    /// [`ClientMsg::JoinGame`] does (also a code game: the invite is the admission), from the Server Lobby only.
+    AnswerInvite { invite: u32, accept: bool },
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -421,6 +433,9 @@ pub enum RefuseReason {
     Removed,
     /// The server runs no shared world (version 5, [`ClientMsg::JoinWorld`]).
     NoWorld,
+    /// The server has no Server Lobby, or the request did not take [`features::HUB`](crate::features::HUB) (version 5,
+    /// [`ClientMsg::EnterHub`]).
+    NoHub,
 }
 
 /// Why the server removed a client.
@@ -738,6 +753,27 @@ pub enum ServerMsg {
     /// owner's cars when it left or its group merged into this one, cars a player gave back), at most
     /// [`limits::MAX_TRAFFIC_CARS`]. `epoch` is the group's.
     TrafficCars { epoch: u16, cars: Vec<SharedCar> },
+    /// The answer to a good [`ClientMsg::EnterHub`] (version 5, hub): this player's number in the presence list (the
+    /// number it plays under in the games and the world it enters from the lobby).
+    HubEntered { player: u32 },
+    /// The Server Lobby's players and what each is doing (version 5, hub): to a player in the lobby, the whole list
+    /// when it enters (in updates of at most [`limits::HUB_BATCH`]), then the changes, at most one round a second.
+    Presence(PresenceUpdate),
+    /// The server's lobby games (version 5, hub): to a player in the lobby, every game when it enters (in updates of at
+    /// most [`limits::MAX_LISTED_GAMES`]), then the changes, at most one round a second.
+    Lobbies(LobbyUpdate),
+    /// An invite into a lobby game for this player (version 5, hub). Answer with [`ClientMsg::AnswerInvite`].
+    Invited(InviteInfo),
+    /// To the inviter: the invite went out under this number (version 5, hub).
+    InviteSent { invite: u32, to: u32 },
+    /// An invite ended (version 5, hub): an answer goes to the inviter; an expiry, a side leaving or the game closing to
+    /// both sides still there.
+    InviteEnded { invite: u32, why: InviteEnd },
+    /// An invite or an answer the server did not act on, and why (version 5, hub). The connection stays.
+    InviteRefused(InviteRefusal),
+    /// A join from the Server Lobby (a game, the world, an invite's) or the lobby's own entry was refused (version 5,
+    /// hub): unlike [`ServerMsg::Refused`] the connection stays, in the lobby where it was.
+    HubRefused(RefuseReason),
 }
 
 /// How a room or world shares its traffic (version 5, #864), the operator's or host's setting.
@@ -813,6 +849,102 @@ pub struct TrafficBatch {
     /// When the states were taken: microseconds of the server clock (as the sender estimates it), modulo 2^32.
     pub sent_us: u32,
     pub cars: Vec<SharedCar>,
+}
+
+/// What a player of the Server Lobby's presence list is doing (version 5, hub). The server derives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PresenceState {
+    /// In the Server Lobby itself.
+    InHub,
+    /// In a lobby game (its number in the lobby list; `None`: a room that is not a listed game).
+    InGame { game: Option<u32> },
+    /// Racing in a lobby game's race.
+    Racing { game: Option<u32> },
+    /// In the shared world, in this instance (from 1).
+    FreeRoam { instance: u16 },
+}
+
+/// One player of the Server Lobby's presence list (version 5, hub).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceEntry {
+    pub id: u32,
+    pub profile: Profile,
+    pub state: PresenceState,
+}
+
+/// A change of the Server Lobby's presence list (version 5, hub): see [`ServerMsg::Presence`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceUpdate {
+    /// Players in the presence list now.
+    pub count: u16,
+    /// New or changed players, at most [`limits::HUB_BATCH`]; a known number replaces what the receiver had.
+    pub players: Vec<PresenceEntry>,
+    /// Players that left the list, at most [`limits::HUB_BATCH`].
+    pub left: Vec<u32>,
+}
+
+/// A change of the Server Lobby's list of lobby games (version 5, hub): see [`ServerMsg::Lobbies`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyUpdate {
+    /// Games on the server now.
+    pub count: u16,
+    /// New or changed games, at most [`limits::MAX_LISTED_GAMES`]; a known number replaces what the receiver had.
+    pub games: Vec<GameEntry>,
+    /// Games that closed, at most [`limits::MAX_LISTED_GAMES`].
+    pub closed: Vec<u32>,
+}
+
+/// An invite for this player (version 5, hub): see [`ServerMsg::Invited`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteInfo {
+    pub invite: u32,
+    /// The inviter's number in the presence list.
+    pub from: u32,
+    /// The game, as the lobby list shows it.
+    pub game: GameEntry,
+}
+
+/// How an invite ended (version 5, hub).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InviteEnd {
+    /// The invited player accepted and is in the game.
+    Accepted,
+    Declined,
+    /// Nobody answered in time.
+    Expired,
+    /// The other side left (the server, the Server Lobby, or the inviter its game).
+    Left,
+    /// The game closed.
+    GameClosed,
+    /// The invited player accepted but the join was refused (the game full, its name taken there, removed).
+    NotJoined,
+}
+
+/// Why the server did not act on an invite or an answer (version 5, hub).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InviteRefusal {
+    /// The server has no Server Lobby, or this player did not enter it.
+    Off,
+    /// Accepting is taken from the Server Lobby only (leave the game or the world first).
+    NotInHub,
+    /// No player of the presence list has this number.
+    NoSuchPlayer,
+    /// An invite for oneself.
+    Yourself,
+    /// The inviter is in no lobby game.
+    NotInGame,
+    /// The invited player is in the game already.
+    AlreadyThere,
+    /// An invite from this player to that one is open already.
+    AlreadyInvited,
+    /// Invites sent faster than the server's allowance.
+    TooFast,
+    /// The inviter has as many open invites as it may, or the invited player as many as it may get.
+    TooMany,
+    /// That player declined this inviter's invite a short while ago.
+    Cooldown,
+    /// No open invite for this player has this number.
+    NoSuchInvite,
 }
 
 /// One player of a shared world instance (version 5, world): what the others draw and list.

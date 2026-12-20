@@ -88,7 +88,37 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::WorldList,
         ClientMsg::TrafficTake { epoch: u16::MAX, car: u32::MAX },
         ClientMsg::TrafficGive { epoch: 1, cars: (0..limits::TRAFFIC_GIVE as u32).map(widest_car).collect() },
+        ClientMsg::EnterHub { profile: profile("Ann"), features: features::HUB },
+        ClientMsg::Invite { player: u32::MAX },
+        ClientMsg::AnswerInvite { invite: u32::MAX, accept: true },
+        ClientMsg::AnswerInvite { invite: 1, accept: false },
     ]
+}
+
+/// The longest presence update: `HUB_BATCH` players with the longest names in two-byte characters, the biggest
+/// numbers and the longest state, and `HUB_BATCH` left.
+fn longest_presence_update() -> PresenceUpdate {
+    let name = "é".repeat(limits::NAME_CHARS);
+    PresenceUpdate {
+        count: u16::MAX,
+        players: (0..limits::HUB_BATCH as u32)
+            .map(|i| PresenceEntry {
+                id: u32::MAX - i,
+                profile: Profile { name: name.clone(), car: u16::MAX, color: 0xFF_FFFF },
+                state: PresenceState::Racing { game: Some(u32::MAX) },
+            })
+            .collect(),
+        left: (0..limits::HUB_BATCH as u32).map(|i| u32::MAX - 100 - i).collect(),
+    }
+}
+
+/// The longest lobby update: `MAX_LISTED_GAMES` of the longest entries and as many closed numbers.
+fn longest_lobby_update() -> LobbyUpdate {
+    LobbyUpdate {
+        count: u16::MAX,
+        games: (0..limits::MAX_LISTED_GAMES as u32).map(|i| GameEntry { game: u32::MAX - i, ..game_entry() }).collect(),
+        closed: (0..limits::MAX_LISTED_GAMES as u32).map(|i| u32::MAX - 100 - i).collect(),
+    }
 }
 
 /// The longest world update: `WORLD_BATCH` players with the longest names in two-byte characters, the biggest
@@ -231,6 +261,26 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Traffic(widest_role()),
         ServerMsg::Traffic(TrafficRole::default()),
         ServerMsg::TrafficCars { epoch: u16::MAX, cars: (0..limits::MAX_TRAFFIC_CARS as u32).map(widest_car).collect() },
+        ServerMsg::HubEntered { player: u32::MAX },
+        ServerMsg::Presence(longest_presence_update()),
+        ServerMsg::Presence(PresenceUpdate {
+            count: 3,
+            players: vec![
+                PresenceEntry { id: 1, profile: profile("Ann"), state: PresenceState::InHub },
+                PresenceEntry { id: 2, profile: profile("Bo"), state: PresenceState::InGame { game: None } },
+                PresenceEntry { id: 3, profile: profile("Cy"), state: PresenceState::FreeRoam { instance: u16::MAX } },
+            ],
+            left: vec![],
+        }),
+        ServerMsg::Lobbies(longest_lobby_update()),
+        ServerMsg::Lobbies(LobbyUpdate { count: 0, games: vec![], closed: vec![] }),
+        ServerMsg::Invited(InviteInfo { invite: u32::MAX, from: u32::MAX, game: game_entry() }),
+        ServerMsg::InviteSent { invite: 1, to: 2 },
+        ServerMsg::InviteEnded { invite: 1, why: InviteEnd::NotJoined },
+        ServerMsg::InviteRefused(InviteRefusal::NoSuchInvite),
+        ServerMsg::HubRefused(RefuseReason::Other("é".repeat(limits::TEXT_CHARS))),
+        ServerMsg::HubRefused(RefuseReason::NoHub),
+        ServerMsg::Refused(RefuseReason::NoHub),
     ]
 }
 
@@ -1007,9 +1057,98 @@ fn world_messages_are_capped_and_validated() {
     long.push(0);
     assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
     assert_eq!(decode_control::<ClientMsg>(&[26, 0]), Err(DecodeError::Trailing), "a byte after WorldList");
+}
+
+/// The longest presence and lobby updates' bytes (docs/developing/room-protocol.md, "The Server Lobby").
+const LONGEST_PRESENCE_UPDATE: usize = 2342;
+const LONGEST_LOBBY_UPDATE: usize = 2182;
+
+/// The Server Lobby's messages (version 5, #772): the longest updates fit a frame, oversized and out-of-range lists
+/// are refused by the decoder, and every cut of a hub message fails.
+#[test]
+fn hub_messages_are_capped_and_validated() {
+    let longest = postcard::to_stdvec(&ServerMsg::Presence(longest_presence_update())).unwrap();
+    println!("longest presence update: {} bytes", longest.len());
+    assert!(longest.len() + 2 <= MAX_CONTROL, "the longest presence update is {} bytes", longest.len());
+    assert_eq!(longest.len(), LONGEST_PRESENCE_UPDATE, "the spec names the longest presence update's size");
+    let lobbies = postcard::to_stdvec(&ServerMsg::Lobbies(longest_lobby_update())).unwrap();
+    println!("longest lobby update: {} bytes", lobbies.len());
+    assert!(lobbies.len() + 2 <= MAX_CONTROL, "the longest lobby update is {} bytes", lobbies.len());
+    assert_eq!(lobbies.len(), LONGEST_LOBBY_UPDATE, "the spec names the longest lobby update's size");
+    let ok = |m: &ServerMsg| decode_control::<ServerMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    let pe = |id: u32, n: &str, state| PresenceEntry { id, profile: Profile { name: n.into(), car: 1, color: 1 }, state };
+    let base = PresenceUpdate { count: 2, players: vec![pe(1, "A", PresenceState::InHub)], left: vec![2] };
+    assert!(ok(&ServerMsg::Presence(base.clone())));
+    let batch = limits::HUB_BATCH as u32;
+    for (why, bad) in [
+        ("oversized players", PresenceUpdate {
+            count: u16::MAX,
+            players: (0..=batch).map(|i| pe(i, "A", PresenceState::InHub)).collect(),
+            left: vec![],
+        }),
+        ("oversized left", PresenceUpdate { count: 1, players: vec![], left: (0..=batch).collect() }),
+        ("more players than the count", PresenceUpdate { count: 0, ..base.clone() }),
+        ("a player twice", PresenceUpdate { count: 9, players: vec![pe(1, "A", PresenceState::InHub), pe(1, "B", PresenceState::InHub)], left: vec![] }),
+        ("listed and left", PresenceUpdate { left: vec![1], ..base.clone() }),
+        ("a bad name", PresenceUpdate { players: vec![pe(1, "a^b", PresenceState::InHub)], ..base.clone() }),
+        ("an empty name", PresenceUpdate { players: vec![pe(1, "", PresenceState::InHub)], ..base.clone() }),
+        ("instance 0", PresenceUpdate { players: vec![pe(1, "A", PresenceState::FreeRoam { instance: 0 })], ..base.clone() }),
+    ] {
+        assert!(!ok(&ServerMsg::Presence(bad)), "{why}");
+    }
+    let g = |game: u32| GameEntry { game, ..game_entry() };
+    let lbase = LobbyUpdate { count: 1, games: vec![g(1)], closed: vec![2] };
+    assert!(ok(&ServerMsg::Lobbies(lbase.clone())));
+    let listed = limits::MAX_LISTED_GAMES as u32;
+    for (why, bad) in [
+        ("oversized games", LobbyUpdate { count: u16::MAX, games: (0..=listed).map(g).collect(), closed: vec![] }),
+        ("oversized closed", LobbyUpdate { count: 0, games: vec![], closed: (0..=listed).collect() }),
+        ("more games than the count", LobbyUpdate { count: 0, ..lbase.clone() }),
+        ("a game twice", LobbyUpdate { count: 2, games: vec![g(1), g(1)], closed: vec![] }),
+        ("listed and closed", LobbyUpdate { closed: vec![1], ..lbase.clone() }),
+        ("more racers than seats", LobbyUpdate { games: vec![GameEntry { racers: 9, ..g(1) }], ..lbase.clone() }),
+    ] {
+        assert!(!ok(&ServerMsg::Lobbies(bad)), "{why}");
+    }
+    let bad_invite = InviteInfo { invite: 1, from: 2, game: GameEntry { racers: 9, ..game_entry() } };
+    assert!(!ok(&ServerMsg::Invited(bad_invite)), "an invite with a bad game");
+    assert!(!ok(&ServerMsg::HubRefused(RefuseReason::Other("a^b".into()))), "a refusal text with ^");
+    let enter = |name: &str| ClientMsg::EnterHub { profile: profile(name), features: features::HUB };
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&enter("")).unwrap()).is_err(), "an empty name");
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&enter(&"a".repeat(limits::NAME_CHARS + 1))).unwrap()).is_err());
+    // Every cut fails; a byte after fails.
+    for m in [longest.clone(), lobbies.clone()] {
+        for cut in (0..m.len()).step_by(5) {
+            assert!(decode_control::<ServerMsg>(&m[..cut]).is_err(), "cut at {cut}");
+        }
+        let mut long = m.clone();
+        long.push(0);
+        assert_eq!(decode_control::<ServerMsg>(&long), Err(DecodeError::Trailing));
+    }
+    for m in [enter("Ann"), ClientMsg::Invite { player: 300 }, ClientMsg::AnswerInvite { invite: 7, accept: true }] {
+        let b = postcard::to_stdvec(&m).unwrap();
+        for cut in 0..b.len() {
+            assert!(decode_control::<ClientMsg>(&b[..cut]).is_err(), "cut at {cut}");
+        }
+    }
+    // An unknown state, end, refusal or answer byte is malformed.
+    assert!(decode_control::<ClientMsg>(&[31, 7, 2]).is_err(), "an answer that is not a bool");
+    assert!(decode_control::<ServerMsg>(&[31, 7, 6]).is_err(), "an unknown invite end");
+    assert!(decode_control::<ServerMsg>(&[32, 11]).is_err(), "an unknown invite refusal");
+    assert!(decode_control::<ServerMsg>(&[33, 10]).is_err(), "an unknown refusal");
+    let one = postcard::to_stdvec(&ServerMsg::Presence(PresenceUpdate {
+        count: 1,
+        players: vec![pe(1, "A", PresenceState::InHub)],
+        left: vec![],
+    }))
+    .unwrap();
+    let mut b = one.clone();
+    let at = b.len() - 2; // state, left's length
+    b[at] = 4;
+    assert!(decode_control::<ServerMsg>(&b).is_err(), "an unknown presence state");
     // A variant past version 5's last is malformed (a later version's message at this build).
-    assert!(decode_control::<ClientMsg>(&[29]).is_err());
-    assert!(decode_control::<ServerMsg>(&[26]).is_err());
+    assert!(decode_control::<ClientMsg>(&[32]).is_err());
+    assert!(decode_control::<ServerMsg>(&[34]).is_err());
 }
 
 /// The largest traffic datagram, either way (bytes): the spec names it.

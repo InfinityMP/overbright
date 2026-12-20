@@ -105,10 +105,10 @@ impl Hub {
         now: u64,
     ) {
         if !self.cfg.world {
-            return self.refuse_conn(cid, RefuseReason::NoWorld, now);
+            return self.refuse_join(cid, RefuseReason::NoWorld, now);
         }
         if profile.name.trim() != profile.name || profile.name.is_empty() {
-            return self.refuse_conn(cid, RefuseReason::BadName, now);
+            return self.refuse_join(cid, RefuseReason::BadName, now);
         }
         // Taking a slot back, as in a room: the token must match a held player or a reservation.
         let mut reuse_id = None;
@@ -133,17 +133,17 @@ impl Hub {
             }
         }
         if self.conn_resume_only(cid) && reuse_id.is_none() {
-            return self.refuse_conn(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
+            return self.refuse_join(cid, RefuseReason::Other("this host takes new players only with its room code".into()), now);
         }
-        if self.players.len() >= self.cfg.max_players {
-            return self.refuse_conn(cid, RefuseReason::ServerFull, now);
+        if self.occupancy(cid) >= self.cfg.max_players {
+            return self.refuse_join(cid, RefuseReason::ServerFull, now);
         }
         let instance = match self.pick_instance(&profile.name, pick, back_to) {
             Ok(n) => n,
-            Err(why) => return self.refuse_conn(cid, why, now),
+            Err(why) => return self.refuse_join(cid, why, now),
         };
         let key = world_key(instance);
-        let id = reuse_id.unwrap_or_else(|| {
+        let id = reuse_id.or_else(|| self.member_player_id(cid)).unwrap_or_else(|| {
             let id = self.next_player;
             self.next_player += 1;
             id
@@ -272,7 +272,10 @@ impl Hub {
             | ClientMsg::CreateGame { .. }
             | ClientMsg::JoinGame { .. }
             | ClientMsg::TrafficTake { .. }
-            | ClientMsg::TrafficGive { .. } => unreachable!("handled before"),
+            | ClientMsg::TrafficGive { .. }
+            | ClientMsg::EnterHub { .. }
+            | ClientMsg::Invite { .. }
+            | ClientMsg::AnswerInvite { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
             | ClientMsg::RaceReady
             | ClientMsg::FinishReport(_)

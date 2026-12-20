@@ -501,6 +501,131 @@ fn vectors() -> Vec<V> {
     v.extend(v5_vectors());
     v.extend(world_vectors());
     v.extend(traffic_vectors());
+    v.extend(hub_vectors());
+    v
+}
+
+const ALL_INVITE_ENDS: [InviteEnd; 6] = [
+    InviteEnd::Accepted,
+    InviteEnd::Declined,
+    InviteEnd::Expired,
+    InviteEnd::Left,
+    InviteEnd::GameClosed,
+    InviteEnd::NotJoined,
+];
+const INVITE_END_NAMES: [&str; 6] = [
+    "invite-ended-accepted",
+    "invite-ended-declined",
+    "invite-ended-expired",
+    "invite-ended-left",
+    "invite-ended-game-closed",
+    "invite-ended-not-joined",
+];
+const ALL_INVITE_REFUSALS: [InviteRefusal; 11] = [
+    InviteRefusal::Off,
+    InviteRefusal::NotInHub,
+    InviteRefusal::NoSuchPlayer,
+    InviteRefusal::Yourself,
+    InviteRefusal::NotInGame,
+    InviteRefusal::AlreadyThere,
+    InviteRefusal::AlreadyInvited,
+    InviteRefusal::TooFast,
+    InviteRefusal::TooMany,
+    InviteRefusal::Cooldown,
+    InviteRefusal::NoSuchInvite,
+];
+const INVITE_REFUSAL_NAMES: [&str; 11] = [
+    "invite-refused-off",
+    "invite-refused-not-in-hub",
+    "invite-refused-no-such-player",
+    "invite-refused-yourself",
+    "invite-refused-not-in-game",
+    "invite-refused-already-there",
+    "invite-refused-already-invited",
+    "invite-refused-too-fast",
+    "invite-refused-too-many",
+    "invite-refused-cooldown",
+    "invite-refused-no-such-invite",
+];
+
+fn invite_end_index(e: &InviteEnd) -> usize {
+    ALL_INVITE_ENDS.iter().position(|x| x == e).unwrap()
+}
+fn invite_refusal_index(r: &InviteRefusal) -> usize {
+    ALL_INVITE_REFUSALS.iter().position(|x| x == r).unwrap()
+}
+fn presence_state_index(s: &PresenceState) -> usize {
+    match s {
+        PresenceState::InHub => 0,
+        PresenceState::InGame { .. } => 1,
+        PresenceState::Racing { .. } => 2,
+        PresenceState::FreeRoam { .. } => 3,
+    }
+}
+
+/// Version 5's additions for the Server Lobby (#772): presence, the pushed list of lobby games, invites.
+fn hub_vectors() -> Vec<V> {
+    let entry = GameEntry { game: 5, setup: lobby_setup(), racers: 2, phase: GamePhase::Waiting };
+    let entry_hand = |w: W| lobby_setup_hand(w.u(5)).byte(2).u(0);
+    let pe = |id: u32, state: PresenceState| PresenceEntry { id, profile: profile(), state };
+    let presence = PresenceUpdate {
+        count: 40,
+        players: vec![
+            pe(3, PresenceState::InHub),
+            pe(4, PresenceState::InGame { game: Some(5) }),
+            pe(300, PresenceState::Racing { game: None }),
+            pe(6, PresenceState::FreeRoam { instance: 2 }),
+        ],
+        left: vec![9],
+    };
+    let mut ph = W::default().u(27).u(40).u(4);
+    ph = profile_hand(ph.u(3)).u(0);
+    ph = profile_hand(ph.u(4)).u(1).byte(1).u(5);
+    ph = profile_hand(ph.u(300)).u(2).byte(0);
+    ph = profile_hand(ph.u(6)).u(3).u(2);
+    ph = ph.u(1).u(9);
+    let mut v = vec![
+        up(
+            "up-enter-hub",
+            ClientMsg::EnterHub { profile: profile(), features: features::HUB | features::GAME_ROOMS },
+            profile_hand(W::default().u(29)).u(36),
+        ),
+        up("up-invite", ClientMsg::Invite { player: 300 }, W::default().u(30).u(300)),
+        up("up-answer-invite-accept", ClientMsg::AnswerInvite { invite: 7, accept: true }, W::default().u(31).u(7).b(true)),
+        up("up-answer-invite-decline", ClientMsg::AnswerInvite { invite: 7, accept: false }, W::default().u(31).u(7).b(false)),
+        down("down-hub-entered", ServerMsg::HubEntered { player: 300 }, W::default().u(26).u(300)),
+        down("down-presence", ServerMsg::Presence(presence), ph),
+        down(
+            "down-presence-left",
+            ServerMsg::Presence(PresenceUpdate { count: 0, players: vec![], left: vec![3] }),
+            W::default().u(27).u(0).u(0).u(1).u(3),
+        ),
+        down(
+            "down-lobbies",
+            ServerMsg::Lobbies(LobbyUpdate { count: 3, games: vec![entry.clone()], closed: vec![6] }),
+            entry_hand(W::default().u(28).u(3).u(1)).u(1).u(6),
+        ),
+        down(
+            "down-lobbies-none",
+            ServerMsg::Lobbies(LobbyUpdate { count: 0, games: vec![], closed: vec![] }),
+            W::default().u(28).u(0).u(0).u(0),
+        ),
+        down(
+            "down-invited",
+            ServerMsg::Invited(InviteInfo { invite: 7, from: 4, game: entry }),
+            entry_hand(W::default().u(29).u(7).u(4)),
+        ),
+        down("down-invite-sent", ServerMsg::InviteSent { invite: 7, to: 300 }, W::default().u(30).u(7).u(300)),
+    ];
+    for (i, e) in ALL_INVITE_ENDS.iter().enumerate() {
+        v.push(down(INVITE_END_NAMES[i], ServerMsg::InviteEnded { invite: 7, why: *e }, W::default().u(31).u(7).u(i as u64)));
+    }
+    for (i, r) in ALL_INVITE_REFUSALS.iter().enumerate() {
+        v.push(down(INVITE_REFUSAL_NAMES[i], ServerMsg::InviteRefused(*r), W::default().u(32).u(i as u64)));
+    }
+    v.push(down("down-hub-refused-full", ServerMsg::HubRefused(RefuseReason::RoomFull), W::default().u(33).u(2)));
+    v.push(refused("refused-no-hub", RefuseReason::NoHub, W::default().u(9)));
+    v.push(down("down-hub-refused-no-hub", ServerMsg::HubRefused(RefuseReason::NoHub), W::default().u(33).u(9)));
     v
 }
 
@@ -860,9 +985,12 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::WorldList => 26,
         ClientMsg::TrafficTake { .. } => 27,
         ClientMsg::TrafficGive { .. } => 28,
+        ClientMsg::EnterHub { .. } => 29,
+        ClientMsg::Invite { .. } => 30,
+        ClientMsg::AnswerInvite { .. } => 31,
     }
 }
-const UP_VARIANTS: usize = 29;
+const UP_VARIANTS: usize = 32;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -892,9 +1020,17 @@ fn down_index(m: &ServerMsg) -> usize {
         ServerMsg::Worlds { .. } => 23,
         ServerMsg::Traffic(_) => 24,
         ServerMsg::TrafficCars { .. } => 25,
+        ServerMsg::HubEntered { .. } => 26,
+        ServerMsg::Presence(_) => 27,
+        ServerMsg::Lobbies(_) => 28,
+        ServerMsg::Invited(_) => 29,
+        ServerMsg::InviteSent { .. } => 30,
+        ServerMsg::InviteEnded { .. } => 31,
+        ServerMsg::InviteRefused(_) => 32,
+        ServerMsg::HubRefused(_) => 33,
     }
 }
-const DOWN_VARIANTS: usize = 26;
+const DOWN_VARIANTS: usize = 34;
 
 fn refusal_index(r: &RefuseReason) -> usize {
     match r {
@@ -907,6 +1043,7 @@ fn refusal_index(r: &RefuseReason) -> usize {
         RefuseReason::Other(_) => 6,
         RefuseReason::Removed => 7,
         RefuseReason::NoWorld => 8,
+        RefuseReason::NoHub => 9,
     }
 }
 fn kick_index(k: &KickReason) -> usize {
@@ -1000,7 +1137,8 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 9], [0; 6], [0; 19], [0; 5], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 10], [0; 6], [0; 19], [0; 5], [0; 5]);
+    let (mut invite_ends, mut invite_refusals, mut presence_states) = ([0; 6], [0; 11], [0; 4]);
     let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
     let mut traffic_modes = [0; 3];
@@ -1028,6 +1166,11 @@ fn every_message_has_a_vector() {
                     ServerMsg::GameRefused(r) => game_refusals[game_refusal_index(r)] += 1,
                     ServerMsg::GameList { games, .. } => games.iter().for_each(|g| phases[game_phase_index(&g.phase)] += 1),
                     ServerMsg::Traffic(r) => traffic_modes[traffic_mode_index(&r.mode)] += 1,
+                    ServerMsg::InviteEnded { why, .. } => invite_ends[invite_end_index(why)] += 1,
+                    ServerMsg::InviteRefused(r) => invite_refusals[invite_refusal_index(r)] += 1,
+                    ServerMsg::Presence(u) => {
+                        u.players.iter().for_each(|p| presence_states[presence_state_index(&p.state)] += 1)
+                    }
                     _ => {}
                 }
             }
@@ -1054,6 +1197,9 @@ fn every_message_has_a_vector() {
         ("GamePhase", &phases[..]),
         ("GameTarget", &targets[..]),
         ("TrafficMode", &traffic_modes[..]),
+        ("InviteEnd", &invite_ends[..]),
+        ("InviteRefusal", &invite_refusals[..]),
+        ("PresenceState", &presence_states[..]),
         ("DatagramUp", &dg_up[..]),
         ("DatagramDown", &dg_down[..]),
     ] {
@@ -1174,6 +1320,7 @@ fn the_spec_limits_table_equals_the_constants() {
         ("MAX_GAME_CODE", MAX_GAME_CODE),
         ("WORLD_BATCH", WORLD_BATCH as u64),
         ("MAX_WORLD_LIST", MAX_WORLD_LIST as u64),
+        ("HUB_BATCH", HUB_BATCH as u64),
     ];
     for (n, val) in rows {
         let want = format!("| `{n}` | {val} |");
@@ -1184,6 +1331,7 @@ fn the_spec_limits_table_equals_the_constants() {
         ("CHAT", features::CHAT),
         ("GAME_ROOMS", features::GAME_ROOMS),
         ("WORLD", features::WORLD),
+        ("HUB", features::HUB),
     ] {
         let want = format!("| `{n}` | {bit} |");
         assert!(spec.contains(&want), "the spec's feature table lacks `{want}`");
