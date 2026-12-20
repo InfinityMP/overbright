@@ -11,6 +11,8 @@ pub enum Action {
     QuickRace,
     Online,
     Lan,
+    /// The Online Main Menu's Lobby item (UI_OLMAIN, #773): the Server Lobby hub screen.
+    ServerLobby,
     Customize,
     ProfileManager,
     Options,

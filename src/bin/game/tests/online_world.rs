@@ -360,7 +360,7 @@ fn a_career_profile_enters_its_career_free_roam_and_keeps_its_save() {
     );
 }
 
-/// A fresh profile (D-Day not won) has no career to bring: Career falls back to Free Run, and the strip offers only it.
+/// A fresh profile (D-Day not won) has no career to bring: Career falls back to Free Run, and the strip offers the Server Lobby, Free Run and Options.
 #[test]
 #[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
 fn without_a_career_under_way_only_free_run_is_offered() {
@@ -372,7 +372,7 @@ fn without_a_career_under_way_only_free_run_is_offered() {
     assert_eq!(g.shared_world_default(), WorldKind::FreeRun);
     let Mode::Menu(Menu::Icons(m, MenuKind::OnlineMain)) = g.icon_menu(MenuKind::OnlineMain) else { unreachable!() };
     let actions: Vec<_> = m.options.iter().map(|o| o.action).collect();
-    assert_eq!(actions, [Action::EnterWorld(false), Action::Options]);
+    assert_eq!(actions, [Action::ServerLobby, Action::EnterWorld(false), Action::Options]);
 }
 
 /// A server that runs no world refuses the entry: its words over the Online Main Menu, nothing loaded, offline.

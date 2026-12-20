@@ -552,40 +552,75 @@ pub(super) fn race_start_at(mode: screens::QrMode, fps: u32, stall_ms: u64, lobb
 /// countdown, the guest takes its ready mark back (the countdown stops), marks itself ready again and the host's
 /// Start Race starts a new countdown, which loads the race; after the start both end the race and the results come.
 pub(super) fn race_start_with(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool) -> StartAt {
+    race_start_impl(mode, fps, stall_ms, lobby, restart, false)
+}
+
+/// [`race_start_at`] from the Server Lobby (#773): the host enters the lobby of a real `ob-server`, makes a lobby with
+/// Create lobby, a guest bot joins it on the server, marks itself ready and the host's Start Race counts down and loads
+/// the race; the start is measured as for a lobby race.
+pub(super) fn race_start_hub(mode: screens::QrMode, fps: u32) -> StartAt {
+    race_start_impl(mode, fps, 0, true, false, true)
+}
+
+fn race_start_impl(mode: screens::QrMode, fps: u32, stall_ms: u64, lobby: bool, restart: bool, hub: bool) -> StartAt {
     let dir = std::env::temp_dir()
-        .join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}", std::process::id()));
+        .join(format!("ob-online-fps-{}-{mode:?}-{fps}-{stall_ms}-{lobby}-{restart}-{hub}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut game = Game::new().unwrap();
     game.quick.car = Some("350Z".into());
-    if lobby {
-        // The lobby query's port of this run's own (runs go side by side; no broadcast on the real one).
-        let quiet = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
-        game.drop_drive();
-        let now = game.now();
-        game.mode = game.lan_online_open(now);
-    } else {
-        game.race_flow.quick_free_run = true;
-        game.explore(None).unwrap();
-    }
-    let cfg = OnlineConfig {
-        name: "Host".into(),
-        role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
-        rendezvous: None,
-        relay: true,
-        connection_file: None,
-    };
-    game.online_net_begin(cfg);
-    let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
-    for _ in 0..1000 {
-        game.step_for(1.0 / 60.0).unwrap();
-        if game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online) {
-            break;
+    let _hub_server: Option<ob_server::ServerHandle>;
+    let mut bot = if hub {
+        let (h, code) = super::server_lobby::server(&game);
+        _hub_server = Some(h);
+        let mut game2 = super::server_lobby::game_in_hub(&dir, "Host", &code);
+        game2.quick.car = Some("350Z".into());
+        game = game2;
+        super::server_lobby::entered(&mut game);
+        super::lan_create::create_with(&mut game, Some("Hub race"), mode, false, false, 4);
+        let end = Instant::now() + Duration::from_secs(10);
+        while !matches!(game.mode, Mode::Menu(Menu::LanRoom(_))) {
+            assert!(Instant::now() < end, "no room");
+            game.step_for(1.0 / 60.0).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online), "the host is online");
-    let mut bot = Bot::join("Guest", &code, 2);
+        super::lan_create::until(&mut game, "the room's state", |g| g.online_play.net.as_ref().is_some_and(|n| n.room.is_some() && n.game_number.is_some()));
+        let number = game.online_play.net.as_ref().and_then(|n| n.game_number).expect("the game's number");
+        let (net, rx) = Net::connect_bot_game("Guest", code_of(&code), 2, 0x112233, names(), number).unwrap();
+        let mut players = RemotePlayers::default();
+        players.attach(rx);
+        Bot::from_net(net, players)
+    } else {
+        _hub_server = None;
+        if lobby {
+            // The lobby query's port of this run's own (runs go side by side; no broadcast on the real one).
+            let quiet = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            crate::menus::lan_lobby::TEST_DISCOVERY.with(|c| c.set(Some(quiet)));
+            game.drop_drive();
+            let now = game.now();
+            game.mode = game.lan_online_open(now);
+        } else {
+            game.race_flow.quick_free_run = true;
+            game.explore(None).unwrap();
+        }
+        let cfg = OnlineConfig {
+            name: "Host".into(),
+            role: Role::Host { identity: dir.join("id"), advertise: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), port: 0, portmap: None, status_file: None },
+            rendezvous: None,
+            relay: true,
+            connection_file: None,
+        };
+        game.online_net_begin(cfg);
+        let code = JoinCode::parse(game.online_play.net.as_ref().expect("online").code.as_deref().unwrap()).unwrap();
+        for _ in 0..1000 {
+            game.step_for(1.0 / 60.0).unwrap();
+            if game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(game.online_play.net.as_ref().is_some_and(|n| n.link == Link::Online), "the host is online");
+            Bot::join("Guest", &code, 2)
+    };
     let frame = Duration::from_secs_f64(1.0 / f64::from(fps));
     // Paced like the window's frame loop: each frame waits for its slot after the last one and then steps by the
     // time that really passed. A fixed step per frame on an absolute schedule would run the world faster than the
@@ -669,7 +704,9 @@ pub(super) fn race_start_with(mode: screens::QrMode, fps: u32, stall_ms: u64, lo
     let track = game.quick_track_select(mode, 0.0).unwrap().tracks[0].number;
     let kind = crate::online_race::race_mode(mode).unwrap();
     let setup = RaceSetup { mode: kind, track: u32::from(track), laps: if kind.lapped() { 2 } else { 1 }, options: 0 };
-    if restart {
+    if hub {
+        hub_start(&mut game, &mut bot, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
+    } else if restart {
         lobby_restart(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
     } else if lobby {
         lobby_start(&mut game, &mut bot, setup, &mut |g, b, secs, done| play(g, b, secs, &mut |g, b, _| done(g, b)));
@@ -749,6 +786,45 @@ pub(super) fn lobby_start(
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(rows.iter().map(|r| r.number).collect::<Vec<_>>(), vec![1, 2]);
     assert!(rows.iter().any(|r| r.name == "Host"), "{rows:?}");
+}
+
+/// The Server Lobby's way to a race (#773): the host is in the Game Room of the lobby it made on the server, the guest
+/// bot joined it and marks itself ready, the host's Start Race counts down and loads the race: until it is loaded and held.
+fn hub_start(
+    game: &mut Game,
+    bot: &mut Bot,
+    play: &mut dyn FnMut(&mut Game, &mut Bot, f32, &mut dyn FnMut(&Game, &Bot) -> bool) -> bool,
+) {
+    use ob_net_proto::LobbyState;
+    let bot_id = bot.net.me.unwrap_or(0);
+    assert!(play(game, bot, 15.0, &mut |_, b| b.net.me.is_some()), "the guest is in the room");
+    let bot_id = bot.net.me.unwrap_or(bot_id);
+    assert!(
+        play(game, bot, 15.0, &mut |g, _| g.online_play.net.as_ref().is_some_and(|n| n.player_count() == 2)),
+        "both players are in the room"
+    );
+    bot.net.set_ready(true);
+    assert!(
+        play(game, bot, 10.0, &mut |g, _| g.online_play.net.as_ref().unwrap().room.as_ref().is_some_and(|r| r.players.iter().any(|p| p.id == bot_id && p.state == LobbyState::Ready))),
+        "the guest is ready"
+    );
+    {
+        let Mode::Menu(Menu::LanRoom(r)) = &mut game.mode else { panic!("in the Game Room") };
+        r.focus = ob_menus::frontend::screens::RoomFocus::Button;
+    }
+    assert!(game.lan_room_view().can_start, "Start Race is open");
+    game.menu_key(Key::Accept).unwrap();
+    assert!(play(game, bot, 10.0, &mut |g, _| g.online_lobby_countdown().is_some()), "the Start's countdown runs");
+    assert!(
+        play(game, bot, 40.0, &mut |g, b| matches!(g.mode, Mode::Race(_))
+            && matches!(g.online_play.stage, Stage::Ready { .. })
+            && b.events.iter().any(|e| matches!(e, NetEvent::Load { .. }))),
+        "the lobby's race is loaded and held"
+    );
+}
+
+fn code_of(text: &str) -> JoinCode {
+    JoinCode::parse(text).expect("the server's code")
 }
 
 /// The Game Room's way to a race with a restarted countdown (#750): the host in the room, the race staged, the guest

@@ -237,6 +237,26 @@ fn wait_registered(h: &ServerHandle, rv: SocketAddr) -> Result<String, String> {
     }
 }
 
+thread_local! {
+    /// The Server Lobby's connection, handed to the next game made or joined on the lobby server (#773).
+    static HUB_CLIENT: std::cell::RefCell<Option<Client>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hands `c` (the Server Lobby's connection) to the next server game this thread starts.
+pub(crate) fn offer_hub_client(c: Client) {
+    HUB_CLIENT.with(|s| *s.borrow_mut() = Some(c));
+}
+
+/// Forgets an offer no start took.
+pub(crate) fn drop_hub_offer() {
+    let _ = take_hub_client();
+}
+
+/// Takes what [`offer_hub_client`] left: one start uses it, a start without one connects as before.
+fn take_hub_client() -> Option<Client> {
+    HUB_CLIENT.with(|s| s.borrow_mut().take())
+}
+
 /// Where the connection is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Link {
@@ -754,6 +774,20 @@ impl Net {
         Self::connect_with(name, code, car, color, car_names, server, host_code, None, None, false)
     }
 
+    /// Tests (#773): a bot that joins lobby game number `game` on a lobby server, as a player's Join does.
+    #[cfg(test)]
+    pub(crate) fn connect_bot_game(
+        name: &str,
+        server: JoinCode,
+        car: u16,
+        color: u32,
+        car_names: Vec<String>,
+        game: u32,
+    ) -> Result<(Net, Receiver<Feed>), String> {
+        let ask = ob_net::GameAsk::Join { target: ob_net_proto::GameTarget::Listed { game } };
+        Self::connect_with(name, server, car, color, car_names, None, None, None, Some((crate::online_internet::Route::to(server), ServerJoin::Games(ask))), false)
+    }
+
     /// [`Net::connect`], through a meeting server when `meet` is given.
     #[allow(clippy::too_many_arguments)]
     fn connect_with(
@@ -797,7 +831,21 @@ impl Net {
         }
         let games_on_server = on_server.is_some();
         let world = matches!(on_server, Some((_, ServerJoin::World { .. }))).then(WorldSeen::default);
+        let adopted = if matches!(on_server, Some((_, ServerJoin::Games(_)))) { take_hub_client() } else { None };
         let client = match on_server {
+            // The Server Lobby's connection (#773) makes or joins the game itself: the player stays one player of the
+            // server, listed as in that game.
+            Some((_, ServerJoin::Games(ask))) if adopted.is_some() => {
+                let c = adopted.expect("checked");
+                let features = c.features();
+                c.send(match ask {
+                    ob_net::GameAsk::Create { setup } => ClientMsg::CreateGame { profile: profile.clone(), setup, features },
+                    ob_net::GameAsk::Join { target } => ClientMsg::JoinGame { target, profile: profile.clone(), features },
+                    ob_net::GameAsk::List { from } => ClientMsg::ListGames { from },
+                    ob_net::GameAsk::Hub => ClientMsg::EnterHub { profile: profile.clone(), features },
+                });
+                Ok(c)
+            }
             // A lobby server's games (#764): the one route to the server decides how the connection is made.
             Some((route, ServerJoin::Games(ask))) => {
                 opts.games = Some(ask);

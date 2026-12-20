@@ -85,6 +85,12 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("servers_add_keys", servers),
     Target::name("servers_add_refused", servers),
     Target::name("servers_remove", servers),
+    Target::name("server_lobby_connecting", server_lobby),
+    Target::name("server_lobby_empty", server_lobby),
+    Target::name("server_lobby_list", server_lobby),
+    Target::name("server_lobby_players", server_lobby),
+    Target::name("server_lobby_players_empty", server_lobby),
+    Target::name("server_lobby_failed", server_lobby),
     Target::name("lan_create_name", lan_create),
     Target::name("lan_create_name_keys", lan_create),
     Target::name("lan_create_mode", lan_create),
@@ -409,6 +415,68 @@ pub(super) fn servers(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
         }
         _ => mode,
     })
+}
+
+/// The Server Lobby (#773) with made-up lobbies and players (no socket opens): connecting (`server_lobby_connecting`),
+/// entered with nothing in it (`server_lobby_empty`), twenty lobbies with the selection low in the list
+/// (`server_lobby_list`), the players page (`server_lobby_players`) and an empty one (`server_lobby_players_empty`), and
+/// a server that could not be entered (`server_lobby_failed`).
+pub(super) fn server_lobby(_game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    use ob_menus::frontend::screens::{HubGame, HubPlayer, HubState, HubWhere, LobbyMode, LobbyPage, PanelFocus, ServerLobby};
+    let at = shot_ms();
+    let mut s = ServerLobby::new(0.0);
+    s.panel.focus_since = lit_dialog_opened(at);
+    let screen = cx.screen;
+    if screen != "server_lobby_connecting" {
+        s.state = HubState::In;
+        s.ping_ms = Some(23);
+    }
+    if screen == "server_lobby_failed" {
+        s.state = HubState::Failed(ob_menus::frontend::online_text::fill("internet.unreachable", &[("why", "no answer")]));
+    }
+    let modes = [LobbyMode::Circuit, LobbyMode::Sprint, LobbyMode::Drag, LobbyMode::Drift, LobbyMode::StreetX];
+    let tracks = ["Resort Loop", "Bayview Run", "Beacon Hill", "City Center", "Airport Strip"];
+    if matches!(screen, "server_lobby_list" | "server_lobby_players") {
+        s.games = (0..20)
+            .map(|i| HubGame {
+                id: 100 + i as u32,
+                name: format!("Night {}", i + 1),
+                mode: modes[i % 5],
+                racers: 1 + (i % 4) as u8,
+                max_players: 4,
+                course: tracks[i % 5].into(),
+                locked: i % 4 == 1,
+                racing: i % 7 == 3,
+            })
+            .collect();
+        s.players = (0..7)
+            .map(|i| HubPlayer {
+                id: i,
+                name: ["Rook", "Juno", "Vex", "Mako", "Sable", "Dax", "Echo"][i as usize].into(),
+                at: match i % 4 {
+                    0 => HubWhere::InHub,
+                    1 => HubWhere::InGame(Some("Night 2".into())),
+                    2 => HubWhere::Racing(Some("Night 4".into())),
+                    _ => HubWhere::FreeRoam(1 + (i / 4) as u16),
+                },
+            })
+            .collect();
+        s.changed();
+    }
+    if screen == "server_lobby_list" {
+        s.panel.focus = PanelFocus::List;
+        s.panel.selected = 17;
+        s.changed();
+    }
+    if matches!(screen, "server_lobby_players" | "server_lobby_players_empty") {
+        s.set_page(LobbyPage::Players, 0.0);
+        s.panel.focus_since = lit_dialog_opened(at);
+        if screen == "server_lobby_players" {
+            s.panel.focus = PanelFocus::List;
+            s.panel.selected = 2;
+        }
+    }
+    Ok(Mode::Menu(Menu::ServerLobby(Box::new(s))))
 }
 
 /// The LAN tab's lobby (online play on, #747): searching (`lan_lobby`), nothing found (`lan_lobby_empty`), a list with

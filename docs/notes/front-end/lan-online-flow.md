@@ -363,3 +363,24 @@ xdotool, shots through the session's window; nothing was audible.
   about every 3 s, the server ping 20 s / 30 s (`server.cfg`).
 - Return path: after results, after quitting a race and after a lost connection, every player lands in the
   **LAN Lobby** through "Connecting to lobby...", never in the game room.
+
+## Server Lobby (#773): the shared list-and-panel component
+
+The Server Lobby hub screen (`crates/ob-menus/src/frontend/screens/server_lobby.rs`) is drawn in the lobby's package
+(`PC_OL_Lobby`) by one shared component, `screens/list_panel.rs`: the focus, selection, window, keys and mouse hooks of
+"four buttons above a list" (`ListPanel`) and one function that draws the rows, the band, the lock, the scroll bar, the
+counters and the headers (`panel_quads` with a `PanelView`). Nothing in it is specific to the server.
+
+- **Everything about the hub screen is inferred**: the original has no server lobby. Its look is the LAN lobby's (frame 06).
+  The buttons read Create lobby, Join, Free roam and a page switch (Players / Lobbies); the panels share the list, the two
+  counters (Players Online, Games Created) stay in view. An empty lobbies list says "No open lobbies." / "Create lobby.".
+  The players page shows name, status (In the lobby, In a lobby, Racing, Free roam) and where (the lobby's name, or the
+  world instance). Back is Logoff (the main menu).
+- **#777 (the LAN tab on the component)**: `LanLobby` and `Servers` keep their own copies of the focus and list logic from
+  before the component. Moving them over replaces their `focus` / `selected` / `top` / `key` / `hover_*` / `step` with a
+  `ListPanel` field and their `quads` body with a `PanelView` (rows are `PanelRow`s: five cells and a lock); the package,
+  the rows and the look do not change, and the existing tests keep their assertions.
+- **The connection** (`src/bin/game/menus/server_lobby.rs`) lives only while the screen is up (`GameAsk::Hub`: the greeting,
+  then `EnterHub`), and is dropped for Create lobby, Join and the room, which use the lobby server's existing game flow
+  (`lan_create_open`, `lan_server_go`) over a `LanLobby` that carries the hub screen (`LanLobby::hub`) so Back and the
+  room's end return to it. Invites and Free roam (#771) are not on the screen yet.

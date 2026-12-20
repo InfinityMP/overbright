@@ -107,6 +107,9 @@ pub enum GameAsk {
     Create { setup: LobbySetup },
     /// Join a lobby game by its number in the list or its join code ([`ClientMsg::JoinGame`]).
     Join { target: GameTarget },
+    /// Enter the server's Server Lobby ([`ClientMsg::EnterHub`], #772): presence, the pushed lobby list and invites;
+    /// the connection stays outside any room, so a game can still be made or joined on it with [`Client::send`].
+    Hub,
 }
 
 /// A room code joined through a meeting server.
@@ -642,6 +645,10 @@ async fn run(
                                                 Some(GameAsk::Create { setup }) => ClientMsg::CreateGame {
                                                     profile: join.profile().clone(),
                                                     setup: setup.clone(),
+                                                    features: take,
+                                                },
+                                                Some(GameAsk::Hub) => ClientMsg::EnterHub {
+                                                    profile: join.profile().clone(),
                                                     features: take,
                                                 },
                                                 Some(GameAsk::Join { target }) => ClientMsg::JoinGame {

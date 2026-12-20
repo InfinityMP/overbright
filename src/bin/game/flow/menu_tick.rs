@@ -57,6 +57,9 @@ impl Game {
         if matches!(self.mode, Mode::Menu(Menu::OnlineServer(_))) {
             self.online_server_poll();
         }
+        if matches!(self.mode, Mode::Menu(Menu::ServerLobby(_))) || self.online_play.hub.is_some() {
+            self.server_lobby_tick();
+        }
         if self.online_play.servers_refresh.is_some() {
             self.servers_poll();
         }
