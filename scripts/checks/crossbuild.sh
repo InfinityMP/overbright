@@ -107,7 +107,7 @@ TR=$(date +%s)
 # The runs under the home mask (the player's own folders hidden; nothing may be written there).
 "$HERE/home_mask.sh" run "$O/home-mask" python3 -I "$HERE/crossbuild.py" run "$O" "$REPO" glibc="$GLIBC" musl="$MUSL" windows="$WIN@wine" > "$O/runs.txt" 2>&1; RRC=$?
 "$HERE/home_mask.sh" verify "$O/home-mask" > "$O/home-mask.txt" 2>&1 || { cat "$O/home-mask.txt"; echo "FAIL: crossbuild: the runs wrote to the player's folders"; RRC=1; }
-grep -E '^(FAIL|crossbuild runs)' "$O/runs.txt"
+grep -E '^(FAIL|NOTE|crossbuild runs)' "$O/runs.txt"
 OB_CROSSBUILD_REPO=$REPO python3 -I "$HERE/crossbuild.py" compare "$O" glibc musl windows > "$O/compare.txt" 2>&1; CRC=$?
 grep -E '^FAIL' "$O/compare.txt" | head -20
 LAST=$(tail -1 "$O/compare.txt")

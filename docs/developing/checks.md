@@ -797,6 +797,13 @@ second world in the same process would start from the first one's counters.
 Every build must give every run every tick's two hashes and the end equal to the `glibc` build's; the first tick
 that differs is named with its column.
 
+A run counts when its test printed `test result: ok. 1 passed` and its table ends in the `end` line, with exit
+status 0 or SIGKILL (-9, `crossbuild.py judge`). A run that has finished both and is then killed from outside while
+the process exits (seen once in some thousands of Wine runs at high load; the gate's tools and the kernel's OOM
+killer did not send it) is reported as a `NOTE:` line and counted: the kill changes neither the verdict nor the
+table. A kill before the verdict or the `end` line, any other status and a failed test fail the run. The self-check
+covers each case.
+
 **The symbol check.** In the `glibc` runner, every reference to a C library math function whose last bit differs
 between libraries (`sin cos tan asin acos atan atan2` and the hyperbolic ones, `exp exp2 exp10 expm1 log log2 log10
 log1p pow cbrt hypot sincos fma erf erfc lgamma tgamma`, each with its `f` form, and the compiler's `__powisf2` /
