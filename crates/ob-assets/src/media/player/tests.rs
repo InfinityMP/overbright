@@ -4,7 +4,7 @@ use crate::media::audio::tests::{fixture, rng, tone_share};
 use crate::media::av1::tests::{COLORS, near, pixel};
 
 fn opts() -> Options {
-    Options { threads: 2, frame_delay: 1, limits: Limits::MOVIE, stall: STALL_LIMIT }
+    Options { threads: 2, frame_delay: 1, limits: Limits::MOVIE, stall: STALL_LIMIT, open: STALL_LIMIT }
 }
 
 /// The index of the frame shown, read from the left half's colour (-1 when none matches).
@@ -264,7 +264,10 @@ impl PictureSource for Stub {
 fn stubbed(fault: Fault, stall_ms: u64) -> (Res<Av1Movie>, Arc<Flag>) {
     let release = Arc::new(Flag::new(false));
     let r2 = release.clone();
-    let o = Options { stall: Duration::from_millis(stall_ms), ..opts() };
+    // The stall limit is for the hung step alone; the open of a healthy movie waits as long as a starved machine needs
+    // (it must not race the limit), and only a decoder that hangs before the first picture is given the short one.
+    let open = if matches!(fault, Fault::Hang(0)) { Duration::from_millis(stall_ms) } else { Duration::from_secs(60) };
+    let o = Options { stall: Duration::from_millis(stall_ms), open, ..opts() };
     let make: MakeSource = Box::new(move |cfg| Ok(Box::new(Stub { real: Decoder::new(cfg, true)?, fault, n: 0, release: r2, inside: false }) as Box<dyn PictureSource>));
     (Av1Movie::open_bytes_with(fixture("bars.ivf"), &o, make), release)
 }
@@ -316,11 +319,20 @@ fn a_decoder_that_never_returns_ends_the_movie_as_broken_and_nothing_waits_for_i
 }
 
 #[test]
+fn time_limits_are_told_in_seconds_from_one_second_and_milliseconds_below() {
+    assert_eq!(show_limit(Duration::from_secs(10)), "10 seconds");
+    assert_eq!(show_limit(Duration::from_millis(1500)), "2 seconds");
+    assert_eq!(show_limit(Duration::from_millis(300)), "300 ms");
+}
+
+#[test]
 fn a_decoder_that_hangs_before_the_first_picture_is_no_movie() {
     let (m, release) = stubbed(Fault::Hang(0), 100);
     let t0 = Instant::now();
     let e = m.err().expect("no first picture");
     assert!(e.contains("does not answer"), "{e}");
+    // A sub-second limit is told in milliseconds, never as "0 seconds".
+    assert!(e.contains("in 100 ms"), "{e}");
     assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
     release.store(true, Ordering::Release);
 }

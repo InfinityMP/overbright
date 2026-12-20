@@ -34,6 +34,11 @@ const AUDIO_AHEAD: f64 = 3.0;
 /// plays; a decoder that does not return does not.
 pub const STALL_LIMIT: Duration = Duration::from_secs(10);
 
+/// A time limit for a message: whole seconds from one second up, milliseconds below (never "0 seconds").
+fn show_limit(d: Duration) -> String {
+    if d >= Duration::from_secs(1) { format!("{} seconds", d.as_secs_f64().round()) } else { format!("{} ms", d.as_millis()) }
+}
+
 /// The decoding options.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -42,13 +47,16 @@ pub struct Options {
     pub limits: Limits,
     /// See [`STALL_LIMIT`] (the tests use a short one).
     pub stall: Duration,
+    /// How long the open waits for the first picture (the worker's start, the stream's facts, the first decode). It is a
+    /// limit of its own so that a sub-second stall limit (tests, the developer harness) never makes a healthy open race it.
+    pub open: Duration,
 }
 
 impl Default for Options {
     fn default() -> Options {
         // Half the cores (2..8): the game's own threads need the rest.
         let cpus = std::thread::available_parallelism().map_or(4, |n| n.get());
-        Options { threads: (cpus / 2).clamp(2, 8) as i32, frame_delay: (cpus / 2).clamp(2, 8) as i32, limits: Limits::MOVIE, stall: STALL_LIMIT }
+        Options { threads: (cpus / 2).clamp(2, 8) as i32, frame_delay: (cpus / 2).clamp(2, 8) as i32, limits: Limits::MOVIE, stall: STALL_LIMIT, open: STALL_LIMIT }
     }
 }
 
@@ -285,7 +293,7 @@ impl Av1Movie {
         if !wait {
             return Ok(m);
         }
-        match irx.recv_timeout(opts.stall.max(Duration::from_millis(100))) {
+        match irx.recv_timeout(opts.open.max(Duration::from_millis(100))) {
             Ok(Ok((layout, matrix, full, bits, audio))) => {
                 m.info.layout = layout;
                 m.info.matrix = matrix;
@@ -294,7 +302,7 @@ impl Av1Movie {
                 m.info.audio = audio;
             }
             Ok(Err(e)) => return Err(e),
-            Err(_) => return Err(format!("the first picture did not decode in {} seconds (the decoder does not answer)", opts.stall.as_secs_f64().round())),
+            Err(_) => return Err(format!("the first picture did not decode in {} (the decoder does not answer)", show_limit(opts.open.max(Duration::from_millis(100))))),
         }
         Ok(m)
     }
@@ -479,6 +487,7 @@ fn dev_fault(opts: &Options) -> Option<((bool, usize), Options)> {
     let mut o = *opts;
     if let Some(ms) = std::env::var("NFSU2_DEV_MOVIE_STALL_MS").ok().and_then(|m| m.parse().ok()) {
         o.stall = Duration::from_millis(ms);
+        o.open = o.stall;
     }
     Some(((kind == "hang", n), o))
 }
