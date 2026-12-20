@@ -304,6 +304,35 @@ impl Validate for ClientMsg {
                 profile.validate()
             }
             ClientMsg::TrafficGive { cars, .. } => shared_cars_ok(cars, TRAFFIC_GIVE),
+            ClientMsg::Challenge { race, .. } => race.validate(),
+            ClientMsg::ChallengeAnswer { challenge: 0, .. } | ClientMsg::ChallengeWithdraw { challenge: 0 } => {
+                Err("challenge 0")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Validate for ChallengeRace {
+    fn validate(&self) -> Result<(), &'static str> {
+        // The native Quick Race's rows: 1 to 10 laps for the lapped modes, one for the others.
+        let laps = if self.mode.lapped() { 1..=LOBBY_MAX_LAPS } else { 1..=1 };
+        if !laps.contains(&self.laps) {
+            return Err("laps");
+        }
+        Ok(())
+    }
+}
+
+impl Validate for ChallengeEvent {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            ChallengeEvent::Sent { challenge: 0, .. }
+            | ChallengeEvent::Offered { challenge: 0, .. }
+            | ChallengeEvent::Accepted { challenge: 0 }
+            | ChallengeEvent::Ended { challenge: 0, .. }
+            | ChallengeEvent::Result { challenge: 0, .. } => Err("challenge 0"),
+            ChallengeEvent::Sent { race, .. } | ChallengeEvent::Offered { race, .. } => race.validate(),
             _ => Ok(()),
         }
     }
@@ -625,6 +654,7 @@ impl Validate for ServerMsg {
             ServerMsg::Lobbies(l) => l.validate(),
             ServerMsg::Invited(i) => i.game.validate(),
             ServerMsg::HubRefused(RefuseReason::Other(s)) => reason_text(s),
+            ServerMsg::Challenge(e) => e.validate(),
             ServerMsg::Worlds { capacity, instances } => {
                 if *capacity == 0 {
                     return Err("capacity");

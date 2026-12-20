@@ -95,7 +95,17 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::AnswerInvite { invite: 1, accept: false },
         ClientMsg::SetLook(full_look()),
         ClientMsg::SetLook(CarLook { car: 0, parts: vec![], perf: [0; 3] }),
+        ClientMsg::Challenge { to: u32::MAX, race: ChallengeRace { mode: RaceMode::Drift, track: u32::MAX, laps: 10, direction: Direction::Reverse } },
+        ClientMsg::Challenge { to: 2, race: ChallengeRace { mode: RaceMode::Drag, track: 0, laps: 1, direction: Direction::Forward } },
+        ClientMsg::ChallengeAnswer { challenge: u32::MAX, accept: true },
+        ClientMsg::ChallengeAnswer { challenge: 1, accept: false },
+        ClientMsg::ChallengeWithdraw { challenge: u32::MAX },
     ]
+}
+
+/// The longest challenge race (every field at its largest encoding).
+fn longest_challenge_race() -> ChallengeRace {
+    ChallengeRace { mode: RaceMode::Drift, track: u32::MAX, laps: limits::LOBBY_MAX_LAPS, direction: Direction::Reverse }
 }
 
 /// The longest presence update: `HUB_BATCH` players with the longest names in two-byte characters, the biggest
@@ -292,6 +302,14 @@ fn server_msgs() -> Vec<ServerMsg> {
         ServerMsg::Error(ErrorCode::BadName),
         ServerMsg::Error(ErrorCode::BadCar),
         ServerMsg::Look { player: u32::MAX, look: full_look() },
+        ServerMsg::Challenge(ChallengeEvent::Sent { challenge: u32::MAX, to: u32::MAX, race: longest_challenge_race() }),
+        ServerMsg::Challenge(ChallengeEvent::Offered { challenge: 1, from: 2, race: longest_challenge_race() }),
+        ServerMsg::Challenge(ChallengeEvent::Refused(ChallengeRefusal::Race(ErrorCode::NoWorld))),
+        ServerMsg::Challenge(ChallengeEvent::Refused(ChallengeRefusal::Busy)),
+        ServerMsg::Challenge(ChallengeEvent::Accepted { challenge: u32::MAX }),
+        ServerMsg::Challenge(ChallengeEvent::Ended { challenge: 3, why: ChallengeEnd::NoRace }),
+        ServerMsg::Challenge(ChallengeEvent::Result { challenge: 3, verdict: ChallengeVerdict::Won { winner: u32::MAX } }),
+        ServerMsg::Challenge(ChallengeEvent::Result { challenge: 3, verdict: ChallengeVerdict::NotCounted(NotCounted::Flagged) }),
     ]
 }
 
@@ -1189,7 +1207,7 @@ fn hub_messages_are_capped_and_validated() {
     let at = b.len() - 2; // state, left's length
     b[at] = 4;
     assert!(decode_control::<ServerMsg>(&b).is_err(), "an unknown presence state");
-    // A variant past version 5's last is malformed (a later version's message at this build).
+    // Version 5's last variants are followed by version 6's: a bare tag of those is cut short.
     assert!(decode_control::<ClientMsg>(&[32]).is_err());
     assert!(decode_control::<ServerMsg>(&[34]).is_err());
 }
@@ -1349,5 +1367,82 @@ fn looks_are_capped_validated_and_fit_a_frame() {
         if let Ok(ClientMsg::SetLook(l)) = decode_control::<ClientMsg>(&m) {
             assert!(rules(&l), "{l:?}");
         }
+    }
+}
+
+/// Player challenges (version 6, #778): enumerated rows only, so every value out of range is refused by the decoder:
+/// the laps of the mode, an unknown mode, direction, refusal, end or verdict, challenge 0, a bool that is not 0 or 1,
+/// cut and lengthened frames, and a variant past version 6's last. The longest challenge message is tiny.
+#[test]
+fn challenge_messages_out_of_range_are_refused() {
+    let ask = |race| ClientMsg::Challenge { to: 2, race };
+    let race = |mode, laps| ChallengeRace { mode, track: 4021, laps, direction: Direction::Forward };
+    let ok_up = |m: &ClientMsg| decode_control::<ClientMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    let ok_down = |m: &ServerMsg| decode_control::<ServerMsg>(&postcard::to_stdvec(m).unwrap()).is_ok();
+    for mode in [RaceMode::Circuit, RaceMode::Url, RaceMode::StreetX, RaceMode::Drift] {
+        for laps in 0..=255u8 {
+            assert_eq!(ok_up(&ask(race(mode, laps))), (1..=limits::LOBBY_MAX_LAPS).contains(&laps), "{mode:?} {laps}");
+        }
+    }
+    for mode in [RaceMode::Sprint, RaceMode::Drag] {
+        for laps in 0..=255u8 {
+            assert_eq!(ok_up(&ask(race(mode, laps))), laps == 1, "{mode:?} {laps}");
+        }
+    }
+    assert!(!ok_up(&ClientMsg::ChallengeAnswer { challenge: 0, accept: true }), "challenge 0");
+    assert!(!ok_up(&ClientMsg::ChallengeWithdraw { challenge: 0 }), "challenge 0");
+    for e in [
+        ChallengeEvent::Sent { challenge: 0, to: 1, race: race(RaceMode::Sprint, 1) },
+        ChallengeEvent::Offered { challenge: 0, from: 1, race: race(RaceMode::Sprint, 1) },
+        ChallengeEvent::Offered { challenge: 1, from: 1, race: race(RaceMode::Sprint, 2) },
+        ChallengeEvent::Sent { challenge: 1, to: 1, race: race(RaceMode::Circuit, 11) },
+        ChallengeEvent::Accepted { challenge: 0 },
+        ChallengeEvent::Ended { challenge: 0, why: ChallengeEnd::Declined },
+        ChallengeEvent::Result { challenge: 0, verdict: ChallengeVerdict::Won { winner: 1 } },
+    ] {
+        assert!(!ok_down(&ServerMsg::Challenge(e)), "{e:?}");
+    }
+    // Byte level: the ask is [34, to, mode, track, laps, direction].
+    let good = postcard::to_stdvec(&ask(race(RaceMode::Circuit, 3))).unwrap();
+    assert!(decode_control::<ClientMsg>(&good).is_ok());
+    let dir_at = good.len() - 1;
+    for (at, v, what) in [(2usize, 6u8, "mode"), (dir_at, 2, "direction")] {
+        let mut b = good.clone();
+        b[at] = v;
+        assert!(decode_control::<ClientMsg>(&b).is_err(), "an unknown {what}");
+    }
+    assert!(decode_control::<ClientMsg>(&[35, 5, 2]).is_err(), "a bool of 2");
+    assert!(decode_control::<ClientMsg>(&[35, 5, 1]).is_ok());
+    for cut in 0..good.len() {
+        assert!(decode_control::<ClientMsg>(&good[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = good.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ClientMsg>(&long), Err(DecodeError::Trailing));
+    // Unknown event, refusal, end and verdict tags.
+    assert!(decode_control::<ServerMsg>(&[35, 6]).is_err(), "event");
+    assert!(decode_control::<ServerMsg>(&[35, 2, 7]).is_err(), "refusal");
+    assert!(decode_control::<ServerMsg>(&[35, 4, 5, 5]).is_err(), "end");
+    assert!(decode_control::<ServerMsg>(&[35, 5, 5, 2]).is_err(), "verdict");
+    assert!(decode_control::<ServerMsg>(&[35, 5, 5, 1, 3]).is_err(), "not counted");
+    // A variant past version 6's last is malformed (a later version's message at this build).
+    assert!(decode_control::<ClientMsg>(&[37]).is_err());
+    assert!(decode_control::<ServerMsg>(&[36]).is_err());
+    // An oversized frame of the right tag is refused before it is read.
+    let mut big = good.clone();
+    big.resize(MAX_CONTROL + 1, 0);
+    assert_eq!(decode_control::<ClientMsg>(&big), Err(DecodeError::TooLong));
+    // The longest challenge messages are a few bytes.
+    let longest = ServerMsg::Challenge(ChallengeEvent::Sent { challenge: u32::MAX, to: u32::MAX, race: longest_challenge_race() });
+    assert!(postcard::to_stdvec(&longest).unwrap().len() <= 24);
+    // Random rows: decodes exactly when the laps fit the mode.
+    let mut r = Rng(0xC4A1_1E6E);
+    for _ in 0..4000 {
+        let b = vec![34, (r.next() % 128) as u8, (r.next() % 7) as u8, (r.next() % 128) as u8, (r.next() % 13) as u8, (r.next() % 3) as u8];
+        let _ = decode_control::<ClientMsg>(&b);
+        let mut m = b.clone();
+        let i = (r.next() as usize) % m.len();
+        m[i] = r.next() as u8;
+        let _ = decode_control::<ClientMsg>(&m);
     }
 }

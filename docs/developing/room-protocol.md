@@ -20,12 +20,12 @@ is `crates/ob-net/src/pake.rs`.
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
-| 6 | 0.15 | `overbright/1` | sha256:4d9e7e30ff4db80d82cb080c79a2513694b119cbd1ee7ea77dc8f32e1e090e87 |
+| 6 | 0.15 | `overbright/1` | sha256:cc1a05de931c861f4a2bfb97990e62a0f092f7b1ce0c388df6c6b13681eb0e57 |
 
 Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
 Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
 Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
-race, #787; tuned cars, #791). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
+race, #787; tuned cars, #791; player challenges, #778). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
 `version_5_vectors_are_byte_identical` check their digests against their rows.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
@@ -63,10 +63,12 @@ and its bytes, in the test's order).
 | `TRAFFIC` | 16 | version 5: shared traffic in free roam (#864, below) |
 | `HUB` | 32 | version 5: the Server Lobby: presence, the pushed list of lobby games and invites (#772, below) |
 | `CAR_LOOK` | 64 | version 6: each player says how its tuned car looks and the room is told (#791) |
+| `CHALLENGES` | 128 | version 6: players challenge each other to two-player races (#778, below) |
 
-`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`
-and `CAR_LOOK`; each feature's change
-sets its bit. A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
+`features::THIS_BUILD` is the bits this build has: `SERVER_QUERY`, `CHAT`, `GAME_ROOMS`, `WORLD`, `TRAFFIC`, `HUB`,
+`CAR_LOOK` and `CHALLENGES`; each feature's change sets its bit. A server offers `CHALLENGES` unless its operator turns
+it off (`ServerConfig::challenges`, `ob-server --no-challenges`); a client takes it only when its game asks
+(`ClientOptions::challenges`, off until the challenge popup, #779, is built). A server offers `GAME_ROOMS` only when its operator turns game rooms on (`ServerConfig::game_rooms`,
 `ob-server --game-rooms`), and `WORLD` only when it runs the shared world (`ServerConfig::world`, `ob-server --world`); a
 game that hosts offers neither. The server-info query's answer says the bits the server offers. A server run
 with `--no-query` does not offer `SERVER_QUERY` and does not answer the query. A server offers chat unless its operator turned it off
@@ -130,6 +132,29 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
 - Tuned cars (#791), after the career event's: `ClientMsg::SetLook(CarLook)` (33), `ServerMsg::Look { player, look }`
   (34); the types `CarLook` and `LookPart`; the limits `MAX_LOOK_PARTS` and `MAX_PERF_ID`; the feature bit `CAR_LOOK`
   (64). Rules: "Tuned cars" below.
+- Player challenges (#778), after the tuned cars': `ClientMsg::Challenge { to, race }` (34), `ChallengeAnswer {
+  challenge, accept }` (35), `ChallengeWithdraw { challenge }` (36); `ServerMsg::Challenge(ChallengeEvent)` (35); the types `ChallengeRace`, `Direction`,
+  `ChallengeEvent`, `ChallengeRefusal`, `ChallengeEnd`, `ChallengeVerdict`, `NotCounted`; the feature bit
+  `CHALLENGES` (128). All appended after version 5's last variants; every version 5 message keeps its bytes. Rules:
+  "Player challenges" below.
+- A version 5 build (0.14) is refused at the hello with the version refusal every version keeps: "This game is older
+  than the server (online version 5 here, 6 there): update Overbright to play with it."; this build at a version 5
+  server says "The server is older than this game (online version 5 there, 6 here): ...".
+
+### Numbers reserved for version 6
+
+Branches built on other masters pick "the next free" numbers and collide when they land. These numbers are held for
+changes that have not landed yet; a change takes exactly its reserved numbers, and nothing else may use them
+(`reserved_numbers_are_free` in `tests/room_spec.rs` checks that no variant or feature bit of this build is one of
+them; when a change lands, its rows leave this table and its numbers move to the list above).
+
+| Reserved | Number | For |
+|---|---|---|
+| `ClientMsg` | 37 | `ChatReport { player }`, a chat report (#761) |
+| feature bit | 256 | `REPORT`, chat reports (#761) |
+| `ClientMsg` | 38 | one server for the lobby and the boards (#991) |
+| `ServerMsg` | 36 | one server for the lobby and the boards (#991) |
+| feature bit | 512 | one server for the lobby and the boards (#991) |
 
 ## Transport and framing
 
@@ -661,6 +686,59 @@ The server's own lobby: who is on the server and what each is doing, the lobby g
   the schema check covers the new messages.
 - **Privacy.** The server logs a member's number when it enters, never its address; a code is never in an invite.
 
+## Player challenges (version 6, the `CHALLENGES` feature bit, #778)
+
+A player challenges another player of its room (a host's room or a game room) or of its world instance to a
+two-player race; the other one sees the original's challenge popup (#779) and accepts or declines. Code:
+`crates/ob-server/src/challenge.rs`; tests: `crates/ob-server/tests/challenge.rs` (the Hub), the vectors below and
+`challenge_messages_out_of_range_are_refused` in `tests/fuzz.rs`.
+
+- **No text.** `ChallengeRace { mode, track, laps, direction }`: the rows of the popup, each enumerated. `mode` is a
+  `RaceMode`, `track` the game's own track number (a receiver refuses one its data does not have), `laps` 1 to 10
+  for the lapped modes (Circuit, URL, Street X, Drift) and exactly 1 for Sprint and Drag (the decoder refuses
+  anything else), `direction` `Forward` or `Reverse`. Players are named by their numbers in the room state or the
+  world updates; nothing the other side types reaches a screen.
+- **Both sides.** Used only when the server offers `CHALLENGES` and both players' joins took it; else
+  `Refused(Off)`, to the sender only.
+- **The ask.** `Challenge { to, race }`. The server takes it from the player's lobby allowance (`TooFast` past it: each
+  ask makes a popup for somebody else) and refuses it, to the sender only, when `to` is the sender (`Yourself`), not in
+  the sender's room or instance (`NoSuchPlayer`), the sender is busy (`Pending`: not in free roam or its pause, in a
+  race, or with a challenge open, sent or offered), the other one is busy (`Busy`, the same test), or the race is not
+  one the server's track data runs (`Race(TrackNotInstalled | TrackNotForMode | BadRace)`, as a staged race is
+  checked). Else the challenge gets a number (from 1, counting up, never 0, not reused while the server runs) and the
+  sender gets `Sent { challenge, to, race }`, the other one `Offered { challenge, from, race }`.
+- **The answer.** `ChallengeAnswer { challenge, accept }` from the challenged player only (it names no player; an
+  answer to another player's challenge or to one that is over is dropped: its end was sent). Decline:
+  `Ended { challenge, Declined }` to both. Accept: when both are still free and together, `Accepted { challenge }`
+  to both, then the race's `RaceEvent::Load { setup, racers }` to the two of them only (the setup is the race's mode,
+  track and laps, with `race_options::REVERSE` for `Reverse`); else `Ended { challenge, NoRace }`.
+- **The end of an open challenge.** `ChallengeWithdraw { challenge }` from the challenger: `Ended { Withdrawn }` to
+  both. No answer within `challenge_expiry_us` (20 s): `Ended { Expired }` to both, on the server's first tick at or
+  after it. A player that leaves or drops: `Ended { Left }` to the other one.
+- **The race.** An accepted challenge runs as a race of its own beside the room's or the world's free roam (two at once
+  in one world instance too): the room's race flow for the two of them only (`RaceReady`, the server's
+  `Countdown { go_at_us }`, `FinishReport` and `DidNotFinish` with the same checks a room race has, the load time-out,
+  the stragglers' time-out, `Results`), sent to the two only. A racer's `RaceReady`, `FinishReport` and
+  `DidNotFinish` go to its challenge race, in a world too. A challenge racer is not loaded into its room's race (it
+  sits it out as `Racing`) and cannot be challenged. Nobody loading it, or both leaving before the green, ends it
+  with `RaceEvent::Aborted` and `Ended { NoRace }`.
+- **The result rule: the server must have seen both cars race.** After the results both get `Result { challenge,
+  verdict }`. The verdict is `Won { winner }` (the first finisher of the results) only when the server saw both cars
+  race: from each racer, while the race ran and before its own race ended, at least `challenge_seen_poses` (30) poses
+  taken by the pose rate limit, from the first to the last of them at least `challenge_seen_us` (5 s, or half of the
+  racer's own race when that was shorter: a drag), and at least `challenge_seen_m` (100 m) of positions the
+  plausibility watch checked (`plausible.rs`: speed, jumps and resets are held against the server's own clock).
+  Else `NotCounted(NotSeen)`. With both seen: `NotCounted(Flagged)` when the watch or the finish check doubted a racer
+  (a forged finish is also `Error(BadFinish)` and a strike, as in a room), `NotCounted(NoFinish)` when nobody
+  finished. A racer that left, sent no poses or stood still was not seen, whoever finished.
+- **Any frame rate.** Every time the rule reads is the server's own clock; a game paces its poses to the server's
+  rate (`pose_hz`) whatever its frame rate and releases the start and its finish on its fixed 1/60 s step, so the same
+  race gives the same results and verdict at 30, 60, 120 and 200 fps (`the_verdict_is_the_same_at_any_frame_rate`).
+- **Trust.** The server decides everything: the ask's rules, the expiry, who races, the times, the verdict. A client
+  can only refuse its own challenges or race badly; it cannot answer for another player, start a race for others, or
+  make a result count without the server seeing both cars.
+- **Online off** is native: no socket, nothing of this reachable.
+
 ## The join code's lockout
 
 The room code's secret is proven with SPAKE2 (`pake.rs`); the host counts every try. An address with 3 wrong tries
@@ -989,3 +1067,35 @@ Version 6 (tuned cars, #791), after the career event's vectors:
 | `up-set-look` | 16 | `21ac02020ccdf8acd1013f8101050008` |
 | `up-set-look-stock` | 6 | `210700000000` |
 | `down-look` | 18 | `22ac02ac02020ccdf8acd1013f8101050008` |
+
+Version 6 (player challenges, #778), after the tuned cars' vectors:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-hello-v6` | 5 | `0006026f62` |
+| `down-hello-v6` | 9 | `0006c096b1021e8001` |
+| `refused-version-v6` | 3 | `020006` |
+| `up-challenge` | 8 | `22ac0201b51f0301` |
+| `up-challenge-drag` | 6 | `220204070100` |
+| `up-challenge-accept` | 3 | `230501` |
+| `up-challenge-decline` | 3 | `230500` |
+| `up-challenge-withdraw` | 2 | `2405` |
+| `down-challenge-sent` | 10 | `230005ac0201b51f0301` |
+| `down-challenge-offered` | 9 | `2301050201b51f0301` |
+| `down-challenge-accepted` | 3 | `230305` |
+| `challenge-result-won` | 6 | `23050500ac02` |
+| `challenge-refused-off` | 3 | `230200` |
+| `challenge-refused-no-such-player` | 3 | `230201` |
+| `challenge-refused-yourself` | 3 | `230202` |
+| `challenge-refused-busy` | 3 | `230203` |
+| `challenge-refused-pending` | 3 | `230204` |
+| `challenge-refused-too-fast` | 3 | `230205` |
+| `challenge-refused-race` | 4 | `2302060d` |
+| `challenge-ended-declined` | 4 | `23040500` |
+| `challenge-ended-withdrawn` | 4 | `23040501` |
+| `challenge-ended-expired` | 4 | `23040502` |
+| `challenge-ended-left` | 4 | `23040503` |
+| `challenge-ended-no-race` | 4 | `23040504` |
+| `challenge-result-not-seen` | 5 | `2305050100` |
+| `challenge-result-no-finish` | 5 | `2305050101` |
+| `challenge-result-flagged` | 5 | `2305050102` |

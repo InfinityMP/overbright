@@ -292,7 +292,10 @@ impl Hub {
             | ClientMsg::TrafficGive { .. }
             | ClientMsg::EnterHub { .. }
             | ClientMsg::Invite { .. }
-            | ClientMsg::AnswerInvite { .. } => unreachable!("handled before"),
+            | ClientMsg::AnswerInvite { .. }
+            | ClientMsg::Challenge { .. }
+            | ClientMsg::ChallengeAnswer { .. }
+            | ClientMsg::ChallengeWithdraw { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
             | ClientMsg::PickCareerRace { .. }
             | ClientMsg::RaceReady

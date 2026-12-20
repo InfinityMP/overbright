@@ -87,6 +87,9 @@ pub struct ClientOptions {
     /// Take shared traffic ([`features::TRAFFIC`], #864) when the server offers it. Off by default: a game that runs
     /// free roam's traffic asks for it (a client without a world would be grouped and run no cars for the others).
     pub traffic: bool,
+    /// Take player challenges ([`features::CHALLENGES`], version 6, #778) when the server offers them. Off by default:
+    /// a game asks for them when it shows the challenge popup.
+    pub challenges: bool,
     /// The key to chat under (its proof for this connection is sent after the join). `None`: a key made for this
     /// client alone, in memory, so mutes and bans by key last only as long as the client.
     pub chat_key: Option<Arc<crate::player_key::PlayerKey>>,
@@ -126,7 +129,7 @@ pub struct Meet {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, chat_key: None, games: None }
+        Self { build: String::new(), link: None, connect_timeout: crate::CONNECT_TIMEOUT, relay: None, meet: None, reach: None, pin: None, chat: false, traffic: false, challenges: false, chat_key: None, games: None }
     }
 }
 
@@ -645,6 +648,9 @@ async fn run(
                                             }
                                             if !opts.traffic {
                                                 take &= !features::TRAFFIC;
+                                            }
+                                            if !opts.challenges {
+                                                take &= !features::CHALLENGES;
                                             }
                                             sh.server_features.store(*offered, Ordering::Relaxed);
                                             sh.features.store(take & *offered, Ordering::Relaxed);
