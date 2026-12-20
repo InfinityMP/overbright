@@ -810,6 +810,36 @@ if rustup target list --installed 2> /dev/null | grep -qx wasm32-unknown-unknown
   expect fail wasm32-breaks wasm32 wasm32-breaks bad
 else echo "wasm32 cases: skipped (target not installed)"; fi
 
+# A build folder another cargo holds (a test build: cargo takes its lock for the whole build) must not make the web build
+# wait: wasm32.sh builds in a folder of its own. The lock is held here by flock on the very file cargo locks.
+wasm32_busy() {
+  local t="$O/$1"; rm -rf "$t"; mkdir -p "$t/src" "$t/target/debug"
+  printf '[package]\nname = "w"\nversion = "0.1.0"\nedition = "2021"\n' > "$t/Cargo.toml"
+  printf 'wasm w\n' > "$t/crate-layers.txt"; : > "$t/src/lib.rs"
+  (cd "$t" && CARGO_TARGET_DIR="$t/target" cargo generate-lockfile --offline > /dev/null 2>&1)
+  flock -x "$t/target/debug/.cargo-lock" sleep 300 & local holder=$!
+  sleep 1
+  CARGO_TARGET_DIR="$t/target" timeout 120 bash "$HERE/wasm32.sh" "$t" "$t/crate-layers.txt"; local rc=$?
+  kill "$holder" 2> /dev/null; return $rc
+}
+if rustup target list --installed 2> /dev/null | grep -qx wasm32-unknown-unknown; then
+  expect pass wasm32-busy-target wasm32_busy wasm32-busy-target
+fi
+
+# ---- guard.sh (a step's limit: wall seconds, or `cpu:N`: CPU seconds of its tree plus a no-progress stall) ----------
+GUARD="$HERE/guard.sh"
+expect pass guard-plain-ok "$GUARD" 30 true
+expect fail guard-plain-timeout "$GUARD" 2 sleep 30
+expect pass guard-cpu-ok "$GUARD" cpu:30 bash -c 'echo fine'
+expect fail guard-cpu-exit-passes-through "$GUARD" cpu:30 bash -c 'exit 7'
+expect fail guard-cpu-runaway env GUARD_POLL=1 "$GUARD" cpu:2 bash -c 'while :; do :; done'
+expect fail guard-cpu-runaway-child env GUARD_POLL=1 "$GUARD" cpu:2 bash -c '(while :; do :; done) & wait'
+expect fail guard-cpu-hang env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 sleep 60
+# stopped from outside (SIGSTOP) for longer than the stall: paused, not hung
+expect pass guard-cpu-paused-not-hung env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'sleep 1 & kill -STOP $!; sleep 9; kill -CONT $!; wait'
+# slow but alive (a starved compile: little CPU, steady progress) is not a failure, however long its wall time
+expect pass guard-cpu-slow-but-alive env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'for i in 1 2 3 4 5 6 7 8; do sleep 1; for ((k=0; k<200000; k++)); do :; done; done'
+
 # ---- cases of the maintainer's own release tools (selfcheck.d/*.sh, sourced here; not in public checkouts) -------
 rel_cases=0
 for f in "$HERE"/selfcheck.d/*.sh; do [ -f "$f" ] || continue; . "$f"; rel_cases=1; done

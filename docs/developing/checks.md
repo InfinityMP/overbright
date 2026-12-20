@@ -36,6 +36,7 @@ scripts/checks/stray_opens.sh [repo]            # the stray-open lint: no direct
 scripts/checks/docs_later.sh [repo]               # the deferral lint: every "comes later", "not yet", "planned", "(preview)" ... in README.md and the public docs (phrases: docs-later-phrases.txt; lab-record folders: docs-later-skip.txt) names an open issue (`#123` or an issues URL) in its list item, table row or paragraph, or is listed in docs-later-allow.txt (history or a state of the code; one line per wording); in fast and full
 scripts/checks/studio_checks.sh [repo] [part]    # Studio's dependency budget, lint and registry coverage ("Studio checks"; in fast and full)
 scripts/checks/wasm32.sh [repo]                  # the packages on crate-layers.txt's `wasm` line build for wasm32 (part of crate_layers.sh; WASM32_REQUIRED=1 fails where the target is missing)
+scripts/checks/guard.sh LIMIT CMD...                  # a step's limit: wall seconds, or `cpu:N` (CPU seconds of its tree + a no-progress stall; "Limits that load cannot trip")
 scripts/checks/crate_tests.sh [repo]                 # every crate's own unit tests, one crate at a time (`cargo test -p <crate> --lib`; catches tests that only pass with another crate's dev-harness unified in; run by hand and in the nightly set, not in fast)
 scripts/checks/soak_images.sh <game> <outdir> [runs]   # the gate's image dumps N times with one binary (run-to-run flakes; "Image soak")
 scripts/checks/memsoak.sh <game> <outdir>       # the memory soak: shops, car changes and races cycled, the held and the GPU memory must not grow ("Memory soak"; in full)
@@ -180,7 +181,15 @@ command that differs from its run line, a lane that died, or a lane step whose p
 The crate-layer check (`crate_layers.sh`) keeps its `cargo tree` outputs per hash of the manifests, the lock file,
 cargo's config and the toolchain (`<target folder>/crate-layers-cache`, `CRATE_LAYERS_CACHE=off`: none), and reads the
 shipped packages' features from one workspace tree (the per-package inverted trees only when that tree holds a
-`dev-harness` feature, to name the package); its limit is 300 s on a quiet machine, up to 900 s at load.
+`dev-harness` feature, to name the package). The web build (`wasm32.sh`) has a build folder of its own
+(`<target folder>/wasm32-check`, `WASM32_TARGET_DIR`): in the gate's folder it stood in line for cargo's build lock
+behind the test build, which took the whole of its limit at load although its result was fine.
+
+**Limits that load cannot trip.** A step that compiles (`crate_layers`, `release_features`) has a limit of CPU seconds
+of its process tree (`cpu:N`, `scripts/checks/guard.sh`), not wall seconds: at load 100 a 45 CPU-second compile takes
+a quarter of an hour, and failing it for that fails the machine, not the code. A runaway (a build script that never
+ends) hits the CPU limit; a hang (no CPU and no output for 15 minutes, `GUARD_STALL`) ends too; a starved but working
+tree is neither. The reason is in the step's log ("guard: …"). Steps without compile work keep a plain wall limit.
 
 gate.sh runs the parity part (base and new release builds, the online-off check against the base, perf.sh parity)
 beside checks.sh; its lines follow the checks' lines as before (`parity-part.out`), and a parity part that stops early
