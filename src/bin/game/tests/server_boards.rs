@@ -402,3 +402,89 @@ fn two_players_posting_times_see_the_same_board() {
     assert_ne!(mine[0], mine[1]);
     h.stop();
 }
+
+/// One server for lobby, world, challenges and rankings (#991): the Online tab's server is a lobby server with verified
+/// play on the same address; Challenges lists its trials from that address with the lobby's own certificate.
+fn one_server(trials: bool) -> (ob_server::ServerHandle, Option<ob_server::verified::VerifiedHandle>) {
+    let identity = ob_net::ServerIdentity::generate().unwrap();
+    let mut s = ob_server::Server::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+    s.discovery = None;
+    s.identity = Some(identity.clone());
+    let v = trials.then(|| {
+        let data = Arc::new(
+            ob_operator::OperatorData::load(ob_operator::OperatorCopy::open(&ob_core::game_root()).unwrap()).unwrap(),
+        );
+        let cfg = VpConfig { connect_burst: 1000, connects_per_minute: 60_000, ..VpConfig::default() };
+        let mut v = VerifiedServer::new(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0));
+        v.identity = Some(identity);
+        v.config = cfg;
+        v.trials = Some(ob_server::verified::Trials {
+            catalog: Catalog::from_operator(&data, [0x33; 32]),
+            config: Default::default(),
+            verifier: Arc::new(Never),
+        });
+        let (h, door) = v.start_beside(RunStore::in_memory(cfg.store).unwrap()).expect("verified play starts");
+        s.verified = Some(door);
+        h
+    });
+    (s.start().expect("server starts"), v)
+}
+
+fn lobby_link(h: &ob_server::ServerHandle, keys: &std::path::Path) -> ServerLink {
+    let mut cert = [0u8; 32];
+    cert[..ob_net::FINGERPRINT_LEN].copy_from_slice(&h.fingerprint());
+    let key = ob_net::player_key::KeyStore::new(keys.to_path_buf()).key_for(&cert).unwrap();
+    ServerLink { addr: h.local_addr(), cert, key: Some(Arc::new(key)) }
+}
+
+fn challenges_on(game: &mut Game, link: &ServerLink) {
+    online_main(game, Some(link.clone()));
+    let mut t = Trials::new(Config::for_link(link.addr, link.cert, "ANN", link.key.clone()));
+    t.from_online = true;
+    t.notice = crate::trials::notice::Notice::Agreed;
+    game.trials = Some(t);
+    game.act(Action::OnlineChallenges, MenuKind::OnlineMain).unwrap();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn challenges_work_against_the_lobby_servers_own_address() {
+    let (h, v) = one_server(true);
+    let keys = tmp("one");
+    let link = lobby_link(&h, &keys);
+    let mut game = Game::new().unwrap();
+    game.profile = None;
+    challenges_on(&mut game, &link);
+    pump_until(&mut game, "the list", |g| in_strip(g, MenuKind::Trials));
+    assert!(game.trials.as_ref().unwrap().listing.as_ref().unwrap().trials.iter().any(|t| t.daily));
+    game.menu_key(Key::Back).unwrap();
+    // Rankings: the same server's boards.
+    game.act(Action::OnlineRankings, MenuKind::OnlineMain).unwrap();
+    assert!(in_strip(&game, MenuKind::RankTrials));
+    game.act(Action::RankTrial(1), MenuKind::RankTrials).unwrap();
+    pump_until(&mut game, "the empty board", |g| matches!(&g.mode, Mode::Menu(Menu::Dialog(d, _)) if d.text.contains("Nobody")));
+    h.stop();
+    v.unwrap().stop();
+}
+
+#[test]
+#[cfg_attr(not(ob_game), ignore = "needs NFSU2_ROOT (the player's own game files)")]
+fn a_lobby_server_without_challenges_says_so_in_the_dialog() {
+    let (h, _) = one_server(false);
+    let keys = tmp("none");
+    let link = lobby_link(&h, &keys);
+    let mut game = Game::new().unwrap();
+    game.profile = None;
+    challenges_on(&mut game, &link);
+    let started = std::time::Instant::now();
+    pump_until(&mut game, "the no-challenges dialog", |g| matches!(&g.mode, Mode::Menu(Menu::Dialog(d, _)) if d.text == tx::get("boards.none")));
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "said at once, not after a connection timeout");
+    assert_eq!(tx::get("boards.none"), "This server has no challenges.");
+    // OK goes back to the Online Main Menu.
+    game.menu_key(Key::Accept).unwrap();
+    for _ in 0..30 {
+        game.advance(1.0 / 60.0).unwrap();
+    }
+    assert!(in_strip(&game, MenuKind::OnlineMain));
+    h.stop();
+}

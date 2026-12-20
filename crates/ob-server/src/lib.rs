@@ -45,6 +45,31 @@ mod trust;
 mod world;
 #[cfg(feature = "store")]
 pub mod verified;
+/// Without the store there is no verified play: a lobby server's door to it (#991) cannot be made, so
+/// [`Server::verified`] stays `None`.
+#[cfg(not(feature = "store"))]
+pub mod verified {
+    use ob_net::quinn;
+    use std::net::IpAddr;
+
+    /// Never made without the `store` feature.
+    #[derive(Clone)]
+    pub enum VerifiedDoor {}
+
+    impl VerifiedDoor {
+        pub fn admit(&self, _ip: IpAddr) -> bool {
+            match *self {}
+        }
+
+        pub fn hand(&self, _conn: quinn::Connection, _ip: IpAddr) {
+            match *self {}
+        }
+
+        pub fn cert_hash(&self) -> [u8; 32] {
+            match *self {}
+        }
+    }
+}
 pub mod witness;
 
 pub use games::GameLimits;

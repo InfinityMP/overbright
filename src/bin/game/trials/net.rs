@@ -110,6 +110,11 @@ impl Worker {
 }
 
 fn words(e: VpError, s: &Server) -> String {
+    // A server that does not answer verified play (a lobby or world server without challenges, #991): the plain
+    // sentence, not a failed connection.
+    if matches!(e, VpError::NotOffered) {
+        return ob_menus::frontend::online_text::get("boards.none").to_string();
+    }
     ob_net::verified::failure_words(&e, s.addr)
 }
 

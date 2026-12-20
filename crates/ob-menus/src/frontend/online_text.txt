@@ -108,6 +108,7 @@ internet.refused = The server refused the request.
 online_main.status = {server}
 online_main.status_count = {server} - {players} players online
 boards.label = This server only, not verified worldwide
+boards.none = This server has no challenges.
 online_main.lost = The connection to {server} was lost. You are back at your list of servers.
 #
 # The shared world (#771): entering it from the Online Main Menu, what stops the entry, and the note when the server is

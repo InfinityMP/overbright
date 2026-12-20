@@ -50,10 +50,18 @@ pub const VALUE_KEYS: &[&str] = &[
     "ban",
     "ban-file",
     "name-filter",
+    // Challenges and rankings on the same address (#991): verified play's store and its trial settings.
+    "store",
+    "max-run",
+    "retain-days",
+    "worker",
+    "workers",
+    "queue",
+    "daily-seed",
 ];
 
 /// The switches (an option with no value).
-pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "game-rooms", "world", "hub"];
+pub const SWITCH_KEYS: &[&str] = &["no-long-codes", "no-query", "no-chat", "game-rooms", "world", "hub", "weak-sandbox"];
 
 /// True for a fingerprint as the logs and the operator kit write it: four groups of four hex digits (one rule for
 /// every list of keys, [`crate::trust::fingerprint_ok`]).
@@ -127,6 +135,21 @@ pub fn ban_list(text: &str) -> Result<Vec<String>, String> {
         return Err("a 'kick' line belongs in the server's ban file (ban-file), not in the chat ban list".to_string());
     }
     Ok(m.bans)
+}
+
+/// The `--check-config` line for challenges and rankings (#991): off without a store; with one, where it is and whether
+/// the trials are on (they need the game data).
+pub fn verified_line(store: Option<&Path>, game_data: bool) -> String {
+    match store {
+        None => "challenges and rankings: off (give store = FILE to offer them on this address)".to_string(),
+        Some(f) if game_data => {
+            format!("challenges and rankings: on, store {}; time trials and the daily run: on", f.display())
+        }
+        Some(f) => format!(
+            "challenges and rankings: on, store {}; time trials and the daily run: off (they need game-dir)",
+            f.display()
+        ),
+    }
 }
 
 /// What a server started with these settings will do, in plain lines (`ob-server --check-config`).
@@ -218,6 +241,17 @@ mod tests {
             assert!(sample.lines().any(|l| l.trim_start_matches('#').trim().split(['=', ' ']).next() == Some(k)), "the sample file does not show '{k}'");
         }
         args_from_config(sample).unwrap();
+    }
+
+    #[test]
+    fn the_report_says_whether_challenges_and_rankings_are_on() {
+        assert!(verified_line(None, true).starts_with("challenges and rankings: off"));
+        let on = verified_line(Some(Path::new("/var/lib/r.sqlite")), true);
+        assert!(on.contains("on, store /var/lib/r.sqlite") && on.ends_with("daily run: on"), "{on}");
+        assert!(verified_line(Some(Path::new("/r")), false).ends_with("off (they need game-dir)"));
+        // A config file may turn them on: the store and the trial settings are settings like any other.
+        let args = args_from_config("store = /r\nretain-days = 30\nweak-sandbox\n").unwrap();
+        assert_eq!(args, ["--store", "/r", "--retain-days", "30", "--weak-sandbox"]);
     }
 
     #[test]

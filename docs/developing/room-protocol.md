@@ -160,6 +160,9 @@ them; when a change lands, its rows leave this table and its numbers move to the
 
 - QUIC with TLS 1.3, ALPN `overbright/1`. A joiner with a room code proves the code's secret first (`pake.rs`); a
   joiner with a long code pins the host's certificate.
+- A server with challenges and rankings (#991, `store`) also offers the verified-play ALPN `overbright-vp/1` on the
+  same socket; such a connection never reaches the room ([verified-protocol.md](verified-protocol.md)). No message
+  or feature bit of this protocol is involved.
 - One **bidirectional stream**, opened by the client, carries the control messages both ways as **frames**: a `u16`
   little-endian length, then that many bytes of one message. A frame announcing more than `MAX_CONTROL` bytes ends the
   stream; the header is not counted in the cap.

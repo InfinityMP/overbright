@@ -47,6 +47,9 @@ pub(crate) enum Service {
     Meeting,
     /// A verified-play server ([`crate::verified`]).
     Verified,
+    /// A game's server that also answers verified play on the same socket (#991): both ALPN sets; the server tells
+    /// the connections apart by the ALPN the handshake chose.
+    GameAndVerified,
 }
 
 pub(crate) fn server_crypto(id: &ServerIdentity, service: Service) -> Result<quinn::crypto::rustls::QuicServerConfig, NetError> {
@@ -62,6 +65,11 @@ pub(crate) fn server_crypto(id: &ServerIdentity, service: Service) -> Result<qui
         Service::Meeting => vec![crate::rendezvous::RV_ALPN.to_vec()],
         Service::Verified => vec![ob_net_proto::verified::VERIFIED_ALPN.to_vec()],
         Service::Game => vec![ob_net_proto::ALPN.to_vec(), crate::pake::PAKE_ALPN.to_vec()],
+        Service::GameAndVerified => vec![
+            ob_net_proto::ALPN.to_vec(),
+            crate::pake::PAKE_ALPN.to_vec(),
+            ob_net_proto::verified::VERIFIED_ALPN.to_vec(),
+        ],
     };
     quinn::crypto::rustls::QuicServerConfig::try_from(cfg).map_err(|e| NetError::Tls(e.to_string()))
 }

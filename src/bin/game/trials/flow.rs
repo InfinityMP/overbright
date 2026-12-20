@@ -357,9 +357,18 @@ impl Game {
                     t.wait = None;
                     if dialog {
                         let empty = t.listing.as_ref().is_none_or(|l| l.trials.is_empty());
+                        // From the Online Main Menu: the server the player is on has no challenges (#991).
+                        let online = t.entry != Entry::QuickRace;
                         self.mode = if empty {
                             let back = self.icon_menu(self.trials_home());
-                            self.trial_dialog("This server offers no time trials.", back)
+                            self.trial_dialog(
+                                if online {
+                                    ob_menus::frontend::online_text::get("boards.none")
+                                } else {
+                                    "This server offers no time trials."
+                                },
+                                back,
+                            )
                         } else {
                             self.icon_menu(self.trials_list_kind())
                         };

@@ -1098,7 +1098,7 @@ impl VerifiedServer {
                 match ob_net::listen_verified_idle(bind, &identity, link, quic_idle) {
                     Ok(ep) => {
                         let _ = ready_tx.send(ep.local_addr().map_err(NetError::from));
-                        serve(ep, sh, stop_rx).await;
+                        serve(Some(ep), None, sh, stop_rx).await;
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -1108,6 +1108,69 @@ impl VerifiedServer {
         })?;
         let addr = ready_rx.recv().map_err(|_| std::io::Error::other("server thread ended"))??;
         Ok(VerifiedHandle { addr, fingerprint, shared, stop: Some(stop_tx), thread: Some(thread) })
+    }
+
+    /// Starts verified play beside a lobby or world server (#991): no socket of its own. The lobby server's endpoint
+    /// answers the verified-play ALPN too ([`ob_net::answer_verified_too`]) and hands each such connection through the
+    /// returned [`VerifiedDoor`] (`crate::Server::verified`). `self.identity` must be set and be the lobby server's,
+    /// so the players' keys are bound to the certificate they see; `bind` is ignored. The sessions, limits, store,
+    /// sweep and retention are the stand-alone server's, on a thread of their own.
+    pub fn start_beside(self, store: RunStore) -> Result<(VerifiedHandle, VerifiedDoor), crate::ServerError> {
+        let identity = self.identity.ok_or_else(|| std::io::Error::other("verified play beside a server needs its identity"))?;
+        let fingerprint = identity.fingerprint();
+        let mut shared = Shared::new(self.config, store, identity.cert_hash()).with_trials(self.trials);
+        if let Some(c) = self.clock {
+            shared = shared.with_clock(c);
+        }
+        let shared = Arc::new(shared);
+        shared.requeue_pending();
+        shared.prune();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(MAX_STORE_JOBS + 2)
+            .build()?;
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        let (door_tx, door_rx) = tokio::sync::mpsc::channel(HANDED_QUEUE);
+        let sh = shared.clone();
+        let thread = std::thread::Builder::new()
+            .name("ob-verified".into())
+            .spawn(move || rt.block_on(serve(None, Some(door_rx), sh, stop_rx)))?;
+        let door = VerifiedDoor { sh: shared.clone(), tx: door_tx };
+        Ok((VerifiedHandle { addr: self.bind, fingerprint, shared, stop: Some(stop_tx), thread: Some(thread) }, door))
+    }
+}
+
+/// Connections handed over and not yet picked up by the verified-play thread; more are closed at once.
+const HANDED_QUEUE: usize = 64;
+
+/// Where a lobby or world server hands its verified-play connections (#991, [`VerifiedServer::start_beside`]).
+#[derive(Clone)]
+pub struct VerifiedDoor {
+    sh: Arc<Shared>,
+    tx: tokio::sync::mpsc::Sender<(quinn::Connection, IpAddr)>,
+}
+
+impl VerifiedDoor {
+    /// Whether a connection from `ip` may start a session: verified play's own limits (its rate per address, its open
+    /// connections per address and in all), exactly as its own socket applies them. Counts it open when so; a
+    /// connection admitted here must be given to [`Self::hand`].
+    pub fn admit(&self, ip: IpAddr) -> bool {
+        self.sh.admit(ip, self.sh.now_us())
+    }
+
+    /// The SHA-256 of the certificate the service binds the players' keys to (the lobby server's must be the same).
+    pub fn cert_hash(&self) -> [u8; 32] {
+        self.sh.cert_hash
+    }
+
+    /// Hands an admitted connection (its handshake done, on the verified-play ALPN) over to a session. When the
+    /// verified-play thread is behind or gone, the connection is closed and its place given back.
+    pub fn hand(&self, conn: quinn::Connection, ip: IpAddr) {
+        if let Err(e) = self.tx.try_send((conn, ip)) {
+            let (conn, ip) = e.into_inner();
+            conn.close(1u32.into(), b"busy");
+            self.sh.release(ip);
+        }
     }
 }
 
@@ -1200,7 +1263,13 @@ fn maintain(sh: &Arc<Shared>, retention: bool) {
     });
 }
 
-async fn serve(ep: quinn::Endpoint, sh: Arc<Shared>, mut stop: tokio::sync::oneshot::Receiver<()>) {
+/// The sessions: from the server's own endpoint, or (`handed`) from a lobby server's socket (#991), never both.
+async fn serve(
+    ep: Option<quinn::Endpoint>,
+    mut handed: Option<tokio::sync::mpsc::Receiver<(quinn::Connection, IpAddr)>>,
+    sh: Arc<Shared>,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
+) {
     let mut sweep = tokio::time::interval(Duration::from_secs(30));
     sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut retention = tokio::time::interval(Duration::from_secs(3600));
@@ -1211,7 +1280,29 @@ async fn serve(ep: quinn::Endpoint, sh: Arc<Shared>, mut stop: tokio::sync::ones
             _ = &mut stop => break,
             _ = sweep.tick() => maintain(&sh, false),
             _ = retention.tick() => maintain(&sh, true),
-            incoming = ep.accept() => {
+            handed_conn = async {
+                match handed.as_mut() {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                // Admitted by the door already (its limits are counted); the handshake is done.
+                let Some((conn, ip)) = handed_conn else {
+                    handed = None;
+                    continue;
+                };
+                let sh2 = sh.clone();
+                tokio::spawn(async move {
+                    session(conn, &sh2).await;
+                    sh2.release(ip);
+                });
+            }
+            incoming = async {
+                match ep.as_ref() {
+                    Some(ep) => ep.accept().await,
+                    None => std::future::pending().await,
+                }
+            } => {
                 let Some(incoming) = incoming else { break };
                 // Limits by address count only an address QUIC proved (a retry), so a spoofed one cannot use them up.
                 if !incoming.remote_address_validated() {
@@ -1231,14 +1322,21 @@ async fn serve(ep: quinn::Endpoint, sh: Arc<Shared>, mut stop: tokio::sync::ones
             }
         }
     }
-    ep.close(0u32.into(), b"server closing");
-    let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
+    if let Some(ep) = ep {
+        ep.close(0u32.into(), b"server closing");
+        let _ = tokio::time::timeout(Duration::from_millis(500), ep.wait_idle()).await;
+    }
 }
 
 async fn connection(incoming: quinn::Incoming, sh: &Arc<Shared>) {
-    let c = sh.cfg;
     let Ok(connecting) = incoming.accept() else { return };
-    let Ok(Ok(conn)) = tokio::time::timeout(c.sign_in_timeout, connecting).await else { return };
+    let Ok(Ok(conn)) = tokio::time::timeout(sh.cfg.sign_in_timeout, connecting).await else { return };
+    session(conn, sh).await;
+}
+
+/// One verified-play session on a connection whose handshake is done.
+async fn session(conn: quinn::Connection, sh: &Arc<Shared>) {
+    let c = sh.cfg;
     let Ok(export) = export_sign_in(&conn) else { return };
     let Ok(Ok((mut send, mut recv))) = tokio::time::timeout(c.sign_in_timeout, conn.accept_bi()).await else {
         conn.close(1u32.into(), b"no stream");

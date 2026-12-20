@@ -12,6 +12,10 @@ The protocol is written down in [the verified-play protocol](developing/verified
 [ob-server.md](developing/ob-server.md), [trials.md](developing/trials.md) and
 [the verify worker](developing/verify-worker.md).
 
+A lobby and world server can offer the same on its own address: see
+[challenges and rankings on the same address](running-a-lobby-server.md#challenges-and-rankings-on-the-same-address).
+This page is for a server that offers verified play only.
+
 ## What you need
 
 - A Linux machine you control (a small VPS is enough: one or two cores, 1 GB of memory, a few GB of disk), with

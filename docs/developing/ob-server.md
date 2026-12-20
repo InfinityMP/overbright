@@ -158,6 +158,12 @@ key wait and one key per connection. `crates/ob-operator/tests/time_trial.rs` bu
 
 ## Verified-play server (`--verified`)
 
+A lobby or world server given `--store FILE` instead of `--verified` offers verified play on its own socket (#991,
+[running a lobby server](../running-a-lobby-server.md#challenges-and-rankings-on-the-same-address)): the endpoint
+also answers the ALPN `overbright-vp/1` (`ob_net::answer_verified_too`), and `server.rs` hands each such connection,
+after verified play's own admission (`VerifiedDoor::admit`), to `VerifiedServer::start_beside`'s thread; the lobby's
+handshake token is given back only then. Everything below holds for it too; `--game-dir` turns the trials on.
+
 `ob-server --verified --store FILE [--identity FILE] [--port N] [--bind ADDR] [--max-run BYTES] [--retain-days N]` runs a server for
 verified time trials (#689): players sign in with a key of their own and submit run files. With `--game-dir DIR` it
 also offers time trials and a daily run, re-simulates each submitted attempt in the verify worker and keeps boards and

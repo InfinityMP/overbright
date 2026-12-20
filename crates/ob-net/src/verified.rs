@@ -22,6 +22,9 @@ pub enum VpError {
     Refused(VpRefusal),
     /// The server sent something this client does not expect.
     Protocol(&'static str),
+    /// The server answers, but not verified play (#991): its handshake has no protocol in common with this one (a lobby
+    /// or world server without challenges, a meeting server).
+    NotOffered,
 }
 
 impl std::fmt::Display for VpError {
@@ -30,6 +33,7 @@ impl std::fmt::Display for VpError {
             VpError::Net(e) => write!(f, "{e}"),
             VpError::Refused(r) => write!(f, "the server refused: {}", refusal_words(r)),
             VpError::Protocol(w) => write!(f, "the server broke the protocol: {w}"),
+            VpError::NotOffered => write!(f, "This server has no challenges."),
         }
     }
 }
@@ -139,6 +143,13 @@ pub struct RunReceipt {
     pub new: bool,
 }
 
+/// Whether a handshake failed because the server offers none of the client's protocols: the TLS alert
+/// `no_application_protocol` (120), which QUIC carries as the crypto error 0x178.
+fn no_common_protocol(e: &quinn::ConnectionError) -> bool {
+    const NO_APPLICATION_PROTOCOL: u8 = 120;
+    matches!(e, quinn::ConnectionError::ConnectionClosed(c) if c.error_code == quinn::TransportErrorCode::crypto(NO_APPLICATION_PROTOCOL))
+}
+
 /// Connects to the verified-play server at `addr` (with `pin`, only the certificate with that fingerprint is
 /// accepted), says hello and reads its challenge. Call it inside a tokio runtime.
 pub async fn connect(
@@ -171,6 +182,7 @@ pub async fn connect_idle(
     let connecting = endpoint.connect(addr, tls::SERVER_NAME).map_err(|e| NetError::Connect(e.to_string()))?;
     let conn = match tokio::time::timeout(wait, connecting).await {
         Ok(Ok(c)) => c,
+        Ok(Err(e)) if no_common_protocol(&e) => return Err(VpError::NotOffered),
         Ok(Err(e)) => return Err(NetError::Connect(e.to_string()).into()),
         Err(_) => return Err(NetError::Connect("timed out".into()).into()),
     };
@@ -501,6 +513,7 @@ fn link_words(e: &VpError) -> String {
         VpError::Refused(r) => format!("the server stopped watching ({})", refusal_words(r)),
         VpError::Net(_) => "the link to the server broke".into(),
         VpError::Protocol(w) => format!("the server broke the protocol ({w})"),
+        VpError::NotOffered => "the server does not offer verified play".into(),
     }
 }
 

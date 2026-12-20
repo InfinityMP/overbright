@@ -6,9 +6,10 @@ players report. It is optional: the project **runs no server and endorses none**
 no list, and players type the address of the server they want.
 
 **You run it, so what it holds is yours.** Overbright supplies the program and this guide and cannot see your server.
-Tell your players what you keep (below: almost nothing) and keep the server up to date. For time trials and a daily run
-there is a different kind of server, [the verified-play server](running-a-server.md); its set-up (user, folders, unit
-file, container) is the same, and this page says only what differs. The options one by one are in
+Tell your players what you keep (below: almost nothing) and keep the server up to date. Time trials, a daily run and
+their boards can run in the same process, on the same address ([below](#challenges-and-rankings-on-the-same-address)),
+or on their own in [the verified-play server](running-a-server.md); its set-up (user, folders, unit file, container) is
+the same, and this page says only what differs. The options one by one are in
 [ob-server.md](developing/ob-server.md); the messages in [the room protocol](developing/room-protocol.md). For a short-lived server for testing a build with
 friends (a pinned build, a smoke case, a wipe) see [running a test server](testing-an-online-test-server.md).
 
@@ -76,6 +77,39 @@ config: ok
 | `no-query`, `no-long-codes` | off, off | Do not answer the server-info question; long codes only give a dropped player their slot back. |
 | `game-dir` | none | Your game copy, for the track checks. |
 | `tries-per-address`, `lockout-minutes`, `connections-per-address`, `handshake-burst`, `handshakes-per-minute`, `game-code-misses`, `game-lockout-minutes` | see the next section | The rate limits. |
+
+## Challenges and rankings on the same address
+
+The Online Main Menu's Challenges and Rankings read time trials, a daily run and their boards from the server the
+player is on. A lobby and world server offers them when you give it a `store` (they are off without one, so nothing is
+kept that you did not ask for). The same process then answers verified play on the same port and with the same
+certificate as the lobby: players need no second address.
+
+```
+store = /var/lib/ob-server/runs.sqlite
+game-dir = /srv/nfsu2
+```
+
+- `store`: the SQLite file of players' keys, names, runs and results, made if missing and readable by its owner only.
+  The first start prints what is kept and whose duty it is; the [notice template](server-privacy.md) is for your
+  players. Export, delete and ban work as for [the verified-play server](running-a-server.md#players-data-export-delete-ban)
+  (`ob-server players|export|delete|ban --store FILE`).
+- `game-dir` as well: time trials and a daily run, each run re-driven by the verify worker (it needs `ob-verify-worker`
+  beside `ob-server` and Landlock, as [there](running-a-server.md#what-you-need)). Without `game-dir` the store only keeps
+  runs and the players' Challenges say "This server has no challenges."
+- `retain-days`, `max-run`, `workers`, `queue`, `worker`, `daily-seed` and `weak-sandbox` mean what they mean for the
+  verified-play server ([Settings](running-a-server.md#settings)).
+- Keep `identity`: the players' keys for your server are bound to its certificate, so a new certificate means new
+  keys and an empty board for everyone.
+- The limits stay each service's own. A connection for the lobby or the world is held to the limits above; one for
+  challenges to [verified play's](running-a-server.md#limits-rate-limits) (its connections per address, its rate, its
+  messages, its submissions). A challenge connection that verified play takes does not use up the lobby's handshakes.
+- A server without `store` answers the lobby only. A player who opens Challenges there gets "This server has no
+  challenges." at once, not a failed connection. A stand-alone verified-play server (`ob-server --verified`) works as
+  before.
+
+`--check-config` says which it is: `challenges and rankings: off (give store = FILE to offer them on this address)`, or
+`challenges and rankings: on, store FILE; time trials and the daily run: on`.
 
 ## Set up on a VPS
 

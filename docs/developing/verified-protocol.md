@@ -35,8 +35,11 @@ the golden vectors (the SHA-256 of every vector's name, length and bytes, in the
   the new digest (the old row stays) and gets new vectors. The test `the_spec_names_this_versions_digest` fails when
   the vectors changed and the version did not.
 - **The ALPN names the transport and the version of the layout together**: `overbright-vp/1` is version 1. A server
-  that serves verified play answers this ALPN only (a game's server and a meeting server do not answer it, and it
-  answers neither of theirs). A later version that changes the hello would take a new ALPN (`/2`); until then an
+  that serves verified play on its own answers this ALPN only (a meeting server does not answer it, and it answers
+  neither the game's nor the meeting server's). A lobby or world server started with a store (#991) answers it beside
+  the game's ALPNs on the same socket and tells the connections apart by the ALPN the handshake chose; a game's server
+  without one does not offer it, and the client reports the handshake's `no_application_protocol` alert as "This
+  server has no challenges" (`VpError::NotOffered`). A later version that changes the hello would take a new ALPN (`/2`); until then an
   older client reaches the hello and gets the refusal with the words to update.
 - A release that has shipped a version never changes its vectors. A change made before the first release of a
   version may extend the version (new variants at the end of the enums are covered by new vectors and a new digest
