@@ -214,6 +214,7 @@ fn the_log_is_written_only_when_the_setting_is_on() {
         address: String::new(),
         chat_log: on,
         lobby_server: String::new(),
+        career_counts: false,
         identity: dir.join("online-host.id"),
         session: dir.join("s"),
         connection: dir.join("c"),

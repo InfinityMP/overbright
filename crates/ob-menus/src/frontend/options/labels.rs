@@ -216,6 +216,10 @@ pub const LOBBY_BY_CODE: u32 = 0xC1_04E1_0A;
 pub const LOBBY_WHERE: u32 = 0xC1_04E1_0B;
 pub const LOBBY_THIS_NETWORK: u32 = 0xC1_04E1_0C;
 pub const LOBBY_ON_SERVER: u32 = 0xC1_04E1_0D;
+/// The host's Online Race mode strip's entry for its open career events (#787).
+pub const ONLINE_CAREER: u32 = 0xC1_04E1_0E;
+/// The title the career-event strip gives an entry before the event's own text is set.
+pub const ONLINE_CAREER_EVENT: u32 = 0xC1_04E1_0F;
 
 /// The text of a clone row's label ([`SCREEN_MODE`] …).
 pub fn clone_label(hash: u32) -> Option<&'static str> {
@@ -375,6 +379,8 @@ pub fn clone_label(hash: u32) -> Option<&'static str> {
         LOBBY_WHERE => "Play On",
         LOBBY_THIS_NETWORK => "This Network",
         LOBBY_ON_SERVER => "Server",
+        ONLINE_CAREER => "Career",
+        ONLINE_CAREER_EVENT => "Career Event",
         _ => return None,
     })
 }

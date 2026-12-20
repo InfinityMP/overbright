@@ -173,6 +173,9 @@ pub(crate) struct OnlinePlay {
     pub(crate) hold: Option<crate::online_session::SessionHold>,
     /// When the session file was last refreshed.
     pub(crate) last_beat: Option<Instant>,
+    /// What the race on screen means for this player's career (#787): set when the room says it is a career event
+    /// of the host's, `None` for every other race. Shown on the loading line.
+    pub(crate) career_line: Option<career::online::CareerLine>,
     /// The other players that sat the last picked race out, as the note says them (#767).
     sat_out: Vec<String>,
     /// The same players as the results screen lists them (#752's Event Results after a lobby race).
@@ -547,6 +550,13 @@ impl Game {
                 self.online_play.sat_out_lines.clear();
                 self.online_begin_race(setup, racers);
             }
+            // The race just loaded is a career event of the host's (#787): this game works out for itself what it is in
+            // its own save. A game that did not load the race (busy, left out) has no setup and says nothing.
+            NetEvent::CareerEvent { event } => {
+                if let Some(setup) = self.online_play.setup {
+                    self.online_play.career_line = self.online_career_line(event, setup);
+                }
+            }
             // Another player sits the picked race out (#767): "Mia is in a career race", every busy player of the
             // pick in one note.
             NetEvent::SatOut { name, car, activity } => {
@@ -631,6 +641,112 @@ impl Game {
         self.online_play.picking = true;
         self.online_play.create = None;
         self.mode = self.icon_menu(MenuKind::QrMode);
+    }
+
+    /// The host's open career events the room can race (#787): the World Map's list of the host's stage, the open ones,
+    /// the modes that race online, and only those whose track this game's room can run. Event indices, record order.
+    pub(crate) fn online_career_list(&self) -> Vec<usize> {
+        let Some(p) = self.profile.as_ref() else { return Vec::new() };
+        let career = &self.game_data.career;
+        let root = &self.game_data.root;
+        let table = self.online_track_table();
+        career
+            .online_events(
+                p,
+                |e| career.tracks.get(&e.track).is_some_and(|t| career::route_path(root, t).exists()),
+                |r| self.online_career_setup(r).is_some_and(|s| table.check(&s).is_ok()),
+            )
+            .iter()
+            .map(|e| e.index)
+            .collect()
+    }
+
+    /// The room's race setup for a career event's race: its mode, track, laps and (on a track that runs both ways) its
+    /// direction. `None` where the room has no such mode.
+    fn online_career_setup(&self, r: &career::online::OnlineRace) -> Option<RaceSetup> {
+        use career::online::OnlineKind;
+        let mode = match r.kind {
+            OnlineKind::Sprint => RaceMode::Sprint,
+            OnlineKind::Circuit => RaceMode::Circuit,
+            OnlineKind::Url => RaceMode::Url,
+            OnlineKind::StreetX => RaceMode::StreetX,
+        };
+        let reversible = self.game_data.career.tracks.get(&r.track).is_some_and(|t| t.reversible);
+        Some(RaceSetup {
+            mode,
+            track: u32::from(r.track),
+            laps: if mode.lapped() { r.laps.clamp(1, 10) } else { 1 },
+            options: if r.reversed && reversible { race_options::REVERSE } else { 0 },
+        })
+    }
+
+    /// The strip of the host's career events: each titled with its kind and track, with its mode's icon.
+    pub(crate) fn online_career_menu(&self) -> Mode {
+        let list = self.online_career_list();
+        if list.is_empty() {
+            return self.icon_menu(MenuKind::QrMode);
+        }
+        let career = &self.game_data.career;
+        let mut names = Vec::new();
+        let mut modes = Vec::new();
+        for &i in &list {
+            let e = &career.events[i];
+            let r = career::online::OnlineRace::of_event(e).expect("listed events have a race");
+            let (label, mode) = match r.kind {
+                career::online::OnlineKind::Sprint => ("Sprint", screens::QrMode::Sprint),
+                career::online::OnlineKind::Circuit => ("Circuit", screens::QrMode::Circuit),
+                career::online::OnlineKind::Url => ("URL", screens::QrMode::Url),
+                career::online::OnlineKind::StreetX => ("Street X", screens::QrMode::StreetX),
+            };
+            names.push(format!("{label}: {}", career.track_title(e.track)));
+            modes.push(mode);
+        }
+        let (options, extra) = screens::online_career_menu(&names, &modes);
+        let mut m = IconMenu::new(MenuKind::OnlineCareer.package(), None, options, self.now());
+        m.extra = extra;
+        Mode::Menu(Menu::Icons(m, MenuKind::OnlineCareer))
+    }
+
+    /// The host picked the nth career event of the list: the room loads its race and hears the event.
+    pub(crate) fn online_pick_career(&mut self, i: usize) {
+        self.online_play.picking = false;
+        let event = self.online_career_list().get(i).copied().map(|e| &self.game_data.career.events[e]);
+        let setup = event.and_then(|e| career::online::OnlineRace::of_event(e)).and_then(|r| self.online_career_setup(&r));
+        let (Some(event), Some(setup)) = (event, setup) else {
+            self.online_play.note("That event is not open any more");
+            let _ = self.back_to_city();
+            return;
+        };
+        let hash = event.unlock;
+        if let Some(n) = self.online_play.net.as_ref() {
+            n.pick_career_race(setup, hash);
+        }
+        self.online_play.note("Race picked: loading for everybody");
+        let _ = self.back_to_city();
+    }
+
+    /// What the loaded race, a career event of the host's, is for this player (see `career::online::career_line`).
+    pub(crate) fn online_career_line(&self, event: u32, setup: RaceSetup) -> Option<career::online::CareerLine> {
+        use career::online::OnlineKind;
+        let kind = match setup.mode {
+            RaceMode::Sprint => OnlineKind::Sprint,
+            RaceMode::Circuit => OnlineKind::Circuit,
+            RaceMode::Url => OnlineKind::Url,
+            RaceMode::StreetX => OnlineKind::StreetX,
+            // A mode with no career events online: nothing to say.
+            RaceMode::Drag | RaceMode::Drift => return Some(career::online::CareerLine::Plain),
+        };
+        let race = career::online::OnlineRace {
+            kind,
+            track: u16::try_from(setup.track).ok()?,
+            laps: setup.laps,
+            reversed: setup.options & race_options::REVERSE != 0,
+        };
+        let on = self.online_play.settings.as_ref().is_some_and(|s| s.career_counts);
+        let tracks = &self.game_data.career.tracks;
+        Some(career::online::career_line(&self.game_data.career, self.profile.as_ref(), on, event, &race, |t| {
+            tracks.get(&t).is_some_and(|t| t.reversible)
+        }))
     }
 
     /// The strip of removed players, in the Quick Race mode screen's package.
@@ -742,6 +858,7 @@ impl Game {
         self.online_play.order = RaceOrder::default();
         self.online_play.reported_score = None;
         self.online_play.reported_time_ms = None;
+        self.online_play.career_line = None;
         self.online_play.stage = Stage::Ready { lead };
         if let Some(n) = self.online_play.net.as_mut() {
             n.bump_epoch();
@@ -888,10 +1005,14 @@ impl Game {
         match p.stage {
             // A lobby race shows the Waiting panel instead (`online_waiting_quads`).
             Stage::Ready { .. } | Stage::Armed { .. } if p.from_lobby => {}
-            Stage::Ready { .. } => lines.push(("Race loaded: waiting for the other players".into(), LIME)),
+            Stage::Ready { .. } => {
+                lines.push(("Race loaded: waiting for the other players".into(), LIME));
+                lines.extend(p.career_line.map(|l| (l.words().to_string(), LIME)));
+            }
             Stage::Armed { go_at_us, .. } => {
                 let left = go_at_us.saturating_sub(p.net.as_ref().map_or(0, Net::server_time_us)) as f32 / 1.0e6;
                 lines.push((format!("Race starts in {left:.0} s"), LIME));
+                lines.extend(p.career_line.map(|l| (l.words().to_string(), LIME)));
             }
             // A lobby race waits on the race for the room's results (the original's line, observed: lan-online-flow.md
             // screen 9).

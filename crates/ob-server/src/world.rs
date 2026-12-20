@@ -291,6 +291,7 @@ impl Hub {
             | ClientMsg::Invite { .. }
             | ClientMsg::AnswerInvite { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
+            | ClientMsg::PickCareerRace { .. }
             | ClientMsg::RaceReady
             | ClientMsg::FinishReport(_)
             | ClientMsg::AbortRace

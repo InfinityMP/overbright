@@ -58,6 +58,10 @@ pub enum Action {
     SavedRaces,
     /// The nth preset of that list.
     SavedRace(usize),
+    /// Clone extra (#787): the host's Online Race strip's "Career" entry, the list of the host's open career events.
+    OnlineCareer,
+    /// The nth event of that list.
+    OnlineCareerEvent(usize),
     /// Clone extra (Time Trials, listed in the mode strip only with verified play on and a server listed): the
     /// server's trials.
     TimeTrials,

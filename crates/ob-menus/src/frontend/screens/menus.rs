@@ -113,6 +113,23 @@ pub fn server_boards_options() -> [IconOption; 2] {
 /// "Rankings" in the language file (0x8106D26A; UI_OLMAIN's own item of the online menu).
 pub const RANKINGS_LABEL: u32 = 0x8106_D26A;
 
+/// Clone extra (#787): the entry the host's Online Race mode strip gets after its modes while the host has an open career
+/// event that can be raced online. Circuit's icon.
+pub const ONLINE_CAREER_OPTION: IconOption =
+    opt(fe_ids::QR_MODE_CIRCUIT_ICON, crate::frontend::options::ONLINE_CAREER, Action::OnlineCareer);
+
+/// The strip of the host's career events (#787): one entry per event, titled with `names[i]`, with the icon of the
+/// Quick Race mode it is raced as.
+pub fn online_career_menu(names: &[String], modes: &[QrMode]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let (options, extra) = saved_races_menu(names, modes);
+    let options = options
+        .into_iter()
+        .enumerate()
+        .map(|(i, o)| IconOption { action: Action::OnlineCareerEvent(i), label: crate::frontend::options::ONLINE_CAREER_EVENT, ..o })
+        .collect();
+    (options, extra)
+}
+
 /// A strip of the time trials' screens (clone extra): one entry per text, each titled with it (as the saved-race strip
 /// titles its entries), with `action(i)` for the ith.
 pub fn trial_strip(texts: &[String], icon: u32, action: impl Fn(usize) -> Action) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {

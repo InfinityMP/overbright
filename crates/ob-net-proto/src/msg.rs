@@ -270,6 +270,11 @@ pub enum ClientMsg {
     /// Accept or decline an invite ([`ServerMsg::Invited`]) by its number (version 5, hub). Accepting joins the game as
     /// [`ClientMsg::JoinGame`] does (also a code game: the invite is the admission), from the Server Lobby only.
     AnswerInvite { invite: u32, accept: bool },
+    /// The host picks a race that is a career event of its own career (version 6, #787): `setup` is what everybody
+    /// loads, exactly as [`ClientMsg::PickRace`], and `event` is the career event's hash (the event's `unlock` in the
+    /// game's career table, never 0). The server relays it to the room as [`RaceEvent::CareerEvent`] right after the
+    /// load; it does nothing else with it. Each game works out for itself whether the event is open in its own save.
+    PickCareerRace { setup: RaceSetup, event: u32 },
 }
 
 /// Which game a [`ClientMsg::JoinGame`] means (version 5).
@@ -682,6 +687,12 @@ pub enum RaceEvent {
     SatOut {
         player: u32,
         activity: Activity,
+    },
+    /// The race just loaded is a career event of the host's (version 6, #787): its hash, sent to the whole room right
+    /// after the [`Load`](RaceEvent::Load) of a [`ClientMsg::PickCareerRace`] and before any [`SatOut`](RaceEvent::SatOut).
+    /// A race picked with [`ClientMsg::PickRace`] or from the lobby has none.
+    CareerEvent {
+        event: u32,
     },
 }
 

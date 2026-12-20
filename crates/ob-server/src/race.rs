@@ -156,7 +156,8 @@ impl Hub {
         self.cfg.tracks.as_ref().is_none_or(|t| t.check(setup).is_ok())
     }
 
-    pub(crate) fn pick_race(&mut self, cid: ConnId, pid: u32, room: &str, setup: RaceSetup, now: u64) {
+    /// The host's pick. `event`: the host's career event the race is (#787), told to the room right after the load.
+    pub(crate) fn pick_race(&mut self, cid: ConnId, pid: u32, room: &str, setup: RaceSetup, event: Option<u32>, now: u64) {
         let Some(r) = self.rooms.get(room) else { return };
         if r.host != pid {
             return self.send(cid, ServerMsg::Error(ErrorCode::NotHost));
@@ -169,13 +170,13 @@ impl Hub {
         }
         let Some(r) = self.rooms.get(room) else { return };
         let players = r.players.clone();
-        self.start_race(room, setup, players, now);
+        self.start_race(room, setup, event, players, now);
     }
 
     /// Loads `setup` for `players` (the host's pick, or the lobby's Start when its countdown ran out). A player that is
     /// busy (not in free roam or its pause, #767) is not loaded: the room hears that it sits the race out right after
     /// the load. With nobody left to load there is no race; the room still hears who sat out.
-    pub(crate) fn start_race(&mut self, room: &str, setup: RaceSetup, players: Vec<u32>, now: u64) {
+    pub(crate) fn start_race(&mut self, room: &str, setup: RaceSetup, event: Option<u32>, players: Vec<u32>, now: u64) {
         let (players, out) = self.sit_out_busy(&players);
         if players.is_empty() {
             self.send_sat_out(room, &out);
@@ -195,6 +196,11 @@ impl Hub {
             r.race = Some(ActiveRace { setup, stage: Stage::Loading { deadline }, racers, carry_until: None });
         }
         self.send_to_room(room, ServerMsg::Race(RaceEvent::Load { setup, racers: ids }));
+        // A career event of the host's (#787): the room hears its hash right after the load. The server keeps nothing
+        // of it: each game works out for itself what it means for its own save.
+        if let Some(event) = event {
+            self.send_to_room(room, ServerMsg::Race(RaceEvent::CareerEvent { event }));
+        }
         self.send_sat_out(room, &out);
         self.send_room(room);
     }
