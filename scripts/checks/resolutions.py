@@ -88,6 +88,8 @@ SCREENS = {
     "name_entry": ("mc_name", "fe"),
     "name_entry_keys": ("mc_name_keys", "fe"),
     "name_entry_keys_lower": ("mc_name_keys_lower", "fe"),
+    "online_career_modes": ("online_career_modes", "fe"),
+    "online_career_list": ("online_career_list", "fe"),
     "lan_online_choose": ("lan_online_choose", "fe"),
     "lan_online_code": ("lan_online_code", "fe"),
     "lan_online_code_keys": ("lan_online_code_keys", "fe"),

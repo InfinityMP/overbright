@@ -70,6 +70,10 @@ impl Game {
                 } else if self.online_play.picking {
                     // The host's Online Race: the modes that race online (Sprint, Circuit, URL, Street X, Drag).
                     options.retain(|o| matches!(o.action, Action::QrMode(m) if crate::online_race::race_mode(m).is_some()));
+                    // The host's open career events (#787), after the modes; with none the strip is as it was.
+                    if !self.online_career_list().is_empty() {
+                        options.push(screens::ONLINE_CAREER_OPTION);
+                    }
                 } else {
                     if !self.saved_races().is_empty() {
                         options.push(screens::SAVED_RACES_OPTION);
@@ -82,6 +86,7 @@ impl Game {
                 (None, options)
             }
             MenuKind::SavedRaces => return self.saved_races_menu(),
+            MenuKind::OnlineCareer => return self.online_career_menu(),
             MenuKind::RemovedPlayers => return self.removed_players_menu(),
             MenuKind::Trials | MenuKind::RankTrials | MenuKind::TrialActions | MenuKind::TrialCars => return self.trials_menu(kind),
             MenuKind::OnlineMain => (None, self.online_main_menu()),

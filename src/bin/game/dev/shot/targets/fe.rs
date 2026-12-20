@@ -11,6 +11,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("customize", customize),
     Target::name("qrmode", qrmode),
     Target::name("qrsaved", qrsaved),
+    Target::name("online_career_modes", online_career),
+    Target::name("online_career_list", online_career),
     Target::name("trial_list", trial_list),
     Target::name("trial_board", trial_board),
     Target::name("trial_board_long", trial_board_long),
@@ -175,6 +177,26 @@ pub(super) fn profile(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
 
 pub(super) fn customize(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {
     Ok(game.icon_menu(MenuKind::CustomizeCategory))
+}
+
+/// The host's Online Race picker with career events (#787): a made-up career in stage 1 with every one of its events
+/// open. `online_career_modes` is the mode strip with its Career entry, `online_career_list` the host's open events.
+pub(super) fn online_career(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let mut p = career::Profile::new("SHOT");
+    p.stage = 1;
+    p.open = game.game_data.career.events.iter().filter(|e| e.stage <= 1).map(|e| e.unlock).collect();
+    game.profile = Some(p);
+    game.online_play.picking = true;
+    anyhow::ensure!(!game.online_career_list().is_empty(), "no career event can be raced online");
+    if cx.screen == "online_career_list" {
+        return Ok(game.online_career_menu());
+    }
+    // The strip with its Career entry (the last one) selected.
+    let mut mode = game.icon_menu(MenuKind::QrMode);
+    if let Mode::Menu(Menu::Icons(m, _)) = &mut mode {
+        m.selected = m.options.len() - 1;
+    }
+    Ok(mode)
 }
 
 pub(super) fn qrmode(game: &mut Game, _cx: &ShotCtx) -> Result<Mode> {

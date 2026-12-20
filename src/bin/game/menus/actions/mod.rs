@@ -88,6 +88,8 @@ impl Game {
             | Action::Setting(_)
             | Action::SavedRaces
             | Action::SavedRace(_)
+            | Action::OnlineCareer
+            | Action::OnlineCareerEvent(_)
             | Action::QrMode(_) => self.act_main_options(action, kind, now)?,
             Action::NewCareer
             | Action::Sign(_)

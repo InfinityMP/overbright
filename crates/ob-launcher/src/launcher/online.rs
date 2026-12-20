@@ -94,6 +94,8 @@ pub struct OnlinePrefs {
     /// The lobby server for internet games in the game's LAN tab (#764): the join code its operator gives out (empty:
     /// none, the default: the LAN tab is this network only, and the game holds no server address).
     pub lobby_server: String,
+    /// "Online races count for my career" (#787). Off by default.
+    pub career: bool,
     /// The meeting server (`IP:PORT`, empty: none, the default: the game holds no server address).
     pub rendezvous: String,
     /// With a meeting server: its relay may carry the game when a direct and a punched connection fail (default on;
@@ -107,7 +109,7 @@ pub struct OnlinePrefs {
 
 impl Default for OnlinePrefs {
     fn default() -> Self {
-        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, lobby_server: String::new(), rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
+        OnlinePrefs { on: false, name: "Player".into(), mode: Mode::Join, code: String::new(), address: String::new(), portmap: false, chat_log: false, lobby_server: String::new(), career: false, rendezvous: String::new(), relay: true, verified: false, servers: Vec::new() }
     }
 }
 
@@ -117,7 +119,7 @@ impl OnlinePrefs {
 
     pub fn text(&self) -> String {
         let mut out = format!(
-            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nlobbyserver {}\n",
+            "# Online play (experimental).\nonline {}\nname {}\nmode {}\ncode {}\naddress {}\nportmap {}\nrendezvous {}\nrelay {}\nverified {}\nchatlog {}\nlobbyserver {}\ncareer {}\n",
             if self.on { "on" } else { "off" },
             one_line(&self.name),
             if self.mode == Mode::Host { "host" } else { "join" },
@@ -129,6 +131,7 @@ impl OnlinePrefs {
             if self.verified { "on" } else { "off" },
             if self.chat_log { "on" } else { "off" },
             one_line(&self.lobby_server),
+            if self.career { "on" } else { "off" },
         );
         for sv in &self.servers {
             out.push_str(&format!("server {}{}\n", one_line(&sv.addr).replace(' ', ""), sv.cert.map_or(String::new(), |c| format!(" {}", hex32(&c)))));
@@ -152,6 +155,7 @@ impl OnlinePrefs {
                 Some(("verified", v)) => p.verified = v.trim() == "on",
                 Some(("chatlog", v)) => p.chat_log = v.trim() == "on",
                 Some(("lobbyserver", v)) => p.lobby_server = v.trim().chars().filter(|c| !c.is_whitespace()).take(80).collect(),
+                Some(("career", v)) => p.career = v.trim() == "on",
                 _ => {}
             }
         }
@@ -274,6 +278,7 @@ impl OnlinePrefs {
             portmap: self.portmap,
             chat_log: self.chat_log,
             lobby_server: self.lobby_server.trim().to_string(),
+            career_counts: self.career,
             address: self.address.trim().to_string(),
             identity: identity.to_path_buf(),
             session: ob_net::session::SessionFile::beside(identity).path().to_path_buf(),

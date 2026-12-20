@@ -255,6 +255,12 @@ impl Validate for ClientMsg {
             ClientMsg::SetProfile(p) => p.validate(),
             ClientMsg::Say { phrase } if *phrase > MAX_PHRASE => Err("phrase"),
             ClientMsg::PickRace(setup) => setup.validate(),
+            ClientMsg::PickCareerRace { setup, event } => {
+                if *event == 0 {
+                    return Err("career event");
+                }
+                setup.validate()
+            }
             ClientMsg::FinishReport(v) => v.validate(),
             ClientMsg::LetRejoin { name } => remote_text_ok(name, NAME_CHARS, false),
             ClientMsg::Reach(r) => r.validate(),
@@ -557,6 +563,7 @@ impl Validate for RaceEvent {
         match self {
             RaceEvent::Load { racers, .. } if racers.len() > MAX_ROOM_PLAYERS => Err("too many racers"),
             RaceEvent::Load { setup, .. } => setup.validate(),
+            RaceEvent::CareerEvent { event: 0 } => Err("career event"),
             RaceEvent::Results { entries, .. } if entries.len() > MAX_ROOM_PLAYERS => Err("too many results"),
             RaceEvent::Results { setup, entries } => {
                 setup.validate()?;

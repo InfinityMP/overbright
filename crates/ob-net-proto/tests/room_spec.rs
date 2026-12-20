@@ -494,9 +494,17 @@ fn v4_vectors() -> Vec<V> {
     v
 }
 
-/// Every vector of the current version: version 4's, then what version 5 appended (game rooms, #762; the shared
-/// world room, #759).
+/// Every vector of the current version (6, 0.15): version 5's whole set, then version 6's blocks in their order.
 fn vectors() -> Vec<V> {
+    let mut v = v5_set();
+    v.extend(career_vectors());
+    v
+}
+
+/// Version 5's whole set (0.14), in its order: version 4's, then what version 5 appended (game rooms, #762; the
+/// shared world room, #759; shared traffic, #864; the Server Lobby, #772; trust and moderation, #760). Version 5
+/// shipped: this set never changes (`version_5_vectors_are_byte_identical`).
+fn v5_set() -> Vec<V> {
     let mut v = v4_vectors();
     v.extend(v5_vectors());
     v.extend(world_vectors());
@@ -713,6 +721,22 @@ fn traffic_mode_index(m: &TrafficMode) -> usize {
         TrafficMode::Ghost => 1,
         TrafficMode::Local => 2,
     }
+}
+
+/// Version 6 (0.15): a career event as the picked race (#787).
+fn career_vectors() -> Vec<V> {
+    vec![
+        up(
+            "up-pick-career-race",
+            ClientMsg::PickCareerRace { setup: setup(), event: 0xDD60_E402 },
+            setup_hand(W::default().u(32)).u(0xDD60_E402),
+        ),
+        down(
+            "down-race-career-event",
+            ServerMsg::Race(RaceEvent::CareerEvent { event: 0xDD60_E402 }),
+            W::default().u(5).u(5).u(0xDD60_E402),
+        ),
+    ]
 }
 
 /// Version 5's new messages (0.14): game rooms on a server (#762).
@@ -1002,9 +1026,10 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::EnterHub { .. } => 29,
         ClientMsg::Invite { .. } => 30,
         ClientMsg::AnswerInvite { .. } => 31,
+        ClientMsg::PickCareerRace { .. } => 32,
     }
 }
-const UP_VARIANTS: usize = 32;
+const UP_VARIANTS: usize = 33;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -1106,6 +1131,7 @@ fn event_index(e: &RaceEvent) -> usize {
         RaceEvent::Results { .. } => 2,
         RaceEvent::Aborted => 3,
         RaceEvent::SatOut { .. } => 4,
+        RaceEvent::CareerEvent { .. } => 5,
     }
 }
 fn activity_index(a: &Activity) -> usize {
@@ -1157,7 +1183,7 @@ fn digest(v: &[V]) -> String {
 fn every_message_has_a_vector() {
     let v = vectors();
     let (mut up, mut down) = ([0; UP_VARIANTS], [0; DOWN_VARIANTS]);
-    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 11], [0; 9], [0; 21], [0; 5], [0; 5]);
+    let (mut refs, mut kicks, mut errs, mut events, mut states) = ([0; 11], [0; 9], [0; 21], [0; 6], [0; 5]);
     let (mut invite_ends, mut invite_refusals, mut presence_states) = ([0; 6], [0; 11], [0; 4]);
     let mut activities = [0; 7];
     let (mut dg_up, mut dg_down, mut chat) = ([0; 3], [0; 3], [0; 5]);
@@ -1275,7 +1301,7 @@ fn the_hello_and_the_version_refusal_never_change() {
 
 #[test]
 fn wire_format_is_unchanged() {
-    assert_eq!(PROTOCOL_VERSION, 5, "a new version needs its own vectors and a row in the spec's table");
+    assert_eq!(PROTOCOL_VERSION, 6, "a new version needs its own vectors and a row in the spec's table");
     assert_eq!(ALPN, b"overbright/1");
     let v = vectors();
     if std::env::var("PRINT_VECTORS").is_ok() {
@@ -1320,6 +1346,17 @@ fn version_4_vectors_are_byte_identical() {
     let row = spec.lines().find(|l| l.starts_with("| 4 |")).expect("the spec's version table has a row for version 4");
     assert!(row.contains(&format!("sha256:{d}")), "a version 4 vector changed (digest now {d}); row: {row}");
     assert_eq!(d, "eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769");
+}
+
+/// Version 5 shipped in 0.14: its vectors keep their bytes, so the digest of version 5's whole set still equals its
+/// row of the spec's table.
+#[test]
+fn version_5_vectors_are_byte_identical() {
+    let d = digest(&v5_set());
+    let spec = spec();
+    let row = spec.lines().find(|l| l.starts_with("| 5 |")).expect("the spec's version table has a row for version 5");
+    assert!(row.contains(&format!("sha256:{d}")), "a version 5 vector changed (digest now {d}); row: {row}");
+    assert_eq!(d, "1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf");
 }
 
 #[test]

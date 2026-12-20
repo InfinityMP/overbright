@@ -73,6 +73,7 @@ fn client_msgs() -> Vec<ClientMsg> {
         ClientMsg::ChatKey(KeyProof { key: [5; 32], sig_r: [6; 32], sig_s: [7; 32] }),
         ClientMsg::ChatMute { player: u32::MAX, muted: true },
         ClientMsg::Kick { player: u32::MAX },
+        ClientMsg::PickCareerRace { setup: RaceSetup::sprint(3), event: u32::MAX },
         ClientMsg::SetActivity(Activity::FreeRoam),
         ClientMsg::SetActivity(Activity::Paused),
         ClientMsg::SetActivity(Activity::CareerRace),
@@ -213,6 +214,7 @@ fn server_msgs() -> Vec<ServerMsg> {
             ],
         }),
         ServerMsg::Race(RaceEvent::Load { setup: RaceSetup::sprint(3), racers: vec![1, 2] }),
+        ServerMsg::Race(RaceEvent::CareerEvent { event: 0xDD60_E402 }),
         ServerMsg::Race(RaceEvent::SatOut { player: 3, activity: Activity::CareerRace }),
         ServerMsg::Race(RaceEvent::SatOut { player: u32::MAX, activity: Activity::Scene }),
         ServerMsg::Error(ErrorCode::BadRace),
@@ -962,6 +964,29 @@ fn activities_out_of_range_are_refused() {
         let b = postcard::to_stdvec(&ServerMsg::Room(r.clone())).unwrap();
         assert_eq!(decode_control::<ServerMsg>(&b).unwrap(), ServerMsg::Room(r.clone()));
     }
+}
+
+/// A career event as the picked race (version 6, #787): the hash is never 0, the setup follows the plain pick's rules,
+/// and cut or lengthened frames never decode.
+#[test]
+fn career_race_messages_out_of_range_are_refused() {
+    let pick = |setup, event| ClientMsg::PickCareerRace { setup, event };
+    let good = pick(RaceSetup::sprint(3), 7);
+    assert!(decode_back(&good) == good);
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(RaceSetup::sprint(3), 0)).unwrap()).is_err(), "event 0");
+    let laps0 = RaceSetup { laps: 0, ..RaceSetup::sprint(3) };
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(laps0, 7)).unwrap()).is_err(), "laps 0");
+    let bits = RaceSetup { options: 2, ..RaceSetup::sprint(3) };
+    assert!(decode_control::<ClientMsg>(&postcard::to_stdvec(&pick(bits, 7)).unwrap()).is_err(), "unknown option");
+    let tell = postcard::to_stdvec(&ServerMsg::Race(RaceEvent::CareerEvent { event: 7 })).unwrap();
+    assert_eq!(tell, [5, 5, 7]);
+    assert!(decode_control::<ServerMsg>(&[5, 5, 0]).is_err(), "event 0 down");
+    for cut in 0..tell.len() {
+        assert!(decode_control::<ServerMsg>(&tell[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut long = tell.clone();
+    long.push(0);
+    assert_eq!(decode_control::<ServerMsg>(&long), Err(DecodeError::Trailing));
 }
 
 /// Game rooms (version 5, #762): codes past 45 bits, lists past the cap or with more players than places, a zero

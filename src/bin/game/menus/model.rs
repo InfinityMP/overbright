@@ -298,6 +298,8 @@ pub(crate) enum MenuKind {
     QrMode,
     /// Clone extra: the race presets mods supply, opened from the Quick Race mode strip.
     SavedRaces,
+    /// The host's open career events, opened from the Online Race mode strip (#787).
+    OnlineCareer,
     /// The online host's list of removed players, opened from the pause menu.
     RemovedPlayers,
     /// Time Trials (#734, verified play): the server's trials, the picked trial's choices, the cars of its class and
@@ -350,6 +352,7 @@ impl MenuKind {
             MenuKind::Crib => "UI_CareerCrib",
             MenuKind::QrMode
             | MenuKind::SavedRaces
+            | MenuKind::OnlineCareer
             | MenuKind::RemovedPlayers
             | MenuKind::Trials
             | MenuKind::RankTrials

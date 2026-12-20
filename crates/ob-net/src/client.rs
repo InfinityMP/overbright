@@ -365,6 +365,12 @@ impl Client {
         self.send(ClientMsg::PickRace(setup));
     }
 
+    /// Host: pick a race that is a career event of the host's own career (#787): the room loads `setup` as for
+    /// [`Client::pick_race`] and every game hears the event's hash (`event`, never 0) right after the load.
+    pub fn pick_career_race(&self, setup: RaceSetup, event: u32) {
+        self.send(ClientMsg::PickCareerRace { setup, event });
+    }
+
     /// This client has loaded the picked race.
     pub fn race_ready(&self) {
         self.send(ClientMsg::RaceReady);

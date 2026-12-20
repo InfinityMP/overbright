@@ -20,10 +20,13 @@ is `crates/ob-net/src/pake.rs`.
 | 3 | 0.12 | `overbright/1` | (before this spec; its kept vectors are `tests/vectors.rs` and `tests/handover_vectors.rs`) |
 | 4 | 0.13 | `overbright/1` | sha256:eeb5d153f09c422e14da4e5613c412267ca50cda480bd904c25b4c8db0cdb769 |
 | 5 | 0.14 | `overbright/1` | sha256:1c8ddd7d120e38bfc50ced19242e49f9379da36764ea4e6411dd2f9389ee6faf |
+| 6 | 0.15 | `overbright/1` | sha256:5b4d71e93eb5e5675d71a0c12e8f31871fc2600c52083c2e4fb523462d63a66d |
 
-Version 5 is 0.14's (not released yet, so its vectors may still grow until 0.14 ships): game rooms on a server (#762),
-the shared world room (#759), the Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits. Version 4's vectors keep
-their bytes: `version_4_vectors_are_byte_identical` checks their digest against the version 4 row.
+Version 5 is 0.14's (released): game rooms on a server (#762), the shared world room (#759), shared traffic (#864), the
+Server Lobby (#772) and trust and moderation (#760); the hub and lobby servers of 0.14 ride on its feature bits.
+Version 6 is 0.15's: its blocks are appended after version 5's in the order they landed (a career event as the picked
+race, #787). The vectors of every earlier version keep their bytes: `version_4_vectors_are_byte_identical` and
+`version_5_vectors_are_byte_identical` check their digests against their rows.
 
 The row of the current version is the one the test reads: a row starts with `| <version> |` and carries `sha256:` and
 the digest of the golden vectors (the SHA-256 of every vector's name, a zero byte, its length as a `u32` little-endian
@@ -117,6 +120,11 @@ The client keeps the server's bits from the hello (`Client::server_features`) an
   here, 5 there): update Overbright to play with it."; this build at a version 4 server says "The server is older
   than this game (online version 4 there, 5 here): it needs an update to Overbright's current version." The room
   code's exchange and the server-info query carry the version too and say the same.
+
+### What changed in version 6 (0.15)
+
+- `ClientMsg::PickCareerRace { setup, event }` (32) and `RaceEvent::CareerEvent { event }` (5), appended; every version 4
+  and 5 message keeps its bytes (`RaceSetup` has the same layout). Rules: "Career events" below.
 
 ## Transport and framing
 
@@ -291,6 +299,21 @@ A host's race pick never pulls a player out of what it is doing: only players in
 - **Trust.** The activity is the player's claim about itself: a wrong one only costs that player the race (it sits
   out) or a load its game does not answer (counted out after the load time-out, as before). It cannot make anybody
   else sit out. A game shows a `SatOut` note only for a player in its room state, with the words of a known activity.
+
+## Career events as the picked race (version 6, #787)
+
+The host's pick can be a career event of its own career. `PickCareerRace { setup, event }` is `PickRace` with the event's
+hash (the `unlock` hash of the game's career event, never 0; a zero is malformed). The server runs it exactly as a plain
+pick (host only, no race running, the same checks of `setup`) and, right after the `Load` and before any `SatOut`, sends
+the whole room `RaceEvent::CareerEvent { event }`. A plain pick and a lobby start send none.
+
+- **The server keeps nothing of it.** It is not in the room state, in `RaceCarry` or in the results, so a host that leaves
+  takes it with it (a counted race surviving a host's leaving is #790). It is the host's word: a game uses it only to
+  say what the race is for its own career, never to change a result.
+- **Each game decides for itself.** A game looks the hash up in its own career data and compares the event's record with
+  `setup` (mode, track, laps, direction). Same record and open in its own save (or won on a stage the World Map lists)
+  and the player's setting "Online races count for my career" on: "Counts for your career". Anything else, a modded
+  career whose record differs included: "Plain online race". Nothing is applied by this slice (#788).
 
 ## The local network's questions (port 27021)
 
@@ -903,3 +926,9 @@ Version 5 (trust and moderation, #760), after the Server Lobby's vectors:
 | `kicked-no-key` | 2 | `0708` |
 | `error-bad-name` | 2 | `0613` |
 | `error-bad-car` | 2 | `0614` |
+Version 6 (a career event as the picked race), after version 5's vectors in the digest's order:
+
+| Vector | Bytes | Hex |
+|---|---|---|
+| `up-pick-career-race` | 11 | `2001b51f030182c883eb0d` |
+| `down-race-career-event` | 7 | `050582c883eb0d` |

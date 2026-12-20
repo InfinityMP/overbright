@@ -48,8 +48,9 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `DatagramUp::Traffic` and `DatagramDown::Traffic`; the Server Lobby, #772, behind [`features::HUB`]:
 /// `EnterHub`, `Invite`, `AnswerInvite` up, `HubEntered`, `Presence`, `Lobbies`, `Invited`, `InviteSent`,
 /// `InviteEnded`, `InviteRefused`, `HubRefused` down, `RefuseReason::NoHub`; trust and moderation, #760: `RefuseReason::BadCar`,
-/// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). Every version 4 message keeps its bytes.
-pub const PROTOCOL_VERSION: u16 = 5;
+/// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). 6: 0.15 (a career event as the picked
+/// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down). Every version 4 and 5 message keeps its bytes.
+pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
 /// on top of the version. A feature is used only when both sides have its bit; a bit a side does not know is ignored

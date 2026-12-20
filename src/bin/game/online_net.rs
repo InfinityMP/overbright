@@ -335,6 +335,10 @@ pub(crate) enum NetEvent {
         lines: Vec<ResultLine>,
     },
     Aborted,
+    /// The race just loaded is a career event of the host's (#787): its hash.
+    CareerEvent {
+        event: u32,
+    },
     /// Another player of the room sits the picked race out because it is busy (#767): its name and what it is doing.
     SatOut {
         name: String,
@@ -1121,6 +1125,11 @@ impl Net {
         self.client.pick_race(setup);
     }
 
+    /// The host picks a race that is one of its career events (#787): everybody loads `setup` and hears the event.
+    pub(crate) fn pick_career_race(&self, setup: RaceSetup, event: u32) {
+        self.client.pick_career_race(setup, event);
+    }
+
     /// This player marks itself ready or not ready for the staged race (the Game Room's Ready, #749).
     pub(crate) fn set_ready(&self, ready: bool) {
         self.client.send(ClientMsg::SetReady(ready));
@@ -1742,6 +1751,7 @@ impl Net {
                 self.race_over();
                 self.out.push(NetEvent::Aborted);
             }
+            RaceEvent::CareerEvent { event } => self.out.push(NetEvent::CareerEvent { event }),
             // A busy player sits the race out (#767). Untrusted: only a player of the room state, never this game
             // itself (its own note comes from its own check of the load), and the name is the room state's.
             RaceEvent::SatOut { player, activity } => {

@@ -5359,6 +5359,11 @@ fn build_online(b: &mut Builder, m: &Model) {
         "Chat messages are visible to everyone in the room and to the server operator, and are not kept beyond the session \
          unless you switch this on. The file stays on this computer; the game writes it only while this is on.",
     );
+    b.toggle("online_career", "Online races count for my career", o.career);
+    b.row_note(
+        "Off by default. With it on, a career event the host picks that is open in your own career is marked \
+         \"Counts for your career\" while it loads; any other race is a plain online race. An online race does not change your save yet.",
+    );
     b.section_a("Internet games (optional)");
     b.buttons(
         Align::Left,
@@ -5871,6 +5876,7 @@ impl App<'_> {
             Event::Toggle("vp_on") if self.model.online.on => self.model.online.verified = !self.model.online.verified,
             Event::Toggle("online_portmap") => self.model.online.portmap = !self.model.online.portmap,
             Event::Toggle("online_chat_log") => self.model.online.chat_log = !self.model.online.chat_log,
+            Event::Toggle("online_career") => self.model.online.career = !self.model.online.career,
             Event::Step("online_mode", _) => {
                 let o = &mut self.model.online;
                 o.mode = if o.mode == Mode::Host { Mode::Join } else { Mode::Host };
