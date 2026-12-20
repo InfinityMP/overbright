@@ -1285,6 +1285,7 @@ impl Net {
                     RefuseReason::Removed => "you were removed from that room and cannot come back while it lasts".to_string(),
                     RefuseReason::Other(s) => s,
                     RefuseReason::NoWorld => "that server runs no shared world".to_string(),
+                    RefuseReason::NoHub => "that server runs no Server Lobby".to_string(),
                 };
                 self.refused = true;
                 self.link = Link::Closed(why.clone());
@@ -1368,6 +1369,15 @@ impl Net {
                 self.traffic_in.role_new = true;
             }
             ServerMsg::TrafficCars { cars, .. } => self.traffic_in.handed.extend(cars),
+            // The Server Lobby (#772): the game enters it with the hub screen (#773); a room join never gets these.
+            ServerMsg::HubEntered { .. }
+            | ServerMsg::Presence(_)
+            | ServerMsg::Lobbies(_)
+            | ServerMsg::Invited(_)
+            | ServerMsg::InviteSent { .. }
+            | ServerMsg::InviteEnded { .. }
+            | ServerMsg::InviteRefused(_)
+            | ServerMsg::HubRefused(_) => {}
             ServerMsg::Error(ob_net_proto::ErrorCode::NotSuccessor) => {}
             ServerMsg::Error(code) => {
                 use ob_net_proto::ErrorCode as E;

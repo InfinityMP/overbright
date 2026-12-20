@@ -191,6 +191,21 @@ impl GameRooms {
         self.games.len()
     }
 
+    /// The open games' numbers, ascending.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.games.keys().copied()
+    }
+
+    /// The game whose room this is.
+    pub(crate) fn game_of_room(&self, room: &str) -> Option<u32> {
+        self.by_room.get(room).copied()
+    }
+
+    /// The room of an open game.
+    pub(crate) fn room_of_game(&self, game: u32) -> Option<String> {
+        self.games.get(&game).map(|g| g.room.clone())
+    }
+
     fn key(&self, cid: ConnId) -> AddrKey {
         self.peers.get(&cid).copied().unwrap_or_else(AddrKey::unknown)
     }
@@ -252,24 +267,38 @@ impl Hub {
         }
         let mut games = Vec::new();
         let mut more = false;
-        for (&id, g) in self.games.games.range(from..) {
-            let Some(r) = self.rooms.get(&g.room) else { continue };
-            let Some(l) = &r.lobby else { continue };
+        for &id in self.games.games.range(from..).map(|(id, _)| id) {
+            let Some(entry) = self.game_entry(id) else { continue };
             if games.len() == MAX_LISTED_GAMES {
                 more = true;
                 break;
             }
-            let phase = if r.race.is_some() {
-                GamePhase::Racing
-            } else if l.countdown.is_some() {
-                GamePhase::Countdown
-            } else {
-                GamePhase::Waiting
-            };
-            let racers = (r.players.len() as u8).min(l.setup.max_players);
-            games.push(GameEntry { game: id, setup: l.setup.clone(), racers, phase });
+            games.push(entry);
         }
         self.send(cid, ServerMsg::GameList { games, more });
+    }
+
+    /// An open game as the lists show it (the game list, the Server Lobby's pushed list, an invite).
+    pub(crate) fn game_entry(&self, id: u32) -> Option<GameEntry> {
+        let g = self.games.games.get(&id)?;
+        let r = self.rooms.get(&g.room)?;
+        let l = r.lobby.as_ref()?;
+        let phase = if r.race.is_some() {
+            GamePhase::Racing
+        } else if l.countdown.is_some() {
+            GamePhase::Countdown
+        } else {
+            GamePhase::Waiting
+        };
+        let racers = (r.players.len() as u8).min(l.setup.max_players);
+        Some(GameEntry { game: id, setup: l.setup.clone(), racers, phase })
+    }
+
+    /// Joins a game's room on the server's own say (an accepted invite, #772): the code is not asked.
+    pub(crate) fn join_admitted(&mut self, cid: ConnId, room: String, profile: Profile, features: u32, now: u64) {
+        self.games.admitting = Some(cid);
+        self.join(cid, room, profile, None, features & self.offered_features(), now);
+        self.games.admitting = None;
     }
 
     /// [`ClientMsg::CreateGame`].
