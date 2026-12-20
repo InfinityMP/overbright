@@ -839,6 +839,23 @@ expect fail guard-cpu-hang env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 sleep
 expect pass guard-cpu-paused-not-hung env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'sleep 1 & kill -STOP $!; sleep 9; kill -CONT $!; wait'
 # slow but alive (a starved compile: little CPU, steady progress) is not a failure, however long its wall time
 expect pass guard-cpu-slow-but-alive env GUARD_POLL=1 GUARD_STALL=4 "$GUARD" cpu:100 bash -c 'for i in 1 2 3 4 5 6 7 8; do sleep 1; for ((k=0; k<200000; k++)); do :; done; done'
+# A check that compiles at load (det_maps, checks.sh): 1 CPU second of work on a core four busy loops share takes ~5 s of
+# wall. A wall limit of 3 s ends it (the old form); guard.sh's CPU limit of 3 s lets it pass. Both run on that one core.
+starved() {   # starved wall|guard: the work under four busy loops on CPU 0; the loops are stopped by their own PIDs
+  local mode=$1 w='import time; t = time.process_time()
+while time.process_time() - t < 1: pass' h1 h2 h3 h4 rc
+  taskset -c 0 bash -c 'while :; do :; done' & h1=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h2=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h3=$!
+  taskset -c 0 bash -c 'while :; do :; done' & h4=$!
+  sleep 1
+  if [ "$mode" = wall ]; then taskset -c 0 timeout 3 python3 -c "$w"; rc=$?
+  else taskset -c 0 env GUARD_POLL=1 "$GUARD" cpu:3 python3 -c "$w"; rc=$?; fi
+  kill "$h1" "$h2" "$h3" "$h4" 2> /dev/null; wait "$h1" "$h2" "$h3" "$h4" 2> /dev/null
+  return $rc
+}
+expect fail guard-starved-wall-limit-trips starved wall
+expect pass guard-starved-cpu-limit-passes starved guard
 
 # ---- cases of the maintainer's own release tools (selfcheck.d/*.sh, sourced here; not in public checkouts) -------
 rel_cases=0
