@@ -59,6 +59,7 @@ mod servers;
 mod online_main;
 mod server_lobby;
 mod hub_chat;
+mod report;
 #[cfg(test)]
 mod online_world;
 #[cfg(test)]

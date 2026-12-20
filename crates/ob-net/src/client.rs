@@ -354,6 +354,22 @@ impl Client {
         true
     }
 
+    /// The server's operator takes chat reports ([`features::REPORT`], #761): the server offers it and this client took
+    /// it. A game shows Report only then.
+    pub fn reports_on(&self) -> bool {
+        self.features() & features::REPORT != 0
+    }
+
+    /// Reports `player`'s chat to the server's operator ([`ClientMsg::ChatReport`]): only after the player confirmed
+    /// it. Never answered. `false`: reports are not on, nothing was sent.
+    pub fn report(&self, player: u32) -> bool {
+        if !self.reports_on() {
+            return false;
+        }
+        self.send(ClientMsg::ChatReport { player });
+        true
+    }
+
     /// Host: mutes or unmutes another player's chat for the whole room. `false`: chat is not on.
     pub fn chat_mute(&self, player: u32, muted: bool) -> bool {
         if !self.chat_on() {
@@ -644,7 +660,8 @@ async fn run(
                                             // A feature is used only when both sides have its bit.
                                             let mut take = features::THIS_BUILD;
                                             if !opts.chat {
-                                                take &= !features::CHAT;
+                                                // No chat, nothing to report (#761).
+                                                take &= !(features::CHAT | features::REPORT);
                                             }
                                             if !opts.traffic {
                                                 take &= !features::TRAFFIC;

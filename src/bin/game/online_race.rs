@@ -239,6 +239,10 @@ pub(crate) struct OnlinePlay {
     pub(crate) world: Option<crate::online_world::WorldVisit>,
     /// Player challenges (#779).
     pub(crate) challenges: crate::online_challenge::Challenges,
+    /// The Report question that is up (#761): sent only when its own dialog is answered Report.
+    pub(crate) report_ask: Option<crate::online_report::ReportAsk>,
+    /// A shot draws Report as a server that takes reports would (no session).
+    pub(crate) report_shot: bool,
 }
 
 /// What a game knows of a takeover of its room after the host left (#790): only a taken-over race whose results this game
@@ -582,7 +586,7 @@ impl Game {
                 // The challenge popup (#779) holds free roam (or its pause) under it, as the pause does; so the
                 // server can load an accepted challenge.
                 Menu::PlayerChallenge(..) => Doing::Paused,
-                Menu::Icons(_, MenuKind::ChallengePlayers) => Doing::Paused,
+                Menu::Icons(_, MenuKind::ChallengePlayers | MenuKind::ReportPlayers) => Doing::Paused,
                 // Event Results after the room's own race (#752): still the room's race until Continue.
                 Menu::LobbyResults(_) => Doing::OnlineRace,
                 _ if self.sim.scene.is_some() => Doing::Scene,

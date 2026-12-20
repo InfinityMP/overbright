@@ -160,6 +160,8 @@ pub struct RoomView {
     pub chat: super::room_chat::ChatMode,
     /// The join code the server made for a game created on it (#764), shown on the package's spare text line.
     pub join_code: Option<String>,
+    /// The server takes chat reports (#761): another player's options end with Report Player.
+    pub report: bool,
 }
 
 impl RoomView {
@@ -214,6 +216,8 @@ pub enum RoomAction {
     Kick(u32),
     /// The local Mute (true) or Unmute (false) on a player's row (#750).
     Mute(u32, bool),
+    /// Report Player on another player's row (#761): the game asks first.
+    Report(u32),
 }
 
 /// One row of the player options panel.
@@ -224,6 +228,8 @@ pub enum RoomOption {
     Kick,
     /// The player's chat is hidden now (the row reads Unmute Chat).
     Mute(bool),
+    /// Report Player (#761): only when the server takes reports.
+    Report,
 }
 
 /// The player options panel (UI_OLGameRoom_host / _client) over the room's right panel, for one player's row.
@@ -274,6 +280,7 @@ impl RoomOption {
             RoomOption::Kick => label(KICK_PLAYER, "Kick Player"),
             RoomOption::Mute(false) => crate::frontend::online_text::get("room.mute").to_string(),
             RoomOption::Mute(true) => crate::frontend::online_text::get("room.unmute").to_string(),
+            RoomOption::Report => crate::frontend::online_text::get("report.row").to_string(),
         }
     }
 }
@@ -342,12 +349,16 @@ impl GameRoom {
     /// The options a player's row offers this game (`None`: Accept there opens nothing, or the car select at once).
     fn options_for(view: &RoomView, row: usize) -> Option<Vec<RoomOption>> {
         let p = view.slot(row)?;
-        match (p.me, view.host) {
-            (true, true) => Some(vec![RoomOption::Car, RoomOption::Settings]),
-            (true, false) => None,
-            (false, true) => Some(vec![RoomOption::Kick, RoomOption::Mute(p.muted)]),
-            (false, false) => Some(vec![RoomOption::Mute(p.muted)]),
+        let mut items = match (p.me, view.host) {
+            (true, true) => return Some(vec![RoomOption::Car, RoomOption::Settings]),
+            (true, false) => return None,
+            (false, true) => vec![RoomOption::Kick, RoomOption::Mute(p.muted)],
+            (false, false) => vec![RoomOption::Mute(p.muted)],
+        };
+        if view.report {
+            items.push(RoomOption::Report);
         }
+        Some(items)
     }
 
     /// The mouse over an option row (0-based): it takes the focus; false past the panel's rows.
@@ -387,6 +398,7 @@ impl GameRoom {
                     RoomOption::Settings => RoomAction::Settings,
                     RoomOption::Kick => RoomAction::Kick(o.player),
                     RoomOption::Mute(m) => RoomAction::Mute(o.player, !m),
+                    RoomOption::Report => RoomAction::Report(o.player),
                 });
             }
             _ => {}

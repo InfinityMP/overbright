@@ -37,7 +37,7 @@ thread_local! {
 /// The rates the cases run at (the world updates on its own cadence whatever they are).
 const RATES: [f32; 4] = [30.0, 60.0, 120.0, 200.0];
 
-fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
+pub(super) fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let dt = 1.0 / FPS.with(|f| f.get());
     while !done(game) {
@@ -47,7 +47,7 @@ fn until(game: &mut Game, what: &str, mut done: impl FnMut(&Game) -> bool) {
     }
 }
 
-fn screen(g: &Game) -> &ServerLobby {
+pub(super) fn screen(g: &Game) -> &ServerLobby {
     match &g.mode {
         Mode::Menu(Menu::ServerLobby(l)) => l,
         _ => panic!("not the Server Lobby"),
@@ -66,7 +66,7 @@ fn on_screen(g: &Game) -> bool {
 }
 
 /// The lines of the chat box as (kind, who, text).
-fn lines(g: &Game) -> Vec<(ChatKind, String, String)> {
+pub(super) fn lines(g: &Game) -> Vec<(ChatKind, String, String)> {
     g.online_play.chat.chat.lines.iter().map(|l| (l.kind, l.who.clone(), l.text.clone())).collect()
 }
 
@@ -75,7 +75,7 @@ fn says(g: &Game, text: &str) -> bool {
 }
 
 /// The players page with the row of `name` selected and the focus on button `button`.
-fn pick_player(g: &mut Game, name: &str, button: usize) {
+pub(super) fn pick_player(g: &mut Game, name: &str, button: usize) {
     let now = g.now();
     let Mode::Menu(Menu::ServerLobby(l)) = &mut g.mode else { panic!("not the hub") };
     l.set_page(LobbyPage::Players, now);
@@ -84,7 +84,7 @@ fn pick_player(g: &mut Game, name: &str, button: usize) {
 }
 
 /// What `g` says into the chat box: Tab, the text, Enter.
-fn say(g: &mut Game, text: &str) {
+pub(super) fn say(g: &mut Game, text: &str) {
     if !g.lan_room_chat_focused() {
         g.key_down(KeyCode::Tab, None, false);
     }

@@ -273,6 +273,21 @@ pub fn challenge_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u3
     (options, extra)
 }
 
+/// The pause menu's "Report Player" (#761): after every other item, so the native list and the online items keep their
+/// places. Listed only when the server takes reports and somebody else is here.
+pub fn report_option() -> IconOption {
+    opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::REPORT_PLAYER, Action::Report)
+}
+
+/// The strip of players to report (#761): one entry per name, titled with the name as the challenge strip is.
+pub fn report_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {
+    let options = (0..names.len())
+        .map(|i| opt(fe_ids::REPLAY_AND_UNAVAILABLE_ICON, crate::frontend::options::REPORTED_PLAYER, Action::ReportPlayer(i)))
+        .collect();
+    let extra = names.iter().map(|n| vec![(ui_main::OPTION_TITLE, n.clone())]).collect();
+    (options, extra)
+}
+
 /// The strip of removed players (the host's way to let one back in): one entry per name, titled with the name (as
 /// the saved-race strip titles its entries).
 pub fn removed_players_menu(names: &[String]) -> (Vec<IconOption>, Vec<Vec<(u32, String)>>) {

@@ -57,6 +57,8 @@ pub(super) const TARGETS: &[Target] = &[
     Target::name("online_challenge_decline", online_challenge),
     Target::name("online_challenge_drag", online_challenge),
     Target::name("online_challenge_players", online_challenge_players),
+    Target::name("online_report_players", online_report_players),
+    Target::name("online_report_ask", online_report_players),
     Target::name("vinyl_car", explore),
     Target::name("neon_car", explore),
     Target::name("hood", explore),
@@ -1396,4 +1398,24 @@ pub(super) fn online_challenge_players(game: &mut Game, cx: &ShotCtx) -> Result<
     let mut m = IconMenu::new(MenuKind::ChallengePlayers.package(), Some(&title), options, 0.0);
     m.extra = extra;
     Ok(Mode::Menu(Menu::Icons(m, MenuKind::ChallengePlayers)))
+}
+
+/// `online_report_players` (#761): the pause menu's Report Player in a shared world: the players here, nearest first, in
+/// the strip the challenge list uses. `online_report_ask`: the Report question over it, Cancel focused.
+pub(super) fn online_report_players(game: &mut Game, cx: &ShotCtx) -> Result<Mode> {
+    let _ = online_roam(game, cx)?;
+    let names = ["Night Rider".to_string(), "Apex".to_string()];
+    let (options, extra) = screens::report_players_menu(&names);
+    let title = ob_menus::frontend::online_text::get("report.row").to_string();
+    let mut m = IconMenu::new(MenuKind::ReportPlayers.package(), Some(&title), options, 0.0);
+    m.extra = extra;
+    let strip = Mode::Menu(Menu::Icons(m, MenuKind::ReportPlayers));
+    if cx.screen != "online_report_ask" {
+        return Ok(strip);
+    }
+    game.online_report_ask(2, "Night Rider", crate::online_report::ReportVia::Session, strip);
+    if let Mode::Menu(Menu::Dialog(d, _)) = &mut game.mode {
+        d.opened = -440.0;
+    }
+    Ok(std::mem::replace(&mut game.mode, Mode::Explore))
 }

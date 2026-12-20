@@ -1055,6 +1055,16 @@ impl Net {
         self.client.chat(typed)
     }
 
+    /// The server's operator takes chat reports from this game (#761): the server offers `REPORT` and this game took it.
+    pub(crate) fn reports_on(&self) -> bool {
+        self.live() && self.client.reports_on()
+    }
+
+    /// Reports a player of the room or world instance to the server's operator (only after the player confirmed it).
+    pub(crate) fn report(&self, player: u32) -> bool {
+        self.reports_on() && self.client.report(player)
+    }
+
     /// The host mutes or unmutes a player's chat for the whole room (the server checks it is the host).
     pub(crate) fn chat_mute(&self, player: u32, muted: bool) -> bool {
         self.client.chat_mute(player, muted)

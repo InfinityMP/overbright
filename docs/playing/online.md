@@ -507,8 +507,15 @@ machine or network) and only when somebody presses Report. A server whose operat
 line at all and sends nothing. Reports are limited (each player may report a key once, and only a few keys in ten
 minutes; the whole server writes at most 20 a minute), and you are not told whether a report went out.
 
-The Report button itself comes with a later step of #761 (its message is not in the online protocol yet); the server side,
-the limits and this page are there now.
+Where Report is, only on a server whose operator takes reports (elsewhere none of it shows):
+
+- **Game Room**: select another player's row; the player options end with **Report Player**.
+- **Server Lobby**: on the Players page, select another player's row (Accept, a click, or the pad's select button).
+- **Shared world**: the pause menu's last item, **Report Player**, lists the players here, nearest first.
+
+Each opens one question that says exactly this: the player's key and their last few chat lines go to the server's
+operator, nothing else. **Report** sends it (the chat says "Report sent to the server's operator."); **Cancel**
+(focused first) or Back sends nothing. You cannot report yourself.
 
 The arrow keys, the d-pad and the mouse move between the button and the rows; **Select**, Enter or a click presses the
 button or opens a row's options (Back closes them); the wheel scrolls the rows. The original's Player Status, Challenge, Ranking Class and

@@ -296,7 +296,8 @@ impl Hub {
             | ClientMsg::AnswerInvite { .. }
             | ClientMsg::Challenge { .. }
             | ClientMsg::ChallengeAnswer { .. }
-            | ClientMsg::ChallengeWithdraw { .. } => unreachable!("handled before"),
+            | ClientMsg::ChallengeWithdraw { .. }
+            | ClientMsg::ChatReport { .. } => unreachable!("handled before"),
             ClientMsg::PickRace(_)
             | ClientMsg::PickCareerRace { .. }
             | ClientMsg::RaceReady

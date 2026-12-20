@@ -21,6 +21,8 @@ impl Game {
             else {
                 unreachable!()
             };
+            // The Report question (#761): its Report sends, any other answer or dialog sends nothing.
+            self.online_report_answered(&answered.text, button);
             // The transmission question: Manual (0x5F5E3886) sets
             // the player's Transmission byte 0x83AA79 to 1, Auto
             // (0x1A2826E1) to 0, and both start the race

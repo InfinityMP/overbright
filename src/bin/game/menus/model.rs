@@ -307,6 +307,8 @@ pub(crate) enum MenuKind {
     RemovedPlayers,
     /// The players of the room to challenge (#779), opened from the pause menu's Challenge.
     ChallengePlayers,
+    /// The players of the room or world instance to report (#761), opened from the pause menu's Report Player.
+    ReportPlayers,
     /// Time Trials (#734, verified play): the server's trials, the picked trial's choices, the cars of its class and
     /// its board, all in the Quick Race mode screen's package.
     Trials,
@@ -360,6 +362,7 @@ impl MenuKind {
             | MenuKind::OnlineCareer
             | MenuKind::RemovedPlayers
             | MenuKind::ChallengePlayers
+            | MenuKind::ReportPlayers
             | MenuKind::Trials
             | MenuKind::RankTrials
             | MenuKind::TrialActions

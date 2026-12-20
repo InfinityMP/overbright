@@ -52,7 +52,8 @@ pub use validate::{Validate, chat_clean, chat_glyph, native_glyph, remote_glyph}
 /// `KickReason::Banned`, `Barred`, `NoKey`, `ErrorCode::BadName`, `BadCar`). 6: 0.15 (a career event as the picked
 /// race, #787: `PickCareerRace` up, `RaceEvent::CareerEvent` down; tuned cars, #791, behind [`features::CAR_LOOK`]:
 /// `SetLook` up, `Look` down; player challenges, #778, behind [`features::CHALLENGES`]: `Challenge`, `ChallengeAnswer`,
-/// `ChallengeWithdraw` up, `Challenge(ChallengeEvent)` down). Every version 4 and 5 message keeps its bytes.
+/// `ChallengeWithdraw` up, `Challenge(ChallengeEvent)` down; chat reports, #761, behind [`features::REPORT`]: `ChatReport` up,
+/// never answered). Every version 4 and 5 message keeps its bytes.
 pub const PROTOCOL_VERSION: u16 = 6;
 
 /// Feature bits of this protocol version: what one side offers ([`ServerMsg::Hello`]) or takes ([`ClientMsg::Join`])
@@ -82,11 +83,14 @@ pub mod features {
     /// Player challenges (version 6, #778): a player challenges another of its room or world instance to a
     /// two-player race ([`crate::ClientMsg::Challenge`]); the result counts only when the server saw both cars race.
     pub const CHALLENGES: u32 = 1 << 7;
+    /// Chat reports (version 6, #761): the server's operator takes reports ([`crate::ClientMsg::ChatReport`]), so a
+    /// game shows Report. A server offers it only when its operator named a place for reports.
+    pub const REPORT: u32 = 1 << 8;
     /// Every bit this version defines.
-    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES;
+    pub const DEFINED: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES | REPORT;
     /// The bits this build offers and takes (each feature's slice adds its bit when it is built). A game takes
     /// [`CHAT`], [`TRAFFIC`] and [`CHALLENGES`] only when it asks for them (`ob_net::ClientOptions`).
-    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES;
+    pub const THIS_BUILD: u32 = SERVER_QUERY | CHAT | GAME_ROOMS | WORLD | TRAFFIC | HUB | CAR_LOOK | CHALLENGES | REPORT;
 }
 
 /// Which side of a version refusal is older.

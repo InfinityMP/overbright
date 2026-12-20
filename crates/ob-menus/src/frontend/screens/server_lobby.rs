@@ -90,6 +90,8 @@ pub enum ServerLobbyAction {
     JoinFriend(Option<u32>),
     /// Invite (the players page): the player's number.
     Invite(Option<u32>),
+    /// Accept on a player's row (the players page, #761): Report, when the server takes reports.
+    Report(u32),
     Back,
 }
 
@@ -206,7 +208,9 @@ impl ServerLobby {
                 return None;
             }
             PanelKey::Row(_) if self.page == LobbyPage::Lobbies => return self.selected_game().map(ServerLobbyAction::Join),
-            PanelKey::Row(_) => return None,
+            // Accept on a player's row (#761): Report, which the game offers only when the server takes reports (else it
+            // does nothing, as before) and never for the player's own row; a confirm dialog comes first.
+            PanelKey::Row(_) => return self.selected_player().map(ServerLobbyAction::Report),
         })
     }
 
@@ -366,7 +370,7 @@ mod tests {
         assert_eq!(l.page, LobbyPage::Players);
         assert_eq!(l.len(), 2);
         l.key(Key::Down, 1.0);
-        assert_eq!(l.key(Key::Accept, 1.0), None, "a player row takes nothing");
+        assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::Report(0)), "a player row asks for Report (the game decides)");
         l.key(Key::Up, 1.0);
         assert_eq!(l.panel.focus, PanelFocus::Button(1));
         assert_eq!(l.key(Key::Accept, 1.0), Some(ServerLobbyAction::JoinFriend(Some(0))), "Join friend takes the selected player");

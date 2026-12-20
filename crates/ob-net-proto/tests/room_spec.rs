@@ -513,6 +513,7 @@ fn vectors() -> Vec<V> {
     v.extend(career_vectors());
     v.extend(look_vectors());
     v.extend(challenge_vectors());
+    v.extend(report_vectors());
     v
 }
 
@@ -799,6 +800,19 @@ const CHALLENGE_END_NAMES: [&str; 5] =
 const ALL_NOT_COUNTED: [NotCounted; 3] = [NotCounted::NotSeen, NotCounted::NoFinish, NotCounted::Flagged];
 const NOT_COUNTED_NAMES: [&str; 3] =
     ["challenge-result-not-seen", "challenge-result-no-finish", "challenge-result-flagged"];
+
+/// Version 6 (0.15): chat reports (#761), after the challenges': the server's hello offering `REPORT`, and the report.
+fn report_vectors() -> Vec<V> {
+    vec![
+        down(
+            "down-hello-report",
+            ServerMsg::Hello { version: 6, server_time_us: 5_000_000, pose_hz: 30, features: features::CHAT | features::REPORT },
+            W::default().u(0).u(6).u(5_000_000).byte(30).u(258),
+        ),
+        up("up-chat-report", ClientMsg::ChatReport { player: 300 }, W::default().u(37).u(300)),
+        up("up-chat-report-zero", ClientMsg::ChatReport { player: 0 }, W::default().u(37).u(0)),
+    ]
+}
 
 /// Version 6 (0.15): player challenges (#778), after the tuned cars': the hello at version 6, the three messages up, every
 /// `ChallengeEvent` down with every refusal, end and verdict.
@@ -1196,9 +1210,10 @@ fn up_index(m: &ClientMsg) -> usize {
         ClientMsg::Challenge { .. } => 34,
         ClientMsg::ChallengeAnswer { .. } => 35,
         ClientMsg::ChallengeWithdraw { .. } => 36,
+        ClientMsg::ChatReport { .. } => 37,
     }
 }
-const UP_VARIANTS: usize = 37;
+const UP_VARIANTS: usize = 38;
 
 fn down_index(m: &ServerMsg) -> usize {
     match m {
@@ -1552,7 +1567,7 @@ fn version_5_vectors_are_byte_identical() {
 /// the variants after version 5's last ones, and no version 5 message changed (above).
 #[test]
 fn version_6_appends_after_version_5() {
-    for x in career_vectors().into_iter().chain(look_vectors()).chain(challenge_vectors()) {
+    for x in career_vectors().into_iter().chain(look_vectors()).chain(challenge_vectors()).chain(report_vectors()) {
         match &x.msg {
             M::Up(ClientMsg::Hello { .. }) | M::Down(ServerMsg::Hello { .. } | ServerMsg::Refused(_)) => {}
             M::Up(m) => assert!(up_index(m) >= 32, "{}", x.name),
@@ -1564,8 +1579,9 @@ fn version_6_appends_after_version_5() {
     }
     // The bits are new: no version 5 bit is reused, and none twice.
     let v5 = features::SERVER_QUERY | features::CHAT | features::GAME_ROOMS | features::WORLD | features::TRAFFIC | features::HUB;
-    assert_eq!((features::CAR_LOOK | features::CHALLENGES) & v5, 0);
+    assert_eq!((features::CAR_LOOK | features::CHALLENGES | features::REPORT) & v5, 0);
     assert_eq!(features::CAR_LOOK & features::CHALLENGES, 0);
+    assert_eq!((features::CAR_LOOK | features::CHALLENGES) & features::REPORT, 0);
 }
 
 /// The spec's numbers reserved for changes that have not landed (its "Numbers reserved for version 6" table) are free in

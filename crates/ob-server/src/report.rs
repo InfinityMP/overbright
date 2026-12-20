@@ -18,8 +18,9 @@
 //!   [`SERVER_PER_MINUTE`] reports a minute, and the sink drops reports when its queue is full rather than slow the
 //!   server down. A refused report is not answered (no protocol message says why), so a reporter learns nothing.
 //!
-//! The wire message a game sends for Report is not in the protocol yet (it is a 0.15 number, coordinated after the
-//! 0.14 cut): [`crate::Hub::report_chat`] is the server's side of it.
+//! The wire message is [`ob_net_proto::ClientMsg::ChatReport`] (protocol version 6, number 37), offered with the
+//! feature bit [`ob_net_proto::features::REPORT`] only when reports are on; [`crate::Hub::report_chat`] is the server's
+//! side of it.
 
 use crate::hub::{Bucket, ConnId, Hub};
 use std::collections::{HashMap, VecDeque};
@@ -310,8 +311,8 @@ impl Hub {
         }
     }
 
-    /// Report: the player on connection `cid` reports player `target`. The server's side of the game's Report (the wire
-    /// message is a 0.15 protocol number, not given yet). Nothing is sent unless every check holds.
+    /// Report: the player on connection `cid` reports player `target`. The server's side of the game's Report
+    /// ([`ob_net_proto::ClientMsg::ChatReport`]). Nothing is sent unless every check holds.
     pub fn report_chat(&mut self, cid: ConnId, target: u32, now: u64) -> ReportOutcome {
         if !self.cfg.reports.on() {
             return ReportOutcome::Off;
